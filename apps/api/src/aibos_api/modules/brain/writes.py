@@ -21,6 +21,11 @@ preferences row) is `DuplicateEntry`, never a raw database error. The database s
 
 Audit payloads hold the kind, a count and field names: never Brain text, names, phone
 numbers or prices.
+
+THE OWNER SAID NONE (T203): `insert_none` and `delete_none` write `brain_nones`,
+outside the typed tables, each with its audit event. They leave no `proposals` row: a
+none is not an entry, and undoing one is deleting it. The caller (`proposals.owner`) has
+begun the write.
 """
 
 import uuid
@@ -46,6 +51,8 @@ from aibos_api.modules.brain.models import (
     PolicyData,
     Source,
 )
+from aibos_api.modules.brain.nones import COLUMNS as NONE_COLUMNS
+from aibos_api.modules.brain.nones import NoneTarget, SaidNone, none_of
 from aibos_api.modules.brain.service import (
     TABLES,
     WRITERS,
@@ -355,3 +362,92 @@ async def replace_set(
                 change or await insert_entry(session, business_id, data, source=source)
             )
     return [change for change in changes if change is not None]
+
+
+# --- the owner said none (T203) -------------------------------------------------------
+
+
+async def insert_none(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    target: NoneTarget,
+    quote: str,
+) -> tuple[SaidNone, bool]:
+    """Record that the owner said there is none of `target`, and write
+    `brain_none.recorded`; True when the row is new. Saying it again keeps the first
+    row (its quote, who and when), writes nothing and gives False. The payload is the
+    kind and whether it is about a field, an entry or a section: never the quote."""
+    params = {
+        "business_id": business_id,
+        "kind": target.kind.value,
+        "field": target.field,
+        "entry_id": target.entry_id,
+        "quote": quote,
+    }
+    async with session.begin_nested():
+        made = await session.execute(
+            text(
+                "insert into public.brain_nones (business_id, kind, field, entry_id, "
+                "quote) values (:business_id, :kind, :field, :entry_id, :quote) "
+                f"on conflict do nothing returning {NONE_COLUMNS}"
+            ),
+            params,
+        )
+        row = made.mappings().one_or_none()
+        if row is None:
+            found = await session.execute(
+                text(
+                    f"select {NONE_COLUMNS} from public.brain_nones "
+                    "where business_id = :business_id and kind = :kind "
+                    "and field is not distinct from :field "
+                    "and entry_id is not distinct from :entry_id"
+                ),
+                params,
+            )
+            return none_of(found.mappings().one()), False
+        said = none_of(row)
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.BRAIN_NONE_RECORDED,
+            target_type=AuditTarget.BRAIN_NONE,
+            target_id=said.id,
+            payload=_none_payload(said),
+        )
+    return said, True
+
+
+async def delete_none(
+    session: AsyncSession, business_id: uuid.UUID, none_id: uuid.UUID
+) -> SaidNone | None:
+    """Take a none back and write `brain_none.undone`. None when there is no such row
+    (never was, already undone, or another business's)."""
+    async with session.begin_nested():
+        found = await session.execute(
+            text(
+                "delete from public.brain_nones "
+                "where business_id = :business_id and id = :id "
+                f"returning {NONE_COLUMNS}"
+            ),
+            {"business_id": business_id, "id": none_id},
+        )
+        row = found.mappings().one_or_none()
+        if row is None:
+            return None
+        said = none_of(row)
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.BRAIN_NONE_UNDONE,
+            target_type=AuditTarget.BRAIN_NONE,
+            target_id=said.id,
+            payload=_none_payload(said),
+        )
+    return said
+
+
+def _none_payload(said: SaidNone) -> dict[str, AuditValue]:
+    about = "section" if said.field is None else "field"
+    if said.entry_id is not None:
+        about = "entry"
+    return {"kind": said.kind.value, "about": about}

@@ -137,6 +137,7 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                 f"{MODULES}.sources",
                 "aibos_workers",
                 f"{MODULES}.proposals.suggest",
+                f"{MODULES}.onboarding.inferred",
             ],
             "forbidden_modules": [
                 f"{MODULES}.proposals.owner",
@@ -723,6 +724,7 @@ OWNER = "import aibos_api.modules.proposals.owner\n"
 REVIEW = "import aibos_api.modules.proposals.review\n"
 WRITES = "import aibos_api.modules.brain.writes\n"
 SUGGEST = "import aibos_api.modules.proposals.suggest\n"
+ONBOARDING_PROBE = "import aibos_api.modules.onboarding.probe\n"
 # T201 criterion 8. case: (what is planted, by package and file; the contracts it
 # breaks). `suggest.py` is the one file of `proposals` that `sources` and the worker may
 # use, so it may not import the others either.
@@ -772,6 +774,27 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     "snapshots imports writes": (
         [("aibos_api", "modules/snapshots/probe.py", WRITES)],
         ("brain-writes",),
+    ),
+    # T203 decision 1: where an inferred interview fact goes cannot reach the owner's
+    # path, an approval or the Brain's write file, directly or through another file.
+    "inferred imports owner": (
+        [("aibos_api", "modules/onboarding/inferred.py", OWNER)],
+        ("owner-path",),
+    ),
+    "inferred imports review": (
+        [("aibos_api", "modules/onboarding/inferred.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "inferred imports writes": (
+        [("aibos_api", "modules/onboarding/inferred.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+    "inferred reaches owner through another onboarding file": (
+        [
+            ("aibos_api", "modules/onboarding/probe.py", OWNER),
+            ("aibos_api", "modules/onboarding/inferred.py", ONBOARDING_PROBE),
+        ],
+        ("owner-path",),
     ),
     # The way round that would give it to every reader of the Brain.
     "brain.service imports writes": (

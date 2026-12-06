@@ -182,6 +182,8 @@ APPEND_ONLY = frozenset(
         "public.tool_invocations",
         "public.messages_taken",
         "public.handoffs",
+        # T203: the setup interview's turns (ADR-023 decision 1, brief decision 8).
+        "public.onboarding_messages",
     }
 )
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,

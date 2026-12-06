@@ -4,9 +4,10 @@ import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { BusinessDashboard } from "../../../../components/business-dashboard";
 import { BusinessLoadError } from "../../../../components/business-load-error";
-import { loadBusiness } from "../../../../business/load";
+import { loadBusiness, loadLiveVersion } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
+import { loadSession } from "../../../../setup/load";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
 
@@ -27,7 +28,18 @@ export default async function BusinessPage({ params }: Props) {
   const id = parseBusinessId(rawId);
   if (id === null) notFound();
 
-  const result = await loadBusiness(locale, id);
+  // Whether a version was ever published, for the setup card at READY; not known, no card then.
+  const [result, session, live] = await Promise.all([
+    loadBusiness(locale, id),
+    loadSession(locale, id),
+    loadLiveVersion(locale, id),
+  ]);
   if (result.status === "error") return <BusinessLoadError id={id} />;
-  return <BusinessDashboard business={result.business} />;
+  return (
+    <BusinessDashboard
+      business={result.business}
+      setup={session?.state ?? null}
+      published={live.status === "ok" ? live.live !== null : null}
+    />
+  );
 }

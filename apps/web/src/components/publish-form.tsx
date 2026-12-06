@@ -1,12 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { cn } from "@aibos/ui";
+import { Button, buttonVariants, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { publishAction, type PublishState } from "../business/publish-action";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { completeSetupAction } from "../setup/actions";
+import { setupPath } from "../setup/paths";
+import { useCatalog } from "./setup-parts";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
@@ -55,19 +58,102 @@ function Problem({ state, businessId }: { state: PublishState; businessId: strin
   }
 }
 
+// What the warning lists (T203 decision 10, D6): the critical requirements still missing, and apart, the ones the owner
+// said there is none of. Null: nothing critical is missing, or it could not be read, and the button publishes at once.
+export type PublishWarning = { missing: string[]; saidNone: string[] } | null;
+
+// The warning before a publish with critical facts missing: what is missing, by the catalog's names, then "publish
+// anyway" (the form's submit) or "go to setup". It takes the focus when it opens, and gives it back to the button
+// when it is closed.
+function Warning({
+  warning,
+  businessId,
+  onCancel,
+}: {
+  warning: NonNullable<PublishWarning>;
+  businessId: string;
+  onCancel: () => void;
+}) {
+  const t = useTranslations("Publish");
+  const locale = useLocale();
+  const catalog = useCatalog();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [going, setGoing] = useState(false);
+  useEffect(() => heading.current?.focus(), []);
+  const names = (ids: string[]) => ids.flatMap((id) => catalog(id, "label") ?? []);
+  const setup = getPathname({ href: setupPath(businessId), locale });
+  // The link works on its own; with the script it first moves the session back to the step that asks the first
+  // missing critical item (from READY), so the setup screen opens on that question.
+  async function complete(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    if (going) return;
+    setGoing(true);
+    const data = new FormData();
+    data.set("locale", locale);
+    data.set("business", businessId);
+    await completeSetupAction(data).catch(() => null);
+    window.location.assign(setup);
+  }
+  return (
+    <div className="mt-4 flex flex-col gap-3 rounded-lg border border-warning bg-warning-soft p-4 text-sm">
+      <h2 ref={heading} tabIndex={-1} className="font-medium text-warning">
+        {t("warning.title")}
+      </h2>
+      <div>
+        <p>{t("warning.missing")}</p>
+        <ul className="mt-1 list-disc ps-5">
+          {names(warning.missing).map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </div>
+      {warning.saidNone.length > 0 && (
+        <div>
+          <p>{t("warning.saidNone")}</p>
+          <ul className="mt-1 list-disc ps-5">
+            {names(warning.saidNone).map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton label={t("warning.anyway")} pendingLabel={t("pending")} />
+        <a
+          href={setup}
+          aria-disabled={going || undefined}
+          onClick={complete}
+          className={buttonVariants({ variant: "secondary" })}
+        >
+          {t("warning.toSetup")}
+        </a>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          {t("warning.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // The publish button and what came of it. The two regions are always in the page, empty until there is an
 // answer (a live region that already exists is announced reliably). They come after the button, so from it
-// Tab goes on to the links of a refusal.
+// Tab goes on to the links of a refusal. With a warning the button opens it first; the publish is its "anyway".
 export function PublishForm({
   businessId,
+  warning = null,
   children,
 }: {
   businessId: string;
+  warning?: PublishWarning;
   children: React.ReactNode;
 }) {
   const t = useTranslations("Publish");
   const locale = useLocale();
   const [state, formAction] = useActionState(publish, START);
+  const [asking, setAsking] = useState(false);
 
   // The button is disabled while the action runs, and a disabled button loses focus: give it back, unless
   // the person has gone somewhere else. Not on the mount.
@@ -77,6 +163,12 @@ export function PublishForm({
       button.current?.focus({ preventScroll: true });
     }
   }, [state]);
+  // An answer closes the warning.
+  const [answered, setAnswered] = useState(state);
+  if (answered !== state) {
+    setAnswered(state);
+    setAsking(false);
+  }
 
   return (
     <form action={formAction}>
@@ -84,8 +176,30 @@ export function PublishForm({
       <input type="hidden" name="business" value={businessId} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         {children}
-        <SubmitButton ref={button} label={t("submit")} pendingLabel={t("pending")} />
+        {warning === null ? (
+          <SubmitButton ref={button} label={t("submit")} pendingLabel={t("pending")} />
+        ) : (
+          <Button
+            ref={button}
+            type="button"
+            aria-expanded={asking}
+            disabled={asking}
+            onClick={() => setAsking(true)}
+          >
+            {t("submit")}
+          </Button>
+        )}
       </div>
+      {warning !== null && asking && (
+        <Warning
+          warning={warning}
+          businessId={businessId}
+          onCancel={() => {
+            setAsking(false);
+            setTimeout(() => button.current?.focus(), 0);
+          }}
+        />
+      )}
       <div role="alert" className="text-sm text-destructive not-empty:mt-4">
         <Problem state={state} businessId={businessId} />
       </div>

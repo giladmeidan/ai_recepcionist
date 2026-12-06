@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.2 · **Date:** 1 December 2026 · **Status:** Approved baseline (v1.2: WhatsApp is the first customer channel, owner decision 2026-12-01)
+**Version:** 1.3 · **Date:** 6 December 2026 · **Status:** Approved baseline (v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -113,13 +113,13 @@ Acceptance: a user cannot read or change another business's data by changing an 
 | ID | Requirement | Tag |
 |---|---|---|
 | SA-1 | Conversational interview with streamed responses (SSE); structured extraction from owner answers with schema-constrained output | M1 |
-| SA-2 | Next question chosen from a missing-information checklist in the vertical template; the agent says why it asks | M1 |
-| SA-3 | Onboarding state persisted; resumes after browser refresh or worker restart; owner can pause and resume | M1 |
-| SA-4 | Live Brain panel updates during the conversation; owner can confirm, correct or reject each suggestion | M1 |
-| SA-5 | Salon vertical template (questions, checklist, seed data) as data | M1 |
+| SA-2 | Next question chosen by code from the vertical template's requirement catalog: the Brain's coverage (computed, never stored) gives the readiness, what is still missing and the candidates, and the model words one of the top three. A question waits for what it depends on, is not asked when it does not apply, and can be put off ("לא עכשיו"). The agent says why it asks, in the catalog's text (ADR-025) | M1 |
+| SA-3 | Onboarding state persisted; resumes after browser refresh or worker restart. Leaving is the pause: the owner comes back to where they left off (no pause button in M1) | M1 |
+| SA-4 | Live Brain panel updates during the conversation. What the owner says is recorded at once and shown back with an undo (ADR-010, ADR-025); what the agent inferred waits as a suggestion in the review screen. Confirming, correcting or rejecting a website's or file's suggestion in the chat comes with website reading | M1 |
+| SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it; what it depends on; when it applies; what in the Brain satisfies it; whether a website or price list usually answers it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
 | SA-6 | Additional vertical templates; voice-based onboarding; several owners contributing | Later |
 
-Acceptance: the agent never re-asks a confirmed fact without stating a reason. Owner statements are stored as owner-sourced and approved (9.2); everything else becomes a proposal.
+Acceptance: the agent never re-asks a confirmed fact, or what the owner said there is none of, without stating a reason. A fact the owner states is stored as owner-sourced and approved, with an undo, when the owner's words are found verbatim in their message (9.2); a fact the agent inferred becomes a proposal (source = interview); a hedged answer records nothing. What the owner says there is none of is recorded apart from the Brain's tables and the snapshot, and counts as answered (ADR-025).
 
 ### 5.3 Knowledge acquisition
 
@@ -142,7 +142,7 @@ Acceptance: the agent never re-asks a confirmed fact without stating a reason. O
 |---|---|---|
 | BB-1 | Typed tables for identity, locations, hours and exceptions, services (price, duration), employees, policies, FAQs, preferences | M1 |
 | BB-2 | Proposal lifecycle for every suggested change (9.2) | M1 |
-| BB-3 | `knowledge_facts` only for long-tail facts that fit no typed table | M1 |
+| BB-3 | `knowledge_facts` only for long-tail facts that fit no typed table. Until then, what fits no typed table becomes a FAQ suggestion ([Phase 2 plan](../plan/phase-2-plan.md) D8) | Later |
 | BB-4 | Every fact records source, status, actor and timestamps; effective dates where relevant; proposals record confidence | M1 |
 | BB-5 | Snapshots compiled from approved data only (8.3) | M1 |
 | BB-6 | Receptionist configuration (behavior, enabled channels with typed per-channel overrides, enabled workflows, escalation rules, permitted actions) as typed configuration compiled into the snapshot. Brain tables hold no channel-specific facts | M2 |
@@ -339,7 +339,7 @@ M4 ─────────────────────────�
 | Module | Owns |
 |---|---|
 | `identity` | Users, businesses, members, roles, JWT verification, auth context |
-| `brain` | Typed Brain tables, long-tail facts, completeness against the vertical template |
+| `brain` | Typed Brain tables, what the owner said there is none of, the requirement catalog and coverage (completeness against the vertical template) |
 | `proposals` | Proposal lifecycle, conflict detection, bulk approval |
 | `sources` | Knowledge sources, uploads, crawling, text extraction |
 | `onboarding` | Onboarding sessions, state machine, interview turns |
@@ -389,7 +389,7 @@ Tool set: `take_message`, `handoff_to_human` (M1); `check_availability`, `create
 
 ### 8.3 Snapshots and publication lifecycle
 
-A snapshot is compiled only from approved typed data, approved long-tail facts and receptionist configuration. It is a versioned JSON document validated against a schema in `packages/domain-schemas`, with a source reference per entry so every answer can be traced. Snapshots are immutable: **Draft → Validated → Owner-approved → Published → Superseded / Rolled back**. Publishing and rolling back move a per-business pointer. A conversation pins the published snapshot at its start and keeps it to the end; publishing never alters a conversation in progress.
+A snapshot is compiled only from approved typed data and receptionist configuration; there are no long-tail facts (BB-3 is Later), and FAQs carry the long tail. It is a versioned JSON document validated against a schema in `packages/domain-schemas`, with a source reference per entry so every answer can be traced. Snapshots are immutable: **Draft → Validated → Owner-approved → Published → Superseded / Rolled back**. Publishing and rolling back move a per-business pointer. A conversation pins the published snapshot at its start and keeps it to the end; publishing never alters a conversation in progress.
 
 ### 8.4 Conversation core
 
@@ -412,10 +412,12 @@ Every tenant row has `business_id`. Schemas for snapshots, tool contracts and ve
 | `employees` | Staff, roles, specialties (for answers; not used by M2 booking) | M1 |
 | `policies`, `faqs` | Approved business rules; approved questions and answers | M1 |
 | `preferences` | Communication behavior and handoff conditions | M1 |
-| `knowledge_facts` | Long-tail free-form facts that fit no typed table | M1 |
+| `brain_nones` | What the owner said there is none of (a field, a whole section, or a field of one entry), with the owner's words; outside the snapshot; never a weekday, a policy or a price (ADR-025) | M1 |
+| `knowledge_facts` | Long-tail free-form facts that fit no typed table (BB-3) | Later |
 | `knowledge_sources`, `documents` | Websites and uploads registered as sources; original file reference, extracted text, extraction status | M1 |
 | `proposals` | Suggested changes to typed data (9.2) | M1 |
-| `onboarding_sessions` | Setup conversation, state, progress | M1 |
+| `onboarding_sessions` | One per business: state (8.1), whether the owner has a website or a price list, the questions put off. Readiness is computed, never stored (ADR-025) | M1 |
+| `onboarding_messages` | The setup interview's turns, append-only: the owner's message, then the reply and what it recorded, or a failure code | M1 |
 | `snapshots` | Immutable compiled configuration, status, version | M1 |
 | `conversations` | One customer or test conversation; channel; contact (from M2); pinned `snapshot_id` | M1 |
 | `contacts`, `contact_identities` | A business's customers; each with channel identities (provider user ID per channel) and an E.164 phone number when known | M2 |
@@ -433,10 +435,10 @@ Job tables belong to the queue library's own schema, not to application migratio
 
 ### 9.2 Proposals and trust
 
-A proposal holds target entity, target field(s), proposed value, source reference, confidence, status (`proposed`, `approved`, `rejected`, `superseded`), actor and timestamps.
+A proposal holds target entity, target field(s), proposed value, source reference, confidence, status (`proposed`, `approved`, `rejected`, `superseded`, `undone`), actor and timestamps. A save the owner makes leaves one too (source = owner, approved, with the entry before and after), so the change can be undone, which marks it `undone` (ADR-024). What the owner said there is none of is not a proposal (ADR-025).
 
 - Approving a proposal applies it to the typed table **in the same transaction** and writes an audit event.
-- **Risk tiers.** Facts the owner states directly in the interview or enters in a form are trusted on entry (source = owner, status = approved). Facts extracted from websites and files need review.
+- **Risk tiers.** Facts the owner states directly in the interview (their words found verbatim in their message) or enters in a form are trusted on entry (source = owner, status = approved), with an undo. Facts extracted from websites and files, and facts the setup agent inferred from the interview (source = interview), need review (ADR-025).
 - The review UI supports bulk approval and highlights critical categories (prices, hours, policies) and conflicts.
 - Model confidence never makes a fact trusted; owner approval and source precedence do.
 
@@ -464,12 +466,13 @@ REST for resources, SSE for streamed agent output and progress, versioned paths.
 | Endpoint | Purpose | Tag |
 |---|---|---|
 | `POST /v1/businesses`, `GET /v1/businesses/{id}` | Create, read business | M0 |
-| `GET/POST/PATCH /v1/businesses/{id}/brain/{entity}` | Read and edit typed Brain entities | M1 |
-| `POST /v1/businesses/{id}/onboarding-sessions`, `GET /v1/businesses/{id}/onboarding-status` | Start setup; readiness and missing items | M1 |
-| `POST /v1/onboarding-sessions/{id}/messages`, `GET /v1/onboarding-sessions/{id}/events` | Owner message; SSE reply and progress | M1 |
+| `GET /v1/businesses/{id}/brain`, `POST /v1/businesses/{id}/brain/{entity}`, `PUT/DELETE /v1/businesses/{id}/brain/{entity}/{entry_id}`, `PUT /v1/businesses/{id}/brain/{location,preferences,weekly-hours,policies}` | Read the Brain; the owner's saves, each one change that can be undone | M1 |
+| `POST /v1/businesses/{id}/brain/changes/{change_id}/undo`, `POST /v1/businesses/{id}/brain/nones/{none_id}/undo` | Undo an owner's change; take back what the owner said there is none of | M1 |
+| `GET/POST /v1/businesses/{id}/onboarding/session`, `POST /v1/businesses/{id}/onboarding/session/state`, `POST /v1/businesses/{id}/onboarding/session/skip`, `GET /v1/businesses/{id}/onboarding-status` | Read or start setup (starting again returns the same session); move one step forward or any step back; put a question off ("לא עכשיו"): still missing, asked last; readiness, per group, what is missing, the missing critical facts and `candidates`, what the agent may ask in the current step, ranked | M1 |
+| `GET/POST /v1/businesses/{id}/onboarding/messages` | The interview so far, with `open_question`: what the owner is asked now, the question their next answer is read against; owner message, with the reply streamed (SSE) | M1 |
 | `POST /v1/businesses/{id}/sources`, `POST /v1/sources/{id}/process` | Register or upload a source; start ingestion | M1 |
-| `GET /v1/businesses/{id}/proposals`, `POST /v1/businesses/{id}/proposals/bulk-approve` | List (filter by status, category, conflict); bulk approve | M1 |
-| `PATCH /v1/proposals/{id}`, `POST /v1/proposals/{id}/approve`, `POST /v1/proposals/{id}/reject` | Edit, approve, reject | M1 |
+| `GET /v1/businesses/{id}/proposals`, `GET /v1/businesses/{id}/proposals/count`, `POST /v1/businesses/{id}/proposals/bulk-approve` | What waits for a decision, where each entry came from, the last changes a person made; how many wait; bulk approve | M1 |
+| `POST /v1/businesses/{id}/proposals/{proposal_id}/approve`, `POST /v1/businesses/{id}/proposals/{proposal_id}/approve/{entity}`, `POST /v1/businesses/{id}/proposals/{proposal_id}/reject` | Approve as suggested, approve an edited entry, reject | M1 |
 | `POST /v1/businesses/{id}/snapshots`, `POST /v1/snapshots/{id}/publish`, `POST /v1/businesses/{id}/rollback` | Compile, publish, roll back | M1 |
 | `POST /v1/businesses/{id}/conversations`, `POST /v1/conversations/{id}/messages`, `GET /v1/conversations/{id}/events` | Start (pins snapshot), send, stream | M1 |
 | `GET/PATCH /v1/businesses/{id}/configuration`, `POST /v1/businesses/{id}/integrations/google-calendar` | Draft receptionist configuration; start Google Calendar OAuth connect | M2 |
@@ -510,7 +513,7 @@ Simulation scenarios are generated from the Brain: at least one per service, per
 
 ### 12.4 Release gates
 
-A snapshot cannot be published unless: the vertical template's required facts are approved; no unresolved conflict touches a critical category; critical policies and an escalation path are configured; required integrations and every enabled channel pass health checks; the mandatory generated scenarios pass; the owner explicitly approves; and rollback to the previous published snapshot is available.
+A snapshot cannot be published unless: every critical requirement in the vertical template's catalog is answered (ADR-025); no unresolved conflict touches a critical category; critical policies and an escalation path are configured; required integrations and every enabled channel pass health checks; the mandatory generated scenarios pass; the owner explicitly approves; and rollback to the previous published snapshot is available. In M1 the critical requirements are a warning, not a gate: publishing lists those still missing, and apart those the owner said there is none of, and the owner may publish anyway. The gate counts critical requirements, not a readiness percent.
 
 ### 12.5 RTL and i18n
 
@@ -597,6 +600,8 @@ ADRs live in [`docs/decisions/`](../decisions/README.md). A decision that is exp
 | ADR-015 | Voice provider selection gate (now at M4, per ADR-021) |
 | ADR-016–020 | Job queue, database roles and tenant policies; see [`docs/decisions/`](../decisions/README.md) |
 | ADR-021 | WhatsApp is the first customer channel; one channel model for WhatsApp and voice |
+| ADR-022–024 | Brain and snapshot tables, receptionist conversations and turns, proposals; see [`docs/decisions/`](../decisions/README.md) |
+| ADR-025 | Requirement catalog over the typed Brain; coverage is computed |
 
 ## 16. Risks and mitigations
 
@@ -628,6 +633,22 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.3 (6 December 2026)
+
+Owner decision (2026-12-05, with the first setup-agent task): the setup agent asks from a requirement catalog in the vertical template, and readiness is computed from it ([Phase 2 plan](../plan/phase-2-plan.md) D1, D6, D8). Rationale and rules: [ADR-025](../decisions/ADR-025-requirement-catalog-and-computed-coverage.md).
+
+| Change | Section |
+|---|---|
+| The next question comes from the template's requirement catalog; coverage is computed, never stored; a question can be put off | 5.2 (SA-2, SA-5) |
+| Leaving is the pause (no pause button in M1); answers are recorded with an undo, and confirming a source's suggestion in the chat comes with website reading | 5.2 (SA-3, SA-4) |
+| An interview fact is the owner's only when their words are found verbatim; an inferred one is a suggestion (source = interview); a hedge records nothing; "the owner said none" counts as answered | 5.2, 9.2 |
+| `knowledge_facts` (BB-3) moves to Later; what fits no typed table becomes a FAQ suggestion; snapshots hold no long-tail facts | 5.4, 7.2, 8.3, 9.1 |
+| New tables `brain_nones` and `onboarding_messages`; `onboarding_sessions` stores no progress | 9.1 |
+| Proposal status `undone`; an owner's save leaves a proposal and can be undone (ADR-024) | 9.2 |
+| Routes as built: the Brain's saves and undo, proposals under the business, onboarding session, state, status, messages and skip | 10 |
+| The release gate counts the catalog's critical requirements, not a percent; in M1 it is a warning | 12.4 |
+| ADR table adds ADR-022 to ADR-025 | 15 |
 
 ## Changes in v1.2 (1 December 2026)
 

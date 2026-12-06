@@ -1,0 +1,320 @@
+"""The requirement catalog: what a vertical's template asks the Brain to know (SA-2,
+SA-5; T203, D1 of the Phase 2 plan).
+
+The template is data, `packages/domain-schemas/salon-template.json`, checked by these
+models when it loads. It is read, never written, and never reaches a snapshot. What it
+says about one Brain is `coverage.coverage`, computed every time and never stored.
+
+ONE REQUIREMENT is one thing the receptionist should know:
+
+- `tier`: `critical` (the owner's decision 2: publishing warns while one is missing) or
+  `useful`.
+- `group`: a category of the readiness meter, one of the template's `groups`.
+- `state`: the onboarding step that asks it (product plan 8.1).
+- `depends_on`: requirements that must be answered, or said to be none, before this one
+  is asked. A dependency that does not apply makes this one not apply either.
+- `applies_if`: a named predicate (`Predicate`) or `field == value` on a one-row entry.
+  There is no expression language on purpose: a new kind of condition is a line of code.
+- `satisfied_by`: one field of a one-row entry (`location.city`), or a named check from
+  the closed list `Check`, some with an argument (the weekday, the policy topic).
+- `source_usually_answers`: a website or a price list usually has it, so the interview
+  asks it last when the owner has one (D2).
+- `hint` and `why`: text keys in the web app's messages (`apps/web/messages/*.json`):
+  how the question goes, and the "why we ask" shown under it. Both locales must hold
+  them (`text_key_problems`, run by a unit test).
+
+A refused template names the requirement in the error.
+"""
+
+import functools
+import json
+from collections.abc import Mapping, Sequence
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Any
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
+
+from aibos_api.modules.brain.models import (
+    EntryKind,
+    LocationData,
+    PolicyTopic,
+    PreferencesData,
+)
+
+# .../apps/api/src/aibos_api/modules/brain/catalog.py -> the repository root.
+_ROOT = Path(__file__).resolve().parents[6]
+TEMPLATE_PATH = _ROOT / "packages/domain-schemas/salon-template.json"
+SCHEMA_PATH = _ROOT / "packages/domain-schemas/salon-template.schema.json"
+
+# The fields a requirement may name: those of the two one-row kinds, which have one
+# value each. A list kind (services, hours ...) is read through a `Check`.
+ONE_ROW_FIELDS: dict[EntryKind, frozenset[str]] = {
+    EntryKind.LOCATION: frozenset(LocationData.model_fields),
+    EntryKind.PREFERENCES: frozenset(PreferencesData.model_fields),
+}
+
+
+class Tier(StrEnum):
+    CRITICAL = "critical"
+    USEFUL = "useful"
+
+
+class AskedIn(StrEnum):
+    """The onboarding states that ask questions, as `onboarding_sessions.state` names
+    them (product plan 8.1, lower case)."""
+
+    DISCOVERY = "discovery"
+    PREFERENCES = "preferences"
+
+
+class Check(StrEnum):
+    """The closed list of what a requirement can be satisfied by, beyond one field.
+    `coverage` holds the meaning of each."""
+
+    HAS_SERVICE = "has_service"
+    EVERY_SERVICE_PRICED = "every_service_priced"
+    EVERY_SERVICE_HAS_DURATION = "every_service_has_duration"
+    HAS_EMPLOYEE = "has_employee"
+    EVERY_EMPLOYEE_HAS_SPECIALTIES = "every_employee_has_specialties"
+    HAS_FAQ = "has_faq"
+    WEEKDAY_KNOWN = "weekday_known"  # arg: 0 (Sunday) to 6
+    HAS_POLICY = "has_policy"  # arg: a policy topic
+
+
+class Predicate(StrEnum):
+    """The closed list of named conditions for `applies_if`."""
+
+    HAS_SERVICE = "has_service"
+    HAS_EMPLOYEE = "has_employee"
+
+
+def split_field(path: str) -> tuple[EntryKind, str]:
+    """`location.city` as its kind and field. Raises ValueError for anything else."""
+    kind, _, name = path.partition(".")
+    try:
+        entry_kind = EntryKind(kind)
+    except ValueError:
+        raise ValueError(f'"{path}" is not a known field') from None
+    if name not in ONE_ROW_FIELDS.get(entry_kind, frozenset()):
+        raise ValueError(f'"{path}" is not a field of a one-row entry')
+    return entry_kind, name
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+TextKey = Annotated[
+    str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
+]
+RequirementId = Annotated[
+    str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
+]
+GroupId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+
+
+class FieldIs(_Model):
+    """Satisfied when the field of the one-row entry has a value."""
+
+    field: str
+
+
+class CheckIs(_Model):
+    check: Check
+    arg: int | str | None = None
+
+
+class PredicateIs(_Model):
+    predicate: Predicate
+
+
+class FieldEquals(_Model):
+    """Applies when the one-row entry exists and its field, in JSON form, equals
+    `equals`. No entry: it does not apply."""
+
+    field: str
+    equals: str | int | bool
+
+
+class Group(_Model):
+    id: GroupId
+    label: TextKey
+
+
+class Requirement(_Model):
+    id: RequirementId
+    tier: Tier
+    group: GroupId
+    state: AskedIn
+    depends_on: tuple[RequirementId, ...] = ()
+    applies_if: PredicateIs | FieldEquals | None = None
+    satisfied_by: FieldIs | CheckIs
+    source_usually_answers: bool
+    hint: TextKey
+    why: TextKey
+
+    @model_validator(mode="after")
+    def _known_names(self) -> "Requirement":
+        if isinstance(self.satisfied_by, FieldIs):
+            split_field(self.satisfied_by.field)
+        else:
+            _check_arg(self.satisfied_by)
+        if isinstance(self.applies_if, FieldEquals):
+            split_field(self.applies_if.field)
+        return self
+
+
+def _check_arg(check: CheckIs) -> None:
+    arg = check.arg
+    if check.check == Check.WEEKDAY_KNOWN:
+        if not isinstance(arg, int) or isinstance(arg, bool) or not 0 <= arg <= 6:
+            raise ValueError(f"{check.check} takes a weekday, 0 to 6")
+    elif check.check == Check.HAS_POLICY:
+        if not isinstance(arg, str) or arg not in {t.value for t in PolicyTopic}:
+            raise ValueError(f"{check.check} takes a known policy topic")
+    elif arg is not None:
+        raise ValueError(f"{check.check} takes no argument")
+
+
+class Catalog(_Model):
+    """A vertical's template. Requirements keep their order: it breaks ties between
+    candidates of the same rank, and it is the order of every list `coverage` makes."""
+
+    vertical: str
+    version: Annotated[int, Field(ge=1)]
+    groups: Annotated[tuple[Group, ...], Field(min_length=1)]
+    requirements: Annotated[tuple[Requirement, ...], Field(min_length=1)]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _each_names_its_id(cls, data: Any) -> Any:
+        """Each requirement on its own first, so a refusal names its id, not only
+        its place in the list."""
+        if not isinstance(data, Mapping) or not isinstance(
+            data.get("requirements"), list
+        ):
+            return data
+        checked: list[Any] = []
+        for raw in data["requirements"]:
+            try:
+                checked.append(Requirement.model_validate(raw))
+            except ValidationError as error:
+                rid = raw.get("id") if isinstance(raw, Mapping) else None
+                problems = "; ".join(
+                    f"{'.'.join(str(p) for p in e['loc']) or 'requirement'}: {e['msg']}"
+                    for e in error.errors()
+                )
+                raise ValueError(f'requirement "{rid}": {problems}') from None
+        return {**data, "requirements": checked}
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "Catalog":
+        groups = [g.id for g in self.groups]
+        if len(set(groups)) != len(groups):
+            raise ValueError("a group is listed more than once")
+        seen: set[str] = set()
+        for r in self.requirements:
+            if r.id in seen:
+                raise ValueError(f'requirement "{r.id}" is listed more than once')
+            seen.add(r.id)
+            if r.group not in groups:
+                raise ValueError(f'requirement "{r.id}": unknown group "{r.group}"')
+        for r in self.requirements:
+            for dependency in r.depends_on:
+                if dependency not in seen:
+                    raise ValueError(
+                        f'requirement "{r.id}": depends on unknown "{dependency}"'
+                    )
+        cycle = _cycle(self.requirements)
+        if cycle:
+            raise ValueError("depends_on makes a cycle: " + " -> ".join(cycle))
+        return self
+
+    def requirement(self, rid: str) -> Requirement:
+        return next(r for r in self.requirements if r.id == rid)
+
+
+def _cycle(requirements: Sequence[Requirement]) -> list[str]:
+    """One cycle of `depends_on` as the ids along it, the first repeated at the end;
+    empty when there is none."""
+    edges = {r.id: r.depends_on for r in requirements}
+    done: set[str] = set()
+
+    def walk(rid: str, path: list[str]) -> list[str]:
+        if rid in path:
+            return [*path[path.index(rid) :], rid]
+        if rid in done:
+            return []
+        for dependency in edges[rid]:
+            found = walk(dependency, [*path, rid])
+            if found:
+                return found
+        done.add(rid)
+        return []
+
+    for rid in edges:
+        found = walk(rid, [])
+        if found:
+            return found
+    return []
+
+
+def load_catalog(path: Path) -> Catalog:
+    """The template file, checked. A bad file raises the model's `ValidationError`."""
+    return Catalog.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+@functools.cache
+def salon_catalog() -> Catalog:
+    return load_catalog(TEMPLATE_PATH)
+
+
+def _has_key(messages: Mapping[str, Any], key: str) -> bool:
+    node: Any = messages
+    for part in key.split("."):
+        if not isinstance(node, Mapping) or part not in node:
+            return False
+        node = node[part]
+    return isinstance(node, str) and node.strip() != ""
+
+
+def text_key_problems(
+    catalog: Catalog, messages: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """Every text key of the catalog that a locale's messages lack, as a sentence that
+    names the group or the requirement, the key and the locale. Groups first, then
+    requirements, each in catalog order."""
+    wanted: list[tuple[str, str]] = [
+        (f'group "{g.id}"', g.label) for g in catalog.groups
+    ]
+    for r in catalog.requirements:
+        wanted += [(f'requirement "{r.id}"', r.hint), (f'requirement "{r.id}"', r.why)]
+    return [
+        f'{owner}: key "{key}" is missing in "{locale}"'
+        for owner, key in wanted
+        for locale, catalogue in messages.items()
+        if not _has_key(catalogue, key)
+    ]
+
+
+def render_schema() -> str:
+    """The committed JSON Schema of a template; the models are the source."""
+    schema = Catalog.model_json_schema()
+    return json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
+
+
+def main() -> None:
+    SCHEMA_PATH.write_text(render_schema(), encoding="utf-8")
+    print(f"wrote {SCHEMA_PATH}")
+
+
+if __name__ == "__main__":
+    main()

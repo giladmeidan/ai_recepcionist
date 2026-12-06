@@ -73,6 +73,14 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   `make llm-replay` (the tool loop needs the stack). A change to the prompt, a tool text or a schema makes them stale: delete
   the files, name them in `PENDING_RECORDING`, and run `make record-receptionist` (5 real calls, under a cent, cap 0.25 USD,
   the orchestrator's go), which refuses over an existing cassette. A wrong `check_*` after the calls is fixed on replay.
+- The setup interview's cassette (`tests/integration/cassettes/interview/`) is replayed by `make integration` too; a change
+  to `interview-extract` or `interview-ask` (a version bump) makes it stale: delete it, and `make record-interview` (8 real
+  calls, cap 0.25 USD, the orchestrator's go). The interview's evals are `make eval EVAL_ARGS="--set interview"`
+  (`scripts/interview_evals.py`), on the stack's T203 tables.
+- `GET /onboarding-status` lists `candidates`: everything the setup agent may ask in the step, ranked without the turn's
+  follow-up. A turn's own question is picked from the top three of a ranking that follows up what was just said, so it is
+  often not `candidates[0]`; the screen treats a stored question as standing while it is anywhere in `candidates` and not
+  skipped (`apps/web/src/setup/view.ts`). Cutting the list to three again makes the screen ask twice.
 - uvicorn waits for open connections (a browser listening to a chat stream is one) before the app's shutdown runs. Every place
   that starts the API for a person passes `--timeout-graceful-shutdown 2` (`scripts/start.sh`, the README), so the receptionist's
   running turns are ended `interrupted` inside the script's 10 s kill (`test_receptionist_wiring.py` pins the sum).
@@ -91,6 +99,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - The proxy runs twice for one-segment static-file paths; what is added there must be safe to run twice.
 - A change to the proxy or the session cookie names must keep `isRecoveryCallbackPath`, `createExchangeClient` and
   `requireRecoverySession` working. The recovery link works for 5 minutes, so T095 lands before any real owner uses it.
+- The setup screen (T203) reuses the playground's relay and flows: `chat/relay.ts` (`relayInterview`), `chat/flow.ts` and
+  `chat/client.ts` (`streamEvents`) are generic over the turn and the event. A change there is tested by both screens.
+- A new business lands on `/businesses/<id>/setup` (T203), not on its overview: a test that creates one through the form
+  expects that address.
 - Test users: made with SQL as `psql -U postgres` in the db container, with a unique prefix, and deleted afterwards.
 
 ## GitHub

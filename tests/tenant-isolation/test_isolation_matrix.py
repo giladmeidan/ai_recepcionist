@@ -794,6 +794,8 @@ async def test_without_a_context_every_operation_is_refused(
 NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
+    "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
@@ -835,7 +837,12 @@ class RouteCase(NamedTuple):
     a route that writes the Brain or reads what was suggested, so it needs the
     `proposals` table (T201). `chat` marks the receptionist's routes (T105): they need a
     published salon and a real chat of A's, a scripted model, and tables the shared
-    database does not have yet, so they run in their own test below the walk."""
+    database does not have yet, so they run in their own test below the walk. `tables`
+    are other tables the route needs, skipped with the registry's declared-absent marker
+    where the registry says they are absent (T203's, before the merge window).
+    `said_none` puts a none of A's there (no route writes one but a turn). `interview`
+    marks the setup interview's send (T203 step 3): it needs the scripted model, so it
+    runs in its own test below the walk."""
 
     ok: int = 200
     body: Any = None
@@ -846,6 +853,9 @@ class RouteCase(NamedTuple):
     first: tuple[str, str, Any] | None = None
     suggests: tuple[str, dict[str, Any]] | None = None
     decides: bool = False
+    tables: tuple[str, ...] = ()
+    said_none: bool = False
+    interview: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -883,6 +893,15 @@ def proposal_case(ok: int, body: Any = None, **more: Any) -> RouteCase:
     return RouteCase(ok, body, "public.proposals", writes=True, **fields)
 
 
+ONBOARDING = (
+    "public.proposals",
+    "public.brain_nones",
+    "public.onboarding_sessions",
+    "public.onboarding_messages",
+)
+START_ONBOARDING = ("POST", "/onboarding/session", None)
+
+
 # Every route whose path has a parameter. A new one fails the walk until it is listed
 # here, and then its wrong-business case runs below.
 ROUTE_CASES: dict[str, RouteCase] = {
@@ -917,6 +936,35 @@ ROUTE_CASES: dict[str, RouteCase] = {
         )
         for kind, whole in WHOLE.items()
     },
+    # T203: the setup agent. A's session is started first, so there is one to read
+    # and to move.
+    f"GET {BUSINESS}/onboarding/session": RouteCase(
+        tables=ONBOARDING, first=START_ONBOARDING
+    ),
+    f"POST {BUSINESS}/onboarding/session": RouteCase(tables=ONBOARDING),
+    f"POST {BUSINESS}/onboarding/session/state": RouteCase(
+        200,
+        {"from_state": "discovery", "to_state": "sources"},
+        tables=ONBOARDING,
+        first=START_ONBOARDING,
+    ),
+    # T203 step 4: "לא עכשיו". It starts the session itself.
+    f"POST {BUSINESS}/onboarding/session/skip": RouteCase(
+        200, {"requirement": "location.street"}, tables=ONBOARDING
+    ),
+    f"GET {BUSINESS}/onboarding-status": RouteCase(
+        tables=ONBOARDING, first=START_ONBOARDING, suggests=SERVICE
+    ),
+    # T203 step 3: the interview, and the undo of a none.
+    f"GET {BUSINESS}/onboarding/messages": RouteCase(
+        tables=ONBOARDING, first=START_ONBOARDING
+    ),
+    f"POST {BUSINESS}/onboarding/messages": RouteCase(
+        200, {"message_key": SEND_KEY, "text": "שלום"}, interview=True
+    ),
+    f"POST {BUSINESS}/brain/nones/{{none_id}}/undo": RouteCase(
+        204, None, "public.brain_nones", tables=ONBOARDING, said_none=True
+    ),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
@@ -946,6 +994,9 @@ OTHER_CASES: dict[str, str] = {
     # Its case in `ROUTE_CASES` names the id in the body.
     f"POST {PROPOSALS}/bulk-approve body:data.proposal_ids": (
         "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one"
+    ),
+    f"POST {BUSINESS}/onboarding/messages body:body.message_key": (
+        "test_b_sending_a_s_interview_key_is_answered_as_a_random_key"
     ),
 }
 
@@ -1263,7 +1314,12 @@ def the_not_found_answer(response: httpx.Response) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "route", sorted(route for route, case in ROUTE_CASES.items() if not case.chat)
+    "route",
+    sorted(
+        route
+        for route, case in ROUTE_CASES.items()
+        if not case.chat and not case.interview
+    ),
 )
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     route: str,
@@ -1278,6 +1334,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     case = ROUTE_CASES[route]
     if case.writes:
         tables_or_skip(target, registry_names, ("public.proposals",))
+    if case.tables:
+        tables_or_skip(target, registry_names, case.tables)
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
@@ -1287,6 +1345,11 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
     seen = {}
+    if case.said_none:
+        target.sql(
+            "insert into public.brain_nones (business_id, kind, field, quote) "
+            f"values ('{business_a}', 'location', 'website', 'private')"
+        )
     if case.suggests is not None:
         kind, fields = case.suggests
         key = match_key(EntryKind(kind), fields)
@@ -1314,7 +1377,11 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         who: AuthUser, business: uuid.UUID, entry: uuid.UUID
     ) -> httpx.Response:
         url = path.format(
-            business_id=business, entry_id=entry, change_id=entry, proposal_id=entry
+            business_id=business,
+            entry_id=entry,
+            change_id=entry,
+            proposal_id=entry,
+            none_id=entry,
         )
         body = case.body
         if body == {"proposal_ids": [HELD_ID]}:
@@ -1520,3 +1587,91 @@ async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random
         f"select business_id || ':' || conversation_id from public.conversation_events "
         f"where message_key = '{chat_a.key}' order by 1"
     ) == sorted([f"{business_a}:{chat_a.conversation}", f"{business_b}:{mine}"])
+
+
+# --- the setup interview's send (T203 step 3) ----------------------------------------
+#
+# A real turn of A's, answered through the API with the scripted model (an extraction,
+# then a question), so A's key exists. An attack gets what a random business or key
+# gets, writes nothing of A's and never reaches the model.
+
+INTERVIEW = "/onboarding/messages"
+NOTHING_SAID = json.dumps({"facts": [], "nones": [], "sources": None})
+QUESTION = json.dumps(
+    {"asks": "none", "text": "באיזו עיר נמצא הסלון?"}, ensure_ascii=False
+)
+
+
+async def interview_send(
+    http: httpx.AsyncClient, who: AuthUser, business: uuid.UUID, key: uuid.UUID
+) -> httpx.Response:
+    return await http.post(
+        f"/v1/businesses/{business}{INTERVIEW}",
+        json={"message_key": str(key), "text": "שלום"},
+        headers=bearer(who),
+    )
+
+
+async def real_turn(
+    http: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    who: AuthUser,
+    business: uuid.UUID,
+) -> uuid.UUID:
+    scripted.add(scripted_reply(NOTHING_SAID))
+    scripted.add(scripted_reply(QUESTION))
+    key = uuid.uuid4()
+    sent = await interview_send(http, who, business, key)
+    assert sent.status_code == 200 and "event: done" in sent.text, sent.text
+    return key
+
+
+async def test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one(
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    key_a = await real_turn(http, scripted, user_a, business_a)
+    calls = len(scripted.requests)
+    before = everything_of(target, registry_names, business_a)
+    foreign = await interview_send(http, user_b, business_a, key_a)
+    random_business = await interview_send(http, user_b, uuid.uuid4(), key_a)
+    assert the_not_found_answer(foreign) == the_not_found_answer(random_business)
+    assert everything_of(target, registry_names, business_a) == before
+    assert len(scripted.requests) == calls
+    # The control: the same call works for A.
+    await real_turn(http, scripted, user_a, business_a)
+
+
+async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A message key is unique only inside its business: B using A's real key gets, in
+    B's own interview, a normal turn, and nothing of A's changes."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    key_a = await real_turn(http, scripted, user_a, business_a)
+    before = everything_of(target, registry_names, business_a)
+    for item in (NOTHING_SAID, QUESTION):
+        scripted.add(scripted_reply(item))
+    with_a_key = await interview_send(http, user_b, business_b, key_a)
+    assert with_a_key.status_code == 200 and "event: done" in with_a_key.text
+    assert everything_of(target, registry_names, business_a) == before
+    assert len(scripted.requests) == 4  # both were real turns
+    assert target.sql(
+        "select business_id::text from public.onboarding_messages "
+        f"where message_key = '{key_a}' order by 1"
+    ) == sorted([str(business_a), str(business_b)])

@@ -21,21 +21,32 @@ A comment line (`: ping`) is sent now and then while the model thinks, so that a
 does not cut an idle connection. Error bodies are not events: a refusal before the
 stream starts is the ordinary JSON error envelope.
 
-`EventChannel` carries events from the turn's own task to the response. It never blocks
-the turn: a reader that went away only means that events are dropped.
+`EventChannel` (`core.streams`, shared with the setup interview since T203) carries
+events from the turn's own task to the response. It never blocks the turn: a reader
+that went away only means that events are dropped.
 """
 
-import asyncio
-from collections import deque
-from collections.abc import AsyncIterator
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
+from aibos_api.core.streams import PING, PING_SECONDS, EventChannel, encode
 from aibos_api.modules.receptionist.models import ActionRecord, TurnView
 
-PING_SECONDS = 10.0
-PING = b": ping\n\n"
+# Re-exported: the router and the tests read them here.
+__all__ = [
+    "PING",
+    "PING_SECONDS",
+    "ActionEvent",
+    "ChannelSink",
+    "ChatEvent",
+    "DoneEvent",
+    "EventChannel",
+    "FailedEvent",
+    "PartialEvent",
+    "TurnSink",
+    "encode",
+]
 
 
 class _Event(BaseModel):
@@ -77,67 +88,12 @@ class ChatEvent(
     the body of `text/event-stream`)."""
 
 
-def encode(event: Event) -> bytes:
-    return f"event: {event.type}\ndata: {event.model_dump_json()}\n\n".encode()
-
-
 class TurnSink(Protocol):
     """Where the turn tells what is happening. The core never knows who listens."""
 
     async def partial(self, text: str) -> None: ...
 
     async def action(self, action: ActionRecord) -> None: ...
-
-
-class EventChannel:
-    """Events from the turn's task to the response, in order. A `partial` that is still
-    waiting is replaced by a newer one (each holds the whole text, so nothing is
-    lost)."""
-
-    def __init__(self) -> None:
-        self._items: deque[Event] = deque()
-        self._wake = asyncio.Event()
-        self._closed = False
-        self._abandoned = False
-
-    def put(self, event: Event) -> None:
-        if self._abandoned:
-            return
-        if (
-            isinstance(event, PartialEvent)
-            and self._items
-            and isinstance(self._items[-1], PartialEvent)
-        ):
-            self._items[-1] = event
-        else:
-            self._items.append(event)
-        self._wake.set()
-
-    def close(self) -> None:
-        """No more events: the reader ends after the ones waiting."""
-        self._closed = True
-        self._wake.set()
-
-    def abandon(self) -> None:
-        """The reader is gone: drop what waits and everything that comes."""
-        self._abandoned = True
-        self._items.clear()
-
-    async def read(self, ping_seconds: float = PING_SECONDS) -> AsyncIterator[bytes]:
-        """The wire form of every event, and a comment line whenever `ping_seconds` pass
-        with nothing to send."""
-        while True:
-            while self._items:
-                yield encode(self._items.popleft())
-            if self._closed:
-                return
-            self._wake.clear()
-            if self._items or self._closed:
-                continue
-            try:
-                await asyncio.wait_for(self._wake.wait(), ping_seconds)
-            except TimeoutError:
-                yield PING
 
 
 class ChannelSink:

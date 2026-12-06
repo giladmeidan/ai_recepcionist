@@ -91,8 +91,10 @@ _STAND_INS: dict[EntryKind, dict[str, Any]] = {
 }
 
 
-def _stated(kind: EntryKind, given: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields the source states, checked and cleaned, in their JSON form."""
+def stated_fields(kind: EntryKind, given: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields the source states, checked and cleaned, in their JSON form. Also what
+    the owner's path reads from a fact the owner said (`owner.say_facts`, T203). Raises
+    `ValidationError` or `ValueError`, naming fields and never values."""
     data = TABLES[kind].data
     # A null of a known field is "not stated". An unknown field is for the model to
     # refuse.
@@ -147,7 +149,7 @@ class Suggestion(BaseModel):
         cls, value: dict[str, Any], info: ValidationInfo
     ) -> dict[str, Any]:
         kind = info.data.get("kind")  # absent when it was refused itself
-        return value if kind is None else _stated(kind, value)
+        return value if kind is None else stated_fields(kind, value)
 
     @model_validator(mode="after")
     def _a_date_says_what_it_is(self) -> Self:

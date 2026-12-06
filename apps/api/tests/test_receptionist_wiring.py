@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 from aibos_api import app as app_module
 from aibos_api.app import create_app
+from aibos_api.core import turns as runner_module
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.settings import Settings
 from aibos_api.modules.llm import LLMSettings, ScriptedLLM, _claude
 from aibos_api.modules.llm.runner import CallRunner
-from aibos_api.modules.receptionist import runner as runner_module
 from aibos_api.modules.receptionist.deps import LLMDep, process_llm
 from fastapi import FastAPI
 from fastapi.testclient import TestClient

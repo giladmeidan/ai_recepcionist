@@ -70,6 +70,14 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
 
   await page.getByRole("button", { name: he("CreateBusiness.submit") }).click();
 
+  // A new business lands on the setup agent (T203, owner decision 5); the dashboard is one link away.
+  await expect(page).toHaveURL(new RegExp(`^${webUrl}/businesses/[0-9a-f-]{36}/setup$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Setup.title"));
+  await page
+    .getByRole("navigation", { name: he("Sidebar.navLabel") })
+    .getByRole("link", { name: he("Sidebar.overview") })
+    .click();
+
   // The dashboard.
   await expect(page).toHaveURL(new RegExp(`^${webUrl}/businesses/[0-9a-f-]{36}$`));
   const reloaded = await page.reload();

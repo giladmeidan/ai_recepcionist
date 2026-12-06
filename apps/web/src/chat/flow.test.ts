@@ -46,11 +46,13 @@ function harness(options: {
     if (next instanceof Error) throw next;
     return next;
   });
+  // The page's own actions ("open") go to the same reducer.
+  const dispatch = (action: Action) => {
+    actions.push(action);
+    state = reduce(state, action);
+  };
   const deps: FlowDeps = {
-    dispatch: (action) => {
-      actions.push(action);
-      state = reduce(state, action);
-    },
+    dispatch,
     read,
     stream: async ({ onEvent }) => options.stream!(onEvent),
     clock: {
@@ -61,7 +63,15 @@ function harness(options: {
       },
     },
   };
-  return { deps, read, sleeps, actions, state: () => state, signal: new AbortController().signal };
+  return {
+    deps,
+    dispatch,
+    read,
+    sleeps,
+    actions,
+    state: () => state,
+    signal: new AbortController().signal,
+  };
 }
 const ok = (turns: TurnView[], running = false): ReadResult => ({ status: "ok", turns, running });
 const URL_ = "/x";
@@ -78,7 +88,7 @@ describe("followChat: reading the chat again until the turn is stored", () => {
     const h = harness({
       reads: [new Error("network"), { status: "error" }, { status: "unavailable" }, ok([reply(1)])],
     });
-    h.deps.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
+    h.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
     await followChat(h.deps, { chat: "c1", key: null, signal: h.signal });
     expect(h.read).toHaveBeenCalledTimes(4);
     expect(isRunning(h.state())).toBe(false);
@@ -88,7 +98,7 @@ describe("followChat: reading the chat again until the turn is stored", () => {
   it("goes on past 120 seconds, the time a dead turn takes to read as interrupted, before it gives up", async () => {
     expect(FOLLOW_LIMIT_MS).toBeGreaterThan(120_000);
     const h = harness({ reads: [ok([running(1)], true)] });
-    h.deps.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
+    h.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
     await followChat(h.deps, { chat: "c1", key: null, signal: h.signal });
     expect(h.sleeps.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(120_000);
     expect(h.actions.at(-1)).toEqual({ type: "giveUp", chat: "c1", key: null });
@@ -97,14 +107,14 @@ describe("followChat: reading the chat again until the turn is stored", () => {
 
   it("says the reads failed, not that the turn is running, when the limit comes while they fail", async () => {
     const h = harness({ reads: [{ status: "error" }] });
-    h.deps.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
+    h.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
     await followChat(h.deps, { chat: "c1", key: null, signal: h.signal });
     expect(h.state().notice).toEqual({ kind: "readFailed" });
   });
 
   it("stops at once when the chat is not found, with the chat gone", async () => {
     const h = harness({ reads: [{ status: "not_found" }] });
-    h.deps.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
+    h.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
     await followChat(h.deps, { chat: "c1", key: null, signal: h.signal });
     expect(h.read).toHaveBeenCalledTimes(1);
     expect(h.actions.at(-1)).toMatchObject({ type: "refused", refusal: "gone" });
@@ -121,7 +131,7 @@ describe("followChat: reading the chat again until the turn is stored", () => {
 
   it("can start with no wait (a refusal because another turn runs)", async () => {
     const h = harness({ reads: [ok([reply(1)])] });
-    h.deps.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
+    h.dispatch({ type: "open", chat: CHAT, turns: [running(1)] });
     await followChat(h.deps, { chat: "c1", key: null, signal: h.signal, firstMs: 0 });
     expect(h.sleeps).toEqual([0]);
   });
@@ -226,7 +236,7 @@ describe("sendMessage", () => {
       },
     });
     const old = send(h, "שאלה ישנה", "kOld");
-    h.deps.dispatch({ type: "open", chat: { id: "c2", version: 2, greeting: "היי" }, turns: [] });
+    h.dispatch({ type: "open", chat: { id: "c2", version: 2, greeting: "היי" }, turns: [] });
     h.deps.dispatch({ type: "send", chat: "c2", key: "kNew", text: "שאלה חדשה" });
     finish();
     await old;

@@ -1,16 +1,26 @@
-import type { SendOutcome, streamMessage } from "./client";
-import { isUnclear, refusalOf } from "./failure";
-import type { Action } from "./state";
-import type { TurnView } from "./sse";
+import type { SendOutcome, StreamOptions } from "./client";
+import { isUnclear, refusalOf, type RefusalKind } from "./failure";
+import type { ChatEvent, TurnView } from "./sse";
 
 // The two long-running things the playground does besides drawing: sending a message (a stream, then a
 // reading of the chat again when the stream broke) and following a turn that is running (after a reload,
 // another tab's turn). They are plain functions of their inputs: the dispatch, the read, the stream and the
 // clock are handed in, so every path is tested with a fake clock and no browser (the repo has no jsdom).
 // All they do to the page is `dispatch`, and the reducer drops what no longer belongs to the chat or the send.
-export type ReadResult =
-  | { status: "ok"; turns: TurnView[]; running: boolean }
+export type ReadResult<T = TurnView> =
+  | { status: "ok"; turns: T[]; running: boolean }
   | { status: "not_found" | "unavailable" | "error" };
+
+// What the two flows tell the page. `chat` names the chat (the setup agent's interview: the business), `key` the
+// send; the page's reducer drops what no longer belongs to it. `T` is a stored turn, `E` an event of the stream.
+export type FlowAction<T = TurnView, E = ChatEvent> =
+  | { type: "send"; chat: string; key: string; text: string }
+  | { type: "event"; chat: string; key: string; event: E }
+  | { type: "refused"; chat: string; key: string | null; refusal: RefusalKind; reuse: boolean }
+  | { type: "broken"; chat: string; key: string }
+  | { type: "read"; chat: string; key: string | null; turns: T[] }
+  | { type: "readFailed"; chat: string; key: string | null }
+  | { type: "giveUp"; chat: string; key: string | null };
 
 export type Clock = {
   now: () => number;
@@ -18,10 +28,10 @@ export type Clock = {
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 };
 
-export type FlowDeps = {
-  dispatch: (action: Action) => void;
-  read: (chat: string) => Promise<ReadResult>;
-  stream: typeof streamMessage;
+export type FlowDeps<T = TurnView, E = ChatEvent> = {
+  dispatch: (action: FlowAction<T, E>) => void;
+  read: (chat: string) => Promise<ReadResult<T>>;
+  stream: (options: StreamOptions<E> & { signal: AbortSignal }) => Promise<SendOutcome>;
   clock: Clock;
 };
 
@@ -34,8 +44,8 @@ export const FOLLOW_LIMIT_MS = 150_000;
 // stream often breaks the first read too. The loop stops when the chat is not found (it is gone), when the
 // turn is no longer running, at the limit (and says which: reads that failed, or a turn that did not end),
 // and when the signal is aborted. `key` is the send it belongs to, or null when none is ours.
-export async function followChat(
-  deps: FlowDeps,
+export async function followChat<T, E>(
+  deps: FlowDeps<T, E>,
   options: { chat: string; key: string | null; signal: AbortSignal; firstMs?: number },
 ): Promise<void> {
   const { chat, key, signal } = options;
@@ -49,7 +59,7 @@ export async function followChat(
       dispatch(failing ? { type: "readFailed", chat, key } : { type: "giveUp", chat, key });
       return;
     }
-    let result: ReadResult;
+    let result: ReadResult<T>;
     try {
       result = await deps.read(chat);
     } catch {
@@ -71,8 +81,8 @@ export async function followChat(
 }
 
 // One send, from the click to the stored turn or the refusal that keeps the message.
-export async function sendMessage(
-  deps: FlowDeps,
+export async function sendMessage<T, E>(
+  deps: FlowDeps<T, E>,
   options: { chat: string; key: string; text: string; url: string; signal: AbortSignal },
 ): Promise<void> {
   const { chat, key, text, url, signal } = options;

@@ -1,0 +1,300 @@
+"""onboarding's HTTP edge (T203). Only `app.py` imports this. Thin: the rules, refusals
+and audit events are in `sessions` and `status`.
+
+Owner and administrator start the setup and move it; operator and viewer read; a
+stranger gets 404 and a caller who is signed out 401 (decision 9).
+
+THE SEND (`POST .../onboarding/messages`) is the receptionist's (ADR-023, T105): the
+claim runs in its OWN transaction, committed before the turn's task starts, so every
+refusal is an ordinary JSON error and nothing is stored for one. The role is checked
+first, then a slot of the app's `core.turns.TurnRunner` is taken (429, nothing stored),
+then the message is stored. The turn runs in a task the app holds, up to 90 s; the
+stream only listens to it, so a browser that leaves cancels nothing. A repeated
+`message_key` never asks the model again: its stream is the one closing event. The
+stream never raises and never carries exception text."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict
+
+from aibos_api.core.db import is_database_unavailable
+from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
+from aibos_api.core.openapi import (
+    BUSINESS_RESPONSES,
+    EVENT_STREAM,
+    ROLE_RESPONSES,
+    event_stream_response,
+)
+from aibos_api.core.streams import PING_SECONDS, EventChannel
+from aibos_api.core.turns import Slot, TurnRunner
+from aibos_api.modules.brain.service import WRITERS
+from aibos_api.modules.identity.businesses import require_role
+from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
+from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.onboarding import interview, messages, sessions, status
+from aibos_api.modules.onboarding.events import (
+    InterviewDone,
+    InterviewEvent,
+    InterviewFailed,
+    InterviewPartial,
+    closing,
+    failed,
+)
+from aibos_api.modules.onboarding.messages import BegunTurn, InterviewView, OwnerText
+from aibos_api.modules.onboarding.sessions import OnboardingSession, Skip, StateMove
+from aibos_api.modules.onboarding.status import OnboardingStatus
+
+_log = logging.getLogger("aibos_api.modules.onboarding")
+
+router = APIRouter(prefix="/v1/businesses/{business_id}", tags=["onboarding"])
+
+_WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSES}
+
+
+@router.get("/onboarding/session", responses=BUSINESS_RESPONSES)
+async def get_onboarding_session(
+    business_id: UUID, session: UserSessionDep
+) -> OnboardingSession:
+    """The setup's session: its state (`created` before it starts), whether the owner
+    has a website or a price list, and what they put off."""
+    return await sessions.get_session(session, business_id)
+
+
+@router.post("/onboarding/session", responses=_WRITE)
+async def start_onboarding(
+    business_id: UUID, session: UserSessionDep
+) -> OnboardingSession:
+    """Start the setup in `discovery`, or return the session that is already there.
+    Safe to repeat."""
+    return await sessions.start_session(session, business_id)
+
+
+@router.post(
+    "/onboarding/session/state",
+    responses={
+        **_WRITE,
+        409: {
+            "model": ErrorEnvelope,
+            "description": (
+                "state_move_refused, and nothing was written; the detail's type says "
+                "why: not_started, stale (the state is not from_state any more) or "
+                "not_allowed (only one step forward or a step back)."
+            ),
+        },
+    },
+)
+async def move_onboarding_state(
+    business_id: UUID, data: StateMove, session: UserSessionDep
+) -> OnboardingSession:
+    """Move the setup one step forward or any step back, from the state the caller
+    saw."""
+    return await sessions.move_state(session, business_id, data)
+
+
+@router.post("/onboarding/session/skip", responses=_WRITE)
+async def skip_requirement(
+    business_id: UUID, data: Skip, session: UserSessionDep
+) -> OnboardingSession:
+    """Put one requirement off ("לא עכשיו"): it stays missing and is asked last. Starts
+    the setup if it had not started. Safe to repeat."""
+    return await sessions.skip(session, business_id, data)
+
+
+@router.get("/onboarding-status", responses=BUSINESS_RESPONSES)
+async def get_onboarding_status(
+    business_id: UUID, session: UserSessionDep
+) -> OnboardingStatus:
+    """How ready the Brain is: the percent, per group, and what is still missing (the
+    critical ones apart, for the publish warning)."""
+    return await status.read_status(session, business_id)
+
+
+# --- the interview's turns (step 3) ---------------------------------------------------
+
+
+class InterviewMessage(BaseModel):
+    """`message_key` is the caller's idempotency key: the same key never asks the model
+    again. The text is 1 to 2,000 characters, not blank, with no control character
+    other than a line break or a tab."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_key: UUID
+    text: OwnerText
+
+
+async def get_llm(request: Request) -> SinkBinder:
+    """The process's model; 503 `model_unavailable` before anything is stored when
+    none is wired (an app given settings, or a process without a key)."""
+    llm: SinkBinder | None = getattr(request.app.state, "llm", None)
+    if llm is None:
+        raise AppError(
+            ErrorCode.MODEL_UNAVAILABLE,
+            503,
+            "The setup agent's model is not available.",
+        )
+    return llm
+
+
+LLMDep = Annotated[SinkBinder, Depends(get_llm)]
+
+_SEND: dict[int | str, dict[str, Any]] = {
+    **_WRITE,
+    409: {
+        "model": ErrorEnvelope,
+        "description": (
+            "turn_in_progress: the setup agent is still answering the last message "
+            "(or this one), or conversation_full."
+        ),
+    },
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            "receptionist_busy: too many turns (the receptionist's and the setup "
+            "agent's) are running for this business or in this process. Nothing was "
+            "stored; try again shortly (`Retry-After`)."
+        ),
+    },
+    503: {
+        "model": ErrorEnvelope,
+        "description": (
+            "model_unavailable (no model is wired into this process), auth_unavailable "
+            "or database_unavailable."
+        ),
+    },
+}
+
+
+@router.get("/onboarding/messages", responses=BUSINESS_RESPONSES)
+async def get_interview(business_id: UUID, session: UserSessionDep) -> InterviewView:
+    """The interview: each turn's message, the reply and the requirement it asked, or
+    the failure code, and what the turn recorded, read from the records."""
+    return await messages.read_interview(session, business_id)
+
+
+@router.post(
+    "/onboarding/messages",
+    response_class=StreamingResponse,
+    openapi_extra=EVENT_STREAM,
+    responses={
+        **event_stream_response(
+            InterviewEvent,
+            "A stream of server-sent events: `partial` (the question so far), then "
+            "one `done` or `failed` with the stored turn.",
+        ),
+        **_SEND,
+    },
+)
+async def send_interview_message(
+    business_id: UUID,
+    body: InterviewMessage,
+    request: Request,
+    _session: UserSessionDep,
+    scope: UserScopeDep,
+    llm: LLMDep,
+) -> StreamingResponse:
+    """One owner's answer, recorded, then the next question as an event stream.
+    Starts the setup if it had not started."""
+    runner: TurnRunner = request.app.state.turn_runner
+    begun, slot = await _claim(scope, runner, business_id, body)
+    channel = EventChannel()
+    if begun.stored is not None:
+        slot.release()
+        channel.put(closing(begun.stored))
+        channel.close()
+    else:
+        runner.start(_run(scope, llm, begun, channel), slot)
+    return StreamingResponse(
+        _body(channel),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _claim(
+    scope: UserScope, runner: TurnRunner, business_id: UUID, body: InterviewMessage
+) -> tuple[BegunTurn, Slot]:
+    """The claim in a transaction of its own, COMMITTED before the turn's task starts.
+    The role is checked before a slot is taken, so a stranger's answer is the 404 and a
+    reader's the 403 whatever the load; the slot is given back if anything fails."""
+    slot: Slot | None = None
+    try:
+        async with scope() as claim:
+            await require_role(claim, business_id, WRITERS)
+            slot = runner.reserve(business_id)
+            begun = await messages.begin_turn(
+                claim, business_id, body.message_key, body.text
+            )
+        return begun, slot
+    except BaseException as error:
+        if slot is not None:
+            slot.release()
+        if isinstance(error, AppError) or not isinstance(error, Exception):
+            raise
+        if is_database_unavailable(error):
+            _log.warning(
+                "database unavailable",
+                extra={"fields": {"error": type(error).__name__}},
+            )
+            raise AppError(
+                ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
+            ) from None
+        raise
+
+
+class _ChannelSink:
+    def __init__(self, channel: EventChannel) -> None:
+        self._channel = channel
+
+    async def partial(self, text: str) -> None:
+        self._channel.put(InterviewPartial(text=text))
+
+
+async def _run(
+    scope: UserScope, llm: SinkBinder, begun: BegunTurn, channel: EventChannel
+) -> None:
+    """The turn, in its own task. Whatever happens, the channel gets one closing event
+    and is closed."""
+    ending: InterviewDone | InterviewFailed
+    try:
+        view = await interview.finish_turn(
+            scope, llm, begun, sink=_ChannelSink(channel)
+        )
+        ending = closing(view)
+    except asyncio.CancelledError:
+        channel.put(failed(begun.turn, begun.text, "interrupted"))
+        channel.close()
+        raise
+    except Exception as error:  # noqa: BLE001 - nothing here may reach the stream
+        _log.warning(
+            "interview task failed",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(begun.business_id),
+                }
+            },
+        )
+        ending = failed(begun.turn, begun.text, "internal_error")
+    channel.put(ending)
+    channel.close()
+
+
+async def _body(channel: EventChannel) -> AsyncIterator[bytes]:
+    """The response body. It never raises, and it lets the channel know when nobody
+    listens any more."""
+    try:
+        async for chunk in channel.read(PING_SECONDS):
+            yield chunk
+    except Exception as error:  # noqa: BLE001 - the stream ends quietly
+        _log.warning(
+            "event stream failed", extra={"fields": {"error": type(error).__name__}}
+        )
+    finally:
+        channel.abandon()

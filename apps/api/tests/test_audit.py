@@ -299,6 +299,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "brain_entry.updated",
         "brain_entry.deleted",
         "brain_change.undone",
+        "brain_none.recorded",
+        "brain_none.undone",
         "proposal.suggested",
         "proposal.superseded",
         "proposal.approved",
@@ -307,16 +309,22 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "snapshot.rolled_back",
         "message.taken",
         "handoff.requested",
+        "onboarding.started",
+        "onboarding.state_moved",
+        "onboarding.sources_said",
+        "onboarding.skipped",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
         "user",
         "brain_entry",
         "brain_change",
+        "brain_none",
         "proposal",
         "snapshot",
         "message_taken",
         "handoff",
+        "onboarding_session",
     }
 
 

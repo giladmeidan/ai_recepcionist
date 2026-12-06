@@ -126,7 +126,7 @@ describe("the session comes first (B3)", () => {
 describe("the locale comes from the hidden field, and a forged one is Hebrew", () => {
   it.each(["xx", "EN", "../en", "", undefined])("%j -> he", async (locale) => {
     // The success redirect is in Hebrew too: no `/en` prefix.
-    expect(await redirectTarget(() => run({ ...GOOD, locale }))).toBe(`/businesses/${ID}`);
+    expect(await redirectTarget(() => run({ ...GOOD, locale }))).toBe(`/businesses/${ID}/setup`);
     expect(session.requireUser).toHaveBeenCalledWith("he", "/businesses/new");
   });
 });
@@ -253,16 +253,16 @@ describe("what reaches the API (B3, B4)", () => {
   });
 
   it.each([
-    ["he", `/businesses/${ID}`],
-    ["en", `/en/businesses/${ID}`],
-  ])("a 201 redirects to the new dashboard (%s)", async (locale, target) => {
+    ["he", `/businesses/${ID}/setup`],
+    ["en", `/en/businesses/${ID}/setup`],
+  ])("a 201 redirects to the new business's setup agent (T203) (%s)", async (locale, target) => {
     expect(await redirectTarget(() => run({ ...GOOD, locale }))).toBe(target);
   });
 
   it("the redirect target comes from the API's id, which passed the shape guard", async () => {
     const other = "33333333-3333-4333-8333-333333333333";
     api.fetch.mockImplementation(async () => json(201, created({ id: other })));
-    expect(await redirectTarget(() => run(GOOD))).toBe(`/businesses/${other}`);
+    expect(await redirectTarget(() => run(GOOD))).toBe(`/businesses/${other}/setup`);
   });
 
   it.each([

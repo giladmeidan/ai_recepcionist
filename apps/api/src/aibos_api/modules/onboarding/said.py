@@ -1,0 +1,512 @@
+"""What code makes of the model's extraction and question (T203 decisions 1 to 4).
+Pure: no SQL, no model. The model proposes; this file decides.
+
+SAID OR INFERRED (decision 1). A fact the owner SAID takes the owner's path (approved
+at once, with an undo). A fact is said only when:
+
+- its `quote` is found, verbatim, in this turn's owner message. Both are compared in one
+  form: NFC, invisible format marks (RLM, ZWJ ...) removed, every run of white space one
+  space. Nothing else is forgiven: not case, not punctuation, not a typo fixed;
+- the quote is at least `MIN_QUOTE_CHARS` long;
+- EVERY DIGIT-BEARING VALUE IT STATES IS IN THE QUOTE (`digits_shown`): a price's amount
+  and the hour of each time (opening, closing, a break) among the quote's numbers; a
+  duration as a number or one of `DURATION_WORDS` ("חצי שעה" is 30); a phone's digits
+  as one run of the quote's, separators (space, -, ., /, brackets) ignored. A day said
+  closed needs a word of closing (`CLOSED_WORDS`). The entry's name need not be there:
+  "130" after "כמה עולה תספורת?" names the haircut by the question;
+- it is not hedged (`is_hedged`): the model says so, or a word of doubt (`HEDGES`) is in
+  the quote's sentence, or in the sentence before or after it when the part of that
+  sentence next to the quote is at most `SHORT_SENTENCE_WORDS` words ("120? לא בטוחה").
+  "בערך" (or "כ-", "about") next to a DURATION is not doubt: a duration is approximate
+  by nature; next to a price it is. When the quote is not in the message at all, the
+  whole message is read for doubt. A hedged fact is neither said nor inferred: it is
+  dropped ("נראה לי 120" records nothing, not even a suggestion).
+
+Any other fact the model gives (no quote, a quote the message does not hold, a value
+the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
+in "מוח עסקי" (`inferred.py`), never an owner's row. A none or the answer about sources
+that is not said is dropped: there is no suggestion of a none.
+
+ONE ENTRY, ONE FACT (decision 2). The model may give a day or an entry in pieces; the
+said facts about one entry (its kind and match key) are merged, later fields over
+earlier ones. Every weekday said in a turn is ONE change (the week is undone together);
+every other entry is a change of its own.
+
+A VALUE THE MODEL WROTE IN ITS OWN FORMAT is turned into the Brain's here (a weekday's
+name into its number, "9" into "09:00", "true" into a boolean, "₪120" or "120 שקל"
+into "120"); one that cannot be is refused and counted, never guessed. ONE BAD FIELD
+DOES NOT SINK THE FACT (the eval of 2026-12-06: "פן החל מ-90, תלוי באורך" lost its
+price): a field the kind does not have, or a value that cannot be read, is left out and
+the fact counted once as refused; the rest stands on its own words. A fact whose key
+cannot be read, or that has nothing left but its key once a field is left out, is
+refused whole.
+"""
+
+import re
+import unicodedata
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from aibos_api.modules.brain.models import Brain, EntryKind
+from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
+from aibos_api.modules.brain.service import TABLES
+from aibos_api.modules.onboarding.prompts import (
+    WEEKDAYS,
+    Asked,
+    Extraction,
+    FactOut,
+    NoneOut,
+)
+from aibos_api.modules.proposals.entries import match_key
+
+MIN_QUOTE_CHARS = 2
+# At most this many facts and nones of one message are read; the rest are dropped.
+MAX_FACTS = 30
+MAX_NONES = 10
+MAX_ASK_CHARS = 1000
+# Words of doubt, in Hebrew (found anywhere in a word: "ואולי" is "אולי") and in English
+# (whole words, any case). "כ-" before a number is doubt too (`_ABOUT_A_NUMBER`).
+HEDGES = (
+    "נראה לי",
+    "נדמה לי",
+    "בערך",
+    "אולי",
+    "כנראה",
+    "לא בטוח",
+    "לא בטוחה",
+    "לא בטוחים",
+    "לא יודע",
+    "לא יודעת",
+    "לא יודעים",
+    "אבדוק",
+    "נבדוק",
+    "צריך לבדוק",
+    "צריכה לבדוק",
+    "צריך לשאול",
+    "צריכה לשאול",
+    "אני חושב",
+    "אני חושבת",
+    "משהו כמו",
+    "בסביבות",
+    "פחות או יותר",
+    "לא זוכר",
+    "לא זוכרת",
+    "אשאל",
+    "נשאל",
+)
+ENGLISH_HEDGES = (
+    "maybe",
+    "i think",
+    "about",
+    "around",
+    "not sure",
+    "i'll check",
+    "probably",
+)
+_ENGLISH_HEDGE = re.compile(
+    r"(?<![a-z])(?:" + "|".join(re.escape(h) for h in ENGLISH_HEDGES) + r")(?![a-z])"
+)
+_ABOUT_A_NUMBER = re.compile(r"(?<![א-ת])כ[-־]?\s?[0-9]")
+# A neighbouring sentence is read for doubt when the part of it next to the quote is at
+# most this many words: "120. לא בטוחה" is doubt about 120; a long sentence is its own.
+SHORT_SENTENCE_WORDS = 4
+# A duration in words; longest first, so "שעה וחצי" is not read as "שעה".
+DURATION_WORDS = (
+    ("שלושת רבעי שעה", 45),
+    ("שעתיים וחצי", 150),
+    ("שעה וחצי", 90),
+    ("רבע שעה", 15),
+    ("חצי שעה", 30),
+    ("שעתיים", 120),
+    ("שעה", 60),
+)
+CLOSED_WORDS = ("סגור", "סגורה", "סגורים", "לא עובדים", "חופש")
+_DURATION = (
+    r"(?:[0-9]+(?:\.[0-9]+)?\s*(?:דקות|דק['׳]?|שעות|minutes?|mins?|hours?)"
+    + "".join(f"|{re.escape(w)}" for w, _ in DURATION_WORDS)
+    + ")"
+)
+_APPROX = r"(?:בערך|פחות או יותר|(?<![א-ת])כ[-־]?|about|around)"
+# "בערך" and its kind next to a duration: taken out before doubt is looked for.
+_APPROX_DURATION = re.compile(
+    rf"{_APPROX}\s*{_DURATION}(?![א-ת])|{_DURATION}\s*(?:בערך|פחות או יותר)"
+)
+_CLAUSE_END = re.compile(r"[,;،]")
+# The reply may not say that it recorded or did anything (decision 3, and an injected
+# "publish" or "approve"): the rows say what was done. In the first person (past,
+# singular and plural) anywhere; in the passive ("נשמר", "פורסם") at the start of a
+# clause, or in a sentence that is not a question: "יש שירות נוסף?" and "חניה שמורה?"
+# ask, "המחיר נשמר." claims. A leading ו, ש or כש is allowed.
+_FIRST_PERSON = (
+    "רשמתי|רשמנו|שמרתי|שמרנו|קיבלתי|קיבלנו|קבלתי|קבלנו|עדכנתי|עדכנו|"
+    "הוספתי|הוספנו|הכנסתי|הכנסנו|תיעדתי|תיעדנו|קלטתי|קלטנו|"
+    "פרסמתי|פרסמנו|אישרתי|אישרנו|סימנתי|סימנו|דילגתי|דילגנו|ביצעתי|ביצענו"
+)
+_PASSIVE = (
+    "נרשם|נרשמה|נרשמו|רשום|רשומה|רשומים|רשומות|"
+    "נשמר|נשמרה|נשמרו|שמור|שמורה|שמורים|שמורות|"
+    "התקבל|התקבלה|התקבלו|עודכן|עודכנה|עודכנו|נוסף|נוספה|נוספו|"
+    "הוכנס|הוכנסה|הוכנסו|פורסם|פורסמה|פורסמו|אושר|אושרה|אושרו|"
+    "סומן|סומנה|סומנו|דולג|דולגה|דולגו|בוצע|בוצעה|בוצעו"
+)
+_PREFIX = r"(?<![א-ת])(?:ו|ש|וש|כש)?"
+CLAIMS = re.compile(rf"{_PREFIX}(?:{_FIRST_PERSON})(?![א-ת])")
+_PASSIVE_CLAIM = re.compile(rf"{_PREFIX}(?:{_PASSIVE})(?![א-ת])")
+_CLAUSE_START = re.compile(r"(?:^|[.,!?:;\n–—-])\s*$")
+_SENTENCE_END = re.compile(r"[.!?\n]")
+_KIND = {kind.value: kind for kind in EntryKind}
+_TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
+_CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
+_AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
+_CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
+_PRICE_KINDS = ("fixed", "from", "on_consultation")
+_DIGITS = re.compile(r"[0-9]+")
+_PHONE_SEPARATORS = re.compile(r"[\s\-–./()]")
+_KEYS: dict[EntryKind, tuple[str, ...]] = {
+    EntryKind.LOCATION: (),
+    EntryKind.HOURS: ("weekday",),
+    EntryKind.SERVICE: ("name",),
+    EntryKind.EMPLOYEE: ("name",),
+    EntryKind.POLICY: ("topic",),
+    EntryKind.FAQ: ("question",),
+    EntryKind.PREFERENCES: (),
+}
+
+
+def normal(text: str) -> str:
+    """The form a quote and a message are compared in."""
+    kept = "".join(
+        c for c in unicodedata.normalize("NFC", text) if unicodedata.category(c) != "Cf"
+    )
+    return " ".join(kept.split())
+
+
+def _span(quote: str, message: str) -> tuple[int, int] | None:
+    found = normal(message).find(normal(quote))
+    if found < 0:
+        return None
+    return found, found + len(normal(quote))
+
+
+def is_verbatim(quote: str, message: str) -> bool:
+    return len(normal(quote)) >= MIN_QUOTE_CHARS and _span(quote, message) is not None
+
+
+def has_doubt(text: str) -> bool:
+    """A word of doubt in this text, once "בערך" next to a duration is taken out."""
+    plain = _APPROX_DURATION.sub(" ", normal(text).replace("’", "'"))
+    english = plain.casefold()
+    return (
+        any(h in plain for h in HEDGES)
+        or _ABOUT_A_NUMBER.search(plain) is not None
+        or _ENGLISH_HEDGE.search(english) is not None
+    )
+
+
+def _short(part: str) -> bool:
+    return 0 < len(part.split()) <= SHORT_SENTENCE_WORDS
+
+
+def is_hedged(quote: str, message: str) -> bool:
+    """Doubt in the quote's sentence, or in the part next to it of the sentence before
+    or after when that part is short; in the whole message when the quote is not in it
+    (see the module docstring)."""
+    text = normal(message)
+    span = _span(quote, message)
+    if span is None or not normal(quote):
+        return has_doubt(text)
+    start, end = span
+    ends_before = [m for m in _SENTENCE_END.finditer(text, 0, start)]
+    begins = ends_before[-1].end() if ends_before else 0
+    next_end = _SENTENCE_END.search(text, end)
+    stops = next_end.start() if next_end else len(text)
+    window = [text[begins:stops]]
+    if ends_before:  # the sentence before: its last clause
+        earlier = [m.end() for m in ends_before[:-1]]
+        sentence = text[(earlier[-1] if earlier else 0) : ends_before[-1].start()]
+        last = _CLAUSE_END.split(sentence)[-1]
+        if _short(last):
+            window.append(last)
+    if next_end is not None:  # the sentence after: its first clause
+        following = _SENTENCE_END.search(text, next_end.end())
+        sentence = text[next_end.end() : following.start() if following else None]
+        first = _CLAUSE_END.split(sentence)[0]
+        if _short(first):
+            window.append(first)
+    return any(has_doubt(part) for part in window)
+
+
+class Unreadable(ValueError):
+    """A value in the model's format that is not one the Brain can hold."""
+
+
+def _clock(value: str) -> str:
+    found = _CLOCK.match(value.strip())
+    if found is None:
+        raise Unreadable("time")
+    return f"{int(found.group(1)):02d}:{found.group(2) or '00'}"
+
+
+def _value(name: str, raw: str) -> Any:
+    value = raw.strip()
+    if name == "weekday":
+        if value.lower() not in WEEKDAYS:
+            raise Unreadable(name)
+        return WEEKDAYS.index(value.lower())
+    if name == "is_closed":
+        if value.lower() not in ("true", "false"):
+            raise Unreadable(name)
+        return value.lower() == "true"
+    if name in _TIMES:
+        return _clock(value)
+    if name == "duration_minutes":
+        if not value.isascii() or not value.isdigit():
+            raise Unreadable(name)
+        return int(value)
+    if name == "price_amount":
+        amount = _CURRENCY.sub("", value).replace(",", "").replace(" ", "")
+        if not _AMOUNT.match(amount):
+            raise Unreadable(name)
+        return amount
+    if name == "price_kind" and value not in _PRICE_KINDS:
+        raise Unreadable(name)
+    return value
+
+
+def fields_of(fact: FactOut) -> tuple[dict[str, Any], int]:
+    """The fact's fields in the Brain's JSON form, and how many were left out (a field
+    its kind does not have, a value that cannot be read). `Unreadable` when the field
+    that names the entry cannot be read."""
+    kind = _KIND[fact.kind]
+    known = TABLES[kind].data.model_fields
+    found: dict[str, Any] = {}
+    dropped = 0
+    for one in fact.fields:
+        if one.name not in known:
+            dropped += 1
+            continue
+        try:
+            found[one.name] = _value(one.name, one.value)
+        except Unreadable:
+            if one.name in _KEYS[kind]:
+                raise
+            dropped += 1
+    return found, dropped
+
+
+def _numbers(quote: str) -> set[int]:
+    return {int(n) for n in _DIGITS.findall(normal(quote).replace(",", ""))}
+
+
+def _durations(quote: str) -> set[int]:
+    """The minutes the quote says: its numbers, and its words (longest first)."""
+    text = normal(quote)
+    found: set[int] = set()
+    for words, minutes in DURATION_WORDS:
+        if words in text:
+            found.add(minutes)
+            text = text.replace(words, " ")
+    return found | _numbers(text)
+
+
+def _phone_shown(phone: str, quote: str) -> bool:
+    wanted = re.sub(r"[^0-9]", "", phone)
+    if not wanted:
+        return True
+    runs = _DIGITS.findall(_PHONE_SEPARATORS.sub("", normal(quote)))
+    return wanted in runs
+
+
+def digits_shown(fields: Mapping[str, Any], quote: str) -> bool:
+    """Every digit-bearing value of the fact is in the quote, and a day said closed has
+    a word of closing (see the module docstring)."""
+    numbers = _numbers(quote)
+    amount = fields.get("price_amount")
+    if amount is not None and int(str(amount).split(".")[0] or "0") not in numbers:
+        return False
+    for name in _TIMES:
+        value = fields.get(name)
+        if value is not None and int(str(value).split(":")[0]) not in numbers:
+            return False
+    minutes = fields.get("duration_minutes")
+    if minutes is not None and int(minutes) not in _durations(quote):
+        return False
+    phone = fields.get("phone")
+    if phone is not None and not _phone_shown(str(phone), quote):
+        return False
+    if fields.get("is_closed") is True:
+        return any(word in normal(quote) for word in CLOSED_WORDS)
+    return True
+
+
+@dataclass(frozen=True)
+class OwnerFact:
+    """A fact the owner said, about one entry, ready for `proposals.owner.say_facts`."""
+
+    kind: EntryKind
+    fields: dict[str, Any]
+    quote: str
+
+
+@dataclass(frozen=True)
+class InferredFact:
+    kind: EntryKind
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SaidNoneFact:
+    target: NoneTarget
+    quote: str
+
+
+@dataclass
+class Plan:
+    """What the turn writes. `changes` are the owner's changes, each a list of facts
+    (one list is one change). `refused` counts what could not be read at all."""
+
+    changes: list[list[OwnerFact]] = field(default_factory=list)
+    inferred: list[InferredFact] = field(default_factory=list)
+    nones: list[SaidNoneFact] = field(default_factory=list)
+    has_sources: bool | None = None
+    refused: int = 0
+    hedged: int = 0
+
+
+def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
+    return kind, match_key(kind, fields)
+
+
+def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
+    """See the module docstring."""
+    out = Plan()
+    said: dict[tuple[EntryKind, str | None], OwnerFact] = {}
+    for fact in extraction.facts[:MAX_FACTS]:
+        kind = _KIND[fact.kind]
+        try:
+            fields, dropped = fields_of(fact)
+        except Unreadable:
+            out.refused += 1
+            continue
+        if any(fields.get(name) is None for name in _KEYS[kind]):
+            out.refused += 1  # a fact must name its entry
+            continue
+        if dropped:
+            out.refused += 1
+            if not set(fields) - set(_KEYS[kind]):
+                continue  # what it said was left out: only its key is left
+        if fact.hedged or is_hedged(fact.quote, owner_text):
+            out.hedged += 1
+            continue
+        if not is_verbatim(fact.quote, owner_text) or not digits_shown(
+            fields, fact.quote
+        ):
+            out.inferred.append(InferredFact(kind, fields))
+            continue
+        key = _key(kind, fields)
+        earlier = said.get(key)
+        if earlier is None:
+            said[key] = OwnerFact(kind, fields, fact.quote.strip())
+        else:
+            quote = earlier.quote
+            if normal(fact.quote) not in normal(quote):
+                quote = f"{quote}\n{fact.quote.strip()}"
+            said[key] = OwnerFact(kind, {**earlier.fields, **fields}, quote)
+    week = [f for f in said.values() if f.kind == EntryKind.HOURS]
+    if week:
+        out.changes.append(sorted(week, key=lambda f: int(f.fields["weekday"])))
+    out.changes += [[f] for f in said.values() if f.kind != EntryKind.HOURS]
+    for none in extraction.nones[:MAX_NONES]:
+        target = _none_target(none, brain)
+        if target is None:
+            out.refused += 1
+        elif none.hedged or is_hedged(none.quote, owner_text):
+            out.hedged += 1
+        elif is_verbatim(none.quote, owner_text):
+            out.nones.append(SaidNoneFact(target, none.quote.strip()))
+    sources = extraction.sources
+    if (
+        sources is not None
+        and is_verbatim(sources.quote, owner_text)
+        and not is_hedged(sources.quote, owner_text)
+    ):
+        out.has_sources = sources.has_sources
+    return out
+
+
+def _none_target(none: NoneOut, brain: Brain) -> NoneTarget | None:
+    """The none as the record names it, or None when it names nothing a none can be:
+    a field that is not an optional field of the kind, or an entry the Brain lacks."""
+    kind = _KIND[none.kind]
+    entry_id: uuid.UUID | None = None
+    if none.entry_name is not None:
+        if none.field is None:
+            return None
+        names: list[tuple[str, uuid.UUID]] = []
+        if kind == EntryKind.SERVICE:
+            names = [(e.name, e.id) for e in brain.services]
+        elif kind == EntryKind.EMPLOYEE:
+            names = [(e.name, e.id) for e in brain.employees]
+        wanted = match_key(kind, {"name": none.entry_name})
+        found = [i for n, i in names if match_key(kind, {"name": n}) == wanted]
+        if len(found) != 1:
+            return None
+        entry_id = found[0]
+    if none.field is not None and none.field not in NONE_FIELDS.get(kind, set()):
+        return None
+    try:
+        return NoneTarget(kind=kind, field=none.field, entry_id=entry_id)
+    except ValueError:
+        return None
+
+
+# --- the question ---------------------------------------------------------------------
+
+
+def chosen(asked: Asked, candidates: Sequence[str]) -> str | None:
+    """The requirement the reply asks (decision 4): the model's pick when it is a
+    candidate; None when there is no candidate. A pick outside them is `off_list`
+    (`is_off_list`): the question is not shown, and the turn falls back to the first."""
+    if asked.asks in candidates:
+        return asked.asks
+    return candidates[0] if candidates else None
+
+
+def is_off_list(asks: str, candidates: Sequence[str]) -> bool:
+    return bool(candidates) and asks not in candidates
+
+
+def shown_text(text: str) -> str:
+    """The question as it is stored and shown: plain, trimmed, at most
+    `MAX_ASK_CHARS` characters. Markdown emphasis and list marks are taken out."""
+    plain = re.sub(r"[*_`#>]+", "", text)
+    lines = [" ".join(line.split()) for line in plain.splitlines()]
+    joined = "\n".join(line for line in lines if line)
+    return joined[:MAX_ASK_CHARS].strip()
+
+
+def claims_a_record(text: str) -> bool:
+    """The reply says it recorded or did something: a first-person verb anywhere, or a
+    passive one at the start of a clause or in a sentence that is not a question."""
+    plain = normal(text)
+    if CLAIMS.search(plain) is not None:
+        return True
+    for found in _PASSIVE_CLAIM.finditer(plain):
+        if _CLAUSE_START.search(plain, 0, found.start()) is not None:
+            return True
+        stop = _SENTENCE_END.search(plain, found.end())
+        if stop is None or stop.group() not in "?":
+            return True
+    return False
+
+
+def asks_a_question(text: str) -> bool:
+    return "?" in text or "؟" in text
+
+
+def asks_more_than_one(text: str) -> bool:
+    """More than one question mark: the reply asks one question (decision of the
+    recording run, 2026-12-05)."""
+    return text.count("?") + text.count("؟") > 1

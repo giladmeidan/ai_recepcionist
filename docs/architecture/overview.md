@@ -73,20 +73,21 @@ Pydantic schemas) only. Imports are checked by `make imports` (import-linter con
 `pyproject.toml`, a stage of `make verify`, so CI runs it too; its tests keep this table and the
 contracts equal and the table acyclic); "brain (read)" is checked (the contract `brain-writes`), the
 other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`,
-the worker and `proposals/suggest.py` (the one file they use) from reaching `proposals/owner.py`, `proposals/review.py`
-or `brain/writes.py`, even through another file.
+the worker, `proposals/suggest.py` (the one file they use) and `onboarding/inferred.py` (where an interview fact that was
+not heard verbatim goes, T203) from reaching `proposals/owner.py`, `proposals/review.py` or `brain/writes.py`, even
+through another file.
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
-only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
+only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module (since T203 it also holds the turn runner, `core/turns.py`, and the event stream, `core/streams.py`, which the receptionist and the setup interview share). Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |
 |---|---|---|---|
 | identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
-| brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
-| proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
+| brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected`. The vertical's requirement catalog (`catalog.py`, loading `packages/domain-schemas/salon-template.json`) and `coverage.py`, pure and never stored: readiness, what is missing, the next question's candidates (ADR-025). `nones.py` reads what the owner said there is none of | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `brain_nones`, what the owner said there is none of (T203, outside the snapshot, written only through `proposals/owner.py`, ADR-025); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
+| proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, which also records and takes back what the owner said there is none of, and the facts said in the interview, T203), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
-| onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
+| onboarding | Setup session and its states (`sessions.py`, `states.py`: one step forward or any back, code only); readiness (`status.py`, from `brain` coverage); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, what was said verbatim to the owner's path, what was inferred to `interview` suggestions through `inferred.py` (in `owner-path`), the decision in `said.py` (ADR-025) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (Phase 2) | identity, audit, snapshots (read), integrations |
@@ -118,15 +119,25 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 
 ## 5. Core data flows
 
-**(a) Owner states a fact in the interview**
+**(a) Owner states a fact in the interview** (T203, ADR-025)
 
-1. Owner sends a message; the web app posts it to `onboarding` with the user's JWT.
-2. The API opens a transaction and sets the auth context; RLS now applies as that user.
-3. `onboarding` calls `llm` with a schema-constrained request to extract candidate facts.
-4. Each fact is validated against the typed schema; invalid ones are dropped and logged.
-5. `proposals` creates a proposal with source = owner, status approved (ADR-010) and applies it
-   to the typed table via `brain`; `audit` records the event, all in one transaction.
-6. The reply streams back with the recorded fact shown and an undo option.
+1. Owner sends a message with a `message_key`; the web app posts it to `onboarding` with the user's JWT.
+   The message is stored as the claim of a turn in one short transaction under the interview's lock (a
+   retried key returns the stored turn; a second send while one runs is 409 `turn_in_progress`).
+2. A task the app holds (90 s) reads the Brain, the nones and the last question, then calls `llm`
+   (`interview-extract`, schema-constrained) with no transaction open. The owner's text and the Brain's
+   values are delimited data.
+3. Code decides (`onboarding/said.py`): a fact whose quote is found verbatim in this message is said; one
+   that is not becomes an `interview` suggestion (`onboarding/inferred.py`, through `proposals/suggest.py`);
+   a hedged fact is dropped. A value that does not validate is refused and counted, never stored as text.
+4. One write transaction: `proposals/owner.py` applies each said fact (found by match key, only the stated
+   fields, the quote on the `proposals` row, one change per entry) and each said none (`brain_nones`, no
+   `proposals` row), with their audit events, through `brain/writes.py`.
+5. `brain` coverage runs again; code takes the top three candidates of the session's state, and `llm`
+   (`interview-ask`, streamed) words one question. A pick outside them counts as the first; a question that
+   claims a record or asks two things is replaced by the catalog's hint.
+6. The ending is stored (the reply, or a failure code, with what was recorded either way). The screen shows
+   what was recorded from the rows, each with an undo (T201's change undo, or the none's undo).
 
 **(b) Website ingestion to proposals to approval**
 
@@ -210,10 +221,15 @@ Each is testable, and a violating change must fail CI or a named test.
    (`tests/tenant-isolation`).
 3. No user-serving request path uses the service-role key or any RLS-bypassing role.
 4. The model never writes to the database; model output reaches data only through validated
-   proposals or tool calls executed by application code.
+   proposals or tool calls executed by application code (and a none the owner said verbatim, through the
+   owner's path: ADR-025).
 5. Facts from websites and files enter as `proposed` and change nothing until approved; model
    confidence never alters status. Every change of the Brain goes through `proposals` and leaves a row there
-   in the same transaction; `sources` and the worker cannot import the owner's path (ADR-024).
+   in the same transaction; `sources` and the worker cannot import the owner's path (ADR-024). An interview fact
+   takes the owner's path only when its quote is found verbatim in the owner's message; any other is an
+   `interview` suggestion (ADR-025). One exception: what the owner said there is none of (`brain_nones`) is
+   written and undone through `proposals/owner.py`, with an audit event each way, but leaves no `proposals` row:
+   it is not an entry (ADR-025, decision 4).
 6. A snapshot is never mutated; the application role cannot update or delete snapshot rows.
 7. A conversation's `snapshot_id` is set at creation and never changes.
 8. A customer is told an action succeeded only after the external system confirmed it.
@@ -239,6 +255,9 @@ Each is testable, and a violating change must fail CI or a named test.
 | Business Brain | The structured, versioned, approved knowledge about one business: typed tables plus a few long-tail facts. |
 | Proposal | A record of a suggested change to the Brain, with target, value, source, confidence, status and actor. |
 | Fact | A single piece of business knowledge held in the Brain, with provenance. |
+| Requirement catalog | The vertical template's list of what the Brain should know, each with a tier, a group, dependencies and what satisfies it; data in `packages/domain-schemas` (ADR-025). |
+| Coverage | What the catalog says about one Brain: per requirement answered, none, waiting, missing or not applicable; readiness and the next question's candidates. Computed every time, never stored. |
+| None | What the owner said there is none of (`brain_nones`); counts as answered, never reaches the snapshot. |
 | Snapshot | An immutable compiled copy of the approved Brain and receptionist configuration, published for use. |
 | Conversation core | The channel-agnostic receptionist logic in the API that handles one turn at a time. |
 | Channel | A way customers reach the receptionist: playground, simulation, web chat, WhatsApp (M2), voice (M4). A business chooses which are enabled. |

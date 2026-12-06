@@ -258,6 +258,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/brain/nones/{none_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Brain None
+         * @description Take back what the owner said there is none of (T203): the record is deleted,
+         *     and the setup asks it again. 404 for one that is gone or another business's.
+         */
+        post: operations["undo_brain_none"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain/policies": {
         parameters: {
             query?: never;
@@ -417,6 +438,121 @@ export interface paths {
          * @description One customer message, answered as an event stream (see `events.py`).
          */
         post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Onboarding Status
+         * @description How ready the Brain is: the percent, per group, and what is still missing (the
+         *     critical ones apart, for the publish warning).
+         */
+        get: operations["get_onboarding_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Interview
+         * @description The interview: each turn's message, the reply and the requirement it asked, or
+         *     the failure code, and what the turn recorded, read from the records.
+         */
+        get: operations["get_interview"];
+        put?: never;
+        /**
+         * Send Interview Message
+         * @description One owner's answer, recorded, then the next question as an event stream.
+         *     Starts the setup if it had not started.
+         */
+        post: operations["send_interview_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Onboarding Session
+         * @description The setup's session: its state (`created` before it starts), whether the owner
+         *     has a website or a price list, and what they put off.
+         */
+        get: operations["get_onboarding_session"];
+        put?: never;
+        /**
+         * Start Onboarding
+         * @description Start the setup in `discovery`, or return the session that is already there.
+         *     Safe to repeat.
+         */
+        post: operations["start_onboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/session/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip Requirement
+         * @description Put one requirement off ("לא עכשיו"): it stays missing and is asked last. Starts
+         *     the setup if it had not started. Safe to repeat.
+         */
+        post: operations["skip_requirement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/session/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Onboarding State
+         * @description Move the setup one step forward or any step back, from the state the caller
+         *     saw.
+         */
+        post: operations["move_onboarding_state"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1047,7 +1183,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -1133,6 +1269,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** GroupReadiness */
+        GroupReadiness: {
+            /** Done */
+            done: number;
+            /** Group */
+            group: string;
+            /** Total */
+            total: number;
         };
         /** HealthResponse */
         HealthResponse: {
@@ -1230,6 +1375,114 @@ export interface components {
             /** Weekday */
             weekday?: number | null;
         };
+        /** InterviewDone */
+        InterviewDone: {
+            turn: components["schemas"]["InterviewTurn"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+        };
+        /**
+         * InterviewEvent
+         * @description The schema of every event of the stream.
+         */
+        InterviewEvent: components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
+        /** InterviewFailed */
+        InterviewFailed: {
+            turn: components["schemas"]["InterviewTurn"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "failed";
+        };
+        /**
+         * InterviewMessage
+         * @description `message_key` is the caller's idempotency key: the same key never asks the model
+         *     again. The text is 1 to 2,000 characters, not blank, with no control character
+         *     other than a line break or a tab.
+         */
+        InterviewMessage: {
+            /**
+             * Message Key
+             * Format: uuid
+             */
+            message_key: string;
+            /** Text */
+            text: string;
+        };
+        /** InterviewPartial */
+        InterviewPartial: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "partial";
+        };
+        /**
+         * InterviewTurn
+         * @description One turn as stored. `reply` and `asked` when it replied; `failure_code` when it
+         *     failed. A reply with `fallback` (a code) has no text: the model's question was
+         *     refused or did not come, and the screen shows the catalog's own hint for `asked`
+         *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
+         *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
+         *     `refused` are counts.
+         */
+        InterviewTurn: {
+            /** Asked */
+            asked?: string | null;
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["RecordedChange"][];
+            /** Failure Code */
+            failure_code?: string | null;
+            /** Fallback */
+            fallback?: string | null;
+            /**
+             * Nones
+             * @default []
+             */
+            nones: components["schemas"]["RecordedNone"][];
+            /** Owner Text */
+            owner_text: string;
+            /**
+             * Refused
+             * @default 0
+             */
+            refused: number;
+            /** Reply */
+            reply?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "replied" | "failed";
+            /**
+             * Suggestions
+             * @default 0
+             */
+            suggestions: number;
+            /** Turn */
+            turn: number;
+        };
+        /**
+         * InterviewView
+         * @description `open_question`: what the owner is asked now, the one the next answer is read
+         *     against (`question.py`); null when the step has nothing left to ask.
+         */
+        InterviewView: {
+            open_question: components["schemas"]["OpenQuestion"] | null;
+            /** Running */
+            running: boolean;
+            /** Turns */
+            turns: components["schemas"]["InterviewTurn"][];
+        };
         /**
          * LiveSnapshot
          * @description The live version without its document, or `None`: never published.
@@ -1304,6 +1557,21 @@ export interface components {
              */
             id: string;
         };
+        /** MissingRequirement */
+        MissingRequirement: {
+            /** Blocked By */
+            blocked_by: string[];
+            /** Group */
+            group: string;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "missing" | "waiting";
+            tier: components["schemas"]["Tier"];
+        };
         /** NotApproved */
         NotApproved: {
             /**
@@ -1320,6 +1588,58 @@ export interface components {
          * @enum {string}
          */
         NotApprovedReason: "decided" | "incomplete" | "entry_deleted" | "several_entries" | "suggestions_differ" | "replaces_value" | "duplicate_entry" | "entry_limit_reached";
+        /**
+         * OnboardingSession
+         * @description The session as the screen reads it. A business with no session is `created`,
+         *     with no start time.
+         */
+        OnboardingSession: {
+            /** Has Sources */
+            has_sources: boolean | null;
+            /** Skipped */
+            skipped: string[];
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["OnboardingState"];
+        };
+        /**
+         * OnboardingState
+         * @enum {string}
+         */
+        OnboardingState: "created" | "discovery" | "sources" | "review" | "preferences" | "ready";
+        /**
+         * OnboardingStatus
+         * @description `percent` is rounded down: 100 means every requirement that applies is done.
+         */
+        OnboardingStatus: {
+            /** Candidates */
+            candidates: string[];
+            /** Critical By None */
+            critical_by_none: string[];
+            /** Done */
+            done: number;
+            /** Groups */
+            groups: components["schemas"]["GroupReadiness"][];
+            /** Missing */
+            missing: components["schemas"]["MissingRequirement"][];
+            /** Missing Critical */
+            missing_critical: string[];
+            /** Percent */
+            percent: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * OpenQuestion
+         * @description `requirement`: a catalog id, or `setup.sources`. `text`: the reply's words when
+         *     the question is the model's; null when the screen shows the catalog's hint.
+         */
+        OpenQuestion: {
+            /** Requirement */
+            requirement: string;
+            /** Text */
+            text: string | null;
+        };
         /**
          * Origin
          * @description The approved suggestion behind an entry that is in the Brain now: the last one
@@ -1531,6 +1851,49 @@ export interface components {
             snapshot: components["schemas"]["SnapshotSummary"];
         };
         /**
+         * RecordedChange
+         * @description One Brain row an owner's change of this turn wrote: the entry as the change left
+         *     it (`after`), the owner's words, and whether the change was undone since.
+         */
+        RecordedChange: {
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Change Id
+             * Format: uuid
+             */
+            change_id: string;
+            /** Entry Id */
+            entry_id: string | null;
+            kind: components["schemas"]["EntryKind"];
+            /** Quote */
+            quote: string | null;
+            /** Undone */
+            undone: boolean;
+        };
+        /**
+         * RecordedNone
+         * @description A none this turn wrote. `undone`: it is gone (its kind and field with it).
+         */
+        RecordedNone: {
+            /** Entry Id */
+            entry_id: string | null;
+            /** Field */
+            field: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EntryKind"] | null;
+            /** Quote */
+            quote: string | null;
+            /** Undone */
+            undone: boolean;
+        };
+        /**
          * ReplyLength
          * @enum {string}
          */
@@ -1608,6 +1971,14 @@ export interface components {
             updated_at: string;
         };
         /**
+         * Skip
+         * @description The requirement the owner puts off ("לא עכשיו").
+         */
+        Skip: {
+            /** Requirement */
+            requirement: string;
+        };
+        /**
          * SnapshotSummary
          * @description A snapshot without its document. `is_live` says whether the pointer is on it.
          */
@@ -1681,6 +2052,14 @@ export interface components {
             /** Version */
             version?: number | null;
         };
+        /**
+         * StateMove
+         * @description `from_state` is the state the caller saw; the move applies only from there.
+         */
+        StateMove: {
+            from_state: components["schemas"]["OnboardingState"];
+            to_state: components["schemas"]["OnboardingState"];
+        };
         /** StoredReply */
         StoredReply: {
             /**
@@ -1713,6 +2092,11 @@ export interface components {
              */
             type: "text";
         };
+        /**
+         * Tier
+         * @enum {string}
+         */
+        Tier: "critical" | "useful";
         /**
          * TurnView
          * @description One turn as a page or a test reads it. `actions` are the stored `action` events
@@ -3288,6 +3672,81 @@ export interface operations {
             };
         };
     };
+    undo_brain_none: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                none_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     save_policies: {
         parameters: {
             query?: never;
@@ -4010,6 +4469,550 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_onboarding_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStatus"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_interview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    send_interview_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewMessage"];
+            };
+        };
+        responses: {
+            /** @description A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["InterviewEvent"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description turn_in_progress: the setup agent is still answering the last message (or this one), or conversation_full. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description receptionist_busy: too many turns (the receptionist's and the setup agent's) are running for this business or in this process. Nothing was stored; try again shortly (`Retry-After`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_onboarding_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_onboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    skip_requirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Skip"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    move_onboarding_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StateMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the state is not from_state any more) or not_allowed (only one step forward or a step back). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -19,13 +19,13 @@ and a claim that cannot commit, is an ordinary JSON error, nothing is stored for
 no model is asked. (`UserSessionDep` stays in the signature: it checks the token and
 keeps every route under the rule that it is served through the user's session.) Inside
 that block, after the member is known and before anything is stored, the turn takes a
-slot of `runner.TurnRunner`: at most `MAX_RUNNING_PER_BUSINESS` turns per business and
-`MAX_RUNNING_TURNS` per process, else 429 `receptionist_busy` and nothing is stored
+slot of `core.turns.TurnRunner`: at most `MAX_RUNNING_PER_BUSINESS` turns per business
+and `MAX_RUNNING_TURNS` per process, else 429 `receptionist_busy` and nothing is stored
 (review S1). The model is checked first (`LLMDep`: 503 `model_unavailable`, nothing
-stored). The turn then runs in a task the app holds (`runner.TurnRunner`), up to 90 s,
-which the stream only listens to: a browser that leaves cancels nothing. Its events
-reach the response through an `EventChannel`. A repeated `message_key` never asks the
-model again: its stream is just the one closing event with the stored turn.
+stored). The turn then runs in a task the app holds (`core.turns.TurnRunner`), up to
+90 s, which the stream only listens to: a browser that leaves cancels nothing. Its
+events reach the response through an `EventChannel`. A repeated `message_key` never
+asks the model again: its stream is just the one closing event with the stored turn.
 
 THE STREAM never raises and never carries exception text: whatever goes wrong inside it
 ends the body quietly (the class name is logged), and the turn's own failure is the
@@ -49,6 +49,7 @@ from aibos_api.core.openapi import (
     EVENT_STREAM,
     event_stream_response,
 )
+from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import events
@@ -74,7 +75,6 @@ from aibos_api.modules.receptionist.models import (
     Inbound,
     TurnView,
 )
-from aibos_api.modules.receptionist.runner import Slot, TurnRunner
 from aibos_api.modules.receptionist.turn import finish_turn
 
 _log = logging.getLogger("aibos_api.modules.receptionist")

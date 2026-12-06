@@ -5,6 +5,12 @@
 Accepted, 4 December 2026 (approved with the T201 brief). Builds on ADR-004 and ADR-010 (which carry a dated note) and
 ADR-022 (the Brain's `source` widens, as it said it would; note there).
 
+T203, 6 December 2026 (ADR-025): the "Revisit when" about T203 is answered. T203 adds no second write path: the
+interview writes what the owner said through `proposals/owner.py` (`say_facts`, the quote kept on each row, decision 6)
+and what it inferred through `proposals/suggest.py` from `onboarding/inferred.py`, which joins the `owner-path` contract.
+The one exception is the "owner said none" record (`brain_nones`): written and undone through `proposals/owner.py` with
+an audit event each way, it leaves no `proposals` row (ADR-025, decision 4).
+
 ## Context
 
 T201 lets the owner review what the setup agent suggests and see where every fact came from. Suggestions come from a

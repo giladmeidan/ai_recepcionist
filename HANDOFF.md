@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-05.
+`docs/process/gotchas.md`. Last updated: 2026-12-06.
 
 ## Where we are
 
@@ -22,6 +22,11 @@ approves, edits, rejects or approves many at once, edits by form, and can undo t
 Since T213 the page is three tabs (suggestions, facts, changes), with suggestions folded by category and one facts section at a time with search. Nothing makes suggestions yet but `make demo-proposals` (guide: `docs/runbooks/review-suggestions.md`).
 Every Brain write goes through the `proposals` module (ADR-024).
 
+**The owner is interviewed (T203).** A new business lands on "סוכן הקמה" (`/businesses/<id>/setup`): the agent asks in
+Hebrew, each answer is recorded at once with the owner's words and an undo, the Brain panel shows readiness and "עדיין
+חסר", and a reload carries on. Publishing with critical facts missing warns first. Each answer is two Haiku calls. Rules:
+ADR-025 (catalog, computed coverage, said or inferred). `make eval EVAL_ARGS="--set interview"`: 20 cases, 60/60.
+
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" (`/businesses/<id>/playground`) it answers in Hebrew
 from the version the chat is pinned to, says when it does not know, takes a message or hands off, and shows the facts and
 actions behind each reply. Nobody is notified of a message or a handoff yet (Phase 3). It calls real Haiku: `make start`
@@ -33,28 +38,22 @@ today's receptionist. `make eval` refuses while an older `.env` says `EVAL_BUDGE
 
 ## In flight
 
-Nothing is being built. The migration slot is free.
+Nothing is being built. The migration slot is free (T203's migration is merged).
 
-## What changed on 2026-12-02: the process
+## The process (2026-12-02, and PR #97 on 2026-12-05)
 
-Read `docs/process/workflow.md`, "Two tracks" and "Sizing and slicing", if you worked here before. In short:
-
-- One task is one thing the owner can try. The 400-line limit is gone.
-- Two tracks. Fast: one-page brief, builder, one reviewer, CI. Full, for database permissions, sign-in, customer data
-  and AI actions: planner, panel, verifier.
-- Review minors never become board rows. Hardening waits in `tasks/BEFORE_PILOT.md`.
-- The green CI run is the evidence for the gate. Nobody pastes or repeats `make verify`, and no docs pull request
-  follows a merge.
-- Task files and this file have line limits.
+Read `docs/process/workflow.md` ("Two tracks", "Sizing and slicing") and `docs/process/testing.md` ("Running tests as an
+agent"): one task is one thing the owner can try; no local `make verify`, CI runs the gate on a draft PR while review runs;
+review minors never become board rows; task files and this file have line limits.
 
 ## Next
 
-**T203**, be interviewed: full track, the biggest row, and it takes the migration slot. The planner writes its brief and the
-owner must say yes to it. Read `docs/plan/phase-2-plan.md` first (the owner's nine decisions and each task's notes), and
-"Said or inferred" in `tasks/BEFORE_PILOT.md`. Two product plan edits from T201 go with T203's: the `undone` status and the
-proposals endpoints.
+**T206**, upload a price list: full track, takes the migration slot. The owner approves its brief, says yes or no to write
+grants for the job role, and gives a price list or agrees to an invented one. Read `docs/plan/phase-2-plan.md` (T206's
+notes). T211 (Config screen) may run beside it if the briefs show disjoint files. Agents: one turn of the setup chat
+costs money; use the e2e scripted model, and the paid runs are the orchestrator's.
 
 ## Waiting on the owner
 
 The list is on the board: a monthly spend limit in the Anthropic console, whether the web
-chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102, T105 and T201, who may read test chats, and what each Phase 2 task needs.
+chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102, T105, T201 and T203, who may read test chats, and what each Phase 2 task needs.

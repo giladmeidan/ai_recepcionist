@@ -185,6 +185,15 @@ async def undo_brain_change(
     await owner.undo_change(session, business_id, change_id)
 
 
+@brain_router.post("/nones/{none_id}/undo", status_code=204, responses=_WRITE)
+async def undo_brain_none(
+    business_id: UUID, none_id: UUID, session: UserSessionDep
+) -> None:
+    """Take back what the owner said there is none of (T203): the record is deleted,
+    and the setup asks it again. 404 for one that is gone or another business's."""
+    await owner.undo_none(session, business_id, none_id)
+
+
 # --- what was suggested ---------------------------------------------------------------
 
 router = APIRouter(prefix="/v1/businesses/{business_id}/proposals", tags=["proposals"])

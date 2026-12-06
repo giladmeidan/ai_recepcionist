@@ -1,0 +1,271 @@
+{
+  "$defs": {
+    "AskedIn": {
+      "description": "The onboarding states that ask questions, as `onboarding_sessions.state` names\nthem (product plan 8.1, lower case).",
+      "enum": [
+        "discovery",
+        "preferences"
+      ],
+      "title": "AskedIn",
+      "type": "string"
+    },
+    "Check": {
+      "description": "The closed list of what a requirement can be satisfied by, beyond one field.\n`coverage` holds the meaning of each.",
+      "enum": [
+        "has_service",
+        "every_service_priced",
+        "every_service_has_duration",
+        "has_employee",
+        "every_employee_has_specialties",
+        "has_faq",
+        "weekday_known",
+        "has_policy"
+      ],
+      "title": "Check",
+      "type": "string"
+    },
+    "CheckIs": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "arg": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arg"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "title": "CheckIs",
+      "type": "object"
+    },
+    "FieldEquals": {
+      "additionalProperties": false,
+      "description": "Applies when the one-row entry exists and its field, in JSON form, equals\n`equals`. No entry: it does not apply.",
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "title": "Equals"
+        }
+      },
+      "required": [
+        "field",
+        "equals"
+      ],
+      "title": "FieldEquals",
+      "type": "object"
+    },
+    "FieldIs": {
+      "additionalProperties": false,
+      "description": "Satisfied when the field of the one-row entry has a value.",
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "FieldIs",
+      "type": "object"
+    },
+    "Group": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "Group",
+      "type": "object"
+    },
+    "Predicate": {
+      "description": "The closed list of named conditions for `applies_if`.",
+      "enum": [
+        "has_service",
+        "has_employee"
+      ],
+      "title": "Predicate",
+      "type": "string"
+    },
+    "PredicateIs": {
+      "additionalProperties": false,
+      "properties": {
+        "predicate": {
+          "$ref": "#/$defs/Predicate"
+        }
+      },
+      "required": [
+        "predicate"
+      ],
+      "title": "PredicateIs",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        },
+        "group": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Group",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AskedIn"
+        },
+        "depends_on": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$",
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "applies_if": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredicateIs"
+            },
+            {
+              "$ref": "#/$defs/FieldEquals"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Applies If"
+        },
+        "satisfied_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldIs"
+            },
+            {
+              "$ref": "#/$defs/CheckIs"
+            }
+          ],
+          "title": "Satisfied By"
+        },
+        "source_usually_answers": {
+          "title": "Source Usually Answers",
+          "type": "boolean"
+        },
+        "hint": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$",
+          "title": "Hint",
+          "type": "string"
+        },
+        "why": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$",
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tier",
+        "group",
+        "state",
+        "satisfied_by",
+        "source_usually_answers",
+        "hint",
+        "why"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "Tier": {
+      "enum": [
+        "critical",
+        "useful"
+      ],
+      "title": "Tier",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A vertical's template. Requirements keep their order: it breaks ties between\ncandidates of the same rank, and it is the order of every list `coverage` makes.",
+  "properties": {
+    "vertical": {
+      "title": "Vertical",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/Group"
+      },
+      "minItems": 1,
+      "title": "Groups",
+      "type": "array"
+    },
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/Requirement"
+      },
+      "minItems": 1,
+      "title": "Requirements",
+      "type": "array"
+    }
+  },
+  "required": [
+    "vertical",
+    "version",
+    "groups",
+    "requirements"
+  ],
+  "title": "Catalog",
+  "type": "object"
+}

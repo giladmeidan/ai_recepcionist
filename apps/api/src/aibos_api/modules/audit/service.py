@@ -52,6 +52,8 @@ class AuditAction(StrEnum):
     BRAIN_ENTRY_UPDATED = "brain_entry.updated"
     BRAIN_ENTRY_DELETED = "brain_entry.deleted"
     BRAIN_CHANGE_UNDONE = "brain_change.undone"
+    BRAIN_NONE_RECORDED = "brain_none.recorded"
+    BRAIN_NONE_UNDONE = "brain_none.undone"
     PROPOSAL_SUGGESTED = "proposal.suggested"
     PROPOSAL_SUPERSEDED = "proposal.superseded"
     PROPOSAL_APPROVED = "proposal.approved"
@@ -60,6 +62,10 @@ class AuditAction(StrEnum):
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
     MESSAGE_TAKEN = "message.taken"
     HANDOFF_REQUESTED = "handoff.requested"
+    ONBOARDING_STARTED = "onboarding.started"
+    ONBOARDING_STATE_MOVED = "onboarding.state_moved"
+    ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
+    ONBOARDING_SKIPPED = "onboarding.skipped"
 
 
 class AuditTarget(StrEnum):
@@ -70,10 +76,12 @@ class AuditTarget(StrEnum):
     USER = "user"
     BRAIN_ENTRY = "brain_entry"
     BRAIN_CHANGE = "brain_change"  # the `change_id` of one owner's save
+    BRAIN_NONE = "brain_none"  # a row of `brain_nones`
     PROPOSAL = "proposal"
     SNAPSHOT = "snapshot"
     MESSAGE_TAKEN = "message_taken"
     HANDOFF = "handoff"
+    ONBOARDING_SESSION = "onboarding_session"  # its id is the business's
 
 
 AuditValue = str | int | bool | None

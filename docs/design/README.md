@@ -96,7 +96,7 @@ Status pills are always text colour on its own soft fill (for example warning te
 Built so far: two frames.
 
 - **Sidebar** (T073), on every page of a business: the product, the business with its city (its category
-  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "מוח עסקי" (T102, T201; with the badge of what waits, for who can decide), "שיחת ניסיון" (T105),
+  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "סוכן הקמה" (T203), "מוח עסקי" (T102, T201; with the badge of what waits, for who can decide), "שיחת ניסיון" (T105),
   "כל העסקים" after the groups (the way back to the businesses list, not in the design), then, above the
   language switch, "החשבון שלי" (an item like "כל העסקים") and a quiet "התנתקות" button (T075; the design has
   neither). The language switch is where the design has the receptionist status. 232 px from 768 px up. On a
@@ -132,7 +132,7 @@ Built so far: two frames.
 |---|---|---|---|---|
 | 0 | Flow map: setup state machine to screens | [Main](screens/Main.dc.html) | onboarding states | reference only |
 | 1 | Create business | [Onboarding](screens/Onboarding.dc.html) | WS-2, create business | T046 |
-| 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | Phase 2 |
+| 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206/T207 the sources and the suggestions in the chat |
 | 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms), T201, T213 (at `/businesses/<id>/details`, after the owner's mockup of 2026-12-05 in `tasks/evidence/T213/`: a small version bar with the publish button, three counters, and three tabs by `?view=`: what waits (conflicts first as cards, then the groups of ADR-010 folded, each suggestion a line that opens, one sticky bulk bar), the facts one section at a time (`&section=`) as a table with its source and quote and a search, the last five changes with an undo; no filters or source list) |
 | 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
@@ -144,6 +144,36 @@ Built so far: two frames.
 Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
 customer chat): build them in the same style from these tokens and patterns, and say in the task
 file that no design exists so the owner can review the look.
+
+## The Setup screen as built (T203)
+
+The design's layout: the title with the step and the moves at the end, the stepper, then the chat (3 parts) beside the
+Brain's panel (2 parts), which goes below the chat on a phone. The chat's bubbles are the design's (the agent's on the
+raised surface with its name in the accent, the owner's on the accent's faint fill with its border). Differences, each
+decided by the brief:
+
+- **D4, the stepper:** the plan's five states (היכרות, מקורות, סקירה, העדפות, מוכן לפרסום), not the design's nine.
+  "לשלב הבא" and "לשלב הקודם" move it; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
+  The line between two steps is drawn only where the five fit in one row; a narrow window wraps the steps without it.
+  After a move the focus goes to "שלב N מתוך 5" under the title, which a screen reader reads with the step's name.
+- **D3, what an answer recorded:** under the owner's bubble, "נרשם במוח העסקי", each change and each "there is none"
+  with the owner's words and its own "ביטול". The design's "הצעות חדשות לאישור" cards are not built: what the owner
+  said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
+- **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" under the last one. A step
+  that asks nothing (מקורות, סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
+  no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
+- **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
+  facts, not a percent), each group's count with its bar (emerald when complete, amber otherwise), and "עדיין חסר" as
+  a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
+  critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
+  then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
+- **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T206,
+  T207), the sidebar's version status.
+- **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
+  lists the critical requirements still missing, and apart what the owner said there is none of, with "לפרסם בכל זאת",
+  "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
+  moves the setup back to the step that asks the first critical item still missing (from מוכן לפרסום), and opens
+  the setup screen there.
 
 ## Recurring patterns
 

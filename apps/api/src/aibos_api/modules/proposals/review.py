@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.coverage import OpenSuggestion
 from aibos_api.modules.brain.models import Entry, EntryData, EntryKind, Source
 from aibos_api.modules.brain.service import (
     READERS,
@@ -166,6 +167,30 @@ async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> int:
         {"business_id": business_id},
     )
     return int(found or 0)
+
+
+async def open_suggestions(
+    session: AsyncSession, business_id: uuid.UUID
+) -> list[OpenSuggestion]:
+    """The waiting suggestions as coverage reads them (T203): the kind, the entry each
+    is about now (found live, as an approval would find it; None for a new one or a
+    one-row kind) and the fields it states. Any member."""
+    await require_role(session, business_id, READERS)
+    known = await _known(session, business_id, TABLES)
+    result = await session.execute(
+        text(
+            "select id, kind, entry_id, match_key, suggested from public.proposals "
+            "where business_id = :business_id and status = 'proposed' "
+            "order by created_at, id"
+        ),
+        {"business_id": business_id},
+    )
+    found = []
+    for row in result.mappings().all():
+        suggested = _suggested(row)
+        entry = known.target(suggested).entry
+        found.append(OpenSuggestion(suggested.kind, id_of(entry), suggested.fields))
+    return found
 
 
 async def read_proposals(

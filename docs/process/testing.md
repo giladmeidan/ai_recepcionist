@@ -316,7 +316,9 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   app with a **scripted model**, so a run can never build the real Claude port, read `ANTHROPIC_API_KEY` (the
   command also unsets it) or spend. The script answers by a few words of what the spec writes, streams in small
   pieces, fails once for one text, streams one text slowly (for a reload or a second tab in the middle of a
-  turn), and never offers to book; a new behaviour of the chat needs a word in that file), the web app as a production build (`next start`), a small stub that
+  turn), and never offers to book; a new behaviour of the chat needs a word in that file. The setup agent's two calls
+  are scripted there too, by their `purpose` (T203): the extraction records "אין לנו אתר", "בחולון" and "תספורת נשים
+  <price>" as the owner said them, "תקלה" fails once, and the question is about the first candidate), the web app as a production build (`next start`), a small stub that
   answers every `/v1` write with 503 and passes reads to the API (so a details page opens and its save fails: T102), and a second `next start` of the same build whose `API_BASE_URL`
   is the stub. The stub exists because a save is a server action: it runs on the Next server,
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
@@ -343,7 +345,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  thirteen sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  fifteen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
   kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
   other session.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail
@@ -374,7 +376,11 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   foreign saves and the delete by keyboard), and the password recovery journey (T092): sign up, sign out,
   "Forgot your password?", ask for the link, open the emailed link from Mailpit in the same browser, choose
   a new password, "Continue", sign out, the old password is refused and the new one works, and the used
-  link leads back to the request page with its notice. Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
+  link leads back to the request page with its notice; and the setup agent (T203, `setup.spec.ts`): start, an answer
+  recorded under it with the owner's words, the readiness and "still missing", undo, reload, another browser, "לא
+  עכשיו", a failed turn tried again, a 503 that keeps the text, the steps and a stale move, then in English at 375 and
+  1280 px by keyboard to READY, and the publish warning of "מוח עסקי" (and none when nothing critical is missing).
+  Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
 
 ### Rules that keep the layers honest
 

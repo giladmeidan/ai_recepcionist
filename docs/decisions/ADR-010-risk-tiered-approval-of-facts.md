@@ -8,6 +8,8 @@ T101, 2 December 2026 (ADR-022): until `proposals` exists (T201) an owner-stated
 
 T201, 4 December 2026 (ADR-024): the proposal row and the undo exist. "The application, not the model, sets source and status" is now also kept by the database: a row whose source is not `owner` always has `suggested` and is never `undone`, `owner` is only `approved` or `undone`, and `approved` names `decided_by`. The check takes any uuid there, so a job is kept out only with its grant: T206's policy and column grant must require status `proposed`, no `owner` source and no `decided_by`. The checks are in ADR-024.
 
+T203, 6 December 2026 (ADR-025): "facts the owner states directly in the interview" means facts whose quote is found verbatim in that turn's message (NFC, invisible marks removed, white space collapsed). Any other fact the interview gives is an `interview` suggestion that needs review, and a hedged one records nothing. What the owner said there is none of (`brain_nones`) is trusted the same way, outside the Brain's tables and the snapshot. The risk above is narrowed, not removed: a verbatim quote proves the words were said, not that the model read them right, so the echo and the undo stay the defence.
+
 ## Context
 
 v1.0 required owner approval of every fact. For facts the owner has just said or typed, that is

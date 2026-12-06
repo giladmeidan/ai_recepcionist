@@ -8,6 +8,8 @@ import { detailsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { DetailsOverview } from "../../../../../components/details-overview";
 import { routing } from "../../../../../i18n/routing";
+import { loadReadiness } from "../../../../../setup/load";
+import { publishWarning } from "../../../../../setup/view";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
 // The tab and the section of the facts (`business/details-view.ts`).
@@ -27,7 +29,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DetailsPage({ params, searchParams }: PageProps) {
   const { locale, id } = await businessParams(params);
   const { view, section } = viewOf(await searchParams);
-  const [details, review] = await Promise.all([loadDetails(locale, id), loadReview(locale, id)]);
+  // How ready the Brain is, for the publish warning (T203): without it the button publishes at once, as before.
+  const [details, review, readiness] = await Promise.all([
+    loadDetails(locale, id),
+    loadReview(locale, id),
+    loadReadiness(locale, id),
+  ]);
   if (details.status === "error") {
     const t = await getTranslations({ locale, namespace: "Details" });
     return <DetailsLoadError locale={locale} title={t("title")} path={detailsPath(id)} />;
@@ -43,6 +50,7 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
       approved={approved}
       view={view}
       section={section}
+      warning={publishWarning(readiness)}
     />
   );
 }
