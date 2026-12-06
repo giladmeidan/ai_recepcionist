@@ -174,7 +174,7 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
   0.80; durations, staff, FAQs and page attribution reported only; injection 3 of 3. The baseline is 1.00 everywhere because the documents are
   invented and clean: it shows no headroom, and no real salon file (Q2's samples) has been tried.
 - Ran: `pytest apps/api apps/workers packages` 1993 passed, 1 skipped; `make tenant-isolation` 983 passed, 33 skipped (the tables not on `real`);
-  `make integration` (see the report); `make lint`, `typecheck`, `imports` 21 kept, `contract-check` in sync; `make llm-replay` 35 passed.
+  `make integration` 1725 passed, 5 failed (the adapter named in `app.py`, a docstring, the demo's rejected one, the worker's job table: fixed, the five files run again, 134 passed; not the whole stage again); `make lint`, `typecheck`, `imports` 21 kept, `contract-check` in sync; `make llm-replay` 35 passed.
   Not run: `make e2e` (step 4), `make verify`. Migration not applied to the shared stack.
 
 ---
