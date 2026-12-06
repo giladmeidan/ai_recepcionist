@@ -1,6 +1,6 @@
 # Reading uploaded documents (PDF, DOCX, TXT, CSV) for T206
 
-Last verified: 2026-12-06 (task T206 step 1: pypdf 7.2.0, pdfminer.six 20260107, python-docx 1.2.0, lxml 6.2.1, run on
+Last verified: 2026-12-06 (task T206 step 1: pypdf 7.2.0, pdfminer.six 20260107, python-bidi 0.6.12, python-docx 1.2.0, lxml 6.2.1, run on
 the invented fixtures in `apps/api/tests/fixtures/documents/`; versions and licences read from PyPI JSON the same day)
 
 ## Use this when
@@ -10,12 +10,13 @@ suggestion's quote from a PDF does not match.
 ## Versions
 - pypdf 7.2.0 (2026-11-26), BSD-3-Clause, Python >=3.10. The `crypto` extra brings `cryptography` (already in the lock).
   [PyPI pypdf](https://pypi.org/project/pypdf/)
-- pdfminer.six 20260107, MIT, Python >=3.10. [PyPI pdfminer.six](https://pypi.org/project/pdfminer.six/)
+- pdfminer.six 20260107, MIT, Python >=3.10; brings charset-normalizer. [PyPI pdfminer.six](https://pypi.org/project/pdfminer.six/)
+- python-bidi 0.6.12 (2026-10-20), LGPL (classifier), Python >=3.10, a Rust extension with wheels. [PyPI python-bidi](https://pypi.org/project/python-bidi/)
 - python-docx 1.2.0 (2025-06-16), MIT; lxml 6.2.1 (2026-11-30), BSD-3-Clause. [PyPI python-docx](https://pypi.org/project/python-docx/)
-- Not used and not added: chardet or charset-normalizer (the two text encodings we accept are tried in order, see below).
+- Not used directly: chardet or charset-normalizer (the two text encodings we accept are tried in order, see below).
 
 ## Hebrew reading order in PDFs: the comparison
-Three invented 3-page fixtures, 11 lines, from three producers (Chrome's Skia/PDF, macOS Quartz, ReportLab with the
+Three invented 3-page fixtures, 11 lines (a 12th, with brackets, was added after this table was measured), from three producers (Chrome's Skia/PDF, macOS Quartz, ReportLab with the
 glyphs stored in visual order). A line counts as right when it equals the invented line, spaces collapsed.
 
 | Reader | Chrome | Quartz | ReportLab (visual) |
@@ -38,12 +39,26 @@ What each does, measured:
   bidirectional algorithm to each such line (right-to-left base) gave the invented line exactly, 33 of 33.
 - Speed on a 30-page, 60,000-character PDF of Latin text: pypdf 0.02 s, pdfminer.six 0.23 s (this machine, one run).
 
-**Status, step 1: OPEN.** Neither library alone gives reading order for Hebrew PDFs. The way found that does (pdfminer.six plus
-a bidirectional reordering) needs a second dependency for reading and a third for the reordering (python-bidi 0.6.12 was used
-for the check; its PyPI page lists no licence), or our own reordering code, none named in T206's brief. It was checked on
-three producers on one laptop only; Word and LibreOffice, the producers most Israeli price lists come from, were not
-available and were not tried; the owner's samples (question 2) were not provided. Until decided, `parsing.py` uses pypdf plain
-(the one the brief names), and `test_a_pdf_reads_in_reading_order` is `xfail(strict=True)` so the day it passes the test says so.
+**Status, step 1: DECIDED (owner, 2026-12-06).** The text of a PDF is read with pdfminer.six and every line that holds
+Hebrew is put in logical order with python-bidi (`reorder_line` in `parsing.py`); on the four invented PDFs (three producers
+plus the empty-password copy) every page now equals the invented text, spaces collapsed. pypdf stays, for the part where it
+earns its place and pdfminer.six does not: it opens the file first, so a password (`decrypt("")` says NOT_DECRYPTED) and the
+page count (more than 30 is refused) are known in microseconds, before the 10-times slower text extraction starts. Dropping it
+would mean re-testing both against pdfminer's own errors for no gain.
+- Licences (PyPI, 2026-12-06): pdfminer.six 20260107 MIT; python-bidi 0.6.12 LGPL (the trove classifier "GNU Library or Lesser
+  General Public License"; no licence field). We import it as an unmodified library on the server and ship nothing to users, which
+  is the case LGPL allows; if a part of the product is ever distributed (an app, an on-premise build) this needs a second look.
+  ADR-026 (written in step 2) must record both dependencies and this note.
+- Rules used: a line without a Hebrew letter is left as pdfminer gives it (an English PDF is left-to-right already). A line with
+  Hebrew is reordered with a right-to-left base. Brackets: Chrome and Quartz store the glyph as seen, so the reordering mirrors a
+  pair twice; when the result has unbalanced brackets and swapping them balances it, they are swapped (`(עד גיל 12)` and
+  `(ימים א'-ה')` are in the fixtures; ReportLab's visual copy needs no swap).
+- Known limits, from a probe not in the fixtures: an English line with a Hebrew word in it (6 Hebrew letters, 7 Latin) comes out
+  right from Chrome and wrong from Quartz and ReportLab, because they laid the line out with a different base direction and
+  nothing in the file says which; an English-only line from a right-to-left page keeps its currency sign at the front. Both
+  affect a quote, not the page's other lines: a quote that is not found on its page is dropped (step 3), never wrong.
+- **Word and LibreOffice PDFs are untried** (not installed here), and the owner's samples (question 2) were not provided. The
+  fixtures prove the method on three producers, not on every producer; the owner's real files are the check that is left.
 
 ## Other facts, from the parsing tests
 - pypdf opens a PDF encrypted with an empty user password after `reader.decrypt("")`; it returns

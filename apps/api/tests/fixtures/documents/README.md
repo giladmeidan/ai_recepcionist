@@ -10,7 +10,7 @@ file that matplotlib ships; no Apple or Microsoft font is embedded.
 
 | File | Made with | Notes |
 |---|---|---|
-| `salon_chrome.pdf` | Google Chrome headless `--print-to-pdf` of an `dir="rtl"` HTML page, one `section` per page (producer string `Skia/PDF m158`) | 3 pages. A browser's output, the commonest source of PDFs today |
+| `salon_chrome.pdf` | Google Chrome headless `--print-to-pdf` of an `dir="rtl"` HTML page, one `section` per page (producer string `Skia/PDF m158`) | 3 pages (one line with brackets). A browser's output, the commonest source of PDFs today |
 | `salon_quartz.pdf` | macOS CoreText `CTLineDraw` into a `CGPDFContext` (producer `macOS ... Quartz PDFContext`), from `make_fixtures.py` through pyobjc | 3 pages. The system print path of a Mac (Pages, Preview and TextEdit export through it) |
 | `salon_reportlab_visual.pdf` | ReportLab 5.1.3, the text first put in visual order with python-bidi (`get_display`), drawn right-aligned | 3 pages. Stands for software that stores Hebrew in visual order, an old habit |
 | `salon_empty_password.pdf` | `salon_chrome.pdf` encrypted by pypdf 7.2.0, AES-256, user password empty, owner password set | Opens without a password, as many "protected against editing" files do |

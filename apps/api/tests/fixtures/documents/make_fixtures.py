@@ -12,7 +12,9 @@ Needs a scratch environment, never a project dependency:
 
 Producers: Chrome headless (Skia/PDF), macOS Quartz (CoreText), reportlab with the text
 stored in visual order (what some older Israeli software does). Chrome and Quartz need
-macOS. Every invented text is in `PAGES` below; `expected.json` is written from it.
+macOS. Page 3 has a line with brackets: Chrome and Quartz store the mirrored bracket as
+seen, ReportLab's python-bidi mirrors it differently, and the reader has to cope with
+both. Every invented text is in `PAGES` below; `expected.json` is written from it.
 """
 
 import io
@@ -42,6 +44,7 @@ PAGES: list[list[str]] = [
         "צוות",
         "נועה כהן - בעלים וצבעית ראשית",
         "טיפול חיזוק Olaplex 60 ₪",
+        "תספורת ילדים (עד גיל 12) 70 ₪",
     ],
 ]
 

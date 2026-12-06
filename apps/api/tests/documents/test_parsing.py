@@ -7,7 +7,6 @@ import asyncio
 import json
 import re
 import time
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -28,6 +27,7 @@ from aibos_api.modules.sources.parsing import (
     clean_file_name,
     parse_document,
     read_document,
+    reorder_line,
 )
 
 from .support import (
@@ -77,28 +77,35 @@ PDFS = [
 
 
 @pytest.mark.parametrize("name", PDFS)
-def test_a_pdf_gives_its_pages_numbered_with_the_right_letters(name: str) -> None:
+def test_a_pdf_reads_in_reading_order_with_its_pages_numbered(name: str) -> None:
     document = parsed(name)
     assert document.kind is DocumentKind.PDF
     assert [page.number for page in document.pages] == [1, 2, 3]
-    for page, expected in zip(document.pages, EXPECTED_PAGES, strict=True):
-        # The same characters on the same page. Their ORDER is the next test.
-        assert Counter(page.text.replace(" ", "").replace("\n", "")) == Counter(
-            expected.replace(" ", "")
-        )
+    assert [squashed(page.text) for page in document.pages] == EXPECTED_PAGES
     assert document.pages_without_text == 0
 
 
-@pytest.mark.parametrize("name", PDFS)
-@pytest.mark.xfail(
-    strict=True,
-    reason="OPEN, T206 step 1: pypdf keeps the stored (visual) order of the runs, so "
-    "a line that mixes Hebrew and numbers comes out scrambled and a Quartz line comes "
-    "out with its words reversed. docs/references/document-parsing.md",
+@pytest.mark.parametrize(
+    ("visual", "logical"),
+    [
+        # Hebrew words stored backwards, runs left to right as seen.
+        ("תוקד 45 ₪ 120 םישנ תרופסת", "תספורת נשים 120 ₪ 45 דקות"),
+        # A bracket pair that came out reversed is put right (Chrome, Quartz) ...
+        ("₪ 70 (12 ליג דע) םידלי תרופסת", "תספורת ילדים (עד גיל 12) 70 ₪"),
+        ("₪ 70 )12 ליג דע( םידלי תרופסת", "תספורת ילדים (עד גיל 12) 70 ₪"),
+        # ... and one that was right is left (ReportLab).
+        ("(a) b", "(a) b"),
+        ("('ה-'א םימי) 09:00-19:00 :תועש", "שעות: 09:00-19:00 (ימים א'-ה')"),
+        (")'ה-'א םימי( 09:00-19:00 :תועש", "שעות: 09:00-19:00 (ימים א'-ה')"),
+        # No Hebrew: not a line to reorder, whatever the numbers and signs.
+        ("Cut and color 200 ₪", "Cut and color 200 ₪"),
+        ("", ""),
+    ],
 )
-def test_a_pdf_reads_in_reading_order(name: str) -> None:
-    document = parsed(name)
-    assert [squashed(page.text) for page in document.pages] == EXPECTED_PAGES
+def test_a_line_stored_in_visual_order_is_put_in_logical_order(
+    visual: str, logical: str
+) -> None:
+    assert reorder_line(visual) == logical
 
 
 def test_a_docx_gives_its_pages_in_reading_order() -> None:

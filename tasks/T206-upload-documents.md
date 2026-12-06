@@ -90,36 +90,31 @@ Each behaviour once, at its layer. Fake for logic, cassettes for the prompt, eva
 6. **Product plan v1.4**: SA-5 and §9.1 `onboarding_sessions` say "a website or a price list"; make it "a website or business documents"? Recommended yes, in this pull request.
 
 ### Owner approval
-Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 to 4; ADR-026; up to 2.50 USD of Haiku) · Given on: 2026-12-06, as written. Q1 yes (exactly those grants; residual accepted until T043). Q2 invented fixtures plus 2 or 3 of the owner's, used locally only and never committed. Q5 limits as written. Q6 yes, product plan v1.4 in this PR. Q3 and Q4 come at their steps
+Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 to 4; ADR-026; up to 2.50 USD of Haiku) · Given on: 2026-12-06, as written. Q1 yes (exactly those grants; residual accepted until T043). Q2 invented fixtures plus 2 or 3 of the owner's, used locally only and never committed. Q5 limits as written. Q6 yes, product plan v1.4 in this PR. Q3 and Q4 come at their steps. 2026-12-06, after step 1: the owner said yes to pdfminer.six (MIT) and python-bidi (LGPL, server-side only) for Hebrew PDF reading order; recorded in ADR-026
 
 ---
 
 ## Build log — written by `builder`
 
-**Step 1, parsers and limits (criteria 1 to 3). STOPPED ON ONE POINT: Hebrew PDF reading order is OPEN (criterion 1).**
+**Step 1, parsers and limits (criteria 1 to 3): done.**
 - Built: `modules/sources/{limits,parsing,chunking}.py`; fixtures with their recipes in `apps/api/tests/fixtures/documents/`
-  (`README.md`, `make_fixtures.py`, `expected.json`); tests in `apps/api/tests/documents/` (57 pass, 4 `xfail(strict)`); the
-  comparison and every fact in `docs/references/document-parsing.md`. Deps in `apps/api/pyproject.toml`: pypdf[crypto] 7.2.0,
-  python-docx 1.2.0, lxml 6.2.1 (PyPI re-checked 2026-12-06; no uv bump; `uv.lock` adds only those three).
-- **The finding.** On 3 invented PDFs (Chrome Skia/PDF, macOS Quartz, ReportLab in visual order) neither library gives Hebrew
-  in reading order: pypdf plain gets 5, 1 and 5 of 11 lines (right letters on the right page; a line mixing Hebrew and numbers has
-  its runs reversed, Quartz lines have their words reversed); pdfminer.six gets 0 (visual order, letters backwards). pdfminer.six
-  plus the Unicode bidi reordering (python-bidi, scratch only) gets 11 of 11 on all three, but needs two dependencies the brief
-  does not name (or our own reordering code). Per the brief I stop: `parsing.py` uses pypdf plain and the reading-order test
-  is `xfail(strict)` ("OPEN"), so a fix turns it red until the marker is removed. Word and LibreOffice PDFs untested (not installed).
-- Owner's samples: the folder `.claude/worktrees/T206-owner-samples` was empty; only invented fixtures were used.
-- Decisions: refusal codes `file_empty` (new, for no text at all) and the seven of the brief, in `limits.py` (to `ErrorCode` at
-  step 2); type sniffed from bytes (PDF, zip with `word/document.xml`, OLE, image magic, else text); a Word-encrypted OLE is
-  `file_encrypted`; a CSV is told from prose by its rows; DOCX pages by hard page breaks, hidden (`vanish`) and deleted text left
-  out, headers and footers not read; text cleaned of all C* marks (the matcher of step 3 must apply the same).
-- Deviations: none from the brief besides the open point. `lxml` is pinned but not imported (no stubs; `Any` in two helpers).
-- Ran: `uv run pytest apps/api/tests/documents apps/api/tests/test_import_boundaries.py apps/api/tests/test_package.py` 129 passed,
-  4 xfailed; `ruff check` and `ruff format --check` clean; `mypy` (the `make typecheck` paths) no issues in 170 files;
-  `make imports` 19 kept, 0 broken. `make lint` and `make typecheck` stop at their Node part here (corepack cannot fetch pnpm
-  under Node 20); their Python halves were run directly. Not run: `make test` (last step), integration, `make verify`.
-- Open question for the orchestrator: add pdfminer.six and a bidi reordering (a dependency, or our ~60 lines), or accept
-  pypdf and treat quotes from mixed lines as scrambled; see the reference, "Status, step 1".
-
+  (`README.md`, `make_fixtures.py`, `expected.json`); tests in `apps/api/tests/documents/`; the comparison and every fact in
+  `docs/references/document-parsing.md`. Deps in `apps/api/pyproject.toml` (PyPI re-checked 2026-12-06, no uv bump): pypdf[crypto]
+  7.2.0, python-docx 1.2.0, lxml 6.2.1, and, by the owner's yes of 2026-12-06, pdfminer.six 20260107 (MIT) and python-bidi 0.6.12
+  (LGPL, server-side library use). **ADR-026 (step 2) must record these two dependencies and the LGPL note.**
+- Hebrew order: with pypdf or pdfminer.six alone no PDF producer I could make read right (pypdf 5, 1, 5 of 11 lines; pdfminer 0).
+  Chosen: pdfminer.six text, then `reorder_line` (python-bidi, right-to-left base, only for a line with Hebrew; a bracket pair left
+  reversed is swapped when that balances the line). All four PDF fixtures (Chrome Skia/PDF, macOS Quartz, ReportLab visual,
+  Chrome with an empty password) equal the invented text page by page. pypdf is kept only to open the file: password and page count
+  before the slower extraction. Untried: Word and LibreOffice PDFs, and the owner's samples (the folder was empty).
+- Limits of the method (reference doc): an English line with one Hebrew word is right from one producer and wrong from two.
+- Decisions: refusal codes `file_empty` (new) and the brief's seven, in `limits.py` (to `ErrorCode` at step 2); type sniffed from
+  the bytes; a Word-encrypted OLE is `file_encrypted`; a CSV is told from prose by its rows; DOCX pages by hard page breaks, hidden
+  and deleted text left out, headers and footers not read; every text cleaned of C* marks (step 3's quote matcher must do the same).
+- Deviations: none. `lxml` pinned, not imported (no stubs); `bidi` has no stubs: one `type: ignore` on its import.
+- Ran: `pytest apps/api/tests/documents apps/api/tests/test_import_boundaries.py apps/api/tests/test_package.py` 137 passed, 0 failed,
+  0 xfailed (documents alone: 65 passed); `ruff check`, `ruff format --check` clean; `mypy` (the `make typecheck` paths) 170 files, no
+  issues; `make imports` 19 kept, 0 broken. Not run: `make test` (last step), integration, `make verify` (CI).
 
 ---
 

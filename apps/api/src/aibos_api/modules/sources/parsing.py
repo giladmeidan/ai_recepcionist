@@ -19,6 +19,9 @@ from typing import Any
 
 import docx
 import pypdf
+from bidi import get_display  # type: ignore[import-untyped]  # no stubs
+from pdfminer.high_level import extract_pages
+from pdfminer.layout import LAParams, LTTextContainer
 
 from aibos_api.modules.sources.limits import (
     MAX_BYTES,
@@ -206,23 +209,69 @@ def _too_long_check(characters: int) -> None:
 # --- PDF -----------------------------------------------------------------------------
 
 
+_HEBREW = re.compile("[\u0590-\u05ff\ufb1d-\ufb4f]")
+_OPENING = "([{<"
+_CLOSING = ")]}>"
+_SWAPPED = str.maketrans(_OPENING + _CLOSING, _CLOSING + _OPENING)
+
+
+def _brackets_balanced(line: str) -> bool:
+    depth: list[str] = []
+    for c in line:
+        if c in _OPENING:
+            depth.append(_CLOSING[_OPENING.index(c)])
+        elif c in _CLOSING and (not depth or depth.pop() != c):
+            return False
+    return not depth
+
+
+def reorder_line(line: str) -> str:
+    """One line of a PDF as pdfminer gives it (left to right as seen, a Hebrew word's
+    letters backwards) in logical, reading order. Producers differ in what they store
+    (T206 step 1): the bidirectional reordering of a right-to-left line undoes them all,
+    and a bracket pair it leaves reversed (the producer stored the mirrored glyph, so
+    the reordering mirrors it twice) is put right when that makes the line balanced.
+    A line without Hebrew is left as it is: a left-to-right document needs no change."""
+    if not _HEBREW.search(line):
+        return line
+    ordered: str = get_display(line, base_dir="R")
+    if not _brackets_balanced(ordered):
+        swapped = ordered.translate(_SWAPPED)
+        if _brackets_balanced(swapped):
+            return swapped
+    return ordered
+
+
 def _read_pdf(data: bytes) -> ParsedDocument:
+    # pypdf only opens the file: the password and the page count are known before the
+    # slower text extraction starts, and it is not fooled by an owner-only restriction.
     reader = pypdf.PdfReader(io.BytesIO(data))
     # An empty user password opens a file whose owner only restricted editing.
     if reader.is_encrypted and reader.decrypt("") == pypdf.PasswordType.NOT_DECRYPTED:
         raise DocumentRefused(Refusal.FILE_ENCRYPTED)
-    if len(reader.pages) > MAX_PDF_PAGES:
+    page_count = len(reader.pages)
+    if page_count > MAX_PDF_PAGES:
         raise DocumentRefused(Refusal.FILE_TOO_LONG)
     pages: list[Page] = []
     total = 0
     without_text = 0
-    for number, page in enumerate(reader.pages, start=1):
-        text = clean_text(page.extract_text())
+    for number, layout in enumerate(
+        extract_pages(io.BytesIO(data), laparams=LAParams(), maxpages=page_count),
+        start=1,
+    ):
+        raw = "".join(
+            element.get_text()
+            for element in layout
+            if isinstance(element, LTTextContainer)
+        )
+        text = clean_text("\n".join(reorder_line(line) for line in raw.split("\n")))
         total += len(text)
         _too_long_check(total)
         if sum(1 for c in text if c.isalpha()) < MIN_LETTERS_PER_PAGE:
             without_text += 1
         pages.append(Page(number=number, text=text))
+    if len(pages) != page_count:
+        raise DocumentRefused(Refusal.FILE_UNREADABLE)
     if without_text == len(pages):
         raise DocumentRefused(Refusal.FILE_NO_TEXT)
     return ParsedDocument(DocumentKind.PDF, tuple(pages), without_text)
