@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing. The migration slot is free (T206's migrations are merged).
+**In progress:** T207 (building; holds the migration slot).
 
 ## Waiting on the owner
 
@@ -46,7 +46,7 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
+| T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `schema` `security` `ai` `ui` | T206 | `supabase/migrations`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | building |
 | T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
