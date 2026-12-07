@@ -35,11 +35,11 @@ export function AuthFrame({
   return (
     <div className="relative isolate flex flex-1 flex-col overflow-x-clip bg-background">
       <ArchitecturalVisual />
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12 lg:py-8">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12 lg:py-8">
         <BrandLogo name={productName} size={28} />
         {headerEnd}
       </header>
-      <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-12 px-4 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16 lg:px-12 lg:pb-20">
+      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start gap-12 px-4 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center lg:gap-16 lg:px-12 lg:pb-20">
         <div className="max-lg:hidden">
           <p className="text-display text-foreground">
             {headline}

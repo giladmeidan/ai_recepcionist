@@ -67,6 +67,14 @@ None: decisions 1-6 of the plan cover it. The input edge at 3:1 is heavier than 
 - **Call site touched:** `create-business-form.test.tsx` counted every svg; the Select's chevron is one more, so it now skips `pointer-events-none` svgs. Card's `data-variant` attribute dropped because screen tests pin `data-slot="card" class=`.
 - **Ran:** `pnpm --filter @aibos/ui test` 16 files, 255 passed; `typecheck` ok; web vitest 119 files, 3451 passed; `make lint` exit 0; `make typecheck` exit 0; `make build` passed (barrel with a client Dialog; new classes in the built CSS).
 
+### Step 3 — the frames (builder, 2026-12-08)
+
+- **What:** sidebar white, sticky full height from md, overline groups, items 40 px (44 on a phone), current item navy on `bg-accent` with a 3 px cobalt `before:` bar at its start, a letter tile for the business, account row under a hairline, waiting count in the kit Badge; phone: logo + menu button, business under them, the menu a white panel over the page, **Escape closes it and refocuses the button** (journey spec). Header white with a hairline; switch ghost with a globe; current account link on `bg-accent`. Business column max 1200 px. Error view retry primary; business load error in the danger Alert (live `<p role="alert">` kept); SubmitButton `aria-busy` while pending. New `AuthFrame` (+ test), not wired; `frames.test.ts` counts it as a frame.
+- **Decisions:** editorial column hidden below lg (form first on a phone; the panel holds the h1, the headline is a `<p>`). Active fill `bg-accent`, not `accent-faint` (1.06:1 on white, invisible). Titles kept at `text-2xl font-medium`, the same as `not-found-view` (outside the list) and pinned by the dashboard test: the screen tasks move them. No new messages.
+- **Tests changed (markup I changed):** `header-frame.test.tsx` (header string, switch, current colours), `app-sidebar.test.tsx` (heights, fill, indicator, badge, hairline).
+- **Not done:** `global-not-found.tsx` keeps its own secondary switch (outside the list).
+- **Ran:** web vitest 120 files, 3458 passed; `make lint` 0; `make typecheck` 0; `make imports` 21 kept; `make build` passed (twice, in `make e2e`). `make e2e`: 53 passed, 5 skipped, 1 failed (`documents.spec.ts:92`); rerun of documents + journey: journey passed, documents failed at another step. Cause: the main checkout's `make start` job worker (`python -m aibos_workers`, pid 36837) runs on the same local database and takes the e2e's document jobs (the row was "read" with a suggestion instead of the scripted refusal). Not a frame change; needs a run with that worker stopped (or CI).
+
 ---
 
 ## Review — one round
