@@ -11,9 +11,14 @@
 // description (its description), a body and the actions at the end. The element marked
 // `data-autofocus` gets the focus when it opens (else the platform's choice: the first control).
 //
+// `busy`: something the dialog started is running, so it cannot be dismissed. Escape's `cancel` is
+// prevented, and if the browser closes it anyway (Chrome lets a second Escape through when no press came
+// between) it opens again at once and the owner is not told. If the focus was on a control that is now
+// disabled (the pressed button), it moves to the dialog itself (`tabIndex=-1` while busy), not out of it.
+//
 // `ConfirmDialog` asks before an action: a cancel and a confirm button, the confirm `primary` or
 // `destructive`. For a destructive one the focus starts on cancel. No text of its own: every label
-// comes as a prop.
+// comes as a prop. While `loading` it is `busy`.
 import * as React from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -24,6 +29,8 @@ function Dialog({
   title,
   description,
   actions,
+  busy = false,
+  onCancel,
   className,
   children,
   ...props
@@ -33,10 +40,12 @@ function Dialog({
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
+  busy?: boolean;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const opener = React.useRef<Element | null>(null);
   const wanted = React.useRef(open);
+  const held = React.useRef(busy);
   const id = React.useId();
   const titleId = `${id}-title`;
   const descriptionId = `${id}-description`;
@@ -54,7 +63,33 @@ function Dialog({
     }
   }, [open]);
 
+  React.useEffect(() => {
+    held.current = busy;
+    const element = dialog.current;
+    if (!busy || !element?.open) return;
+    const active = document.activeElement;
+    if (
+      !(active instanceof HTMLElement) ||
+      !element.contains(active) ||
+      active.matches(":disabled")
+    ) {
+      element.focus();
+    }
+  }, [busy]);
+
+  function cancelled(event: React.SyntheticEvent<HTMLDialogElement>) {
+    if (held.current) event.preventDefault();
+    onCancel?.(event);
+  }
+
   function closed() {
+    const element = dialog.current;
+    // Closed by the browser while busy, and still wanted open: open it again, the focus on the dialog.
+    if (held.current && wanted.current && element) {
+      element.showModal();
+      element.focus();
+      return;
+    }
     const back = opener.current;
     opener.current = null;
     if (back instanceof HTMLElement && back.isConnected) back.focus();
@@ -68,6 +103,9 @@ function Dialog({
       data-slot="dialog"
       aria-labelledby={titleId}
       aria-describedby={description != null ? descriptionId : undefined}
+      // Focusable by script only, so the focus has somewhere to stay while the controls are disabled.
+      tabIndex={busy ? -1 : undefined}
+      onCancel={cancelled}
       onClose={closed}
       className={cn(
         "z-modal m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border bg-card p-6 text-card-foreground shadow-md backdrop:bg-overlay",
@@ -119,6 +157,7 @@ function ConfirmDialog({
       onClose={onCancel}
       title={title}
       description={description}
+      busy={loading}
       actions={
         <>
           <Button

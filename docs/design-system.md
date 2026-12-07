@@ -399,8 +399,11 @@ offset, on `:focus-visible` (it shows in forced-colours mode). Nothing may remov
   the `overlay` scrim behind. Title `h2` at `text-h2` (the dialog's name), an optional description, a body, actions
   at the end. `data-autofocus` marks where the focus starts.
 - `ConfirmDialog`: cancel (secondary) and confirm (`primary` or `destructive`; for a destructive one the focus
-  starts on cancel), `loading` while the action runs.
-- Not yet proven in a browser: the first screen that uses it proves opening, Escape and the focus return in its e2e.
+  starts on cancel), `loading` while the action runs. While loading the dialog is `busy`: Escape does not close it
+  (its `cancel` is prevented; if the browser closes it anyway it opens again), and the focus the disabled buttons
+  lose stays on the dialog itself.
+- Not yet proven in a browser: the first screen that uses it proves opening, Escape, a busy Escape and the focus
+  return in its e2e.
 
 ### EmptyState (`empty-state.tsx`)
 

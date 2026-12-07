@@ -1,7 +1,8 @@
 // What a static render can show: the markup, the names, the look and the buttons. Not covered here (it
 // needs a browser: neither node nor jsdom has `showModal`): that `open` opens it as a modal, that Escape
 // closes it and calls `onClose`, that the focus starts on `data-autofocus` and returns to the opener.
-// The screen that first uses it proves those in its e2e spec.
+// The screen that first uses it proves those in its e2e spec, and that a busy dialog does not close on
+// Escape (its `cancel` is prevented; the handler is not reachable without a DOM).
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ConfirmDialog, Dialog } from "./dialog";
@@ -92,5 +93,10 @@ describe("ConfirmDialog", () => {
     expect(confirm).toContain('aria-busy="true"');
     expect(confirm).toContain('disabled=""');
     expect(cancel).toContain('disabled=""');
+  });
+
+  it("while the action runs the dialog can hold the focus its disabled buttons lose, and not otherwise", () => {
+    expect(/^<dialog [^>]*>/.exec(render("destructive", true))![0]).toContain('tabindex="-1"');
+    expect(/^<dialog [^>]*>/.exec(render("destructive"))![0]).not.toContain("tabindex");
   });
 });

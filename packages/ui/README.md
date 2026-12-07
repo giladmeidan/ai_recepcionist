@@ -78,8 +78,8 @@ component: [`docs/design-system.md`](../../docs/design-system.md).
   opener); controlled by `open`. White, 12 px radius, the medium shadow, the `--overlay` scrim. Title
   (`h2`, its name), description, body, actions at the end; `data-autofocus` marks where the focus
   starts. `ConfirmDialog`: cancel and confirm, the confirm `primary` or `destructive` (then the focus
-  starts on cancel), `loading` while the action runs. Opening, Escape and the focus return need a
-  browser: the first screen that uses it proves them in its e2e spec.
+  starts on cancel), `loading` while the action runs: the dialog is then `busy` (Escape does not
+  close it; the focus stays on the dialog). Opening, Escape and the focus return need a browser: the first screen that uses it proves them in its e2e spec.
 - `brand.tsx`: `BrandMark` (two slanted facets, navy and cobalt, never mirrored; `tone="dark"` for a
   navy surface) and `BrandLogo` (the mark and the product name passed in, `lang="en"`).
 
