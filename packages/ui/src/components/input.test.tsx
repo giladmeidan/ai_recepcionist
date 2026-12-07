@@ -5,25 +5,34 @@ import { Label } from "./label";
 import { Select } from "./select";
 import { Textarea } from "./textarea";
 
+const tag = (html: string, name: string) => new RegExp(`<${name} [^>]*>`).exec(html)![0];
+const classesOf = (element: string) => /class="([^"]*)"/.exec(element)![1]!.split(" ");
+
 describe("Input", () => {
-  it("renders an input and passes attributes through", () => {
+  it("renders a bare input and passes attributes through", () => {
     const html = renderToStaticMarkup(
       <Input id="email" type="email" name="email" autoComplete="email" dir="ltr" required />,
     );
-    expect(html).toContain("<input");
+    expect(html).toMatch(/^<input /);
     expect(html).toContain('type="email"');
     expect(html).toContain('autoComplete="email"');
     expect(html).toContain('dir="ltr"');
     expect(html).toContain("required");
   });
 
-  it("is 44 px tall at every width, with the design's radius and fill", () => {
-    const html = renderToStaticMarkup(<Input />);
-    expect(html).toContain("h-11");
-    expect(html).not.toMatch(/\bsm:h-/);
-    expect(html).toContain("rounded-lg");
-    expect(html).toContain("bg-background");
-    expect(html).toContain("border-input");
+  it("is 44 px tall at every width, white, with the control edge that darkens on hover and the 10 px radius", () => {
+    const classes = classesOf(renderToStaticMarkup(<Input />));
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "h-11",
+        "rounded-lg",
+        "bg-card",
+        "border-input",
+        "hover:border-muted-foreground",
+        "disabled:opacity-50",
+      ]),
+    );
+    expect(classes.join(" ")).not.toMatch(/\bsm:h-|bg-background/);
   });
 
   it("marks invalid fields with the border, never a ring", () => {
@@ -50,6 +59,52 @@ describe("Input", () => {
     expect(renderToStaticMarkup(<Input className="h-20" />)).toContain("h-20");
     expect(renderToStaticMarkup(<Input className="h-20" />)).not.toContain("h-11");
   });
+
+  it("draws a start icon in a wrapper that takes the field's direction: decorative, the pointer passes through, logical padding", () => {
+    const html = renderToStaticMarkup(
+      <Input dir="ltr" startIcon={<svg />} containerClassName="mt-2" />,
+    );
+    expect(html).toMatch(/^<div data-slot="input-group" dir="ltr" class="relative mt-2">/);
+    expect(classesOf(tag(html, "input"))).toContain("ps-10");
+    const icon = tag(html, "span");
+    expect(icon).toContain('aria-hidden="true"');
+    expect(classesOf(icon)).toEqual(expect.arrayContaining(["pointer-events-none", "start-3"]));
+  });
+
+  it("draws an end icon the same way, at the end", () => {
+    const html = renderToStaticMarkup(<Input endIcon={<svg />} />);
+    expect(classesOf(tag(html, "input"))).toContain("pe-10");
+    expect(classesOf(tag(html, "span"))).toEqual(
+      expect.arrayContaining(["pointer-events-none", "end-3"]),
+    );
+  });
+
+  it("holds a real control at the end (the password eye): not hidden, not click-through", () => {
+    const html = renderToStaticMarkup(
+      <Input
+        endIcon={<svg />}
+        endAction={
+          <button type="button" aria-label="Show">
+            x
+          </button>
+        }
+      />,
+    );
+    expect(classesOf(tag(html, "input"))).toContain("pe-11");
+    const slot = tag(html, "span");
+    expect(slot).not.toContain("aria-hidden");
+    expect(classesOf(slot)).toContain("end-0");
+    expect(classesOf(slot)).not.toContain("pointer-events-none");
+    expect(html).toContain('aria-label="Show"');
+    expect(html.match(/<span/g)).toHaveLength(1);
+  });
+
+  it("uses logical sides only", () => {
+    const html = renderToStaticMarkup(
+      <Input startIcon={<svg />} endAction={<button type="button">x</button>} />,
+    );
+    expect(html).not.toMatch(/\b(?:left|right)-|\b[mp][lr]-/);
+  });
 });
 
 describe("Label", () => {
@@ -60,30 +115,57 @@ describe("Label", () => {
     expect(html).toContain(">Email</label>");
   });
 
-  it("is the design's 13 px secondary-text label, weight 400", () => {
-    const html = renderToStaticMarkup(<Label>Email</Label>);
-    expect(html).toContain("text-small");
-    expect(html).toContain("text-muted-foreground");
-    expect(html).not.toContain("font-medium");
+  it("is the mockup's label: 13 px, the foreground colour, weight 500", () => {
+    const classes = classesOf(renderToStaticMarkup(<Label>Email</Label>));
+    expect(classes).toEqual(
+      expect.arrayContaining(["text-small", "text-foreground", "font-medium"]),
+    );
+    expect(classes).not.toContain("text-muted-foreground");
   });
 });
 
-// The other two fields are the input's box: the same classes, but for the height of a text area.
-describe.each([
-  ["Select", <Select key="s" name="x" className="mt-1" />, ["h-11"]],
-  [
-    "Textarea",
-    <Textarea key="t" name="x" className="mt-1" />,
-    ["min-h-22", "field-sizing-content"],
-  ],
-] as const)("%s", (_name, element, own) => {
-  const classes = (html: string) => /class="([^"]*)"/.exec(html)![1]!.split(" ");
-  const found = classes(renderToStaticMarkup(element));
+describe("Select", () => {
+  const html = renderToStaticMarkup(
+    <Select name="x" className="mt-1" containerClassName="w-40" disabled>
+      <option>a</option>
+    </Select>,
+  );
 
-  it("has the input's radius, fill, border, text size, transition and invalid border", () => {
-    const shared = classes(renderToStaticMarkup(<Input />)).filter(
-      (name) => !/^(h-11|file:|placeholder:)/.test(name),
+  it("has the input's box, no platform arrow, and room for its chevron at the end", () => {
+    const shared = classesOf(renderToStaticMarkup(<Input />)).filter(
+      (name) => !/^(h-11|px-3|file:|placeholder:)/.test(name),
     );
-    expect(found).toEqual(expect.arrayContaining([...shared, ...own, "mt-1"]));
+    expect(classesOf(tag(html, "select"))).toEqual(
+      expect.arrayContaining([
+        ...shared,
+        "h-11",
+        "appearance-none",
+        "ps-3",
+        "pe-10",
+        "mt-1",
+        "peer",
+      ]),
+    );
+  });
+
+  it("draws a decorative chevron at the logical end, never mirrored, faded with a disabled select", () => {
+    expect(html).toMatch(/^<div data-slot="select-group" class="relative min-w-0 w-40">/);
+    const chevron = tag(html, "svg");
+    expect(chevron).toContain('aria-hidden="true"');
+    expect(classesOf(chevron)).toEqual(
+      expect.arrayContaining(["pointer-events-none", "end-3", "peer-disabled:opacity-50"]),
+    );
+    expect(chevron).not.toMatch(/rtl:|scale-x|\b(?:left|right)-/);
+  });
+});
+
+describe("Textarea", () => {
+  it("has the input's box and grows from about three lines", () => {
+    const shared = classesOf(renderToStaticMarkup(<Input />)).filter(
+      (name) => !/^(h-11|file:)/.test(name),
+    );
+    expect(classesOf(renderToStaticMarkup(<Textarea name="x" className="mt-1" />))).toEqual(
+      expect.arrayContaining([...shared, "min-h-22", "field-sizing-content", "mt-1"]),
+    );
   });
 });
