@@ -39,7 +39,7 @@ export default async function BusinessLayout({
   const result = await loadBusiness(locale, id);
   if (result.status === "error") {
     return (
-      <HeaderFrame account="link">
+      <HeaderFrame account="link" look="app">
         <BusinessLoadError id={id} />
       </HeaderFrame>
     );

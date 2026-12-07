@@ -26,12 +26,16 @@ export default async function AccountLayout({
   } catch (error) {
     if (error instanceof AuthUnavailableError) {
       return (
-        <HeaderFrame account="current">
+        <HeaderFrame account="current" look="app">
           <AccountLoadError locale={locale} />
         </HeaderFrame>
       );
     }
     throw error;
   }
-  return <HeaderFrame account="current">{children}</HeaderFrame>;
+  return (
+    <HeaderFrame account="current" look="app">
+      {children}
+    </HeaderFrame>
+  );
 }

@@ -1,5 +1,4 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
-import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
 import {
@@ -29,6 +28,7 @@ vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 import { AuthUnavailableError } from "../../../../auth/session";
 import BusinessesLayout from "./layout";
 import BusinessesPage from "./page";
+import { CREATE_CLASS } from "../../../../components/businesses-view";
 
 const page = (locale: string) => BusinessesPage({ params: Promise.resolve({ locale }) });
 const layout = (locale: string) =>
@@ -98,23 +98,24 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(session.requireUser).toHaveBeenCalledWith(locale, "/businesses");
   });
 
-  // T072: the call to action is a link to the create page: `Businesses.createCta`, exactly once.
+  // T072: the call to action is a link to the create page: `Businesses.createCta`, exactly once. Its
+  // text is the link's only text (the plus before it is a decorative icon).
   const createLinks = (out: string) =>
     [...out.matchAll(/<a [^>]*href="([^"]*\/businesses\/new)"[^>]*>(.*?)<\/a>/g)].map((m) => [
       m[1],
-      m[2],
+      m[2]!.replace(/<svg\b.*?<\/svg>/g, "").replace(/<\/?span>/g, ""),
     ]);
 
   it("empty: the title, the empty text and the call to action under it, with no list", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [] });
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Businesses.title}</h1>`);
+    expect(out).toMatch(new RegExp(`<h1 class="[^"]*">${m.Businesses.title}</h1>`));
     expect(out).toContain(esc(m.Businesses.empty));
     expect(out).not.toContain("<ul");
     expect(out).not.toContain("<button");
     expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
     // QA-8: it is the primary button, not a bare link.
-    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
+    expect(out).toContain(`<a class="${esc(CREATE_CLASS)}" href="${prefix}/businesses/new">`);
     expect(out.match(/<a /g)).toHaveLength(1);
     // Under the empty text, not in a header row with the title.
     expect(out.indexOf(esc(m.Businesses.empty))).toBeLessThan(out.indexOf("<a "));
@@ -125,7 +126,7 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [view()] });
     const out = html(locale, await page(locale));
     expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
-    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
+    expect(out).toContain(`<a class="${esc(CREATE_CLASS)}" href="${prefix}/businesses/new">`);
     const header = /<div class="([^"]*)"><h1 [^>]*>([^<]*)<\/h1><a [^>]*href="([^"]*)"/.exec(out);
     expect(header, "the h1 and the link are in one row").toBeTruthy();
     expect(header![1]).toContain("justify-between");

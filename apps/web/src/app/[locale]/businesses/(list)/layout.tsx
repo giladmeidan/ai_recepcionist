@@ -25,12 +25,16 @@ export default async function BusinessesLayout({
   } catch (error) {
     if (error instanceof AuthUnavailableError) {
       return (
-        <HeaderFrame account="link">
+        <HeaderFrame account="link" look="app">
           <BusinessesLoadError locale={locale} />
         </HeaderFrame>
       );
     }
     throw error;
   }
-  return <HeaderFrame account="link">{children}</HeaderFrame>;
+  return (
+    <HeaderFrame account="link" look="app">
+      {children}
+    </HeaderFrame>
+  );
 }

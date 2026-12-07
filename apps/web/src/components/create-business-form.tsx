@@ -12,6 +12,7 @@ import {
   startState,
 } from "../business/create-draft";
 import { CATEGORIES, DEFAULT_TIME_ZONE, NAME_MAX } from "../business/rules";
+import { APP_PRIMARY_CLASS } from "./app-button";
 import { SubmitButton } from "./submit-button";
 
 // The time-zone select keeps `dir="ltr"` (a Latin name reads left to right), but on a right-to-left page
@@ -249,7 +250,11 @@ export function CreateBusinessForm({
         ids={ids}
       />
       <div className="mt-5">
-        <SubmitButton label={t("submit")} pendingLabel={t("pending")} />
+        <SubmitButton
+          className={APP_PRIMARY_CLASS}
+          label={t("submit")}
+          pendingLabel={t("pending")}
+        />
       </div>
     </form>
   );

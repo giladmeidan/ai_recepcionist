@@ -86,7 +86,7 @@ export default async function NewBusinessPage({ params }: Props) {
     // Auth is down: say so. A redirect here would look like a sign-out.
     if (error instanceof AuthUnavailableError) {
       return (
-        <HeaderFrame account="link">
+        <HeaderFrame account="link" look="app">
           <CreateBusinessUnavailable locale={locale} />
         </HeaderFrame>
       );
@@ -94,7 +94,7 @@ export default async function NewBusinessPage({ params }: Props) {
     throw error;
   }
   return (
-    <HeaderFrame account="link">
+    <HeaderFrame account="link" look="app">
       <CreateBusinessPage locale={locale} />
     </HeaderFrame>
   );

@@ -6,7 +6,7 @@ import { cn } from "@aibos/ui";
 
 type IconProps = { className?: string };
 
-function Icon({ className, children }: IconProps & { children: React.ReactNode }) {
+export function Icon({ className, children }: IconProps & { children: React.ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"

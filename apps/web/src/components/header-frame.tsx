@@ -23,7 +23,11 @@ import { SignOutButton } from "./sign-out-button";
 // reads no cookie and no header: the home page must stay static.
 //
 // `look="auth"` is the sign-in and recovery pages' frame (see `AppShell`), with the language switch
-// in its bordered form with the globe.
+// in its bordered form with the globe. `look="app"` is the signed-in list's frame in the same style:
+// the account entries are quiet text buttons and the switch has the globe.
+// The app look's account entries: muted text that lights up on hover, a little narrower on a phone.
+const QUIET_ENTRY =
+  "px-3 text-muted-foreground hover:bg-card/70 hover:text-foreground sm:px-4 focus-visible:text-foreground";
 
 export function HeaderFrame({
   account,
@@ -31,7 +35,7 @@ export function HeaderFrame({
   children,
 }: {
   account?: "link" | "current";
-  look?: "default" | "auth";
+  look?: "default" | "auth" | "app";
   children: React.ReactNode;
 }) {
   const t = useTranslations("Header");
@@ -45,20 +49,23 @@ export function HeaderFrame({
     account === undefined ? (
       <LocaleSwitch withIcon={look === "auth"} />
     ) : (
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className={cn("flex flex-wrap items-center", look === "app" ? "gap-1 sm:gap-2" : "gap-2")}
+      >
         <Link
           href="/account"
           aria-current={account === "current" ? "page" : undefined}
           className={cn(
             buttonVariants({ variant: "ghost" }),
+            look === "app" && QUIET_ENTRY,
             // The current page looks like the sidebar's current item (colours only, the box is the same).
             account === "current" && "bg-accent-faint text-foreground hover:bg-accent-faint",
           )}
         >
           {entries("title")}
         </Link>
-        <SignOutButton locale={locale} />
-        <LocaleSwitch />
+        <SignOutButton locale={locale} className={look === "app" ? QUIET_ENTRY : undefined} />
+        <LocaleSwitch withIcon={look === "app"} />
       </div>
     );
 

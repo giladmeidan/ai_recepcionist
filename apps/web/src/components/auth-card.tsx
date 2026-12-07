@@ -6,12 +6,12 @@
 // Centred by the frame (`AppShell`'s auth look), at most 600 px wide.
 import { useTranslations } from "next-intl";
 import { Card, cn } from "@aibos/ui";
+import { BRAND_GREEN_CLASS } from "./app-button";
 import { BrandMark } from "./auth-icons";
 
 // The classes of the card's main button (the full-width emerald one with the soft gradient). Shared by
 // every auth form's submit button so they look the same.
-export const AUTH_SUBMIT_CLASS =
-  "h-11 w-full rounded-xl border-primary bg-linear-to-b from-primary-hover to-primary text-base shadow-lg shadow-primary/15 hover:from-primary-hover hover:to-primary-hover";
+export const AUTH_SUBMIT_CLASS = `h-11 w-full ${BRAND_GREEN_CLASS}`;
 
 export function AuthCard({ children }: { children: React.ReactNode }) {
   const t = useTranslations("Header");

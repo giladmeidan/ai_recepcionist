@@ -1,4 +1,5 @@
 import { cn } from "@aibos/ui";
+import { BrandMark } from "./auth-icons";
 
 // The product mark and name: a 24 px emerald mark and the name at 16 px weight 500, from the design's
 // onboarding header and its sidebar. Shared by the header below and by `AppSidebar`. No hooks, no
@@ -26,6 +27,20 @@ export function ProductMark({
   );
 }
 
+// The product's name with its brand mark (the three discs of the sign-in card), for the app look's
+// header. No text of its own: the caller passes the name.
+function BrandName({ productName }: { productName: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <BrandMark className="size-8" />
+      {/* The product name is Latin in both catalogues. */}
+      <span lang="en" className="text-lg font-medium tracking-tight">
+        {productName}
+      </span>
+    </div>
+  );
+}
+
 // The frame of every page except a business's dashboard: a header (the product mark and name at the
 // start, something at the end) and a centred column. The header follows the design's onboarding
 // header. The dashboard has the design's sidebar instead (`app-sidebar.tsx`). Used by `HeaderFrame`
@@ -39,6 +54,10 @@ export function ProductMark({
 // `look="auth"` is the sign-in and recovery pages' frame (the owner's sign-in design, 2026-12): the
 // header spans the window, the page has an ambient light (two soft emerald arcs, at the top start and
 // the bottom end, and a glow), and the card sits in the middle of what is left.
+//
+// `look="app"` is the signed-in pages' frame in the same style (the owner's businesses design,
+// 2026-12): the same full-width header, brand mark and ambient light, with a wider column at the top
+// of what is left instead of a centred card. Its header row wraps like `wrapHeaderEnd`.
 export function AppShell({
   productName,
   headerEnd,
@@ -49,22 +68,38 @@ export function AppShell({
   productName: React.ReactNode;
   headerEnd?: React.ReactNode;
   wrapHeaderEnd?: boolean;
-  look?: "default" | "auth";
+  look?: "default" | "auth" | "app";
   children: React.ReactNode;
 }) {
-  if (look === "auth") {
+  if (look === "auth" || look === "app") {
+    const app = look === "app";
     return (
       <div className="relative isolate flex min-h-dvh flex-1 flex-col overflow-hidden">
         <AmbientLight />
-        <header className="border-b border-border/70">
-          <div className="flex w-full items-center justify-between gap-4 px-4 py-3 short:py-2 sm:px-10 lg:px-14">
-            <ProductMark productName={productName} large />
+        <header className="border-b border-border/70 bg-background/40 backdrop-blur-sm">
+          <div
+            className={cn(
+              "flex w-full items-center justify-between gap-4 px-4 py-3 sm:px-10 lg:px-14",
+              app ? "flex-wrap gap-y-2" : "short:py-2",
+            )}
+          >
+            {app ? (
+              <BrandName productName={productName} />
+            ) : (
+              <ProductMark productName={productName} large />
+            )}
             {headerEnd}
           </div>
         </header>
-        <div className="flex flex-1 items-center justify-center px-4 py-6 short:py-3 sm:px-6 [&>main]:w-full">
-          {children}
-        </div>
+        {app ? (
+          <div className="mx-auto w-full max-w-5xl flex-1 px-4 pt-8 pb-16 sm:px-8 sm:pt-12 lg:pt-16">
+            {children}
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center px-4 py-6 short:py-3 sm:px-6 [&>main]:w-full">
+            {children}
+          </div>
+        )}
       </div>
     );
   }
