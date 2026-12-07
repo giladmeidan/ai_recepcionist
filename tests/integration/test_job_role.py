@@ -1684,3 +1684,23 @@ def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
     monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
     monkeypatch.setenv("CI", "1")
     assert t206_applied("postgres") is True  # applied is never a failure
+
+
+def test_the_t207_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review Q3: as T206's. A database without T207's migration is `False` locally and
+    a FAILURE under CI or REQUIRE_T207; without it every T207 case would skip silently
+    on a stack that lacks the migration."""
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_T207", raising=False)
+    assert t207_applied("postgres") is False
+    for name in ("CI", "REQUIRE_T207"):
+        monkeypatch.setenv(name, "1")
+        with pytest.raises(pytest.fail.Exception, match="T207 migration"):
+            t207_applied("postgres")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
+    monkeypatch.setenv("CI", "1")
+    assert t207_applied("postgres") is True  # applied is never a failure

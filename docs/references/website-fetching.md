@@ -13,8 +13,8 @@ something that fetches an owner-given address could reach a private network.
   (`httpcore/_async/connection.py`, `_connect`), then, for `https`, `stream.start_tls(ssl_context, server_hostname=...)` where the
   name is `request.extensions["sni_hostname"]` or else the URL's host. So a backend that connects to a checked IP while the URL
   keeps the host leaves the certificate checked against the host. `httpx.AsyncHTTPTransport` builds its own pool and exposes no
-  backend, so the adapter builds the httpcore pool itself. `httpcore` is already locked as httpx's dependency; the adapter imports
-  it directly (not declared in `apps/api/pyproject.toml`: declaring it would change the lock).
+  backend, so the adapter builds the httpcore pool itself. `httpcore` is locked as httpx's dependency and is also declared in `apps/api/pyproject.toml` (the adapter imports it
+  directly; the lock gained only that declaration, ADR-027 decision 9).
 - A pool built this way reads no environment (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`: proxies are httpx's `trust_env`), keeps no
   cookies and follows no redirects. `tests/websites/test_fetch.py` sets the proxy variables and proves a direct connection.
 - `include_request_headers` adds `Host` (with a port if the URL has one); the adapter sets `Accept-Encoding: identity`,
@@ -22,6 +22,14 @@ something that fetches an owner-given address could reach a private network.
 - anyio's `connect_tcp` given an IP literal connects without a lookup; `httpcore.AnyIOBackend` is public.
 - An exception that is not an `httpcore` error (ours: `FetchError`) raised inside `connect_tcp` passes through the pool unchanged
   (`_connect` retries only `ConnectError` and `ConnectTimeout`, and `retries=0`).
+
+## What a reading may ask (ADR-027 decision 2)
+- 20 pages fetched (errors and pages with no text count), 60 requests in all (`robots.txt` and each redirect hop count),
+  60 s, 60,000 characters, 5 redirects a page, a page address of at most 2,000 characters once quoted.
+- `robots.txt` is read through the same port and may redirect inside the site (`www.` twin, `http` to `https`). Its rules
+  are matched by `crawl._matches`, which finds the parts between `*` one after the other and never goes back: a regular
+  expression built from a site's rule backtracked for seconds on `/*a*a*a*a$` against a 400-character path, on the
+  event loop every business's jobs share. Rule and path are percent-encoded the same way before they are compared.
 
 ## `ipaddress` on Python 3.12.14 (run here)
 - `224.0.0.1` and `ff02::1`: `is_global` is True, `is_multicast` is True. Multicast must be named.

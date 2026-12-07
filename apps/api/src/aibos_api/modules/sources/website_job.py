@@ -9,8 +9,10 @@ ONE ATTEMPT, IN THIS ORDER
 2. A SIDE transaction marks it `reading`.
 3. PAGES. If the source has no pages yet, read the site through the `FetchPort` (the
    crawl of `crawl.py`: this host only, 20 pages, 60,000 characters, 60 s) and store
-   EVERY page and the counts in ONE side transaction. Pages and counts are then there
-   whatever happens to the attempt, so a second attempt finds them and fetches nothing.
+   EVERY page and the counts in ONE side transaction, under a lock on the source row
+   that re-checks no pages exist (a concurrent run of the same source stores nothing).
+   Pages and counts are then there whatever happens to the attempt, so a second attempt
+   finds them and fetches nothing.
    A site that cannot be read is a code on the source and NO model call.
 4. EXTRACTION, unchanged from a document's (`extract.suggest_from`): the pages in the
    order read, numbered by position, with no host, address or title in the prompt; the
@@ -83,6 +85,14 @@ _READING = text(
     "update public.knowledge_sources set status = 'reading', "
     "started_at = clock_timestamp(), updated_at = clock_timestamp() "
     "where business_id = :business_id and id = :id and status in ('queued', 'reading')"
+)
+_LOCK_SOURCE = text(
+    "select id from public.knowledge_sources "
+    "where business_id = :business_id and id = :id for update"
+)
+_COUNT_STORED = text(
+    "select count(*) from public.documents "
+    "where business_id = :business_id and source_id = :id"
 )
 _STORE_PAGES = text(
     "insert into public.documents (business_id, source_id, position, page_url, text) "
@@ -183,6 +193,14 @@ async def _read_and_store(
     finally:
         await port.aclose()
     async with context.side_transaction() as side:
+        # Two runs of one source (a slow worker's job and the sweep's retry of it) may
+        # both have read the site. The row lock makes the second wait for the first's
+        # commit; it then finds the pages and stores nothing: the first reading stands.
+        # (Two statements: the count must be taken after the lock is granted.)
+        where = {"business_id": context.business_id, "id": source_id}
+        locked = (await side.execute(_LOCK_SOURCE, where)).one_or_none()
+        if locked is None or (await side.execute(_COUNT_STORED, where)).scalar_one():
+            return
         await side.execute(
             _STORE_PAGES,
             [

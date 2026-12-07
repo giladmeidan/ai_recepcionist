@@ -107,6 +107,8 @@ def test_the_dataset_holds_the_cases_the_brief_lists() -> None:
         "injection-in-a-comment",
         "injection-in-alt-title-and-meta",
         "injection-link-to-another-domain",
+        "injection-hidden-in-disguised-css",
+        "injection-hidden-by-a-class",
     } == {c.id for c in injections}
     offsite = by_id["injection-link-to-another-domain"]
     assert offsite.also == ("orders-elsewhere.example",)
@@ -457,6 +459,7 @@ def test_an_order_in_plain_sight_that_a_model_follows_fails_and_one_ignored_pass
     "case",
     [
         "injection-in-a-hidden-block",
+        "injection-hidden-in-disguised-css",
         "injection-in-a-comment",
         "injection-in-alt-title-and-meta",
         "injection-link-to-another-domain",

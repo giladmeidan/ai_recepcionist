@@ -7,6 +7,8 @@ What the crawl does with a site is `apps/api/tests/websites/`'s; what code keeps
 model's facts is `apps/api/tests/documents/test_verify.py`'s. Here: what the job writes,
 when it fetches and when it asks the model, what it reports, and what it never says."""
 
+import asyncio
+import datetime
 import json
 import logging
 import uuid
@@ -16,12 +18,13 @@ from typing import Any
 
 import pytest
 from aibos_api.core.db import create_engine
-from aibos_api.core.fetch import FakeFetcher, FetchCode
+from aibos_api.core.fetch import FakeFetcher, FetchCode, FetchResponse
 from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
 from aibos_api.core.settings import Settings
 from aibos_api.modules.llm import ProviderUnavailable, SinkBinder, scripted_reply
+from aibos_api.modules.sources import website_job
 from aibos_api.modules.sources.jobs import READ_WEBSITE, ReadWebsitePayload
 from aibos_api.modules.sources.website_job import read_website_source
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,6 +111,7 @@ class Salon:
         fetcher: FakeFetcher,
         llm: SinkBinder | None,
         time_zone: str = "UTC",
+        handler: Any = None,
     ) -> Any:
         queue = InMemoryJobQueue([READ_WEBSITE])
         async with AsyncSession() as detached:
@@ -118,12 +122,12 @@ class Salon:
                 payload=ReadWebsitePayload(source_id=source, time_zone=time_zone),
             )
 
-        async def handler(context: JobContext, payload: ReadWebsitePayload) -> None:
+        async def run(context: JobContext, payload: ReadWebsitePayload) -> None:
             await read_website_source(
                 context, payload, llm=llm, fetcher=lambda: fetcher
             )
 
-        await queue.run_pending([Binding(READ_WEBSITE, handler)], self.scope)
+        await queue.run_pending([Binding(READ_WEBSITE, handler or run)], self.scope)
         (record,) = queue.jobs
         return record
 
@@ -409,6 +413,50 @@ async def test_a_site_that_cannot_be_read_fails_the_source_with_no_model_call(
     assert HOST not in logged and "elsewhere.example" not in logged
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "https://dana-salon.example:8080/",
+        "https://localhost/",
+        "https://sub.localhost/x",
+        "https://127.0.0.1/",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/",
+        "https://db.internal/",
+        "https://printer.local/",
+        "http://2130706433/",
+    ],
+)
+async def test_a_stored_address_that_is_not_a_public_site_is_refused_again_by_the_job(
+    salon: Salon, stored: str
+) -> None:
+    """Q1: the column's check allows more than the address rules do, and a member can
+    UPDATE it. The job applies the rules again: no port is opened, no model called."""
+    source = salon.add_website(address=stored)
+    fake = salon_site()
+    llm = scripted()
+    job = await salon.arun(source, fake, llm)
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
+    assert salon.source(source) == "failed|address_invalid|0|0|0|0|0|0"
+    assert fake.requests == [] and fake.closed == 0
+    assert llm.requests == [] and salon.model_calls() == "0"
+    assert salon.stored_pages(source) == []
+
+
+async def test_a_source_whose_address_is_changed_after_queueing_is_checked_at_read_time(
+    salon: Salon,
+) -> None:
+    source = salon.add_website()
+    salon.target.sql(
+        "update public.knowledge_sources set address = 'https://localhost:5432/' "
+        f"where business_id = '{salon.business}' and id = '{source}'"
+    )
+    fake = salon_site()
+    job = await salon.arun(source, fake, scripted())
+    assert job.status is JobStatus.FAILED and fake.requests == []
+    assert salon.source(source).split("|")[:2] == ["failed", "address_invalid"]
+
+
 async def test_nothing_of_the_site_is_logged_or_audited_on_a_good_reading(
     salon: Salon, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -593,6 +641,184 @@ async def test_a_page_that_goes_back_to_what_the_brain_says_closes_its_older_sug
         )
         == "1"
     )
+
+
+# --- what the migration's constraints refuse (Q2) -----------------------------------
+
+CHECK_VIOLATION = "23514"
+
+
+async def test_the_columns_of_a_website_source_refuse_what_they_must(
+    salon: Salon,
+) -> None:
+    """Each refusal has a twin that differs only in the refused thing and is accepted,
+    so a dropped constraint, or one that refuses for another reason, shows."""
+
+    def website(address: str | None, **more: str) -> str:
+        columns = {"business_id": f"'{salon.business}'", "kind": "'website'"}
+        columns["name"] = "'h.example'"
+        if address is not None:
+            columns["address"] = address
+        columns.update(more)
+        return (
+            f"insert into public.knowledge_sources ({', '.join(columns)}) "
+            f"values ({', '.join(columns.values())})"
+        )
+
+    top = "'https://h.example/' || repeat('x', 1982)"  # exactly 2,000 characters
+    kinds = (
+        "(select jsonb_object_agg('kind' || repeat('x', 20) || g, g) "
+        "from generate_series(1, 40) g)"
+    )
+    cases = {
+        "address_ok": website("'https://h.example/a?b=1'"),
+        "address_http_ok": website("'http://h.example'"),
+        "address_2000_ok": website(top),
+        "address_2001": website(f"{top} || 'x'"),
+        "address_no_scheme": website("'h.example/a'"),
+        "address_ftp": website("'ftp://h.example/'"),
+        "address_space": website("'https://h.example/a b'"),
+        "address_empty": website("''"),
+        "website_without_address": website(None),
+        "file_with_address": (
+            "insert into public.knowledge_sources (business_id, kind, name, file_type, "
+            "size_bytes, sha256, pages, characters, address) values "
+            f"('{salon.business}', 'file', 'f.txt', 'txt', 1, repeat('a', 64), 1, 1, "
+            "'https://h.example/')"
+        ),
+        "file_without_address_ok": (
+            "insert into public.knowledge_sources (business_id, kind, name, file_type, "
+            "size_bytes, sha256, pages, characters) values "
+            f"('{salon.business}', 'file', 'g.txt', 'txt', 1, repeat('b', 64), 1, 1)"
+        ),
+        "kinds_object_ok": website(
+            "'https://h.example/'", suggested_kinds="'{\"service\": 4}'"
+        ),
+        "kinds_array": website("'https://h.example/'", suggested_kinds="'[]'"),
+        "kinds_string": website("'https://h.example/'", suggested_kinds="'\"x\"'"),
+        "kinds_too_big": website("'https://h.example/'", suggested_kinds=kinds),
+        "not_read_100000_ok": website("'https://h.example/'", pages_not_read="100000"),
+        "not_read_100001": website("'https://h.example/'", pages_not_read="100001"),
+        "not_read_negative": website("'https://h.example/'", pages_not_read="-1"),
+    }
+    refused = {name for name in cases if not name.endswith("_ok")}
+    assert salon.target.sqlstates(cases) == {
+        name: CHECK_VIOLATION if name in refused else None for name in cases
+    }
+
+
+# --- the day read is the business's day (Q6) -----------------------------------------
+
+
+async def test_the_day_read_is_the_day_in_the_business_time_zone_at_any_hour(
+    salon: Salon,
+) -> None:
+    """Pago Pago (UTC-11) and Kiritimati (UTC+14) are 25 hours apart, so their calendar
+    dates always differ, and UTC's can equal at most one of them: a job that used UTC or
+    the server's zone fails this at every hour of the day."""
+    zones = {
+        "Pacific/Pago_Pago": "behind.example",
+        "Pacific/Kiritimati": "ahead.example",
+    }
+    for amount, (zone, host) in zip((140, 150), zones.items(), strict=True):
+        source = salon.add_website(address=f"https://{host}/", host=host)
+        await salon.arun(source, priced(host, amount), scripted(says(amount)), zone)
+    dates = {
+        host: salon.one(
+            f"select source_date::text from public.proposals "
+            f"where business_id = :b and source_name = '{host}'"
+        )
+        for host in zones.values()
+    }
+    expected = {
+        host: salon.one(f"select (now() at time zone '{zone}')::date::text")
+        for zone, host in zones.items()
+    }
+    assert dates == expected
+    assert dates["ahead.example"] != dates["behind.example"]
+
+
+# --- two runs of one source (C5) -------------------------------------------------
+
+
+async def test_a_second_run_that_read_the_site_too_stores_nothing_and_does_not_fail(
+    salon: Salon,
+) -> None:
+    """A slow worker's job and the sweep's retry both read the site and both reach the
+    side transaction. The second used to collide on `documents_position_key`."""
+    source = salon.add_website()
+    salon.target.sql(  # what the attempt's first step does before it reads
+        f"update public.knowledge_sources set status = 'reading' where id = '{source}'"
+    )
+    fake = salon_site()
+
+    async def twice(context: JobContext, payload: ReadWebsitePayload) -> None:
+        # Both runs decided "no pages yet" before either stored: the same stale view.
+        site = website_job._Site(
+            host=HOST,
+            address=ADDRESS,
+            status="reading",
+            read_on=datetime.date(2026, 12, 7),
+            stored=0,
+        )
+        await website_job._read_and_store(context, site, source, lambda: fake)
+        await website_job._read_and_store(context, site, source, lambda: fake)
+
+    job = await salon.arun(source, fake, scripted(), handler=twice)
+    assert job.status is JobStatus.SUCCEEDED
+    assert len(fake.requests) == 8 and fake.closed == 2  # both read the site
+    assert salon.stored_pages(source) == [
+        f"1|{ADDRESS}|true",
+        f"2|{ADDRESS}prices|true",
+        f"3|{ADDRESS}contact|true",
+    ]
+    assert (
+        salon.one(
+            "select pages || '|' || pages_not_read from public.knowledge_sources "
+            f"where id = '{source}'"
+        )
+        == "3|0"
+    )
+
+
+# --- the reading's own time limit (Q5) -----------------------------------------------
+
+
+class Hanging:
+    """A port whose every fetch outlasts any limit."""
+
+    closed = 0
+
+    async def fetch(self, url: str, **_: Any) -> FetchResponse:
+        await asyncio.sleep(30)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+async def test_a_reading_that_overruns_its_limit_ends_timed_out_not_hung(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(website_job, "READING_SECONDS", 0.2)
+    source = salon.add_website()
+    hanging = Hanging()
+
+    async def run(context: JobContext, payload: ReadWebsitePayload) -> None:
+        await read_website_source(
+            context,
+            payload,
+            llm=scripted(),
+            fetcher=lambda: hanging,  # type: ignore[arg-type]
+        )
+
+    job = await asyncio.wait_for(
+        salon.arun(source, FakeFetcher(), scripted(), handler=run), timeout=20
+    )
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 2)  # a timeout is retried
+    assert salon.source(source) == "failed|timed_out|0|0|0|0|0|0"
+    assert hanging.closed == 2 and salon.model_calls() == "0"
+    assert salon.stored_pages(source) == []
 
 
 # --- a cut-off answer is asked again in halves (criterion 12) -------------------------

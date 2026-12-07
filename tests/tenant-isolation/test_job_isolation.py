@@ -740,6 +740,11 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
             assert job(sql) == ([], "42501"), sql
         if t207_applied(target.database):
             check_website_writes(job, target, ids)
+        else:  # `real` before the window: T206's shape, a job inserts no page at all
+            assert job("insert into public.documents (business_id) values (%(a)s)") == (
+                [],
+                "42501",
+            )
         # proposals: an open suggestion of A's, with no person and `proposed`.
         assert job(PROPOSAL_INSERT, business=a, source="file") == ([], None)
         assert job(PROPOSAL_INSERT, business=a, source="website") == ([], None)

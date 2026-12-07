@@ -124,8 +124,10 @@ signals with a 1 to 3 s bound, `tests/integration/test_worker_process.py`):
   T207 (T066, ADR-027) the worker **sweeps stalled jobs**: at its start, before it fetches anything,
   and every 60 s while it serves (a `--drain` run sweeps once, at its start), it retries each job
   whose worker's heartbeat is older than 30 s or whose worker row is gone. The lost run counts as an
-  attempt; a job already at its `max_attempts` is finished `failed` and not run again. Each sweep
-  logs `recovered stalled jobs` with the ids retried and failed. Two workers sweeping at once is
+  attempt; a job already at its `max_attempts` is finished `failed` and not run again. A sweep that
+  recovers something logs `stalled jobs recovered` with the ids retried and failed (a quiet one logs
+  nothing; a sweep that errors logs `the stalled-job sweep failed (<class>)` and the next one tries
+  again). Two workers sweeping at once is
   safe: one takes an advisory lock and the other skips that round. Handlers are idempotent, so a
   job that was only slow (no heartbeat for 30 s) may run twice. Find jobs that are still `doing`
   with the query in section 3 (`status = 'doing'`).

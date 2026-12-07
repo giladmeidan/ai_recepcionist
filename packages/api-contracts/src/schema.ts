@@ -6718,7 +6718,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description upload_limit (50 new sources a day, in the business's time zone). */
+            /** @description upload_limit (50 new sources a day, in the business's time zone; a source queued again counts like a new one). */
             429: {
                 headers: {
                     [name: string]: unknown;

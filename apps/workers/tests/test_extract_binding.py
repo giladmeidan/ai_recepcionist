@@ -44,3 +44,25 @@ def test_the_worker_runs_the_website_reading_with_the_guarded_adapter() -> None:
     )
     assert binding.handler is website.handle_read_website
     assert binding.definition.max_attempts == 2  # the brief: two attempts
+
+
+def test_the_website_job_is_handed_the_guarded_fetcher_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review Q4: a worker that gave the job another fetcher would read the owner's
+    address with no guard at connect time. The factory is handed down itself, so each
+    attempt builds its own port, and it is the production one."""
+    import asyncio
+    from typing import Any
+
+    from aibos_api.core import fetch
+
+    seen: dict[str, Any] = {}
+
+    async def record(context: object, payload: object, **kwargs: Any) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(website, "read_website_source", record)
+    asyncio.run(website.handle_read_website(object(), object()))  # type: ignore[arg-type]
+    assert seen["fetcher"] is fetch.guarded_fetcher
+    assert isinstance(seen["fetcher"](), fetch.GuardedFetcher)

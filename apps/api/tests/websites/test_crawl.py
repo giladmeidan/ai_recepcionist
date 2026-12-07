@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from aibos_api.core.fetch import FakeFetcher, FetchCode
-from aibos_api.modules.sources import crawl
+from aibos_api.modules.sources import crawl, html_text
 from aibos_api.modules.sources.crawl import (
     MAX_CHARACTERS,
     MAX_PAGES,
@@ -476,7 +476,7 @@ async def test_a_page_the_parser_cannot_read_is_one_page_skipped(
 ) -> None:
     """S3, the crawl's half: a parse error on a later page is a skip, not a failed
     reading."""
-    real = crawl.read_html
+    real = html_text.read_html
 
     def parse(body: bytes, content_type: str = "") -> HtmlPage:
         if body == b"BROKEN":

@@ -10642,7 +10642,7 @@
                 }
               }
             },
-            "description": "upload_limit (50 new sources a day, in the business's time zone)."
+            "description": "upload_limit (50 new sources a day, in the business's time zone; a source queued again counts like a new one)."
           },
           "503": {
             "content": {

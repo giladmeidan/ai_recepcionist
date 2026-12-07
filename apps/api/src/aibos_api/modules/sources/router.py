@@ -167,7 +167,8 @@ _WEBSITE: dict[int | str, dict[str, Any]] = {
     429: {
         "model": ErrorEnvelope,
         "description": (
-            "upload_limit (50 new sources a day, in the business's time zone)."
+            "upload_limit (50 new sources a day, in the business's time zone; a "
+            "source queued again counts like a new one)."
         ),
     },
     503: {
@@ -447,11 +448,14 @@ async def add_source_website(
             409,
             "Another website of this business is being read.",
         )
+    await service.refuse_over_the_daily_cap(session, business_id, clock())
     if existing is not None and existing.status is not SourceStatus.DONE:
-        source, _ = await service.queue_again(session, business_id, existing.id)
+        source, queued = await service.queue_again(session, business_id, existing.id)
+        if not queued:  # somebody moved it since we looked: nothing of ours to run
+            response.status_code = 200
+            return UploadedSource(source=source, duplicate=True)
         created = False
     else:
-        await service.refuse_over_the_daily_cap(session, business_id, clock())
         source = await service.register_website(
             session,
             business_id,

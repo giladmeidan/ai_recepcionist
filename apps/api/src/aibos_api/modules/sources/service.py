@@ -310,8 +310,10 @@ async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> s
 async def refuse_over_the_daily_cap(
     session: AsyncSession, business_id: uuid.UUID, now: datetime
 ) -> None:
-    """429 `upload_limit` when the business already added `DAILY_UPLOAD_CAP` sources on
-    the current day of its own time zone (`now` is the app's injected clock)."""
+    """429 `upload_limit` when the business already queued `DAILY_UPLOAD_CAP` readings
+    on the current day of its own time zone: sources added and sources queued again
+    (a failed website queued again is a reading like a new one: T207 S5). `now` is the
+    app's injected clock."""
     zone = ZoneInfo(
         (
             await session.execute(
@@ -325,10 +327,17 @@ async def refuse_over_the_daily_cap(
     added = (
         await session.execute(
             text(
-                "select count(*) from public.knowledge_sources "
-                "where business_id = :business_id and created_at >= :start"
+                "select (select count(*) from public.knowledge_sources "
+                "where business_id = :business_id and created_at >= :start) + "
+                "(select count(*) from public.audit_events "
+                "where business_id = :business_id and created_at >= :start "
+                "and action = :again)"
             ),
-            {"business_id": business_id, "start": start},
+            {
+                "business_id": business_id,
+                "start": start,
+                "again": AuditAction.KNOWLEDGE_SOURCE_QUEUED_AGAIN.value,
+            },
         )
     ).scalar_one()
     if added >= DAILY_UPLOAD_CAP:

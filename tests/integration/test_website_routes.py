@@ -236,6 +236,8 @@ async def test_a_stranger_gets_not_found_and_a_signed_out_caller_401(
         "https://dana.example:8443/",
         "dana",
         "https://dana.example/" + "x" * 2_000,
+        # 800 characters typed, over 2,000 once quoted: the stored form is what counts.
+        "dana.co.il/" + "א" * 400,
     ],
 )
 async def test_a_bad_address_is_400_and_nothing_is_stored(
@@ -372,6 +374,101 @@ async def test_the_daily_cap_counts_websites_with_files(
         assert response.json()["error"]["code"] == "upload_limit"
         assert site.jobs() == []
         assert site.events(salon) == []
+
+
+@pytest.mark.parametrize(
+    ("created_at", "expected"),
+    [
+        # The business is in Asia/Jerusalem (UTC+2); the clock says 22:30 UTC on the
+        # 6th, which is 00:30 on the 7th there.
+        ("2026-12-06 22:10:00+00", 429),  # 00:10 on the 7th: today, it counts
+        ("2026-12-06 21:30:00+00", 201),  # 23:30 on the 6th: yesterday, it does not
+    ],
+)
+async def test_yesterdays_sources_do_not_count_toward_the_websites_cap(
+    throwaway: Target,
+    salon: uuid.UUID,
+    owner: AuthUser,
+    created_at: str,
+    expected: int,
+) -> None:
+    clock = lambda: datetime(2026, 12, 6, 22, 30, tzinfo=UTC)  # noqa: E731
+    await seed_sources(throwaway, salon, 50, created_at)
+    async with serving(throwaway, clock=clock) as site:
+        assert (await site.add(salon, owner)).status_code == expected
+
+
+async def test_the_cap_follows_the_business_zone_far_from_utc(
+    throwaway: Target, owner: AuthUser
+) -> None:
+    """In Kiritimati (UTC+14) the clock's 12:00 UTC on the 6th is 02:00 on the 7th, so
+    sources made at 11:00 UTC on the 6th (01:00 on the 7th) are today's, and ones at
+    09:00 UTC (23:00 on the 6th) are yesterday's: UTC's own date cannot tell."""
+    (business,) = seed(throwaway, Seed(owner.id, "Far"))
+    throwaway.sql(
+        f"update public.businesses set time_zone = 'Pacific/Kiritimati' "
+        f"where id = '{business}'"
+    )
+    clock = lambda: datetime(2026, 12, 6, 12, 0, tzinfo=UTC)  # noqa: E731
+    await seed_sources(throwaway, business, 50, "2026-12-06 09:00:00+00")
+    async with serving(throwaway, clock=clock) as site:
+        assert (await site.add(business, owner)).status_code == 201
+    (today,) = seed(throwaway, Seed(owner.id, "Far today"))
+    throwaway.sql(
+        f"update public.businesses set time_zone = 'Pacific/Kiritimati' "
+        f"where id = '{today}'"
+    )
+    await seed_sources(throwaway, today, 50, "2026-12-06 11:00:00+00")
+    async with serving(throwaway, clock=clock) as site:
+        assert (await site.add(today, owner)).status_code == 429
+
+
+async def test_queueing_a_failed_website_again_counts_toward_the_daily_cap(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """S5: a failed website queued again, over and over, was uncapped."""
+    await seed_sources(throwaway, salon, 48, "2026-12-07 08:00:00+00")
+    clock = lambda: datetime(2026, 12, 7, 9, 0, tzinfo=UTC)  # noqa: E731
+    async with serving(throwaway, clock=clock) as site:
+        first = await site.add(salon, owner)  # the 49th
+        assert first.status_code == 201
+        site.set_status(salon, "failed")
+        again = await site.add(salon, owner)  # queued again: the 50th
+        assert again.status_code == 200 and again.json()["duplicate"] is True
+        site.set_status(salon, "failed")
+        refused = await site.add(salon, owner)  # a 51st reading today
+        assert refused.status_code == 429
+        assert refused.json()["error"]["code"] == "upload_limit"
+        assert len(site.jobs()) == 2  # nothing was queued by the refused one
+        row = site.target.sql(
+            "select status from public.knowledge_sources "
+            f"where id = '{first.json()['source']['id']}'"
+        )
+        assert row == ["failed"]  # and the source was left as it was
+
+
+async def test_a_reading_somebody_else_moved_is_not_enqueued_a_second_time(
+    site: Site,
+    salon: uuid.UUID,
+    owner: AuthUser,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C5: `queue_again` answers False when the source is no longer failed or stalled
+    (a worker revived it between the look and the update); no second job then."""
+    from aibos_api.modules.sources import service
+
+    await site.add(salon, owner)
+    site.set_status(salon, "failed")
+    real = service.queue_again
+
+    async def lost_the_race(*args: Any) -> Any:
+        view, _ = await real(*args)
+        return view, False
+
+    monkeypatch.setattr(service, "queue_again", lost_the_race)
+    again = await site.add(salon, owner)
+    assert again.status_code == 200 and again.json()["duplicate"] is True
+    assert len(site.jobs()) == 1  # the first reading's job, and no new one
 
 
 async def test_queue_down_is_503_and_nothing_is_kept(

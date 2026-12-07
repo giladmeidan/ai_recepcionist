@@ -7,7 +7,6 @@ import inspect
 import ipaddress
 import socket
 from collections.abc import Iterable
-from typing import NoReturn
 
 import httpcore
 import pytest
@@ -417,7 +416,14 @@ async def test_an_empty_answer_is_unreachable_and_connects_to_nothing(
     connected: list[str] = []
 
     class Nothing(httpcore.AsyncNetworkBackend):
-        async def connect_tcp(self, host: str, port: int, **_: object) -> NoReturn:
+        async def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            local_address: str | None = None,
+            socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+        ) -> httpcore.AsyncNetworkStream:
             connected.append(host)
             raise AssertionError("nothing may connect")
 
@@ -433,7 +439,14 @@ async def test_the_second_checked_address_is_tried_after_a_connect_error() -> No
     connected: list[str] = []
 
     class Down(httpcore.AsyncNetworkBackend):
-        async def connect_tcp(self, host: str, port: int, **_: object) -> NoReturn:
+        async def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            local_address: str | None = None,
+            socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+        ) -> httpcore.AsyncNetworkStream:
             connected.append(host)
             raise httpcore.ConnectError("refused")
 
