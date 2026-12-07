@@ -96,9 +96,18 @@ describe("AuthFrame", () => {
         "absolute",
         "end-0",
         "-z-10",
-        "max-lg:hidden",
+        "max-xl:hidden",
       ]),
     );
+    // Beside the panel, not behind it: from the end edge to 9rem past the content column's edge.
+    expect(visual[1]!.split(" ")).toContain("w-[max(13rem,calc((100%_-_72rem)/2_+_9rem))]");
+    // Every shape starts at the top edge (no box corner under the header), anchored at the panel side.
+    expect(visual[0]).toContain('preserveAspectRatio="xMinYMid slice"');
+    const fills = [...visual[0].matchAll(/<path d="([^"]*)" class="fill-(?!none)/g)].map(
+      (m) => m[1]!,
+    );
+    expect(fills.length).toBe(3);
+    for (const d of fills) expect(d).toMatch(/^M300 (?:0|40)[HC]/);
     expect(visual[0]).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
     expect(visual[0]).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
     // Every shape takes its colour from a token class, its own or its group's.

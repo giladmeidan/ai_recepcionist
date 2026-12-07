@@ -4,13 +4,13 @@ import { BrandLogo, Card } from "@aibos/ui";
 // (tasks/evidence/T216/reference-sign-in.webp): the logo at the top start, then, from `lg`, two
 // columns: an editorial one (a large headline, an optional second line in cobalt, a line under it and
 // a short cobalt rule) and the page's panel (the kit's raised `Card variant="panel"`, at most 480 px).
-// An architectural drawing (curved white facades and glass, in token colours, no image) stands at the
-// far end edge, behind the panel and never under the text.
+// An architectural drawing (a curved white facade and glass, in token colours, no image) stands at the
+// far end edge, beside the panel and never under the text.
 //
 // Below `lg` it is one column: the logo, then the panel. The editorial text is not shown there: on a
 // phone the form is the task and the panel has its own title (the page's `h1`), so a 44 px headline
 // above it would push the form under the fold for words that are brand, not instruction. The drawing
-// is also left out below `lg`.
+// is left out below `xl`.
 //
 // In Hebrew the composition mirrors (the editorial column at the start, the right; the drawing at the
 // end, the left, flipped with it); the logo never mirrors. The headline is a paragraph, not a heading:
@@ -60,54 +60,57 @@ export function AuthFrame({
   );
 }
 
-// Curved facades of a white building with glass between its floor plates, drawn with the theme's
-// tints (no hex, no gradient, no image). It is anchored to the end edge (`end-0`) and, in RTL, flipped
-// so its curves still sweep in from the outer edge. Decorative: `aria-hidden`, and the pointer passes
-// through it. Below `lg` it is not drawn.
+// A curved tower of white floor plates and glass, drawn with the theme's tints (no hex, no gradient,
+// no image), after the mockup: behind it a taller grey tower, in front the white facade sweeping from
+// the top edge down toward the panel, its glass in the soft cobalt crossed by curved white slabs. It
+// stands beside the panel: its box runs from the end edge to 9rem past the content column's edge (the
+// panel overlaps its first 6rem, where only the facade's sweep is), at least 13rem. The drawing is
+// anchored at its panel side (`xMinYMid slice`), so the window's edge, not the box, cuts the far side,
+// and every shape starts at the top edge: no corner shows under the header. In RTL it is flipped, so
+// its curves still sweep in from the outer edge. Decorative: `aria-hidden`, and the pointer passes
+// through it. Below `xl` the panel would cover most of it, so it is not drawn.
 function ArchitecturalVisual() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 end-0 -z-10 w-[42%] max-w-180 max-lg:hidden"
+      className="pointer-events-none absolute inset-y-0 end-0 -z-10 w-[max(13rem,calc((100%_-_72rem)/2_+_9rem))] max-xl:hidden"
     >
       <svg
-        viewBox="0 0 600 900"
-        preserveAspectRatio="xMaxYMid slice"
+        viewBox="0 0 300 900"
+        preserveAspectRatio="xMinYMid slice"
         className="size-full rtl:-scale-x-100"
       >
-        {/* The far mass, in the faint grey. */}
+        {/* The taller tower behind, in the faint grey. */}
         <path
-          d="M600 0H330C270 250 190 560 40 900H600Z"
+          d="M300 0H144C140 170 137 340 136 500H300Z"
           className="fill-secondary stroke-border"
           strokeWidth="1"
         />
-        {/* The white facade. */}
+        {/* The white facade, from the top edge. */}
         <path
-          d="M600 40H440C390 290 320 600 190 900H600Z"
+          d="M300 0H220C196 250 136 540 30 900H300Z"
           className="fill-card stroke-border"
           strokeWidth="1"
         />
-        {/* The glass band, in the soft cobalt, with its mullions. */}
+        {/* The glass, in the soft cobalt, with its mullions along the curve. */}
         <path
-          d="M600 150C540 370 470 650 380 900H600Z"
+          d="M300 40C270 290 218 575 110 900H300Z"
           className="fill-accent stroke-accent-border"
           strokeWidth="1"
         />
         <g className="fill-none stroke-accent-border" strokeWidth="1">
-          <path d="M600 260C560 420 510 640 450 900" />
-          <path d="M600 380C575 520 545 700 510 900" />
-          <path d="M600 520C590 640 575 780 560 900" />
+          <path d="M300 170C284 390 246 636 178 900" />
+          <path d="M300 310C292 490 272 696 242 900" />
         </g>
-        {/* Floor plates: white slabs crossing the glass, following its curve. */}
-        <g className="fill-none stroke-card" strokeWidth="7" strokeLinecap="round">
-          <path d="M562 300C575 296 588 292 600 290" />
-          <path d="M522 430C548 420 574 412 600 406" />
-          <path d="M478 560C518 546 560 534 600 526" />
-          <path d="M432 690C486 672 544 656 600 646" />
-          <path d="M398 800C462 778 532 760 600 748" />
+        {/* Floor plates: white slabs from the facade across the glass, curving up to the far side. */}
+        <g className="fill-none stroke-card" strokeWidth="8" strokeLinecap="round">
+          <path d="M281 197Q290 189 300 186" />
+          <path d="M261 318Q280 304 300 298" />
+          <path d="M236 443Q268 421 300 412" />
+          <path d="M205 573Q252 543 300 532" />
+          <path d="M168 708Q234 668 300 652" />
+          <path d="M134 820Q217 772 300 752" />
         </g>
-        {/* A thin outer edge, the facade's line against the sky. */}
-        <path d="M600 0H330C270 250 190 560 40 900" className="fill-none stroke-accent-border" />
       </svg>
     </div>
   );

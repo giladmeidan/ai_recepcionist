@@ -229,7 +229,8 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
 **390 px** (a phone) and **1440 px** (a laptop).
 
 - **`md` (768):** the sidebar switches from a bar above the page with a menu to a 232 px column on the start side.
-- **`lg` (1024):** the sign-in frame becomes two columns (the editorial text and the drawing appear).
+- **`lg` (1024):** the sign-in frame becomes two columns (the editorial text appears).
+- **`xl` (1280):** the sign-in frame's drawing appears beside the panel.
 - **`sm` (640):** fields drop from 16 px to 14 px text; the panel card's padding grows; the header's sides grow.
 - No horizontal scroll at any width (`document.documentElement.scrollWidth <= innerWidth`). A wide table scrolls
   inside its own box; a tab row scrolls on its own (`TabsList`).
@@ -467,11 +468,13 @@ Every page has exactly one frame (`frames.test.ts`).
 
 - From `lg`: the logo (28 px) at the top start; two columns: the editorial one (a `text-display` headline as a `<p>`,
   an optional second line in cobalt, a muted lead, a 48 x 2 px cobalt rule) and the panel (`Card variant="panel"`, at
-  most 480 px). An architectural drawing (curved facades and glass in `secondary`, `card`, `accent` and
-  `accent-border`, no image, no gradient) stands at the end edge behind the panel, mirrored in RTL so it sweeps in
-  from the outer edge.
+  most 480 px).
+- From `xl`: an architectural drawing (a curved white tower with glass and floor plates in `secondary`, `card`,
+  `accent` and `accent-border`, no image, no gradient) stands at the end edge beside the panel: from the window's
+  edge to 9rem past the content column (at least 13rem), the panel over its first 6rem only; every shape starts at
+  the top edge and the window cuts its far side. Mirrored in RTL so it sweeps in from the outer edge.
 - Below `lg`: one column, the logo then the panel at the top; no editorial text and no drawing (the form comes first;
-  the panel holds the page's `h1`).
+  the panel holds the page's `h1`). Between `lg` and `xl` the two columns without the drawing.
 
 ### Error views
 
