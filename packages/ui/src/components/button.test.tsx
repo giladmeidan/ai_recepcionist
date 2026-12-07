@@ -9,7 +9,7 @@ describe("Button", () => {
     expect(html).toContain(">Save</button>");
   });
 
-  it("is the design's primary button by default: 44 px at every width, emerald, hover lightens", () => {
+  it("is the design's primary button by default: 44 px at every width, navy, hover in the hover navy", () => {
     const classes = buttonVariants();
     for (const expected of [
       "h-11",

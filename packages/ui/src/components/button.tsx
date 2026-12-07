@@ -7,7 +7,7 @@
 //  - restyled to the owner's design (docs/design/README.md): 44 px tall at every width, the
 //    variants mapped to its buttons, only the sizes the app uses;
 //  - the transition lists its properties: `transition-colors` also animates `outline-color`, so the
-//    focus ring would fade in from the text colour instead of showing emerald at once;
+//    focus ring would fade in from the text colour instead of showing the ring colour at once;
 //  - no focus classes: the global `:focus-visible` rule in styles/globals.css draws the ring, and a
 //    class that removed the outline here would hide it.
 import * as React from "react";

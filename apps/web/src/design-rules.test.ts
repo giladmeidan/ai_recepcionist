@@ -4,8 +4,13 @@ import { describe, expect, it } from "vitest";
 
 // The design's rules, kept by a scan of the source (like physical-classes.test.ts), so a screen cannot
 // quietly drift from the tokens:
-//  - a colour is a token, never a hex value (the one file that defines them is exempt);
-//  - weights are 400 and 500 only (docs/design/README.md, "Type");
+//  - a colour is a token, never a hex value (the one file that defines them is exempt; the favicon,
+//    `app/icon.svg`, is a static image with its own two hex colours, and only .ts, .tsx and .css
+//    files are scanned);
+//  - weights are 400, 500 and 600 (`font-normal`, `font-medium`, `font-semibold`); 700 comes only
+//    through the display heading's `text-display` token, so `font-bold` and heavier are refused, and
+//    so is anything below 400 (redesign plan, decision 3);
+//  - no green anywhere, success included (decision 5): no `emerald` or `green` class or token;
 //  - nothing removes the global focus ring (`:focus-visible` in packages/ui/src/styles/globals.css)
 //    or replaces it with a box-shadow ring. A Tailwind utility beats `@layer base`, so one stray
 //    `outline-none` hides the ring on that element.
@@ -16,7 +21,10 @@ const TOKEN_FILE = join(repoRoot, "packages/ui/src/styles/globals.css");
 const ERROR_VIEW = join(import.meta.dirname, "components/error-view.tsx");
 
 const HEX = /#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3,4}\b/g;
-const WEIGHT = /font-(?:thin|extralight|light|semibold|bold|extrabold|black)\b/g;
+const WEIGHT = /font-(?:thin|extralight|light|bold|extrabold|black)\b/g;
+// A green class or token: `bg-emerald-500`, `text-green-700`, `--color-green`, `green-soft`, or the
+// word on its own in a class list. Tailwind's palette has both names; this design has neither.
+const GREEN = /(?<![\w])(?:emerald|green)(?![\w])|-(?:emerald|green)(?:-|\b)/gi;
 // Every way to hide the global outline, with or without a variant prefix (`focus-visible:outline-0`
 // contains `outline-0`): the Tailwind utilities, an arbitrary `[outline:none]` or `[outline:0]`, and
 // a box-shadow ring in place of it.
@@ -24,7 +32,7 @@ const FOCUS_REMOVED =
   /outline-(?:none|hidden|0|transparent)(?![\w-])|\[outline(?:-width|-style|-color)?:(?:none|0|transparent)|(?:^|[\s"'`:])(?:focus-visible:|focus:)?ring(?:-[\w/[\]()-]+)?(?=[\s"'`]|$)/gm;
 // `transition-colors` and `transition-all` (and a bare `transition`, which is `all`) also animate
 // `outline-color`. An unfocused element's outline colour is its text colour, so on focus the ring
-// would fade in from that colour instead of showing emerald at once. List the properties instead:
+// would fade in from that colour instead of showing the ring colour at once. List the properties instead:
 // `transition-[color,background-color,border-color]`.
 const TRANSITION_OF_OUTLINE = /(?<![\w-])transition(?:-all|-colors)?(?![\w[-])/g;
 // The heading `error-view.tsx` focuses by script keeps `outline-none` in its own class; nothing else
@@ -68,8 +76,12 @@ describe("design rules (source scan)", () => {
     expect(scan(HEX, (file, text) => (file === TOKEN_FILE ? "" : text))).toEqual([]);
   });
 
-  it("uses font weights 400 and 500 only", () => {
+  it("uses font weights 400, 500 and 600 only (700 only through text-display)", () => {
     expect(scan(WEIGHT)).toEqual([]);
+  });
+
+  it("names no green colour, class or token (emerald, green)", () => {
+    expect(scan(GREEN)).toEqual([]);
   });
 
   it("removes no focus ring and draws no box-shadow one, except on the heading focused by script", () => {
@@ -103,11 +115,37 @@ describe("the scans catch what they are meant to", () => {
     expect(hits(HEX, 'href="#main"')).toBe(0);
   });
 
-  it("weights above 500 and below 400", () => {
-    for (const bad of ["font-semibold", "font-bold", "font-light", "text-sm font-black"]) {
+  it("weights above 600 and below 400", () => {
+    for (const bad of [
+      "font-bold",
+      "font-extrabold",
+      "font-black",
+      "font-light",
+      "font-extralight",
+      "font-thin",
+      "text-sm md:font-bold",
+    ]) {
       expect(hits(WEIGHT, bad), bad).toBe(1);
     }
-    expect(hits(WEIGHT, "font-medium font-normal font-sans font-mono")).toBe(0);
+    expect(hits(WEIGHT, "font-medium font-normal font-semibold font-sans font-mono")).toBe(0);
+  });
+
+  it("green and emerald, in classes and tokens, not other words", () => {
+    for (const bad of [
+      "bg-emerald-500",
+      "text-green-700",
+      "hover:bg-green-50",
+      "border-emerald",
+      "--color-green: var(--green);",
+      "var(--emerald-soft)",
+      "fill-Green-600",
+      '"green"',
+    ]) {
+      expect(hits(GREEN, bad), bad).toBeGreaterThan(0);
+    }
+    for (const fine of ["evergreen", "greenhouse", "text-brand", "bg-success-soft", "screen"]) {
+      expect(hits(GREEN, fine), fine).toBe(0);
+    }
   });
 
   it("a removed or faked focus ring, not the words around it", () => {
