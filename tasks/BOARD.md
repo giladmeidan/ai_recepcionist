@@ -62,7 +62,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | blocked: needs the owner's Google OAuth client |
+| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | building |
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).

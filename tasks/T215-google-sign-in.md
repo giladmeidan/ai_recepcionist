@@ -92,7 +92,7 @@ Each behaviour once, at its layer. No fake Google provider in CI (rejected: a mo
 5. **ADR-028** as decisions 1 to 6. Recommended: yes, approved with this brief.
 
 ### Owner approval
-Needed: yes (`security`, `owner`; a new identity provider, ADR-028) · Given on: —
+Needed: yes (`security`, `owner`; a new identity provider, ADR-028) · Given on: 2026-12-07, in chat ("Yes, start T215"), with the recommended answers: (1) the owner creates the Google OAuth client; (2) decision 3's residual accepted until T095 (its "email confirmation on sign-up" line is in T095's entry); (3) the Google button first, above the email form with "או", on both pages; (4) always `prompt=select_account`; (5) ADR-028 as decisions 1 to 6
 
 ---
 
