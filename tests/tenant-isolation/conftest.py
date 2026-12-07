@@ -58,6 +58,7 @@ from tests.support.migration_window import (
     job_role_required,
     require_t047,
     t206_required,
+    t207_required,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
@@ -897,7 +898,11 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         if "tenant-isolation" in report.nodeid
         # A table declared absent from `real` is accepted only until the merge window:
         # under CI or REQUIRE_T206 the skip is a failure (review Q4).
-        and (DECLARED_ABSENT not in str(report.longrepr) or t206_required())
+        and (
+            DECLARED_ABSENT not in str(report.longrepr)
+            or t206_required()
+            or t207_required()
+        )
         # T047's job cases on `real` before the window: accepted by their exact text,
         # and only while the job role is not required (they fail instead when it is).
         and not (T047_ABSENT in str(report.longrepr) and not job_role_required())

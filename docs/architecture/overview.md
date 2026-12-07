@@ -112,6 +112,7 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 |---|---|---|---|
 | `LLMPort` | Schema-constrained generation and tool-call requests | Claude via the Anthropic API | Replay adapter (recorded calls) and a scripted fake (ADR-013) |
 | `StoragePort` | Store original files and derived artifacts (`put` only so far; T206, ADR-026), with the caller's own token | Supabase Storage | `FakeStorage`, in memory, recording the token of each call |
+| `FetchPort` | Read one public web page for an owner-given address: one GET, no redirect followed, 2 MB, 10 s, no proxy or cookie; the guarded adapter checks every address a name resolves to at connect time (T207, ADR-027) | `GuardedFetcher` (httpcore, `core/fetch.py`) | `FakeFetcher`: URL to canned answer, records every request |
 | `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
 | `MessagingPort` (M2) | Send replies (text, choice lists), fetch media, verify webhook signatures, capability metadata | Chosen by the T314 spike; default candidate Meta's WhatsApp Cloud API | In-memory outbox, plus a simulator that posts signed webhook payloads |
@@ -143,9 +144,12 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 
 **(b) Website ingestion to proposals to approval**
 
-1. Owner registers a URL; `sources` checks it against SSRF rules and enqueues a crawl job.
-2. The worker fetches pages with size and redirect limits and stores originals through `StoragePort`.
-3. The worker saves extracted text with its source, then calls `llm` per page with the content
+1. Owner registers a URL; `sources` checks it against the address rules (no IP literal, no port, no local name) and
+   enqueues a read job (T207).
+2. The worker reads the site through `FetchPort` (this host and its `www.` twin, 20 pages, 60 requests, size, time and
+   redirect limits, `robots.txt` honoured). No original is kept in Storage for a website (ADR-027 decision 3): the page
+   text with its URL is the provenance.
+3. The worker saves each page's text with its URL (`documents`), then calls `llm` over the pages with the content
    delimited as untrusted data.
 4. Output is validated into `proposals` with status proposed, source reference and confidence.
 5. Conflicts with existing values or other proposals are computed at every read and again at the approval, never stored.

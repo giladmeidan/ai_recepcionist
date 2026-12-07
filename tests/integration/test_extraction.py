@@ -330,6 +330,13 @@ async def test_a_document_becomes_suggestions_with_the_file_the_page_and_the_wor
         "from public.proposals where business_id = :b order by created_at, id"
     )
     assert len(rows) == expected
+    # What the reading found, by kind, is on the source too (T207: the setup chat).
+    assert json.loads(
+        salon.one(
+            "select suggested_kinds::text from public.knowledge_sources "
+            "where business_id = :b"
+        )
+    ) == {"service": 4, "hours": 7, "policy": 1, "faq": 2, "employee": 1}
     by_quote = {row.split("|")[4]: row.split("|") for row in rows}
     price = by_quote["תספורת נשים 120 ש״ח"]
     assert price == [
@@ -529,8 +536,8 @@ def two_chunks() -> list[str]:
         pytest.param(
             [scripted_reply('{"facts": [', stop_reason="max_tokens")] * 2,
             "model_cut_off",
-            2,
-            id="output cut off twice",
+            1,
+            id="output cut off at the floor: the same tree is not run again",
         ),
         pytest.param(
             [scripted_reply("not json")] * 2,

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
+import type { SourceView } from "../sources/view";
 import {
+  chatItems,
   askingStep,
   missingInOrder,
   setupCard,
@@ -216,5 +218,86 @@ describe("the dashboard's card", () => {
     expect(setupCard("ready", null, true)).toBeNull();
     expect(setupCard("created", false, false)).toBeNull();
     expect(setupCard("discovery", false, false)).toBeNull();
+  });
+});
+
+// --- what the chat shows between the turns (T207) ---
+
+const src = (id: string, over: Partial<SourceView> = {}): SourceView => ({
+  id: `00000000-0000-4000-8000-00000000000${id}`,
+  kind: "website",
+  name: `site${id}.example`,
+  file_type: null,
+  size_bytes: null,
+  status: "done",
+  failure_code: null,
+  pages: 3,
+  characters: 900,
+  pages_without_text: 0,
+  suggested_count: 1,
+  known_count: 0,
+  dropped_count: 0,
+  over_cap_count: 0,
+  rejected_before_count: 0,
+  address: `https://site${id}.example/`,
+  pages_not_read: 0,
+  suggested_kinds: { service: 1 },
+  finished_at: "2026-12-06T10:00:00Z",
+  created_at: "2026-12-06T09:59:00Z",
+  updated_at: "2026-12-06T10:00:00Z",
+  ...over,
+});
+const at = (n: number, over: Partial<InterviewTurn> = {}) =>
+  turn({ turn: n, at: `2026-12-06T10:0${n}:00Z`, ...over });
+const shape = (items: ReturnType<typeof chatItems>) =>
+  items.map((item) => (item.kind === "turn" ? `turn${item.turn.turn}` : item.source.name));
+
+describe("chatItems: a source that ended is a bubble where it ended among the turns", () => {
+  it("before the first turn that ended after it, after the last turn when none did", () => {
+    const turns = [at(1), at(3)];
+    const items = chatItems(turns, [
+      src("1", { finished_at: "2026-12-06T10:00:30Z" }), // before turn 1 ended
+      src("2", { finished_at: "2026-12-06T10:02:00Z" }), // between the two turns
+      src("3", { finished_at: "2026-12-06T10:09:00Z" }), // after both
+    ]);
+    expect(shape(items)).toEqual([
+      "site1.example",
+      "turn1",
+      "site2.example",
+      "turn3",
+      "site3.example",
+    ]);
+  });
+
+  it("many sources at once come oldest first; the turns keep their own order; a file and a failure count too", () => {
+    const items = chatItems(
+      [at(1), at(2)],
+      [
+        src("2", { finished_at: "2026-12-06T10:05:00Z", kind: "file", name: "price.pdf" }),
+        src("1", {
+          finished_at: "2026-12-06T10:04:00Z",
+          status: "failed",
+          failure_code: "website_robots",
+        }),
+      ],
+    );
+    expect(shape(items)).toEqual(["turn1", "turn2", "site1.example", "price.pdf"]);
+  });
+
+  it("one still going on or stuck has no bubble, and a turn with no time is the newest", () => {
+    const items = chatItems(
+      [at(1), turn({ turn: 2, at: null })],
+      [
+        src("1", { status: "reading", finished_at: null }),
+        src("2", { status: "stalled", finished_at: null }),
+        src("3", { finished_at: "2026-12-06T10:30:00Z" }),
+      ],
+    );
+    expect(shape(items)).toEqual(["turn1", "site3.example", "turn2"]);
+  });
+
+  it("with no list of sources (it could not be read) the chat is only the turns", () => {
+    expect(shape(chatItems([at(1)], null))).toEqual(["turn1"]);
+    expect(chatItems([], [src("1")]).length).toBe(1);
   });
 });

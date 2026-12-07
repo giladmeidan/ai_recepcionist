@@ -35,7 +35,8 @@ _SHA256_KEY = "knowledge_sources_sha256_key"
 _COLUMNS = (
     "id, kind, name, file_type, size_bytes, status, failure_code, pages, characters, "
     "pages_without_text, suggested_count, known_count, dropped_count, over_cap_count, "
-    "rejected_before_count, created_at, updated_at, "
+    "rejected_before_count, created_at, updated_at, address, pages_not_read, "
+    "suggested_kinds, finished_at, "
     f"(status in ('queued', 'reading') and updated_at < now() - interval "
     f"'{STALLED_AFTER}') as stalled"
 )
@@ -203,7 +204,7 @@ async def queue_again(
                 "failure_code = null, started_at = null, finished_at = null, "
                 "suggested_count = 0, known_count = 0, dropped_count = 0, "
                 "over_cap_count = 0, rejected_before_count = 0, "
-                "updated_at = clock_timestamp() "
+                "suggested_kinds = '{}'::jsonb, updated_at = clock_timestamp() "
                 "where business_id = :business_id and id = :id and (status = 'failed' "
                 "or (status in ('queued', 'reading') and updated_at < now() - interval "
                 f"'{STALLED_AFTER}')) returning id"
@@ -222,6 +223,79 @@ async def queue_again(
     return await get_source(session, business_id, source_id), row is not None
 
 
+async def take_website_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Wait for the business's website lock and hold it until the transaction ends: the
+    check "one website in flight" and the insert that follows it are then one step, so
+    two requests cannot both pass it. Same pattern as the Brain's write lock."""
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext('sources.website'), hashtext(:b))"),
+        {"b": str(business_id)},
+    )
+
+
+async def find_website(
+    session: AsyncSession, business_id: uuid.UUID, address: str
+) -> SourceView | None:
+    """The newest reading of this exact address, whatever became of it."""
+    row = (
+        (
+            await session.execute(
+                text(
+                    f"select {_COLUMNS} from public.knowledge_sources "
+                    "where business_id = :business_id and kind = 'website' "
+                    "and address = :address order by created_at desc, id limit 1"
+                ),
+                {"business_id": business_id, "address": address},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return None if row is None else _view(row)
+
+
+async def website_in_flight(session: AsyncSession, business_id: uuid.UUID) -> bool:
+    """A website of the business is queued or reading and not stalled (a stalled one
+    never blocks)."""
+    found = await session.execute(
+        text(
+            "select 1 from public.knowledge_sources where business_id = :business_id "
+            "and kind = 'website' and status in ('queued', 'reading') "
+            f"and updated_at >= now() - interval '{STALLED_AFTER}' limit 1"
+        ),
+        {"business_id": business_id},
+    )
+    return found.first() is not None
+
+
+async def register_website(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    source_id: uuid.UUID,
+    host: str,
+    address: str,
+) -> SourceView:
+    """A website source (`queued`) and its `knowledge_source.added` event, in the
+    caller's transaction. Its pages come from the job."""
+    await session.execute(
+        text(
+            "insert into public.knowledge_sources (business_id, id, kind, name, "
+            "address) values (:business_id, :id, 'website', :name, :address)"
+        ),
+        {"business_id": business_id, "id": source_id, "name": host, "address": address},
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.KNOWLEDGE_SOURCE_ADDED,
+        target_type=AuditTarget.KNOWLEDGE_SOURCE,
+        target_id=source_id,
+        payload={"kind": "website"},
+    )
+    return await get_source(session, business_id, source_id)
+
+
 async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> str:
     """The business's IANA time zone."""
     zone: str = (
@@ -236,8 +310,10 @@ async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> s
 async def refuse_over_the_daily_cap(
     session: AsyncSession, business_id: uuid.UUID, now: datetime
 ) -> None:
-    """429 `upload_limit` when the business already added `DAILY_UPLOAD_CAP` sources on
-    the current day of its own time zone (`now` is the app's injected clock)."""
+    """429 `upload_limit` when the business already queued `DAILY_UPLOAD_CAP` readings
+    on the current day of its own time zone: sources added and sources queued again
+    (a failed website queued again is a reading like a new one: T207 S5). `now` is the
+    app's injected clock."""
     zone = ZoneInfo(
         (
             await session.execute(
@@ -251,10 +327,17 @@ async def refuse_over_the_daily_cap(
     added = (
         await session.execute(
             text(
-                "select count(*) from public.knowledge_sources "
-                "where business_id = :business_id and created_at >= :start"
+                "select (select count(*) from public.knowledge_sources "
+                "where business_id = :business_id and created_at >= :start) + "
+                "(select count(*) from public.audit_events "
+                "where business_id = :business_id and created_at >= :start "
+                "and action = :again)"
             ),
-            {"business_id": business_id, "start": start},
+            {
+                "business_id": business_id,
+                "start": start,
+                "again": AuditAction.KNOWLEDGE_SOURCE_QUEUED_AGAIN.value,
+            },
         )
     ).scalar_one()
     if added >= DAILY_UPLOAD_CAP:

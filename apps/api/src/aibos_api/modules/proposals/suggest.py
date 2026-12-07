@@ -27,8 +27,9 @@ that was rejected is suggested again, except from a file or a website
 
 import datetime
 import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
@@ -203,6 +204,8 @@ class SuggestResult:
     superseded: list[uuid.UUID]  # the older ones that `added` closed
     over_cap: int = 0  # not added: `MAX_OPEN` or `MAX_PER_KEY` would be passed
     rejected_before: int = 0  # not added: a person rejected this, from a file or site
+    # How many of `added` are of each kind, by the kind's name (T207: the setup chat).
+    added_kinds: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -319,9 +322,6 @@ async def suggest(
             match_key=match_key(one.kind, one.fields),
             fields=one.fields,
         )
-        if known.says(suggested):
-            already_known += 1
-            continue
         same_key = [
             other
             for other in open_ones
@@ -329,6 +329,22 @@ async def suggest(
             == (suggested.kind, suggested.match_key)
         ]
         same_place = [other for other in same_key if other.place == one.place]
+        # What the same place suggested before, of this key and with these fields.
+        older = [
+            other
+            for other in same_place
+            if not other.new
+            and other.suggested.changes.keys() == suggested.changes.keys()
+        ]
+        if known.says(suggested):
+            already_known += 1
+            # A corrected page: the place now says what the Brain says, so its older
+            # open suggestion of the same fields (another value) is out of date.
+            for other in older:
+                closed[other.suggested.id] = other
+                open_ones.remove(other)
+            open_in_all -= len(older)
+            continue
         said = next((o for o in same_place if _says(o.suggested, suggested)), None)
         if said is not None:
             already_waiting.append(said.suggested.id)
@@ -340,12 +356,6 @@ async def suggest(
         ):
             rejected_before += 1
             continue
-        older = [
-            other
-            for other in same_place
-            if not other.new
-            and other.suggested.changes.keys() == suggested.changes.keys()
-        ]
         if (
             open_in_all - len(older) + 1 > MAX_OPEN
             or len(same_key) - len(older) + 1 > MAX_PER_KEY
@@ -422,6 +432,7 @@ async def suggest(
         superseded=list(closed),
         over_cap=over_cap,
         rejected_before=rejected_before,
+        added_kinds=dict(Counter(row["kind"] for row in rows)),
     )
 
 

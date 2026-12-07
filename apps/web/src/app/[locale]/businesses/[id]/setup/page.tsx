@@ -6,6 +6,7 @@ import {
   loadBusiness,
   loadSources,
   loadWaitingCount,
+  loadWebsiteGuess,
 } from "../../../../../business/load";
 import { canEdit, canPublish } from "../../../../../business/labels";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
@@ -41,9 +42,10 @@ export default async function SetupPage({ params }: Props) {
     );
   }
   const { role } = business.business;
-  const [waiting, sources] = await Promise.all([
+  const [waiting, sources, website] = await Promise.all([
     canEdit(role) ? loadWaitingCount(locale, id) : null,
     loadSources(locale, id),
+    canEdit(role) ? loadWebsiteGuess(locale, id) : "",
   ]);
   return (
     <SetupScreen
@@ -56,6 +58,8 @@ export default async function SetupPage({ params }: Props) {
       question={data.interview.open_question}
       waiting={waiting}
       sources={sources}
+      timeZone={business.business.time_zone}
+      website={website}
     />
   );
 }

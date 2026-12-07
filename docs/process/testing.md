@@ -59,7 +59,7 @@ the tests in `tests/integration` against the local Postgres. Stage 7 (tenant iso
 `mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
 the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
 the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
-under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. The setup interview's are `make record-interview` (T203) and the document reading's `make record-documents` (T206: two uploaded documents read by the real job on a throwaway database, three calls, replayed in `make integration` by `tests/integration/test_document_cassettes.py`; the document evals are `make eval EVAL_ARGS="--set documents"`). `make e2e` is built since T013 (below). `make eval` (T108) and `make demo` (T108) are built too.
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. The setup interview's are `make record-interview` (T203) and the document reading's `make record-documents` (T206: two uploaded documents read by the real job on a throwaway database, three calls, replayed in `make integration` by `tests/integration/test_document_cassettes.py`; the document evals are `make eval EVAL_ARGS="--set documents"`, the website evals (T207, invented HTML sites read through a fake fetcher, no network) `make eval EVAL_ARGS="--set websites"`). `make e2e` is built since T013 (below). `make eval` (T108) and `make demo` (T108) are built too.
 
 The local stack (task T002): `make up` starts Supabase local in Docker (idempotent), fills the four
 Supabase lines of `.env`, and prints one `ok` / `FAIL` line per service ending in `STACK: up`;
@@ -332,6 +332,13 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   (`addMember`, `support/admin-sql.ts`; no route invites one yet). `tests/e2e/support/files/scan.pdf` is a one-page
   PDF with no text layer (made by `scanned_pdf` of `apps/api/tests/documents/support.py`). `E2E_SHOTS=<folder>`
   makes the spec save its screenshots there (`support/shots.ts`).
+- **Websites (T207).** The e2e worker also binds `sources.read_website` with a scripted model (it finds "תספורת
+  גברים" and a price by their words on the page) and is started with `APP_ENV=local WEBSITE_DEMO_SITES=1`
+  (`playwright.config.ts`), so the invented `https://dana-salon.example` (four pages) and `js-only.example` (a
+  page with no text) are read from `packages/eval-datasets/websites/` with no network (the demo adapter,
+  `apps/workers/src/aibos_workers/demo_sites.py`, ADR-027 decision 4). `websites.spec.ts` makes two sign-ups. It
+  needs the same throwaway database: `throwaway_run.py "-g websites"` (one pattern at a time: make passes the
+  argument through a shell, so `a|b` fails).
 - **Before a migration is on the shared stack.** A spec that needs it (T206's tables) cannot run on the shared
   database. `uv run python tests/e2e/support/throwaway_run.py "-g documents"` runs `make e2e` with the API and the
   worker on a throwaway database that has every migration (the integration tests' fixture, with a trigger that adds
@@ -358,7 +365,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  fifteen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  seventeen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
   kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
   other session.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail
@@ -524,8 +531,9 @@ the gated `real` checks of `tests/integration/test_job_role.py` and the `real` c
 "the T047 migrations are not applied to this database (a skip is not a pass)", and with `CI` or `REQUIRE_JOB_ROLE=1`
 they fail; the two exact-membership tests (`test_auth_context.py`, `test_queue_schema.py`) expect `aibos_api`'s
 third membership only once the role exists, and fail naming T047 where the flag is set. The window run sets
-`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_JOB_ROLE=1` and must show zero
-skips. T010's window gate for the audit table is gone: `audit_events` has been on the shared database since
+`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_JOB_ROLE=1 REQUIRE_T206=1
+REQUIRE_T207=1` and must show zero skips (`REQUIRE_T206` and `REQUIRE_T207` do the same for T206's and T207's
+migrations: with either, or with `CI`, a database without that migration fails its cases instead of skipping them). T010's window gate for the audit table is gone: `audit_events` has been on the shared database since
 29 November 2026. The integration gate can be deleted once no checkout predates the window.
 
 ## Running tests as an agent

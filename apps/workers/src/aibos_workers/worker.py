@@ -44,6 +44,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     DEFAULT_SCHEMA,
     QUEUE_ROLE,
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
+    STALLED_SWEEP_SECONDS,
     WORKER_CONCURRENCY,
     ProcrastinateJobQueue,
     install_library_record_policy,
@@ -54,6 +55,7 @@ from pydantic import ValidationError
 
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
+from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
 
 __all__ = [
     "DEFINITIONS",
@@ -72,6 +74,7 @@ logger = logging.getLogger(__name__)
 HANDLERS: tuple[Binding[Any], ...] = (
     Binding(PING, handle_ping),
     Binding(EXTRACT, handle_extract),
+    Binding(READ_WEBSITE, handle_read_website),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -101,6 +104,34 @@ class Options:
 
     drain: bool = False
     enqueue_sample: bool = False
+
+
+async def sweep_stalled(queue: ProcrastinateJobQueue) -> None:
+    """One sweep for jobs a dead worker left `doing` (T066). A failed sweep is one log
+    line with its class name, never the worker's end: the next one tries again."""
+    try:
+        result = await queue.recover_stalled_jobs()
+    except Exception as error:  # noqa: BLE001 - only the class goes in the log
+        logger.warning(f"the stalled-job sweep failed ({type(error).__name__})")
+        return
+    if result.retried or result.failed:
+        logger.info(
+            "stalled jobs recovered",
+            extra={
+                "fields": {
+                    "retried": list(result.retried),
+                    "failed": list(result.failed),
+                }
+            },
+        )
+
+
+async def sweep_forever(queue: ProcrastinateJobQueue, interval: float) -> None:
+    """A sweep every `interval` seconds, until cancelled (the process runs it beside the
+    worker; the first one ran before the worker started)."""
+    while True:
+        await asyncio.sleep(interval)
+        await sweep_stalled(queue)
 
 
 async def run(
@@ -154,6 +185,7 @@ def run_process(
     job_role: str = JOB_ROLE,
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     handlers: Sequence[Binding[Any]] = HANDLERS,
+    sweep_interval: float = STALLED_SWEEP_SECONDS,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
@@ -180,6 +212,9 @@ def run_process(
             "app_env" in settings.model_fields_set and settings.app_env == "local"
         ):
             raise StartupRefused(_SAMPLE_ONLY_LOCAL)
+        # T207: the invented demo sites, for a local stack that says so; the worker
+        # does not start with them on anywhere else.
+        enable_demo_sites(settings)
         asyncio.run(
             _serve(
                 settings,
@@ -189,6 +224,7 @@ def run_process(
                 job_role=job_role,
                 shutdown_timeout=shutdown_timeout,
                 handlers=handlers,
+                sweep_interval=sweep_interval,
             )
         )
     except KeyboardInterrupt:
@@ -228,6 +264,7 @@ async def _serve(
     job_role: str = JOB_ROLE,
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]] = HANDLERS,
+    sweep_interval: float = STALLED_SWEEP_SECONDS,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close.
 
@@ -246,6 +283,7 @@ async def _serve(
             job_role=job_role,
             shutdown_timeout=shutdown_timeout,
             handlers=handlers,
+            sweep_interval=sweep_interval,
         )
     except Exception:
         task = asyncio.current_task()
@@ -263,6 +301,7 @@ async def _run(
     job_role: str,
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]],
+    sweep_interval: float,
 ) -> None:
     definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
@@ -270,6 +309,7 @@ async def _run(
     )
     await queue.preflight()
     async with open_business_scope(settings, job_role=job_role) as scope:
+        sweeper: asyncio.Future[None] | None = None
         try:
             if options.enqueue_sample:
                 async with scope(DEV_SAMPLE_BUSINESS_ID) as session:
@@ -280,6 +320,12 @@ async def _run(
                         payload=PingPayload(note=_SAMPLE_NOTE),
                     )
             await queue.open()
+            # T066: before the worker fetches anything, put back what a dead worker
+            # left `doing`; a serving worker then sweeps every `sweep_interval` too (a
+            # draining one is done when the queue is).
+            await sweep_stalled(queue)
+            if not options.drain:
+                sweeper = asyncio.ensure_future(sweep_forever(queue, sweep_interval))
             started = {
                 "schema": schema,
                 "jobs": sorted(d.name for d in definitions),
@@ -301,4 +347,7 @@ async def _run(
             )
             logger.info("worker stopped")
         finally:
+            if sweeper is not None:
+                sweeper.cancel()
+                await asyncio.gather(sweeper, return_exceptions=True)
             await queue.close()

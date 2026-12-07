@@ -2,11 +2,12 @@ import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
 import type { Origin } from "../api/proposals";
 import type { Source } from "../business/entries";
+import { placeOf } from "../sources/view";
 import { QUOTE_SUMMARY } from "./overview-parts";
 
 // Where a fact came from. The name, the place and the quote are from a web page or a file: plain text, each in
 // a direction of its own, so a mark or a Latin address in it cannot reorder the line around it. An address is
-// shown and never a link.
+// shown and never a link. A website's page is shown as its host and path (T207, `placeOf`).
 
 // What a suggestion says about its source: one that was approved, or one that waits.
 export type Found = Pick<
@@ -39,6 +40,7 @@ export function SourceDetails({ found, className }: { found: Found; className?: 
   const { source, source_place: place, source_date: day, source_date_kind: kind, quote } = found;
   // A file's place is the number of its page (T206); a website's is a path or an address.
   const onPage = source === "file" && place !== null && /^[0-9]{1,4}$/.test(place);
+  const address = source === "website" && place ? placeOf(place) : place;
   if (!place && !day && !quote) return null;
   return (
     <div className={cn("flex flex-col gap-1 text-small text-muted-foreground", className)}>
@@ -54,6 +56,8 @@ export function SourceDetails({ found, className }: { found: Found; className?: 
         <p className="wrap-anywhere">
           {onPage ? (
             <bdi>{t("page", { page: place })}</bdi>
+          ) : source === "website" ? (
+            <bdi dir="ltr">{address}</bdi>
           ) : (
             <bdi dir={ADDRESS.test(place) ? "ltr" : undefined}>{place}</bdi>
           )}

@@ -59,6 +59,7 @@ from tests.support.migration_window import (
     require_t047,
     t047_state,
     t206_applied,
+    t207_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1054,17 +1055,40 @@ T206_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T207 (owner, 2026-12-07, question 2): a website's pages and the new counts.
+T207_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("knowledge_sources", "UPDATE"): [
+        "characters",
+        "pages",
+        "pages_not_read",
+        "pages_without_text",
+        "suggested_kinds",
+    ],
+    ("documents", "INSERT"): [
+        "business_id",
+        "page_url",
+        "position",
+        "source_id",
+        "text",
+    ],
+}
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
     if not t206_applied(database):
         return sorted(JOB_ACL)
+    later = T207_COLUMNS if t207_applied(database) else {}
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + [
             f"column public.{table}.{column} {privilege}"
-            for (table, privilege), columns in T206_COLUMNS.items()
+            for (table, privilege), columns in [
+                *T206_COLUMNS.items(),
+                *later.items(),
+            ]
             for column in columns
         ]
     )
@@ -1188,7 +1212,11 @@ T047_SUFFIXES = (
 
 # T206's two files need the job role and the helper, and change `authenticated`'s
 # surface, so a database "as it was before T047" is built without them too.
-T206_SUFFIXES = ("_knowledge_sources.sql", "_documents_storage.sql")
+T206_SUFFIXES = (
+    "_knowledge_sources.sql",
+    "_documents_storage.sql",
+    "_website_sources.sql",  # T207's: it needs T206's tables
+)
 
 
 @pytest.fixture(scope="module")
@@ -1656,3 +1684,23 @@ def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
     monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
     monkeypatch.setenv("CI", "1")
     assert t206_applied("postgres") is True  # applied is never a failure
+
+
+def test_the_t207_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review Q3: as T206's. A database without T207's migration is `False` locally and
+    a FAILURE under CI or REQUIRE_T207; without it every T207 case would skip silently
+    on a stack that lacks the migration."""
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_T207", raising=False)
+    assert t207_applied("postgres") is False
+    for name in ("CI", "REQUIRE_T207"):
+        monkeypatch.setenv(name, "1")
+        with pytest.raises(pytest.fail.Exception, match="T207 migration"):
+            t207_applied("postgres")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
+    monkeypatch.setenv("CI", "1")
+    assert t207_applied("postgres") is True  # applied is never a failure

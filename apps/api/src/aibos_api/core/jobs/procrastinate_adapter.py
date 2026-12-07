@@ -85,6 +85,12 @@ DEFAULT_SCHEMA = "procrastinate"
 # A queue connection waits no longer than the engine's connections do to be served.
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
+# T066: a job is stalled when it is `doing` and its worker's last heartbeat is older
+# than this (the library's default `stalled_worker_timeout`, and what the start-up prune
+# uses), or its worker row is gone. The worker process sweeps at its start and every
+# `STALLED_SWEEP_SECONDS`.
+STALLED_WORKER_SECONDS = 30.0
+STALLED_SWEEP_SECONDS = 60.0
 # A retry with no wait is stamped at this instant, which every database clock has
 # passed (see `_RetryByDefinition`).
 RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)
@@ -201,6 +207,17 @@ class JobSnapshot:
     status: JobStatus
     attempts: int
     scheduled_at: datetime | None
+
+
+@dataclass(frozen=True)
+class StalledSweep:
+    """What one sweep did: the ids of the jobs it put back in the queue, the ids it left
+    `failed` because the run that was lost was their last allowed one, and whether it
+    did nothing because another worker was sweeping."""
+
+    retried: tuple[int, ...] = ()
+    failed: tuple[int, ...] = ()
+    skipped: bool = False
 
 
 def utc_now() -> datetime:
@@ -606,6 +623,69 @@ class ProcrastinateJobQueue:
                 job_id=JobId(job.id),
                 attempt=job.attempts + 1,
             )
+
+    async def recover_stalled_jobs(
+        self, *, seconds_since_heartbeat: float = STALLED_WORKER_SECONDS
+    ) -> StalledSweep:
+        """T066: put back the jobs a worker left `doing` when it died (SIGKILL, a second
+        SIGTERM, a host kill, a lost database): Procrastinate's own `get_stalled_jobs`
+        and `retry_job`. A job whose lost run was its last allowed one
+        (`attempts + 1 >= max_attempts`) is finished `failed` instead, so a job that
+        keeps killing its worker cannot loop; a job of a name this process has no
+        definition for is left alone.
+
+        ONE SWEEP AT A TIME: the sweep holds an advisory lock (per queue schema) on a
+        connection of its own, and a worker that cannot take it returns at once with
+        `skipped=True`, so two workers sweeping together run a job once. The jobs it
+        retries have a fresh `scheduled_at` stamp (`RETRY_AT_ONCE`) and the library
+        counts the lost run as an attempt. Delivery stays at-least-once: a handler may
+        run twice for one job and is idempotent (ADR-016).
+
+        Nothing of a job is logged here but its id."""
+        connector = self._open_connector()
+        manager = procrastinate.App(connector=connector).job_manager
+        retried: list[int] = []
+        failed: list[int] = []
+        async with connector.pool.connection() as lock:
+            row = await (
+                await lock.execute(
+                    "select pg_try_advisory_lock(hashtext('procrastinate.sweep'), "
+                    "hashtext(%s))",
+                    (self._schema,),
+                )
+            ).fetchone()
+            if row is None or not row[0]:
+                return StalledSweep(skipped=True)
+            try:
+                for job in await manager.get_stalled_jobs(
+                    seconds_since_heartbeat=seconds_since_heartbeat
+                ):
+                    assert job.id is not None
+                    definition = self._known.get(job.task_name)
+                    if definition is None:
+                        continue
+                    try:
+                        if job.attempts + 1 >= definition.max_attempts:
+                            await manager.finish_job_by_id_async(
+                                job.id,
+                                procrastinate.jobs.Status.FAILED,
+                                delete_job=False,
+                            )
+                            failed.append(job.id)
+                        else:
+                            await manager.retry_job(job, retry_at=RETRY_AT_ONCE)
+                            retried.append(job.id)
+                    except procrastinate.exceptions.ConnectorException:
+                        # The job is no longer `doing` (its worker came back and
+                        # finished it, or a sweep outside this lock did): leave it.
+                        continue
+            finally:
+                await lock.execute(
+                    "select pg_advisory_unlock(hashtext('procrastinate.sweep'), "
+                    "hashtext(%s))",
+                    (self._schema,),
+                )
+        return StalledSweep(retried=tuple(retried), failed=tuple(failed))
 
     # Operations and test helper (not on the port) -----------------------------
 

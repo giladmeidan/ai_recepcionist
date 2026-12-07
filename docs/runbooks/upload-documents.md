@@ -65,4 +65,4 @@ and capped: `make record-documents` (0.25) and `make eval EVAL_ARGS="--set docum
 
 ## Not built yet (later tasks)
 
-Opening or deleting an original (KA-9); photos and scans (KA-10); websites (T207).
+Opening or deleting an original (KA-9); photos and scans (KA-10). Websites are [read-website](read-website.md).

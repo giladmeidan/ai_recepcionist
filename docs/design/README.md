@@ -170,7 +170,15 @@ decided by the brief:
 - **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T207,
   T209), the sidebar's version status. T206 has the upload and the list of documents in the מקורות step (a button
   "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews
-  the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים".
+  the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים". T207 adds, below the
+  upload and above the list, a card "קריאת אתר" (owner and administrator: an address field, always left to right,
+  and "קריאת האתר"; a refusal is a red line under the field with the focus on it, and the field keeps what was
+  typed); a website's row shows the host (not a link), "אתר · N עמודים · נקרא היום", what it found, or why it
+  failed and what to do. **The chat:** each source done or failed, a file or a website, is a bubble of the agent
+  at the time it finished, among the turns ("קראתי N עמודים באתר ...", "מצאתי ...", a link "לבדיקת ההצעות", or the
+  reason it failed); written by code from the row, never by the model, and still there after a reload. A website
+  suggestion in "מוח עסקי" shows the host and the path of its page as plain text (no link) and the quote. No design
+  draws any of it; the owner reviews the look.
 - **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
   lists the critical requirements still missing, and apart what the owner said there is none of, with "לפרסם בכל זאת",
   "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"

@@ -1,27 +1,36 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
-import { readSourcesAction } from "../sources/actions";
-import { ACCEPT, LIMIT_VALUES } from "../sources/limits";
+import { addWebsiteAction, readSourcesAction } from "../sources/actions";
+import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
 import { uploadPath } from "../sources/paths";
 import { uploadFile } from "../sources/upload";
+import { watchSources } from "../sources/watch";
 import {
+  canReadAgain,
   failureOf,
+  heardOf,
   isActive,
+  isToday,
+  isWebsite,
   notAdded,
-  POLL_MS,
   refusalOfUpload,
+  refusalOfWebsite,
   typeOf,
+  websiteFailureOf,
   withSource,
   type SourceView,
+  type WebsiteRefusal,
 } from "../sources/view";
 import { StatusPill } from "./status-pill";
+import { WebsiteForm } from "./website-form";
 
-// The uploaded documents (T206): the button that uploads one, and the list with what reading each found. It is the
+// The documents and websites of a business (T206, T207): the button that uploads a document, the form that has a website
+// read, and the list with what reading each found. It is the
 // same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The file goes to the relay
 // (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
 // name is a file name: plain text in a direction of its own, never markup or a link.
@@ -41,10 +50,34 @@ function form(locale: string, businessId: string): FormData {
 }
 
 // The file's name, for a sentence: isolated, so a Latin name or a mark in it cannot reorder the line around it.
-const nameOf = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+// One unit: a host moves whole to the next line (never split at its hyphen, which would start a line with the full stop
+// of the sentence); only a name longer than the line is broken (T207 review U1).
+const nameOf = (text: React.ReactNode) => (
+  <bdi className="inline-block max-w-full font-medium wrap-anywhere">{text}</bdi>
+);
 
-export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHref: string }) {
+// What pressing "read again" on a row came to: it is going out, or it was refused (nothing was started).
+export type Again =
+  { id: string; busy: true } | { id: string; busy: false; reason: WebsiteRefusal };
+
+export function SourceRow({
+  source,
+  reviewHref,
+  timeZone,
+  onReadAgain,
+  again = null,
+}: {
+  source: SourceView;
+  reviewHref: string;
+  timeZone: string;
+  // Owner and administrator: reads a failed or stuck website again from its stored address.
+  onReadAgain?: (source: SourceView) => void;
+  again?: Again | null;
+}) {
   const t = useTranslations("Documents");
+  const w = useTranslations("Website");
+  const format = useFormatter();
+  const website = isWebsite(source);
   const type = typeOf(source.file_type);
   const lines: React.ReactNode[] = [];
   if (source.status === "done") {
@@ -54,21 +87,40 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
           {t("found.new", { count: source.suggested_count })}
         </span>
       ) : (
-        t("found.nothing")
+        t(website ? "found.nothingOnSite" : "found.nothing")
       ),
     );
     if (source.known_count > 0) lines.push(t("found.known", { count: source.known_count }));
-    for (const { reason, count } of notAdded(source)) lines.push(t(`found.${reason}`, { count }));
+    for (const { reason, count } of notAdded(source)) {
+      lines.push(
+        t(website && reason === "dropped" ? "found.droppedOnSite" : `found.${reason}`, { count }),
+      );
+    }
     if (source.pages_without_text > 0) {
       lines.push(t("found.withoutText", { count: source.pages_without_text }));
     }
+    if (website && source.pages_not_read > 0) {
+      lines.push(w("notRead", { count: source.pages_not_read }));
+    }
   } else if (source.status === "failed") {
-    lines.push(t(`failure.${failureOf(source.failure_code)}`));
+    lines.push(
+      website
+        ? w(`failure.${websiteFailureOf(source.failure_code)}`)
+        : t(`failure.${failureOf(source.failure_code)}`),
+    );
   } else if (source.status === "stalled") {
-    lines.push(t("stalled"));
+    lines.push(website ? w("stalled") : t("stalled"));
   } else {
-    lines.push(t(source.status));
+    lines.push(website ? w(source.status) : t(source.status));
   }
+  const read =
+    website && source.status === "done" && source.finished_at !== null
+      ? isToday(source.finished_at, new Date(), timeZone)
+        ? w("readToday")
+        : w("readOn", {
+            date: format.dateTime(new Date(source.finished_at), { dateStyle: "long", timeZone }),
+          })
+      : null;
   return (
     <li>
       <Card className="flex flex-col gap-2">
@@ -76,9 +128,11 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
           <div className="min-w-0">
             <p className="text-sm">{nameOf(source.name)}</p>
             <p className="text-small text-muted-foreground">
-              {type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
-              {type !== null && " · "}
+              {website && w("type")}
+              {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
+              {(website || type !== null) && " · "}
               {t("pages", { count: source.pages })}
+              {read !== null && ` · ${read}`}
             </p>
           </div>
           <StatusPill tone={TONE[source.status]}>{t(`status.${source.status}`)}</StatusPill>
@@ -95,6 +149,26 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
           >
             {t("found.review")}
           </a>
+        )}
+        {onReadAgain !== undefined && canReadAgain(source) && (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-disabled={again?.busy === true}
+              className={cn("self-start", again?.busy === true && "opacity-50")}
+              onClick={() => {
+                if (again?.busy !== true) onReadAgain(source);
+              }}
+            >
+              {again?.busy === true ? w("sending") : w("readAgain")}
+            </Button>
+            {again !== null && !again.busy && (
+              <p role="alert" className="text-small text-destructive wrap-anywhere">
+                {w(`refusal.${again.reason}`, { count: DAILY_UPLOAD_CAP })}
+              </p>
+            )}
+          </>
         )}
       </Card>
     </li>
@@ -123,6 +197,9 @@ export function SourcesPanel({
   initial,
   uploads,
   refresh = false,
+  timeZone,
+  website = "",
+  onChange,
 }: {
   businessId: string;
   // The list as the server read it; null when it could not be read.
@@ -131,10 +208,18 @@ export function SourcesPanel({
   uploads: boolean;
   // Read the list once more when it appears: the step it is in can be reached after the page was drawn.
   refresh?: boolean;
+  // The business's time zone, for "נקרא היום" on a website.
+  timeZone: string;
+  // The Brain's website when it plainly is an address (`prefillAddress`): where the form starts.
+  website?: string;
+  // Told every time the list changes, so the setup chat can say what a reading found (T207).
+  onChange?: (sources: SourceView[]) => void;
 }) {
   const t = useTranslations("Documents");
+  const w = useTranslations("Website");
   const locale = useLocale();
   const [sources, setSources] = useState<SourceView[] | null>(initial);
+  const [again, setAgain] = useState<Again | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [announce, setAnnounce] = useState("");
   // The last poll did not come back: the list may be out of date, and it says so (it asks again by itself).
@@ -155,30 +240,31 @@ export function SourcesPanel({
   const known = useRef<SourceView[] | null>(sources);
   useEffect(() => {
     known.current = sources;
+    if (sources !== null) onChange?.(sources);
+    // `onChange` is the parent's setter: the list changing is what it is told.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources]);
   useEffect(() => {
     if (!polling) return;
-    const timer = setInterval(async () => {
-      const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
-      if (result === null || result.status !== "ok") {
-        setPollFailed(true);
-        return;
-      }
-      setPollFailed(false);
-      for (const now of result.sources) {
-        const before = known.current?.find(({ id }) => id === now.id);
-        if (
-          before !== undefined &&
-          isActive(before) &&
-          (now.status === "done" || now.status === "failed" || now.status === "stalled")
-        ) {
-          setAnnounce(t(`announce.${now.status}`, { name: now.name }));
-        }
-      }
-      setSources(result.sources);
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [polling, locale, businessId, t]);
+    return watchSources({
+      read: async () => {
+        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        return result !== null && result.status === "ok" ? result.sources : null;
+      },
+      known: () => known.current,
+      onUnread: () => setPollFailed(true),
+      onRead: () => setPollFailed(false),
+      onEnded: (now) => {
+        const heard = heardOf(now);
+        setAnnounce(
+          heard === "stalledWebsite"
+            ? w("announce.stalled", { name: now.name })
+            : t(`announce.${heard}`, { name: now.name }),
+        );
+      },
+      onSources: setSources,
+    });
+  }, [polling, locale, businessId, t, w]);
 
   useEffect(() => {
     if (!refresh) return;
@@ -197,6 +283,26 @@ export function SourcesPanel({
     const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
     setPollFailed(result === null || result.status !== "ok");
     if (result !== null && result.status === "ok") setSources(result.sources);
+  }
+
+  // A failed or stuck website is read again from the address it was given: a new reading of the same row.
+  async function readAgain(source: SourceView) {
+    if (again?.busy === true || source.address === null) return;
+    setAgain({ id: source.id, busy: true });
+    const data = form(locale, businessId);
+    data.set("address", source.address);
+    const result = await addWebsiteAction(data).catch(() => null);
+    if (result === null || result.status === "refused") {
+      setAgain({
+        id: source.id,
+        busy: false,
+        reason: refusalOfWebsite(result?.code ?? null),
+      });
+      return;
+    }
+    setAgain(null);
+    setSources((list) => withSource(list ?? [], result.source));
+    setAnnounce(w("readingAgain", { name: result.source.name }));
   }
 
   async function onPick(event: React.ChangeEvent<HTMLInputElement>) {
@@ -271,6 +377,14 @@ export function SourcesPanel({
           </Button>
         )}
       </Card>
+      {uploads && (
+        <WebsiteForm
+          businessId={businessId}
+          prefill={website}
+          sources={sources ?? []}
+          onAdded={(source) => setSources((list) => withSource(list ?? [], source))}
+        />
+      )}
       <div role="status" className="sr-only">
         {announce}
       </div>
@@ -298,7 +412,14 @@ export function SourcesPanel({
           <h2 className="text-base font-medium">{t("listTitle")}</h2>
           <ul aria-label={t("listLabel")} className="flex flex-col gap-2.5">
             {sources.map((source) => (
-              <SourceRow key={source.id} source={source} reviewHref={reviewHref} />
+              <SourceRow
+                key={source.id}
+                source={source}
+                reviewHref={reviewHref}
+                timeZone={timeZone}
+                onReadAgain={uploads ? readAgain : undefined}
+                again={again?.id === source.id ? again : null}
+              />
             ))}
           </ul>
         </div>

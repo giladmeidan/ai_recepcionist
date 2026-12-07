@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import type { SourceView } from "../sources/view";
 
-vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
+vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn(), addWebsiteAction: vi.fn() }));
 
 import { SourcesPanel, UploadSaid, type Message } from "./sources-panel";
+import { WebsiteSaid, type Message as WebsiteMessage } from "./website-form";
 
 const one = (over: Partial<SourceView> = {}): SourceView => ({
   id: "55555555-5555-4555-8555-555555555555",
@@ -22,12 +23,25 @@ const one = (over: Partial<SourceView> = {}): SourceView => ({
   dropped_count: 0,
   over_cap_count: 0,
   rejected_before_count: 0,
+  address: null,
+  pages_not_read: 0,
+  suggested_kinds: {},
+  finished_at: null,
   created_at: "2026-12-06T10:00:00Z",
   updated_at: "2026-12-06T10:01:00Z",
   ...over,
 });
 const draw = (locale: "he" | "en", initial: SourceView[] | null, uploads = true) =>
-  html(locale, <SourcesPanel businessId={ID} initial={initial} uploads={uploads} />);
+  html(
+    locale,
+    <SourcesPanel
+      businessId={ID}
+      initial={initial}
+      uploads={uploads}
+      timeZone="Asia/Jerusalem"
+      website="www.dana.co.il"
+    />,
+  );
 const text = (out: string) => out.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 
 describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) => {
@@ -120,7 +134,9 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
         <UploadSaid message={{ kind: "uploaded", name: "salon.pdf", duplicate, again }} />,
       );
       expect(named(out), `${duplicate} ${again}`).toBe(true);
-      expect(out).toContain('<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>');
+      expect(out).toContain(
+        '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>',
+      );
     }
     expect(said({ kind: "refused", code: "file_no_text" })).toBe(d.refusal.fileNoText);
   });
@@ -143,5 +159,182 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(broken).toContain(esc(d.listError));
     expect(broken).toContain(`>${d.retry}<`);
     expect(broken).not.toContain(esc(d.empty));
+  });
+});
+
+const site = (over: Partial<SourceView> = {}) =>
+  one({
+    kind: "website",
+    name: "dana-salon.example",
+    file_type: null,
+    size_bytes: null,
+    address: "https://dana-salon.example/",
+    pages: 4,
+    suggested_count: 5,
+    suggested_kinds: { service: 3, hours: 2 },
+    finished_at: new Date().toISOString(),
+    ...over,
+  });
+
+describe.each(["he", "en"] as const)("websites in %s", (locale) => {
+  const w = catalogues[locale].Website;
+  const d = catalogues[locale].Documents;
+
+  it("an owner has the form: a label, the address starting from the Brain's website, the button, no link", () => {
+    const out = draw(locale, []);
+    expect(out).toContain(esc(w.title));
+    expect(out).toContain(`>${esc(w.label)}</label>`);
+    expect(out).toContain('value="www.dana.co.il"');
+    expect(out).toContain('dir="ltr"');
+    expect(out).toContain(`>${esc(w.submit)}</button>`);
+    expect(out).toContain(esc(w.hint.replace("{pages}", "20")));
+  });
+
+  it("a viewer has the list and the reason, and no form", () => {
+    const out = draw(locale, [site()], false);
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain(esc(w.submit));
+    expect(out).toContain(esc(d.hintReadOnly));
+    expect(out).toContain("dana-salon.example");
+  });
+
+  it("a website that was read: the host, pages, 'read today', what it found and the way to the suggestions", () => {
+    const plain = text(draw(locale, [site({ pages_not_read: 3, dropped_count: 1 })]));
+    for (const words of [
+      "dana-salon.example",
+      locale === "he" ? "אתר" : "Website",
+      locale === "he" ? "4 עמודים" : "4 pages",
+      w.readToday,
+      locale === "he" ? "5 הצעות חדשות" : "5 new suggestions",
+      locale === "he" ? "3 עמודים באתר לא נקראו" : "3 pages of the website were not read",
+      locale === "he"
+        ? "פרט אחד לא נוסף, כי לא מצאנו אותו בדף כמו שהוא כתוב"
+        : "1 detail was not added, because we couldn&#x27;t find it on the page as written",
+    ]) {
+      expect(plain, words).toContain(words);
+    }
+    expect(draw(locale, [site()])).toContain(`>${d.found.review}<`);
+  });
+
+  it("a website read on another day says which, in the business's time zone", () => {
+    const plain = text(draw(locale, [site({ finished_at: "2026-12-01T10:00:00Z" })]));
+    expect(plain).not.toContain(w.readToday);
+    expect(plain).toContain(locale === "he" ? "נקרא ב־1 בדצמבר 2026" : "Read on December 1, 2026");
+  });
+
+  it("a website read late in the evening in UTC is the next day in the business's time zone", () => {
+    // 22:30 on 1 December in UTC is 00:30 on 2 December in Jerusalem (UTC+2): the day the owner reads is the 2nd.
+    const plain = text(draw(locale, [site({ finished_at: "2026-12-01T22:30:00Z" })]));
+    expect(plain).toContain(locale === "he" ? "נקרא ב־2 בדצמבר 2026" : "Read on December 2, 2026");
+    expect(plain).not.toContain(locale === "he" ? "1 בדצמבר" : "December 1,");
+  });
+
+  it("the restarted and the carried-on readings are said apart, and a stuck website says it is read again", () => {
+    const said = (message: WebsiteMessage) =>
+      text(html(locale, <WebsiteSaid message={message} />)).replaceAll("|", "");
+    const plain = (words: string) => esc(words.replace("<site>{host}</site>", "dana.co.il"));
+    const base = {
+      kind: "added",
+      id: "x",
+      host: "dana.co.il",
+      duplicate: true,
+      again: false,
+      restarted: false,
+    } as const;
+    expect(said({ ...base, again: true })).toContain(plain(w.again));
+    const restarted = said({ ...base, restarted: true });
+    expect(restarted).toContain(plain(w.restarted));
+    expect(restarted).not.toContain(plain(w.again));
+  });
+
+  it("a failed or stuck website offers 'read again' to an owner and not to a viewer; a done one never", () => {
+    const rows = [
+      site({
+        id: "a1111111-1111-4111-8111-111111111111",
+        status: "failed",
+        failure_code: "timed_out",
+      }),
+      site({ id: "a2222222-2222-4222-8222-222222222222", status: "stalled" }),
+      site({ id: "a3333333-3333-4333-8333-333333333333", status: "done" }),
+      one({
+        id: "a4444444-4444-4444-8444-444444444444",
+        status: "failed",
+        failure_code: "timed_out",
+      }),
+    ];
+    const owner = draw(locale, rows);
+    expect(owner.split(`>${esc(w.readAgain)}</button>`).length - 1).toBe(2);
+    expect(draw(locale, rows, false)).not.toContain(esc(w.readAgain));
+  });
+
+  it("a website that found nothing says so in its own words", () => {
+    const out = draw(locale, [site({ suggested_count: 0, suggested_kinds: {} })]);
+    expect(out).toContain(esc(d.found.nothingOnSite));
+    expect(out).not.toContain(`>${d.found.review}<`);
+  });
+
+  it.each([
+    ["website_unreachable", "unreachable"],
+    ["blocked_address", "blocked"],
+    ["website_off_domain", "offDomain"],
+    ["website_robots", "robots"],
+    ["website_not_html", "notHtml"],
+    ["website_no_text", "noText"],
+    ["timed_out", "timedOut"],
+    ["model_cut_off", "modelCutOff"],
+  ] as const)("a website that failed with %s says why and what to do", (code, key) => {
+    const out = draw(locale, [site({ status: "failed", failure_code: code, suggested_count: 0 })]);
+    expect(out).toContain(esc(w.failure[key]));
+    expect(out).toContain(esc(d.status.failed));
+  });
+
+  it("queued, reading and stalled are said about a website, not a document", () => {
+    const out = draw(locale, [
+      site({ id: "a1111111-1111-4111-8111-111111111111", status: "queued" }),
+      site({ id: "a2222222-2222-4222-8222-222222222222", status: "reading" }),
+      site({ id: "a4444444-4444-4444-8444-444444444444", status: "stalled" }),
+    ]);
+    for (const words of [w.queued, w.reading, w.stalled]) expect(out).toContain(esc(words));
+    expect(out).not.toContain(esc(d.reading));
+  });
+
+  it("the host is plain text in a direction of its own, never markup or a link", () => {
+    const out = draw(locale, [site({ name: "<b>x</b>.example" })]);
+    expect(out).toContain("&lt;b&gt;x&lt;/b&gt;.example");
+    expect(out).not.toContain("<b>x");
+    expect(out).not.toContain('href="https://dana');
+  });
+
+  it("what asking came to is said with the host in a direction of its own; a refusal is its own words", () => {
+    const said = (message: WebsiteMessage) => html(locale, <WebsiteSaid message={message} />);
+    for (const [duplicate, again, restarted] of [
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [true, false, true],
+    ] as const) {
+      const out = said({
+        kind: "added",
+        id: "55555555-5555-4555-8555-555555555555",
+        host: "dana.co.il",
+        duplicate,
+        again,
+        restarted,
+      });
+      expect(out).toContain(
+        '<bdi class="inline-block max-w-full font-medium wrap-anywhere">dana.co.il</bdi>',
+      );
+    }
+    const refusals = w.refusal as Record<string, string>;
+    for (const reason of [
+      "required",
+      "addressInvalid",
+      "inProgress",
+      "unavailable",
+      "unsure",
+    ] as const) {
+      expect(text(said({ kind: "refused", reason }))).toContain(text(esc(refusals[reason]!)));
+    }
+    expect(text(said({ kind: "refused", reason: "limit" }))).toContain("50");
   });
 });

@@ -39,3 +39,24 @@ EXTRACT = JobDefinition(
     max_attempts=2,
     retry_wait_seconds=10,
 )
+
+
+class ReadWebsitePayload(ExtractPayload):
+    """The same two fields as a document's: the source's id (never its address, which
+    the job reads from the source row) and the business's time zone."""
+
+
+# Two attempts too (T207 brief). The reading itself is bounded at 60 s and the model's
+# part at `extract.ATTEMPT_SECONDS`, so one attempt is well inside the stalled limits.
+READ_WEBSITE = JobDefinition(
+    name="sources.read_website",
+    payload_model=ReadWebsitePayload,
+    max_attempts=2,
+    retry_wait_seconds=10,
+)
+
+
+# The source jobs a process that only ENQUEUES them must know (a queue refuses a job it
+# does not know): the API's own queue and the e2e API use this one list, and a test ties
+# it to what the worker handles (T207 review Q9).
+SOURCE_JOBS = (EXTRACT, READ_WEBSITE)

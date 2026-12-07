@@ -29,10 +29,12 @@ database; the logs and the audit payload hold ids, codes and counts.
 
 import asyncio
 import datetime
+import json
 import logging
 import uuid
-from dataclasses import dataclass
-from typing import Final
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -40,6 +42,7 @@ from sqlalchemy import text
 
 from aibos_api.core.jobs.port import JobContext, PermanentJobError
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.models import Source
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     BudgetExceeded,
@@ -59,7 +62,7 @@ from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 from aibos_api.modules.sources.prompts import Extraction, extract_request
-from aibos_api.modules.sources.reading import read_chunks
+from aibos_api.modules.sources.reading import read_in_halves
 from aibos_api.modules.sources.verify import verify
 
 logger = logging.getLogger(__name__)
@@ -97,7 +100,9 @@ def failure_code(error: BaseException) -> tuple[str, bool]:
         if isinstance(error, kind):
             return code, True
     if isinstance(error, OutputTruncated):
-        return Failure.MODEL_CUT_OFF, False
+        # Only after the halving ran out (a part cut off at the floor, or the reading's
+        # calls used): a second attempt would run the same tree (T207 review S6).
+        return Failure.MODEL_CUT_OFF, True
     if isinstance(error, LLMError | InvalidOutput | ValidationError):
         return Failure.MODEL_FAILED, False
     if isinstance(error, TimeoutError):
@@ -130,6 +135,7 @@ _DONE = text(
     "update public.knowledge_sources set status = 'done', failure_code = null, "
     "suggested_count = :suggested, known_count = :known, dropped_count = :dropped, "
     "over_cap_count = :over_cap, rejected_before_count = :rejected_before, "
+    "suggested_kinds = cast(:kinds as jsonb), "
     "finished_at = clock_timestamp(), updated_at = clock_timestamp() "
     "where business_id = :business_id and id = :id "
     "and status in ('queued', 'reading') returning id"
@@ -181,17 +187,26 @@ async def extract_source(
         )
         if not (permanent or last):
             raise  # the queue runs the second attempt
-        await _fail(context, source_id, code)
+        await fail(context, source_id, code)
         raise PermanentJobError(code) from None
+    await finish(context, source_id, result)
+
+
+async def finish(context: JobContext, source_id: uuid.UUID, result: "Counts") -> None:
+    """The source is `done` with its counts, and `knowledge_source.read` is written, in
+    the attempt's own transaction (the suggestions are in it too)."""
+    business_id = context.business_id
     done = await context.session.execute(
         _DONE,
         {
-            **where,
+            "business_id": business_id,
+            "id": source_id,
             "suggested": result.suggested,
             "known": result.known,
             "dropped": result.dropped,
             "over_cap": result.over_cap,
             "rejected_before": result.rejected_before,
+            "kinds": json.dumps(dict(result.kinds)),
         },
     )
     if done.one_or_none() is not None:
@@ -212,12 +227,14 @@ async def extract_source(
 
 
 @dataclass(frozen=True)
-class _Counts:
+class Counts:
     suggested: int
     known: int
     dropped: int
     over_cap: int
     rejected_before: int
+    # What this reading added, by Brain kind (`{"service": 4}`): the setup chat's words.
+    kinds: Mapping[str, int] = field(default_factory=dict)
 
 
 async def _read(
@@ -225,7 +242,7 @@ async def _read(
     source: _Source,
     payload: ExtractPayload,
     llm: SinkBinder | None,
-) -> _Counts:
+) -> Counts:
     """Steps 3 and 4: the model's facts, what code keeps, and what `suggest` adds."""
     if llm is None:
         raise LLMConfigurationError("the job has no model")
@@ -240,9 +257,33 @@ async def _read(
         pages=tuple(Page(number=row[0], text=row[1]) for row in pages),
         pages_without_text=0,
     )
+    return await suggest_from(
+        context,
+        llm,
+        document,
+        source=Source.FILE,
+        name=source.name,
+        read_on=source.uploaded_on,
+        places=None,
+    )
+
+
+async def suggest_from(
+    context: JobContext,
+    llm: SinkBinder,
+    document: ParsedDocument,
+    *,
+    source: Literal[Source.FILE, Source.WEBSITE],
+    name: str,
+    read_on: datetime.date,
+    places: Mapping[int, str] | None,
+) -> Counts:
+    """The model's facts for every chunk of `document`, what code keeps of them and what
+    `suggest` adds. A file's suggestions say their page number; a website's (`places`:
+    page number to the page's address) say the address."""
     port = llm.with_sinks(persisting_sinks(context.side_transaction))
 
-    async def ask(chunk: Chunk) -> Extraction:
+    async def call(chunk: Chunk) -> Extraction:
         response = await port.complete(
             extract_request(chunk, business_id=context.business_id)
         )
@@ -252,20 +293,25 @@ async def _read(
 
     async with asyncio.timeout(ATTEMPT_SECONDS):
         # A few chunks at a time (review C3): ten dense chunks one by one could pass
-        # the attempt's 300 s.
-        parts = await read_chunks(chunk_document(document), ask)
-    verified = verify(parts, file_name=source.name, uploaded_on=source.uploaded_on)
+        # the attempt's 300 s. A cut-off answer is asked again in halves (T207), each
+        # call with its own `llm_calls` row, and the whole reading has a number of
+        # calls it may not pass.
+        parts = await read_in_halves(chunk_document(document), call)
+    verified = verify(
+        parts, file_name=name, uploaded_on=read_on, source=source, places=places
+    )
     result = await suggest(context.session, context.business_id, verified.suggestions)
-    return _Counts(
+    return Counts(
         suggested=len(result.added),
         known=result.known + len(result.waiting),
         dropped=verified.dropped,
         over_cap=result.over_cap,
         rejected_before=result.rejected_before,
+        kinds=result.added_kinds,
     )
 
 
-async def _fail(context: JobContext, source_id: uuid.UUID, code: str) -> None:
+async def fail(context: JobContext, source_id: uuid.UUID, code: str) -> None:
     """The source is `failed` with its code, in a side transaction: the attempt's own
     is about to be rolled back."""
     async with context.side_transaction() as side:

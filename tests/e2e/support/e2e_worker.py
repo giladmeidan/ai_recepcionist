@@ -16,7 +16,17 @@ The model reads what the page says, and answers with the owner's words as the qu
                                          `policy_without_topic`)
     תקלה-קבועה                           the model refuses: the source is `failed`
                                          (`model_refused`) at once
+    תספורת נשים 120 ש״ח                  a service with its price, on its page
+    תספורת גברים 80 ש״ח                  (the price table of the invented website
+                                         `dana-salon.example`, T207)
     anything else                        nothing
+
+T207: the worker also binds `sources.read_website`, the real job, with the same model
+and the DEMO fetcher (`aibos_workers.website.fetcher_factory`): the invented `.example`
+sites of `packages/eval-datasets/websites/` are read from files and nothing touches the
+network. The process is started with `APP_ENV=local WEBSITE_DEMO_SITES=1`
+(`playwright.config.ts`); without them it would use the guarded fetcher, and `make e2e`
+would try the internet.
 
 Never start `make start` (or any other worker with a key) while `make e2e` runs: the
 queue is shared, and that worker could take these jobs.
@@ -36,7 +46,14 @@ from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
 from aibos_api.modules.llm.port import Capabilities, LLMRequest
 from aibos_api.modules.llm.runner import CallRunner, Reply
 from aibos_api.modules.sources.extract import extract_source
-from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_api.modules.sources.jobs import (
+    EXTRACT,
+    READ_WEBSITE,
+    ExtractPayload,
+    ReadWebsitePayload,
+)
+from aibos_api.modules.sources.website_job import read_website_source
+from aibos_workers.website import fetcher_factory
 from aibos_workers.worker import Options, run_process
 
 REFUSED = "תקלה-קבועה"
@@ -44,6 +61,11 @@ PAGE = re.compile(r'<page n="(\d+)">\n(.*?)\n</page>', re.DOTALL)
 POLICY = "ביטול תור עד 24 שעות מראש ללא חיוב"
 SERVICE = "תספורת נשים 120 ₪"
 RULE = "תספורת ילדים (עד גיל 12) 70 ₪"
+# The price table of `dana-salon.example`: its cells are joined by a space.
+SITE_SERVICES = (
+    ("תספורת נשים", "120", "תספורת נשים 120 ש״ח"),
+    ("תספורת גברים", "80", "תספורת גברים 80 ש״ח"),
+)
 READING_SECONDS = 3.0
 
 
@@ -88,6 +110,17 @@ def _facts(request: LLMRequest) -> list[Any]:
                     False,
                 )
             )
+        for name, amount, quote in SITE_SERVICES:
+            if quote in flat:
+                found.append(
+                    _fact(
+                        "service",
+                        {"name": name, "price_kind": "fixed", "price_amount": amount},
+                        quote,
+                        n,
+                        False,
+                    )
+                )
         if RULE in flat:
             found.append(
                 _fact(
@@ -127,5 +160,17 @@ async def _handle(context: JobContext, payload: ExtractPayload) -> None:
     await extract_source(context, payload, llm=_model)
 
 
+async def _read_website(context: JobContext, payload: ReadWebsitePayload) -> None:
+    await read_website_source(context, payload, llm=_model, fetcher=fetcher_factory())
+
+
 if __name__ == "__main__":
-    sys.exit(run_process(Options(), handlers=(Binding(EXTRACT, _handle),)))
+    sys.exit(
+        run_process(
+            Options(),
+            handlers=(
+                Binding(EXTRACT, _handle),
+                Binding(READ_WEBSITE, _read_website),
+            ),
+        )
+    )

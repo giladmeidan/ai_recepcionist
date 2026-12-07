@@ -33,6 +33,7 @@ from aibos_api.core.jobs.port import JobQueueUnavailable
 from aibos_api.core.jobs.procrastinate_adapter import (
     PREFLIGHT_TIMEOUT_SECONDS,
     ProcrastinateJobQueue,
+    StalledSweep,
     _QueueConnectionGuard,
 )
 from aibos_api.core.settings import Settings
@@ -563,17 +564,24 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
     drain: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     seen: dict[str, Any] = {}
+    order: list[str] = []
 
     async def nothing(self: object) -> None:
         return None
 
+    async def sweep(self: object) -> StalledSweep:
+        order.append("sweep")
+        return StalledSweep()
+
     async def run_worker(
         self: object, handlers: object, scope: object, **kw: Any
     ) -> None:
+        order.append("run")
         seen.update(kw)
 
     for name in ("preflight", "open", "close"):
         monkeypatch.setattr(ProcrastinateJobQueue, name, nothing)
+    monkeypatch.setattr(ProcrastinateJobQueue, "recover_stalled_jobs", sweep)
     monkeypatch.setattr(ProcrastinateJobQueue, "run_worker", run_worker)
     with caplog.at_level(logging.INFO):
         asyncio.run(
@@ -588,6 +596,8 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
     assert seen["shutdown_timeout"] == 3.5
     assert seen["install_signal_handlers"] is True
     assert seen["wait"] is (not drain)
+    # T066: the stalled jobs are put back BEFORE the worker fetches anything.
+    assert order == ["sweep", "run"]
     assert [r.getMessage() for r in caplog.records] == ["worker stopped"]
     with caplog.at_level(logging.INFO):
         seen["on_ready"]()  # `worker started` is only logged when the hook fires

@@ -64,7 +64,7 @@ from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
 from aibos_api.modules.proposals.entries import match_key
-from aibos_api.modules.sources.jobs import EXTRACT
+from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -86,6 +86,7 @@ from tests.integration.test_businesses import (
     seed,
     state,
 )
+from tests.support.migration_window import t207_applied
 from tests.support.throwaway_db import psql, run_psql
 
 pytestmark = pytest.mark.anyio
@@ -799,6 +800,7 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
     "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
@@ -846,9 +848,9 @@ class RouteCase(NamedTuple):
     where the registry says they are absent (T203's, before the merge window).
     `said_none` puts a none of A's there (no route writes one but a turn). `interview`
     marks the setup interview's send (T203 step 3): it needs the scripted model, so it
-    runs in its own test below the walk. `upload` marks the document upload (T206): its
-    body is the file, not JSON, and it needs a fake Storage and queue, so it runs in its
-    own test below."""
+    runs in its own test below the walk. `upload` marks the document upload (T206) and
+    the website's address (T207): the first's body is the file, not JSON, and both
+    need a fake Storage and queue, so they run in their own tests below."""
 
     ok: int = 200
     body: Any = None
@@ -976,6 +978,10 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T206: the uploaded documents. The upload's body is a file (its own test below).
     f"GET {BUSINESS}/sources": RouteCase(tables=SOURCES),
     f"POST {BUSINESS}/sources/files": RouteCase(201, tables=SOURCES, upload=True),
+    # T207: a website's address. It needs the queue too: its own test below.
+    f"POST {BUSINESS}/sources/website": RouteCase(
+        201, body={"address": "https://private.example"}, tables=SOURCES, upload=True
+    ),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
@@ -1448,6 +1454,10 @@ def tables_or_skip(
         if target.name in registry_names[table]:
             pytest.skip(f"{table} is not on the {target.name} ({DECLARED_ABSENT})")
         pytest.fail(f"{table} is registered but absent from {target.name}")
+    # The sources routes read T207's columns: not on `real` until its merge window
+    # (`t207_applied` fails the test instead where the migration is required).
+    if "public.knowledge_sources" in tables and not t207_applied(target.database):
+        pytest.skip(f"T207's migration is not applied here yet ({DECLARED_ABSENT})")
 
 
 class Chat(NamedTuple):
@@ -1667,7 +1677,8 @@ async def http_with_sources(
     """`http`, with a fake Storage and an in-memory queue wired in: an upload reaches
     its 404, not a 503."""
     storage = FakeStorage()
-    app = create_app(target.settings, storage=storage, jobs=InMemoryJobQueue([EXTRACT]))
+    queue = InMemoryJobQueue([EXTRACT, READ_WEBSITE])
+    app = create_app(target.settings, storage=storage, jobs=queue)
     engine = create_engine(target.settings)
     app.state.session_factory = create_session_factory(engine)
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
@@ -1712,6 +1723,36 @@ async def test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one(
     own = await upload(user_a, business_a)
     assert own.status_code == 201, own.text
     assert len(storage.calls) == 1
+
+
+async def test_b_gets_the_same_404_on_the_website_as_for_a_missing_one(
+    target: Target,
+    http_with_sources: tuple[httpx.AsyncClient, FakeStorage],
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A stranger's address, whatever it is, is the answer a missing business gets:
+    nothing is stored and no job is queued."""
+    tables_or_skip(target, registry_names, SOURCES)
+    http, _ = http_with_sources
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    before = everything_of(target, registry_names, business_a)
+
+    async def read(who: AuthUser, business: uuid.UUID) -> httpx.Response:
+        return await http.post(
+            f"/v1/businesses/{business}/sources/website",
+            json={"address": "https://private.example"},
+            headers=bearer(who),
+        )
+
+    foreign = await read(user_b, business_a)
+    assert the_not_found_answer(foreign) == the_not_found_answer(
+        await read(user_b, uuid.uuid4())
+    )
+    assert everything_of(target, registry_names, business_a) == before
+    # The control: the same call works for A.
+    assert (await read(user_a, business_a)).status_code == 201
 
 
 async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(

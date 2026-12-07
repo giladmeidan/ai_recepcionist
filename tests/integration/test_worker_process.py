@@ -118,6 +118,7 @@ raise SystemExit(
         job_role=os.environ["T047_JOB_ROLE"],
         shutdown_timeout=float(timeout),
         handlers=probe.probe_handlers(schema),
+        sweep_interval=float(os.environ.get("T066_SWEEP_SECONDS", "60")),
     )
 )
 """
@@ -508,7 +509,8 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
     assert started["jobs"] == [
         "sample.ping",
         "sources.extract",
-    ]  # T206 binds the second
+        "sources.read_website",
+    ]  # T206 binds the second, T207 the third
     assert started["concurrency"] == 1
     assert started["shutdown_timeout_seconds"] == SHUTDOWN_SECONDS
     assert "://" not in str(started)
@@ -1006,22 +1008,27 @@ async def test_a_second_signal_during_the_graceful_wait(
     assert marks_in(admin_sql, queue_schema) == []
 
 
-# --- T053 AC 4 (W8): SIGKILL, and what the next start sees ---------------------------
+# --- T053 AC 4 (W8) and T066: SIGKILL, and what the next start does -------------------
 
 
-async def test_a_sigkilled_job_stays_doing_and_the_next_start_only_prunes_its_worker(
+async def test_a_sigkilled_job_runs_again_once_its_workers_heartbeat_is_stale(
     spawn: Callable[..., Child],
     queue_schema: QueueSchema,
     probe_queue: ProcrastinateJobQueue,
     marks: str,
     engine: AsyncEngine,
     admin_sql: AdminSql,
+    tmp_path: Path,
 ) -> None:
-    job = await queue_probe(engine, probe_queue, ProbePayload(mode="write_then_hang"))
+    """T066, criterion 9. T053 saw the job stay `doing` for good; the sweep at the
+    worker's start now puts it back, counted as an attempt, once the worker that held it
+    has been silent for 30 s (until then it may be alive)."""
+    gate = tmp_path / "gate"
+    payload = ProbePayload(mode="gate", gate=str(gate))
+    job = await queue_probe(engine, probe_queue, payload, definition=PROBE_RETRY)
     role = queue_schema.queue_role
     first = spawn(probe_argv(queue_schema, role, drain=False))
-    # Killed once the mark is written, so its absence below means the kill undid it.
-    first.wait_for_line("probe marked")
+    first.wait_for_line("probe started")
     first.process.kill()
     assert first.finish(5) == -signal.SIGKILL
     assert job_state(admin_sql, queue_schema, job) == "doing|0|set"
@@ -1031,20 +1038,207 @@ async def test_a_sigkilled_job_stays_doing_and_the_next_start_only_prunes_its_wo
     assert second.finish(15) == 0
     second.assert_clean_output()
     assert "probe started" not in messages_of(second)
-    assert job_state(admin_sql, queue_schema, job) == "doing|0|set"
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|set"  # may be alive
     assert workers_in(admin_sql, queue_schema) == 1  # its heartbeat is under 30 s old
 
     admin_sql(
         f'update "{queue_schema}".procrastinate_workers '
         "set last_heartbeat = now() - interval '1 minute'"
     )
+    gate.touch()
     third = spawn(probe_argv(queue_schema, role, drain=True))
-    assert third.finish(15) == 0
+    assert third.finish(20) == 0
     third.assert_clean_output()
-    assert "probe started" not in messages_of(third)
-    assert workers_in(admin_sql, queue_schema) == 0  # pruned
-    assert job_state(admin_sql, queue_schema, job) == "doing|0|null"  # not recovered
+    assert probe_job_ids(third) == [job]
+    assert "stalled jobs recovered" in messages_of(third)
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|2|null"
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|2|t053"]  # the second attempt
+
+
+async def test_a_sigkilled_job_at_its_last_attempt_is_not_run_again(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+    tmp_path: Path,
+) -> None:
+    """T066: `PROBE` allows one run and the lost run was it, so a job that keeps killing
+    its worker cannot loop: it is left `failed`, and its owner (a source's) sees it
+    stalled and queues it again."""
+    gate = tmp_path / "gate"
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="gate", gate=str(gate))
+    )
+    role = queue_schema.queue_role
+    first = spawn(probe_argv(queue_schema, role, drain=False))
+    first.wait_for_line("probe started")
+    first.process.kill()
+    assert first.finish(5) == -signal.SIGKILL
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_workers '
+        "set last_heartbeat = now() - interval '1 minute'"
+    )
+    gate.touch()
+    second = spawn(probe_argv(queue_schema, role, drain=True))
+    assert second.finish(15) == 0
+    second.assert_clean_output()
+    assert "probe started" not in messages_of(second)
+    assert job_state(admin_sql, queue_schema, job) == "failed|1|null"
     assert marks_in(admin_sql, queue_schema) == []
+    (recovered,) = [
+        line
+        for line in second.json_lines()
+        if line["message"] == "stalled jobs recovered"
+    ]
+    assert (recovered["retried"], recovered["failed"]) == ([], [job])
+
+
+async def test_a_serving_worker_sweeps_again_every_interval(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    """T066: a job that stalls while a worker is serving is put back by that worker's
+    next sweep (the interval is the child's `T066_SWEEP_SECONDS`, 1 s here, 60 s in
+    the process), with no restart."""
+    role = queue_schema.queue_role
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="sleep"), definition=PROBE_RETRY
+    )
+    # A job some other worker holds, whose heartbeat is fresh when this one starts.
+    (other,) = admin_sql(
+        f'insert into "{queue_schema}".procrastinate_workers default values '
+        "returning id"
+    )
+    admin_sql(
+        f"update \"{queue_schema}\".procrastinate_jobs set status = 'doing', "
+        f"worker_id = {other} where id = {job}"
+    )
+    server = spawn(
+        probe_argv(queue_schema, role, drain=False), env={"T066_SWEEP_SECONDS": "1"}
+    )
+    server.wait_for_line("worker started")
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|set"  # not stalled yet
+    # That worker goes silent: the next sweep of the serving one puts the job back.
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_workers '
+        f"set last_heartbeat = now() - interval '1 minute' where id = {other}"
+    )
+    server.wait_for_line("probe done", timeout=15)
+    server.process.send_signal(signal.SIGTERM)
+    assert server.finish(STOP_WITHIN_SECONDS) == 0
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|2|null"
+
+
+async def test_two_sweeps_at_once_run_a_stalled_job_once(
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    settings: Settings,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    """T066: the sweep holds one advisory lock per queue, so a second sweep that comes
+    while the first runs does nothing, and one that comes after finds nothing
+    stalled."""
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="sleep"), definition=PROBE_RETRY
+    )
+    admin_sql(
+        f"update \"{queue_schema}\".procrastinate_jobs set status = 'doing', "
+        f"worker_id = null where id = {job}"
+    )
+
+    def another() -> ProcrastinateJobQueue:
+        return ProcrastinateJobQueue(
+            settings,
+            [PROBE, PROBE_RETRY],
+            schema=queue_schema,
+            queue_role=queue_schema.queue_role,
+        )
+
+    first, second = another(), another()
+    await first.open()
+    await second.open()
+    try:
+        results = await asyncio.gather(
+            first.recover_stalled_jobs(), second.recover_stalled_jobs()
+        )
+    finally:
+        await first.close()
+        await second.close()
+    assert sorted(len(r.retried) for r in results) == [0, 1]
+    assert job_state(admin_sql, queue_schema, job) == "todo|1|null"
+
+
+async def test_a_sweep_that_cannot_take_the_lock_changes_nothing(
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    settings: Settings,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    import psycopg
+
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="sleep"), definition=PROBE_RETRY
+    )
+    admin_sql(
+        f"update \"{queue_schema}\".procrastinate_jobs set status = 'doing', "
+        f"worker_id = null where id = {job}"
+    )
+    other = ProcrastinateJobQueue(
+        settings, [PROBE_RETRY], schema=queue_schema, queue_role=queue_schema.queue_role
+    )
+    await other.open()
+    try:
+        kwargs = procrastinate_adapter.build_connect_kwargs(settings.engine_url)
+        async with await psycopg.AsyncConnection.connect(
+            **kwargs, autocommit=True
+        ) as held:
+            await held.execute(
+                "select pg_advisory_lock(hashtext('procrastinate.sweep'), "
+                "hashtext(%s))",
+                (queue_schema,),
+            )
+            skipped = await other.recover_stalled_jobs()
+            assert skipped.skipped is True and skipped.retried == ()
+            assert job_state(admin_sql, queue_schema, job) == "doing|0|null"
+        done = await other.recover_stalled_jobs()
+        assert done.retried == (job,) and done.skipped is False
+    finally:
+        await other.close()
+    assert job_state(admin_sql, queue_schema, job) == "todo|1|null"
+
+
+async def test_a_job_name_this_process_does_not_know_is_left_alone(
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    settings: Settings,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="sleep"), definition=PROBE_RETRY
+    )
+    admin_sql(
+        f"update \"{queue_schema}\".procrastinate_jobs set status = 'doing', "
+        f"worker_id = null where id = {job}"
+    )
+    other = ProcrastinateJobQueue(
+        settings, [PROBE], schema=queue_schema, queue_role=queue_schema.queue_role
+    )
+    await other.open()
+    try:
+        result = await other.recover_stalled_jobs()
+    finally:
+        await other.close()
+    assert (result.retried, result.failed) == ((), ())
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|null"
 
 
 # --- T053 AC 5: SIGINT during startup is always 130 ----------------------------------

@@ -145,7 +145,7 @@ describe("the suggestions that wait", () => {
       "20 דקות",
       "האתר",
       "|salon.example|",
-      "|https://salon.example/prices|",
+      "|salon.example/prices|",
       "נקרא ב־4 בדצמבר 2026",
       "|קיצוץ קצוות – 70 ₪|",
       `|${he.confidence.high}|`,
@@ -288,7 +288,7 @@ describe("the suggestions that wait", () => {
     expect(out).toMatch(/<details><summary.*?<blockquote dir="auto"/s);
     expect(out).toContain(esc(quote));
     expect(out).toContain(`<bdi>${esc(name)}</bdi>`);
-    expect(out).toContain('<bdi dir="ltr">https://salon.example/prices</bdi>');
+    expect(out).toContain('<bdi dir="ltr">salon.example/prices</bdi>');
     expect(out).not.toMatch(/<(img|i|script)\b/);
     expect([...out.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])).toEqual([
       `${path}/suggestions/${ONE}`,

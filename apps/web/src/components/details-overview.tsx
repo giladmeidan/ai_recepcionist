@@ -14,7 +14,7 @@ import { canEdit, canPublish } from "../business/labels";
 import type { Review } from "../business/load";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
-import type { SourceView } from "../sources/view";
+import { prefillAddress, type SourceView } from "../sources/view";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
@@ -244,7 +244,13 @@ export function DetailsOverview({
         }}
       />
       {view === "sources" ? (
-        <SourcesPanel businessId={business.id} initial={sources} uploads={edits} />
+        <SourcesPanel
+          businessId={business.id}
+          initial={sources}
+          uploads={edits}
+          timeZone={business.time_zone}
+          website={prefillAddress(brain.location?.website)}
+        />
       ) : view === "facts" ? (
         <BrainFacts
           businessId={business.id}

@@ -10,11 +10,16 @@ from dataclasses import dataclass
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 
 CHUNK_CHARACTERS = 6_000
+# A chunk whose answer was cut off is asked again in halves, down to about this many
+# characters: a part this small is never cut again (T207 criterion 12).
+HALVING_FLOOR = 500
 
 
 @dataclass(frozen=True)
 class Chunk:
     pages: tuple[Page, ...]
+    # A CSV chunk's header record: halved, each half starts with it again (T207 C9).
+    header: str | None = None
 
 
 def chunk_document(
@@ -50,6 +55,57 @@ def chunk_document(
     return chunks
 
 
+def halve(chunk: Chunk, floor: int = HALVING_FLOOR) -> tuple[Chunk, Chunk] | None:
+    """The chunk as two, cut at a line break as near the middle as there is one; each
+    half keeps the page numbers of its lines, in order. A CSV chunk is cut between
+    records and each half starts with the header again (T206's rule, T207 review C9).
+    None when the chunk is no more than `floor` characters, or has no line break to cut
+    at (one long line)."""
+    if chunk.header is not None:
+        return _halve_csv(chunk, chunk.header, floor)
+    lines = [
+        (page.number, line) for page in chunk.pages for line in page.text.split("\n")
+    ]
+    sizes = [len(line) + 1 for _, line in lines]
+    if sum(sizes) - 1 <= floor or len(lines) < 2:
+        return None
+    half, running, cut, best = sum(sizes) / 2, 0, 1, None
+    for index in range(1, len(lines)):
+        running += sizes[index - 1]
+        distance = abs(running - half)
+        if best is None or distance < best:
+            best, cut = distance, index
+    return _as_chunk(lines[:cut]), _as_chunk(lines[cut:])
+
+
+def _halve_csv(chunk: Chunk, header: str, floor: int) -> tuple[Chunk, Chunk] | None:
+    (page,) = chunk.pages
+    records = _records(page.text[len(header) + 1 :])
+    if len(page.text) <= floor or len(records) < 2:
+        return None
+    sizes = [len(record) + 1 for record in records]
+    half, running, cut, best = sum(sizes) / 2, 0, 1, None
+    for index in range(1, len(records)):
+        running += sizes[index - 1]
+        distance = abs(running - half)
+        if best is None or distance < best:
+            best, cut = distance, index
+    return (
+        _csv_chunk(page.number, header, records[:cut]),
+        _csv_chunk(page.number, header, records[cut:]),
+    )
+
+
+def _as_chunk(lines: list[tuple[int, str]]) -> Chunk:
+    pages: list[Page] = []
+    for number, line in lines:
+        if pages and pages[-1].number == number:
+            pages[-1] = Page(number, pages[-1].text + "\n" + line)
+        else:
+            pages.append(Page(number, line))
+    return Chunk(tuple(pages))
+
+
 def _fit(text: str, limit: int) -> list[str]:
     """The text whole if it fits, else pieces of whole lines, each within the limit (a
     line longer than the limit is cut at the limit)."""
@@ -74,15 +130,22 @@ def _fit(text: str, limit: int) -> list[str]:
     return pieces
 
 
-def _csv_chunks(document: ParsedDocument, limit: int) -> list[Chunk]:
-    (page,) = document.pages
-    lines = page.text.split("\n")
+def _records(text: str) -> list[str]:
+    """The CSV records of the text, each with its own line breaks (a quoted one stays in
+    its record)."""
+    lines = text.split("\n")
     records: list[str] = []
-    reader = csv.reader(io.StringIO(page.text))
+    reader = csv.reader(io.StringIO(text))
     taken = 0
     for _ in reader:  # `line_num` counts lines, so a quoted line break stays in its row
         records.append("\n".join(lines[taken : reader.line_num]))
         taken = reader.line_num
+    return records
+
+
+def _csv_chunks(document: ParsedDocument, limit: int) -> list[Chunk]:
+    (page,) = document.pages
+    records = _records(page.text)
     header, rows = records[0], records[1:]
     chunks: list[Chunk] = []
     body: list[str] = []
@@ -108,4 +171,4 @@ def _csv_chunks(document: ParsedDocument, limit: int) -> list[Chunk]:
 
 
 def _csv_chunk(number: int, header: str, rows: list[str]) -> Chunk:
-    return Chunk((Page(number, "\n".join([header, *rows])),))
+    return Chunk((Page(number, "\n".join([header, *rows])),), header=header)

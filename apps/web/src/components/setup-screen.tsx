@@ -18,6 +18,7 @@ import {
   type Problem,
   type SetupRead,
 } from "../setup/actions";
+import { readSourcesAction } from "../sources/actions";
 import { setupPath, setupSendPath } from "../setup/paths";
 import {
   initial,
@@ -31,6 +32,7 @@ import {
 } from "../setup/state";
 import {
   changesOf,
+  chatItems,
   nextStep,
   openBubble,
   previousStep,
@@ -45,8 +47,10 @@ import {
   type OnboardingStatus,
   type OpenQuestion,
 } from "../setup/view";
-import type { SourceView } from "../sources/view";
+import { heardOf, isActive, type SourceView } from "../sources/view";
+import { watchSources } from "../sources/watch";
 import { PublishForm } from "./publish-form";
+import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
 import {
   AgentBubble,
@@ -91,6 +95,10 @@ export type SetupScreenProps = {
   waiting: number | null;
   // The uploaded documents, for the sources step (T206). Null: they could not be read.
   sources: SourceView[] | null;
+  // The business's time zone, for the day a website was read (T207).
+  timeZone: string;
+  // Where the website form starts: the Brain's website when it plainly is an address, else "".
+  website: string;
 };
 
 function form(locale: string, businessId: string, fields: Record<string, string> = {}): FormData {
@@ -157,6 +165,11 @@ export function SetupScreen(props: SetupScreenProps) {
   const [session, setSession] = useState(props.session);
   const [readiness, setReadiness] = useState(props.readiness);
   const [question, setQuestion] = useState(props.question);
+  // The documents and websites, for the sources step and for the chat's bubbles about what each reading found (T207).
+  // The step's list keeps this one up to date; on another step it is asked again here while one is being read.
+  const [sources, setSources] = useState(props.sources);
+  const documents = useTranslations("Documents");
+  const website = useTranslations("Website");
   // What a move, a start or a skip came to, when it was not done: said in the alert region.
   const [problem, setProblem] = useState<Problem | "stale" | "not_allowed" | "not_started" | null>(
     null,
@@ -267,6 +280,34 @@ export function SetupScreen(props: SetupScreenProps) {
     // Once, for the interview the page was opened on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A document or website read while the owner is on another step: the bubble comes when it ends, and a screen reader
+  // hears it. (On the sources step the list does this itself and tells `setSources`.)
+  const reading = (sources ?? []).some(isActive);
+  const onSourcesStep = session.state === "sources";
+  const heardSources = useRef<SourceView[] | null>(sources);
+  useEffect(() => {
+    heardSources.current = sources;
+  }, [sources]);
+  useEffect(() => {
+    if (!reading || onSourcesStep) return;
+    return watchSources({
+      read: async () => {
+        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        return result !== null && result.status === "ok" ? result.sources : null;
+      },
+      known: () => heardSources.current,
+      onEnded: (now) => {
+        const heard = heardOf(now);
+        say(
+          heard === "stalledWebsite"
+            ? website("announce.stalled", { name: now.name })
+            : documents(`announce.${heard}`, { name: now.name }),
+        );
+      },
+      onSources: setSources,
+    });
+  }, [reading, onSourcesStep, locale, businessId, documents, website]);
 
   // New text is followed when the end of the chat is near the bottom of the window.
   useEffect(() => {
@@ -496,7 +537,10 @@ export function SetupScreen(props: SetupScreenProps) {
       <StepNote
         state={session.state}
         waiting={props.waiting}
-        sources={props.sources}
+        sources={sources}
+        onSources={setSources}
+        timeZone={props.timeZone}
+        website={props.website}
         uploads={writes}
         suggestionsHref={suggestionsHref}
         businessId={businessId}
@@ -521,9 +565,17 @@ export function SetupScreen(props: SetupScreenProps) {
                 <p>{t("opening")}</p>
               </AgentBubble>
             </li>
-            {shown.map((turn, index) => {
+            {chatItems(shown, sources).map((item) => {
+              if (item.kind === "source") {
+                return (
+                  <li key={`source-${item.source.id}`} className="flex flex-col">
+                    <SourceBubble source={item.source} reviewHref={suggestionsHref} />
+                  </li>
+                );
+              }
+              const { turn } = item;
               const question = questionOf(turn);
-              const last = index === shown.length - 1 && state.pending === null;
+              const last = turn === shown.at(-1) && state.pending === null;
               return (
                 <li key={turn.turn} className="flex flex-col gap-2">
                   <OwnerBubble text={turn.owner_text} />
@@ -785,6 +837,9 @@ function StepNote({
   state,
   waiting,
   sources,
+  onSources,
+  timeZone,
+  website,
   uploads,
   suggestionsHref,
   businessId,
@@ -794,6 +849,9 @@ function StepNote({
   state: OnboardingState;
   waiting: number | null;
   sources: SourceView[] | null;
+  onSources: (sources: SourceView[]) => void;
+  timeZone: string;
+  website: string;
   uploads: boolean;
   suggestionsHref: string;
   businessId: string;
@@ -807,7 +865,15 @@ function StepNote({
       return (
         <div className="flex flex-col gap-4">
           <p className="text-sm">{t(uploads ? "sources" : "sourcesReadOnly")}</p>
-          <SourcesPanel businessId={businessId} initial={sources} uploads={uploads} refresh />
+          <SourcesPanel
+            businessId={businessId}
+            initial={sources}
+            uploads={uploads}
+            refresh
+            timeZone={timeZone}
+            website={website}
+            onChange={onSources}
+          />
         </div>
       );
     case "review":

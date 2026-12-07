@@ -43,6 +43,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
+from tests.support.migration_window import t207_applied
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
 pytestmark = pytest.mark.anyio
@@ -62,7 +63,7 @@ WRITE_PRIVILEGES = ("INSERT", "UPDATE", "DELETE")
 JOB_HOLDS: dict[str, set[str]] = {
     "public.businesses": {"SELECT"},
     "public.knowledge_sources": {"SELECT", "UPDATE"},
-    "public.documents": {"SELECT"},
+    "public.documents": {"SELECT", "INSERT"},
     "public.business_locations": {"SELECT"},
     "public.business_hours": {"SELECT"},
     "public.services": {"SELECT"},
@@ -78,6 +79,7 @@ JOB_HOLDS: dict[str, set[str]] = {
 # `test_the_job_roles_writes_stay_inside_its_business_and_its_columns`.
 GRANTED_CASES: dict[str, set[str]] = {
     "public.knowledge_sources": {"UPDATE"},
+    "public.documents": {"INSERT"},
     "public.proposals": {"INSERT", "UPDATE"},
     "public.llm_calls": {"INSERT"},
     "public.audit_events": {"INSERT"},
@@ -357,6 +359,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     expected = JOB_HOLDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
+    elif entry.table == "public.documents" and not t207_applied(target.database):
+        expected = {"SELECT"}  # T207's page insert is not on `real` until its window
     assert held == expected, (
         f"{entry.table}: the job role holds {sorted(held)}. A task that grants it "
         "more edits JOB_HOLDS here and JOB_GRANTS and JOB_COLUMN_GRANTS in "
@@ -610,6 +614,82 @@ def seed_job_rows(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None
     )
 
 
+def check_website_writes(
+    job: Callable[..., tuple[list[tuple[Any, ...]], str | None]],
+    target: Target,
+    ids: dict[str, uuid.UUID],
+) -> None:
+    """T207 (owner, 2026-12-07, question 2): a job writes a website's pages and the new
+    counts of its own business, in the columns it was given, and nothing else of the
+    two tables."""
+    sites = {name: uuid.uuid4() for name in ids}
+    for name, business in ids.items():
+        target.sql(
+            "insert into public.knowledge_sources (business_id, id, kind, name, "
+            f"address) values ('{business}', '{sites[name]}', 'website', 'h.example', "
+            "'https://h.example/')"
+        )
+    page = (
+        "insert into public.documents (business_id, source_id, position, page_url, "
+        "text) values (%(business)s, %(source)s, 1, 'https://h.example/', 'text')"
+    )
+    a, b = (
+        {"business": ids["a"], "source": sites["a"]},
+        {
+            "business": ids["b"],
+            "source": sites["b"],
+        },
+    )
+    assert job(page, **a) == ([], None)
+    # B's business is refused by `with check`; A's job naming B's source is refused by
+    # the foreign key (a source of A with that id does not exist).
+    assert job(page, **b) == ([], "42501")
+    assert job(page, business=ids["a"], source=sites["b"]) == ([], "23503")
+    # Only the five columns: never a file's page number, an id or a time.
+    assert job("update public.knowledge_sources set address = address") == (
+        [],
+        "42501",
+    )
+    for column, value in (
+        ("page_number", "1"),
+        ("id", "gen_random_uuid()"),
+        ("created_at", "now()"),
+    ):
+        sql = (
+            "insert into public.documents (business_id, source_id, position, page_url, "
+            f"text, {column}) values (%(business)s, %(source)s, 1, "
+            f"'https://h.example/', 'text', {value})"
+        )
+        assert job(sql, **a) == ([], "42501"), column
+    # A page is never changed or removed by a job, and a business's own insert with no
+    # source is a plain constraint error, not a way round the policy.
+    for sql in (
+        "update public.documents set text = text",
+        "delete from public.documents",
+    ):
+        assert job(sql) == ([], "42501"), sql
+    assert job(
+        "insert into public.documents (business_id) values (%(business)s)", **a
+    ) == ([], "23502")
+    counts = (
+        "update public.knowledge_sources set pages = 3, characters = 10, "
+        "pages_without_text = 1, pages_not_read = 2, "
+        "suggested_kinds = cast('{\"service\": 2}' as jsonb)"
+    )
+    assert (
+        job(f"{counts} where business_id = %(business)s returning business_id", **a)[0]
+        == [(ids["a"],)] * 2
+    )  # A's two sources: the file and the website
+    assert job(
+        f"{counts} where business_id = %(business)s returning business_id", **b
+    ) == ([], None)
+    assert job(
+        "update public.knowledge_sources set suggested_kinds = '[]'::jsonb "
+        "where business_id = %(business)s",
+        **a,
+    ) == ([], "23514")
+
+
 def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
@@ -651,13 +731,20 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
                 "update public.knowledge_sources set business_id = %(b)s "
                 "where business_id = %(a)s"
             ),
+            "update public.knowledge_sources set kind = kind",
             "delete from public.knowledge_sources",
             "insert into public.knowledge_sources (business_id) values (%(a)s)",
             "update public.documents set text = text",
-            "insert into public.documents (business_id) values (%(a)s)",
             "delete from public.documents",
         ):
             assert job(sql) == ([], "42501"), sql
+        if t207_applied(target.database):
+            check_website_writes(job, target, ids)
+        else:  # `real` before the window: T206's shape, a job inserts no page at all
+            assert job("insert into public.documents (business_id) values (%(a)s)") == (
+                [],
+                "42501",
+            )
         # proposals: an open suggestion of A's, with no person and `proposed`.
         assert job(PROPOSAL_INSERT, business=a, source="file") == ([], None)
         assert job(PROPOSAL_INSERT, business=a, source="website") == ([], None)

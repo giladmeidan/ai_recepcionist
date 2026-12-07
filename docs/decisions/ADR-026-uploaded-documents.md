@@ -7,6 +7,8 @@ role's grants, with the residual accepted until T043, and to the two PDF librari
 ADR-018 (the queue), ADR-020 (the job principal), ADR-024 and ADR-025 (suggestions). Dated notes in ADR-018, 020
 and 024 point here; no Decision text of them is edited.
 
+T207, 7 December 2026 (ADR-027): a website is a second kind of source read by the same extraction; its pages are stored as `documents` rows with a `page_url`, no original is kept, and the job role's grants of decision 4 gain the two writes ADR-027 decision 4 names. The 50 new sources a day of decision 6 count websites.
+
 ## Context
 
 The owner uploads business documents (PDF, DOCX, TXT, CSV with a text layer) and finds suggestions with the file,

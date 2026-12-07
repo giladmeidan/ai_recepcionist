@@ -759,12 +759,12 @@
       "notStarted": "The setup hasn't started yet. Only the owner or an administrator can start it."
     },
     "stepText": {
-      "sources": "You can upload a price list, a policy sheet or any other document about the business. The setup agent reads the details from it and suggests them for review. You can also skip this and go on to the next step.",
+      "sources": "You can upload a price list or another document, or give the business's website address. The setup agent will read them and suggest details for review. You can also skip to the next step.",
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
       "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
       "ready": "You can publish: from then on the receptionist answers customers from the Business Brain.",
-      "sourcesReadOnly": "The documents uploaded for the business are listed here. Only owners and administrators can upload new ones."
+      "sourcesReadOnly": "The documents and websites read for the business are listed here. Only owners and administrators can upload documents or ask for a website to be read."
     },
     "chatLabel": "Conversation with the setup agent",
     "agent": "Setup agent",
@@ -857,7 +857,26 @@
       "unavailable": "The service isn't available right now. Try again in a moment.",
       "error": "Something went wrong. Try again."
     },
-    "noQuestions": "I have no more questions in this step."
+    "noQuestions": "I have no more questions in this step.",
+    "source": {
+      "readWebsite": "I read {pages, plural, one {1 page} other {# pages}} of the website <file>{name}</file>.",
+      "readFile": "I read the file <file>{name}</file>.",
+      "found": "I found {kinds}. They're waiting for your approval in the Business Brain.",
+      "foundTotal": "I found {count, plural, one {1 detail} other {# details}}. They're waiting for your approval in the Business Brain.",
+      "nothing": "I found no new details to suggest in it.",
+      "review": "Review the suggestions",
+      "failedWebsite": "I couldn't read the website <file>{name}</file>.",
+      "failedFile": "I couldn't read the file <file>{name}</file>.",
+      "kinds": {
+        "location": "{count, plural, one {1 detail about the location and contact} other {# details about the location and contact}}",
+        "hours": "{count, plural, one {1 day of opening hours} other {# days of opening hours}}",
+        "service": "{count, plural, one {1 service} other {# services}}",
+        "employee": "{count, plural, one {1 team member} other {# team members}}",
+        "policy": "{count, plural, one {1 policy rule} other {# policy rules}}",
+        "faq": "{count, plural, one {1 common question} other {# common questions}}",
+        "preferences": "{count, plural, one {1 preference} other {# preferences}}"
+      }
+    }
   },
   "Catalog": {
     "groups": {
@@ -1066,14 +1085,14 @@
     "upload": "Upload a document",
     "uploading": "Uploading {name}…",
     "hint": "A PDF, Word, TXT or CSV file with text, up to {size}MB and {pages} pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
-    "hintReadOnly": "You can see the uploaded documents. Only owners and administrators can upload documents.",
+    "hintReadOnly": "You can see the documents and websites that were read. Only owners and administrators can upload documents or have a website read.",
     "uploaded": "<file>{name}</file> was uploaded, and the setup agent is starting to read it.",
     "duplicate": "<file>{name}</file> was already uploaded, so it was not added again.",
     "duplicateAgain": "<file>{name}</file> was already uploaded, so reading it started again.",
-    "listLabel": "Uploaded documents",
-    "listTitle": "Uploaded documents",
-    "empty": "No documents have been uploaded yet.",
-    "listError": "We couldn't load the list of documents.",
+    "listLabel": "Documents and websites that were read",
+    "listTitle": "Documents and websites that were read",
+    "empty": "No documents have been uploaded and no websites read yet.",
+    "listError": "We couldn't load the list of documents and websites.",
     "retry": "Try again",
     "types": {
       "pdf": "PDF",
@@ -1100,7 +1119,9 @@
       "overCap": "{count, plural, one {1 detail was not added, because many suggestions are already waiting} other {# details were not added, because many suggestions are already waiting}}",
       "rejectedBefore": "{count, plural, one {1 detail was not added, because you already rejected it before} other {# details were not added, because you already rejected them before}}",
       "withoutText": "{count, plural, one {1 page has no text and was not read} other {# pages have no text and were not read}}",
-      "review": "Review the suggestions"
+      "review": "Review the suggestions",
+      "nothingOnSite": "We found no details to add on the website.",
+      "droppedOnSite": "{count, plural, one {1 detail was not added, because we couldn't find it on the page as written} other {# details were not added, because we couldn't find them on the pages as written}}"
     },
     "announce": {
       "done": "{name} was read.",
@@ -1134,5 +1155,56 @@
     },
     "pollFailed": "We couldn't refresh the list, so it may be out of date.",
     "refresh": "Refresh the list"
+  },
+  "Website": {
+    "title": "Read a website",
+    "hint": "Give the address of the business's website. The setup agent reads up to {pages} pages of that website only, and suggests details for the Business Brain. You decide what to approve.",
+    "label": "Website address",
+    "placeholder": "www.example.com",
+    "help": "The address of a public website, such as <addr>www.example.com</addr>. The <addr>https://</addr> can be left out.",
+    "submit": "Read the website",
+    "sending": "Sending…",
+    "added": "The website <site>{host}</site> was added, and the setup agent is starting to read it.",
+    "duplicate": "The website <site>{host}</site> was already read, so it was not added again.",
+    "again": "The website <site>{host}</site> is already in the list, so its reading carries on.",
+    "restarted": "The website <site>{host}</site> was already in the list, and its reading started again.",
+    "type": "Website",
+    "readToday": "Read today",
+    "readOn": "Read on {date}",
+    "notRead": "{count, plural, one {1 page of the website was not read} other {# pages of the website were not read}}",
+    "queued": "The website is waiting for its turn.",
+    "reading": "The setup agent is reading the website. It can take about a minute. You can carry on, and the list updates by itself.",
+    "stalled": "Reading got stuck. You can read the website again, and it starts over.",
+    "refusal": {
+      "required": "Enter the address of a website.",
+      "addressInvalid": "That address doesn't look like a public website. Enter an address such as www.example.com, with no IP address, no user name and no port.",
+      "inProgress": "Another website of this business is being read. Wait for it to finish and try again.",
+      "limit": "You've reached the limit of {count} new sources a day. You can carry on tomorrow.",
+      "unavailable": "Websites can't be read right now, and nothing was saved. Try again in a moment.",
+      "signedOut": "Your sign-in expired, and the address was not saved. Sign in again.",
+      "forbidden": "Only owners and administrators can have a website read.",
+      "unsure": "The connection dropped, and we're not sure the address was saved. Refresh the list to check."
+    },
+    "failure": {
+      "addressInvalid": "The address doesn't look like a public website. Enter it again, with no IP address and no port.",
+      "unreachable": "The website did not open. Check the address and try again in a moment.",
+      "blocked": "The address does not lead to a public website, so it was not read. Check the address.",
+      "offDomain": "The address sends visitors to another website, and the setup agent reads only the website you gave. Enter the final address of your website.",
+      "robots": "The website asks not to be read automatically, so it was not read. Upload the price list or another document as a file.",
+      "notHtml": "The address leads to a file, not a web page. Enter the address of the website itself, or upload the file.",
+      "noText": "We found no text to read on the website. Its text is probably loaded only in the browser. Upload a price list or another document as a file.",
+      "modelUnavailable": "Websites can't be read right now, because the reading service is unavailable. Enter the address again later.",
+      "modelBudget": "Reading stopped because the usage limit was reached. Enter the address again later.",
+      "modelRefused": "This website could not be read. Upload the price list or another document as a file.",
+      "modelFailed": "Reading failed. Enter the address again.",
+      "modelCutOff": "The website is too long to read at once. Upload its important pages as files.",
+      "timedOut": "Reading took too long. Enter the address again.",
+      "internalError": "Something went wrong while reading. Enter the address again."
+    },
+    "readAgain": "Read again",
+    "readingAgain": "Reading the website {name} started again.",
+    "announce": {
+      "stalled": "Reading the website {name} got stuck. You can read it again."
+    }
   }
 }

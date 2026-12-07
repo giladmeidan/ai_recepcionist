@@ -358,17 +358,27 @@ JOB_GRANTS: dict[str, tuple[str, ...]] = {
 JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     "public.knowledge_sources": {
         "UPDATE": (
+            "characters",
             "dropped_count",
             "failure_code",
             "finished_at",
             "known_count",
             "over_cap_count",
+            "pages",
+            "pages_not_read",
+            "pages_without_text",
             "rejected_before_count",
             "started_at",
             "status",
             "suggested_count",
+            "suggested_kinds",
             "updated_at",
         )
+    },
+    # T207 (owner, 2026-12-07, question 2): a website's pages. No `page_number`, no `id`
+    # and no `created_at`: the job names five columns and the server makes the rest.
+    "public.documents": {
+        "INSERT": ("business_id", "page_url", "position", "source_id", "text")
     },
     "public.proposals": {
         "INSERT": (
@@ -391,6 +401,24 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "public.llm_calls": {"INSERT": LLM_CALL_INSERT_COLUMNS},
     "public.audit_events": {"INSERT": AUDIT_INSERT_COLUMNS},
+}
+# What T207's migration added to the list above: required only on a database that has
+# `knowledge_sources.address` (`job["websites"]`), allowed on every one.
+T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.knowledge_sources", "UPDATE"): (
+        "characters",
+        "pages",
+        "pages_not_read",
+        "pages_without_text",
+        "suggested_kinds",
+    ),
+    ("public.documents", "INSERT"): (
+        "business_id",
+        "page_url",
+        "position",
+        "source_id",
+        "text",
+    ),
 }
 # The one shape of a job policy's expression, as `pg_get_expr` prints it (`id` on the
 # root, `business_id` elsewhere).
@@ -496,7 +524,10 @@ select jsonb_build_object(
     'role', {{JOB_ROLE_LITERAL}},
     'exists', exists (select from pg_roles where rolname = {{JOB_ROLE_LITERAL}}),
     'applied', to_regprocedure('private.job_business_id()') is not null,
-    'sources', to_regclass('public.knowledge_sources') is not null
+    'sources', to_regclass('public.knowledge_sources') is not null,
+    'websites', exists (
+      select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
+        and attname = 'address' and not attisdropped)
   ),
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -698,6 +729,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "exists": False,
         "applied": False,
         "sources": False,
+        "websites": False,
     }
 
 
@@ -882,7 +914,12 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
             )
     if job["applied"] and job.get("sources"):
         for privilege, wanted in sorted(allowed.items()):
-            missing = sorted(set(wanted) - held.get(privilege, set()))
+            later = (
+                ()
+                if job.get("websites")
+                else T207_JOB_COLUMNS.get((name, privilege), ())
+            )
+            missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
                 found.append(
                     f"{name}: the job role {role} lacks {privilege} on column(s) "
@@ -2505,12 +2542,15 @@ def doctored_relation(**changes: Any) -> dict[str, Any]:
     return relation
 
 
-def job_facts(applied: bool = True, sources: bool = False) -> dict[str, Any]:
+def job_facts(
+    applied: bool = True, sources: bool = False, websites: bool = False
+) -> dict[str, Any]:
     return {
         "role": "aibos_job",
         "exists": applied,
         "applied": applied,
         "sources": sources,
+        "websites": websites,
     }
 
 
@@ -2561,6 +2601,31 @@ def test_t4r_reads_the_job_roles_column_grants_against_the_literal() -> None:
         "lacks" in f for f in job_column_findings(relation, job_facts(sources=True))
     )
     assert job_column_findings(relation, job_facts(sources=False)) == []
+
+
+def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> None:
+    """T207: a page insert and the new count columns are listed (so another column is a
+    finding everywhere) and required only where `knowledge_sources.address` exists."""
+    pages = JOB_COLUMN_GRANTS["public.documents"]["INSERT"]
+    entries = [[column, "aibos_job", "INSERT", False] for column in pages]
+
+    def found(extra: list[list[Any]], *, websites: bool = True) -> list[str]:
+        relation = doctored_relation(name="documents", column_acl=entries + extra)
+        facts = job_facts(sources=True, websites=websites)
+        return job_column_findings(relation, facts)
+
+    assert found([]) == []
+    # `page_number` is not the job's: a job writes a website's pages, never a file's.
+    assert "page_number" in found([["page_number", "aibos_job", "INSERT", False]])[0]
+    assert (
+        "UPDATE on column(s) text" in found([["text", "aibos_job", "UPDATE", False]])[0]
+    )
+    bare = doctored_relation(name="documents", column_acl=[])
+    assert any(
+        "lacks INSERT" in f
+        for f in job_column_findings(bare, job_facts(sources=True, websites=True))
+    )
+    assert job_column_findings(bare, job_facts(sources=True, websites=False)) == []
 
 
 def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:

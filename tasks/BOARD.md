@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing. The migration slot is free (T206's migrations are merged).
+**In progress:** nothing. The migration slot is free (T207's migration is merged and on the shared stack).
 
 ## Waiting on the owner
 
@@ -23,7 +23,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
-| Phase 2: approve each task's brief; a website to try with (T207); optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
+| Phase 2: approve each task's brief; optionally a real salon website to try T207 with locally; optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 | Upgrades: T214's Hebrew texts and email, its look and its defaults (sign in only, 10-minute code, a mail a minute), from [PR #102](https://github.com/giladmeidan/ai_recepcionist/pull/102) and `tasks/evidence/T214/`; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
 
 ## Phase 1 — Walking skeleton
@@ -47,12 +47,11 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
 | T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
 
-Order: T201 (done) → T203 (done) → T206 (done) → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
+Order: T201 (done) → T203 (done) → T206 (done) → T207 (done) → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
 list disjoint files. T201, T203 and T206 each write a migration, one at a time.
 
 ## Upgrades and additions
@@ -140,3 +139,4 @@ How each task went is in its task file and pull request.
 | T206 | Upload business documents (PDF, DOCX, TXT, CSV) from "מוח עסקי" → "מקורות" or the setup chat; suggestions with the file, page and quoted words, checked by code against the quote (ADR-026) | 2026-12-06, pull request #99 |
 | T214 | Sign in with an emailed 6-digit code beside the password (sign in only, 10 minutes, one mail a minute); a new look for sign-in, sign-up and recovery with "show password" | 2026-12-07, pull request #102 |
 | T215 | Continue with Google on sign-in and sign-up: a new account or the existing one with the same address, through Auth's Google provider (ADR-028); shown only when the owner's Google client is in `.env`. The owner's real try (criterion 11) waits for the stack restart | 2026-12-07, pull request #103 |
+| T207 | Have the website read: "קריאת אתר" in the setup's מקורות step and on "מוח עסקי" → "מקורות"; the worker reads the owner's site only (public addresses checked at connect, 20 pages, 60 requests, robots.txt), suggestions with the page and quote, the setup chat says what each source found, stalled jobs run again (T066), a local demo site (ADR-027) | 2026-12-07, pull request #101 |

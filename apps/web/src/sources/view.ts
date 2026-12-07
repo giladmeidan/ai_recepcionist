@@ -6,6 +6,7 @@ import type { RelayErrorCode } from "../chat/failure";
 // checks that every key is in both catalogues.
 type Schemas = components["schemas"];
 export type SourceView = Schemas["SourceView"];
+export type EntryKind = Schemas["EntryKind"];
 export type SourceStatus = Schemas["SourceStatus"];
 type ApiErrorCode = Schemas["ErrorCode"];
 
@@ -100,3 +101,166 @@ export function withSource(list: readonly SourceView[], one: SourceView): Source
 export const TYPE_WORDS = { pdf: "pdf", docx: "docx", txt: "txt", csv: "csv" } as const;
 export const typeOf = (type: string | null): keyof typeof TYPE_WORDS | null =>
   type !== null && Object.hasOwn(TYPE_WORDS, type) ? (type as keyof typeof TYPE_WORDS) : null;
+
+// --- Websites (T207) ---------------------------------------------------------------------------------------------
+
+export const isWebsite = (source: Pick<SourceView, "kind">): boolean => source.kind === "website";
+
+// The codes the API refuses a website with (`Website.refusal.*`). Anything it says that is not here is "unavailable":
+// the address was not stored, and nothing more is known.
+const WEBSITE_REFUSALS = {
+  address_invalid: "addressInvalid",
+  website_in_progress: "inProgress",
+  upload_limit: "limit",
+  unavailable: "unavailable",
+  forbidden: "forbidden",
+  unauthenticated: "signedOut",
+} as const;
+export type WebsiteRefusal =
+  (typeof WEBSITE_REFUSALS)[keyof typeof WEBSITE_REFUSALS] | "unsure" | "required";
+
+export function refusalOfWebsite(code: string | null): WebsiteRefusal {
+  if (code === null || UNSURE.includes(code)) return "unsure";
+  return Object.hasOwn(WEBSITE_REFUSALS, code)
+    ? WEBSITE_REFUSALS[code as keyof typeof WEBSITE_REFUSALS]
+    : "unavailable";
+}
+
+// Why a website's reading failed (`knowledge_sources.failure_code`, `modules/sources/website_job.py`), and what to say.
+// A website has its own words for every code, the model's too: a file's say "upload the file again".
+const WEBSITE_FAILURES = {
+  address_invalid: "addressInvalid",
+  website_unreachable: "unreachable",
+  blocked_address: "blocked",
+  website_off_domain: "offDomain",
+  website_robots: "robots",
+  website_not_html: "notHtml",
+  website_no_text: "noText",
+  model_unavailable: "modelUnavailable",
+  model_budget: "modelBudget",
+  model_refused: "modelRefused",
+  model_failed: "modelFailed",
+  model_cut_off: "modelCutOff",
+  timed_out: "timedOut",
+  internal_error: "internalError",
+} as const;
+export type WebsiteFailureWords = (typeof WEBSITE_FAILURES)[keyof typeof WEBSITE_FAILURES];
+
+export function websiteFailureOf(code: string | null): WebsiteFailureWords {
+  return code !== null && Object.hasOwn(WEBSITE_FAILURES, code)
+    ? WEBSITE_FAILURES[code as keyof typeof WEBSITE_FAILURES]
+    : "internalError";
+}
+
+// How an address that was given came out, in words: new (`duplicate` false), or an address already in the list. `before`
+// is that row as the screen had it. An address being read ("again"): the reading carries on. One that had failed or got
+// stuck ("restarted"): the API started a new reading, which is not a carrying on. Anything else of a duplicate (the list
+// was out of date) is "already read".
+export function addedAs(
+  before: Pick<SourceView, "status"> | undefined,
+  result: { source: Pick<SourceView, "status">; duplicate: boolean },
+): { duplicate: boolean; again: boolean; restarted: boolean } {
+  const known = result.duplicate && before !== undefined;
+  return {
+    duplicate: result.duplicate,
+    again: known && isActive(before),
+    restarted: known && !isActive(before) && isActive(result.source),
+  };
+}
+
+// Has the reading of this source ended (done, failed or stuck) in the list as it is now? The form's "added, reading
+// starts" line is said only until it has (T207 review U3). A source not in the list is not over.
+export const readingOver = (id: string, sources: readonly Pick<SourceView, "id" | "status">[]) =>
+  sources.some((one) => one.id === id && !isActive(one));
+
+// What a screen reader hears when a reading that was going on ends: done, failed or stuck. A stuck website has words of
+// its own (`Website.announce.stalled`): a website is read again from its address, never "uploaded again" (T207 review U2).
+export type Heard = "done" | "failed" | "stalled" | "stalledWebsite";
+export function heardOf(source: Pick<SourceView, "kind" | "status">): Heard {
+  if (source.status === "stalled") return isWebsite(source) ? "stalledWebsite" : "stalled";
+  return source.status === "failed" ? "failed" : "done";
+}
+
+// A failed or stalled website can be read again from its stored address (T207 review U5).
+export const canReadAgain = (source: Pick<SourceView, "kind" | "status" | "address">): boolean =>
+  isWebsite(source) &&
+  (source.status === "failed" || source.status === "stalled") &&
+  source.address !== null;
+
+// Is `iso` (a moment) on the same calendar day as `now` in the business's time zone? "נקרא היום" says it.
+export function isToday(iso: string, now: Date, timeZone: string): boolean {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });
+  const then = new Date(iso);
+  return !Number.isNaN(then.getTime()) && day.format(then) === day.format(now);
+}
+
+// The Brain's kinds in the order a sentence lists them.
+const KIND_ORDER: readonly EntryKind[] = [
+  "location",
+  "hours",
+  "service",
+  "employee",
+  "policy",
+  "faq",
+  "preferences",
+];
+
+// What the setup chat says of a source that ended (a file or a website), worked out from its row alone: never from a
+// model (ADR-025 decision 6). Null for one that is still going on, or stalled (nothing ended it).
+export type Said =
+  | { kind: "found"; total: number; kinds: { kind: EntryKind; count: number }[] }
+  | { kind: "nothing" }
+  | { kind: "failed"; website: true; words: WebsiteFailureWords }
+  | { kind: "failed"; website: false; words: FailureWords };
+
+export function saidOf(source: SourceView): Said | null {
+  if (source.status === "failed") {
+    return isWebsite(source)
+      ? { kind: "failed", website: true, words: websiteFailureOf(source.failure_code) }
+      : { kind: "failed", website: false, words: failureOf(source.failure_code) };
+  }
+  if (source.status !== "done") return null;
+  if (source.suggested_count <= 0) return { kind: "nothing" };
+  const kinds = KIND_ORDER.flatMap((kind) => {
+    const count = source.suggested_kinds[kind] ?? 0;
+    return count > 0 ? [{ kind, count }] : [];
+  });
+  return { kind: "found", total: source.suggested_count, kinds };
+}
+
+// When a source ended, for the chat's order: the time it finished, else the last time its row changed.
+export const endedAt = (source: SourceView): string => source.finished_at ?? source.updated_at;
+
+// The page of a website suggestion, as the owner reads it: the host and the path, with no scheme, no query and no
+// fragment. The stored address is percent-encoded; it is shown decoded when the decoded text holds no control or
+// direction mark (one could reorder the line or pass for another path). Anything that is not an http(s) address is
+// shown as it is.
+export function placeOf(place: string): string {
+  let url: URL;
+  try {
+    url = new URL(place);
+  } catch {
+    return place;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return place;
+  const path = url.pathname === "/" ? "" : url.pathname;
+  const plain = `${url.host}${path}`;
+  try {
+    const decoded = decodeURIComponent(plain);
+    return /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(decoded) ? plain : decoded;
+  } catch {
+    return plain;
+  }
+}
+
+// The address the form starts with: the Brain's website, when it plainly is an address. This is a hint for a field the
+// person can change, never the rule: the API decides what an address may be (`modules/sources/website.py`), and says so
+// when this one is not.
+export function prefillAddress(website: string | null | undefined): string {
+  const typed = (website ?? "").trim();
+  if (typed === "" || typed.length > 2000 || /\s/.test(typed)) return "";
+  const match = /^(?:https?:\/\/)?([^/:@?#]+)(?:[/?#].*)?$/i.exec(typed);
+  const host = match?.[1] ?? "";
+  if (!host.includes(".") || host.endsWith(".") || /^[0-9.]+$/.test(host)) return "";
+  return typed;
+}

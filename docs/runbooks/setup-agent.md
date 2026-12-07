@@ -33,7 +33,7 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 - **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
   are where you left them.
 - **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
-  read (see [upload-documents](upload-documents.md); a website comes with T207). **In מוכן לפרסום** the publish button. These steps ask nothing:
+  read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)). **In מוכן לפרסום** the publish button. These steps ask nothing:
   the agent says "אין לי עוד שאלות בשלב הזה" and there is no message box.
 - **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
   the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you

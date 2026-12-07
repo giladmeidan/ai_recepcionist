@@ -76,6 +76,11 @@ class ErrorCode(StrEnum):
     # was read or stored).
     UPLOAD_IN_PROGRESS = "upload_in_progress"
     UPLOAD_LIMIT = "upload_limit"
+    # T207: the address of a website is refused (400, nothing stored; the reason is
+    # never in the answer, the web app says it), and one website is being read already
+    # (409; the other business's, never).
+    ADDRESS_INVALID = "address_invalid"
+    WEBSITE_IN_PROGRESS = "website_in_progress"
 
 
 class ErrorDetail(BaseModel):

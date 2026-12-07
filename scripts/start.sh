@@ -1,6 +1,6 @@
 #!/bin/sh
 # `make start` (T067): start the local stack, then the API, the web app and (T206) the job
-# worker together in this terminal. Ctrl-C stops all three; the stack keeps running (`make down` stops it).
+# worker (documents and websites) together in this terminal. Ctrl-C stops all three; the stack keeps running (`make down` stops it).
 # POSIX sh (macOS default).
 
 cd "$(dirname "$0")/.." || exit 1
@@ -82,7 +82,11 @@ web_pid=$!
 # The worker reads uploaded documents (`sources.extract`, T206). It waits for a running
 # job up to 20 s when it stops; STOP_SECONDS is shorter, so a job still running at Ctrl-C
 # is cut off and the source shows as stalled after 15 minutes (queue it again).
-uv run --locked --all-packages python -m aibos_workers &
+# It also reads the websites (`sources.read_website`, T207). On this local stack, and only on the worker, the
+# invented `.example` sites of the demo (`https://dana-salon.example`) are read from files with no network:
+# `WEBSITE_DEMO_SITES=1` with an explicit `APP_ENV=local` (any other APP_ENV, and the worker refuses to start).
+# Every other address is read through the guarded fetcher. The API process never gets either.
+APP_ENV=local WEBSITE_DEMO_SITES=1 uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 
 printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  worker running  (Ctrl-C stops all)\n\n' \

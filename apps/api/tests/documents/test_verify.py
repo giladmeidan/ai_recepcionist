@@ -7,7 +7,7 @@ import datetime
 from typing import Any
 
 import pytest
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import EntryKind, Source
 from aibos_api.modules.sources.chunking import Chunk
 from aibos_api.modules.sources.parsing import Page
 from aibos_api.modules.sources.prompts import (
@@ -584,3 +584,56 @@ def test_the_rules_treat_a_page_as_data_and_name_what_never_to_take() -> None:
 def test_an_extraction_that_misses_a_field_does_not_validate() -> None:
     with pytest.raises(ValidationError):
         Extraction.model_validate({"facts": [{"kind": "faq"}]})
+
+
+# --- the place is the first page that holds the quote (T207 review C10) --------------
+
+FOOTER_LINE = "שעות פעילות א׳–ה׳ 9:00–19:00"
+HOURS_FACT = fact(
+    "hours",
+    {
+        "weekday": "sunday",
+        "is_closed": "false",
+        "opens_at": "09:00",
+        "closes_at": "19:00",
+    },
+    FOOTER_LINE,
+)
+
+
+def place_of(parts: list[tuple[Chunk, Extraction]]) -> list[str]:
+    kept = verify(
+        parts,
+        file_name="x",
+        uploaded_on=UPLOADED,
+        source=Source.WEBSITE,
+        places={1: "https://x.example/", 2: "https://x.example/contact"},
+    )
+    return [str(s.source_place) for s in kept.suggestions]
+
+
+def cites(page: int) -> FactOut:
+    return HOURS_FACT.model_copy(update={"page": page})
+
+
+def test_the_place_is_the_first_page_with_the_quote_whatever_page_is_cited() -> None:
+    chunk = Chunk((Page(1, f"ברוכים הבאים\n{FOOTER_LINE}"), Page(2, FOOTER_LINE)))
+    for cited in (1, 2):
+        extraction = Extraction(facts=[cites(cited)])
+        assert place_of([(chunk, extraction)]) == ["https://x.example/"]
+
+
+def test_the_first_page_may_be_in_an_earlier_chunk() -> None:
+    first = Chunk((Page(1, f"ברוכים הבאים\n{FOOTER_LINE}"),))
+    second = Chunk((Page(2, FOOTER_LINE),))
+    parts = [(first, Extraction(facts=[])), (second, Extraction(facts=[cites(2)]))]
+    assert place_of(parts) == ["https://x.example/"]
+
+
+def test_a_quote_the_model_did_not_see_is_dropped_though_an_earlier_chunk_has_it() -> (
+    None
+):
+    first = Chunk((Page(1, FOOTER_LINE),))
+    second = Chunk((Page(2, "דף אחר לגמרי"),))
+    parts = [(first, Extraction(facts=[])), (second, Extraction(facts=[cites(2)]))]
+    assert place_of(parts) == []

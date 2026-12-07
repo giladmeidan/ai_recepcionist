@@ -2,24 +2,22 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-06 (T206 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-07 (T207 merged).
 
 ## Where we are
 
 **Phase 0 (Foundation) is closed:** the owner ran the demo and accepted it on 2026-12-02. A person can sign up,
 recover a password, create a business and see its dashboard in Hebrew, and `make start` runs all of it locally.
-The job queue, the audit log, tenant isolation and `LLMPort` are in place.
+The job queue, the audit log, tenant isolation and `LLMPort` are in place. Since T214 and T215 (2026-12-07) one can also
+sign in with an emailed code, or continue with Google when the owner's Google client is in `.env` (ADR-028).
 
-**Phase 1 (Walking skeleton) is closed:** the owner accepted it on 2026-12-04.
-**The Brain exists (T101).** A salon's details live in typed tables, are published as immutable
-versions and can be rolled back. `make demo-salon` fills in and publishes a Hebrew demo salon; `make demo-versions` shows
-a price change, a publish and a rollback.
+**Phase 1 (Walking skeleton) is closed** (2026-12-04). **The Brain (T101):** typed tables, published as immutable versions,
+rolled back; `make demo-salon` publishes a Hebrew demo salon, `make demo-versions` shows a change, a publish and a rollback.
 
 **The owner keeps the Brain and reviews suggestions (T102, T201).** "מוח עסקי" (`/businesses/<id>/details`, the old "פרטי
 העסק") shows the live version, the waiting suggestions and every fact with its source. The owner or an administrator
 approves, edits, rejects or approves many at once, edits by form, and can undo their own saves; only the owner publishes.
-Since T213 the page is three tabs (suggestions, facts, changes), with suggestions folded by category and one facts section at a time with search. Uploaded documents (T206) and `make demo-proposals` make them (guide: `docs/runbooks/review-suggestions.md`).
-Every Brain write goes through the `proposals` module (ADR-024).
+Three tabs since T213. Every Brain write goes through `proposals` (ADR-024). Guide: `docs/runbooks/review-suggestions.md`.
 
 **The owner is interviewed (T203).** A new business lands on "סוכן הקמה" (`/businesses/<id>/setup`): the agent asks in
 Hebrew, each answer is recorded at once with the owner's words and an undo, the Brain panel shows readiness and "עדיין
@@ -31,28 +29,29 @@ PDF, DOCX, TXT or CSV; the worker (`make start` runs it) reads it with Haiku and
 Code drops a fact whose quote or numbers are not on the page. Scans and photos are refused (OCR later). Rules: ADR-026.
 `make eval EVAL_ARGS="--set documents"`: 36 cases, gated by the owner's `documents.thresholds.json`. Guide: `docs/runbooks/upload-documents.md`.
 
-**The owner can chat with the receptionist (T105).** On "שיחת ניסיון" (`/businesses/<id>/playground`) it answers in Hebrew
-from the version the chat is pinned to, says when it does not know, takes a message or hands off, and shows the facts and
-actions behind each reply. Nobody is notified of a message or a handoff yet (Phase 3). It calls real Haiku: `make start`
-needs `ANTHROPIC_API_KEY` in the root `.env`, or the page says the receptionist is not available.
+**The owner has the website read (T207).** "קריאת אתר" on the same two screens: the worker reads that host and its `www.` twin
+only (public addresses checked at connect, 20 pages, 60 requests, robots.txt); suggestions wait with page and quote, and the
+setup chat says what each website or file found. `make start` reads the invented `dana-salon.example` with no network.
+Rules: ADR-027. `make eval EVAL_ARGS="--set websites"`: 15 cases, baseline clean. Guide: `docs/runbooks/read-website.md`.
 
-**The receptionist is measured (T108).** `make eval` plays 20 Hebrew cases three times on Haiku (about $0.02). Baseline: all 8
-safety cases 3 of 3, 55 of 60 runs passed; misses: `packages/eval-datasets/README.md`. `EVAL_BUDGET_USD` at most 1.
+**The owner can chat with the receptionist (T105).** On "שיחת ניסיון" it answers in Hebrew from its pinned version, says when
+it does not know, takes a message or hands off (nobody is notified yet, Phase 3). Real Haiku: `ANTHROPIC_API_KEY` in `.env`.
+
+**The receptionist is measured (T108).** `make eval`: 20 Hebrew cases, 3 runs each on Haiku (about $0.02); 8 safety cases 3 of 3.
 
 ## In flight
 
-Nothing is being built. The migration slot is free (T206's migrations are merged and on the shared stack).
+Nothing is being built. The migration slot is free (T207's migration is merged and on the shared stack).
 
 ## The process
 
-`docs/process/workflow.md` ("Two tracks", "Sizing and slicing"), `docs/process/testing.md` ("Running tests as an agent"):
-one task is one thing the owner can try; CI runs the gate on a draft PR while review runs; minors never become board rows.
+Workflow "Two tracks", testing "Running tests as an agent": one task is one thing to try; CI runs while review runs.
 
 ## Next
 
-**T207**, have the website read: full track, `security` `ai`; it may take the migration slot. Read `docs/plan/phase-2-plan.md`
-and the "Uploaded documents" and T066 entries of `tasks/BEFORE_PILOT.md`. T211 (receptionist settings) may run beside it if
-the briefs list disjoint files. Paid runs (evals, recordings) are the orchestrator's, Haiku only.
+**T209**, settle a disagreement: full track, `ai` `ui`; two sources, or a source and the Brain, differ, and the owner picks
+(phase plan's T209 notes: no newer-wins, dates shown). T211 (receptionist settings) may run beside it if the briefs list
+disjoint files; then T212. Paid runs (evals, recordings) are the orchestrator's, Haiku only.
 
 ## Waiting on the owner
 

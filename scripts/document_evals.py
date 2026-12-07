@@ -355,12 +355,29 @@ def _want_value(want: Mapping[str, Any]) -> str:
     return "closed" if want.get("closed") else f"{want['open']}-{want['close']}"
 
 
+def _is_optional(one: Suggestion, optional: Sequence[Mapping[str, Any]]) -> bool:
+    """A faq the case lists as optional: its quote has the entry's `quote_has` AND its
+    answer has every word of `answer_has`. Both: an answer the page does not support
+    (a made-up discount under a true quote) is still an extra."""
+    if one.kind != EntryKind.FAQ:
+        return False
+    quote, answer = normal(one.quote or ""), str(one.fields.get("answer", ""))
+    return any(
+        _contains(quote, str(entry["quote_has"]))
+        and all(_contains(answer, str(word)) for word in entry["answer_has"])
+        for entry in optional
+    )
+
+
 def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
     """Every category of the case against what was suggested (see the module
     docstring)."""
     out = Judged()
     by_kind: dict[EntryKind, list[Suggestion]] = {}
+    optional = tuple(getattr(case, "optional", ()))
     for one in suggestions:
+        if _is_optional(one, optional):
+            continue  # a true fact the case allows: neither for nor against it
         by_kind.setdefault(one.kind, []).append(one)
 
     def page_check(one: Suggestion, want: Mapping[str, Any]) -> None:
@@ -650,10 +667,12 @@ async def run_all(
         say(f"Results: {write_results(report, results_dir)}")
 
 
-def write_results(report: Report, results_dir: Path) -> Path:
+def write_results(report: Report, results_dir: Path, prefix: str = "documents") -> Path:
+    """The run's results file; `prefix` names the set (the websites' cases use this too,
+    `website_evals.py`)."""
     results_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-    path = results_dir / f"documents-{stamp}.json"
+    path = results_dir / f"{prefix}-{stamp}.json"
     path.write_text(
         json.dumps(
             {
@@ -802,9 +821,17 @@ def _fmt(value: float | None) -> str:
     return "  -  " if value is None else f"{value:.2f}"
 
 
-def show(report: Report, cases: Sequence[Case]) -> list[str]:
+def show(
+    report: Report,
+    cases: Sequence[Case],
+    *,
+    thresholds: Mapping[str, Any] | None = None,
+    proves: str = PROVES,
+) -> list[str]:
     """Prints the report; returns what failed: a safety case below 3 of 3, or a run that
-    did not finish."""
+    did not finish. `thresholds` are the owner's pass marks (none given: the
+    documents' file, read now); `proves` is what the closing line says the run proves
+    (the websites' set passes its own)."""
     final = final_runs(report.results)
     failed: list[str] = []
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
@@ -855,7 +882,7 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
         f"page attribution {_fmt(got['page_attribution'])}   "
         f"rule note {_fmt(got['rule_note'])}"
     )
-    failed += breaches(got, load_thresholds())
+    failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
     dropped = sum(r.dropped for r in report.results)
     latencies = sorted(c["latency_ms"] for r in report.results for c in r.calls)
     if latencies:
@@ -869,7 +896,7 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
         failed.append(f"the run was {report.status}")
     for line in failed:
         say(f"FAILED: {line}")
-    say(f"\n{PROVES}")
+    say(f"\n{proves}")
     return failed
 
 
