@@ -44,6 +44,8 @@ export function SubmitButton({
       value={value}
       disabled={running || disabled}
       aria-label={accessibleName}
+      // T216: busy while it runs, so it keeps its full colour like the kit's loading button.
+      aria-busy={pending || undefined}
     >
       <span className="inline-grid">
         <span
