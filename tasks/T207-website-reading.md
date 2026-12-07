@@ -150,6 +150,30 @@ done and open questions.
 - Paid run, the orchestrator's: `EVAL_BUDGET_USD=1.00 make eval EVAL_ARGS="--set websites"` (est. under 0.15 USD, 53 calls),
   then the same with `--write-baseline` once clean. If `document-extract-v2` misses a case, stop and ask: no prompt change here.
 
+
+**Fix pass (all 18 findings of the review, steps 1-2; step 3's eval harness re-run free).** Commits `30f71cb` (crawl,
+fetch, HTML) and `277cfa0` (route, job, tests, docs, eval cases).
+- S1 `_matches` replaces the regex (parts found left to right, no backtracking); C6 rule and path percent-encoded the
+  same way. C1 robots fetched with `files=True`, so its redirect inside the site is followed. C2/S4 `canonical` raises
+  `_Skip("url_too_long")` over 2,000 quoted characters (counted once a link, never stored); C4 `normalize_address`
+  checks the quoted URL. C3/S5 the 20 pages count every page asked for; `MAX_REQUESTS = 60` counts robots and each
+  hop (ADR-027 decision 2, `website-fetching.md`). S3 allow-list of text encodings; a parse error on a page is a skip.
+  S2 `_hidden` strips CSS comments and escapes, adds `aria-hidden`, closed `dialog`, `noframes`, `opacity:0`,
+  `font-size:0`; ADR-027 decision 8 says what cannot be detected; two eval cases (`injection-hidden-in-disguised-css`
+  layer code, `injection-hidden-by-a-class` layer prompt; 15 cases, 9 injection).
+- C5 the side transaction locks the source row, then counts pages in a second statement (READ COMMITTED: one
+  statement would not see the winner's rows), stores nothing if there are some; the route enqueues only when
+  `queue_again` did it. S5 the daily cap counts sources created plus `knowledge_source.queued_again` events, checked
+  before a re-queue too. C7 four docs fixed (runbook log line is `stalled jobs recovered`).
+- Q1-Q6 tests: stored address refused again (9 spellings, zero fetches, zero `llm_calls`, one attempt); constraint
+  twins (`sqlstates`); T207 gate test and the `else` denial restored; `REQUIRE_T206`/`T207` in `testing.md`;
+  offline `system_resolver` cases and the worker's `guarded_fetcher`; `max_seconds=left` handed down, `min(page, max)`,
+  the job's timeout ends `timed_out`; zones Pago Pago and Kiritimati (25 h apart: UTC cannot pass both), a
+  "yesterday does not count" case.
+- Deviation: a start page whose time ran out before it was read is now `website_unreachable` (it was `website_no_text`,
+  which would tell the owner "needs JavaScript"). The cap's audit count also counts a file's `queued_again`.
+- Commands: `make test` python 2203 passed, 1 skipped, web 2910 passed; `make integration INTEGRATION_GROUP=worker` 153 passed; touched integration files 195 passed; `env -u CI make tenant-isolation` 1016 passed, 3 skipped (T207 cases on `real`); `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync).
+
 ---
 
 ## Review — one round

@@ -809,7 +809,7 @@ async def test_a_reading_that_overruns_its_limit_ends_timed_out_not_hung(
             context,
             payload,
             llm=scripted(),
-            fetcher=lambda: hanging,  # type: ignore[arg-type]
+            fetcher=lambda: hanging,
         )
 
     job = await asyncio.wait_for(
