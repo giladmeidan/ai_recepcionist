@@ -205,6 +205,28 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(rest);
   });
 
+  // U1 of the T216 review. The open menu dims the page under a scrim that a press closes; the nav is in
+  // the overlay layer on a phone, and its bar (white, positioned after the scrim) and the panel paint
+  // above the scrim. Closing on a press, on Escape from anywhere and when the focus leaves is checked in a
+  // browser (tests/e2e/journey.spec.ts).
+  it("has a phone-only scrim over the page, hidden while the menu is closed, under the bar and the panel", () => {
+    const nav = /<nav [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
+    expect(nav).toEqual(expect.arrayContaining(["relative", "max-md:z-overlay"]));
+    const scrim = /<div aria-hidden="true" data-slot="scrim" class="([^"]*)"><\/div>/.exec(out);
+    expect(scrim).not.toBeNull();
+    expect(scrim![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["fixed", "inset-0", "bg-overlay", "md:hidden", "hidden"]),
+    );
+    const bar = out.indexOf('<div class="relative flex flex-col gap-2 bg-card');
+    const menu = /aria-controls="([^"]+)"/.exec(out)![1]!;
+    expect(out.indexOf('data-slot="scrim"')).toBeGreaterThan(out.indexOf("<nav"));
+    expect(out.indexOf('data-slot="scrim"')).toBeLessThan(bar);
+    expect(bar).toBeLessThan(out.indexOf(`<div id="${menu}"`));
+    expect(/<div id="[^"]+" class="([^"]*)"/.exec(out)![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["max-md:absolute", "max-md:z-dropdown"]),
+    );
+  });
+
   // T201 criterion 16. In the link of the Brain's page, so it is read with it.
   it.each([
     [0, null],

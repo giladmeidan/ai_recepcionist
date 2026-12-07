@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
@@ -26,8 +26,15 @@ import { SignOutButton } from "./sign-out-button";
 // a 16 px icon; the current one is navy on the soft cobalt fill, weight 500, with a 3 px cobalt bar on
 // its start edge (a `before:` box, so the markup is the same). The business has a tile with its first
 // letter (decorative: the name is beside it). On a phone the bar is the logo and the menu button, the
-// business under them, and the menu opens as a white panel over the page, under the bar; Escape closes
-// it and gives the focus back to the button.
+// business under them, and the menu opens as a white panel over the page, under the bar.
+//
+// The open phone menu (T216 review, U1): the page under it is dimmed by the `overlay` scrim, and the nav
+// is in the overlay layer so its bar (white, and positioned after the scrim) and the panel paint above
+// the scrim. It closes on a press on the scrim (everywhere outside the nav), when the focus moves to
+// something outside the nav (so Tab cannot reach a control the panel hides), and on Escape wherever the
+// focus is, which also gives the focus back to the button. A focus lost to nothing (a press on the
+// panel's padding, another window) leaves it open. From `md` the scrim is not drawn and the state shows
+// nothing.
 const ITEM =
   "relative flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-[color,background-color] md:h-10";
 const INACTIVE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
@@ -60,21 +67,38 @@ export function AppSidebar({
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
 
-  // Escape closes the phone menu from anywhere in the sidebar and puts the focus back on its button, so
-  // it is not left on a link that is now hidden.
-  function closeOnEscape(event: React.KeyboardEvent) {
-    if (event.key !== "Escape" || !open) return;
-    setOpen(false);
-    button.current?.focus();
+  // While open, Escape anywhere closes it and puts the focus back on the button, so it is not left on a
+  // link that is now hidden (or on the page under the scrim).
+  useEffect(() => {
+    if (!open) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
+
+  // The focus went to something outside the nav: the menu would otherwise stay open over it.
+  function closeOnFocusOut(event: React.FocusEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (open && next instanceof Node && !event.currentTarget.contains(next)) setOpen(false);
   }
 
   return (
     <nav
       aria-label={t("navLabel")}
-      onKeyDown={closeOnEscape}
-      className="relative flex w-full flex-col border-b bg-card md:sticky md:top-0 md:h-dvh md:w-58 md:shrink-0 md:overflow-y-auto md:border-e md:border-b-0"
+      onBlur={closeOnFocusOut}
+      className="relative flex w-full flex-col border-b bg-card max-md:z-overlay md:sticky md:top-0 md:h-dvh md:w-58 md:shrink-0 md:overflow-y-auto md:border-e md:border-b-0"
     >
-      <div className="flex flex-col gap-2 px-4 py-2.5 md:gap-5 md:px-3.5 md:pt-5 md:pb-0">
+      <div
+        aria-hidden="true"
+        data-slot="scrim"
+        onClick={() => setOpen(false)}
+        className={cn("fixed inset-0 bg-overlay md:hidden", !open && "hidden")}
+      />
+      <div className="relative flex flex-col gap-2 bg-card px-4 py-2.5 md:gap-5 md:px-3.5 md:pt-5 md:pb-0">
         <div className="flex items-center justify-between gap-2 md:ps-2">
           <BrandLogo name={header("productName")} />
           <Button

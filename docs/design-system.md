@@ -217,7 +217,7 @@ Most surfaces need only the hairline. A shadow says "this is above something".
 |---|---|---|---|
 | `--z-sticky` | `z-sticky` | 10 | A sticky bar over the content (the Brain's bulk bar still writes `z-10`; its screen task moves it to the name) |
 | `--z-dropdown` | `z-dropdown` | 20 | The sidebar's phone menu |
-| `--z-overlay` | `z-overlay` | 30 | A scrim of its own (none yet) |
+| `--z-overlay` | `z-overlay` | 30 | A scrim of its own: the sidebar on a phone, with its menu's scrim |
 | `--z-modal` | `z-modal` | 40 | A dialog (it is in the top layer anyway; the class names it) |
 | `--z-toast` | `z-toast` | 50 | A toast (not built) |
 
@@ -448,8 +448,10 @@ Every page has exactly one frame (`frames.test.ts`).
   sentence.
 - **On a phone** (below `md`): a white bar above the page: the logo and a ghost "תפריט" button (`aria-expanded`,
   `aria-controls`), the business under them. The menu opens as a white panel under the bar, over the page
-  (`z-dropdown`, `shadow-md`), in the same order; the foot row wraps. Escape closes it and gives the focus back to the
-  button.
+  (`z-dropdown`, `shadow-md`), in the same order; the foot row wraps. The page under it is dimmed by the `overlay`
+  scrim (the nav is in `z-overlay` on a phone; its bar and the panel paint above the scrim). A press on the scrim
+  closes it, so does the focus moving outside the nav (Tab past the last item), and Escape wherever the focus is,
+  which also gives the focus back to the button.
 
 ### Header (`header-frame.tsx`, `app-shell.tsx`; every other page)
 
