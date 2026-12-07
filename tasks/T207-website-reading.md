@@ -99,6 +99,23 @@ Needed: yes (`security`, `ai`, `schema`; decisions 1 to 6; ADR-027; question 2's
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Step 1 (address, guard, reading), criteria 1 to 5, no migration, model or database.**
+- Built: `sources/website.py` (address rules), `core/fetch.py` (`FetchPort`, `GuardedFetcher`, `guarded_fetcher()`,
+  `FakeFetcher`, `is_public_address`), `sources/crawl.py` (reading, scope, `Robots`), `sources/html_text.py`; tests in
+  `apps/api/tests/websites/` (`test_address`, `test_fetch` on a loopback listener with an injected resolver, `test_crawl`,
+  `test_html_text`); `docs/references/website-fetching.md`.
+- Decisions: the adapter uses `httpcore` directly (httpx's transport takes no backend); `httpcore` is httpx's locked
+  dependency, not declared in `apps/api/pyproject.toml` (declaring changes the lock; say if you want it declared). The port's
+  `fetch(url, accept=, max_seconds=)` returns a 3xx as is; a 2xx body is read only after its head passed (`vet_head`, shared by
+  the fake). No keep-alive: each page is one checked connection. `fec0::/10` is refused too (Python calls it global).
+  Scope: an `https` start never follows to `http`; `www.` and the scheme are not part of a page's identity. A hidden element's
+  links are not followed. Rows of a table: cells joined by a space (keeps quotes verifiable). A page that overflows the
+  60,000 budget is cut at a line and ends the reading. `pages_not_read` = queued + skipped (limits, errors, robots), not
+  duplicates; reasons are in `skipped`. `lxml` has no stubs: one `type: ignore[import-untyped]`.
+- Deviations: none from the criteria. Limits of criterion 3 are tested at their real byte size; the time limits (10 s a page,
+  60 s a reading) at small injected values (page) and a fake clock (reading); the defaults are asserted.
+- Not done in step 1 (by design): ADR-027, route, job, migration, screens.
+
 ---
 
 ## Review — one round
