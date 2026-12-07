@@ -299,3 +299,41 @@ describe("the recovery callback (T092 B10)", () => {
     },
   );
 });
+
+// T215 (criterion 7): the same for the Google callback. A refresh there would remove the verifier of
+// the flow when the session in the request is expired and refused.
+describe("the Google callback (T215)", () => {
+  const callback = (path: string) =>
+    new NextRequest(`http://127.0.0.1:3000${path}`, {
+      headers: {
+        cookie: "sb-127-auth-token.0=old; sb-127-auth-token-flow-abcdefgh-code-verifier=v",
+      },
+    });
+
+  it.each([
+    "/auth/google?code=c&sb_flow_id=abcdefgh",
+    "/en/auth/google?code=c&sb_flow_id=abcdefgh",
+  ])("%s: does not touch the session", async (path) => {
+    refreshingStub();
+    const response = await proxy(callback(path));
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const seen = response.headers.get("x-middleware-request-cookie") ?? "";
+    expect(seen).toContain("sb-127-auth-token-flow-abcdefgh-code-verifier=v");
+  });
+
+  it("/he/auth/google is next-intl's redirect to the unprefixed path, with no refresh", async () => {
+    refreshingStub();
+    const response = await proxy(callback("/he/auth/google?code=c&sb_flow_id=abcdefgh"));
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(new URL(response.headers.get("location") ?? "").pathname).toBe("/auth/google");
+  });
+
+  it("/auth/googlex still refreshes the session", async () => {
+    refreshingStub();
+    await proxy(callback("/auth/googlex"));
+    expect(ssr.getClaims).toHaveBeenCalledTimes(1);
+  });
+});

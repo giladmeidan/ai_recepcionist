@@ -1,0 +1,12 @@
+       6
+--- made-up code (real probe Auth, real exchange)
+Auth callback answers Location: http://127.0.0.1:3187/en/auth/google?error=server_error&error_code=unexpected_failure&error_description=<elided>&next=%2Fbusinesses&sb_flow_id=<id>#error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code%253A+made&sb=
+HTTP/1.1 307 Temporary Redirect
+cache-control: private, no-store
+location: /en/sign-in?error=google#
+       6
+--- cancel at Google (error=access_denied)
+Auth callback answers Location: http://127.0.0.1:3187/en/auth/google?error=access_denied&error_description=<elided>&next=%2Fbusinesses&sb_flow_id=<id>#error=access_denied&error_description=The+user+denied&sb=
+HTTP/1.1 307 Temporary Redirect
+cache-control: private, no-store
+location: /en/sign-in?error=google#

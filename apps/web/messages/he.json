@@ -102,6 +102,14 @@
     "codeExpired": "פג תוקפו של הקוד. בקשו קוד חדש.",
     "codeUnavailable": "הכניסה עם קוד לא זמינה כרגע. נסו שוב בעוד רגע."
   },
+  "Google": {
+    "button": "המשך עם Google",
+    "pending": "פותחים את Google…",
+    "or": "או",
+    "startUnavailable": "ההמשך עם Google לא זמין כרגע. אפשר להתחבר בדרך אחרת, או לנסות שוב בעוד רגע.",
+    "noticeGoogle": "לא הצלחנו להתחבר עם Google. אפשר לנסות שוב, או להתחבר בדרך אחרת.",
+    "noticeUnavailable": "ההתחברות עם Google לא זמינה כרגע. אפשר לנסות שוב בעוד רגע, או להתחבר בדרך אחרת."
+  },
   "Account": {
     "pageTitle": "החשבון שלי – AI Business OS",
     "title": "החשבון שלי",

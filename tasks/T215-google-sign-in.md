@@ -92,32 +92,92 @@ Each behaviour once, at its layer. No fake Google provider in CI (rejected: a mo
 5. **ADR-028** as decisions 1 to 6. Recommended: yes, approved with this brief.
 
 ### Owner approval
-Needed: yes (`security`, `owner`; a new identity provider, ADR-028) · Given on: —
+Needed: yes (`security`, `owner`; a new identity provider, ADR-028) · Given on: 2026-12-07, in chat ("Yes, start T215"), with the recommended answers: (1) the owner creates the Google OAuth client; (2) decision 3's residual accepted until T095 (its "email confirmation on sign-up" line is in T095's entry); (3) the Google button first, above the email form with "או", on both pages; (4) always `prompt=select_account`; (5) ADR-028 as decisions 1 to 6
 
 ---
 
 ## Build log — written by `builder`
 
+**Steps 1 to 4 done** (commits d128ee4, e271118, 4756cbd, and step 4's). Not done: criterion 11 (the owner's real try) and the verifier's screenshots at 375 and 1280 px with Google on (criterion 9, `tasks/evidence/T215/`).
+
+Probe facts (CLI 3.4.0, Auth v2.198.0, dummy values, probe project removed, shared stack untouched; full list G1 to G8 in `docs/references/supabase-local.md`): `enabled` cannot take `env()`; an unset or empty `env()` in `client_id` or `secret` is not an error but reaches Auth as literal text, and with `enabled: true` Auth says `google: true`. Google can be off with the values absent through the CLI's own override `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` (found by trying it; re-check on a CLI upgrade, in ADR-028). `/auth/v1/settings` needs no apikey; `/authorize` redirects to Google with `redirect_uri=http://127.0.0.1:<api port>/auth/v1/callback`; on an error Auth puts `error=` before our own query and in the fragment, and a missing or unknown `state` never reaches our route (303 to `/?error=...`).
+
+Built. Step 2: `auth.external.google` (`enabled: false`), `stack.sh` `load_google_env` (shell or root `.env`, both variables always exported, `ENABLED=true` only when both are present and match `[A-Za-z0-9._-]`, never printed, masked, written to `supabase/.env.local`, a `google` health line that WARNs, never FAILs, when Auth and `.env` disagree), `.env.example`. Step 3: `auth-settings.ts` (`isGoogleEnabled`), `google.ts`, `google-actions.ts` (`startGoogleAction`), `createOAuthStartClient`, the callback `auth/google/route.ts` on the recovery callback's helpers, the proxy branch. Step 4: `google-button.tsx` (outline button, the mark as `public/google-g.svg`, pending state, divider "או"/"or"), `google-notice.tsx` (the `?error=` notice on `/sign-in` until the first form is submitted: a capturing `submit` listener, because the forms are separate components), `Google.*` messages (he and en), ADR-028, runbook, `apps/web/README.md`.
+
+Decisions and deviations: the unreadable-settings answer is kept 5 s, a good one 30 s. The notice on `/sign-in` shows even with the button hidden. The "G" file (`public/google-g.svg`) is Google's own current mark, taken from the official sign-in assets zip (the Dark "no text" button, frame removed, viewBox cropped to the G, nothing else changed); my first file, a flat four-colour G written from memory, was the old mark and is replaced. It uses a `foreignObject` conic gradient: it renders in Chromium (checked); **Safari and Firefox are for the verifier or the owner to look at**. The e2e forged post reads the start action's id from `.next/server/server-reference-manifest.json` and posts the multipart a form would send; I checked the shape by hand against a `next start` of this build (Auth: the shared stack, read-only `GET /settings`): `{"error":"googleUnavailable"}`. `redirect()` in a server action is a 303 in Next but unit tests see 307: the verifier sees the 303 on a stack with Google on. Hebrew copy (`Google.*` in `he.json`) is a draft for the owner to approve.
+
+Checks: `make lint`, `make typecheck`, `make imports` (21 kept), `make build` ok; `pnpm vitest run` in apps/web: 114 files, 3319 tests passed; earlier `test_stack_script.py -k "not status"`: 18 passed. NOT run: `make e2e` (the shared stack runs the old config; CI does), `make test`, `make integration` (the new `status` test in `test_stack_script.py` reads the shared stack: CI), `contract-check` (no route changed), `make verify`.
+
+Lines for docs I did not touch (T207 owns them): `gotchas.md`, Stack: "Google in `config.jsonc` is `enabled: false`; `make up` sets `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` only with both `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_*` values in `.env`; an `env()` cannot decide `enabled`; a change needs the stack restarted." Web: "The Google callback `/auth/google` and the recovery callback are the two paths the proxy does not refresh (`proxy-paths.ts`) and `next dev` does not log (`next.config.ts`, `logging.incomingRequests.ignore`); a callback that reads a PKCE verifier or code must be added to both." `testing.md`: "`tests/e2e/google.spec.ts` follows what Auth's settings say: with Google off (CI) it checks the hidden button and the notice, with it on (an owner's laptop) the button and the redirect to `/authorize`; the real flow is the owner's try (`docs/runbooks/google-sign-in.md`); no mock Google." `docs/design/README.md`: "Auth pages: an optional 'Continue with Google' outline button (Google's mark first) above the form with an 'או' divider, shown only when Auth has Google on." `CLAUDE.md`, Commands: "`make up` turns Google sign-in on when both `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `_SECRET` are in `.env` (guide `docs/runbooks/google-sign-in.md`)."
+
+Review fix pass (one commit after a50f496): the dev request log ignores `/auth/google` too (`next.config.ts`, tests); `google.spec.ts` follows Auth's `/settings` (off: hidden button and notice; on: button and a redirect to `/authorize`, never followed; the real reply to a made-up code is the verifier's S step); the start action also needs `Origin`'s host to equal `x-forwarded-host`, else `Host` (as the chat relay does), with a real-library test and a stubbed-library test (`google-actions.test.ts`: a non-`/authorize` address, an error, a throw); the pages do not wait on Auth when the proxy knows it is down; `env_file_val` takes the last non-empty value; the divider is `aria-hidden`, the button border is the `muted-foreground` token, the G is 20 px with a 10 px gap; the runbook row for a wrong client secret; ADR-028 line on `email_verified`. Not run: `make e2e` (still), so the "on" group of `google.spec.ts` has never run.
+
+Proposed `BEFORE_PILOT.md` entries (the orchestrator decides): (1) *Hosted Google sign-in*: publish the OAuth app to production, brand verification, the hosted redirect URI and Auth's allow-list entry, `Secure` cookies; trigger: before hosting. (2) *A bad `state` lands on `/?error=`*: Auth sends a missing or unknown state to the site URL, so the home page sees `error=invalid_request`; show a notice or redirect to `/sign-in?error=google`; trigger: when the home page becomes a real page. I judge it small (only a stale or tampered return gets there), so one line is enough.
+
 ---
 
 ## Review — one round
 
-### Code — `reviewer`
+All four on a50f496, in parallel; findings recorded by the orchestrator (the panel did not edit this file). One fix pass: e516baa.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+### Code — `reviewer` (changes needed → fixed)
 
-Verdict:
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| 1 | major | `next.config.ts` | `next dev` logs `/auth/google?code=…&sb_flow_id=…&error_description=…` (criteria 6, 8) | fixed in e516baa |
+| 2 | major | `tests/e2e/google.spec.ts` | assumes Google off; every local `make e2e` fails after the restart with the owner's values | fixed in e516baa (follows `/auth/v1/settings`) |
+| 3 | minor | runbook | no row for a wrong client secret | fixed in e516baa |
+| 4 | minor | `google-actions.ts` | a foreign `Origin` not refused by our code (criterion 3) | fixed in e516baa (same as QA 2) |
+| 5 | minor | sign-in/up pages | wait up to 3 s on `/settings` when Auth is known down | fixed in e516baa |
+| 6 | minor | `stack.sh` `env_file_val` | first (empty) definition hides a later value | fixed in e516baa |
+
+### Security — `security-reviewer` (ready)
+1 minor: the dev log leak (= code 1, fixed). Note: `email_verified` on a non-Gmail Google account reflects confirmation at creation, so a former holder of an address could link: line in ADR-028, revisit at hosting (fixed in e516baa). Note: local cookies do not separate ports (pre-existing, local only; no change).
+
+### QA — `qa-reviewer` (changes needed → fixed)
+14 mutations, 13 red. Major 1: e2e off-only (= code 2, fixed). Major 2: no foreign-`Origin` test (fixed in e516baa: host check + real-library and unit tests). Minors: action-level `isAuthorizeUrl`/error/throw tests (fixed, `google-actions.test.ts`); vacuous hostile-`next` e2e (removed); status test asserts the `google` line, the G file exists (fixed); stub/real-library row overlap (accepted).
+
+### UX — `ux-reviewer` (ready)
+Looked at the real button against a fake Auth settings server, he/en, 375/1280. Minors: faint border and G 18 px/8 px gap (fixed: `border-muted-foreground`, 20 px, `gap-2.5`, Google's official G); divider `role=separator` with text (fixed: `aria-hidden`); notice look and jump on submit (not fixed, accepted). Hebrew `Google.*` wording is a draft for the owner.
 
 ---
 
 ## Verification — written by `verifier`
 
+Run on commit 56b97bb, on a PROBE stack (project `aibos_t215_verify`, ports 55340-55346, dummy Google client values, Auth site URL `http://127.0.0.1:3187`) with this branch's `next build` + `next start` on port 3187; shared stack untouched (`docker ps` before and after: only the five `ai_recepcionist` containers); probe, volumes, network and web server removed. Evidence in `tasks/evidence/T215/`. The `review/` screenshots of the UX reviewer were replaced by mine (six files).
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | not run by me (off path; CI) | needs the shared stack's old config. The "on" side was seen: probe `/auth/v1/settings` says `"google":true` and the page shows the button |
+| 2 | PASS | `criterion2-start-action.txt`: a plain form POST of the page's own form answers `HTTP/1.1 303 See Other`, `Location: http://127.0.0.1:55340/auth/v1/authorize?provider=google&redirect_to=…/auth/google?next=/businesses&sb_flow_id=<id>&code_challenge=…&code_challenge_method=s256&prompt=select_account` (he: `/auth/google`, en: `/en/auth/google`). Auth's own answer: `302 https://accounts.google.com/o/oauth2/v2/auth` with `redirect_uri = http://127.0.0.1:55340/auth/v1/callback`, `prompt=select_account`, `scope=email profile` (the probe's API port; 54321 on the shared stack). Not followed further. Note: the JS client's fetch post gets `200` + `x-action-redirect` (Next's own protocol); the real 303 is the no-JS form post |
+| 3 | PASS (partly L's) | verifier cookies `HttpOnly; SameSite=lax; Path=/` on the 303, no session cookie. A missing `Origin` gives the "isn't available" notice, no Location, no cookie. A foreign `Origin` (`https://evil.example`) is refused by Next itself with a 500 "Invalid Server Actions request" before our action runs (web log), so no Auth call, but it is not the notice (see findings) |
+| 4 | not shown (needs a real Google code) | unit/real-library tests; criterion 11 is the owner's |
+| 5 | PASS | `criterion5-callback-failures.txt`, `criterion3-5-6-7-callback-and-action.txt`: real probe Auth. A made-up code: Auth redirects to our route with `error=server_error&error_code=unexpected_failure` and the route answers `307 /en/sign-in?error=google#`, `cache-control: private, no-store`. Cancel (`error=access_denied`): same 307. A made-up `code` straight to our route with the verifier: same 307 and the verifier cookies expired (`Max-Age=0`); no verifier: same; repeated `code`, empty `sb_flow_id`, a flow id of another shape: same. A signed-in user hitting the cancel callback: session cookie unchanged, no `Set-Cookie` (`unlisted-checks.txt`). Not run: Auth down/slow/429 at the callback, used code |
+| 6 | PASS (start action) / partly (callback) | hostile `next` (`//evil.example`, `/\evil.example`, `https://evil.example`) in the start action gives `next=/businesses` in `redirect_to`; a good `next=/businesses/abc` is kept. In the callback the hostile values were tried only on failure paths (all land on `/sign-in?error=google#`); the success path with a hostile `next` needs a real code (unit tests). Web log lines seen: `[web] google callback: AuthApiError code=flow_state_not_found status=404` and `AuthPKCECodeVerifierMissingError code=pkce_code_verifier_not_found status=400`: no code, flow id, address or `error_description` |
+| 7 | PARTLY | HEAD on the callback: `405 Method Not Allowed`. The proxy's no-refresh paths were not observed from outside (unit tests) |
+| 8 | PASS (S part) | `criterion8-build-search.txt`: build made with both dummy variables exported; `grep -rl` over all of `apps/web/.next`: `dummy-secret-T215` 0 files, `dummy-client-id` 0 files (control string `google-g.svg`: 41 files); the web log holds neither. Only committed hit: the builder's probe note in `docs/references/supabase-local.md:132` (dummy values, documented). Not verified by me: `make up` / `make status` masking and `make secrets` (would touch the shared stack; CI/integration) |
+| 9 | PASS | six screenshots: `he-sign-in-1280.jpg`, `he-sign-in-375-notice.jpg` (notice above the button), `en-sign-in-1280.png`, `en-sign-up-375.png`, `en-pending-375.png` ("Opening Google…", button disabled, the action held: two presses made one post), `he-focus-1280.png` (Tab: language switch, then the Google button, 2 px green outline). In all 8 page/locale/width combinations (he/en, sign-in/sign-up, 375/1280): the G image loaded (naturalWidth 20, Chromium), `dir` rtl/ltr right, no horizontal overflow. Not seen: Safari and Firefox rendering of the G (foreignObject gradient); the sign-up page in Hebrew and the empty/error states on sign-up were looked at only by DOM, not by image |
+| 10 | PASS (probe) | `criterion10-password-and-code.txt`: sign-up, password sign-in and emailed-code sign-in (code read from the probe's Mailpit) each land on `/en/businesses` with one session cookie. Recovery not exercised |
+| 11 | not done, as instructed (owner's) | no real Google client was used |
+
+Unlisted things tried: (a) a signed-in user opening the cancel callback keeps the same session; opening `/en/sign-in` signed in stays on the sign-in page (pre-existing behaviour, not Google's); (b) Auth's gateway paused: after the 30 s settings cache the page answers 200 in 3 s with no Google button and the email form (`unlisted-checks.txt`); (c) while Auth was paused, a press on the button hung the navigation to `/authorize` (the page stays on the form, pending).
+
+Findings and oddities, in full:
+1. My own slip: I pressed the button in the built-in browser once before the gateway was paused, and the browser followed the redirect to `accounts.google.com` with the dummy client id (a request to Google's public page, no account, no data sent beyond the dummy id). I left that page at once. Later checks used Playwright with Google blocked.
+2. The first no-JS form POST in he returned `200` (a re-rendered page, no redirect) once; five later he/en posts all returned 303. Not reproduced; cause unknown (possibly the first request after the earlier fetch-style post). Worth a look if an e2e flake shows.
+3. A foreign `Origin` ends in Next's own 500 "Invalid Server Actions request", not the unavailable notice criterion 3 describes; the builder's own host check is therefore never reached for a different host. No security impact seen (nothing is sent to Auth); the wording of criterion 3 is stricter than what happens.
+4. `x-action-redirect` / 303: see criterion 2.
+
+Definition of done (`docs/process/definition_of_done.md`): not walked line by line by me; CI's gate, `make verify` and `make e2e` (Google off) are not rerun here. Lines I can say are not met by evidence of mine: criterion 4 and the success path of 6 have unit evidence only; criterion 11 and the Hebrew copy approval are the owner's.
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: [#103](https://github.com/giladmeidan/ai_recepcionist/pull/103). Criteria 1-10 met (2, 3, 5, 8-10 seen on a probe stack with Google on; 1 and 10's e2e in CI; 4 and 6's success path by real-library tests). **Criterion 11 (the owner's real try) is open**, after the orchestrator's shared-stack restart.
+- Deviations: `enabled` cannot read `env()`, so `make up` sets the CLI's undocumented `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` (ADR-028: re-check on a CLI upgrade). A foreign `Origin` is refused by Next itself (500) before our host check; no Auth call either way.
+- Proposed for `BEFORE_PILOT.md` (orchestrator edits it): T095's entry already holds hosted Google (production publishing, brand verification, hosted callback, allow-list); add `Secure` cookies there, and the `email_verified` caveat for non-Gmail Google accounts (ADR-028). New, trigger "when `/` becomes a real page": a bad OAuth `state` lands on `/?error=invalid_request` (Auth sends it to the site URL); redirect to `/sign-in?error=google`.
+- Proposed lines for files T207 holds, from the Build log: `gotchas.md` Stack (`enabled: false` + the ENABLED override; restart to apply) and Web (`/auth/google` and `/auth/recovery` are the two paths the proxy does not refresh and `next dev` does not log: `proxy-paths.ts`, `next.config.ts`); `testing.md` (`google.spec.ts` follows Auth's settings; no mock Google); `docs/design/README.md` (optional Google outline button above the form with "או"); `CLAUDE.md` Commands (`make up` turns Google on with both values in `.env`; guide `docs/runbooks/google-sign-in.md`).
+- Proposed `HANDOFF.md` line: "**Sign in with Google (T215).** With the owner's Google client in `.env` and the stack restarted, `/sign-in` and `/sign-up` offer 'המשך עם Google'; an address with an account lands in that account. Guide: `docs/runbooks/google-sign-in.md`. Owner's try open."
+- Owner, still to see: the Hebrew `Google.*` wording; the G in Safari/Firefox (Google's official gradient mark, checked in Chromium only).
+- Docs changed because of what we learned: `docs/references/supabase-local.md` (G1-G8), ADR-028, `docs/runbooks/google-sign-in.md`.

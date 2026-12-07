@@ -82,3 +82,13 @@ const RECOVERY_CALLBACK = new RegExp(`^(?:/(?:${routing.locales.join("|")}))?/au
 export function isRecoveryCallbackPath(pathname: string): boolean {
   return RECOVERY_CALLBACK.test(pathname);
 }
+
+// The Google callback (`app/[locale]/auth/google/route.ts`, T215), same rules as the recovery one:
+// no refresh on it, because the exchange reads the PKCE verifier cookie and a refresh of an expired
+// session that Auth refuses would remove every verifier from the request first. Exact, raw path,
+// with or without a locale prefix.
+const GOOGLE_CALLBACK = new RegExp(`^(?:/(?:${routing.locales.join("|")}))?/auth/google$`);
+
+export function isGoogleCallbackPath(pathname: string): boolean {
+  return GOOGLE_CALLBACK.test(pathname);
+}

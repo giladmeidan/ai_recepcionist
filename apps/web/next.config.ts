@@ -25,14 +25,15 @@ const nextConfig: NextConfig = {
   // With `-H 127.0.0.1` Next otherwise sees next-intl's rewrite of `/` to `/he` as a request to
   // another host (it rewrites loopback hosts to `localhost`) and redirects `/` to itself.
   skipProxyUrlNormalize: true,
-  // `next dev` writes a line for every request, with its query. The recovery callback's query holds the
-  // one-time `code` and the flow id, so that request is not logged (T092 S4). `ignore` is matched against
-  // the request URL (path and query), with or without a locale prefix. Production logs nothing of the
-  // kind; this only changes the dev server.
+  // `next dev` writes a line for every request, with its query. The recovery callback's and the Google
+  // callback's query hold the one-time `code`, the flow id and Auth's `error_description`, so those
+  // requests are not logged (T092 S4, T215). `ignore` is matched against the request URL (path and
+  // query), with or without a locale prefix. Production logs nothing of the kind; this only changes
+  // the dev server.
   // It also writes a line for every server action with its arguments, which hold what people typed (the
   // details of a business, an email address): that line is off (T102 W1).
   logging: {
-    incomingRequests: { ignore: [/^\/(?:(?:he|en)\/)?auth\/recovery(?:\?|$)/] },
+    incomingRequests: { ignore: [/^\/(?:(?:he|en)\/)?auth\/(?:recovery|google)(?:\?|$)/] },
     serverFunctions: false,
   },
   // Lets src/app/global-not-found.tsx render the 404 for URLs no route matches, on the server.

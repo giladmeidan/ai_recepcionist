@@ -1,0 +1,11 @@
+grep -rIl for the dummy values over the whole apps/web/.next (built with both variables exported in the build shell):
+  'dummy-secret-T215': 0 files
+  'dummy-client-id': 0 files
+  'apps.googleusercontent.com': 0 files
+binary-safe too (grep -rl, all files):
+  'dummy-secret-T215': 0 files
+  'dummy-client-id': 0 files
+control, a string that is in the build (google-g.svg): 41 files
+web log holds the values: 0
+committed files holding them: 1
+make secrets is CI's

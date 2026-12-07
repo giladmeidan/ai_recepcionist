@@ -1,6 +1,6 @@
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
 import he from "../../../../messages/he.json";
 
@@ -15,6 +15,13 @@ vi.mock("next-intl/server", () => ({
     namespace: "SignIn" | "SignUp";
   }) => createTranslator({ locale, messages: catalogues[locale], namespace }),
 }));
+
+// Whether Auth offers Google (T215): off unless a test turns it on.
+const google = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../../auth/auth-settings", () => ({ isGoogleEnabled: async () => google.enabled }));
+beforeEach(() => {
+  google.enabled = false;
+});
 
 import SignUpPage, { generateMetadata } from "./page";
 
@@ -172,5 +179,32 @@ describe("sign-up page", () => {
 
   it("is a 404 for a locale that does not exist", async () => {
     await expect(render("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+  });
+});
+
+// T215: "Continue with Google" above the form when Auth says Google is on.
+describe("Continue with Google on the sign-up page", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)("is not on the page when Auth says Google is off (%s)", async (locale, m) => {
+    const html = await render(locale);
+    expect(html).not.toContain(m.Google.button);
+    expect(html).not.toContain("google-g.svg");
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)("is above the form with the divider between, in %s", async (locale, m) => {
+    google.enabled = true;
+    const html = await render(locale, "/a/b");
+    expect(html).toContain(m.Google.button);
+    expect(html).toContain(`name="locale" value="${locale}"`);
+    expect(html.indexOf(m.AuthLook.signUpIntro)).toBeLessThan(html.indexOf(m.Google.button));
+    const or = html.indexOf(`>${m.Google.or}<`);
+    expect(html.indexOf(m.Google.button)).toBeLessThan(or);
+    expect(or).toBeLessThan(html.indexOf(`>${m.SignIn.email}<`));
+    expect(html.match(/name="next" value="\/a\/b"/g)).toHaveLength(2); // the button's and the form's
   });
 });

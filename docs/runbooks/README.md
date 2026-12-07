@@ -7,6 +7,7 @@ Step-by-step scripts a person follows.
 - `upload-documents.md` — uploaded documents (T206): what happens to a file, the failure codes, how to look at a reading and what it cost.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
+- `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.
 - Operational runbooks (deploy, rollback, incident) arrive in Phase 5.
 

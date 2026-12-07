@@ -3,6 +3,7 @@ import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { localeFromPathname } from "./i18n/locale";
 import {
+  isGoogleCallbackPath,
   isRecoveryCallbackPath,
   isStaticFilePath,
   LOCALE_HEADER,
@@ -31,7 +32,7 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 //    them with a 308 first.
 // 2. A static-file path goes straight through, so a file in `public/` is served and a missing one
 //    gets the not-found page, in English when the URL has the `/en` prefix.
-// 3. The recovery callback goes to next-intl alone, with no refresh (see the branch below).
+// 3. The recovery and Google callbacks go to next-intl alone, with no refresh (see the branch below).
 // 4. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the
 //    refreshed cookies are copied onto whatever next-intl answered with.
 // The refresh goes after the early returns, so a request for an image or a malformed path never
@@ -75,7 +76,8 @@ export default async function proxy(request: NextRequest) {
   // It also would refresh the old session while the handler writes the new one. So the callback
   // gets next-intl's routing and nothing else. `x-aibos-auth-down` is never set here: the handler's
   // exchange has its own 3 s deadline. The branch is on the raw path: see `isRecoveryCallbackPath`.
-  if (isRecoveryCallbackPath(pathname)) return intlProxy(request);
+  // The Google callback (T215) reads the verifier cookie the same way, so it is the same branch.
+  if (isRecoveryCallbackPath(pathname) || isGoogleCallbackPath(pathname)) return intlProxy(request);
 
   // Refresh first, so the request next-intl forwards already carries the new cookie and the page
   // rendered in this same request sees the new session.

@@ -100,6 +100,17 @@ export async function createCodeRequestClient() {
   return supabase ? { supabase, timedOut: () => timedOut } : null;
 }
 
+// The client for the start of "Continue with Google" (T215). Auth-js stores the PKCE verifier of the
+// flow before it builds the address, so cookie writes are accepted (they are the point). It does not
+// see the session cookie, for the reasons of `createRecoveryClient`: with an expired session whose
+// refresh Auth refuses, auth-js would clear the session and every verifier cookie, after the new
+// verifier was stored. Hidden, whoever is signed in stays exactly as they were, and the start never
+// touches a session cookie.
+export async function createOAuthStartClient() {
+  const store = await cookies();
+  return createSessionClient(cookieMethods(store, () => true, true));
+}
+
 // The client for the recovery callback's exchange of the emailed code (T092 D2, D3).
 //
 // - It does not see the session cookie (`hideSession`). Auth-js reads the session of its client at the
