@@ -11,6 +11,8 @@ import {
   type CodeRequestState,
   type CodeVerifyState,
 } from "../auth/code";
+import { AUTH_INPUT_CLASS, AUTH_SUBMIT_CLASS, IconInput } from "./auth-card";
+import { ArrowRightIcon, KeyIcon, MailIcon } from "./auth-icons";
 import { SubmitButton } from "./submit-button";
 
 const START_REQUEST: CodeRequestState = { email: "", sent: false, sentAt: null, error: null };
@@ -123,19 +125,22 @@ function AddressFields({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">{t("email")}</Label>
-        <Input
-          ref={emailRef}
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          dir="ltr"
-          required
-          disabled={pending}
-          defaultValue={defaultEmail}
-          aria-invalid={errorMessage ? true : undefined}
-          aria-describedby={errorMessage ? `${hintId} ${errorRegionId}` : hintId}
-        />
+        <IconInput icon={<MailIcon />}>
+          <Input
+            ref={emailRef}
+            className={AUTH_INPUT_CLASS}
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            dir="ltr"
+            required
+            disabled={pending}
+            defaultValue={defaultEmail}
+            aria-invalid={errorMessage ? true : undefined}
+            aria-describedby={errorMessage ? `${hintId} ${errorRegionId}` : hintId}
+          />
+        </IconInput>
         <p id={hintId} className="text-small text-muted-foreground">
           {code("requestHint")}
         </p>
@@ -174,19 +179,22 @@ function CodeFields({
         <Label htmlFor="code">{t("code")}</Label>
         {/* One field, not six boxes: pasting "123 456", autofill and screen readers all work with it.
             No `maxLength`, which would cut a pasted "123 456"; the server cleans and checks it. */}
-        <Input
-          ref={codeRef}
-          id="code"
-          name="code"
-          type="text"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          dir="ltr"
-          required
-          disabled={pending}
-          aria-invalid={errorMessage ? true : undefined}
-          aria-describedby={errorMessage ? `${sentId} ${errorRegionId}` : sentId}
-        />
+        <IconInput icon={<KeyIcon />}>
+          <Input
+            ref={codeRef}
+            className={`${AUTH_INPUT_CLASS} tracking-[0.3em]`}
+            id="code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            dir="ltr"
+            required
+            disabled={pending}
+            aria-invalid={errorMessage ? true : undefined}
+            aria-describedby={errorMessage ? `${sentId} ${errorRegionId}` : sentId}
+          />
+        </IconInput>
       </div>
       <p
         id={errorRegionId}
@@ -333,8 +341,11 @@ export function CodeSignInForm({
       [secondsLeft > 0 ? countdownId : "", resendMessage ? resendErrorId : ""].join(" ").trim() ||
       undefined;
     return (
-      <div className="mt-6">
-        <p id={sentId} className="text-small">
+      <div className="mt-4">
+        <p
+          id={sentId}
+          className="rounded-lg border border-accent-border/60 bg-accent/60 px-4 py-2.5 text-small"
+        >
           {t.rich("sentTo", {
             minutes: CODE_EXPIRY_S / 60,
             // The tag's function ignores its content and shows the address itself, isolated so it
@@ -350,7 +361,7 @@ export function CodeSignInForm({
           action={verifyAction}
           noValidate
           aria-describedby={verifyError ? codeErrorId : undefined}
-          className="mt-6"
+          className="mt-4"
         >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="next" value={next} />
@@ -362,11 +373,16 @@ export function CodeSignInForm({
             errorMessage={verifyMessage}
             codeRef={codeRef}
           />
-          <div className="mt-5">
-            <SubmitButton label={t("verify")} pendingLabel={t("verifying")} />
+          <div className="mt-4">
+            <SubmitButton
+              label={t("verify")}
+              pendingLabel={t("verifying")}
+              className={AUTH_SUBMIT_CLASS}
+              icon={<ArrowRightIcon />}
+            />
           </div>
         </form>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-3">
           <form action={requestAction}>
             <input type="hidden" name="email" value={sent.email} />
             <ResendButton
@@ -405,7 +421,7 @@ export function CodeSignInForm({
       action={requestAction}
       noValidate
       aria-describedby={requestError ? addressErrorId : undefined}
-      className="mt-6"
+      className="mt-4"
     >
       <AddressFields
         defaultEmail={request.email}
@@ -413,8 +429,13 @@ export function CodeSignInForm({
         errorMessage={requestError ? codeErrors(requestError) : ""}
         emailRef={emailRef}
       />
-      <div className="mt-5">
-        <SubmitButton label={t("send")} pendingLabel={t("sending")} />
+      <div className="mt-4">
+        <SubmitButton
+          label={t("send")}
+          pendingLabel={t("sending")}
+          className={AUTH_SUBMIT_CLASS}
+          icon={<ArrowRightIcon />}
+        />
       </div>
     </form>
   );

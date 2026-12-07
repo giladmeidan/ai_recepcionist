@@ -8,7 +8,7 @@ import {
   requireRecoverySession,
 } from "../../../auth/session";
 import { DEFAULT_NEXT_PATH } from "../../../auth/next-path";
-import { AuthCard } from "../../../components/auth-card";
+import { AuthCard, AuthFooter } from "../../../components/auth-card";
 import { AuthHeading } from "../../../components/auth-heading";
 import { AuthLink } from "../../../components/auth-link";
 import { HeaderFrame } from "../../../components/header-frame";
@@ -52,7 +52,7 @@ export default async function ResetPasswordPage({ params }: Props) {
     if (!(error instanceof AuthUnavailableError)) throw error;
     const forgot = await getTranslations({ locale, namespace: "ForgotPassword" });
     return (
-      <HeaderFrame>
+      <HeaderFrame look="auth">
         <main>
           <AuthCard>
             <AuthHeading title={t("title")} />
@@ -60,7 +60,7 @@ export default async function ResetPasswordPage({ params }: Props) {
               {errors("resetUnavailable")}
             </p>
             {/* A way out of the card: the existing "back to sign in" link (no new copy). */}
-            <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
+            <AuthFooter>
               {forgot.rich("backToSignIn", {
                 link: (chunks) => (
                   <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>
@@ -68,7 +68,7 @@ export default async function ResetPasswordPage({ params }: Props) {
                   </AuthLink>
                 ),
               })}
-            </p>
+            </AuthFooter>
           </AuthCard>
         </main>
       </HeaderFrame>
@@ -79,7 +79,7 @@ export default async function ResetPasswordPage({ params }: Props) {
   if (!account) return redirectToForgotPassword(locale);
 
   return (
-    <HeaderFrame>
+    <HeaderFrame look="auth">
       <main>
         <AuthCard>
           <AuthHeading title={t("title")} />

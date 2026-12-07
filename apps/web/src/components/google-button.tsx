@@ -26,7 +26,7 @@ function Press() {
     <Button
       type="submit"
       variant="outline"
-      className="w-full gap-2.5 border-muted-foreground"
+      className="h-11 w-full gap-2.5 rounded-xl border-muted-foreground bg-background/30 hover:bg-card"
       disabled={pending}
     >
       {/* A plain image: the mark is a fixed 20 px file, which Next's image optimiser cannot improve. */}
@@ -64,7 +64,7 @@ export function GoogleButton({
   const t = useTranslations("Google");
   const [state, formAction] = useActionState(startGoogleAction, initialState);
   return (
-    <div className="mt-6">
+    <div className="mt-5">
       <form action={formAction}>
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="next" value={next} />
@@ -77,7 +77,7 @@ export function GoogleButton({
       </form>
       {/* Visual only: a screen reader goes from the button to the email form without a word between. */}
       <div
-        className="mt-5 flex items-center gap-3 text-small text-muted-foreground"
+        className="mt-3 flex items-center gap-4 text-small text-muted-foreground"
         aria-hidden="true"
       >
         <span className="h-px flex-1 bg-border" />

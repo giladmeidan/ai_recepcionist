@@ -92,7 +92,7 @@ describe.each([
     for (const cls of ["inline-block", "max-w-full", "[overflow-wrap:anywhere]"]) {
       expect(bdi[0]).toContain(cls);
     }
-    const intro = /<h1[^>]*>.*?<\/h1><p[^>]*>(.*?)<\/p>/.exec(html)![1]!;
+    const intro = /<h1[^>]*>.*?<\/h1>(?:<\/div>)?<p[^>]*>(.*?)<\/p>/.exec(html)![1]!;
     expect(intro.replace(/<[^>]+>/g, "")).toBe(
       m.ResetPassword.forAccount.replace("<email>{email}</email>", "owner@example.com"),
     );

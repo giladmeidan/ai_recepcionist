@@ -3,13 +3,15 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { buttonVariants } from "@aibos/ui";
+import { buttonVariants, cn } from "@aibos/ui";
 import { updatePasswordAction } from "../auth/recovery-actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
 import type { ResetErrorKey, ResetPasswordState } from "../auth/recovery";
 import { Link } from "../i18n/navigation";
 import { PasswordField } from "./password-field";
 import { STATUS_CUE } from "./status-cue";
+import { AUTH_SUBMIT_CLASS } from "./auth-card";
+import { ArrowRightIcon } from "./auth-icons";
 import { SubmitButton } from "./submit-button";
 
 const START: ResetPasswordState = { done: false, error: null };
@@ -138,7 +140,7 @@ export function ResetPasswordForm({
       </div>
       {state.done ? (
         <div className="mt-6">
-          <Link href="/businesses" className={buttonVariants()}>
+          <Link href="/businesses" className={cn(buttonVariants(), AUTH_SUBMIT_CLASS)}>
             {t("continue")}
           </Link>
         </div>
@@ -170,8 +172,13 @@ export function ResetPasswordForm({
             invalid={error !== null && PASSWORD_PROBLEMS.has(error)}
             passwordRef={passwordRef}
           />
-          <div className="mt-5">
-            <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+          <div className="mt-6">
+            <SubmitButton
+              label={t("submit")}
+              pendingLabel={t("submitting")}
+              className={AUTH_SUBMIT_CLASS}
+              icon={<ArrowRightIcon />}
+            />
           </div>
         </form>
       )}

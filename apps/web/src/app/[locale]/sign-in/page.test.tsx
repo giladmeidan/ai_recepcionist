@@ -55,14 +55,19 @@ describe("sign-in page", () => {
 
   it("puts the title, the form and the cross link in one card", async () => {
     const html = await render("en");
-    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
-    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
-    for (const expected of ["bg-card", "border", "rounded-xl"]) {
+    const card =
+      /<main><div data-slot="card" class="([^"]*)"><div dir="ltr"[^>]*><svg[\s\S]*?<\/svg><span lang="en"[^>]*>AI Business OS<\/span><\/div><div class="text-center"><h1 class="([^"]*)"/.exec(
+        html,
+      );
+    expect(card, "the card opens right after <main>, with the mark, then the title").toBeTruthy();
+    for (const expected of ["bg-card/85", "border", "rounded-2xl"]) {
       expect(card![1]!.split(" ")).toContain(expected);
     }
-    expect(card![2]).toBe("text-2xl font-medium");
-    // The sentence with the link is the card's last child.
-    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+    expect(card![2]).toBe("text-2xl leading-tight font-medium sm:text-3xl");
+    // The sentence with the link, between its two lines, is the card's last child.
+    expect(html).toMatch(
+      /<\/form>[\s\S]*<p class="[^"]*">[^<]*<a [^>]*>[^<]*<\/a>[^<]*<\/p><span[^>]*><\/span><\/div><\/div><\/main>/,
+    );
   });
 
   // T214: a title with one line saying what the page does, then the two ways in.
@@ -72,7 +77,7 @@ describe("sign-in page", () => {
   ] as const)("has a description under the title and the two ways in, in %s", async (locale, m) => {
     const html = await render(locale);
     expect(html).toContain(
-      `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signInIntro}</p>`,
+      `</h1><p class="mt-1.5 text-sm text-muted-foreground">${m.AuthLook.signInIntro}</p>`,
     );
     expect(html).toContain(`aria-label="${m.SignInCode.waysLabel}"`);
     expect(html.indexOf(m.AuthLook.signInIntro)).toBeLessThan(html.indexOf(m.SignInCode.waysLabel));
@@ -148,14 +153,14 @@ describe("sign-in page", () => {
         `<a[^>]*href="${path}"[^>]*>${m.SignIn.forgotPassword.replace(/[?.*+^$]/g, "\\$&")}</a>`,
       ).exec(html);
 
-    it("is on its own line, after the form and before the sign-up sentence", async () => {
+    it("is in the row under the password field, before show password and the button (Tab order)", async () => {
       const html = await render(locale);
       expect(link(html), "the link").toBeTruthy();
       const at = html.search(new RegExp(`<a[^>]*href="${path}"`));
-      expect(html.indexOf("</form>")).toBeLessThan(at);
-      expect(at).toBeLessThan(html.search(/<a[^>]*href="[^"]*sign-up/));
-      const own = /<p[^>]*>(<a[^>]*href="[^"]*forgot-password"[^>]*>[^<]*<\/a>)<\/p>/.exec(html);
-      expect(own, "a paragraph that holds nothing but the link").toBeTruthy();
+      expect(html.indexOf('id="password"')).toBeLessThan(at);
+      expect(at).toBeLessThan(html.indexOf(`>${m.AuthLook.showPassword}</button>`));
+      expect(at).toBeLessThan(html.indexOf('type="submit"', html.indexOf('id="password"')));
+      expect(at).toBeLessThan(html.indexOf("</form>"));
     });
 
     it.each([undefined, "/a/b", "/account", "//evil.example", "https://evil.example"])(
@@ -174,11 +179,12 @@ describe("sign-in page", () => {
       );
     });
 
-    it("leaves 28 px between the two links' touch areas (each reaches 14 px past its text)", async () => {
+    it("keeps the sign-in button between it and the sign-up link, so their touch areas cannot meet", async () => {
       const html = await render(locale);
-      const gap = /<p class="([^"]*)">[^<]*<a[^>]*href="[^"]*sign-up/.exec(html)![1]!;
-      const margin = /(?:^|\s)mt-(\d+)(?:\s|$)/.exec(gap)!;
-      expect(Number(margin[1]) * 4).toBeGreaterThanOrEqual(28);
+      const forgot = html.search(new RegExp(`<a[^>]*href="${path}"`));
+      const submit = html.indexOf('type="submit"', forgot);
+      expect(submit).toBeGreaterThan(forgot);
+      expect(submit).toBeLessThan(html.search(/<a[^>]*href="[^"]*sign-up/));
     });
   });
 

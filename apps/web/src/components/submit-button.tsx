@@ -19,6 +19,7 @@ export function SubmitButton({
   name,
   value,
   disabled = false,
+  icon,
   ref,
 }: {
   label: string;
@@ -30,6 +31,9 @@ export function SubmitButton({
   name?: string;
   value?: string;
   disabled?: boolean;
+  // A decorative icon beside the label, on the right of it in both directions (the owner's sign-in
+  // design puts the arrow there in Hebrew; in English that is after the label).
+  icon?: React.ReactNode;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending: running, data } = useFormStatus();
@@ -45,6 +49,7 @@ export function SubmitButton({
       disabled={running || disabled}
       aria-label={accessibleName}
     >
+      {icon ? <span className="flex ltr:order-last">{icon}</span> : null}
       <span className="inline-grid">
         <span
           className={cn("col-start-1 row-start-1", pending && "invisible")}

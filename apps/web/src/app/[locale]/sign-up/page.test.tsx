@@ -52,9 +52,11 @@ describe("sign-up page", () => {
     async (locale, m) => {
       const html = await render(locale);
       expect(html).toContain(
-        `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signUpIntro}</p>`,
+        `</h1><p class="mt-1.5 text-sm text-muted-foreground">${m.AuthLook.signUpIntro}</p>`,
       );
-      expect(html).toMatch(/<\/form><p class="mt-8 border-t border-border pt-6 [^"]*">/);
+      expect(html).toMatch(
+        /<\/form><div class="mt-5 flex items-center[^"]*"><span[^>]*><\/span><p /,
+      );
     },
   );
 
@@ -145,14 +147,19 @@ describe("sign-up page", () => {
 
   it("puts the title, the form and the cross link in one card", async () => {
     const html = await render("en");
-    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
-    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
-    for (const expected of ["bg-card", "border", "rounded-xl"]) {
+    const card =
+      /<main><div data-slot="card" class="([^"]*)"><div dir="ltr"[^>]*><svg[\s\S]*?<\/svg><span lang="en"[^>]*>AI Business OS<\/span><\/div><div class="text-center"><h1 class="([^"]*)"/.exec(
+        html,
+      );
+    expect(card, "the card opens right after <main>, with the mark, then the title").toBeTruthy();
+    for (const expected of ["bg-card/85", "border", "rounded-2xl"]) {
       expect(card![1]!.split(" ")).toContain(expected);
     }
-    expect(card![2]).toBe("text-2xl font-medium");
-    // The sentence with the link is the card's last child.
-    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+    expect(card![2]).toBe("text-2xl leading-tight font-medium sm:text-3xl");
+    // The sentence with the link, between its two lines, is the card's last child.
+    expect(html).toMatch(
+      /<\/form>[\s\S]*<p class="[^"]*">[^<]*<a [^>]*>[^<]*<\/a>[^<]*<\/p><span[^>]*><\/span><\/div><\/div><\/main>/,
+    );
   });
 
   it("keeps the cross link's 44 px tap target off its focus ring: inline, with a ::after target", async () => {

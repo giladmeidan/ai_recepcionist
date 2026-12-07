@@ -139,7 +139,7 @@ describe.each(["he", "en"] as const)("the code way, code step, in %s", (locale) 
   it("says where the code went, with the address isolated left to right", () => {
     const html = codeStep(locale);
     expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
-    const sentId = /<p id="([^"]+)" class="text-small">/.exec(html)![1]!;
+    const sentId = /<p id="([^"]+)" class="rounded-lg[^"]*">/.exec(html)![1]!;
     expect(html).toContain(sentId);
     expect(/aria-describedby="([^"]*)"/.exec(tag(html, "code"))![1]).toBe(sentId);
     // The page's own sign-up line is the only one: this step has no sign-up link of its own.

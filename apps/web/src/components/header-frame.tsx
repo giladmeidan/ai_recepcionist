@@ -21,11 +21,17 @@ import { SignOutButton } from "./sign-out-button";
 //
 // `useTranslations`, not `getTranslations`, so a client component (`error.tsx`) can use it too. It
 // reads no cookie and no header: the home page must stay static.
+//
+// `look="auth"` is the sign-in and recovery pages' frame (see `AppShell`), with the language switch
+// in its bordered form with the globe.
+
 export function HeaderFrame({
   account,
+  look = "default",
   children,
 }: {
   account?: "link" | "current";
+  look?: "default" | "auth";
   children: React.ReactNode;
 }) {
   const t = useTranslations("Header");
@@ -37,7 +43,7 @@ export function HeaderFrame({
   // what is seen (no `order-*`).
   const end =
     account === undefined ? (
-      <LocaleSwitch />
+      <LocaleSwitch withIcon={look === "auth"} />
     ) : (
       <div className="flex flex-wrap items-center gap-2">
         <Link
@@ -57,7 +63,12 @@ export function HeaderFrame({
     );
 
   return (
-    <AppShell productName={t("productName")} headerEnd={end} wrapHeaderEnd={account !== undefined}>
+    <AppShell
+      productName={t("productName")}
+      headerEnd={end}
+      wrapHeaderEnd={account !== undefined}
+      look={look}
+    >
       {children}
     </AppShell>
   );

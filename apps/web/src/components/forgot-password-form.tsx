@@ -7,6 +7,8 @@ import { Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
 import { STATUS_CUE } from "./status-cue";
+import { AUTH_INPUT_CLASS, AUTH_SUBMIT_CLASS, IconInput } from "./auth-card";
+import { ArrowRightIcon, MailIcon } from "./auth-icons";
 import { SubmitButton } from "./submit-button";
 
 const START: ForgotPasswordState = { email: "", sent: false, error: null };
@@ -39,19 +41,22 @@ function Fields({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">{t("email")}</Label>
-        <Input
-          ref={emailRef}
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          dir="ltr"
-          required
-          disabled={pending}
-          defaultValue={defaultEmail}
-          aria-invalid={invalid || undefined}
-          aria-describedby={errorMessage ? errorRegionId : undefined}
-        />
+        <IconInput icon={<MailIcon />}>
+          <Input
+            ref={emailRef}
+            className={AUTH_INPUT_CLASS}
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            dir="ltr"
+            required
+            disabled={pending}
+            defaultValue={defaultEmail}
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorMessage ? errorRegionId : undefined}
+          />
+        </IconInput>
       </div>
       <p
         id={errorRegionId}
@@ -146,7 +151,7 @@ export function ForgotPasswordForm({
         action={formAction}
         noValidate
         aria-describedby={error ? errorRegionId : undefined}
-        className="mt-6"
+        className="mt-4"
       >
         <input type="hidden" name="locale" value={locale} />
         <Fields
@@ -156,8 +161,13 @@ export function ForgotPasswordForm({
           invalid={fieldProblem}
           emailRef={emailRef}
         />
-        <div className="mt-5">
-          <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+        <div className="mt-4">
+          <SubmitButton
+            label={t("submit")}
+            pendingLabel={t("submitting")}
+            className={AUTH_SUBMIT_CLASS}
+            icon={<ArrowRightIcon />}
+          />
         </div>
       </form>
     </>

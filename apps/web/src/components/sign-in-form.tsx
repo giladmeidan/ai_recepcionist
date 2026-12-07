@@ -12,6 +12,8 @@ import {
   type SignUpState,
 } from "../auth/actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
+import { AUTH_INPUT_CLASS, AUTH_SUBMIT_CLASS, IconInput } from "./auth-card";
+import { ArrowRightIcon, MailIcon } from "./auth-icons";
 import { PasswordField } from "./password-field";
 import { SubmitButton } from "./submit-button";
 
@@ -47,6 +49,7 @@ type Problems = {
 // not hidden with `display: none`, which would take them out of the accessibility tree.
 function Fields({
   kind,
+  passwordAside,
   defaultEmail,
   problems,
   emailRef,
@@ -54,6 +57,7 @@ function Fields({
 }: {
   kind: AuthFormKind;
   defaultEmail: string;
+  passwordAside?: React.ReactNode;
   problems: Problems;
   emailRef: React.Ref<HTMLInputElement>;
   passwordRef: React.Ref<HTMLInputElement>;
@@ -78,19 +82,22 @@ function Fields({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">{t("email")}</Label>
-        <Input
-          ref={emailRef}
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          dir="ltr"
-          required
-          disabled={pending}
-          defaultValue={defaultEmail}
-          aria-invalid={problems.email || undefined}
-          aria-describedby={problems.email ? problems.emailRegionId : undefined}
-        />
+        <IconInput icon={<MailIcon />}>
+          <Input
+            ref={emailRef}
+            className={AUTH_INPUT_CLASS}
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            dir="ltr"
+            required
+            disabled={pending}
+            defaultValue={defaultEmail}
+            aria-invalid={problems.email || undefined}
+            aria-describedby={problems.email ? problems.emailRegionId : undefined}
+          />
+        </IconInput>
       </div>
       <p
         id={problems.emailRegionId}
@@ -100,8 +107,9 @@ function Fields({
         {problems.emailMessage}
       </p>
 
-      <div className="mt-4.5 flex flex-col gap-1.5">
+      <div className="mt-3.5 flex flex-col gap-1.5">
         <PasswordField
+          aside={passwordAside}
           label={t("password")}
           inputRef={passwordRef}
           id="password"
@@ -153,8 +161,10 @@ function AuthForm({
   locale,
   next,
   initialState = START,
+  passwordAside,
 }: {
   kind: AuthFormKind;
+  passwordAside?: React.ReactNode;
   locale: string;
   next: string;
   initialState?: AuthFormState;
@@ -204,21 +214,27 @@ function AuthForm({
       action={formAction}
       noValidate
       aria-describedby={error ? (emailProblem ? emailRegionId : lowerRegionId) : undefined}
-      className="mt-6"
+      className="mt-4"
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="next" value={next} />
 
       <Fields
         kind={kind}
+        passwordAside={passwordAside}
         defaultEmail={state.email}
         problems={problems}
         emailRef={emailRef}
         passwordRef={passwordRef}
       />
 
-      <div className="mt-5">
-        <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+      <div className="mt-4">
+        <SubmitButton
+          label={t("submit")}
+          pendingLabel={t("submitting")}
+          className={AUTH_SUBMIT_CLASS}
+          icon={<ArrowRightIcon />}
+        />
       </div>
     </form>
   );
@@ -226,7 +242,9 @@ function AuthForm({
 
 type FormProps<State> = { locale: string; next: string; initialState?: State };
 
-export function SignInForm(props: FormProps<SignInState>) {
+// `passwordAside` is what sign-in puts in the row under the password field (the "forgot your
+// password?" link).
+export function SignInForm(props: FormProps<SignInState> & { passwordAside?: React.ReactNode }) {
   return <AuthForm kind="sign-in" {...props} />;
 }
 

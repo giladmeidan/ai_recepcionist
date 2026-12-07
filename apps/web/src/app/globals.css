@@ -3,3 +3,134 @@
 
 /* Generate the classes used by the shared components, which live outside this app. */
 @source "../../../../packages/ui/src";
+
+/* A short window (a laptop with the browser's toolbars, or one not maximised): the auth card drops
+   its repeated product name and the page its outer padding, so the card still fits without a scroll. */
+@custom-variant short (@media (max-height: 760px));
+
+/*
+ * The ambient light behind the sign-in and recovery pages (`AmbientLight` in app-shell.tsx). Only
+ * the tokens' colours, mixed with transparency; no colour value of its own. Logical positions
+ * (`inset-inline-*`), so English mirrors Hebrew. Everything is decoration and still.
+ */
+.auth-ambient {
+  overflow: hidden;
+  /* A vignette: the middle a touch lighter than the edges, as a lit room looks. */
+  background:
+    radial-gradient(
+      ellipse 70% 60% at 50% 45%,
+      color-mix(in oklab, var(--foreground) 2.5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 120% 100% at 50% 50%,
+      transparent 55%,
+      color-mix(in oklab, black 35%, transparent)
+    );
+}
+.auth-ambient > * {
+  position: absolute;
+  border-radius: 9999px;
+}
+
+/* Soft light: wide, blurred, falling off to nothing. */
+.auth-ambient-glow {
+  filter: blur(60px);
+}
+.auth-ambient-glow-top {
+  inset-inline-end: -14rem;
+  top: -16rem;
+  width: 44rem;
+  height: 34rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary) 16%, transparent),
+    color-mix(in oklab, var(--accent-border) 8%, transparent) 55%,
+    transparent
+  );
+}
+.auth-ambient-glow-bottom {
+  inset-inline-start: -16rem;
+  bottom: -18rem;
+  width: 52rem;
+  height: 40rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary) 13%, transparent),
+    color-mix(in oklab, var(--accent-border) 6%, transparent) 55%,
+    transparent
+  );
+}
+.auth-ambient-glow-corner {
+  inset-inline-end: -10rem;
+  bottom: -14rem;
+  width: 40rem;
+  height: 32rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary) 20%, transparent),
+    color-mix(in oklab, var(--accent-border) 10%, transparent) 50%,
+    transparent
+  );
+}
+
+/* Rims of light: a thin edge of a very large disc, brightest in the middle of the visible arc and
+   fading out toward both ends, with a faint fill inside that falls off from the edge. */
+.auth-ambient-arc {
+  border: 1px solid color-mix(in oklab, var(--primary-hover) 45%, transparent);
+  box-shadow:
+    0 0 24px color-mix(in oklab, var(--primary) 12%, transparent),
+    inset 0 0 80px color-mix(in oklab, var(--primary) 7%, transparent);
+}
+.auth-ambient-arc-top,
+.auth-ambient-arc-top-inner {
+  inset-inline-end: -26rem;
+  top: -36rem;
+  width: 58rem;
+  height: 58rem;
+  mask-image: radial-gradient(
+    ellipse 75% 75% at 72% 88%,
+    black 25%,
+    color-mix(in oklab, black 35%, transparent) 55%,
+    transparent 80%
+  );
+}
+.auth-ambient-arc-top-inner {
+  inset-inline-end: -31rem;
+  top: -40rem;
+  opacity: 0.45;
+}
+.auth-ambient-arc-bottom,
+.auth-ambient-arc-bottom-inner {
+  inset-inline-start: -28rem;
+  bottom: -38rem;
+  width: 62rem;
+  height: 62rem;
+  mask-image: radial-gradient(
+    ellipse 75% 75% at 28% 12%,
+    black 25%,
+    color-mix(in oklab, black 35%, transparent) 55%,
+    transparent 80%
+  );
+}
+.auth-ambient-arc-bottom-inner {
+  inset-inline-start: -22rem;
+  bottom: -44rem;
+  opacity: 0.45;
+}
+/* The mask is drawn in physical coordinates; mirror it with the page. */
+[dir="ltr"] .auth-ambient-arc-top,
+[dir="ltr"] .auth-ambient-arc-top-inner,
+[dir="ltr"] .auth-ambient-arc-bottom,
+[dir="ltr"] .auth-ambient-arc-bottom-inner {
+  transform: scaleX(-1);
+}
+
+/* A fine grain over everything, so the soft gradients do not band on a laptop's screen. */
+.auth-ambient-grain {
+  inset: 0;
+  border-radius: 0;
+  opacity: 0.05;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}

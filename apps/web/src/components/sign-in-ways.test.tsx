@@ -27,7 +27,9 @@ describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
   const m = catalogues[locale];
   const buttons = (html: string) =>
     [
-      ...html.matchAll(/<button type="button" aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g),
+      ...html.matchAll(
+        /<button type="button" aria-pressed="(true|false)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?([^<]*)<\/button>/g,
+      ),
     ].map((match) => [match[2], match[1]]);
 
   it("is a labelled group of two buttons with the password way pressed by default", () => {
@@ -44,7 +46,9 @@ describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
     expect(html).toContain('id="password"');
     expect(html).toContain("FORGOT");
     expect(html).not.toContain('autoComplete="one-time-code"');
-    expect(html.indexOf("</form>")).toBeLessThan(html.indexOf("FORGOT"));
+    // In the row under the password field, inside the password form.
+    expect(html.indexOf('id="password"')).toBeLessThan(html.indexOf("FORGOT"));
+    expect(html.indexOf("FORGOT")).toBeLessThan(html.indexOf("</form>"));
   });
 
   it("starts the password form with the address it was given", () => {
@@ -74,11 +78,11 @@ describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
 
 describe.each(["he", "en"] as const)("show password in %s", (locale) => {
   const m = catalogues[locale];
-  it("is a button in the password label's row on sign-in, with the password hidden", () => {
+  it("is a button under the password field on sign-in, with the password hidden", () => {
     const html = render(locale);
     expect(html).toMatch(
       new RegExp(
-        `<label[^>]*for="password"[^>]*>${m.SignIn.password}</label><button type="button"[^>]*>${m.AuthLook.showPassword}</button>`,
+        `<label[^>]*for="password"[^>]*>${m.SignIn.password}</label>[\\s\\S]*?<input[^>]*id="password"[^>]*>[\\s\\S]*?<button type="button"[^>]*>${m.AuthLook.showPassword}</button>`,
       ),
     );
     expect(html).toMatch(/<input[^>]*type="password"[^>]*id="password"/);

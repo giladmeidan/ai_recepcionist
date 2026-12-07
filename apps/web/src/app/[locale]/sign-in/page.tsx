@@ -4,7 +4,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { isGoogleEnabled } from "../../../auth/auth-settings";
 import { DEFAULT_NEXT_PATH, safeNextPath } from "../../../auth/next-path";
-import { AuthCard } from "../../../components/auth-card";
+import { AuthCard, AuthFooter } from "../../../components/auth-card";
 import { AuthLink } from "../../../components/auth-link";
 import { AuthHeading } from "../../../components/auth-heading";
 import { GoogleButton } from "../../../components/google-button";
@@ -51,18 +51,17 @@ export default async function SignInPage({ params, searchParams }: Props) {
           locale={locale}
           next={next}
           afterPassword={
-            /* Its own line, so the Tab order is email, password, submit, forgot, sign-up. No `next`:
-               the recovery flow has none. The link's invisible tap area reaches 14 px above and below
-               its text, so the sentence under it is 32 px away (28 px would be the least) and the two
-               do not overlap. It belongs to the password way, so it is passed in and shown only there. */
-            <p className="mt-4 text-small">
+            /* In the row under the password field, across from "show password" (the design's row), so
+               the Tab order is email, password, forgot, show password, submit. No `next`: the recovery
+               flow has none. It belongs to the password way, so it is passed in and shown only there. */
+            <span className="text-small">
               <AuthLink to="/forgot-password" next={DEFAULT_NEXT_PATH}>
                 {t("forgotPassword")}
               </AuthLink>
-            </p>
+            </span>
           }
         />
-        <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
+        <AuthFooter>
           {t.rich("noAccount", {
             link: (chunks) => (
               <AuthLink to="/sign-up" next={next}>
@@ -70,7 +69,7 @@ export default async function SignInPage({ params, searchParams }: Props) {
               </AuthLink>
             ),
           })}
-        </p>
+        </AuthFooter>
       </AuthCard>
     </main>
   );

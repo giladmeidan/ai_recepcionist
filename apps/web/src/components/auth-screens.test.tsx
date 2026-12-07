@@ -211,16 +211,16 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
   );
 });
 
-// T214: a "show password" button in the password label's row, on both forms; the field starts hidden.
+// T214: a "show password" button under the password field, on both forms; the field starts hidden.
 describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s", (locale) => {
   it.each([
     ["sign-in", SignInForm],
     ["sign-up", SignUpForm],
-  ] as const)("%s has the button after the label and a hidden password", (_name, Form) => {
+  ] as const)("%s has the button after the field and a hidden password", (_name, Form) => {
     const html = render(locale, <Form locale={locale} next="/account" />);
     expect(html).toMatch(
       new RegExp(
-        `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><button type="button"[^>]*>${catalogues[locale].AuthLook.showPassword}</button>`,
+        `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label>[\\s\\S]*?<input[^>]*id="password"[^>]*>[\\s\\S]*?<button type="button"[^>]*>${catalogues[locale].AuthLook.showPassword}</button>`,
       ),
     );
     expect(html).toMatch(/<input[^>]*type="password"[^>]*id="password"/);
