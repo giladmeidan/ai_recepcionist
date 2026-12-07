@@ -22,14 +22,7 @@ function Card({
   variant = "default",
   ...props
 }: React.ComponentProps<"div"> & { variant?: "default" | "panel" }) {
-  return (
-    <div
-      data-slot="card"
-      data-variant={variant}
-      className={cn(cardVariants({ variant }), className)}
-      {...props}
-    />
-  );
+  return <div data-slot="card" className={cn(cardVariants({ variant }), className)} {...props} />;
 }
 
 export { Card };

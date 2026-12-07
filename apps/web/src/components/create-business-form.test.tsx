@@ -168,7 +168,10 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
   it("shows a check icon on the chosen toggle that follows the radio, and uses the 13 px text", () => {
     const html = view();
     for (const tag of radios(html)) expect(attr(tag, "class")).toContain("peer");
-    const icons = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
+    // The toggles' icons only: the time zone's Select draws its own chevron (T216).
+    const icons = [...html.matchAll(/<svg[^>]*>/g)]
+      .map((m) => m[0])
+      .filter((tag) => !tag.includes("pointer-events-none"));
     expect(icons).toHaveLength(5);
     for (const icon of icons) {
       expect(icon).toContain('aria-hidden="true"');

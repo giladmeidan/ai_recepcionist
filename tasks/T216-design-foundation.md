@@ -59,6 +59,14 @@ None: decisions 1-6 of the plan cover it. The input edge at 3:1 is heavier than 
 - **Left for the screen tasks:** "emerald" in comments/test names only, in `auth-link.tsx`, `all-businesses-link.test.tsx`, `sign-up/page.test.tsx`.
 - **Ran:** `pnpm --filter @aibos/ui test` 201 passed; `typecheck` ok; web vitest all 119 files, 3451 passed; `make lint` exit 0; `make typecheck` exit 0; `make build` passed (twice, for the font check).
 
+### Step 2 — the kit (builder, 2026-12-08)
+
+- **What:** Button restyled (`primary` alias of `default`, `link` cobalt, `destructive` red text on no fill, weight 500, `loading` with spinner + `aria-busy`, `size="icon"` typed to need a name, `sm` gets a 44 px tap layer); Input `startIcon`/`endIcon`/`endAction`, white box shared with Select (chevron at the logical end) and Textarea; Label 13 px foreground 500; FieldHint/FieldError; Checkbox, Radio, Switch; Card `variant="panel"`; Badge = StatusPill; Alert; TabsList/TabLink; SegmentedControl; Dialog/ConfirmDialog (`"use client"`); EmptyState; Skeleton; PageHeader. README rewritten.
+- **Decisions:** selection is navy (`accent-primary`, switch on, chosen segment), cobalt stays for links/focus/active tab. Badge corners `rounded-md` (soft rectangles like the controls). Switch thumb moves by `inset-inline-start`, not translate: no `rtl:` variant. Segment radios are `appearance-none` and cover the segment, so the global outline rings it; chosen also semibold (not colour alone). A busy button keeps full colour (`aria-busy:opacity-100`, aria variants sort after `disabled`).
+- **Not tested here:** Dialog's `showModal`, Escape, focus return (no DOM in node); the first screen using it proves them in e2e.
+- **Call site touched:** `create-business-form.test.tsx` counted every svg; the Select's chevron is one more, so it now skips `pointer-events-none` svgs. Card's `data-variant` attribute dropped because screen tests pin `data-slot="card" class=`.
+- **Ran:** `pnpm --filter @aibos/ui test` 16 files, 255 passed; `typecheck` ok; web vitest 119 files, 3451 passed; `make lint` exit 0; `make typecheck` exit 0; `make build` passed (barrel with a client Dialog; new classes in the built CSS).
+
 ---
 
 ## Review — one round
