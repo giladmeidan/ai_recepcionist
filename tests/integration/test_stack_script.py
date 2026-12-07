@@ -220,10 +220,16 @@ def function_source(*names: str) -> str:
     return "\n".join(parts)
 
 
-def run_shell(tmp_path: Path, source: str, command: str, stdin: str) -> str:
+def run_shell(
+    tmp_path: Path,
+    source: str,
+    command: str,
+    stdin: str,
+    extra_env: dict[str, str] | None = None,
+) -> str:
     return subprocess.run(
         ["sh", "-c", f"{source}\n{command}"],
-        env={"PATH": os.environ["PATH"], "TMP": str(tmp_path)},
+        env={"PATH": os.environ["PATH"], "TMP": str(tmp_path)} | (extra_env or {}),
         input=stdin,
         capture_output=True,
         text=True,
@@ -376,3 +382,198 @@ def test_harden_db_sends_only_the_fixed_statements(tmp_path: Path) -> None:
     ]
     assert out.startswith("  note  hardened the database"), out
     assert "=" not in out
+
+
+# --- Google sign-in (T215): off with its two values absent, on only with both ---
+
+GOOGLE_ID_VAR = "SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID"
+GOOGLE_SECRET_VAR = "SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET"
+GOOGLE_ENABLED_VAR = "SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED"
+
+
+def google_prelude(env_file: Path) -> str:
+    """The script's own Google variables and functions, run against `env_file`."""
+    text = SCRIPT.read_text()
+    names = ("GOOGLE_ID_VAR", "GOOGLE_SECRET_VAR")
+    assigns = [re.search(rf"^{n}=\S+$", text, re.MULTILINE) for n in names]
+    assert all(assigns), "stack.sh does not name the two Google variables"
+    return "\n".join(
+        [
+            f"ENV_FILE={env_file}",
+            *[a.group(0) for a in assigns if a],
+            function_source("env_file_val", "load_google_env", "mask"),
+        ]
+    )
+
+
+def load_google(
+    tmp_path: Path, env_text: str | None, shell: dict[str, str] | None = None
+) -> tuple[list[str], str]:
+    """Runs `load_google_env` and prints the three exported variables, then what `mask`
+    makes of `secret id` (the values the run saw). Returns (variables, masked text)."""
+    env_file = tmp_path / "root.env"
+    if env_text is not None:
+        env_file.write_text(env_text)
+    command = (
+        f'load_google_env\nprintf "%s\\n" "${GOOGLE_ID_VAR}" "${GOOGLE_SECRET_VAR}" '
+        f'"${GOOGLE_ENABLED_VAR}" "$GOOGLE_ON"\n'
+        'printf "%s %s" "$GOOGLE_SECRET" "$GOOGLE_ID" | mask'
+    )
+    out = run_shell(
+        tmp_path, google_prelude(env_file), command, "", extra_env=shell
+    ).split("\n")
+    return out[:4], "\n".join(out[4:])
+
+
+def test_the_config_has_google_off_and_reads_the_two_variables() -> None:
+    google = load_config()["auth"]["external"]["google"]  # type: ignore[index]
+    assert google["enabled"] is False  # `make up` turns it on, never the file
+    assert google["client_id"] == f"env({GOOGLE_ID_VAR})"
+    assert google["secret"] == f"env({GOOGLE_SECRET_VAR})"
+    assert google["skip_nonce_check"] is False
+    assert google["redirect_uri"] == ""  # Auth's own callback, the one Google lists
+    script = SCRIPT.read_text()
+    assert f"GOOGLE_ID_VAR={GOOGLE_ID_VAR}\n" in script
+    assert f"GOOGLE_SECRET_VAR={GOOGLE_SECRET_VAR}\n" in script
+    example = (REPO_ROOT / ".env.example").read_text().splitlines()
+    assert f"{GOOGLE_ID_VAR}=" in example
+    assert f"{GOOGLE_SECRET_VAR}=" in example
+
+
+@pytest.mark.parametrize(
+    "env_text",
+    [
+        None,  # no .env at all (CI, first run)
+        "KEEP=me\n",
+        f"{GOOGLE_ID_VAR}=\n{GOOGLE_SECRET_VAR}=\n",  # .env.example's lines
+        f"{GOOGLE_ID_VAR}=an-id.apps.googleusercontent.com\n",  # only the id
+        f"{GOOGLE_SECRET_VAR}=a-secret\n",  # only the secret
+        f"{GOOGLE_ID_VAR}=an id\n{GOOGLE_SECRET_VAR}=a-secret\n",  # a space in it
+        f"{GOOGLE_ID_VAR}=an-id\n{GOOGLE_SECRET_VAR}=a$ecret\n",  # sed could read $
+    ],
+    ids=[
+        "no-file",
+        "other-keys",
+        "both-empty",
+        "id-only",
+        "secret-only",
+        "space",
+        "dollar",
+    ],
+)
+def test_google_is_off_with_the_values_absent_empty_half_set_or_malformed(
+    tmp_path: Path, env_text: str | None
+) -> None:
+    variables, _ = load_google(tmp_path, env_text)
+    # Both variables are always defined: an unset one once broke every CLI call.
+    assert variables == ["", "", "false", "false"]
+
+
+def test_google_is_on_only_with_both_values_and_they_never_survive_mask(
+    tmp_path: Path,
+) -> None:
+    client_id = f"{b64(12)}.apps.googleusercontent.com"
+    secret = f"dummy-{b64(20)}"
+    text = f'{GOOGLE_ID_VAR}="{client_id}"\nexport {GOOGLE_SECRET_VAR}={secret}\r\n'
+    variables, masked = load_google(tmp_path, text)
+    assert variables == [client_id, secret, "true", "true"]
+    assert secret not in masked and client_id not in masked, masked
+
+
+def test_the_shell_environment_wins_over_the_env_file_for_google(
+    tmp_path: Path,
+) -> None:
+    text = f"{GOOGLE_ID_VAR}=from-file\n{GOOGLE_SECRET_VAR}=from-file\n"
+    shell = {GOOGLE_ID_VAR: "from-shell", GOOGLE_SECRET_VAR: "from-shell"}
+    variables, _ = load_google(tmp_path, text, shell)
+    assert variables == ["from-shell", "from-shell", "true", "true"]
+
+
+def run_write_cli_env(
+    tmp_path: Path, existing: str | None, extra: dict[str, str]
+) -> str:
+    """`write_cli_env` in a scratch checkout; returns supabase/.env.local's text."""
+    (tmp_path / "supabase").mkdir()
+    target = tmp_path / "supabase/.env.local"
+    if existing is not None:
+        target.write_text(existing)
+        target.chmod(0o600)
+    source = "\n".join(
+        [
+            f"TMP={tmp_path}\nGEN_TMP=''\nENV_FILE=.env\nSEC_JWK=/keys/signing.json",
+            'fail() { echo "fail: $1"; exit 1; }',
+            function_source("file_mode", "write_cli_env"),
+        ]
+    )
+    out = subprocess.run(
+        ["sh", "-c", f"{source}\ncd {tmp_path}\nwrite_cli_env"],
+        env={"PATH": os.environ["PATH"]} | extra,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert not any(v in out for v in extra.values() if v), "the values were printed"
+    return target.read_text()
+
+
+def test_the_cli_env_file_carries_google_empty_when_off_and_keeps_other_lines(
+    tmp_path: Path,
+) -> None:
+    text = run_write_cli_env(
+        tmp_path,
+        "OPENAI_API_KEY=keep-me\n",
+        {GOOGLE_ID_VAR: "", GOOGLE_SECRET_VAR: "", GOOGLE_ENABLED_VAR: "false"},
+    )
+    assert text.splitlines()[0] == "OPENAI_API_KEY=keep-me"
+    assert f"{GOOGLE_ID_VAR}=" in text.splitlines()
+    assert f"{GOOGLE_SECRET_VAR}=" in text.splitlines()
+    assert f"{GOOGLE_ENABLED_VAR}=false" in text.splitlines()
+
+
+def test_the_cli_env_file_replaces_its_old_google_lines_once(tmp_path: Path) -> None:
+    old = (
+        f"{GOOGLE_ID_VAR}=old-id\nKEEP=1\n{GOOGLE_ID_VAR}=duplicate\n"
+        f"{GOOGLE_ENABLED_VAR}=true\n"
+    )
+    new = {
+        GOOGLE_ID_VAR: "new-id",
+        GOOGLE_SECRET_VAR: "new-secret",
+        GOOGLE_ENABLED_VAR: "true",
+    }
+    lines = run_write_cli_env(tmp_path, old, new).splitlines()
+    assert lines.count(f"{GOOGLE_ID_VAR}=new-id") == 1
+    assert not [line for line in lines if "old-id" in line or "duplicate" in line]
+    assert "KEEP=1" in lines
+    assert f"{GOOGLE_SECRET_VAR}=new-secret" in lines
+    assert f"{GOOGLE_ENABLED_VAR}=true" in lines
+
+
+def test_status_never_prints_the_google_values(tmp_path: Path) -> None:
+    # `status` reads the root .env; the line it prints says on or off, never a value.
+    s = SecretSet(tmp_path)
+    client_id, secret = f"{b64(12)}.apps.test", f"dummy-{b64(20)}"
+    home = tmp_path / "home"
+    home.mkdir()
+    env_file = tmp_path / "env"
+    env_file.write_text(f"{GOOGLE_ID_VAR}={client_id}\n{GOOGLE_SECRET_VAR}={secret}\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AIBOS_")}
+    env |= {
+        "HOME": str(home),
+        "AIBOS_SECRETS_DIR": str(s.dir),
+        "ENV_FILE": str(env_file),
+    }
+    env["DOCKER_CONFIG"] = os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker"))
+    result = subprocess.run(
+        ["sh", str(SCRIPT), "status"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert "supabase local stack" in result.stdout.lower(), result.stdout
+    assert client_id not in result.stdout + result.stderr
+    assert secret not in result.stdout + result.stderr

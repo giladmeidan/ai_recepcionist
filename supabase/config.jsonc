@@ -424,6 +424,23 @@
         "skip_nonce_check": false,
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
         "email_optional": false
+      },
+      // T215: "Continue with Google" through Auth's provider (ADR-028). The client id and secret are the
+      // owner's Google OAuth client, in the root .env under these two names; `make up` passes them to
+      // the CLI (never printed). `enabled` cannot read env(): it stays false here and `make up` sets
+      // the CLI's own override SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED to true only when both values are
+      // there, so with them absent Google is off and every CLI command still works (an unset env()
+      // in these two fields is not an error; see docs/references/supabase-local.md, G1 to G4).
+      // `redirect_uri` empty = Auth's own callback, http://127.0.0.1:54321/auth/v1/callback (the
+      // address the owner lists in Google). The nonce check stays on (Google's ID token is not used).
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET)",
+        "redirect_uri": "",
+        "url": "",
+        "skip_nonce_check": false,
+        "email_optional": false
       }
     },
 
