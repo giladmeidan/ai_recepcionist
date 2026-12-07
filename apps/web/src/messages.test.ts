@@ -457,3 +457,46 @@ describe("approved T073 copy", () => {
     },
   );
 });
+
+// The strings of T214 (sign-in with an emailed code, the new look of the four auth pages). The Hebrew
+// is drafted by the builder and marked for the owner in the task file; this checks the keys exist and
+// that the placeholders each text needs are in it, so a rename or an edit cannot drop one.
+const T214_KEYS = [
+  "AuthLook.signInIntro",
+  "AuthLook.signUpIntro",
+  "AuthLook.showPassword",
+  "AuthLook.hidePassword",
+  "SignInCode.waysLabel",
+  "SignInCode.wayPassword",
+  "SignInCode.wayCode",
+  "SignInCode.requestHint",
+  "SignInCode.send",
+  "SignInCode.sending",
+  "SignInCode.sentTo",
+  "SignInCode.noAccount",
+  "SignInCode.code",
+  "SignInCode.verify",
+  "SignInCode.verifying",
+  "SignInCode.resend",
+  "SignInCode.resending",
+  "SignInCode.resendIn",
+  "SignInCode.otherAddress",
+  "CodeErrors.codeFormat",
+  "CodeErrors.codeWrong",
+  "CodeErrors.codeExpired",
+  "CodeErrors.codeUnavailable",
+];
+
+describe("emailed-code messages (T214)", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every key, and the texts keep their placeholders", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(T214_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+    expect(String(keys.get("SignInCode.sentTo"))).toContain("<email>{email}</email>");
+    expect(String(keys.get("SignInCode.sentTo"))).toContain("{minutes");
+    expect(String(keys.get("SignInCode.resendIn"))).toContain("{seconds");
+    expect(String(keys.get("SignInCode.noAccount")).match(/<link>[^<]+<\/link>/g)).toHaveLength(1);
+  });
+});

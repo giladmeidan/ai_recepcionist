@@ -36,6 +36,21 @@ async function render(locale: string, next?: string | string[]) {
 }
 
 describe("sign-up page", () => {
+  // T214: a title with one line saying what the page does, and the other-page link set apart under a rule.
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)(
+    "has a description under the title and a ruled link line, in %s",
+    async (locale, m) => {
+      const html = await render(locale);
+      expect(html).toContain(
+        `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signUpIntro}</p>`,
+      );
+      expect(html).toMatch(/<\/form><p class="mt-8 border-t border-border pt-6 [^"]*">/);
+    },
+  );
+
   it.each([
     ["he", he],
     ["en", en],

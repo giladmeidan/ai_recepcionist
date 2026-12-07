@@ -3,11 +3,12 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { buttonVariants, Input, Label } from "@aibos/ui";
+import { buttonVariants } from "@aibos/ui";
 import { updatePasswordAction } from "../auth/recovery-actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
 import type { ResetErrorKey, ResetPasswordState } from "../auth/recovery";
 import { Link } from "../i18n/navigation";
+import { PasswordField } from "./password-field";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
@@ -49,12 +50,11 @@ function Fields({
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="password">{t("newPassword")}</Label>
-        <Input
-          ref={passwordRef}
+        <PasswordField
+          label={t("newPassword")}
+          inputRef={passwordRef}
           id="password"
           name="password"
-          type="password"
           autoComplete="new-password"
           minLength={MIN_PASSWORD_LENGTH}
           dir="ltr"

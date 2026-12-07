@@ -101,6 +101,16 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     expect(html).toContain("noValidate");
   });
 
+  it("has a show-password button in the label's row, with the password hidden (T214)", () => {
+    const html = render(locale);
+    expect(html).toMatch(
+      new RegExp(
+        `<label[^>]*for="password"[^>]*>${m.ResetPassword.newPassword}</label><button type="button"[^>]*>${m.AuthLook.showPassword}</button>`,
+      ),
+    );
+    expect(html).toMatch(/<input[^>]*id="password" type="password"/);
+  });
+
   it("carries the verified account id in a hidden field, once", () => {
     const html = render(locale);
     expect(html.match(/<input[^>]*name="account"/g)).toHaveLength(1);

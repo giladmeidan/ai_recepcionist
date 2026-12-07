@@ -1,14 +1,8 @@
 "use server";
 
 import { redirect } from "../i18n/navigation";
-import {
-  cleanCode,
-  codeRequestAnswer,
-  codeVerifyFailure,
-  isPastExpiry,
-  type CodeRequestState,
-  type CodeVerifyState,
-} from "./code";
+import { codeRequestAnswer, codeVerifyFailure } from "./code-answers";
+import { cleanCode, isPastExpiry, type CodeRequestState, type CodeVerifyState } from "./code";
 import { checkEmail, localeOf } from "./form-input";
 import { safeNextPath } from "./next-path";
 import { RESET_FLOOR_MS, waitUntil } from "./recovery";

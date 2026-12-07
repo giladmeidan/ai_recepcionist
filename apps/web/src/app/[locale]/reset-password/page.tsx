@@ -9,6 +9,7 @@ import {
 } from "../../../auth/session";
 import { DEFAULT_NEXT_PATH } from "../../../auth/next-path";
 import { AuthCard } from "../../../components/auth-card";
+import { AuthHeading } from "../../../components/auth-heading";
 import { AuthLink } from "../../../components/auth-link";
 import { HeaderFrame } from "../../../components/header-frame";
 import { ResetPasswordForm } from "../../../components/reset-password-form";
@@ -54,12 +55,12 @@ export default async function ResetPasswordPage({ params }: Props) {
       <HeaderFrame>
         <main>
           <AuthCard>
-            <h1 className="text-2xl font-medium">{t("title")}</h1>
+            <AuthHeading title={t("title")} />
             <p role="alert" className="mt-3 text-small font-medium text-destructive">
               {errors("resetUnavailable")}
             </p>
             {/* A way out of the card: the existing "back to sign in" link (no new copy). */}
-            <p className="mt-6 text-small text-muted-foreground">
+            <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
               {forgot.rich("backToSignIn", {
                 link: (chunks) => (
                   <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>
@@ -81,9 +82,9 @@ export default async function ResetPasswordPage({ params }: Props) {
     <HeaderFrame>
       <main>
         <AuthCard>
-          <h1 className="text-2xl font-medium">{t("title")}</h1>
+          <AuthHeading title={t("title")} />
           {email ? (
-            <p className="mt-3 text-small text-muted-foreground">
+            <p className="mt-2 text-small text-muted-foreground">
               {/* The approved message names the tag and the argument alike (`<email>{email}</email>`),
                 and a rich-text value cannot be both. The tag's function ignores its content and
                 shows the email itself, isolated so it reads left to right inside Hebrew, and wrapped

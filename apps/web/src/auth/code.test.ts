@@ -1,13 +1,8 @@
 import { AuthApiError, AuthRetryableFetchError, AuthUnknownError } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { AuthTimeoutError } from "./auth-timeout";
-import {
-  cleanCode,
-  codeRequestAnswer,
-  codeVerifyFailure,
-  CODE_EXPIRY_S,
-  isPastExpiry,
-} from "./code";
+import { codeRequestAnswer, codeVerifyFailure } from "./code-answers";
+import { cleanCode, CODE_EXPIRY_S, isPastExpiry } from "./code";
 
 describe("cleanCode: exactly 6 ASCII digits once spaces and dashes are gone", () => {
   it.each([
