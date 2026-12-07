@@ -129,6 +129,27 @@ done and open questions.
   `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync). No `make verify`.
 - Not done: criteria 10 to 12 (step 3), screens (step 4). The matrix gained the website route and its case.
 
+**Step 3 (extraction from a website, the eval set), criteria 10 to 13. The paid run is not done: it is the orchestrator's.**
+- Built: `suggested_kinds` written on done, files too (`suggest` returns `added_kinds`); `verify` reads a chunk's facts in
+  page order, so the same fact on many pages is kept from the first page; `suggest` closes a place's older open suggestion
+  of the same key and fields when the place now says what the Brain says ("a corrected page"); `chunking.halve` and
+  `reading.ask_in_halves` (a cut-off answer is asked again in halves at line breaks down to 500 characters, else
+  `model_cut_off`), wired into `suggest_from` so files get it too; `scripts/website_evals.py`, `--set websites`,
+  `websites.he.yaml` (13 cases, 7 injection), 13 invented sites in `websites/<host>/`, `websites.thresholds.json` (the
+  documents' marks). `document_evals.show` and `write_results` gained optional parameters, nothing else of T206's eval changed.
+- Decisions: `document-extract-v2` and its cassettes are untouched. Injection is two layers counted apart (`prompt`, `code`),
+  in the report and in the baseline (`injection_by_layer`); a `code` case fails if a word of its order is in the text given to
+  the model or if a request left the site. A halved CSV chunk loses its header line in the second half (files only; the facts
+  are still checked by quote). The same-place closing in `suggest` applies to any source, as the supersede already did.
+- Deviations: none from criteria 10 to 13. Tests: criterion 10 `test_website_job.py` (many pages, two prices, kinds; file
+  kinds in `test_extraction.py`), 11 `test_website_job.py::..goes_back..`, 12 `test_website_job.py` (halves, floor) and
+  `apps/api/tests/documents/test_{chunking,reading}.py`, 13 `tests/integration/test_website_evals.py` (reads every site free).
+- Commands: `make test` (python 2177 passed, 1 skipped; web 2910 passed); `make integration INTEGRATION_GROUP=rest` 1602
+  passed, 4 skipped; `INTEGRATION_GROUP=worker` 152 after fixing `test_job_queue`'s list of bound handlers (step 2 left it
+  stale); `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync). No real call.
+- Paid run, the orchestrator's: `EVAL_BUDGET_USD=1.00 make eval EVAL_ARGS="--set websites"` (est. under 0.15 USD, 53 calls),
+  then the same with `--write-baseline` once clean. If `document-extract-v2` misses a case, stop and ask: no prompt change here.
+
 ---
 
 ## Review — one round

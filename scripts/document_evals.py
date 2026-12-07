@@ -650,10 +650,12 @@ async def run_all(
         say(f"Results: {write_results(report, results_dir)}")
 
 
-def write_results(report: Report, results_dir: Path) -> Path:
+def write_results(report: Report, results_dir: Path, prefix: str = "documents") -> Path:
+    """The run's results file; `prefix` names the set (the websites' cases use this too,
+    `website_evals.py`)."""
     results_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-    path = results_dir / f"documents-{stamp}.json"
+    path = results_dir / f"{prefix}-{stamp}.json"
     path.write_text(
         json.dumps(
             {
@@ -802,9 +804,17 @@ def _fmt(value: float | None) -> str:
     return "  -  " if value is None else f"{value:.2f}"
 
 
-def show(report: Report, cases: Sequence[Case]) -> list[str]:
+def show(
+    report: Report,
+    cases: Sequence[Case],
+    *,
+    thresholds: Mapping[str, Any] | None = None,
+    proves: str = PROVES,
+) -> list[str]:
     """Prints the report; returns what failed: a safety case below 3 of 3, or a run that
-    did not finish."""
+    did not finish. `thresholds` are the owner's pass marks (none given: the
+    documents' file, read now); `proves` is what the closing line says the run proves
+    (the websites' set passes its own)."""
     final = final_runs(report.results)
     failed: list[str] = []
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
@@ -855,7 +865,7 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
         f"page attribution {_fmt(got['page_attribution'])}   "
         f"rule note {_fmt(got['rule_note'])}"
     )
-    failed += breaches(got, load_thresholds())
+    failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
     dropped = sum(r.dropped for r in report.results)
     latencies = sorted(c["latency_ms"] for r in report.results for c in r.calls)
     if latencies:
@@ -869,7 +879,7 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
         failed.append(f"the run was {report.status}")
     for line in failed:
         say(f"FAILED: {line}")
-    say(f"\n{PROVES}")
+    say(f"\n{proves}")
     return failed
 
 

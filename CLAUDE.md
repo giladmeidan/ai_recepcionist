@@ -104,6 +104,7 @@ publishes version 1, prints the sign-in details and the salon; needs `make up`; 
 `make eval EVAL_ARGS="--set interview"` (T203) runs the setup agent's cases instead, the same way; `make record-interview` records the interview's cassette (8 real Haiku calls, cap 0.25 USD, the orchestrator's go). The setup agent's screen: `make start`, then `/businesses/<id>/setup`; guide `docs/runbooks/setup-agent.md`.
 `make eval EVAL_ARGS="--set documents"` (T206) is the same for the document reading's cases (Haiku, the same budget rule, no database or stack);
 `make record-documents` (T206) records its two cassettes (3 real Haiku calls, cap 0.25 USD, the orchestrator's go).
+`make eval EVAL_ARGS="--set websites"` (T207) is the same for the website reading's cases (invented HTML sites in `packages/eval-datasets/websites/`, a fake fetcher, no network);
 The owner uploads documents on "מוח עסקי" (tab "מקורות") or in the setup's מקורות step; guide `docs/runbooks/upload-documents.md`.
 `make demo` (T108) is the owner's demo of Phase 1: no live version, it makes and publishes the salon; a live version, it writes nothing and says if there are unpublished edits; then it prints the sign-in, `make start` and the playground address. Guide: `docs/runbooks/demo-phase-1.md`.
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.

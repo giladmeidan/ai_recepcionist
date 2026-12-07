@@ -1,0 +1,12 @@
+{
+  "categories": {
+    "services": { "precision": 0.95, "recall": 0.9 },
+    "prices": { "precision": 0.95, "recall": 0.9 },
+    "durations": { "precision": 0.95, "recall": 0.9 },
+    "hours": { "precision": 0.95, "recall": 0.9 },
+    "policies": { "precision": 0.95, "recall": 0.9 },
+    "staff": { "precision": 0.95, "recall": 0.9 },
+    "faqs": { "precision": 0.95, "recall": 0.9 }
+  },
+  "critical_policies": { "precision": 1.0, "recall": 0.9 }
+}
