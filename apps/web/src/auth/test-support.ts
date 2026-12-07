@@ -21,6 +21,7 @@ export const ssr = {
   updateUser: vi.fn(),
   signInWithOtp: vi.fn(),
   verifyOtp: vi.fn(),
+  signInWithOAuth: vi.fn(),
   options: undefined as ClientOptions | undefined,
   createServerClient: vi.fn((_url: string, _key: string, options: ClientOptions) => {
     ssr.options = options;
@@ -36,6 +37,7 @@ export const ssr = {
         updateUser: ssr.updateUser,
         signInWithOtp: ssr.signInWithOtp,
         verifyOtp: ssr.verifyOtp,
+        signInWithOAuth: ssr.signInWithOAuth,
       },
     };
   }),
@@ -56,6 +58,7 @@ export function resetSsr(): void {
     ssr.updateUser,
     ssr.signInWithOtp,
     ssr.verifyOtp,
+    ssr.signInWithOAuth,
   ]) {
     fn.mockReset();
   }
