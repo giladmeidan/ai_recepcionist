@@ -82,6 +82,14 @@ None: decisions 1-6 of the plan cover it. The input edge at 3:1 is heavier than 
 - **Seen, not fixed (other owners):** the 404 (`global-not-found.tsx`) keeps its own outlined language switch, not the ghost-with-globe of every other header; page titles still `text-2xl font-medium`; Brain list mixes Hebrew names into English lines ("suggestion 1 of 2, צבע שורש") (T220). The sidebar's phone menu has no scrim, so the page shows under its edge (ux-reviewer to judge). A full-page capture shows the sticky sidebar only one window tall; scrolled to the end it still covers the window (`nav` top 0, bottom 900).
 - **Ran:** `pnpm --filter @aibos/web run build` passed; `make lint` exit 0; no code changed in this step, so no unit suite.
 
+### Fix pass (builder, 2026-12-08)
+
+- R1 `38d1232` Select wrapper takes `dir` (+test). R3 `9fe99b0` Dialog `busy`: `cancel` prevented, a forced close reopens, focus kept on the dialog (`tabIndex=-1`); markup tested, the handler needs a browser (R2 note kept). R4+U4+headings(a) `f14e88b` foreground on the four soft fills and success on accent pinned; `.text-overline:lang(he)` resets `--tw-tracking` (he 0, en 0.72px measured); h1 1.25, h2 1.35. Headings(b) `03c9a9b` every screen `h1` on `text-h1` (tests updated; 600/28px/35px measured).
+- U2+U3 `55d6824` mark: navy and cobalt facets joined by a `brand-light` step (one Z-like mark), rounder outer corners, same in `icon.svg`; lockup `dir="ltr"`. The owner judges the likeness.
+- U1 `67dd87f` phone menu: `bg-overlay` scrim (nav `max-md:z-overlay`, bar and panel above it), press on it closes, focus leaving the nav closes, Escape anywhere (document listener) closes and refocuses; unit + journey e2e (outside press, Tab past "English", Escape after a press on the panel's padding).
+- U5 `0259dcc` drawing starts at the top edge, box from the window edge to 9rem past the content (panel covers 6rem), `xMinYMid slice`, from `xl` only. Green CSS `96d58af`: `@source not` test files; built CSS has 0 "emerald"/"green".
+- Ran: ui test 16 files 264 passed, typecheck ok; web vitest 120 files 3460 passed; `make lint` 0; `make typecheck` 0; `make imports` 21 kept; `make build` 0; `make e2e` journey+details+playground+setup+suggestions 10 passed. Screenshots (prod build :3100, scratch AuthFrame page, deleted): he/en-390-menu-open, he-1440-dashboard, he-1440/he-390-auth-frame; no horizontal scroll.
+
 ---
 
 ## Review — one round
