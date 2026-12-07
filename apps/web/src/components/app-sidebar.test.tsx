@@ -43,8 +43,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
 
   it("holds, in order: the mark and name, the menu button, the business, the groups, the list, the account link, sign-out, the switch", () => {
     const order = [
-      '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
-      `<span lang="en" class="text-base font-medium">${m.Header.productName}</span>`,
+      '<path d="M11 6.5h8l-8 14H3z" class="fill-primary stroke-primary">',
+      `<span lang="en" class="text-base font-semibold tracking-tight text-foreground">${m.Header.productName}</span>`,
       m.Sidebar.menu,
       "<bdi>Dana &amp; &lt;b&gt;Sons&lt;/b&gt;</bdi>",
       m.Categories.barbershop,

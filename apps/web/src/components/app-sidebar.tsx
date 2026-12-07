@@ -2,10 +2,9 @@
 
 import { useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, cn } from "@aibos/ui";
+import { BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { getPathname, Link, usePathname } from "../i18n/navigation";
-import { ProductMark } from "./app-shell";
 import { LocaleSwitch } from "./locale-switch";
 import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS } from "./sidebar-items";
 import { SignOutButton } from "./sign-out-button";
@@ -50,7 +49,7 @@ export function AppSidebar({
       className="flex w-full flex-col gap-3 border-b px-3.5 py-3 md:w-58 md:shrink-0 md:gap-5 md:border-e md:border-b-0 md:py-5"
     >
       <div className="flex items-center justify-between gap-2 ps-2">
-        <ProductMark productName={header("productName")} />
+        <BrandLogo name={header("productName")} />
         <Button
           variant="secondary"
           className="px-3.5 md:hidden"

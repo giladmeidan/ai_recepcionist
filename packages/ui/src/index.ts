@@ -1,3 +1,4 @@
+export { BrandLogo, BrandMark } from "./components/brand";
 export { Button, buttonVariants } from "./components/button";
 export { Card } from "./components/card";
 export { Checkbox } from "./components/checkbox";

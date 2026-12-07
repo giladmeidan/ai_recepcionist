@@ -31,11 +31,9 @@ describe.each(["he", "en"] as const)("HeaderFrame in %s", (locale) => {
   it("is the app shell's header: the mark, the product name, the language switch, then the page", () => {
     const out = render(locale);
     expect(out.match(/<header\b/g)).toHaveLength(1);
+    expect(out).toContain('<path d="M11 6.5h8l-8 14H3z" class="fill-primary stroke-primary">');
     expect(out).toContain(
-      '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
-    );
-    expect(out).toContain(
-      `<span lang="en" class="text-base font-medium">${he.Header.productName}</span>`,
+      `<span lang="en" class="text-base font-semibold tracking-tight text-foreground">${he.Header.productName}</span>`,
     );
     const other = locale === "he" ? "en" : "he";
     expect(out).toMatch(
@@ -75,10 +73,12 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
   const other = locale === "he" ? "en" : "he";
 
   // A2: no prop, no change. The header is what T073 drew, character for character: its row, the
-  // mark, the name, the switch; nothing wrapped, no group.
+  // logo (the mark and the name, T216's BrandLogo), the switch; nothing wrapped, no group.
   it("without the prop, the header's markup is exactly T073's: the row, the mark and name, the switch", () => {
     const header = headerOf(render(locale));
-    const mark = /<div class="flex items-center gap-2\.5">.*?<\/span><\/div>/s.exec(header)![0];
+    const mark = /<span class="inline-flex items-center gap-2\.5">.*?<\/span><\/span>/s.exec(
+      header,
+    )![0];
     const switchLink = /<a hrefLang=.*?<\/a>/s.exec(header)![0];
     expect(header).toBe(
       '<header class="border-b"><div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3 sm:px-6">' +
@@ -155,7 +155,7 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
     expect(header).toMatch(/<a hrefLang=[^>]*class="[^"]*bg-card[^"]*"/);
     const row = /<header[^>]*><div class="([^"]*)"/.exec(header)![1]!.split(" ");
     expect(row).toEqual(expect.arrayContaining(["flex", "flex-wrap", "justify-between"]));
-    const group = /<\/div><div class="([^"]*)"><a [^>]*href="[^"]*\/account"/.exec(header);
+    const group = /<\/span><div class="([^"]*)"><a [^>]*href="[^"]*\/account"/.exec(header);
     expect(group, "one group around the three controls").not.toBeNull();
     expect(group![1]!.split(" ")).toContain("flex");
     expect(header).not.toMatch(/\border-\d|\border-first|\border-last/);

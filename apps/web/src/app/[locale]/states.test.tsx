@@ -128,12 +128,19 @@ describe("global error", () => {
     expect(html).toContain('role="alert"');
   });
 
+  // The favicon (`app/icon.svg`) is added by Next's metadata, which a client `global-error` does not
+  // get, so the document links it itself.
+  it("links the favicon", () => {
+    const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
+    expect(html).toContain('<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any"/>');
+  });
+
   it("has the app shell's mark and the design's title, and keeps the focus outline off the title only", () => {
     const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
+    expect(html).toContain('<path d="M11 6.5h8l-8 14H3z" class="fill-primary stroke-primary">');
     expect(html).toContain(
-      '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
+      '<span lang="en" class="text-base font-semibold tracking-tight text-foreground">',
     );
-    expect(html).toContain('<span lang="en" class="text-base font-medium">');
     expect(html).toMatch(/<h1 [^>]*class="text-2xl font-medium outline-none"/);
     expect(html).toContain("bg-card");
   });
