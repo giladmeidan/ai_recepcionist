@@ -29,7 +29,7 @@ export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
   if (businesses.length === 0) {
     return (
       <main>
-        <h1 className="text-2xl font-medium">{t("title")}</h1>
+        <h1 className="text-h1">{t("title")}</h1>
         <p className="mt-2 text-muted-foreground">{t("empty")}</p>
         <div className="mt-6">
           <CreateBusinessLink />
@@ -41,7 +41,7 @@ export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
   return (
     <main>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <h1 className="text-2xl font-medium">{t("title")}</h1>
+        <h1 className="text-h1">{t("title")}</h1>
         <CreateBusinessLink />
       </div>
       <ul className="mt-6 flex flex-col gap-5">
@@ -78,7 +78,7 @@ export function BusinessesLoadError({ locale }: { locale: AppLocale }) {
   const t = useTranslations("Businesses");
   return (
     <main>
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {t("loadError")}
       </p>

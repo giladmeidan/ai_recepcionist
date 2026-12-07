@@ -108,7 +108,7 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     expect(html).toContain(messages.NotFound.home);
     expect(html).toContain(`href="${homeHref[locale]}"`);
     // The design's page title: 24 px, weight 500 (also the title of `[locale]/not-found`).
-    expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
+    expect(html).toMatch(/<h1 class="text-h1">/);
   });
 });
 
@@ -141,7 +141,7 @@ describe("global error", () => {
     expect(html).toContain(
       '<span lang="en" class="text-base font-semibold tracking-tight text-foreground">',
     );
-    expect(html).toMatch(/<h1 [^>]*class="text-2xl font-medium outline-none"/);
+    expect(html).toMatch(/<h1 [^>]*class="text-h1 outline-none"/);
     expect(html).toContain("bg-card");
   });
 });

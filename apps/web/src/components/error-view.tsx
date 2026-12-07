@@ -33,7 +33,7 @@ export function ErrorView({
 
   return (
     <main role="alert">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-medium outline-none">
+      <h1 ref={heading} tabIndex={-1} className="text-h1 outline-none">
         {title}
       </h1>
       <p className="mt-2 text-muted-foreground">{description}</p>

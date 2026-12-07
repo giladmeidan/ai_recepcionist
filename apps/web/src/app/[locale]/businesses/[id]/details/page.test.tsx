@@ -193,7 +193,7 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
       shows("owner");
       api[call].mockResolvedValue({ status: "error" });
       const out = await draw(locale);
-      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Details.title}</h1>`);
+      expect(out).toContain(`<h1 class="text-h1">${m.Details.title}</h1>`);
       expect(out).toMatch(/<p role="alert"[^>]*>[^<]+<\/p>/);
       expect(out).toContain(`<a href="${details}"`);
       expect(out).not.toContain("<nav");

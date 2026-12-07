@@ -285,7 +285,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
   return (
     <main className="flex flex-col gap-5">
       <header>
-        <h1 className="text-2xl font-medium">{t("title")}</h1>
+        <h1 className="text-h1">{t("title")}</h1>
         <p className={cn("mt-1 text-sm text-muted-foreground", compact && "max-sm:hidden")}>
           {t("intro")}
         </p>

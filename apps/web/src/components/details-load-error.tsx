@@ -21,7 +21,7 @@ export function DetailsLoadError({
   const businesses = useTranslations("Businesses");
   return (
     <main>
-      <h1 className="text-2xl font-medium">{title}</h1>
+      <h1 className="text-h1">{title}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {text ?? t("loadError")}
       </p>

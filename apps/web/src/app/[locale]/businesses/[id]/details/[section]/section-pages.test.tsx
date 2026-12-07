@@ -191,9 +191,7 @@ describe("an entry", () => {
     const [page, section, entry, retry] = args;
     api.readBrain.mockResolvedValue({ status: "error" });
     const out = await draw(page, section, entry);
-    expect(out).toContain(
-      `<h1 class="text-2xl font-medium">${he.Details.sections.staff.title}</h1>`,
-    );
+    expect(out).toContain(`<h1 class="text-h1">${he.Details.sections.staff.title}</h1>`);
     expect(out).toContain(`href="${path}/${retry}"`);
   });
 });

@@ -7,7 +7,7 @@ export default function HomePage() {
 
   return (
     <main>
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <p className="mt-2 text-muted-foreground">{t("description")}</p>
       <div className="mt-6 flex flex-wrap gap-3">
         <Link href="/sign-in" className={cn(buttonVariants())}>

@@ -25,9 +25,7 @@ export function BusinessLoadError({ id }: { id: string }) {
   return (
     <main>
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">
-        {item.path === "" ? t("errorTitle") : sidebar(item.label)}
-      </h1>
+      <h1 className="text-h1">{item.path === "" ? t("errorTitle") : sidebar(item.label)}</h1>
       <Alert
         tone="danger"
         className="mt-4"

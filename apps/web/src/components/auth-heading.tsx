@@ -3,7 +3,7 @@
 export function AuthHeading({ title, description }: { title: string; description?: string }) {
   return (
     <>
-      <h1 className="text-2xl font-medium">{title}</h1>
+      <h1 className="text-h1">{title}</h1>
       {description ? <p className="mt-2 text-small text-muted-foreground">{description}</p> : null}
     </>
   );

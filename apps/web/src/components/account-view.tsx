@@ -14,7 +14,7 @@ export function AccountDetails({ me }: { me: { id: string; email: string | null 
   return (
     <main>
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-[max-content_1fr]">
         <dt className="text-muted-foreground">{t("email")}</dt>
         <dd>
@@ -46,7 +46,7 @@ export function AccountLoadError({ locale }: { locale: AppLocale }) {
   return (
     <main>
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {t("loadError")}
       </p>

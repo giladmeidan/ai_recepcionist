@@ -93,7 +93,7 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
 
   it("shows the title and one card holding the form, with the server's zone list", async () => {
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
     expect(out.match(/data-slot="card"/g)).toHaveLength(1);
     // Two forms: sign-out in the header, and the create form in the card. Only the create form is
     // inside `<main>`.
@@ -110,7 +110,7 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
   it("Auth unavailable: the error state, with no create form, no redirect and no other check", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
     expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.CreateBusiness.loadError)}</p>`));
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),

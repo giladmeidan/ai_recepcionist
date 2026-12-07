@@ -36,7 +36,7 @@ export function BusinessDashboard({
 
   return (
     <main>
-      <h1 className="text-2xl font-medium wrap-anywhere">
+      <h1 className="text-h1 wrap-anywhere">
         {t.rich("title", { name: () => <bdi>{business.name}</bdi> })}
       </h1>
       {card !== null && (

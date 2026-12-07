@@ -328,7 +328,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     });
     for (const element of [await layout(locale, ID), await page(locale, ID)]) {
       const out = html(locale, element);
-      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Dashboard.errorTitle}</h1>`);
+      expect(out).toContain(`<h1 class="text-h1">${m.Dashboard.errorTitle}</h1>`);
       expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.Dashboard.loadError)}</p>`));
       expect(out).toMatch(
         new RegExp(`<a href="${prefix}/businesses/${ID}"[^>]*>${m.Businesses.retry}</a>`),
@@ -359,7 +359,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
       api.getBusiness.mockResolvedValue({ status: "error" });
       at.path = `${prefix}/businesses/${ID.toUpperCase()}${subpath}`;
       const out = html(locale, await layout(locale, ID));
-      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Sidebar.details}</h1>`);
+      expect(out).toContain(`<h1 class="text-h1">${m.Sidebar.details}</h1>`);
       expect(out).not.toContain(`>${m.Dashboard.errorTitle}<`);
       expect(out).toContain(`<a href="${prefix}/businesses/${ID}${retry}"`);
       expect(brainApi.readBrain).not.toHaveBeenCalled();

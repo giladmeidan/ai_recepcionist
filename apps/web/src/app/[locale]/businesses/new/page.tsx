@@ -36,7 +36,7 @@ function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
   return (
     <main className="mx-auto w-full max-w-xl">
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {loadError}
       </p>
@@ -57,7 +57,7 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
   return (
     <main className="mx-auto w-full max-w-xl">
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">{t("title")}</h1>
+      <h1 className="text-h1">{t("title")}</h1>
       <Card className="mt-6 sm:p-8">
         {/* The zone list is computed here, on the server, and passed down: the browser's own list
             can differ, and the action checks against this one. */}

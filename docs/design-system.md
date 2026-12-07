@@ -126,7 +126,7 @@ through `text-display`; `font-bold` and heavier (and anything below 400) fail `d
 | Class | Size | Line height | Weight | Tracking | Use |
 |---|---|---|---|---|---|
 | `text-display` | 44 px (2.75rem) | 1.15 | 700 | -0.02em | The editorial headline of the sign-in frame. The only 700 |
-| `text-h1` | 28 px (1.75rem) | 1.25 | 600 | -0.01em | A page title (`PageHeader`) |
+| `text-h1` | 28 px (1.75rem) | 1.25 | 600 | -0.01em | A page title (`PageHeader`, and every screen's `h1`) |
 | `text-h2` | 20 px (1.25rem) | 1.35 | 600 | -0.005em | A section or dialog title |
 | `text-h3` | 16 px (1rem) | 1.5 | 600 | 0 | A card or empty-state title |
 | `text-body` | 16 px | 1.6 | 400 | 0 | Body text where it must be explicit |
