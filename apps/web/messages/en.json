@@ -102,6 +102,14 @@
     "codeExpired": "That code has expired. Ask for a new one.",
     "codeUnavailable": "Signing in with a code is unavailable right now. Try again in a moment."
   },
+  "Google": {
+    "button": "Continue with Google",
+    "pending": "Opening Google…",
+    "or": "or",
+    "startUnavailable": "Continuing with Google isn't available right now. Use another way, or try again in a moment.",
+    "noticeGoogle": "We couldn't sign you in with Google. Try again, or use another way.",
+    "noticeUnavailable": "Signing in with Google is unavailable right now. Try again in a moment, or use another way."
+  },
   "Account": {
     "pageTitle": "My account – AI Business OS",
     "title": "My account",
