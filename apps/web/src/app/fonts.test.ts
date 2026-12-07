@@ -22,15 +22,17 @@ vi.mock("next/font/google", () => {
 describe("fonts", () => {
   beforeEach(() => vi.resetModules());
 
-  it("loads Inter for Latin at 400, 500, 600 and 700, with no metric fallback", async () => {
+  it("loads Inter for Latin at 400, 500, 600 and 700, with no fallback face", async () => {
     await import("./fonts");
     expect(calls.inter).toHaveBeenCalledTimes(1);
     // No "Inter Fallback" (a local Arial, which has Hebrew letters): a Hebrew letter must pass
-    // over Inter to Heebo, the next family in --font-sans.
+    // over Inter to Heebo, the next family in --font-sans. Webpack needs `adjustFontFallback: false`
+    // for that, Turbopack an explicit `fallback`.
     expect(calls.inter).toHaveBeenCalledWith({
       subsets: ["latin"],
       weight: ["400", "500", "600", "700"],
       display: "swap",
+      fallback: [],
       adjustFontFallback: false,
       variable: "--font-inter",
     });

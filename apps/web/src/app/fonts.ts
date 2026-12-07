@@ -11,10 +11,13 @@ import { Heebo, IBM_Plex_Mono, Inter } from "next/font/google";
 // listed weight, so the list costs no extra download; it keeps the browser from drawing a weight the
 // design does not use (docs/references/web-i18n-rtl.md, 2026-12-08).
 //
-// `--font-sans` (packages/ui/src/styles/globals.css) is Inter, then Heebo. Inter's subset is Latin
-// only and `adjustFontFallback: false` drops its "Inter Fallback" face (a local Arial with no
-// unicode-range, which has Hebrew letters and would catch them), so a Hebrew letter passes over Inter
-// to Heebo. Heebo keeps its metric fallback.
+// `--font-sans` (packages/ui/src/styles/globals.css) is Inter, then Heebo. Every Inter face has a
+// unicode-range with no Hebrew in it, so a Hebrew letter passes over Inter to Heebo, as long as Inter
+// brings no "Inter Fallback" face: next/font makes that a local Arial with no unicode-range, and Arial
+// has Hebrew letters, so it would catch them before Heebo. Webpack drops the face for
+// `adjustFontFallback: false`; Turbopack (what `next build` uses) still adds one unless `fallback` is
+// given, so both are set. `make build` then writes `--font-inter: "Inter"` alone (checked 2026-12-08,
+// docs/references/web-i18n-rtl.md). Heebo keeps its metric fallback.
 //
 // `next/font` reads these calls at compile time, so every option is written out as a literal; a
 // shared object spread into the calls would be refused.
@@ -22,6 +25,7 @@ export const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   display: "swap",
+  fallback: [],
   adjustFontFallback: false,
   variable: "--font-inter",
 });
