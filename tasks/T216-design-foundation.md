@@ -50,6 +50,15 @@ None: decisions 1-6 of the plan cover it. The input edge at 3:1 is heavier than 
 
 ## Build log — written by `builder`
 
+### Step 1 — tokens, fonts, guards, logo (builder, 2026-12-08)
+
+- **What:** light tokens in `globals.css` at the brief's values (none refined; every pair passed), plus brand, success (cobalt), popover, `--overlay`, type scale `text-display`/`h1`/`h2`/`h3`/`body`/`small`/`caption`/`overline` (700 only on display), radius lg 10 / xl 12 / 2xl 16 / `panel` 20 (`tile` kept), shadows xs-lg, `--duration-*` (classes `duration-fast|base|slow`), `ease-standard|enter|exit`, `--z-*` (classes `z-sticky` ... `z-toast`), reduced motion off globally. `cn()` knows the new steps. Inter + Heebo + Plex Mono. design-rules: semibold allowed, bold+ refused, no emerald/green. `BrandMark`/`BrandLogo` replace `ProductMark`; `app/icon.svg`.
+- **Decisions:** accent-border `#BFD0F7` (brief gave none; selection colour). Contrast lowest: muted-foreground on muted 4.92, warning on background 5.11, brand on accent 5.11, input on background 3.06.
+- **Finding:** Turbopack ignores `adjustFontFallback: false` and still adds "Inter Fallback" (local Arial, no unicode-range: it would draw Hebrew in Arial, not Heebo). `fallback: []` stops it; checked in a built CSS (`--font-inter:"Inter"`). Recorded in `docs/references/web-i18n-rtl.md` with the favicon finding: Next links `icon.svg` on pages and `global-not-found`, not on the client `global-error`, which now links it itself.
+- **Outside the list (minimal):** `apps/web/src/test-support/next-font-google.ts` (font stand-in), `apps/web/README.md` and `docs/design/README.md` font lines, `states.test.tsx` (pinned the old mark).
+- **Left for the screen tasks:** "emerald" in comments/test names only, in `auth-link.tsx`, `all-businesses-link.test.tsx`, `sign-up/page.test.tsx`.
+- **Ran:** `pnpm --filter @aibos/ui test` 201 passed; `typecheck` ok; web vitest all 119 files, 3451 passed; `make lint` exit 0; `make typecheck` exit 0; `make build` passed (twice, for the font check).
+
 ---
 
 ## Review — one round
