@@ -137,7 +137,9 @@ describe("global error", () => {
 
   it("has the app shell's mark and the design's title, and keeps the focus outline off the title only", () => {
     const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
-    expect(html).toContain('<path d="M11 6.5h8l-8 14H3z" class="fill-primary stroke-primary">');
+    expect(html).toContain(
+      '<path d="M13.5 6.5H20L8.1 20.5H4.6q-3 0-1.06-2.29z" class="fill-primary stroke-primary">',
+    );
     expect(html).toContain(
       '<span lang="en" class="text-base font-semibold tracking-tight text-foreground">',
     );

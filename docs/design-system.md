@@ -58,7 +58,7 @@ re-coloured without edits. Light only: `color-scheme: light`, no `.dark` class, 
 | `primary-foreground` | `#FFFFFF` | Text on navy |
 | `brand` | `#245BDB` | Cobalt: links, the active marker, the brand |
 | `brand-hover` | `#1D4BB8` | Hover of a cobalt link |
-| `brand-light` | `#4679E8` | The logo's facet on a navy surface. Decorative only, never text |
+| `brand-light` | `#4679E8` | The logo's step, and its facet on a navy surface. Decorative only, never text |
 | `brand-foreground` | `#FFFFFF` | Text on cobalt |
 | `accent` | `#EAF0FD` | The soft cobalt fill: the current sidebar item, the current account link, the brand badge, an empty state's icon tile |
 | `accent-foreground` | `#1D4BB8` | Text on it |
@@ -257,15 +257,19 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
 
 `packages/ui/src/components/brand.tsx`, server-safe:
 
-- `BrandMark`: two slanted, rounded parallelograms, navy above (`fill-primary`) and cobalt below (`fill-brand`),
-  offset. Props: `size` (px, default 24), `tone`, `className`. Decorative (`aria-hidden`).
+- `BrandMark`: two slanted, rounded parallelograms, navy at the upper left (`fill-primary`) and cobalt at the lower
+  right (`fill-brand`), offset, joined where they overlap in height by a light cobalt step (`fill-brand-light`) along
+  the same slant, so they read as one Z-like mark; the two outer corners are rounder. Props: `size` (px, default
+  24), `tone`, `className`. Decorative (`aria-hidden`).
 - `BrandLogo`: the mark and the product name, passed in by the caller from the locale files (`Header.productName`),
-  in a `lang="en"` span, 16 px semibold, `gap-2.5`. Props: `name`, `size`, `tone`, `className`.
-- `tone="light"` (default) for a light surface; `tone="dark"` for a navy one: white (`fill-primary-foreground`) and
-  the light cobalt (`fill-brand-light`).
+  in a `lang="en"` span, 16 px semibold, `gap-2.5`. The lockup is `dir="ltr"`: the mark is left of the name on a
+  Hebrew page too (the mockup); the lockup itself still sits at the start. Props: `name`, `size`, `tone`, `className`.
+- `tone="light"` (default) for a light surface; `tone="dark"` for a navy one: white (`fill-primary-foreground`), the
+  light cobalt (`fill-brand-light`) and a cobalt step (`fill-brand`).
 - Never mirrored, never recoloured by hand, never in a gradient.
-- **Favicon** `apps/web/src/app/icon.svg` (Next's file convention): the same two shapes. A static image, so it is the
-  one file besides the token file with hex values (`#14284b`, `#245bdb`; on a dark browser tab white and `#4679e8`).
+- **Favicon** `apps/web/src/app/icon.svg` (Next's file convention): the same three shapes. A static image, so it is
+  the one file besides the token file with hex values (`#14284b`, `#245bdb`, the step `#4679e8`; on a dark browser
+  tab the dark tone's white, `#4679e8` and `#245bdb`).
   `global-error.tsx` links it itself, because Next does not add it to the client error page.
 
 ```tsx

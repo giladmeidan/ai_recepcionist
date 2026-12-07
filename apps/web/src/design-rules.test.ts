@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // The design's rules, kept by a scan of the source (like physical-classes.test.ts), so a screen cannot
 // quietly drift from the tokens:
 //  - a colour is a token, never a hex value (the one file that defines them is exempt; the favicon,
-//    `app/icon.svg`, is a static image with its own two hex colours, and only .ts, .tsx and .css
+//    `app/icon.svg`, is a static image with its own hex colours, and only .ts, .tsx and .css
 //    files are scanned);
 //  - weights are 400, 500 and 600 (`font-normal`, `font-medium`, `font-semibold`); 700 comes only
 //    through the display heading's `text-display` token, so `font-bold` and heavier are refused, and

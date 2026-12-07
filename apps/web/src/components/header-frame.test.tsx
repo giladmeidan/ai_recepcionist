@@ -31,7 +31,9 @@ describe.each(["he", "en"] as const)("HeaderFrame in %s", (locale) => {
   it("is the app shell's header: the mark, the product name, the language switch, then the page", () => {
     const out = render(locale);
     expect(out.match(/<header\b/g)).toHaveLength(1);
-    expect(out).toContain('<path d="M11 6.5h8l-8 14H3z" class="fill-primary stroke-primary">');
+    expect(out).toContain(
+      '<path d="M13.5 6.5H20L8.1 20.5H4.6q-3 0-1.06-2.29z" class="fill-primary stroke-primary">',
+    );
     expect(out).toContain(
       `<span lang="en" class="text-base font-semibold tracking-tight text-foreground">${he.Header.productName}</span>`,
     );
@@ -78,9 +80,10 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
   // white with a 64 px row.
   it("without the prop, the header's markup is exactly T073's: the row, the mark and name, the switch", () => {
     const header = headerOf(render(locale));
-    const mark = /<span class="inline-flex items-center gap-2\.5">.*?<\/span><\/span>/s.exec(
-      header,
-    )![0];
+    const mark =
+      /<span dir="ltr" class="inline-flex items-center gap-2\.5">.*?<\/span><\/span>/s.exec(
+        header,
+      )![0];
     const switchLink = /<a hrefLang=.*?<\/a>/s.exec(header)![0];
     expect(header).toBe(
       '<header class="border-b bg-card"><div class="mx-auto flex min-h-16 w-full max-w-3xl items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">' +

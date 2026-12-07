@@ -80,8 +80,9 @@ component: [`docs/design-system.md`](../../docs/design-system.md).
   starts. `ConfirmDialog`: cancel and confirm, the confirm `primary` or `destructive` (then the focus
   starts on cancel), `loading` while the action runs: the dialog is then `busy` (Escape does not
   close it; the focus stays on the dialog). Opening, Escape and the focus return need a browser: the first screen that uses it proves them in its e2e spec.
-- `brand.tsx`: `BrandMark` (two slanted facets, navy and cobalt, never mirrored; `tone="dark"` for a
-  navy surface) and `BrandLogo` (the mark and the product name passed in, `lang="en"`).
+- `brand.tsx`: `BrandMark` (two slanted facets, navy and cobalt, joined by a light cobalt step into one
+  mark, never mirrored; `tone="dark"` for a navy surface) and `BrandLogo` (the mark and the product name
+  passed in, `lang="en"`, the lockup `dir="ltr"` so the mark is left of the name in Hebrew too).
 
 Documented only, not built (no screen needs them yet): toast, drawer, tooltip, pagination, date and
 time inputs.
