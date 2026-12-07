@@ -8,6 +8,10 @@ dependencies = [
   "fastapi>=0.165,<0.166",
   # T206: the Storage adapter (core/storage.py); already locked for the tests.
   "httpx>=0.29,<0.30",
+  # T207: the guarded fetch adapter (core/fetch.py) builds httpcore's connection pool itself, so
+  # that every connection is checked. It is httpx's own locked dependency; declared here because
+  # the code imports it. Not `httpcore2`, which is the other SDK's.
+  "httpcore>=1.0.9,<2",
   "pydantic>=2.14,<3",
   "pydantic-settings>=2.16,<3",
   "procrastinate>=3.12,<3.13",

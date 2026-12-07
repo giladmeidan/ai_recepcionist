@@ -176,3 +176,33 @@ def t206_applied(database: str) -> bool:
     if not applied and t206_required():
         pytest.fail(T206_ABSENT + " (CI or REQUIRE_T206 is set)")
     return applied
+
+
+# --- T207: a website as a source, the job role's page and count writes --------------
+
+T207_ABSENT = (
+    "the T207 migration is not applied to this database (a skip is not a pass)"
+)
+
+
+def t207_required() -> bool:
+    """True where an unapplied T207 migration is a failure, not a pass or a skip: CI,
+    and the merge window (`REQUIRE_T207=1`), as T206's gate is (its review Q4)."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_T207")
+
+
+def t207_applied(database: str) -> bool:
+    """T207's migration (`knowledge_sources.address`, `pages_not_read`,
+    `suggested_kinds`, the job role's page inserts and count updates) is on `database`.
+    It applies in one transaction, so one column says it. Tests that pin a shape it
+    changed accept the older one where it is not applied: `real` until the merge window.
+    Where `t207_required()`, an unapplied database FAILS the test."""
+    applied = psql(
+        database,
+        "select exists (select from pg_attribute where "
+        "attrelid = to_regclass('public.knowledge_sources') and attname = 'address' "
+        "and not attisdropped)",
+    ) == ["t"]
+    if not applied and t207_required():
+        pytest.fail(T207_ABSENT + " (CI or REQUIRE_T207 is set)")
+    return applied

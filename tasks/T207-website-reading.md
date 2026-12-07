@@ -116,6 +116,19 @@ done and open questions.
   60 s a reading) at small injected values (page) and a fake clock (reading); the defaults are asserted.
 - Not done in step 1 (by design): ADR-027, route, job, migration, screens.
 
+**Step 2 (migration, route, job, stalled jobs), criteria 6 to 9, ADR-027.**
+- Built: migration `20261207100000_website_sources.sql` (address, pages_not_read, suggested_kinds; job grants of question 2);
+  route `POST /sources/website` and the `GET` additions; job `sources.read_website` (`website_job.py`, bound in the worker)
+  with pages and counts in one side transaction; T066 sweep (`recover_stalled_jobs`, at start and every 60 s); ADR-027 and notes.
+- Decisions: `httpcore` declared (lock gains only that line); a file-link start address fails `website_not_html`; the job closes
+  the fetcher once per reading (`FetchPort.aclose`); `suggest_from` and `Counts` made public in `extract.py` so a website reuses
+  the extraction; the web `REFUSAL_OF` map gained the two new codes (words come with step 4). No queue migration needed.
+- Deviations: BEFORE_PILOT's T066 row is not removed (the orchestrator edits the board and that file).
+- Commands: `make tenant-isolation` 1016 passed, 3 skipped (the sources routes' cases on `real`, declared until the window);
+  focused integration, api and workers tests 2456 passed, 1 skipped; `make test` 2170 passed, 1 skipped, web 2910 passed;
+  `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync). No `make verify`.
+- Not done: criteria 10 to 12 (step 3), screens (step 4). The matrix gained the website route and its case.
+
 ---
 
 ## Review — one round

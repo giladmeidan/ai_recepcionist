@@ -216,6 +216,16 @@ async def test_the_start_page_leaving_the_site_fails_the_reading() -> None:
     assert "https://other.example/" not in fake.requests
 
 
+async def test_a_start_address_that_is_a_file_link_is_not_html_and_not_off_domain() -> (
+    None
+):
+    """Orchestrator decision on step 1: `/menu.pdf` is a file, not a page of another
+    site, so the owner is told the address is not a web page."""
+    fake = site(_=html("x"))
+    assert await fails(fake, "dana.example/menu.pdf") is WebsiteCode.NOT_HTML
+    assert fake.requests == []  # nothing was asked for, not even robots.txt
+
+
 # --- robots.txt ---------------------------------------------------------------
 
 

@@ -206,8 +206,10 @@ class _Scope:
         self.hosts = {self.base, f"www.{self.base}"}
         self.https_only = address.scheme == "https"
 
-    def canonical(self, url: str) -> str | None:
-        """The page's one spelling, or None if it is not in scope or not a page."""
+    def canonical(self, url: str, *, files: bool = False) -> str | None:
+        """The page's one spelling, or None if it is not in scope or not a page. With
+        `files`, a link to a file is not refused here (the start address, which the
+        reading then fails as `website_not_html`)."""
         try:
             parts = urlsplit(url)
             port = parts.port
@@ -229,7 +231,11 @@ class _Scope:
             return None
         path = quote(parts.path or "/", safe=_URL_SAFE)
         name = path.rsplit("/", 1)[-1]
-        if "." in name and name.rpartition(".")[2].lower() in _FILE_SUFFIXES:
+        if (
+            not files
+            and "." in name
+            and name.rpartition(".")[2].lower() in _FILE_SUFFIXES
+        ):
             return None
         query = f"?{quote(parts.query, safe=_URL_SAFE + '?')}" if parts.query else ""
         return f"{parts.scheme}://{host}{path}{query}"
@@ -266,9 +272,11 @@ async def read_website(
     less than the site holds (see `pages_not_read`)."""
     began = clock()
     scope = _Scope(address)
-    start = scope.canonical(address.url)
+    start = scope.canonical(address.url, files=True)
     if start is None:  # an address that passed `normalize_address` always is in scope
         raise WebsiteFailure(WebsiteCode.OFF_DOMAIN)
+    if scope.canonical(start) is None:  # in scope, but a file, not a page
+        raise WebsiteFailure(WebsiteCode.NOT_HTML)
 
     def remaining() -> float:
         return MAX_SECONDS - (clock() - began)

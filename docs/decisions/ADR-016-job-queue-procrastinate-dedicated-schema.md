@@ -4,6 +4,8 @@
 
 Accepted, 28 November 2026; 'Worker role' and 'Open for T019' superseded by ADR-018. Supersedes ADR-006.
 
+T207, 7 December 2026 (ADR-027): stalled-job recovery is built, in the worker and not as a Procrastinate periodic task (it has no `business_id`): at start and every 60 s a worker retries the jobs whose worker's heartbeat is 30 s old or gone, under an advisory lock; a lost run counts as an attempt and a job at its `max_attempts` ends `failed`. Handlers stay idempotent; delivery is at-least-once.
+
 ## Context
 
 ADR-006 chose a Postgres job queue behind `JobQueuePort`, with Procrastinate as the candidate to confirm in a Phase 0 spike (T011). The spike ran against Procrastinate 3.12.0 on Postgres 17 and psycopg 3.3: enqueue in the caller's transaction, a non-`public` schema, retries, an unknown task and a per-job business scope all work with the public API only (`docs/references/job-queue.md`). The library says it is looking for maintainers; it still had 3 releases in the last 10 weeks. Supabase's default grants give `anon` and `authenticated` ALL on new tables in `public`, and PostgREST exposes `public`.

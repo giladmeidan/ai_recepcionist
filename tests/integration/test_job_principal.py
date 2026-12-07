@@ -907,6 +907,7 @@ def test_run_process_passes_its_job_role_down_and_defaults_to_aibos_job(
 async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
     monkeypatch: pytest.MonkeyPatch, settings: Settings
 ) -> None:
+    from aibos_api.core.jobs.procrastinate_adapter import StalledSweep
     from aibos_workers import worker
 
     opened: list[str] = []
@@ -923,6 +924,9 @@ async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
 
         async def close(self) -> None:
             return None
+
+        async def recover_stalled_jobs(self) -> Any:
+            return StalledSweep()
 
         async def run_worker(self, *args: Any, **kwargs: Any) -> None:
             return None
@@ -944,5 +948,6 @@ async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
         job_role="t047j_abcd1234",
         shutdown_timeout=1.0,
         handlers=worker.HANDLERS,
+        sweep_interval=60.0,
     )
     assert opened == ["t047j_abcd1234"]

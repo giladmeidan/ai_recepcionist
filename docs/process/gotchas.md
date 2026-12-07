@@ -55,6 +55,12 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   defaults spelled with `pg_catalog` names (ADR-026). A test that pins a table's shape accepts the older one where
   `t206_applied(database)` is false (`real`, until the window); under `CI` or `REQUIRE_T206=1` that is a failure, and
   so is a declared-absent skip of the two new tables.
+- T207's migration (`website_sources`) is applied to the throwaway database with the others; a test that pins the job role's
+  grants or `knowledge_sources`' shape accepts the older one where `t207_applied(database)` is false (`real`, until the
+  window); under `CI` or `REQUIRE_T207=1` that is a failure. Never apply it to the shared stack before the window.
+- The worker sweeps stalled jobs at its start and every 60 s (T066): a test that leaves a job `doing` with a dead worker
+  row sees it run again at the next start. Tests that start a worker on purpose against a stale job set the heartbeat
+  themselves (`tests/integration/test_worker_process.py`).
 - Merge window for a migration: other sessions hold their stack runs; apply it; run the zero-skip suite with the
   `REQUIRE_*` flags ([testing](testing.md)), with `JWT_SECRET` exported from
   `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; tell the sessions to bring `main` in.

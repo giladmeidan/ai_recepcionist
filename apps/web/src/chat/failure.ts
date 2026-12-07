@@ -88,6 +88,9 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   file_unreadable: "unavailable",
   upload_in_progress: "unavailable",
   upload_limit: "unavailable",
+  // T207: the website reading's own codes get their words on the sources screen (step 4).
+  address_invalid: "unavailable",
+  website_in_progress: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",

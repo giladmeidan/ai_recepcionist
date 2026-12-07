@@ -31,8 +31,9 @@ import asyncio
 import datetime
 import logging
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -40,6 +41,7 @@ from sqlalchemy import text
 
 from aibos_api.core.jobs.port import JobContext, PermanentJobError
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.models import Source
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     BudgetExceeded,
@@ -181,12 +183,20 @@ async def extract_source(
         )
         if not (permanent or last):
             raise  # the queue runs the second attempt
-        await _fail(context, source_id, code)
+        await fail(context, source_id, code)
         raise PermanentJobError(code) from None
+    await finish(context, source_id, result)
+
+
+async def finish(context: JobContext, source_id: uuid.UUID, result: "Counts") -> None:
+    """The source is `done` with its counts, and `knowledge_source.read` is written, in
+    the attempt's own transaction (the suggestions are in it too)."""
+    business_id = context.business_id
     done = await context.session.execute(
         _DONE,
         {
-            **where,
+            "business_id": business_id,
+            "id": source_id,
             "suggested": result.suggested,
             "known": result.known,
             "dropped": result.dropped,
@@ -212,7 +222,7 @@ async def extract_source(
 
 
 @dataclass(frozen=True)
-class _Counts:
+class Counts:
     suggested: int
     known: int
     dropped: int
@@ -225,7 +235,7 @@ async def _read(
     source: _Source,
     payload: ExtractPayload,
     llm: SinkBinder | None,
-) -> _Counts:
+) -> Counts:
     """Steps 3 and 4: the model's facts, what code keeps, and what `suggest` adds."""
     if llm is None:
         raise LLMConfigurationError("the job has no model")
@@ -240,6 +250,30 @@ async def _read(
         pages=tuple(Page(number=row[0], text=row[1]) for row in pages),
         pages_without_text=0,
     )
+    return await suggest_from(
+        context,
+        llm,
+        document,
+        source=Source.FILE,
+        name=source.name,
+        read_on=source.uploaded_on,
+        places=None,
+    )
+
+
+async def suggest_from(
+    context: JobContext,
+    llm: SinkBinder,
+    document: ParsedDocument,
+    *,
+    source: Literal[Source.FILE, Source.WEBSITE],
+    name: str,
+    read_on: datetime.date,
+    places: Mapping[int, str] | None,
+) -> Counts:
+    """The model's facts for every chunk of `document`, what code keeps of them and what
+    `suggest` adds. A file's suggestions say their page number; a website's (`places`:
+    page number to the page's address) say the address."""
     port = llm.with_sinks(persisting_sinks(context.side_transaction))
 
     async def ask(chunk: Chunk) -> Extraction:
@@ -254,9 +288,11 @@ async def _read(
         # A few chunks at a time (review C3): ten dense chunks one by one could pass
         # the attempt's 300 s.
         parts = await read_chunks(chunk_document(document), ask)
-    verified = verify(parts, file_name=source.name, uploaded_on=source.uploaded_on)
+    verified = verify(
+        parts, file_name=name, uploaded_on=read_on, source=source, places=places
+    )
     result = await suggest(context.session, context.business_id, verified.suggestions)
-    return _Counts(
+    return Counts(
         suggested=len(result.added),
         known=result.known + len(result.waiting),
         dropped=verified.dropped,
@@ -265,7 +301,7 @@ async def _read(
     )
 
 
-async def _fail(context: JobContext, source_id: uuid.UUID, code: str) -> None:
+async def fail(context: JobContext, source_id: uuid.UUID, code: str) -> None:
     """The source is `failed` with its code, in a side transaction: the attempt's own
     is about to be rolled back."""
     async with context.side_transaction() as side:

@@ -244,14 +244,18 @@ def verify(
     *,
     file_name: str,
     uploaded_on: datetime.date,
+    source: Literal[Source.FILE, Source.WEBSITE] = Source.FILE,
+    places: Mapping[int, str] | None = None,
 ) -> Verified:
-    """The suggestions of every chunk's extraction that pass, and the rest counted."""
+    """The suggestions of every chunk's extraction that pass, and the rest counted.
+    `file_name` is the source's name (a file's name, a website's host). A fact's place
+    is its page number, or `places[page]` for a website (the page's address)."""
     out = Verified()
     seen: set[tuple[EntryKind, str | None, str]] = set()
     for chunk, extraction in parts:
         pages = {page.number: normal(page.text) for page in chunk.pages}
         for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
-            made = _one(fact, pages, file_name, uploaded_on)
+            made = _one(fact, pages, file_name, uploaded_on, source, places)
             if made is None:
                 out.dropped += 1
                 continue
@@ -275,6 +279,8 @@ def _one(
     pages: Mapping[int, str],
     file_name: str,
     uploaded_on: datetime.date,
+    source: Literal[Source.FILE, Source.WEBSITE],
+    places: Mapping[int, str] | None,
 ) -> tuple[Suggestion, int] | None:
     kind = KINDS.get(fact.kind.strip().lower())
     if kind is None:
@@ -302,9 +308,9 @@ def _one(
         suggestion = Suggestion(
             kind=kind,
             fields=fields,
-            source=Source.FILE,
+            source=source,
             source_name=file_name,
-            source_place=str(page),
+            source_place=str(page) if places is None else places[page],
             quote=quote,
             source_date=uploaded_on,
             source_date_kind=DateKind.READ,

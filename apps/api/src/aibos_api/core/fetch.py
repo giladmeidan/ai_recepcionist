@@ -90,6 +90,11 @@ class FetchPort(Protocol):
         can only shorten the port's own limit for the page. Raises `FetchError`."""
         ...
 
+    async def aclose(self) -> None:
+        """Give back what the port holds (open connections). The caller of one reading
+        calls it once, whatever the reading's end (T207)."""
+        ...
+
 
 def vet_head(
     *,
@@ -388,6 +393,10 @@ class FakeFetcher:
     limits: FetchLimits = FetchLimits()
     on_fetch: Callable[[str], None] | None = None
     requests: list[str] = field(default_factory=list)
+    closed: int = 0  # how many times `aclose` was called
+
+    async def aclose(self) -> None:
+        self.closed += 1
 
     def page(
         self,

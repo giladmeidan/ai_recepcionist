@@ -120,9 +120,15 @@ signals with a 1 to 3 s bound, `tests/integration/test_worker_process.py`):
 - **SIGKILL** (or a crash, or a container host's kill after its grace period) also leaves the
   running job `doing` and the worker row. Postgres rolls back the handler's open transaction. The
   next worker start deletes only worker rows whose heartbeat is older than 30 s (the job's
-  `worker_id` then becomes NULL) and fetches only `todo` jobs, so **nothing retries a job left
-  `doing` yet**: it stays `doing` until stalled-job recovery exists (proposed row "Stalled-job
-  recovery (from T053)"). Find such jobs with the query in section 3 (`status = 'doing'`).
+  `worker_id` then becomes NULL) and fetches only `todo` jobs, so the job would stay `doing`; since
+  T207 (T066, ADR-027) the worker **sweeps stalled jobs**: at its start, before it fetches anything,
+  and every 60 s while it serves (a `--drain` run sweeps once, at its start), it retries each job
+  whose worker's heartbeat is older than 30 s or whose worker row is gone. The lost run counts as an
+  attempt; a job already at its `max_attempts` is finished `failed` and not run again. Each sweep
+  logs `recovered stalled jobs` with the ids retried and failed. Two workers sweeping at once is
+  safe: one takes an advisory lock and the other skips that round. Handlers are idempotent, so a
+  job that was only slow (no heartbeat for 30 s) may run twice. Find jobs that are still `doing`
+  with the query in section 3 (`status = 'doing'`).
 
 **A signal during startup.** A signal before `worker started` (the startup checks, up to 8 s for
 the preflight and up to 3 s for the pool, then Procrastinate's own registration of the worker,

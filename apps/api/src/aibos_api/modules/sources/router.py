@@ -62,7 +62,12 @@ from aibos_api.modules.identity.service import (
 )
 from aibos_api.modules.sources import service
 from aibos_api.modules.sources.gate import UploadGate
-from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_api.modules.sources.jobs import (
+    EXTRACT,
+    READ_WEBSITE,
+    ExtractPayload,
+    ReadWebsitePayload,
+)
 from aibos_api.modules.sources.limits import (
     CONTENT_TYPES,
     MAX_BYTES,
@@ -75,7 +80,14 @@ from aibos_api.modules.sources.parsing import (
     clean_file_name,
     read_document,
 )
-from aibos_api.modules.sources.schemas import SourceList, SourceView, UploadedSource
+from aibos_api.modules.sources.schemas import (
+    SourceList,
+    SourceStatus,
+    SourceView,
+    UploadedSource,
+    WebsiteRequest,
+)
+from aibos_api.modules.sources.website import AddressInvalid, normalize_address
 
 _log = logging.getLogger("aibos_api.modules.sources")
 
@@ -127,6 +139,41 @@ _UPLOAD: dict[int | str, dict[str, Any]] = {
         "model": ErrorEnvelope,
         "description": (
             "unavailable (Storage or the job queue cannot take it; nothing was kept), "
+            "auth_unavailable or database_unavailable."
+        ),
+    },
+}
+_WEBSITE: dict[int | str, dict[str, Any]] = {
+    **BUSINESS_RESPONSES,
+    **ROLE_RESPONSES,
+    200: {
+        "model": UploadedSource,
+        "description": (
+            "The same address is queued or being read (`duplicate`, no new job), or "
+            "had failed or stalled and is queued again."
+        ),
+    },
+    400: {
+        "model": ErrorEnvelope,
+        "description": "address_invalid. Nothing was stored.",
+    },
+    409: {
+        "model": ErrorEnvelope,
+        "description": (
+            "website_in_progress: another website of this business is queued or being "
+            "read (one that is stalled does not count)."
+        ),
+    },
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            "upload_limit (50 new sources a day, in the business's time zone)."
+        ),
+    },
+    503: {
+        "model": ErrorEnvelope,
+        "description": (
+            "unavailable (the job queue cannot take it; nothing was kept), "
             "auth_unavailable or database_unavailable."
         ),
     },
@@ -357,3 +404,75 @@ async def list_source_files(business_id: UUID, session: UserSessionDep) -> Sourc
     moved for 15 minutes is `stalled`."""
     await require_role(session, business_id, frozenset(Role))
     return SourceList(sources=await service.list_sources(session, business_id))
+
+
+@router.post("/sources/website", status_code=201, responses=_WEBSITE)
+async def add_source_website(
+    business_id: UUID,
+    body: WebsiteRequest,
+    session: UserSessionDep,
+    request: Request,
+    response: Response,
+) -> UploadedSource:
+    """Have the business's website read: 201 with a `queued` source and one job. The
+    same address already queued or being read is 200 `duplicate` with no job; one that
+    failed or stalled is queued again (200); one that is done is read anew (201, a new
+    source: the site may have changed). One website of a business is read at a time
+    (409 `website_in_progress`). The job reads the site and nothing else, in the worker.
+    Owner and administrator only."""
+    await require_role(session, business_id, service.WRITERS)
+    try:
+        address = normalize_address(body.address)
+    except AddressInvalid:
+        raise AppError(
+            ErrorCode.ADDRESS_INVALID, 400, "The address is not a public website."
+        ) from None
+    queue: JobQueuePort | None = getattr(request.app.state, "job_queue", None)
+    if queue is None:
+        raise _unavailable()
+    clock: Callable[[], datetime] = request.app.state.clock
+    await service.take_website_lock(session, business_id)
+    existing = await service.find_website(session, business_id, address.url)
+    created = True
+    if existing is not None and existing.status in (
+        SourceStatus.QUEUED,
+        SourceStatus.READING,
+    ):
+        # In flight (a stalled one reads as `stalled`, not `queued`): nothing to add.
+        response.status_code = 200
+        return UploadedSource(source=existing, duplicate=True)
+    if await service.website_in_flight(session, business_id):
+        raise AppError(
+            ErrorCode.WEBSITE_IN_PROGRESS,
+            409,
+            "Another website of this business is being read.",
+        )
+    if existing is not None and existing.status is not SourceStatus.DONE:
+        source, _ = await service.queue_again(session, business_id, existing.id)
+        created = False
+    else:
+        await service.refuse_over_the_daily_cap(session, business_id, clock())
+        source = await service.register_website(
+            session,
+            business_id,
+            source_id=uuid.uuid4(),
+            host=address.host,
+            address=address.url,
+        )
+    try:
+        await enqueue_from_user_transaction(
+            queue,
+            session,
+            READ_WEBSITE,
+            business_id=business_id,
+            payload=ReadWebsitePayload(
+                source_id=source.id,
+                time_zone=await service.business_time_zone(session, business_id),
+            ),
+        )
+    except JobQueueUnavailable:
+        raise _unavailable() from None
+    source = await service.get_source(session, business_id, source.id)
+    if not created:
+        response.status_code = 200
+    return UploadedSource(source=source, duplicate=not created)

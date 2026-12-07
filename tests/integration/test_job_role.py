@@ -59,6 +59,7 @@ from tests.support.migration_window import (
     require_t047,
     t047_state,
     t206_applied,
+    t207_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1054,17 +1055,40 @@ T206_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T207 (owner, 2026-12-07, question 2): a website's pages and the new counts.
+T207_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("knowledge_sources", "UPDATE"): [
+        "characters",
+        "pages",
+        "pages_not_read",
+        "pages_without_text",
+        "suggested_kinds",
+    ],
+    ("documents", "INSERT"): [
+        "business_id",
+        "page_url",
+        "position",
+        "source_id",
+        "text",
+    ],
+}
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
     if not t206_applied(database):
         return sorted(JOB_ACL)
+    later = T207_COLUMNS if t207_applied(database) else {}
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + [
             f"column public.{table}.{column} {privilege}"
-            for (table, privilege), columns in T206_COLUMNS.items()
+            for (table, privilege), columns in [
+                *T206_COLUMNS.items(),
+                *later.items(),
+            ]
             for column in columns
         ]
     )
@@ -1188,7 +1212,11 @@ T047_SUFFIXES = (
 
 # T206's two files need the job role and the helper, and change `authenticated`'s
 # surface, so a database "as it was before T047" is built without them too.
-T206_SUFFIXES = ("_knowledge_sources.sql", "_documents_storage.sql")
+T206_SUFFIXES = (
+    "_knowledge_sources.sql",
+    "_documents_storage.sql",
+    "_website_sources.sql",  # T207's: it needs T206's tables
+)
 
 
 @pytest.fixture(scope="module")
