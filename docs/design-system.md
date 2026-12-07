@@ -85,6 +85,7 @@ test (`pnpm --filter @aibos/ui exec vitest run src/styles/tokens.test.ts -t prin
 |---|---|
 | foreground on background / card / secondary / muted | 16.70 / 17.75 / 15.82 / 14.85 |
 | foreground on accent / accent-faint / accent-border | 15.53 / 16.55 / 11.48 |
+| foreground on success-soft (= info-soft) / warning-soft / destructive-soft (an Alert's body) | 15.53 / 17.01 / 16.32 |
 | muted-foreground on background / card / secondary / muted / accent-faint | 5.53 / 5.88 / 5.24 / 4.92 / 5.48 |
 | primary on background / card / accent / accent-faint | 13.77 / 14.64 / 12.81 / 13.65 |
 | primary-hover on background / card | 10.55 / 11.21 |
@@ -93,7 +94,7 @@ test (`pnpm --filter @aibos/ui exec vitest run src/styles/tokens.test.ts -t prin
 | brand-hover on background / card | 7.18 / 7.63 |
 | brand-foreground on brand / brand-hover | 5.84 / 7.63 |
 | accent-foreground on accent / accent-faint / card | 6.68 / 7.12 / 7.63 |
-| success (= info) on its soft fill / card / background | 6.68 / 7.63 / 7.18 |
+| success (= info) on its soft fill / card / background / accent | 6.68 / 7.63 / 7.18 / 6.68 |
 | warning on warning-soft / card / background | 5.20 / 5.43 / 5.11 |
 | destructive on destructive-soft / card / background | 6.05 / 6.57 / 6.19 |
 
@@ -125,13 +126,13 @@ through `text-display`; `font-bold` and heavier (and anything below 400) fail `d
 | Class | Size | Line height | Weight | Tracking | Use |
 |---|---|---|---|---|---|
 | `text-display` | 44 px (2.75rem) | 1.15 | 700 | -0.02em | The editorial headline of the sign-in frame. The only 700 |
-| `text-h1` | 28 px (1.75rem) | 1.3 | 600 | -0.01em | A page title (`PageHeader`) |
-| `text-h2` | 20 px (1.25rem) | 1.4 | 600 | -0.005em | A section or dialog title |
+| `text-h1` | 28 px (1.75rem) | 1.25 | 600 | -0.01em | A page title (`PageHeader`) |
+| `text-h2` | 20 px (1.25rem) | 1.35 | 600 | -0.005em | A section or dialog title |
 | `text-h3` | 16 px (1rem) | 1.5 | 600 | 0 | A card or empty-state title |
 | `text-body` | 16 px | 1.6 | 400 | 0 | Body text where it must be explicit |
 | `text-small` | 13 px (0.8125rem) | 1.5 | 400 | 0 | Labels, hints, field errors, a small button |
 | `text-caption` | 12 px (0.75rem) | 1.5 | 400 | 0 | Badges, the sidebar's city line, meta |
-| `text-overline` | 12 px | 1.4 | 600 | 0.06em | Group names in the sidebar (with `uppercase`, which Hebrew ignores) |
+| `text-overline` | 12 px | 1.4 | 600 | 0.06em (0 in Hebrew) | Group names in the sidebar (with `uppercase`, which Hebrew ignores; the tracking is reset by `:lang(he)`) |
 
 Tailwind's own `text-sm` (14 px) is the size of controls, nav items, tabs and alert text; `text-base` (16 px) of a
 field on a phone (so iOS does not zoom on focus; `sm:text-sm` from 640 px).

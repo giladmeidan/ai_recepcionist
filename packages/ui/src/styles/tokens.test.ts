@@ -67,8 +67,8 @@ const RADII = {
 // size / line height / weight / letter spacing. 700 is the display heading's alone.
 const TYPE = {
   display: ["2.75rem", "1.15", "700", "-0.02em"],
-  h1: ["1.75rem", "1.3", "600", "-0.01em"],
-  h2: ["1.25rem", "1.4", "600", "-0.005em"],
+  h1: ["1.75rem", "1.25", "600", "-0.01em"],
+  h2: ["1.25rem", "1.35", "600", "-0.005em"],
   h3: ["1rem", "1.5", "600", "0em"],
   body: ["1rem", "1.6", "400", "0em"],
   small: ["0.8125rem", "1.5", "400", "0em"],
@@ -270,6 +270,10 @@ describe("base styles", () => {
     expect(body).toContain("leading-[1.6]");
   });
 
+  it("drops the overline's letter-spacing in Hebrew (the utility's tracking variable, so a tracking class still wins)", () => {
+    expect(declarations(block(".text-overline:lang(he)")).get("--tw-tracking")).toBe("0em");
+  });
+
   it("selects text with the cobalt tint, in the foreground colour", () => {
     const rule = declarations(block("::selection"));
     expect(rule.get("background")).toBe("var(--accent-border)");
@@ -300,6 +304,11 @@ const TEXT_PAIRS: [Token, Token][] = [
   ["foreground", "accent"],
   ["foreground", "accent-faint"],
   ["foreground", "accent-border"],
+  // An Alert's body text on its tone's fill (warning and danger; info is accent-faint, success accent).
+  ["foreground", "success-soft"],
+  ["foreground", "info-soft"],
+  ["foreground", "warning-soft"],
+  ["foreground", "destructive-soft"],
   ["card-foreground", "card"],
   ["popover-foreground", "popover"],
   ["secondary-foreground", "secondary"],
@@ -329,6 +338,8 @@ const TEXT_PAIRS: [Token, Token][] = [
   ["accent-foreground", "accent-faint"],
   ["accent-foreground", "card"],
   ["success", "success-soft"],
+  // The success Alert's icon and title on its accent box.
+  ["success", "accent"],
   ["success", "card"],
   ["success", "background"],
   ["info", "info-soft"],

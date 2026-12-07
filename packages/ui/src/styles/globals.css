@@ -131,11 +131,11 @@
   --text-display--font-weight: 700;
   --text-display--letter-spacing: -0.02em;
   --text-h1: 1.75rem;
-  --text-h1--line-height: 1.3;
+  --text-h1--line-height: 1.25;
   --text-h1--font-weight: 600;
   --text-h1--letter-spacing: -0.01em;
   --text-h2: 1.25rem;
-  --text-h2--line-height: 1.4;
+  --text-h2--line-height: 1.35;
   --text-h2--font-weight: 600;
   --text-h2--letter-spacing: -0.005em;
   --text-h3: 1rem;
@@ -197,6 +197,12 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  /* Hebrew has no capitals to space out, and spaced Hebrew at 600 looks broken: the overline's
+     letter-spacing is for Latin. The utility reads `--tw-tracking` first, so this resets it for a
+     Hebrew element and a `tracking-*` class (a later layer) still wins. */
+  .text-overline:lang(he) {
+    --tw-tracking: 0em;
   }
   ::selection {
     background: var(--accent-border);
