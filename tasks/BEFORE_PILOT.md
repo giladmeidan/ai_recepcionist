@@ -13,15 +13,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T066** · *before the first crawl job (T207)*
-
-  Stalled-job recovery (from T053, O5): a SIGKILL, a second SIGTERM, a host kill after its grace period or a
-  database lost mid-job leaves the job `doing` for good (the next start only prunes stale worker rows;
-  `fetch_job` takes `todo` only). Retry with Procrastinate's heartbeat-based `get_stalled_jobs()` and
-  `retry_job()`; decide where the sweep runs (a periodic task has no `business_id` today), how `max_attempts`
-  bounds a job that keeps crashing the worker, two workers recovering at once, and a worker restarted within
-  30 s; restate at-least-once (handlers idempotent, ADR-016). From T206: `sources.extract` is the first job a crash leaves `reading`; the upload route re-queues one older than 15 minutes when the owner uploads the same file again, nothing else does
-
 - **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
 
   Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the
@@ -29,11 +20,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `aibos_api` can read, write and forge jobs for any business); before M4 **From T047 (ADR-020 Decision 6):**
   with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
-  grant to `aibos_job`, whichever comes first.
+  grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
+  the source's counts; residual accepted until here.
 
-- **A corrected page** · *T207's brief*
+- **Page attribution in the gate** `ai` · *T212's brief*
 
-  A page that goes back to what the Brain says leaves its own older suggestion open, with a quote that is no longer there (T201)
+  The document and website evals report page attribution and drops in non-safety cases but do not fail on them; the brief
+  lists "page URL right" (T207 review E5). Decide whether T212's thresholds gate them
 
 - **Said or inferred** `security` `ai` · *T211's brief*
 
@@ -49,13 +42,19 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the first task whose SQL uses a business's zone adds an integration test that every `known_time_zones()`
   name is in `pg_timezone_names`; before the first scheduling code
 
-- **Uploaded documents** `security` `ai` · *before the pilot, or before T207 if its crawl reuses the path*
+- **Uploaded documents** `security` `ai` · *before the pilot*
 
   From T206: (1) parse in a separate process with a memory and time limit (today two threads in the API, `ParseGate`);
   (2) review S6: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota; when originals
   are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim; (3) deleting
-  a document and its pages (KA-9); (4) a chunk of about 80 services or more is cut off at 16,000 output tokens and the whole
-  document fails `model_cut_off`: ask again in halves on `OutputTruncated`, or cut chunks by rows, not only characters
+  a document and its pages (KA-9). (T207 built the asking again in halves, for files too; T207's crawl stores no original, so it did not take these in)
+
+- **Websites** `security` `ai` · *before the pilot*
+
+  From T207: (1) a fact that leaves a page leaves its older suggestion open; staleness and re-reading are KA-10, Later;
+  (2) the pages of every reading are kept, so repeated readings pile up: delete with the reading (KA-9); (3) a site that
+  shows nothing without JavaScript is unreadable until a headless browser is decided (D7); (4) text hidden off-screen or by
+  a class and a stylesheet cannot be dropped without CSS (ADR-027 decision 8): the prompt and the quote check are the defence
 
 - **T080** `ai` `owner` · *before any customer can chat (T316, or T308 if it stays)*
 
@@ -63,7 +62,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business
 
 - **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 

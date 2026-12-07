@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.4 · **Date:** 6 December 2026 · **Status:** Approved baseline (v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.5 · **Date:** 7 December 2026 · **Status:** Approved baseline (v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -115,7 +115,7 @@ Acceptance: a user cannot read or change another business's data by changing an 
 | SA-1 | Conversational interview with streamed responses (SSE); structured extraction from owner answers with schema-constrained output | M1 |
 | SA-2 | Next question chosen by code from the vertical template's requirement catalog: the Brain's coverage (computed, never stored) gives the readiness, what is still missing and the candidates, and the model words one of the top three. A question waits for what it depends on, is not asked when it does not apply, and can be put off ("לא עכשיו"). The agent says why it asks, in the catalog's text (ADR-025) | M1 |
 | SA-3 | Onboarding state persisted; resumes after browser refresh or worker restart. Leaving is the pause: the owner comes back to where they left off (no pause button in M1) | M1 |
-| SA-4 | Live Brain panel updates during the conversation. What the owner says is recorded at once and shown back with an undo (ADR-010, ADR-025); what the agent inferred waits as a suggestion in the review screen. Confirming, correcting or rejecting a website's or file's suggestion in the chat comes with website reading | M1 |
+| SA-4 | Live Brain panel updates during the conversation. What the owner says is recorded at once and shown back with an undo (ADR-010, ADR-025); what the agent inferred waits as a suggestion in the review screen. A finished website or file is told in the chat (what was read and found, with a link to review); confirming, correcting or rejecting a source's suggestion in the chat itself is Later (v1.5) | M1 |
 | SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it; what it depends on; when it applies; what in the Brain satisfies it; whether a website or business documents usually answer it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
 | SA-6 | Additional vertical templates; voice-based onboarding; several owners contributing | Later |
 
@@ -633,6 +633,14 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.5 (7 December 2026)
+
+Owner decision (2026-12-07, with T207, question 3 of its brief): the setup chat tells what a website or a file found, worded by code, with a link to the waiting suggestions; confirming, correcting or rejecting them stays in "מוח עסקי", with bulk approval (exit criterion 4). Website reading: [ADR-027](../decisions/ADR-027-website-reading.md).
+
+| Change | Section |
+|---|---|
+| Confirming a source's suggestion in the chat moves to Later; the chat says what each source found | 5.2 (SA-4) |
 
 ## Changes in v1.4 (6 December 2026)
 

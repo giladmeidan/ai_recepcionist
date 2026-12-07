@@ -759,12 +759,12 @@
       "notStarted": "The setup hasn't started yet. Only the owner or an administrator can start it."
     },
     "stepText": {
-      "sources": "You can upload a price list, a policy sheet or any other document about the business. The setup agent reads the details from it and suggests them for review. You can also skip this and go on to the next step.",
+      "sources": "You can upload a price list or another document, or give the business's website address. The setup agent will read them and suggest details for review. You can also skip to the next step.",
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
       "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
       "ready": "You can publish: from then on the receptionist answers customers from the Business Brain.",
-      "sourcesReadOnly": "The documents uploaded for the business are listed here. Only owners and administrators can upload new ones."
+      "sourcesReadOnly": "The documents and websites read for the business are listed here. Only owners and administrators can upload documents or ask for a website to be read."
     },
     "chatLabel": "Conversation with the setup agent",
     "agent": "Setup agent",
