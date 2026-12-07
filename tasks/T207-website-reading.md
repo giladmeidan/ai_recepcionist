@@ -157,13 +157,47 @@ done and open questions.
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Steps 1–2 (`09d7f87..95484ac`) were reviewed when ready, as the brief says, while step 3 was built; the panel for
+steps 3–4 (ux-reviewer, eval-engineer, and the reviewer and qa-reviewer on that range) runs after step 4.
+
+### Code — `reviewer` (steps 1–2)
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `crawl.py` `canonical`, `_read_robots` | A redirect on `robots.txt` (bare→`www.`, `http`→`https`) is treated as off-domain (`txt` is a file suffix), so robots is ignored | robots 301 to `www.` with `Disallow: /secret`: `/secret` is read | |
+| C2 | major | `crawl.py` `canonical`; `website_job.py` insert | A page URL over 2,000 characters after quoting breaks `documents_page_url_check`; the reading fails `internal` twice | a link to `/` + 400 × `א` | |
+| C3 | major | `crawl.py` page loop | The 20-page limit counts only pages with text; up to 500 requests a reading | 60 links to script-only pages: 62 requests, `pages` 61 | |
+| C4 | major | `website.py` length check | 2,000 characters checked before quoting; the stored URL breaks `knowledge_sources_address_check`, the route answers 500 | POST `dana.co.il/` + 400 × `א` | |
+| C5 | minor | `website_job.py` side transaction; `router.py` re-queue | Two runs of one source collide on `documents_position_key` (`internal`); the route enqueues even when `queue_again` returned false | a slow worker's job retried by the sweep | |
+| C6 | minor | `crawl.py` `Robots.allows` | Rules compared raw against the quoted path; a Hebrew `Disallow` never matches (RFC 9309 §2.2.2) | `Disallow: /מחירון` | |
+| C7 | minor | `website-fetching.md`, `runbooks/job-queue.md`, `overview.md` §4, §5b | Docs disagree with the code (httpcore declared; sweep log line; no `FetchPort` row; originals in Storage) | read them against the code | |
 
-Verdict:
+Verdict: changes needed.
+
+### Security — `security-reviewer` (steps 1–2)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | blocker | `crawl.py` `_pattern`, `Robots.allows`; no URL cap | A robots rule becomes a backtracking regex matched on the event loop against attacker-length paths: one owner's site freezes the shared worker for every tenant, past every timeout and the heartbeat | `Disallow: /*a*a*a*a$` and a 400-character path: a 1 s timeout returns after 5 s | |
+| S2 | minor | `html_text.py` hidden-element rule | Hidden text gets through: `display:/**/none`, CSS escapes, `aria-hidden`, closed `<dialog>`, `<noframes>`, `opacity:0`, `font-size:0`, off-screen, class + stylesheet | probe: every marker in the text | |
+| S3 | minor | `html_text.py` `decode_html`; `crawl.py` parse | A non-text codec (`charset=base64`, `zlib`, `punycode`) raises or runs quadratic; a parse error fails the whole reading | `read_html(b'<p>hi</p>', 'text/html; charset=base64')` | |
+| S4 | minor | as C2 | as C2 | as C2 | |
+| S5 | minor | `router.py` re-queue; `crawl.py` | Fetches bounded only by time (~3,000 GETs a minute); a failed website re-queues without counting against the daily cap | `Disallow: /`, POST again after each failure | |
+
+Verdict: changes needed (S1). Decision 4's required shape is in the security reviewer's report and goes into step 4's brief.
+
+### Tests — `qa-reviewer` (steps 1–2)
+
+| # | Severity | Where | What is missing | How a regression slips through | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `test_website_job.py` | No test of the job re-checking a stored address; a member can `UPDATE address` to a port, `localhost` or `.internal`, which the CHECK allows | delete `normalize_address` in `_read_and_store`: all green | |
+| Q2 | minor | migration constraints | The address regex and length, kind ⇔ address, `suggested_kinds` ≤ 500 octets, `pages_not_read` bounds untested | drop any of them: all green | |
+| Q3 | minor | `test_job_role.py`; `conftest.py`; `testing.md` | No T207 gate test like T206's; the old "job cannot INSERT documents" denial removed for an unapplied database; the window command omits `REQUIRE_T206`/`T207` | the gate stops failing under CI: cases skip silently | |
+| Q4 | minor | `test_fetch.py`; `test_extract_binding.py` | `system_resolver` never runs; nothing checks the worker passes `guarded_fetcher` | swap the fetcher in `aibos_workers/website.py`: all green | |
+| Q5 | minor | `test_crawl.py`, `test_fetch.py`, `test_website_job.py` | `max_seconds` handed down, the job's `asyncio.timeout` → `timed_out`, the start page failing on time: untested | drop `max_seconds=left`: all green | |
+| Q6 | minor | `test_website_job.py`; route cap test | Time-zone checks pass 21 hours of 24; no "yesterday does not count" | use UTC for the day read: green most of the day | |
+
+Verdict: changes needed (Q1).
 
 ---
 
