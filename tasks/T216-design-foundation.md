@@ -1,0 +1,79 @@
+# T216 — Design foundation: tokens, type, logo, kit, frames
+
+| | |
+|---|---|
+| Phase | Upgrades and additions (owner, 2026-12-08: product-wide redesign, T216 to T221) |
+| Track | `fast` (visual only; `ux-reviewer` beside `reviewer` because the look is the task) |
+| Tags | `ui` |
+| Depends on | nothing; T217 to T220 start after this merges |
+| Branch | `task/T216-design-foundation` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by the orchestrator
+
+### Goal
+Every screen turns from the dark charcoal-and-emerald look to the owner's light, premium navy-and-cobalt identity (mockup: `tasks/evidence/T216/reference-sign-in.webp`, added by docs PR #106; until it merges, `/Users/giladmeidan/ai_recepcionist/.claude/worktrees/redesign-plan/tasks/evidence/T216/reference-sign-in.webp`), through central tokens, fonts, a logo, a completed kit and the frames, so T217-T220 restyle screens with only what this task delivers. Plan and owner decisions 1-6: `docs/plan/redesign-plan.md` (PR #106; same worktree path until it merges).
+
+### In scope
+1. **Tokens**, `packages/ui/src/styles/globals.css` (still the only file with hex), `color-scheme: light`, shadcn names kept so screens re-colour without edits. Starting values (contrast-checked): background `#F7F8FA`, card/popover `#FFFFFF`, secondary `#F0F2F5`, muted `#E8EBF0`, border `#E4E7EC`, input `#878FA0` (3:1 on card and background: a control's edge), foreground `#101828`, muted-foreground `#5B6577` (4.9:1 on muted, the StatusPill pair; `#667085` fails there), subtle-foreground `#98A2B3` (disabled only). **primary** navy `#14284B`, primary-hover `#1E3A6B`, primary-active `#0B1A33`, primary-foreground white. **brand** cobalt `#245BDB` (links, focus ring = `ring`, active nav, brand), brand-hover `#1D4BB8`, brand-light `#4679E8` (logo facet, decorative only), brand-foreground white. accent `#EAF0FD` (soft fill), accent-foreground `#1D4BB8`, accent-border (cobalt tint), accent-faint `#F4F7FE`. **success** = cobalt pair (`#1D4BB8` on `#EAF0FD`; no green, decision 5), info the same, warning `#B54708`/`#FFFAEB`, destructive `#B42318`/`#FEF3F2` (text on soft fill, never white on a solid fill). Also: type scale `text-display` (700, the only 700), `text-h1/h2/h3` (600), body, `text-small` (kept), caption, overline; Hebrew body line height ~1.6; radius (controls `rounded-lg` 10 px, panels `rounded-xl` 12 px, auth panel 16-20 px); shadows xs/sm/md/lg, cool-tinted, subtle; motion durations and easing, all off under `prefers-reduced-motion`; z-index layers; an overlay scrim. No gradients as default styling. `tokens.test.ts` pins every value and every text/fill contrast pair (4.5:1 text, 3:1 ring and input edge).
+2. **Fonts**, `apps/web/src/app/fonts.ts`: Inter (latin) and Heebo (hebrew+latin) by `next/font/google`, IBM Plex Mono kept; weights 400/500/600, 700 for the display only. `--font-sans` order such that Latin is Inter and Hebrew Heebo (check how next/font handles variable fonts with a weight list; `docs/references/web-i18n-rtl.md` first). No new npm dependency. Update `fonts.test.ts`, the font lines of `docs/references/web-i18n-rtl.md` and `docs/process/gotchas.md`.
+3. **Guards**, `apps/web/src/design-rules.test.ts`: allow `font-semibold`; `font-bold` and heavier stay refused (700 comes only through `text-display`); keep the no-hex, focus-ring and transition rules; add a scan refusing `emerald`/`green` classes and tokens.
+4. **Logo**: `BrandMark` (two slanted rounded facets, navy + cobalt, by token classes, not hex) and `BrandLogo` (mark + the product name passed in, `lang="en"`) in `packages/ui`, `tone` light (default) and dark-surface; never mirrored in RTL; replaces `ProductMark` in `app-shell.tsx`. Favicon `apps/web/src/app/icon.svg` (a static asset: hex allowed there, say so in the doc). Product name unchanged.
+5. **Kit** (`packages/ui`, audit `apps/web/src/components` first for hand-drawn repeats such as `status-pill.tsx`, banners, tabs, the publish warning): Button (primary, secondary, outline, ghost, destructive, link, icon size, `loading` with a spinner and `aria-busy`), Input (start/end icon slot), Select, Textarea, Checkbox, Radio, Switch, Label, FieldHint/FieldError; Card; Badge/StatusPill (neutral, brand, success, warning, danger); Alert (info, success, warning, danger); Tabs (links, `aria-current`) and SegmentedControl; Dialog + confirm variant (native `<dialog>`); EmptyState; Skeleton; PageHeader (title, description, actions at the end). Each: hover, active, disabled, focus-visible by the global outline, logical properties only, 44 px targets, no text of its own, a test beside it. Keep every existing export and variant name working (screens use `variant="default"`, `"link"`, `"outline"`); retire none a screen uses. Toast, drawer, tooltip, pagination, date/time inputs: documented only.
+6. **Frames**: `AppSidebar` (+ `sidebar-items.tsx`), `HeaderFrame`, `AppShell`, `LocaleSwitch`, `[locale]/layout.tsx`, `businesses/[id]/layout.tsx`, `error-view.tsx`, `business-load-error.tsx`, `submit-button.tsx`, `global-error.tsx`. White sidebar with a 1 px end border, grouped nav, active item navy text on soft fill with a cobalt start-edge indicator, business identity block, account and language at the bottom; the phone menu reworked (not just shrunk), keeping its button, `aria-expanded` and order. Same links, information architecture and behaviour. New **`AuthFrame`** (`apps/web/src/components/auth-frame.tsx`): brand at top start, editorial column (headline, line, short rule) from props, panel column (white, 16-20 px radius, shadow lg), an architectural visual in SVG/CSS; one column on phones. T217 wires the auth pages into it; this task does not.
+7. **Docs**: `docs/design-system.md` (what is built: philosophy, palette with values and roles, type, spacing, radius, shadows, motion, z-index, breakpoints, each component with variants and states, RTL/LTR, responsive, when a card and when an open list/table); `docs/design/README.md` "Visual style" points to it (the canvas keeps layout and patterns, not look); `packages/ui/README.md`; ADR-029 (decisions 1-4 of the plan).
+8. **Look**: `make start`, the main routes in `he` and `en` at 390 and 1440 px, screenshots in `tasks/evidence/T216/`.
+
+### Out of scope
+Restyling the screens' own components (T217-T220); any API, auth, routing, validation, state or business-rule change; `tasks/BOARD.md`, `HANDOFF.md` (proposed lines go in the Outcome draft); merging `main` in, merging, cleaning up (this is a task session started by an orchestrator: stop after the pull request). Messages: new keys only under a new `Brand` or `Frame` namespace or the existing frame namespaces (`Header`, `Sidebar`, `LocaleSwitch`), each new Hebrew string marked for the owner (`.claude/rules/web.md`).
+
+### Acceptance criteria
+1. `pnpm --filter @aibos/ui test` and `typecheck` pass; `tokens.test.ts` pins the light values and every pair passes.
+2. `design-rules.test.ts`, `physical-classes.test.ts`, `frames.test.ts`, `messages.test.ts` pass; no hex outside the token file (and `icon.svg`), no emerald/green.
+3. `make lint`, `make typecheck`, `make test`, `make build`, `make e2e` pass (a spec changes only where a role or text this task changed is asserted).
+4. Every route renders light in `he` (RTL) and `en` at 390 and 1440 px: no dark surface, no horizontal scroll, focus ring visible; screenshots in `tasks/evidence/T216/`.
+5. The kit exports every component listed with its variants; the docs describe exactly what is built.
+
+### Files likely touched
+`packages/ui/**`; `apps/web/src/app/{fonts.ts,fonts.test.ts,globals.css,icon.svg,global-error.tsx}`, `apps/web/src/app/[locale]/layout.tsx`, `apps/web/src/app/[locale]/businesses/[id]/layout.tsx`; `apps/web/src/components/{app-shell,app-sidebar,sidebar-items,header-frame,locale-switch,error-view,business-load-error,submit-button,auth-frame}.tsx` and their tests; `apps/web/src/{design-rules,frames}.test.ts`; `apps/web/messages/{he,en}.json` (frame namespaces only); `tests/e2e/*` (only asserted roles/text); `docs/design-system.md`, `docs/design/README.md`, `docs/decisions/ADR-029-*.md`, `docs/references/web-i18n-rtl.md`, `docs/process/gotchas.md`, `tasks/evidence/T216/`. A screen file only where a kit change breaks its test (minimal call-site fix).
+
+### Tests
+Unit beside each kit component (variants, states, logical classes, 44 px, no focus removal); tokens and contrast; fonts; design-rules scans (with a "catches what it should" case for the green scan); sidebar test for the indicator and the menu; e2e unchanged journeys.
+
+### Risks and what to read first
+`docs/design/README.md`, `packages/ui/README.md`, `.claude/rules/` for web, `docs/process/gotchas.md`. `text-primary` links become navy until their screen task (acceptable). Changing `--radius-lg` re-shapes every control: intended. Keep server components server-safe (only Dialog, SegmentedControl and the sidebar need `"use client"`).
+
+### Questions for the owner
+None: decisions 1-6 of the plan cover it. The input edge at 3:1 is heavier than the mockup's; `ux-reviewer` judges it.
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### UI — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
