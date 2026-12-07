@@ -157,6 +157,16 @@ describe("Select", () => {
     );
     expect(chevron).not.toMatch(/rtl:|scale-x|\b(?:left|right)-/);
   });
+
+  it("puts the wrapper in the select's direction, so a dir=ltr select on a Hebrew page has its chevron on its padded end", () => {
+    const ltr = renderToStaticMarkup(
+      <Select name="tz" dir="ltr">
+        <option>Asia/Jerusalem</option>
+      </Select>,
+    );
+    expect(ltr).toMatch(/^<div data-slot="select-group" dir="ltr" class="relative min-w-0">/);
+    expect(tag(ltr, "select")).toContain('dir="ltr"');
+  });
 });
 
 describe("Textarea", () => {

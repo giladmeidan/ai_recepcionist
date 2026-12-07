@@ -7,6 +7,9 @@
 // The `key`: React does not move an uncontrolled select when its `defaultValue` changes, so after a
 // refused save the choice that comes back would be shown as the old default. A new default mounts a
 // fresh select (measured in a browser, T072).
+//
+// The wrapper takes the select's `dir`, like `Input`'s: a `dir="ltr"` select on a Hebrew page (a time
+// zone) then has its chevron at its own end, where its `pe-10` keeps room for it.
 import * as React from "react";
 import { cn } from "../lib/utils";
 import { FIELD_BOX } from "./field-box";
@@ -21,7 +24,11 @@ function Select({
   containerClassName?: string;
 }) {
   return (
-    <div data-slot="select-group" className={cn("relative min-w-0", containerClassName)}>
+    <div
+      data-slot="select-group"
+      dir={props.dir}
+      className={cn("relative min-w-0", containerClassName)}
+    >
       <select
         key={String(defaultValue ?? "")}
         defaultValue={defaultValue}
