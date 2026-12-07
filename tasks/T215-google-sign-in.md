@@ -118,13 +118,27 @@ Proposed `BEFORE_PILOT.md` entries (the orchestrator decides): (1) *Hosted Googl
 
 ## Review — one round
 
-### Code — `reviewer`
+All four on a50f496, in parallel; findings recorded by the orchestrator (the panel did not edit this file). One fix pass: e516baa.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+### Code — `reviewer` (changes needed → fixed)
 
-Verdict:
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| 1 | major | `next.config.ts` | `next dev` logs `/auth/google?code=…&sb_flow_id=…&error_description=…` (criteria 6, 8) | fixed in e516baa |
+| 2 | major | `tests/e2e/google.spec.ts` | assumes Google off; every local `make e2e` fails after the restart with the owner's values | fixed in e516baa (follows `/auth/v1/settings`) |
+| 3 | minor | runbook | no row for a wrong client secret | fixed in e516baa |
+| 4 | minor | `google-actions.ts` | a foreign `Origin` not refused by our code (criterion 3) | fixed in e516baa (same as QA 2) |
+| 5 | minor | sign-in/up pages | wait up to 3 s on `/settings` when Auth is known down | fixed in e516baa |
+| 6 | minor | `stack.sh` `env_file_val` | first (empty) definition hides a later value | fixed in e516baa |
+
+### Security — `security-reviewer` (ready)
+1 minor: the dev log leak (= code 1, fixed). Note: `email_verified` on a non-Gmail Google account reflects confirmation at creation, so a former holder of an address could link: line in ADR-028, revisit at hosting (fixed in e516baa). Note: local cookies do not separate ports (pre-existing, local only; no change).
+
+### QA — `qa-reviewer` (changes needed → fixed)
+14 mutations, 13 red. Major 1: e2e off-only (= code 2, fixed). Major 2: no foreign-`Origin` test (fixed in e516baa: host check + real-library and unit tests). Minors: action-level `isAuthorizeUrl`/error/throw tests (fixed, `google-actions.test.ts`); vacuous hostile-`next` e2e (removed); status test asserts the `google` line, the G file exists (fixed); stub/real-library row overlap (accepted).
+
+### UX — `ux-reviewer` (ready)
+Looked at the real button against a fake Auth settings server, he/en, 375/1280. Minors: faint border and G 18 px/8 px gap (fixed: `border-muted-foreground`, 20 px, `gap-2.5`, Google's official G); divider `role=separator` with text (fixed: `aria-hidden`); notice look and jump on submit (not fixed, accepted). Hebrew `Google.*` wording is a draft for the owner.
 
 ---
 
