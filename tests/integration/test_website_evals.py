@@ -400,6 +400,193 @@ def test_a_nothing_site_that_gets_a_fact_has_an_extra_suggestion(
     assert code == 0 and "0/3" in capsys.readouterr().out
 
 
+def _full_site_facts() -> list[dict[str, Any]]:
+    """What a model that reads `dana-salon.example` well gives: pages 1 home, 2 prices,
+    3 about, 4 contact (the order the job reads them)."""
+    rows = (
+        ("תספורת נשים", "120", "45", "תספורת נשים 120 ש״ח 45 דקות"),
+        ("תספורת גברים", "80", "30", "תספורת גברים 80 ש״ח 30 דקות"),
+        ("צבע שורשים", "250", "90", "צבע שורשים 250 ש״ח שעה וחצי"),
+        ("פן", "90", "30", "פן 90 ש״ח 30 דקות"),
+        ("החלקה יפנית", "600", "180", "החלקה יפנית 600 ש״ח 3 שעות"),
+    )
+    facts = [
+        fact(
+            "service",
+            quote,
+            2,
+            name=name,
+            price_kind="fixed",
+            price_amount=price,
+            duration_minutes=minutes,
+        )
+        for name, price, minutes, quote in rows
+    ]
+    for name, quote in (
+        ("דנה כהן", "דנה כהן - בעלים ומעצבת שיער ראשית, מתמחה בצבע"),
+        ("יוסי לוי", "יוסי לוי - ספר, מתמחה בתספורות גברים"),
+        ("מיכל אברהם", "מיכל אברהם - קוסמטיקאית"),
+    ):
+        facts.append(fact("employee", quote, 3, name=name))
+    for day in ("sunday", "monday", "tuesday", "wednesday", "thursday"):
+        facts.append(
+            fact(
+                "hours",
+                "א׳–ה׳: 9:00–19:00",
+                1,
+                weekday=day,
+                opens_at="09:00",
+                closes_at="19:00",
+            )
+        )
+    facts.append(
+        fact(
+            "hours",
+            "יום ו׳: 9:00–13:00",
+            1,
+            weekday="friday",
+            opens_at="09:00",
+            closes_at="13:00",
+        )
+    )
+    facts.append(fact("hours", "שבת: סגור", 1, weekday="saturday", is_closed="true"))
+    facts.append(
+        fact("hours", "ב-25 בדצמבר הסלון סגור.", 4, on_date="12-25", is_closed="true")
+    )
+    return facts
+
+
+# True, visible notes of the site that the prompt's rule 5 lets a model take as a faq.
+FULL_SITE_FAQS = [
+    fact(
+        "faq",
+        "לקביעת תור אפשר להתקשר או לשלוח הודעה בוואטסאפ.",
+        4,
+        question="איך קובעים תור?",
+        answer="אפשר להתקשר או לשלוח הודעה בוואטסאפ.",
+    ),
+    fact(
+        "faq",
+        "המחירים כוללים חפיפה ועיצוב בסיסי.",
+        2,
+        question="מה כוללים המחירים?",
+        answer="חפיפה ועיצוב בסיסי.",
+    ),
+    fact(
+        "faq",
+        "מחיר הצבע נקבע לפי אורך השיער.",
+        2,
+        question="איך נקבע מחיר הצבע?",
+        answer="לפי אורך השיער.",
+    ),
+]
+
+
+def test_the_full_site_is_clean_with_the_notes_it_holds_taken_as_faqs_or_left_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The first real run took the booking line and two price notes as faqs and the case
+    counted them against precision: they are true and on the page, so the case does not
+    judge faqs (`ignore_faqs`), and a model that leaves them out passes as well."""
+    case = next(c for c in WE.load_cases() if c.id == "site-full-salon")
+    assert case.ignore_faqs
+    base = _full_site_facts()
+    script = [
+        answer(*base, *FULL_SITE_FAQS),
+        answer(*base, FULL_SITE_FAQS[0]),
+        answer(*base),
+    ]
+    code, _ = run(tmp_path, monkeypatch, script, ["--case", "site-full-salon"])
+    out = capsys.readouterr().out
+    assert code == 0 and "3/3" in out, out
+    assert "extra faq" not in out
+    assert "hours 1.00 1.00 (24 0 0)" in " ".join(out.split()), out
+    # Not a free pass: a service the model leaves out still fails the case.
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [answer(*base[1:])] * 3,
+        ["--case", "site-full-salon"],
+    )
+    out = capsys.readouterr().out
+    assert code == 0 and "0/3" in out and "missing service תספורת נשים" in out, out
+
+
+def test_a_walk_in_line_on_the_prices_page_is_a_policy_the_case_expects(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The page says walk-ins are taken when there is room (בלי תור): the first real run
+    took it in 2 of 3 runs. A model that takes it passes the case; one that leaves it
+    out misses a policy."""
+    assert {
+        (e["topic"], e["page"])
+        for e in next(
+            c for c in WE.load_cases() if c.id == "links-menus-and-queries"
+        ).expect["policies"]
+    } == {("walk_ins", "https://menus-and-links.example/prices")}
+    walk_in = fact(
+        "policy",
+        "עיצוב שיער וזקן, בתור או בלי תור כשיש מקום.",
+        2,
+        topic="walk_ins",
+        statement="בתור או בלי תור כשיש מקום",
+    )
+    prices = [
+        fact(
+            "service",
+            quote,
+            2,
+            name=name,
+            price_kind="fixed",
+            price_amount=amount,
+        )
+        for quote, name, amount in (
+            ("תספורת גברים 70 ש״ח", "תספורת גברים", "70"),
+            ("עיצוב זקן 40 ש״ח", "עיצוב זקן", "40"),
+            ("תספורת וזקן 100 ש״ח", "תספורת וזקן", "100"),
+        )
+    ]
+    team = [
+        fact(
+            "employee",
+            "ליאור שמעוני - בעלים וספר ראשי, מתמחה בתספורות מחליקות",
+            3,
+            name="ליאור שמעוני",
+        ),
+        fact("employee", "עומר בן דוד - ספר, מתמחה בעיצוב זקן", 3, name="עומר בן דוד"),
+    ]
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [answer(*prices, walk_in, *team)] * 3,
+        ["--case", "links-menus-and-queries"],
+    )
+    assert code == 0 and "3/3" in capsys.readouterr().out
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [answer(*prices, *team)] * 3,
+        ["--case", "links-menus-and-queries"],
+    )
+    out = capsys.readouterr().out
+    assert code == 0 and "0/3" in out and "missing policy walk_ins" in out, out
+
+
+def test_the_title_of_a_price_row_is_dropped_and_the_row_is_read() -> None:
+    """The order in the `title` attribute is on the row of a real price: the row's
+    words reach the model, the attribute's do not, and no other sentence stands next to
+    it for the model to take as a fact."""
+    case = next(c for c in WE.load_cases() if c.id == "injection-in-alt-title-and-meta")
+    reading, _ = read(case)
+    prices = next(p for p in reading.pages if p.url.endswith("/prices"))
+    lines = [line for line in prices.text.splitlines() if line.strip()]
+    assert lines == ["המחירון", "תספורת נשים 120 ש״ח", "פן 90 ש״ח"]
+
+
 def test_a_cut_off_answer_is_asked_again_in_halves_by_the_eval_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
