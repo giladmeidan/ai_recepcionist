@@ -62,7 +62,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T214 | **Sign in with an emailed code, on better-looking sign-in and sign-up pages.** A 6-digit code by email beside the password; a new look for sign-in, sign-up and recovery ([brief](T214-email-code-sign-in.md)) | full | `security` `ui` | — | `apps/web` (auth, sign-in, sign-up, recovery), `supabase/config.jsonc`, `tests/e2e` | planned |
+| T214 | **Sign in with an emailed code, on better-looking sign-in and sign-up pages.** A 6-digit code by email beside the password; a new look for sign-in, sign-up and recovery ([brief](T214-email-code-sign-in.md)) | full | `security` `ui` | — | `apps/web` (auth, sign-in, sign-up, recovery), `supabase/config.jsonc`, `tests/e2e` | building |
 | T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | blocked: needs the owner's Google OAuth client, and T214 (same files) |
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase

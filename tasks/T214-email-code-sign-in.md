@@ -91,7 +91,7 @@ Each behaviour once, at its layer. The new e2e spec uses at most one sign-up, tw
 5. **Product plan**: WS-1 says "sign-up, login, password recovery and sessions through Supabase Auth". Recommended: the orchestrator adds "by password or an emailed code" as v1.5 in its own docs pull request, not this task's.
 
 ### Owner approval
-Needed: yes (`security`; a scope addition) · Given on: —
+Needed: yes (`security`; a scope addition) · Given on: 2026-12-07, relayed by the orchestrator: go straight from the brief to the build, with the brief's defaults for questions 1, 2 and 4; the builder drafts the Hebrew (3) for the owner
 
 ---
 
