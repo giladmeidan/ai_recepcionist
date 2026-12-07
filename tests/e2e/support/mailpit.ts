@@ -73,3 +73,30 @@ export async function recoveryLinkTo(address: string): Promise<string> {
   if (!link) throw new Error("the message holds no /auth/v1/verify link");
   return link;
 }
+
+// Waits (polling, up to 15 s) for the message to `address`, requires that there is exactly one, and
+// returns the 6-digit sign-in code in its text (T214). The code is a credential for that account: the
+// caller never prints it, and a failing assertion below never holds it (only counts are asserted, and
+// an unusable message is reported without its text).
+export async function signInCodeTo(address: string): Promise<string> {
+  queryFor(address); // refuse a bad address before anything is polled
+  await expect
+    .poll(async () => (await search(address)).length, {
+      message: "a message for this run's address in Mailpit",
+      timeout: 15_000,
+      intervals: [250, 500, 1000],
+    })
+    .toBeGreaterThan(0);
+  const messages = await search(address);
+  expect(messages.length, "messages for this run's address (exactly one)").toBe(1);
+
+  const response = await fetch(`${mailpitUrl()}/api/v1/message/${messages[0]!.ID}`);
+  if (!response.ok) throw new Error(`mailpit message answered ${response.status}`);
+  const message = (await response.json()) as { Text?: string };
+  const text = message.Text ?? "";
+  // The mail holds only the code, no link: a number of exactly 6 digits.
+  const code = /(?<![\d])(\d{6})(?![\d])/.exec(text)?.[1];
+  if (!code) throw new Error("the message holds no 6-digit code (its text is not printed)");
+  if (/https?:\/\//.test(text)) throw new Error("the sign-in message holds a link; it must not");
+  return code;
+}
