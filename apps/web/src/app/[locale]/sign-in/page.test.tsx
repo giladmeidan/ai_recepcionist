@@ -55,6 +55,20 @@ describe("sign-in page", () => {
     expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
   });
 
+  // T214: a title with one line saying what the page does, then the two ways in.
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)("has a description under the title and the two ways in, in %s", async (locale, m) => {
+    const html = await render(locale);
+    expect(html).toContain(
+      `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signInIntro}</p>`,
+    );
+    expect(html).toContain(`aria-label="${m.SignInCode.waysLabel}"`);
+    expect(html.indexOf(m.AuthLook.signInIntro)).toBeLessThan(html.indexOf(m.SignInCode.waysLabel));
+    expect(html.indexOf(m.SignInCode.waysLabel)).toBeLessThan(html.indexOf("<form"));
+  });
+
   it("passes a safe next path to the form", async () => {
     expect(await render("en", "/a/b")).toContain('name="next" value="/a/b"');
   });

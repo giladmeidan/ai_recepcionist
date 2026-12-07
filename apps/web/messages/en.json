@@ -73,6 +73,35 @@
     "done": "Your password has been changed.",
     "continue": "Continue"
   },
+  "AuthLook": {
+    "signInIntro": "Sign in with your password, or with a code we email you.",
+    "signUpIntro": "Create an account and start setting up your business.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
+  },
+  "SignInCode": {
+    "waysLabel": "Sign-in method",
+    "wayPassword": "Password",
+    "wayCode": "Code by email",
+    "requestHint": "We'll email a 6-digit code to your account's address.",
+    "send": "Send code",
+    "sending": "Sending…",
+    "sentTo": "If an account uses <email>{email}</email>, we've sent it a 6-digit code. The code works for {minutes, plural, one {1 minute} other {# minutes}}.",
+    "code": "Code",
+    "verify": "Sign in",
+    "verifying": "Signing in…",
+    "resend": "Send again",
+    "resending": "Sending…",
+    "resendIn": "You can send again in {seconds, plural, one {1 second} other {# seconds}}.",
+    "resent": "A new code was sent, if an account uses this address.",
+    "otherAddress": "Use another address"
+  },
+  "CodeErrors": {
+    "codeFormat": "The code has 6 digits.",
+    "codeWrong": "That code is wrong or no longer valid. Check it, or ask for a new one.",
+    "codeExpired": "That code has expired. Ask for a new one.",
+    "codeUnavailable": "Signing in with a code is unavailable right now. Try again in a moment."
+  },
   "Account": {
     "pageTitle": "My account – AI Business OS",
     "title": "My account",

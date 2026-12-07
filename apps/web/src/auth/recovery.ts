@@ -49,9 +49,10 @@ export function recoveryRedirectUrl(origin: string, locale: AppLocale): string {
 // What an error from Auth means for the person, or null for "show the sent answer". Only outcomes
 // that cannot depend on whether the account exists get their own message: the IP limit and the
 // format check (`validation_failed`) run before Auth looks the account up, and a connection that
-// failed never reached it. The account-level limit (`over_email_send_rate_limit`, one recovery
-// email per account per second), a 500 from the mail send, a timeout after the request left and any
-// other code can only come from an account that exists, so they get the sent answer.
+// failed never reached it. The account-level limit (`over_email_send_rate_limit`, one email per
+// account per `max_frequency`: 1 s for recovery, 60 s with T214's setting), a 500 from the mail
+// send, a timeout after the request left and any other code can only come from an account that
+// exists, so they get the sent answer.
 // `email_address_invalid` is one of those: Auth raises it from the mail send (the extended address
 // check), which runs only after the account is found, so showing it as "invalid email" would tell a
 // stranger the account exists. (The brief's F5 and D4 listed it with `validation_failed`; wrong.)

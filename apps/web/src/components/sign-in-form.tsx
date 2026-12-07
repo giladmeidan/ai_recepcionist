@@ -12,6 +12,7 @@ import {
   type SignUpState,
 } from "../auth/actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
+import { PasswordField } from "./password-field";
 import { SubmitButton } from "./submit-button";
 
 export type AuthFormKind = "sign-in" | "sign-up";
@@ -100,12 +101,11 @@ function Fields({
       </p>
 
       <div className="mt-4.5 flex flex-col gap-1.5">
-        <Label htmlFor="password">{t("password")}</Label>
-        <Input
-          ref={passwordRef}
+        <PasswordField
+          label={t("password")}
+          inputRef={passwordRef}
           id="password"
           name="password"
-          type="password"
           autoComplete={isSignUp ? "new-password" : "current-password"}
           minLength={isSignUp ? MIN_PASSWORD_LENGTH : undefined}
           dir="ltr"

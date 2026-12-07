@@ -5,7 +5,8 @@ import { getTranslations } from "next-intl/server";
 import { DEFAULT_NEXT_PATH, safeNextPath } from "../../../auth/next-path";
 import { AuthCard } from "../../../components/auth-card";
 import { AuthLink } from "../../../components/auth-link";
-import { SignInForm } from "../../../components/sign-in-form";
+import { AuthHeading } from "../../../components/auth-heading";
+import { SignInWays } from "../../../components/sign-in-ways";
 import { routing } from "../../../i18n/routing";
 
 type Props = {
@@ -28,22 +29,28 @@ export default async function SignInPage({ params, searchParams }: Props) {
   const { next: rawNext } = await searchParams;
   const next = safeNextPath(rawNext);
   const t = await getTranslations({ locale, namespace: "SignIn" });
+  const look = await getTranslations({ locale, namespace: "AuthLook" });
 
   return (
     <main>
       <AuthCard>
-        <h1 className="text-2xl font-medium">{t("title")}</h1>
-        <SignInForm locale={locale} next={next} />
-        {/* Its own line, so the Tab order is email, password, submit, forgot, sign-up. No `next`: the
-            recovery flow has none. The link's invisible tap area reaches 14 px above and below its
-            text, so the sentence under it is 32 px away (28 px would be the least) and the two do
-            not overlap. */}
-        <p className="mt-4 text-small">
-          <AuthLink to="/forgot-password" next={DEFAULT_NEXT_PATH}>
-            {t("forgotPassword")}
-          </AuthLink>
-        </p>
-        <p className="mt-8 text-small text-muted-foreground">
+        <AuthHeading title={t("title")} description={look("signInIntro")} />
+        <SignInWays
+          locale={locale}
+          next={next}
+          afterPassword={
+            /* Its own line, so the Tab order is email, password, submit, forgot, sign-up. No `next`:
+               the recovery flow has none. The link's invisible tap area reaches 14 px above and below
+               its text, so the sentence under it is 32 px away (28 px would be the least) and the two
+               do not overlap. It belongs to the password way, so it is passed in and shown only there. */
+            <p className="mt-4 text-small">
+              <AuthLink to="/forgot-password" next={DEFAULT_NEXT_PATH}>
+                {t("forgotPassword")}
+              </AuthLink>
+            </p>
+          }
+        />
+        <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
           {t.rich("noAccount", {
             link: (chunks) => (
               <AuthLink to="/sign-up" next={next}>
