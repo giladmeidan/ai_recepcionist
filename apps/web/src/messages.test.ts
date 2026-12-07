@@ -473,13 +473,13 @@ const T214_KEYS = [
   "SignInCode.send",
   "SignInCode.sending",
   "SignInCode.sentTo",
-  "SignInCode.noAccount",
   "SignInCode.code",
   "SignInCode.verify",
   "SignInCode.verifying",
   "SignInCode.resend",
   "SignInCode.resending",
   "SignInCode.resendIn",
+  "SignInCode.resent",
   "SignInCode.otherAddress",
   "CodeErrors.codeFormat",
   "CodeErrors.codeWrong",
@@ -497,6 +497,5 @@ describe("emailed-code messages (T214)", () => {
     expect(String(keys.get("SignInCode.sentTo"))).toContain("<email>{email}</email>");
     expect(String(keys.get("SignInCode.sentTo"))).toContain("{minutes");
     expect(String(keys.get("SignInCode.resendIn"))).toContain("{seconds");
-    expect(String(keys.get("SignInCode.noAccount")).match(/<link>[^<]+<\/link>/g)).toHaveLength(1);
   });
 });

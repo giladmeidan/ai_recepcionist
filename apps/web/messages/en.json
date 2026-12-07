@@ -87,13 +87,13 @@
     "send": "Send code",
     "sending": "Sending…",
     "sentTo": "If an account uses <email>{email}</email>, we've sent it a 6-digit code. The code works for {minutes, plural, one {1 minute} other {# minutes}}.",
-    "noAccount": "No account with this address? <link>Sign up</link>",
     "code": "Code",
     "verify": "Sign in",
     "verifying": "Signing in…",
     "resend": "Send again",
     "resending": "Sending…",
     "resendIn": "You can send again in {seconds, plural, one {1 second} other {# seconds}}.",
+    "resent": "A new code was sent, if an account uses this address.",
     "otherAddress": "Use another address"
   },
   "CodeErrors": {

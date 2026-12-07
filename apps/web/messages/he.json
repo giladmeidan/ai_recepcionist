@@ -87,13 +87,13 @@
     "send": "שליחת קוד",
     "sending": "שולחים…",
     "sentTo": "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קוד בן 6 ספרות. הקוד תקף {minutes, plural, one {לדקה אחת} other {ל-# דקות}}.",
-    "noAccount": "אין חשבון עם האימייל הזה? <link>הרשמה</link>",
     "code": "קוד",
     "verify": "כניסה",
     "verifying": "נכנסים…",
     "resend": "שליחה חוזרת",
     "resending": "שולחים…",
     "resendIn": "אפשר לשלוח שוב בעוד {seconds, plural, one {שנייה} other {# שניות}}.",
+    "resent": "קוד חדש נשלח, אם קיים חשבון עם הכתובת הזו.",
     "otherAddress": "כתובת אחרת"
   },
   "CodeErrors": {

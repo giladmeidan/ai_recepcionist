@@ -7,7 +7,13 @@ import { CODE_RESEND_S, type CodeRequestState, type CodeVerifyState } from "../a
 
 vi.mock("../auth/code-actions", () => ({ requestCodeAction: vi.fn(), verifyCodeAction: vi.fn() }));
 
-import { CodeSignInForm, resendSecondsLeft } from "./code-sign-in-form";
+import {
+  CodeSignInForm,
+  firstStep,
+  resendSecondsLeft,
+  stepOnChange,
+  stepOnRequest,
+} from "./code-sign-in-form";
 
 const catalogues = { he, en } as const;
 const intlErrors: unknown[] = [];
@@ -132,19 +138,12 @@ describe.each(["he", "en"] as const)("the code way, code step, in %s", (locale) 
 
   it("says where the code went, with the address isolated left to right", () => {
     const html = codeStep(locale);
-    expect(html).toContain(
-      '<bdi dir="ltr" class="inline-block max-w-full [overflow-wrap:anywhere]">a@example.com</bdi>',
-    );
+    expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
     const sentId = /<p id="([^"]+)" class="text-small">/.exec(html)![1]!;
     expect(html).toContain(sentId);
     expect(/aria-describedby="([^"]*)"/.exec(tag(html, "code"))![1]).toBe(sentId);
-    // The sign-up line: no account is told, a link is given.
-    expect(html.replace(/<[^>]+>/g, "")).toContain(
-      m.SignInCode.noAccount.replace(/<\/?link>/g, ""),
-    );
-    expect(html).toMatch(
-      new RegExp(`<a[^>]*href="${locale === "en" ? "/en" : ""}/sign-up\\?next=%2Faccount"`),
-    );
+    // The page's own sign-up line is the only one: this step has no sign-up link of its own.
+    expect(html).not.toContain("/sign-up");
   });
 
   it("has one labelled code field built for a one-time code, with no length cut", () => {
@@ -188,9 +187,12 @@ describe.each(["he", "en"] as const)("the code way, code step, in %s", (locale) 
     expect(resend).toContain("disabled");
     const text = html.replace(/<[^>]+>/g, "");
     expect(text).toContain(String(CODE_RESEND_S));
-    const countdown = /<p class="mt-2 text-small text-muted-foreground">([^<]+)<\/p>/.exec(html);
-    expect(countdown![1]).toContain(String(CODE_RESEND_S));
+    const countdown =
+      /<p id="([^"]+)" class="mt-2 text-small text-muted-foreground">([^<]+)<\/p>/.exec(html);
+    expect(countdown![2]).toContain(String(CODE_RESEND_S));
     expect(html).not.toMatch(/aria-live/);
+    // The disabled button is described by that line.
+    expect(resend).toContain(`aria-describedby="${countdown![1]}"`);
   });
 
   it("has two alert regions, the code's and the resend's, empty before an answer", () => {
@@ -224,5 +226,48 @@ describe("the code form is not the password form", () => {
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain(en.AuthLook.showPassword);
     expect(html).not.toContain(en.SignIn.forgotPassword);
+  });
+});
+
+// The moves between steps, as plain functions: this app has no DOM test layer, and the e2e covers
+// the same moves in a browser.
+describe("the code step's moves", () => {
+  const verifyOld: CodeVerifyState = { email: "a@example.com", error: "codeWrong" };
+  const resentOk: CodeRequestState = { ...SENT, sentAt: SENT.sentAt! + 70_000 };
+  const failed: CodeRequestState = { ...SENT, sent: false, sentAt: null, error: "rateLimited" };
+
+  it("a new code restarts the countdown, says so, and silences the refusal of the old code", () => {
+    const open = firstStep(SENT, 1_000);
+    expect(open.sent).toEqual({ email: "a@example.com", sentAt: SENT.sentAt, from: 1_000 });
+    const after = stepOnRequest(open, resentOk, verifyOld, 71_000);
+    expect(after.sent).toEqual({ email: "a@example.com", sentAt: resentOk.sentAt, from: 71_000 });
+    expect(after.resent).toBe(true);
+    expect(after.quietVerify).toBe(verifyOld);
+  });
+
+  it("the same answer seen again changes nothing", () => {
+    const open = firstStep(SENT, 1_000);
+    expect(stepOnRequest(open, SENT, verifyOld, 9_000)).toBe(open);
+  });
+
+  it("a failed resend keeps the code step and its countdown, and is not a new code", () => {
+    const open = firstStep(SENT, 1_000);
+    const after = stepOnRequest(open, failed, verifyOld, 30_000);
+    expect(after.sent).toBe(open.sent);
+    expect(after.resent).toBe(false);
+    expect(after.quietVerify).toBeNull();
+  });
+
+  it("a code for another address is not announced as a new code, and the address step hides the old error", () => {
+    const open = firstStep(SENT, 1_000);
+    const failedOnce = stepOnRequest(open, failed, verifyOld, 30_000);
+    const changing = stepOnChange(failedOnce);
+    expect(changing.changing).toBe(true);
+    expect(changing.quietRequest).toBe(failed);
+    const other: CodeRequestState = { ...resentOk, email: "b@example.com" };
+    const after = stepOnRequest(changing, other, verifyOld, 40_000);
+    expect(after.changing).toBe(false);
+    expect(after.resent).toBe(false);
+    expect(after.sent!.email).toBe("b@example.com");
   });
 });

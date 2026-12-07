@@ -311,13 +311,14 @@ describe("verifyCodeAction", () => {
       expect(took).toBe(RESET_FLOOR_MS);
     });
 
+    // The send time is made inside the test, from the fake clock the action reads.
     it.each([
-      ["a send time just inside the code's life", String(Date.now() - CODE_EXPIRY_S * 1000)],
-      ["no send time", ""],
-      ["a forged send time", "soon"],
-    ])("keeps the plain message for %s", async (_name, sentAt) => {
+      ["a send time just inside the code's life", () => String(Date.now() - CODE_EXPIRY_S * 1000)],
+      ["no send time", () => ""],
+      ["a forged send time", () => "soon"],
+    ])("keeps the plain message for %s", async (_name, sentAtNow) => {
       ssr.verifyOtp.mockResolvedValue({ data: { session: null }, error: api(403, "otp_expired") });
-      expect((await verify({ ...ok, sentAt })).state.error).toBe("codeWrong");
+      expect((await verify({ ...ok, sentAt: sentAtNow() })).state.error).toBe("codeWrong");
     });
   });
 

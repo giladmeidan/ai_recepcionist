@@ -32,7 +32,9 @@ describe("auth.email in supabase/config.jsonc (T214)", () => {
   it("the magic_link template has a subject and a file that exists", () => {
     const block = /"magic_link"\s*:\s*\{([^}]*)\}/.exec(email ?? "")?.[1];
     expect(block, "template.magic_link not found").toBeDefined();
-    expect(/"subject"\s*:\s*"[^"]+"/.test(block!)).toBe(true);
+    expect(/"subject"\s*:\s*"([^"]+)"/.exec(block!)?.[1]).toBe(
+      "קוד הכניסה שלכם | Your sign-in code",
+    );
     const path = /"content_path"\s*:\s*"\.\/(supabase\/templates\/magic_link\.html)"/.exec(
       block!,
     )?.[1];

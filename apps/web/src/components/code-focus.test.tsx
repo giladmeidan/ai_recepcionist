@@ -87,10 +87,10 @@ describe("focus in the code way", () => {
     expect(dom.focus.email).not.toHaveBeenCalled();
   });
 
-  it("a failed resend leaves focus alone (the code step stays)", () => {
+  it("a failed resend puts focus on the code field (the resend button is disabled again)", () => {
     afterAnswer({ error: "rateLimited" }, {}, true);
+    expect(dom.focus.code).toHaveBeenCalled();
     expect(dom.focus.email).not.toHaveBeenCalled();
-    expect(dom.focus.code).not.toHaveBeenCalled();
   });
 
   it("a plain first render focuses nothing", () => {
