@@ -249,6 +249,9 @@ Not run by me: AC8 and AC9 (L/U only; and Auth's per-IP limit does not appear lo
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #102. Owner defaults taken (questions 1, 2, 4); Hebrew (3) drafted, not approved yet; question 5 is the orchestrator's.
+- Accepted deviation: an `/otp` request past the 3 s deadline answers "sent", as recovery does. Known minor, not fixed: a verify pressed while "שליחה חוזרת" is pending loses its refusal (verifier; nothing leaks).
+- Added to `BEFORE_PILOT.md`: S1 (per-address guess limit, Auth's per-IP limit off locally) under the per-client entry; S2 and shared `max_frequency` under T095.
+- For `docs/process/gotchas.md` (T207 holds it): until the shared stack restarts from a checkout with T214's config, its mail has a link and no code, so `sign-in-code.spec.ts` passes only on a fresh stack; after the restart no checkout without T214 may run `make up`; locally Auth applies no per-IP limit (no `GOTRUE_RATE_LIMIT_HEADER`).
+- For `docs/process/testing.md`: the code spec adds one sign-up, three `/otp` and two `/verify` to a run; it reads the code from the mail text, never prints it, searches and deletes Mailpit only by its own recipients (`codeuser`, `codeghost`).
+- For `HANDOFF.md`: T214 merged; the shared stack needs the orchestrator's restart (with T207 paused) before the owner can try a code locally (criterion 15).

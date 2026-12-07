@@ -24,7 +24,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 | Phase 2: approve each task's brief; a website to try with (T207); optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
-| Upgrades: approve T214's brief and answer its questions; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
+| Upgrades: T214's Hebrew texts and email, its look and its defaults (sign in only, 10-minute code, a mail a minute), from [PR #102](https://github.com/giladmeidan/ai_recepcionist/pull/102) and `tasks/evidence/T214/`; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -62,8 +62,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T214 | **Sign in with an emailed code, on better-looking sign-in and sign-up pages.** A 6-digit code by email beside the password; a new look for sign-in, sign-up and recovery ([brief](T214-email-code-sign-in.md)) | full | `security` `ui` | — | `apps/web` (auth, sign-in, sign-up, recovery), `supabase/config.jsonc`, `tests/e2e` | building |
-| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | blocked: needs the owner's Google OAuth client, and T214 (same files) |
+| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | blocked: needs the owner's Google OAuth client |
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
@@ -140,3 +139,4 @@ How each task went is in its task file and pull request.
 | T213 | A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search | 2026-12-05, pull request #96 |
 | T203 | Be interviewed: "סוכן הקמה" asks in Hebrew, records each answer with the owner's words and an undo, readiness and "עדיין חסר" beside the chat, resume later, a publish warning for missing critical facts (ADR-025) | 2026-12-06, pull request #98 |
 | T206 | Upload business documents (PDF, DOCX, TXT, CSV) from "מוח עסקי" → "מקורות" or the setup chat; suggestions with the file, page and quoted words, checked by code against the quote (ADR-026) | 2026-12-06, pull request #99 |
+| T214 | Sign in with an emailed 6-digit code beside the password (sign in only, 10 minutes, one mail a minute); a new look for sign-in, sign-up and recovery with "show password" | 2026-12-07, pull request #102 |
