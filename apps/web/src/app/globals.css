@@ -3,3 +3,8 @@
 
 /* Generate the classes used by the shared components, which live outside this app. */
 @source "../../../../packages/ui/src";
+
+/* Not from test files: nothing in them is drawn, and the guards' own catch cases (`bg-emerald-500` in
+   design-rules.test.ts) would otherwise put classes no screen may use into the built CSS. */
+@source not "../**/*.test.{ts,tsx}";
+@source not "../../../../packages/ui/src/**/*.test.{ts,tsx}";
