@@ -1,25 +1,36 @@
-import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_Hebrew } from "next/font/google";
+import { Heebo, IBM_Plex_Mono, Inter } from "next/font/google";
 
-// The owner's design fonts (docs/design/README.md): IBM Plex Sans Hebrew for Hebrew, IBM Plex Sans
-// for Latin, IBM Plex Mono for technical details (IDs). Weights 400 and 500 only. `next build`
-// downloads the files from Google Fonts once and serves them from our own host, so the browser
-// never calls Google; it also means the build needs network (see apps/web/README.md).
+// The owner's fonts (redesign plan, decision 3; docs/design-system.md): Inter for Latin, Heebo for
+// Hebrew, IBM Plex Mono for technical details (IDs). Weights 400, 500 and 600; 700 is loaded only for
+// the display heading (`text-display`), and design-rules.test.ts refuses `font-bold` anywhere else.
+// `next build` downloads the files from Google Fonts once and serves them from our own host, so the
+// browser never calls Google; it also means the build needs network (see apps/web/README.md).
+//
+// Inter and Heebo are variable fonts. A weight list makes next/font ask Google for those weights only
+// (`wght@400;500;600;700`), and Google answers with one variable file per subset shared by every
+// listed weight, so the list costs no extra download; it keeps the browser from drawing a weight the
+// design does not use (docs/references/web-i18n-rtl.md, 2026-12-08).
+//
+// `--font-sans` (packages/ui/src/styles/globals.css) is Inter, then Heebo. Inter's subset is Latin
+// only and `adjustFontFallback: false` drops its "Inter Fallback" face (a local Arial with no
+// unicode-range, which has Hebrew letters and would catch them), so a Hebrew letter passes over Inter
+// to Heebo. Heebo keeps its metric fallback.
 //
 // `next/font` reads these calls at compile time, so every option is written out as a literal; a
-// shared object spread into the calls would be refused. `packages/ui/src/styles/globals.css` maps
-// the variables below to `--font-sans` and `--font-mono`.
-export const plexSansHebrew = IBM_Plex_Sans_Hebrew({
-  subsets: ["hebrew", "latin"],
-  weight: ["400", "500"],
+// shared object spread into the calls would be refused.
+export const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
-  variable: "--font-plex-sans-hebrew",
+  adjustFontFallback: false,
+  variable: "--font-inter",
 });
 
-export const plexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+export const heebo = Heebo({
+  subsets: ["hebrew", "latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
-  variable: "--font-plex-sans",
+  variable: "--font-heebo",
 });
 
 export const plexMono = IBM_Plex_Mono({
@@ -30,6 +41,4 @@ export const plexMono = IBM_Plex_Mono({
 });
 
 // The classes for `<html>`: they define the three variables for the whole document.
-export const fontVariables = [plexSansHebrew.variable, plexSans.variable, plexMono.variable].join(
-  " ",
-);
+export const fontVariables = [inter.variable, heebo.variable, plexMono.variable].join(" ");

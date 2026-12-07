@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
-  hebrew: vi.fn(),
-  sans: vi.fn(),
+  inter: vi.fn(),
+  heebo: vi.fn(),
   mono: vi.fn(),
 }));
 
@@ -13,8 +13,8 @@ vi.mock("next/font/google", () => {
       return { className: family, variable: `v${options.variable}` };
     };
   return {
-    IBM_Plex_Sans_Hebrew: make(calls.hebrew, "hebrew"),
-    IBM_Plex_Sans: make(calls.sans, "sans"),
+    Inter: make(calls.inter, "inter"),
+    Heebo: make(calls.heebo, "heebo"),
     IBM_Plex_Mono: make(calls.mono, "mono"),
   };
 });
@@ -22,29 +22,47 @@ vi.mock("next/font/google", () => {
 describe("fonts", () => {
   beforeEach(() => vi.resetModules());
 
-  it.each([
-    ["IBM Plex Sans Hebrew", "hebrew", ["hebrew", "latin"], "--font-plex-sans-hebrew"],
-    ["IBM Plex Sans", "sans", ["latin"], "--font-plex-sans"],
-    ["IBM Plex Mono", "mono", ["latin"], "--font-plex-mono"],
-  ] as const)(
-    "loads %s at weights 400 and 500 only, with a variable",
-    async (_name, key, subsets, variable) => {
-      await import("./fonts");
-      expect(calls[key]).toHaveBeenCalledTimes(1);
-      expect(calls[key]).toHaveBeenCalledWith({
-        subsets,
-        weight: ["400", "500"],
-        display: "swap",
-        variable,
-      });
-    },
-  );
+  it("loads Inter for Latin at 400, 500, 600 and 700, with no metric fallback", async () => {
+    await import("./fonts");
+    expect(calls.inter).toHaveBeenCalledTimes(1);
+    // No "Inter Fallback" (a local Arial, which has Hebrew letters): a Hebrew letter must pass
+    // over Inter to Heebo, the next family in --font-sans.
+    expect(calls.inter).toHaveBeenCalledWith({
+      subsets: ["latin"],
+      weight: ["400", "500", "600", "700"],
+      display: "swap",
+      adjustFontFallback: false,
+      variable: "--font-inter",
+    });
+  });
+
+  it("loads Heebo for Hebrew (and Latin) at 400, 500, 600 and 700", async () => {
+    await import("./fonts");
+    expect(calls.heebo).toHaveBeenCalledTimes(1);
+    expect(calls.heebo).toHaveBeenCalledWith({
+      subsets: ["hebrew", "latin"],
+      weight: ["400", "500", "600", "700"],
+      display: "swap",
+      variable: "--font-heebo",
+    });
+  });
+
+  it("keeps IBM Plex Mono for technical details, at 400 and 500", async () => {
+    await import("./fonts");
+    expect(calls.mono).toHaveBeenCalledTimes(1);
+    expect(calls.mono).toHaveBeenCalledWith({
+      subsets: ["latin"],
+      weight: ["400", "500"],
+      display: "swap",
+      variable: "--font-plex-mono",
+    });
+  });
 
   it("gives <html> the three variable classes", async () => {
     const { fontVariables } = await import("./fonts");
     expect(fontVariables.split(" ")).toEqual([
-      "v--font-plex-sans-hebrew",
-      "v--font-plex-sans",
+      "v--font-inter",
+      "v--font-heebo",
       "v--font-plex-mono",
     ]);
   });

@@ -72,8 +72,9 @@ Status pills are always text colour on its own soft fill (for example warning te
 
 ### Type
 
-- Fonts: **IBM Plex Sans Hebrew** (Hebrew), **IBM Plex Sans** (Latin), **IBM Plex Mono**
-  (technical details, tool calls, IDs). Weights 400 and 500 only; headings use 500, never bold.
+- Fonts (replaced by T216, redesign plan decision 3): **Heebo** (Hebrew), **Inter** (Latin), **IBM Plex Mono**
+  (technical details, tool calls, IDs). Weights 400, 500 and 600; 700 only for the display heading
+  (`text-display`). The canvas still shows IBM Plex at 400 and 500: its layout holds, its fonts do not.
 - Sizes in use: page title 24 px (`h1`, weight 500, on all eight app screens; onboarding hero 32;
   26 px is only the size of the KPI numbers), card title 15–18, body 14, secondary 13 (`text-small`),
   meta and table 12, overline 11. Line height about 1.6 for multi-line Hebrew.
