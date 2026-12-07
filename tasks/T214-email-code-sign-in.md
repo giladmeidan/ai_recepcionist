@@ -119,15 +119,28 @@ Needed: yes (`security`; a scope addition) · Given on: 2026-12-07, relayed by t
 
 ## Review — one round
 
-### Code — `reviewer`
+Panel on commit 532b08a, in parallel: `reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`. Findings collected by the orchestrator.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
+| # | From | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | reviewer | major | `code-sign-in-form.tsx` verify state | An old refusal ("wrong", "expired") stays in the code step's alert, with `aria-invalid`, after a new code is sent (resend, or another address then send) | |
+| Q1 | qa | major | countdown, `sign-in-ways.tsx`, `password-field.tsx` | No test can fail if resend never enables, the countdown never runs, switching ways drops the address, or show-password does nothing | |
+| R2 | reviewer | minor | `code-sign-in-form.tsx` | A failed resend's error shows on the address step after "כתובת אחרת" | |
+| R3 / U3 | reviewer, ux | minor | `code-sign-in-form.tsx` | Focus falls to `body` after a failed resend; the disabled resend has no `aria-describedby` to the countdown | |
+| R4 / Q4 | reviewer, qa | minor | `code-actions.test.ts` | `sentAt` taken from the real clock before the fake one: the "just inside" row tests nothing | |
+| R5 | reviewer | minor | `supabase-local.md` C9, `recovery.ts` comment | IP limit is mapped by code only, not by 429; "per second" comments now wrong | |
+| U1 | ux | minor | code step | Two sign-up links on the code step | |
+| U2 | ux | minor | code step | No sign that a new code was sent (see R1) | |
+| U4 | ux | minor | `sign-in-ways.tsx` | Switching ways drops the code step (brief: states not kept) | |
+| U5 | ux | minor | toggle, `bdi` | Toggle 44 px vs design 36 px (unrecorded); a long address orphans the comma | |
+| Q2 | qa | minor | e2e | Criterion 3 "lands on `next`" not tested; `SignInWays` → `next` unasserted | |
+| Q3 | qa | minor | e2e | Playwright's call log prints `fill("<code>")` on a failed fill | |
+| Q5 | qa | minor | three test files | Answer mapping repeated in three layers | |
+| Q6 | qa | minor | `otp-config.test.ts` | The template subject is not pinned | |
+| S1 | security | minor | decision 5 | Auth's per-IP limits are off locally (no `GOTRUE_RATE_LIMIT_HEADER`); with C5 a code can be guessed in ~17 min at 1000/s | |
+| S2 | security | minor | floor 1.5 s < deadline 3 s | With real SMTP, a known address answers later than an unknown one (recovery too) | |
 
-Verdict:
-
----
+Verdicts: reviewer changes needed (R1); qa changes needed (Q1); security ready; ux ready.
 
 ## Verification — written by `verifier`
 
