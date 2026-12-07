@@ -1,0 +1,37 @@
+=== he: form POST as the page's own form (no JS), redirect not followed
+HTTP/1.1 303 See Other
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Set-Cookie: sb-127-auth-token-flow-c6508fdfb73a9bb11192ef68841e3878-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-flows-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Location: http://127.0.0.1:55340/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A3187%2Fauth%2Fgoogle%3Fnext%3D%252Fbusinesses%26sb_flow_id%3Dc6508fdfb73a9bb11192ef68841e3878&code_challenge=VwRmzQ9YoHwrEMDvSgeqN14aRO15a8ZT8aQwoUivOIc&code_challenge_method=s256&prompt=select_account
+=== en: form POST as the page's own form (no JS), redirect not followed
+HTTP/1.1 303 See Other
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Set-Cookie: sb-127-auth-token-flow-d53f01d00d835198d640dbee7a916106-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-flows-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Location: http://127.0.0.1:55340/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A3187%2Fen%2Fauth%2Fgoogle%3Fnext%3D%252Fbusinesses%26sb_flow_id%3Dd53f01d00d835198d640dbee7a916106&code_challenge=b3SQ9bP8Ym20v8iVC0jWKiV65lnS7RYGZqofRToEz10&code_challenge_method=s256&prompt=select_account
+=== he: form POST as the page's own form (no JS), redirect not followed
+HTTP/1.1 303 See Other
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Set-Cookie: sb-127-auth-token-flow-ebae718e80d3658a481dc5f773706835-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-flows-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-code-verifier=<redacted>; Path=/; Expires=Tue, 11 Jan 2028 19:46:51 GMT; Max-Age=34560000; HttpOnly; SameSite=lax
+Location: http://127.0.0.1:55340/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A3187%2Fauth%2Fgoogle%3Fnext%3D%252Fbusinesses%26sb_flow_id%3Debae718e80d3658a481dc5f773706835&code_challenge=XgHeMmt3Q_WClOWk6zBCUtpvDbzntgNN1NOsVIarTeM&code_challenge_method=s256&prompt=select_account
+
+=== fetch-style (JS client) post to /sign-in: Next answers 200 + x-action-redirect
+HTTP/1.1 200 OK
+x-action-redirect: http://127.0.0.1:55340/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A3187%2Fauth%2Fgoogle%3Fnext%3D%252Fbusinesses%26sb_flow_id%3D13567b26c658f329c4c98977de4e6c04&code_challenge=NiVPbgllFeOWS-XaI8iUchlehPxLgIrUILmqldKEs2M&code_challenge_method=s256&prompt=select_account;push
+GET <303 Location> on the probe Auth (not followed further):
+
+Auth's own answer to that Location (GET, not followed):
+HTTP/1.1 302 Found
+Location: https://accounts.google.com/o/oauth2/v2/auth
+    client_id = dummy-client-id.apps.googleusercontent.com
+    prompt = select_account
+    redirect_to = http://127.0.0.1:3187/auth/google?next=%2Fbusinesses&sb_flow_id=c6508fdfb73a9bb11192ef68841e3878
+    redirect_uri = http://127.0.0.1:55340/auth/v1/callback
+    response_type = code
+    scope = email profile
+    state = <uuid>

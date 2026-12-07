@@ -1,0 +1,32 @@
+--- code straight to our callback, verifier cookie present (jar from last flow), made-up code:
+(flow id from jar: <id>)
+HTTP/1.1 307 Temporary Redirect
+cache-control: private, no-store
+location: /en/sign-in?error=google#
+set-cookie: sb-127-auth-token-flow-832676c7fcae8cdd4592b83794ab36a8-code-verifier=<value>; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+set-cookie: sb-127-auth-token-flows-code-verifier=<value>; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+--- no verifier cookie (another browser), same params:
+HTTP/1.1 307 Temporary Redirect
+location: /en/sign-in?error=google#
+--- repeated code, empty flow id, flow id of another shape:
+HTTP/1.1 307 Temporary Redirect location: /en/sign-in?error=google# 
+HTTP/1.1 307 Temporary Redirect location: /en/sign-in?error=google# 
+HTTP/1.1 307 Temporary Redirect location: /en/sign-in?error=google# 
+--- hostile next in callback:
+location: /en/sign-in?error=google#  (next=//evil.example)
+location: /en/sign-in?error=google#  (next=/%5Cevil.example)
+location: /en/sign-in?error=google#  (next=https://evil.example)
+--- HEAD on callback:
+HTTP/1.1 405 Method Not Allowed
+--- start action with foreign Origin / no Origin:
+[Origin: https://evil.example]
+HTTP/1.1 500 Internal Server Error
+notice: r
+[X-No: 1]
+HTTP/1.1 200 OK
+notice: role="alert" class="text-small font-medium text-destructive not-empty:mt-2">Continuing with Google isn&#x27;t available 
+--- start action with hostile next (form POST, Origin ok): redirect_to must carry next=/businesses
+next sent=//evil.example         -> redirect_to path+query: /en/auth/google?next=/businesses
+next sent=/\evil.example         -> redirect_to path+query: /en/auth/google?next=/businesses
+next sent=https://evil.example   -> redirect_to path+query: /en/auth/google?next=/businesses
+next sent=/businesses/abc        -> redirect_to path+query: /en/auth/google?next=/businesses/abc
