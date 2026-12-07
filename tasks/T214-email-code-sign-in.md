@@ -146,6 +146,105 @@ Verdicts: reviewer changes needed (R1); qa changes needed (Q1); security ready; 
 
 ## Verification — written by `verifier`
 
+Run 2026-12-07 on commit c7846a0, on a probe stack of my own (Supabase project `aibos_t214_verify`, ports 55340-55349, own Mailpit; `supabase/config.jsonc` copied with ports, site_url and the per-machine key lines changed; `magic_link.html` copied), my own API (port 8414) and `next build` + `next start` (port 3414) of this worktree. A real Chromium (playwright-core) drove the pages. The shared stack, its Mailpit, the T207 session and its ports were not touched; the probe is stopped (`supabase stop --no-backup`), no `t214` container, volume or network remains, my two servers are stopped. Every code was read from Mailpit by exact address and never printed (a made-up `123456` is typed only in the screenshots). Full output: `tasks/evidence/T214/verifier-output.txt`. Screenshots: `tasks/evidence/T214/` (files `verify-*` and the five `sign-in-code-*` ones I added; the builder's four stay). Auth's env on the probe shows the new config reached it: `GOTRUE_MAILER_OTP_EXP=600`, `GOTRUE_SMTP_MAX_FREQUENCY=1m0s`, `GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=...`. CI on the same commit (`gh pr checks 102`): all legs pass, `verify` pass (that is the gate for U, L and E; I did not rerun suites).
+
+```
+AC1 (S): known address a asks for a code
+18:41:44.295 KNOWN a took(ms) 1830 POST statuses 200 Set-Cookie(masked) [] jar []
+18:41:44.295 KNOWN a bdi: {"text":"v214-a@example.com","dir":"ltr","own":"ltr"}
+18:41:44.321 KNOWN a mails: 1 subject: קוד הכניסה שלכם | Your sign-in code digits: 6 hasLink: false he-before-en: true to: v214-a@example.com
+  (mail text: Hebrew block, then the code line, then the English block; no link; HTML also has no href)
+PASS. The page shows the code step and the address in a dir="ltr" bdi.
+
+AC2 (S): unknown address, same state, same cookies, no mail, no row, >= 1.5 s
+18:41:46.321 UNKNOWN g1 took(ms) 1832 ... Set-Cookie(masked) [] jar []
+18:41:48.327 UNKNOWN g2 took(ms) 1835 ...
+18:41:48.846 mails to ghost1: 0 ghost2: 0
+18:41:49.518 auth.users rows for ghosts: 0
+18:41:49.518 same main text known vs unknown: true | sc equal: true | both unknown equal: true
+18:41:49.518 min took: 1830
+18:41:51.375 second request for a within 60s: code step shown after 1828 ms; mails to a: 1
+PASS. Both answered with no Set-Cookie at all (a fresh visitor), so "same names and attributes" holds trivially; with A signed in, a request for B's code set no cookie and left A's session cookie byte-identical (AC10 run below).
+
+AC3 (S, browser): right code lands on `next`; four hostile `next` values land on /businesses; page loads through the API
+18:43:24.897 n2 next=/account (123 456 form) -> http://127.0.0.1:3414/account  expected /account: true; /businesses status 200 ... API GET /v1/businesses hits +1
+18:44:31.792 z5 next=//evil.example (123-456 form) -> http://127.0.0.1:3414/businesses ... true; status 200, API hits +1
+18:44:34.223 z6 next=/\evil.example (spaces around) -> http://127.0.0.1:3414/businesses ... true; 200, +1
+18:44:36.679 z7 next=https://evil.example (plain) -> http://127.0.0.1:3414/businesses ... true; 200, +1
+18:44:39.119 z8 next=/%2F%2Fevil.example (plain) -> http://127.0.0.1:3414/businesses ... true; 200, +1
+(the /account page then showed the signed-in address; the API log has `GET /v1/businesses 200` for each session)
+PASS.
+
+AC4 (S): one message, focus on the code field, still on the code step, nobody signed in
+18:42:38.349 WRONG code | alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focus on code: true | aria-invalid: true | still on code step: true | url: /sign-in | cookies: []
+18:42:43.019 B's code with A's address | (same text) | focus on code: true | ... | cookies: []
+18:42:47.683 any code, address with no account | (same text) | focus on code: true | ... | cookies: []
+18:42:54.399 USED code (second browser) | (same text) | focus on code: true | ... | cookies: []
+18:42:54.400 all four refusals one message: true
+18:42:54.486 A's own code after the wrong tries ->  /businesses   (a wrong try does not void the code)
+PASS. (A first attempt of mine read the focus before the second answer arrived and showed "false"; with a 2.6 s settle it is true in all four, see the log.)
+
+AC5 (U in the brief; I ran it as S too): formats
+format "12345" / "1234567" / "12a456" / "" / Arabic-Indic digits -> alert "הקוד הוא בן 6 ספרות." | focus on code true
+Auth /verify calls during the five bad formats: 0
+"123 456" (n2), "123-456" (z5) and spaces around (z6) signed in (AC3 lines). PASS.
+
+AC6 (S): expired code refused once (waited the real 600 s; no shortened expiry)
+18:43:08.894 code step shown (T0)        18:53:18.749 X ( 612 s after send) answer: פג תוקפו של הקוד. בקשו קוד חדש.
+18:53:18.753 X focus on code field: true url: http://127.0.0.1:3414/sign-in   18:53:18.773 X cookies: (none)
+Auth's own log: `"error_code":"otp_expired"` 403 on /verify at that time. Screenshot: sign-in-code-expired-he-375.jpg (the "שליחה חוזרת" button is offered, enabled).
+PASS.
+
+AC7 (S): resend
+18:45:22.227 resend disabled: true | described-by: _r_3_
+18:46:23.201 at 61s disabled: false          (countdown text read "אפשר לשלוח שוב בעוד 60 שניות" at 0 s, "40 שניות" at +20 s)
+18:46:27.514 mails: 2 | resend disabled again (countdown restarted): true | countdown: אפשר לשלוח שוב בעוד 57 שניות.
+18:46:30.604 OLDER code answer -> alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | url: /sign-in | focus on code: true
+18:46:30.666 NEW code ->  /businesses
+Auth answers the older code with the same 403 `otp_expired` "Token has expired or is invalid" (recorded; the page shows the one wrong/expired message).
+PASS.
+
+AC12 (V): four pages, he and en, 375 and 1280 (audit.mjs, audit2.mjs; full lines in the output file)
+- dir/lang right on all 16 page loads (rtl/he, ltr/en); no horizontal overflow at 375 (also with a 100-character address on the code step).
+- Keyboard only, both ways: language link, toggle (Password, Code by email), email, Show password, password, submit, links; code step: toggle, code field, "כניסה", "כתובת אחרת", sign-up link. Order is the reading order. Every stop had a 2px solid outline (0 stops with no outline).
+- Errors read out and focused: sign-in empty -> "צריך להזין אימייל." focus email; wrong password -> focus password; malformed address on code way -> focus email; wrong code -> focus code field; sign-up short password -> focus password; taken email -> focus email; forgot bad address -> focus email; reset short password -> focus password. Same in en.
+- Pending (role=status, button disabled, inputs disabled/readonly): sign-in "מתחברים…", code request "שולחים…", code verify "נכנסים…", sign-up "יוצרים חשבון…", forgot "שולחים…", reset "שומרים…" (en: Signing in…, Sending…, Creating account…, Saving…).
+- Show password: type goes text and the button reads "הסתרת הסיסמה"; toggling to "קוד במייל" kept the typed address.
+- Code field: inputmode=numeric, autocomplete=one-time-code, dir=ltr, maxlength none (-1).
+- Targets: toggle, inputs, buttons 44 px; text links 17 px and "show password" 20 px high have a 44-46 px hit area (elementFromPoint probe, hit.mjs).
+- The reset page was reached with the emailed recovery link in the same browser (he and en, 375 and 1280), short password error, pending, done.
+PASS for what I could run. The `design-rules`, `physical-classes` and `messages` tests are CI's (green). Screenshots: verify-*.jpg (he 375 and 1280 for sign-in both ways, code step typed and wrong, expired, resend, sign-up, forgot, reset; en for sign-in, wrong password, code step).
+
+AC10 (L in the brief; run as S too): A then B by code in one browser
+18:45:22.641 A signed in. cookies: ["sb-127-auth-token(len 2853)"]  -> account shows A
+18:45:25.486 request for B while A signed in: Set-Cookie on that POST: [] | A's session cookie unchanged: true
+18:45:25.602 B signed in over A. cookies: ["sb-127-auth-token(len 2851)"]  -> account shows B
+18:45:25.643 verifier cookies in jar: 0
+18:45:25.677 code session -> /reset-password lands on: /forgot-password
+PASS (one unsplit cookie only; the split-cookie path is the L tests' in CI).
+```
+
+Not run by me: AC8 and AC9 (L/U only; and Auth's per-IP limit does not appear locally, as the build log says), AC11, AC13, AC14 (unit, real-library, e2e: CI is green on c7846a0, run 47892911623, including `isolation-e2e` with the new spec), AC15 (the owner's).
+
+**Unlisted things I tried (what happened)**
+1. Upper-case address with spaces around it ("  V214-Q1@EXAMPLE.COM "): code step shows it trimmed (original case), one mail reaches the lower-case account, the code signs in. Browser Back after signing in goes to /sign-in and shows the sign-in form to a signed-in visitor (the pages never redirected a signed-in visitor; not new).
+2. Reload on the code step: the page comes back on the password way with an empty form (the code step is not kept, as review U4 says). Double click on "כניסה": one session, one cookie, lands on /businesses. Asking again for a code inside a minute shows the code step and the first code stays valid.
+3. Found: **typing the older code and pressing "כניסה" while "שליחה חוזרת" is still pending** (its 1.5 s floor): the field is not disabled during that time, Auth does get the verify (403 `otp_expired` in its log), but the page shows no refusal, empties the field and ends with the "new code was sent" status. Nobody is signed in and nothing leaks; the user just sees their input vanish. Reproduce: code step, wait 60 s, click "שליחה חוזרת", at once fill any code and click "כניסה" (race.mjs, output in the evidence file). Minor.
+
+**Observations, not failures**
+- The Tab order puts "Show password" before the password field (it sits in the label row); consistent with the reading order, noted for the owner.
+- `/businesses` renders two nested `<main>` elements (Playwright's strict locator failed on it). Not in this task's files; not checked against `main`.
+- With A signed in, `/sign-in` still shows the form (as before).
+
+**Definition of done (`ui`, `security`, every task), as far as the verifier can say**
+- [x] Every acceptance criterion met: 1, 2, 3, 4, 5, 6, 7, 10, 12 seen working (above); 11, 13, 14 by CI's green gate (not rerun by me); 8, 9 unit and real-library only (CI); 15 is the owner's. See "Not run by me".
+- [x] CI green on the latest push (c7846a0): all six checks pass, `verify` pass.
+- [x] Review ran its one round; the table shows no open blocker or major (R1, Q1 fixed in a641758).
+- [ ] Not verified by me: "nothing outside the brief changed", "no secrets", "docs updated", "pull request bookkeeping (board row, Outcome, HANDOFF.md)": the Outcome section is still empty (the orchestrator's).
+- [x] ui: other eyes (ux-reviewer); Hebrew RTL and English, phone and desktop seen; empty, loading (pending) and error states exist; keyboard reachable, labels present; `make e2e` green in CI.
+- [x] ui: screenshots for the owner in `tasks/evidence/T214/`. The Hebrew is the builder's draft: the owner has not approved it (brief question 3), so that line stays open for the owner.
+- [ ] security: `security-reviewer` ready (S1, S2 go to BEFORE_PILOT by the orchestrator: not in the file yet at this commit).
+
 ---
 
 ## Outcome — written by the orchestrator

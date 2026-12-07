@@ -1,0 +1,264 @@
+T214 verifier output, 2026-12-07. Commit c7846a0. Probe stack: own Supabase project aibos_t214_verify (ports 55340-55349, own Mailpit on 55344), config copied from supabase/config.jsonc (otp_expiry 600, max_frequency 60s, magic_link template; ports, site_url and the per-machine key lines changed), own API on 8414, own next start on 3414. Driver: playwright-core scripts in the scratchpad; every code is read from Mailpit by exact address and never printed (a made-up 123456 is typed only in the screenshots). Times are UTC.
+
+== Auth env on the probe (docker exec supabase_auth_aibos_t214_verify env | grep ...)
+GOTRUE_MAILER_OTP_LENGTH=6
+GOTRUE_MAILER_OTP_EXP=600
+GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=http://supabase_kong_aibos_t214_verify:8088/email/magic_link.html
+GOTRUE_SMTP_MAX_FREQUENCY=1m0s
+GOTRUE_SMS_MAX_FREQUENCY=5s
+GOTRUE_SMS_OTP_EXP=6000
+
+== AC1, AC2: known address a, two unknown addresses (s12.mjs). took(ms) = click to code step; Set-Cookie values masked
+18:41:44.295 KNOWN a took(ms) 1830 POST statuses 200 Set-Cookie(masked) [] jar []
+18:41:44.295 KNOWN a bdi: {"text":"v214-a@example.com","dir":"ltr","own":"ltr"}
+18:41:44.321 KNOWN a mails: 1 subject: קוד הכניסה שלכם | Your sign-in code digits: 6 hasLink: false he-before-en: true to: v214-a@example.com
+18:41:44.321 --- mail text (code redacted) ---
+***************
+קוד הכניסה שלכם
+***************
+
+הזינו את הקוד בדף ההתחברות. הקוד תקף ל-10 דקות ואפשר להשתמש בו פעם אחת.
+
+<code>
+
+לא ביקשתם קוד? אפשר להתעלם מהמייל הזה.
+
+-----------------
+Your sign-in code
+-----------------
+
+Enter this code on the sign-in page. It works for 10 minutes and only once.
+
+Didn't ask for a code? You can ignore this email.
+18:41:46.321 UNKNOWN g1 took(ms) 1832 POST statuses 200 Set-Cookie(masked) [] jar []
+18:41:46.321 UNKNOWN g1 bdi: {"text":"v214-ghost1@example.com","dir":"ltr","own":"ltr"}
+18:41:48.327 UNKNOWN g2 took(ms) 1835 POST statuses 200 Set-Cookie(masked) [] jar []
+18:41:48.327 UNKNOWN g2 bdi: {"text":"v214-ghost2@example.com","dir":"ltr","own":"ltr"}
+18:41:48.846 mails to ghost1: 0 ghost2: 0
+18:41:49.518 auth.users rows for ghosts: 0
+18:41:49.518 same main text known vs unknown: true | sc equal: true | both unknown equal: true
+18:41:49.518 min took: 1830
+18:41:51.375 second request for a within 60s: code step shown after 1828 ms; mails to a: 1
+
+== AC4: wrong, B's code at A's address, no account, used code (s4.mjs)
+18:42:38.349 WRONG code | alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focus on code: true | aria-invalid: true | still on code step: true | url: /sign-in | cookies: [] 
+18:42:43.019 B's code with A's address | alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focus on code: true | aria-invalid: true | still on code step: true | url: /sign-in | cookies: [] 
+18:42:47.683 any code, address with no account | alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focus on code: true | aria-invalid: true | still on code step: true | url: /sign-in | cookies: [] 
+18:42:51.678 z1 mails after two requests: 1
+18:42:51.733 USED: first use signed in ->  /businesses
+18:42:54.399 USED code (second browser) | alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focus on code: true | aria-invalid: true | still on code step: true | url: /sign-in | cookies: [] 
+18:42:54.400 all four refusals one message: true
+18:42:54.486 A's own code after the wrong tries ->  /businesses
+
+== AC3, AC5: next variants and code formats (s3.mjs second run; the first user n2, next=/account, '123 456' form, ran in the first invocation: landed on http://127.0.0.1:3414/account, /businesses 200, API +1)
+18:44:31.792 z5 next=//evil.example (123-456 form) -> http://127.0.0.1:3414/businesses  expected /businesses: true; /businesses status 200, url /businesses, API GET /v1/businesses hits +1; main: טוען…
+18:44:31.793    cookies: ["sb-127-auth-token"]
+18:44:34.223 z6 next=/\evil.example (spaces around) -> http://127.0.0.1:3414/businesses  expected /businesses: true; /businesses status 200, url /businesses, API GET /v1/businesses hits +1; main: טוען…
+18:44:34.225    cookies: ["sb-127-auth-token"]
+18:44:36.679 z7 next=https://evil.example (plain) -> http://127.0.0.1:3414/businesses  expected /businesses: true; /businesses status 200, url /businesses, API GET /v1/businesses hits +1; main: טוען…
+18:44:36.682    cookies: ["sb-127-auth-token"]
+18:44:39.119 z8 next=/%2F%2Fevil.example (plain) -> http://127.0.0.1:3414/businesses  expected /businesses: true; /businesses status 200, url /businesses, API GET /v1/businesses hits +1; main: טוען…
+18:44:39.120    cookies: ["sb-127-auth-token"]
+18:44:43.190 format "12345" -> alert "הקוד הוא בן 6 ספרות." | focus on code true | native validity blocked: true
+18:44:45.044 format "1234567" -> alert "הקוד הוא בן 6 ספרות." | focus on code true | native validity blocked: true
+18:44:46.893 format "12a456" -> alert "הקוד הוא בן 6 ספרות." | focus on code true | native validity blocked: true
+18:44:48.763 format "" -> alert "הקוד הוא בן 6 ספרות." | focus on code true | native validity blocked: true
+18:44:50.632 format "١٢٣٤٥٦" -> alert "הקוד הוא בן 6 ספרות." | focus on code true | native validity blocked: true
+18:44:50.716 Auth /verify calls during the five bad formats: 0
+
+== AC10: A signed in, then B by code in the same browser (s10.mjs)
+18:45:22.641 A signed in. cookies: ["sb-127-auth-token(len 2853)"]
+18:45:23.472 account page shows: כל העסקים / החשבון שלי / אימייל / v214-u3@example.com / מזהה משתמש / 1af5e6a6-496d-4961-8d47-baec870416ff
+18:45:23.507 signed in A visiting /sign-in -> url /sign-in
+18:45:25.486 after requesting a code for B (A still signed in): Set-Cookie on that POST: [] | A's session cookie unchanged: true
+18:45:25.602 B signed in over A. cookies: ["sb-127-auth-token(len 2851)"]
+18:45:25.643 account page shows: כל העסקים / החשבון שלי / אימייל / v214-u4@example.com / מזהה משתמש / 8f346044-f360-455d-a783-4dfbfd72fc79
+18:45:25.643 verifier cookies in jar: 0
+18:45:25.677 code session -> /reset-password lands on: /forgot-password
+
+== AC7: resend after 60 s, older code (resend.mjs)
+18:45:22.227 resend disabled: true | described-by: _r_3_
+18:46:23.201 at 61s disabled: false
+18:46:27.514 mails: 2 | resend disabled again (countdown restarted): true | countdown: אפשר לשלוח שוב בעוד 57 שניות.
+18:46:27.546 new code differs from older: true
+18:46:30.604 OLDER code answer -> alert: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | status: "|" | url: /sign-in | focus on code: true
+18:46:30.666 NEW code ->  /businesses
+
+== AC6 and AC7 (long.mjs; X = expiry, Y = resend; the first run of this script was killed by my own selector, see report)
+18:43:06.911 X: code step shown, T0
+18:43:08.894 Y: code step shown
+18:43:08.936 X mail: קוד הכניסה שלכם | Your sign-in code digits: 6 link: false
+18:43:08.936 Y mail1: קוד הכניסה שלכם | Your sign-in code digits: 6 link: false
+18:43:08.938 Y resend disabled at start: true
+18:43:08.941 Y countdown text: אפשר לשלוח שוב בעוד 60 שניות.
+18:43:28.973 Y at +20s disabled: true text: אפשר לשלוח שוב בעוד 40 שניות.
+18:44:09.897 Y at +61s disabled: false
+18:44:10.175 Y mails after resend: 2
+18:44:10.182 Y new code differs from old: true
+18:44:13.826 Y older code: url now /sign-in | alerts: "||" | status: "|קוד חדש נשלח, אם קיים חשבון עם הכתובת הזו."
+18:44:13.894 Y new code -> url http://127.0.0.1:3414/businesses
+18:44:13.894 X waiting ms 543017
+18:53:18.749 X ( 612 s after send) answer: פג תוקפו של הקוד. בקשו קוד חדש.||
+18:53:18.753 X focus on code field: true url: http://127.0.0.1:3414/sign-in
+18:53:18.773 X cookies: 
+18:53:18.792 done
+
+== Race found while checking AC7: type the older code and press the button while the resend is still pending (race.mjs)
+
+== Not in the brief (unl.mjs): reload on the code step, double click on verify, 100-character address at 375 px
+18:51:55.916 RELOAD on code step -> code field present: 0 | way shown: false | address field value: ""
+18:51:58.858 DOUBLE-CLICK verify -> url /businesses | cookies: sb-127-auth-token
+18:52:00.879 LONG address at 375: horizontal overflow: false {"scrollW":375,"innerW":375}
+
+== Tap-area check of the small text links at 375 px (hit.mjs, run earlier at 18:51:01; the web server was already stopped when this file was assembled)
+18:51:01.372 הצגת הסיסמה {"h":20,"hitHeight":44,"ps":"\"\""}
+18:51:01.375 שכחתם את הסיסמה? {"h":17,"hitHeight":46,"ps":"\"\""}
+18:51:01.377 הרשמה {"h":17,"hitHeight":46,"ps":"\"\""}
+
+== AC12: tab order, outlines, sizes, overflow, per page (audit.mjs)
+18:45:43.753 [he 375] /sign-in: dir=rtl lang=he overflowX=false h1="התחברות לחשבון"
+18:45:43.753    TAB order: a "English" 85x44 outline:solid 2px  ->  button[button] "סיסמה" 144x44 outline:solid 2px  ->  button[button] "קוד במייל" 144x44 outline:solid 2px  ->  input[email] "אימייל" 301x44 outline:solid 2px  ->  button[button] "הצגת הסיסמה" 78x20 outline:solid 2px  ->  input[password] "סיסמה" 301x44 outline:solid 2px  ->  button[submit] "התחברותמתחברים…" 106x44 outline:solid 2px  ->  a "שכחתם את הסיסמה?" 119x17 outline:solid 2px  ->  a "הרשמה" 42x17 outline:solid 2px
+18:45:43.753    targets under 44px (box, before pseudo hit-area): button[button] "הצגת הסיסמה" 78x20 outline:solid 2px; a "שכחתם את הסיסמה?" 119x17 outline:solid 2px; a "הרשמה" 42x17 outline:solid 2px
+18:45:43.753    focused with no outline and no shadow: 0
+18:45:44.263 [he 375] /sign-up: dir=rtl lang=he overflowX=false h1="יצירת חשבון"
+18:45:44.263    TAB order: a "English" 85x44 outline:solid 2px  ->  input[email] "אימייל" 301x44 outline:solid 2px  ->  button[button] "הצגת הסיסמה" 78x20 outline:solid 2px  ->  input[password] "סיסמה" 301x44 outline:solid 2px  ->  button[submit] "יצירת חשבוןיוצרים חשבון…" 125x44 outline:solid 2px  ->  a "התחברות" 52x17 outline:solid 2px
+18:45:44.263    targets under 44px (box, before pseudo hit-area): button[button] "הצגת הסיסמה" 78x20 outline:solid 2px; a "התחברות" 52x17 outline:solid 2px
+18:45:44.263    focused with no outline and no shadow: 0
+18:45:44.745 [he 375] /forgot-password: dir=rtl lang=he overflowX=false h1="איפוס סיסמה"
+18:45:44.746    TAB order: a "English" 85x44 outline:solid 2px  ->  input[email] "אימייל" 301x44 outline:solid 2px  ->  button[submit] "שליחת קישורשולחים…" 116x44 outline:solid 2px  ->  a "חזרה להתחברות" 90x17 outline:solid 2px
+18:45:44.746    targets under 44px (box, before pseudo hit-area): a "חזרה להתחברות" 90x17 outline:solid 2px
+18:45:44.746    focused with no outline and no shadow: 0
+18:45:45.156 [he 375] sign-in code way TAB: a "English" 85x44 outline:solid 2px  ->  button[button] "סיסמה" 144x44 outline:solid 2px  ->  button[button] "קוד במייל" 144x44 outline:solid 2px  ->  input[email] "אימייל" 301x44 outline:solid 2px  ->  button[submit] "שליחת קודשולחים…" 101x44 outline:solid 2px  ->  a "הרשמה" 42x17 outline:solid 2px
+18:45:45.756 [he 1280] /sign-in: dir=rtl lang=he overflowX=false h1="התחברות לחשבון"
+18:45:45.756    TAB order: a "English" 85x44 outline:solid 2px  ->  button[button] "סיסמה" 180x44 outline:solid 2px  ->  button[button] "קוד במייל" 180x44 outline:solid 2px  ->  input[email] "אימייל" 374x44 outline:solid 2px  ->  button[button] "הצגת הסיסמה" 78x20 outline:solid 2px  ->  input[password] "סיסמה" 374x44 outline:solid 2px  ->  button[submit] "התחברותמתחברים…" 106x44 outline:solid 2px  ->  a "שכחתם את הסיסמה?" 119x17 outline:solid 2px  ->  a "הרשמה" 42x17 outline:solid 2px
+18:45:45.756    targets under 44px (box, before pseudo hit-area): button[button] "הצגת הסיסמה" 78x20 outline:solid 2px; a "שכחתם את הסיסמה?" 119x17 outline:solid 2px; a "הרשמה" 42x17 outline:solid 2px
+18:45:45.756    focused with no outline and no shadow: 0
+18:45:46.250 [he 1280] /sign-up: dir=rtl lang=he overflowX=false h1="יצירת חשבון"
+18:45:46.250    TAB order: a "English" 85x44 outline:solid 2px  ->  input[email] "אימייל" 374x44 outline:solid 2px  ->  button[button] "הצגת הסיסמה" 78x20 outline:solid 2px  ->  input[password] "סיסמה" 374x44 outline:solid 2px  ->  button[submit] "יצירת חשבוןיוצרים חשבון…" 125x44 outline:solid 2px  ->  a "התחברות" 52x17 outline:solid 2px
+18:45:46.250    targets under 44px (box, before pseudo hit-area): button[button] "הצגת הסיסמה" 78x20 outline:solid 2px; a "התחברות" 52x17 outline:solid 2px
+18:45:46.250    focused with no outline and no shadow: 0
+18:45:46.740 [he 1280] /forgot-password: dir=rtl lang=he overflowX=false h1="איפוס סיסמה"
+18:45:46.740    TAB order: a "English" 85x44 outline:solid 2px  ->  input[email] "אימייל" 374x44 outline:solid 2px  ->  button[submit] "שליחת קישורשולחים…" 116x44 outline:solid 2px  ->  a "חזרה להתחברות" 90x17 outline:solid 2px
+18:45:46.740    targets under 44px (box, before pseudo hit-area): a "חזרה להתחברות" 90x17 outline:solid 2px
+18:45:46.740    focused with no outline and no shadow: 0
+18:45:47.159 [he 1280] sign-in code way TAB: a "English" 85x44 outline:solid 2px  ->  button[button] "סיסמה" 180x44 outline:solid 2px  ->  button[button] "קוד במייל" 180x44 outline:solid 2px  ->  input[email] "אימייל" 374x44 outline:solid 2px  ->  button[submit] "שליחת קודשולחים…" 101x44 outline:solid 2px  ->  a "הרשמה" 42x17 outline:solid 2px
+18:45:47.744 [en 375] /sign-in: dir=ltr lang=en overflowX=false h1="Sign in to your account"
+18:45:47.744    TAB order: a "עברית" 75x44 outline:solid 2px  ->  button[button] "Password" 144x44 outline:solid 2px  ->  button[button] "Code by email" 144x44 outline:solid 2px  ->  input[email] "Email" 301x44 outline:solid 2px  ->  button[button] "Show password" 92x20 outline:solid 2px  ->  input[password] "Password" 301x44 outline:solid 2px  ->  button[submit] "Sign inSigning in…" 112x44 outline:solid 2px  ->  a "Forgot your password?" 135x17 outline:solid 2px  ->  a "Sign up" 44x17 outline:solid 2px
+18:45:47.744    targets under 44px (box, before pseudo hit-area): button[button] "Show password" 92x20 outline:solid 2px; a "Forgot your password?" 135x17 outline:solid 2px; a "Sign up" 44x17 outline:solid 2px
+18:45:47.744    focused with no outline and no shadow: 0
+18:45:48.227 [en 375] /sign-up: dir=ltr lang=en overflowX=false h1="Create your account"
+18:45:48.228    TAB order: a "עברית" 75x44 outline:solid 2px  ->  input[email] "Email" 301x44 outline:solid 2px  ->  button[button] "Show password" 92x20 outline:solid 2px  ->  input[password] "Password" 301x44 outline:solid 2px  ->  button[submit] "Create accountCreating account…" 158x44 outline:solid 2px  ->  a "Sign in" 40x17 outline:solid 2px
+18:45:48.228    targets under 44px (box, before pseudo hit-area): button[button] "Show password" 92x20 outline:solid 2px; a "Sign in" 40x17 outline:solid 2px
+18:45:48.228    focused with no outline and no shadow: 0
+18:45:48.711 [en 375] /forgot-password: dir=ltr lang=en overflowX=false h1="Reset your password"
+18:45:48.711    TAB order: a "עברית" 75x44 outline:solid 2px  ->  input[email] "Email" 301x44 outline:solid 2px  ->  button[submit] "Send linkSending…" 102x44 outline:solid 2px  ->  a "Back to sign in" 86x17 outline:solid 2px
+18:45:48.711    targets under 44px (box, before pseudo hit-area): a "Back to sign in" 86x17 outline:solid 2px
+18:45:48.711    focused with no outline and no shadow: 0
+18:45:49.115 [en 375] sign-in code way TAB: a "עברית" 75x44 outline:solid 2px  ->  button[button] "Password" 144x44 outline:solid 2px  ->  button[button] "Code by email" 144x44 outline:solid 2px  ->  input[email] "Email" 301x44 outline:solid 2px  ->  button[submit] "Send codeSending…" 105x44 outline:solid 2px  ->  a "Sign up" 44x17 outline:solid 2px
+18:45:49.709 [en 1280] /sign-in: dir=ltr lang=en overflowX=false h1="Sign in to your account"
+18:45:49.709    TAB order: a "עברית" 75x44 outline:solid 2px  ->  button[button] "Password" 180x44 outline:solid 2px  ->  button[button] "Code by email" 180x44 outline:solid 2px  ->  input[email] "Email" 374x44 outline:solid 2px  ->  button[button] "Show password" 92x20 outline:solid 2px  ->  input[password] "Password" 374x44 outline:solid 2px  ->  button[submit] "Sign inSigning in…" 112x44 outline:solid 2px  ->  a "Forgot your password?" 135x17 outline:solid 2px  ->  a "Sign up" 44x17 outline:solid 2px
+18:45:49.709    targets under 44px (box, before pseudo hit-area): button[button] "Show password" 92x20 outline:solid 2px; a "Forgot your password?" 135x17 outline:solid 2px; a "Sign up" 44x17 outline:solid 2px
+18:45:49.709    focused with no outline and no shadow: 0
+18:45:50.199 [en 1280] /sign-up: dir=ltr lang=en overflowX=false h1="Create your account"
+18:45:50.199    TAB order: a "עברית" 75x44 outline:solid 2px  ->  input[email] "Email" 374x44 outline:solid 2px  ->  button[button] "Show password" 92x20 outline:solid 2px  ->  input[password] "Password" 374x44 outline:solid 2px  ->  button[submit] "Create accountCreating account…" 158x44 outline:solid 2px  ->  a "Sign in" 40x17 outline:solid 2px
+18:45:50.199    targets under 44px (box, before pseudo hit-area): button[button] "Show password" 92x20 outline:solid 2px; a "Sign in" 40x17 outline:solid 2px
+18:45:50.199    focused with no outline and no shadow: 0
+18:45:50.688 [en 1280] /forgot-password: dir=ltr lang=en overflowX=false h1="Reset your password"
+18:45:50.688    TAB order: a "עברית" 75x44 outline:solid 2px  ->  input[email] "Email" 374x44 outline:solid 2px  ->  button[submit] "Send linkSending…" 102x44 outline:solid 2px  ->  a "Back to sign in" 86x17 outline:solid 2px
+18:45:50.688    targets under 44px (box, before pseudo hit-area): a "Back to sign in" 86x17 outline:solid 2px
+18:45:50.688    focused with no outline and no shadow: 0
+18:45:51.107 [en 1280] sign-in code way TAB: a "עברית" 75x44 outline:solid 2px  ->  button[button] "Password" 180x44 outline:solid 2px  ->  button[button] "Code by email" 180x44 outline:solid 2px  ->  input[email] "Email" 374x44 outline:solid 2px  ->  button[submit] "Send codeSending…" 105x44 outline:solid 2px  ->  a "Sign up" 44x17 outline:solid 2px
+
+== AC12: errors, focus, pending states, show password, reset page (audit2.mjs)
+18:47:19.226 [he 375] sign-in empty submit: alerts: "צריך להזין אימייל." | focused: אימייל <input> | url: /sign-in
+18:47:19.542    sign-in password pending: button disabled/aria-disabled=true | role=status: "מתחברים…" | inputs disabled/readonly: [true,true]
+18:47:22.145 [he 375] sign-in wrong password: alerts: "האימייל או הסיסמה לא נכונים." | focused: סיסמה <input>
+18:47:22.192 [he 375] show password -> input type: text | button now: "הסתרת הסיסמה/התחברות"
+18:47:22.427 [he 375] toggle kept typed address: "v214-a@example.com"
+18:47:24.459 [he 375] code way, malformed address: alerts: "האימייל הזה לא תקין." | focused: אימייל <input> | step: address step
+18:47:24.762    code request pending: button disabled/aria-disabled=true | role=status: "שולחים…" | inputs disabled/readonly: [true]
+18:47:26.984 [he 375] code step TAB: a:"English" 44h outline:solid 2px  ->  button:"סיסמה" 44h outline:solid 2px  ->  button:"קוד במייל" 44h outline:solid 2px  ->  input:"קוד" 44h outline:solid 2px  ->  button:"כניסהנכנסים…" 44h outline:solid 2px  ->  button:"כתובת אחרת" 44h outline:solid 2px  ->  a:"הרשמה" 17h outline:solid 2px  ->  body
+18:47:26.987 [he 375] code field attrs: {"inputmode":"numeric","ac":"one-time-code","dir":"ltr","maxlength":-1,"type":"text","name":"code"}
+18:47:27.278    code verify pending: button disabled/aria-disabled=true | role=status: "נכנסים…" | inputs disabled/readonly: [true]
+18:47:30.481 [he 375] code step wrong code: alerts: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focused: קוד <input>
+18:47:31.125    sign-up pending: button disabled/aria-disabled=true | role=status: "יוצרים חשבון…" | inputs disabled/readonly: [true,true]
+18:47:33.628 [he 375] sign-up short password: alerts: "הסיסמה צריכה להכיל לפחות 8 תווים." | focused: סיסמה <input> | url: /sign-up
+18:47:36.181 [he 375] sign-up taken email: alerts: "כבר קיים חשבון עם האימייל הזה." | focused: אימייל <input> | url: /sign-up
+18:47:38.760 [he 375] forgot-password bad address: alerts: "האימייל הזה לא תקין." | focused: אימייל <input>
+18:47:39.070    forgot pending: button disabled/aria-disabled=true | role=status: "שולחים…" | inputs disabled/readonly: [true]
+18:47:41.872 [he 375] forgot-password sent: status/alert text: "איפוס סיסמה / הזינו את האימייל של החשבון, ונשלח אליו קישור לבחירת סיסמה חדשה. / אם קיים חשבון עם האימייל v214-r5@example.com, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה בתוך 5 דקות. / לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות. / אימייל / שליחת קישור / חזרה להתחברות"
+18:47:43.189 [he 375] recovery link -> /reset-password
+18:47:43.241 [he 375] reset TAB: a:"English" 44h outline:solid 2px  ->  button:"הצגת הסיסמה" 20h outline:solid 2px  ->  input:"סיסמה חדשה" 44h outline:solid 2px  ->  button:"שמירת הסיסמהשומרים…" 44h outline:solid 2px  ->  body  ->  a:"English" 44h outline:solid 2px
+18:47:45.098 [he 375] reset short password: alerts: "הסיסמה צריכה להכיל לפחות 8 תווים." | focused: סיסמה חדשה <input>
+18:47:45.405    reset pending: button disabled/aria-disabled=true | role=status: "שומרים…" | inputs disabled/readonly: [true,true]
+18:47:47.908 [he 375] reset done: "בחירת סיסמה חדשה / לחשבון v214-r5@example.com / הסיסמה עודכנה. / המשך"
+18:47:49.023 [he 1280] sign-in empty submit: alerts: "צריך להזין אימייל." | focused: אימייל <input> | url: /sign-in
+18:47:49.324    sign-in password pending: button disabled/aria-disabled=true | role=status: "מתחברים…" | inputs disabled/readonly: [true,true]
+18:47:51.933 [he 1280] sign-in wrong password: alerts: "האימייל או הסיסמה לא נכונים." | focused: סיסמה <input>
+18:47:52.030 [he 1280] show password -> input type: text | button now: "הסתרת הסיסמה/התחברות"
+18:47:52.263 [he 1280] toggle kept typed address: "v214-a@example.com"
+18:47:54.317 [he 1280] code way, malformed address: alerts: "האימייל הזה לא תקין." | focused: אימייל <input> | step: address step
+18:47:54.654    code request pending: button disabled/aria-disabled=true | role=status: "שולחים…" | inputs disabled/readonly: [true]
+18:47:56.914 [he 1280] code step TAB: a:"English" 44h outline:solid 2px  ->  button:"סיסמה" 44h outline:solid 2px  ->  button:"קוד במייל" 44h outline:solid 2px  ->  input:"קוד" 44h outline:solid 2px  ->  button:"כניסהנכנסים…" 44h outline:solid 2px  ->  button:"כתובת אחרת" 44h outline:solid 2px  ->  a:"הרשמה" 17h outline:solid 2px  ->  body
+18:47:56.917 [he 1280] code field attrs: {"inputmode":"numeric","ac":"one-time-code","dir":"ltr","maxlength":-1,"type":"text","name":"code"}
+18:47:57.221    code verify pending: button disabled/aria-disabled=true | role=status: "נכנסים…" | inputs disabled/readonly: [true]
+18:48:00.429 [he 1280] code step wrong code: alerts: "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש." | focused: קוד <input>
+18:48:01.149    sign-up pending: button disabled/aria-disabled=true | role=status: "יוצרים חשבון…" | inputs disabled/readonly: [true,true]
+18:48:03.656 [he 1280] sign-up short password: alerts: "הסיסמה צריכה להכיל לפחות 8 תווים." | focused: סיסמה <input> | url: /sign-up
+18:48:06.225 [he 1280] sign-up taken email: alerts: "כבר קיים חשבון עם האימייל הזה." | focused: אימייל <input> | url: /sign-up
+18:48:08.851 [he 1280] forgot-password bad address: alerts: "האימייל הזה לא תקין." | focused: אימייל <input>
+18:48:09.186    forgot pending: button disabled/aria-disabled=true | role=status: "שולחים…" | inputs disabled/readonly: [true]
+18:48:11.994 [he 1280] forgot-password sent: status/alert text: "איפוס סיסמה / הזינו את האימייל של החשבון, ונשלח אליו קישור לבחירת סיסמה חדשה. / אם קיים חשבון עם האימייל v214-r6@example.com, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה בתוך 5 דקות. / לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות. / אימייל / שליחת קישור / חזרה להתחברות"
+18:48:13.306 [he 1280] recovery link -> /reset-password
+18:48:13.372 [he 1280] reset TAB: a:"English" 44h outline:solid 2px  ->  button:"הצגת הסיסמה" 20h outline:solid 2px  ->  input:"סיסמה חדשה" 44h outline:solid 2px  ->  button:"שמירת הסיסמהשומרים…" 44h outline:solid 2px  ->  body  ->  a:"English" 44h outline:solid 2px
+18:48:15.233 [he 1280] reset short password: alerts: "הסיסמה צריכה להכיל לפחות 8 תווים." | focused: סיסמה חדשה <input>
+18:48:15.562    reset pending: button disabled/aria-disabled=true | role=status: "שומרים…" | inputs disabled/readonly: [true,true]
+18:48:18.068 [he 1280] reset done: "בחירת סיסמה חדשה / לחשבון v214-r6@example.com / הסיסמה עודכנה. / המשך"
+18:48:19.191 [en 375] sign-in empty submit: alerts: "Enter your email." | focused: Email <input> | url: /en/sign-in
+18:48:19.496    sign-in password pending: button disabled/aria-disabled=true | role=status: "Signing in…" | inputs disabled/readonly: [true,true]
+18:48:22.104 [en 375] sign-in wrong password: alerts: "The email or password is not correct." | focused: Password <input>
+18:48:22.186 [en 375] show password -> input type: text | button now: "Hide password/Sign in"
+18:48:22.420 [en 375] toggle kept typed address: "v214-a@example.com"
+18:48:24.480 [en 375] code way, malformed address: alerts: "This email address is not valid." | focused: Email <input> | step: address step
+18:48:24.810    code request pending: button disabled/aria-disabled=true | role=status: "Sending…" | inputs disabled/readonly: [true]
+18:48:27.057 [en 375] code step TAB: a:"עברית" 44h outline:solid 2px  ->  button:"Password" 44h outline:solid 2px  ->  button:"Code by email" 44h outline:solid 2px  ->  input:"Code" 44h outline:solid 2px  ->  button:"Sign inSigning in…" 44h outline:solid 2px  ->  button:"Use another address" 44h outline:solid 2px  ->  a:"Sign up" 17h outline:solid 2px  ->  body
+18:48:27.060 [en 375] code field attrs: {"inputmode":"numeric","ac":"one-time-code","dir":"ltr","maxlength":-1,"type":"text","name":"code"}
+18:48:27.361    code verify pending: button disabled/aria-disabled=true | role=status: "Signing in…" | inputs disabled/readonly: [true]
+18:48:30.569 [en 375] code step wrong code: alerts: "That code is wrong or no longer valid. Check it, or ask for a new one." | focused: Code <input>
+18:48:31.284    sign-up pending: button disabled/aria-disabled=true | role=status: "Creating account…" | inputs disabled/readonly: [true,true]
+18:48:33.791 [en 375] sign-up short password: alerts: "Your password must be at least 8 characters." | focused: Password <input> | url: /en/sign-up
+18:48:36.363 [en 375] sign-up taken email: alerts: "An account with this email already exists." | focused: Email <input> | url: /en/sign-up
+18:48:38.991 [en 375] forgot-password bad address: alerts: "This email address is not valid." | focused: Email <input>
+18:48:39.297    forgot pending: button disabled/aria-disabled=true | role=status: "Sending…" | inputs disabled/readonly: [true]
+18:48:42.099 [en 375] forgot-password sent: status/alert text: "Reset your password / Enter your account's email and we'll send it a link to choose a new password. / If there is an account for v214-r7@example.com, we've sent it a link to reset the password. Open the link in this browser within 5 minutes. / No email? Check your spam folder, or try again in a few "
+18:48:43.364 [en 375] recovery link -> /en/reset-password
+18:48:43.402 [en 375] reset TAB: a:"עברית" 44h outline:solid 2px  ->  button:"Show password" 20h outline:solid 2px  ->  input:"New password" 44h outline:solid 2px  ->  button:"Save passwordSaving…" 44h outline:solid 2px  ->  body  ->  a:"עברית" 44h outline:solid 2px
+18:48:45.251 [en 375] reset short password: alerts: "Your password must be at least 8 characters." | focused: New password <input>
+18:48:45.567    reset pending: button disabled/aria-disabled=true | role=status: "Saving…" | inputs disabled/readonly: [true,true]
+18:48:48.073 [en 375] reset done: "Choose a new password / For v214-r7@example.com / Your password has been changed. / Continue"
+18:48:49.191 [en 1280] sign-in empty submit: alerts: "Enter your email." | focused: Email <input> | url: /en/sign-in
+18:48:49.480    sign-in password pending: button disabled/aria-disabled=true | role=status: "Signing in…" | inputs disabled/readonly: [true,true]
+18:48:52.084 [en 1280] sign-in wrong password: alerts: "The email or password is not correct." | focused: Password <input>
+18:48:52.146 [en 1280] show password -> input type: text | button now: "Hide password/Sign in"
+18:48:52.378 [en 1280] toggle kept typed address: "v214-a@example.com"
+18:48:54.417 [en 1280] code way, malformed address: alerts: "This email address is not valid." | focused: Email <input> | step: address step
+18:48:54.771    code request pending: button disabled/aria-disabled=true | role=status: "Sending…" | inputs disabled/readonly: [true]
+18:48:57.034 [en 1280] code step TAB: a:"עברית" 44h outline:solid 2px  ->  button:"Password" 44h outline:solid 2px  ->  button:"Code by email" 44h outline:solid 2px  ->  input:"Code" 44h outline:solid 2px  ->  button:"Sign inSigning in…" 44h outline:solid 2px  ->  button:"Use another address" 44h outline:solid 2px  ->  a:"Sign up" 17h outline:solid 2px  ->  body
+18:48:57.036 [en 1280] code field attrs: {"inputmode":"numeric","ac":"one-time-code","dir":"ltr","maxlength":-1,"type":"text","name":"code"}
+18:48:57.340    code verify pending: button disabled/aria-disabled=true | role=status: "Signing in…" | inputs disabled/readonly: [true]
+18:49:00.542 [en 1280] code step wrong code: alerts: "That code is wrong or no longer valid. Check it, or ask for a new one." | focused: Code <input>
+18:49:01.206    sign-up pending: button disabled/aria-disabled=true | role=status: "Creating account…" | inputs disabled/readonly: [true,true]
+18:49:03.714 [en 1280] sign-up short password: alerts: "Your password must be at least 8 characters." | focused: Password <input> | url: /en/sign-up
+18:49:06.329 [en 1280] sign-up taken email: alerts: "An account with this email already exists." | focused: Email <input> | url: /en/sign-up
+18:49:08.952 [en 1280] forgot-password bad address: alerts: "This email address is not valid." | focused: Email <input>
+18:49:09.285    forgot pending: button disabled/aria-disabled=true | role=status: "Sending…" | inputs disabled/readonly: [true]
+18:49:12.089 [en 1280] forgot-password sent: status/alert text: "Reset your password / Enter your account's email and we'll send it a link to choose a new password. / If there is an account for v214-r8@example.com, we've sent it a link to reset the password. Open the link in this browser within 5 minutes. / No email? Check your spam folder, or try again in a few "
+18:49:13.380 [en 1280] recovery link -> /en/reset-password
+18:49:13.446 [en 1280] reset TAB: a:"עברית" 44h outline:solid 2px  ->  button:"Show password" 20h outline:solid 2px  ->  input:"New password" 44h outline:solid 2px  ->  button:"Save passwordSaving…" 44h outline:solid 2px  ->  body  ->  a:"עברית" 44h outline:solid 2px
+18:49:15.314 [en 1280] reset short password: alerts: "Your password must be at least 8 characters." | focused: New password <input>
+18:49:15.650    reset pending: button disabled/aria-disabled=true | role=status: "Saving…" | inputs disabled/readonly: [true,true]
+18:49:18.157 [en 1280] reset done: "Choose a new password / For v214-r8@example.com / Your password has been changed. / Continue"
+
+== Auth log: refusals the probe saw (counts only)
+otp_expired answers: 23
+over_email_send_rate_limit answers: 9
