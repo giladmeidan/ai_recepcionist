@@ -375,7 +375,7 @@ describe("the facts", () => {
     expect(fact).toContain(`<blockquote dir="auto"`);
     expect(fact).toContain(esc(quote));
     expect(fact).toContain("<bdi>&lt;i&gt;y&lt;/i&gt;</bdi>");
-    expect(fact).toContain('<bdi dir="ltr">https://salon.example/prices</bdi>');
+    expect(fact).toContain('<bdi dir="ltr">salon.example/prices</bdi>');
     expect(fact.match(/<a /g)).toHaveLength(1);
   });
 

@@ -63,6 +63,19 @@ def test_the_real_process_without_a_key_has_no_model(
     assert process_llm(LLMSettings(anthropic_api_key=SecretStr("  "))) is None
 
 
+def test_the_real_process_can_queue_both_source_jobs(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    """T207: the queue the API enqueues with must know `sources.read_website`, or the
+    route answers 500 for every address (a queue refuses a job it does not know)."""
+    monkeypatch.setattr(app_module, "load_settings", make_settings)
+    monkeypatch.setattr(
+        _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
+    )
+    queue = create_app().state.job_queue
+    assert {"sources.extract", "sources.read_website"} <= set(queue._known)
+
+
 def probe(llm: ScriptedLLM | None) -> TestClient:
     app = FastAPI()
     install_error_handlers(app)

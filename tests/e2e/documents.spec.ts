@@ -47,7 +47,8 @@ function ui(page: Page, locale: Locale = "he") {
         .locator("> li")
         .filter({ hasText: name }),
     alert: page.locator('p[role="alert"]'),
-    status: page.locator('section[aria-labelledby="documents-title"] p[role="status"]'),
+    // The first one: the upload's. The website form (T207) has a status of its own below it.
+    status: page.locator('section[aria-labelledby="documents-title"] p[role="status"]').first(),
   };
 }
 

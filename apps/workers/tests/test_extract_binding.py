@@ -63,6 +63,7 @@ def test_the_website_job_is_handed_the_guarded_fetcher_and_nothing_else(
         seen.update(kwargs)
 
     monkeypatch.setattr(website, "read_website_source", record)
+    monkeypatch.setattr(website, "_demo_pages", None)  # the demo is off unless asked
     asyncio.run(website.handle_read_website(object(), object()))  # type: ignore[arg-type]
     assert seen["fetcher"] is fetch.guarded_fetcher
     assert isinstance(seen["fetcher"](), fetch.GuardedFetcher)

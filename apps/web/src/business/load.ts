@@ -6,6 +6,7 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
+import { prefillAddress } from "../sources/view";
 import { AuthUnavailableError, redirectToSignIn, requireUser, type Session } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
 import { routing } from "../i18n/routing";
@@ -96,6 +97,16 @@ export const loadSources = cache((locale: AppLocale, id: string) =>
     return result.status === "ok" ? result.sources : null;
   }),
 );
+
+// Where the website form starts in the setup's sources step: the Brain's website when it plainly is an address, else
+// nothing. The page can be drawn without it (the owner types the address), so a failed read is the empty string.
+export const loadWebsiteGuess = cache(async (locale: AppLocale, id: string) => {
+  const guess = await optional<string>(locale, id, async ({ accessToken }) => {
+    const result = await readBrain(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? prefillAddress(result.brain.location?.website) : null;
+  });
+  return guess ?? "";
+});
 
 // The locale and the checked, lower-case id of a page under `/businesses/<id>`, or its 404.
 export async function businessParams(

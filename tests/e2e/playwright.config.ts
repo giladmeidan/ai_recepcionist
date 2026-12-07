@@ -72,10 +72,12 @@ export default defineConfig({
     },
     {
       ...common,
-      // The job worker with a scripted reading of documents (T206, `support/e2e_worker.py`): it logs "worker
-      // started" when it takes jobs. The same key rule as the API's.
+      // The job worker with a scripted reading of documents (T206) and websites (T207, `support/e2e_worker.py`): it
+      // logs "worker started" when it takes jobs. The same key rule as the API's. `APP_ENV=local` and
+      // `WEBSITE_DEMO_SITES=1` give it the invented `.example` sites, read from files with no network (a worker
+      // without them reads websites through the guarded fetcher, which a test must never do).
       command:
-        "env -u ANTHROPIC_API_KEY uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
+        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
       wait: { stdout: /worker started/ },
     },
     {

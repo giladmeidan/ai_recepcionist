@@ -1485,7 +1485,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts.",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure.",
         "properties": {
           "asked": {
             "anyOf": [
@@ -1497,6 +1497,18 @@
               }
             ],
             "title": "Asked"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
           },
           "changes": {
             "default": [],

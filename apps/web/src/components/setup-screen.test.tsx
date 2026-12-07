@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import type { InterviewTurn } from "../setup/state";
 import type { OnboardingSession, OnboardingStatus } from "../setup/view";
+import type { SourceView } from "../sources/view";
 
 vi.mock("../setup/actions", () => ({
   readSetupAction: vi.fn(),
@@ -92,6 +93,8 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       question={null}
       waiting={3}
       sources={[]}
+      timeZone="Asia/Jerusalem"
+      website=""
       {...over}
     />,
   );
@@ -375,3 +378,135 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(more[1]).toContain("2");
   });
 });
+
+// --- what a reading found, said in the chat (T207) ---
+
+const source = (over: Partial<SourceView> = {}): SourceView => ({
+  id: "55555555-5555-4555-8555-555555555555",
+  kind: "website",
+  name: "dana-salon.example",
+  file_type: null,
+  size_bytes: null,
+  status: "done",
+  failure_code: null,
+  pages: 4,
+  characters: 3000,
+  pages_without_text: 0,
+  suggested_count: 6,
+  known_count: 0,
+  dropped_count: 0,
+  over_cap_count: 0,
+  rejected_before_count: 0,
+  address: "https://dana-salon.example/",
+  pages_not_read: 0,
+  suggested_kinds: { service: 5, hours: 1 },
+  finished_at: "2026-12-06T10:30:00Z",
+  created_at: "2026-12-06T10:29:00Z",
+  updated_at: "2026-12-06T10:30:00Z",
+  ...over,
+});
+const bubbles = (out: string) =>
+  [...out.matchAll(/<ol class="flex list-none[^>]*>(.*?)<\/ol>/gs)][0]![1]!
+    .replace(/<[^>]*>/g, "|")
+    .replace(/\|+/g, "|");
+
+describe.each(["he", "en"] as const)("the agent's bubbles for what was read, in %s", (locale) => {
+  const b = catalogues[locale].Setup.source;
+  const prefix = locale === "he" ? "" : "/en";
+  const said = (over: Partial<SourceView>, props: Partial<SetupScreenProps> = {}) =>
+    draw(locale, { sources: [source(over)], ...props });
+
+  it("a website read: the host, the pages, the kinds with their counts, and the link to what waits", () => {
+    const out = said({});
+    const kinds =
+      locale === "he"
+        ? "יום אחד של שעות פתיחה ו-5 שירותים"
+        : "1 day of opening hours and 5 services";
+    const plain = bubbles(out);
+    expect(plain).toContain(
+      locale === "he"
+        ? "קראתי 4 עמודים באתר |dana-salon.example|."
+        : "I read 4 pages of the website |dana-salon.example|.",
+    );
+    expect(plain).toContain(kinds);
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/details?view=suggestions"`);
+    expect(out).toContain(`>${b.review}<`);
+    expect(out).toContain('<bdi class="font-medium wrap-anywhere">dana-salon.example</bdi>');
+  });
+
+  it("a file read says 'file', a reading that found nothing says so and has no link", () => {
+    const file = bubbles(
+      said({ kind: "file", name: "מחירון.pdf", file_type: "pdf", address: null }),
+    );
+    expect(file).toContain(locale === "he" ? "קראתי את הקובץ" : "I read the file");
+    const nothing = said({ suggested_count: 0, suggested_kinds: {} });
+    expect(bubbles(nothing)).toContain(b.nothing);
+    expect(nothing).not.toContain(`>${b.review}<`);
+  });
+
+  it("pages of the site that were not read are said", () => {
+    expect(bubbles(said({ pages_not_read: 3 }))).toContain(
+      locale === "he" ? "3 עמודים באתר לא נקראו" : "3 pages of the website were not read",
+    );
+  });
+
+  it.each([
+    ["website_no_text", "noText"],
+    ["website_robots", "robots"],
+    ["website_unreachable", "unreachable"],
+  ] as const)("a website that failed with %s: why, and what to do", (code, key) => {
+    const out = said({ status: "failed", failure_code: code, suggested_count: 0 });
+    const plain = bubbles(out);
+    expect(plain).toContain(
+      esc(locale === "he" ? "לא הצלחתי לקרוא את האתר" : "I couldn't read the website"),
+    );
+    expect(plain).toContain(esc(catalogues[locale].Website.failure[key]));
+    expect(out).not.toContain(`>${b.review}<`);
+  });
+
+  it("a file that failed has a file's words", () => {
+    const out = said({
+      kind: "file",
+      name: "x.pdf",
+      status: "failed",
+      failure_code: "model_cut_off",
+      suggested_count: 0,
+    });
+    expect(bubbles(out)).toContain(esc(catalogues[locale].Documents.failure.modelCutOff));
+  });
+
+  it("one still being read, or stuck, has no bubble; and the bubbles are the same for a viewer", () => {
+    for (const status of ["queued", "reading", "stalled"] as const) {
+      expect(bubbles(said({ status, finished_at: null }))).not.toContain("dana-salon.example");
+    }
+    expect(bubbles(said({}, { writes: false, publishes: false }))).toContain("dana-salon.example");
+  });
+
+  it("the bubbles come among the turns by the time they ended, with their sources' names as plain text", () => {
+    const turns = [turnAt(1, "2026-12-06T10:10:00Z"), turnAt(2, "2026-12-06T10:40:00Z")];
+    const out = said({ name: "<b>x</b>.example" }, { turns });
+    const plain = bubbles(out);
+    const first = plain.indexOf("אנחנו בחולון 1");
+    expect(first).toBeGreaterThan(-1);
+    expect(plain.indexOf("&lt;b&gt;x&lt;/b&gt;.example")).toBeGreaterThan(first);
+    expect(plain.indexOf("&lt;b&gt;x&lt;/b&gt;.example")).toBeLessThan(
+      plain.indexOf("אנחנו בחולון 2"),
+    );
+    expect(out).not.toContain("<b>x");
+  });
+});
+
+function turnAt(n: number, at: string): InterviewTurn {
+  return {
+    turn: n,
+    owner_text: `אנחנו בחולון ${n}`,
+    state: "replied",
+    reply: "מה מספר הטלפון של העסק?",
+    asked: "location.phone",
+    changes: [],
+    nones: [],
+    suggestions: 0,
+    refused: 0,
+    at,
+  };
+}

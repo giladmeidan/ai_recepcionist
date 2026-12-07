@@ -491,6 +491,20 @@ async def test_a_repeated_key_returns_the_stored_turn_and_asks_no_model(
     assert again == first and len(rig.model.requests) == calls
 
 
+async def test_a_turn_has_the_time_it_ended_and_the_turns_are_in_that_order(
+    rig: Rig,
+) -> None:
+    """T207: the setup chat puts a document's reading among the turns by time, so a
+    turn says when it ended (a stored one; one made up in memory after a failure has
+    none)."""
+    await rig.turn(PRICE, extracted([PRICE_FACT]), asked())
+    await rig.turn("עוד", extracted(), asked())
+    turns = (await rig.salon.call("GET", MESSAGES, ok=200)).json()["turns"]
+    times = [turn["at"] for turn in turns]
+    assert len(times) == 2 and all(times)
+    assert times == sorted(times)
+
+
 async def test_one_turn_at_a_time(rig: Rig) -> None:
     async with rig.scope()() as session:
         await begin_turn(session, rig.salon.id, uuid.uuid4(), PRICE)

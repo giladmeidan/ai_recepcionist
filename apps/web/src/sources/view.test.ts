@@ -4,9 +4,15 @@ import he from "../../messages/he.json";
 import {
   failureOf,
   isActive,
+  isToday,
   notAdded,
+  placeOf,
+  prefillAddress,
   refusalOfUpload,
+  refusalOfWebsite,
+  saidOf,
   typeOf,
+  websiteFailureOf,
   withSource,
   type SourceView,
 } from "./view";
@@ -129,5 +135,138 @@ describe("what is shown of a source", () => {
     expect(typeOf("docx")).toBe("docx");
     expect(typeOf("exe")).toBeNull();
     expect(typeOf(null)).toBeNull();
+  });
+});
+
+// --- Websites (T207) ---
+
+describe.each([
+  ["he", he],
+  ["en", en],
+] as const)("the words of a website in %s", (_locale, catalogue) => {
+  const refusals = catalogue.Website.refusal as Record<string, string>;
+  const failures = catalogue.Website.failure as Record<string, string>;
+
+  it("each code the API refuses an address with has a message of its own; one it does not know has the general one", () => {
+    const codes = [
+      "address_invalid",
+      "website_in_progress",
+      "upload_limit",
+      "unavailable",
+      "forbidden",
+      "unauthenticated",
+    ];
+    const keys = codes.map(refusalOfWebsite);
+    expect(new Set(keys).size).toBe(codes.length);
+    for (const key of [...keys, "unsure", "required"]) expect(refusals[key], key).toBeTruthy();
+    expect(refusalOfWebsite("internal_error")).toBe("unavailable");
+    // A dropped connection may have come after the address was stored: not "nothing was saved".
+    for (const code of [null, "api_unreachable", "upstream_error"]) {
+      expect(refusalOfWebsite(code)).toBe("unsure");
+    }
+  });
+
+  it("each code a reading can fail with has its own words, and one that is not known has the general ones", () => {
+    const codes = [
+      "address_invalid",
+      "website_unreachable",
+      "blocked_address",
+      "website_off_domain",
+      "website_robots",
+      "website_not_html",
+      "website_no_text",
+      "model_unavailable",
+      "model_budget",
+      "model_refused",
+      "model_failed",
+      "model_cut_off",
+      "timed_out",
+      "internal_error",
+    ];
+    for (const code of codes) expect(failures[websiteFailureOf(code)], code).toBeTruthy();
+    expect(new Set(codes.map(websiteFailureOf)).size).toBe(codes.length);
+    expect(websiteFailureOf("something_new")).toBe("internalError");
+    expect(websiteFailureOf(null)).toBe("internalError");
+  });
+
+  it("a page that needs JavaScript offers the upload of a file; none of them invites an upload of a file's words for a website", () => {
+    expect(failures.noText).toMatch(catalogue === he ? /כקובץ/ : /as a file/);
+    for (const text of Object.values(failures))
+      expect(text).not.toMatch(/the file again|הקובץ שוב/);
+  });
+});
+
+describe("what is shown of a website", () => {
+  it("'read today' is the same calendar day in the business's own time zone", () => {
+    const now = new Date("2026-12-07T23:30:00Z"); // 01:30 on the 8th in Jerusalem
+    expect(isToday("2026-12-07T22:30:00Z", now, "Asia/Jerusalem")).toBe(true); // 00:30 on the 8th
+    expect(isToday("2026-12-07T21:30:00Z", now, "Asia/Jerusalem")).toBe(false); // 23:30 on the 7th
+    expect(isToday("2026-12-07T21:30:00Z", now, "UTC")).toBe(true);
+    expect(isToday("not a time", now, "UTC")).toBe(false);
+  });
+
+  it("the page of a suggestion is the host and the path, with no scheme, query or link", () => {
+    expect(placeOf("https://dana-salon.example/prices?ref=nav")).toBe("dana-salon.example/prices");
+    expect(placeOf("https://dana-salon.example/")).toBe("dana-salon.example");
+    expect(
+      placeOf("https://dana-salon.example/%D7%9E%D7%97%D7%99%D7%A8%D7%95%DB%AF"),
+    ).not.toContain("%25");
+    expect(placeOf("https://dana.example/%D7%9E%D7%97%D7%99%D7%A8")).toBe("dana.example/מחיר");
+    expect(placeOf("not an address")).toBe("not an address");
+    expect(placeOf("javascript:alert(1)")).toBe("javascript:alert(1)");
+  });
+
+  it("a path with a control or direction mark stays encoded, so it cannot reorder the line or pass for another", () => {
+    expect(placeOf("https://dana.example/a%E2%80%AEb")).toBe("dana.example/a%E2%80%AEb");
+    expect(placeOf("https://dana.example/a%0Ab")).toBe("dana.example/a%0Ab");
+    expect(placeOf("https://dana.example/%E0%A4%A")).toBe("dana.example/%E0%A4%A"); // not valid UTF-8
+  });
+
+  it("the form starts with the Brain's website only when it plainly is an address", () => {
+    expect(prefillAddress("www.dana.co.il")).toBe("www.dana.co.il");
+    expect(prefillAddress(" https://dana.co.il/he ")).toBe("https://dana.co.il/he");
+    for (const bad of [
+      null,
+      undefined,
+      "",
+      "אין לנו אתר",
+      "dana",
+      "127.0.0.1",
+      "http://10.0.0.1/x",
+      "a b.co.il",
+      "dana.",
+      "x".repeat(2001) + ".co",
+    ]) {
+      expect(prefillAddress(bad), String(bad)).toBe("");
+    }
+  });
+
+  it("what the chat says of a source comes from its row: kinds in the Brain's order, nothing, or why it failed", () => {
+    const done = source({
+      kind: "website",
+      suggested_count: 5,
+      suggested_kinds: { policy: 1, service: 3, hours: 1, mystery: 4 },
+    });
+    expect(saidOf(done)).toEqual({
+      kind: "found",
+      total: 5,
+      kinds: [
+        { kind: "hours", count: 1 },
+        { kind: "service", count: 3 },
+        { kind: "policy", count: 1 },
+      ],
+    });
+    expect(saidOf(source({ suggested_count: 0 }))).toEqual({ kind: "nothing" });
+    expect(
+      saidOf(source({ kind: "website", status: "failed", failure_code: "website_no_text" })),
+    ).toEqual({ kind: "failed", website: true, words: "noText" });
+    expect(saidOf(source({ status: "failed", failure_code: "model_cut_off" }))).toEqual({
+      kind: "failed",
+      website: false,
+      words: "modelCutOff",
+    });
+    for (const status of ["queued", "reading", "stalled"] as const) {
+      expect(saidOf(source({ status }))).toBeNull();
+    }
   });
 });

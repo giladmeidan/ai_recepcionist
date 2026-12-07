@@ -1499,11 +1499,15 @@ export interface components {
          *     refused or did not come, and the screen shows the catalog's own hint for `asked`
          *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-         *     `refused` are counts.
+         *     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
+         *     so a screen can put what else happened meanwhile, a document read, in order with
+         *     it (T207); None for a turn made up in memory after a failure.
          */
         InterviewTurn: {
             /** Asked */
             asked?: string | null;
+            /** At */
+            at?: string | null;
             /**
              * Changes
              * @default []

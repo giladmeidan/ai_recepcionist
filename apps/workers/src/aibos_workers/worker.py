@@ -55,7 +55,7 @@ from pydantic import ValidationError
 
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
-from aibos_workers.website import READ_WEBSITE, handle_read_website
+from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
 
 __all__ = [
     "DEFINITIONS",
@@ -212,6 +212,9 @@ def run_process(
             "app_env" in settings.model_fields_set and settings.app_env == "local"
         ):
             raise StartupRefused(_SAMPLE_ONLY_LOCAL)
+        # T207: the invented demo sites, for a local stack that says so; the worker
+        # does not start with them on anywhere else.
+        enable_demo_sites(settings)
         asyncio.run(
             _serve(
                 settings,

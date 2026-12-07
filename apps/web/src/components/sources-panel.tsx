@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
@@ -12,16 +12,21 @@ import { uploadFile } from "../sources/upload";
 import {
   failureOf,
   isActive,
+  isToday,
+  isWebsite,
   notAdded,
   POLL_MS,
   refusalOfUpload,
   typeOf,
+  websiteFailureOf,
   withSource,
   type SourceView,
 } from "../sources/view";
 import { StatusPill } from "./status-pill";
+import { WebsiteForm } from "./website-form";
 
-// The uploaded documents (T206): the button that uploads one, and the list with what reading each found. It is the
+// The documents and websites of a business (T206, T207): the button that uploads a document, the form that has a website
+// read, and the list with what reading each found. It is the
 // same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The file goes to the relay
 // (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
 // name is a file name: plain text in a direction of its own, never markup or a link.
@@ -43,8 +48,19 @@ function form(locale: string, businessId: string): FormData {
 // The file's name, for a sentence: isolated, so a Latin name or a mark in it cannot reorder the line around it.
 const nameOf = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
 
-export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHref: string }) {
+export function SourceRow({
+  source,
+  reviewHref,
+  timeZone,
+}: {
+  source: SourceView;
+  reviewHref: string;
+  timeZone: string;
+}) {
   const t = useTranslations("Documents");
+  const w = useTranslations("Website");
+  const format = useFormatter();
+  const website = isWebsite(source);
   const type = typeOf(source.file_type);
   const lines: React.ReactNode[] = [];
   if (source.status === "done") {
@@ -54,21 +70,40 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
           {t("found.new", { count: source.suggested_count })}
         </span>
       ) : (
-        t("found.nothing")
+        t(website ? "found.nothingOnSite" : "found.nothing")
       ),
     );
     if (source.known_count > 0) lines.push(t("found.known", { count: source.known_count }));
-    for (const { reason, count } of notAdded(source)) lines.push(t(`found.${reason}`, { count }));
+    for (const { reason, count } of notAdded(source)) {
+      lines.push(
+        t(website && reason === "dropped" ? "found.droppedOnSite" : `found.${reason}`, { count }),
+      );
+    }
     if (source.pages_without_text > 0) {
       lines.push(t("found.withoutText", { count: source.pages_without_text }));
     }
+    if (website && source.pages_not_read > 0) {
+      lines.push(w("notRead", { count: source.pages_not_read }));
+    }
   } else if (source.status === "failed") {
-    lines.push(t(`failure.${failureOf(source.failure_code)}`));
+    lines.push(
+      website
+        ? w(`failure.${websiteFailureOf(source.failure_code)}`)
+        : t(`failure.${failureOf(source.failure_code)}`),
+    );
   } else if (source.status === "stalled") {
-    lines.push(t("stalled"));
+    lines.push(website ? w("stalled") : t("stalled"));
   } else {
-    lines.push(t(source.status));
+    lines.push(website ? w(source.status) : t(source.status));
   }
+  const read =
+    website && source.status === "done" && source.finished_at !== null
+      ? isToday(source.finished_at, new Date(), timeZone)
+        ? w("readToday")
+        : w("readOn", {
+            date: format.dateTime(new Date(source.finished_at), { dateStyle: "long", timeZone }),
+          })
+      : null;
   return (
     <li>
       <Card className="flex flex-col gap-2">
@@ -76,9 +111,11 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
           <div className="min-w-0">
             <p className="text-sm">{nameOf(source.name)}</p>
             <p className="text-small text-muted-foreground">
-              {type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
-              {type !== null && " · "}
+              {website && w("type")}
+              {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
+              {(website || type !== null) && " · "}
               {t("pages", { count: source.pages })}
+              {read !== null && ` · ${read}`}
             </p>
           </div>
           <StatusPill tone={TONE[source.status]}>{t(`status.${source.status}`)}</StatusPill>
@@ -123,6 +160,9 @@ export function SourcesPanel({
   initial,
   uploads,
   refresh = false,
+  timeZone,
+  website = "",
+  onChange,
 }: {
   businessId: string;
   // The list as the server read it; null when it could not be read.
@@ -131,6 +171,12 @@ export function SourcesPanel({
   uploads: boolean;
   // Read the list once more when it appears: the step it is in can be reached after the page was drawn.
   refresh?: boolean;
+  // The business's time zone, for "נקרא היום" on a website.
+  timeZone: string;
+  // The Brain's website when it plainly is an address (`prefillAddress`): where the form starts.
+  website?: string;
+  // Told every time the list changes, so the setup chat can say what a reading found (T207).
+  onChange?: (sources: SourceView[]) => void;
 }) {
   const t = useTranslations("Documents");
   const locale = useLocale();
@@ -155,6 +201,9 @@ export function SourcesPanel({
   const known = useRef<SourceView[] | null>(sources);
   useEffect(() => {
     known.current = sources;
+    if (sources !== null) onChange?.(sources);
+    // `onChange` is the parent's setter: the list changing is what it is told.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources]);
   useEffect(() => {
     if (!polling) return;
@@ -271,6 +320,14 @@ export function SourcesPanel({
           </Button>
         )}
       </Card>
+      {uploads && (
+        <WebsiteForm
+          businessId={businessId}
+          prefill={website}
+          sources={sources ?? []}
+          onAdded={(source) => setSources((list) => withSource(list ?? [], source))}
+        />
+      )}
       <div role="status" className="sr-only">
         {announce}
       </div>
@@ -298,7 +355,12 @@ export function SourcesPanel({
           <h2 className="text-base font-medium">{t("listTitle")}</h2>
           <ul aria-label={t("listLabel")} className="flex flex-col gap-2.5">
             {sources.map((source) => (
-              <SourceRow key={source.id} source={source} reviewHref={reviewHref} />
+              <SourceRow
+                key={source.id}
+                source={source}
+                reviewHref={reviewHref}
+                timeZone={timeZone}
+              />
             ))}
           </ul>
         </div>

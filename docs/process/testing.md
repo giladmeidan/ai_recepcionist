@@ -332,6 +332,13 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   (`addMember`, `support/admin-sql.ts`; no route invites one yet). `tests/e2e/support/files/scan.pdf` is a one-page
   PDF with no text layer (made by `scanned_pdf` of `apps/api/tests/documents/support.py`). `E2E_SHOTS=<folder>`
   makes the spec save its screenshots there (`support/shots.ts`).
+- **Websites (T207).** The e2e worker also binds `sources.read_website` with a scripted model (it finds "תספורת
+  גברים" and a price by their words on the page) and is started with `APP_ENV=local WEBSITE_DEMO_SITES=1`
+  (`playwright.config.ts`), so the invented `https://dana-salon.example` (four pages) and `js-only.example` (a
+  page with no text) are read from `packages/eval-datasets/websites/` with no network (the demo adapter,
+  `apps/workers/src/aibos_workers/demo_sites.py`, ADR-027 decision 4). `websites.spec.ts` makes two sign-ups. It
+  needs the same throwaway database: `throwaway_run.py "-g websites"` (one pattern at a time: make passes the
+  argument through a shell, so `a|b` fails).
 - **Before a migration is on the shared stack.** A spec that needs it (T206's tables) cannot run on the shared
   database. `uv run python tests/e2e/support/throwaway_run.py "-g documents"` runs `make e2e` with the API and the
   worker on a throwaway database that has every migration (the integration tests' fixture, with a trigger that adds
@@ -358,7 +365,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  fifteen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  seventeen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
   kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
   other session.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail

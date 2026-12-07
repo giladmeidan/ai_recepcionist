@@ -174,6 +174,31 @@ fetch, HTML) and `277cfa0` (route, job, tests, docs, eval cases).
   which would tell the owner "needs JavaScript"). The cap's audit count also counts a file's `queued_again`.
 - Commands: `make test` python 2203 passed, 1 skipped, web 2910 passed; `make integration INTEGRATION_GROUP=worker` 153 passed; touched integration files 195 passed; `env -u CI make tenant-isolation` 1016 passed, 3 skipped (T207 cases on `real`); `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync).
 
+**Step 4 (the screens, the demo site), criteria 14 to 18.**
+- Built: form "קריאת אתר" (`website-form.tsx`) in the מקורות step and tab; website rows (`SourceRow`); chat bubbles per
+  finished or failed source (`source-bubble.tsx`, `chatItems` merges them with the turns by time); a website suggestion's
+  place as host and path, direction-isolated, no link (`source-line.tsx`, `placeOf`); the demo adapter
+  `workers/demo_sites.py` (ADR-027 decision 4, Decision-4 shape of the security reviewer: per-call routing, `example` or
+  `.example` at a label boundary, table of files loaded at start, refuses to start unless `APP_ENV=local` is explicit);
+  `make start` and the e2e worker turn `WEBSITE_DEMO_SITES` on; runbook `docs/runbooks/read-website.md`.
+- Tests: 14 `sources-panel.test.tsx` + `view.test.ts` + `websites.spec.ts`; 15 `setup-screen.test.tsx`,
+  `setup/view.test.ts`, `source-line.test.tsx`, `websites.spec.ts` (reload keeps the bubbles); 16 `source-line.test.tsx`,
+  `suggestions.test.tsx`, `websites.spec.ts`; 17 `apps/workers/tests/test_demo_sites.py` (evil-example.com and
+  example.evil.com not matched, a redirect to a real host goes to the guarded adapter, traversal not served, refusal to
+  start outside local) and the e2e; 18 `websites.spec.ts` (375 and 1280 px, keyboard, he, en).
+- Deviations: (1) `InterviewTurn.at` added in `onboarding/messages.py` (outside the brief's files; the chat needs the turn's
+  time to place a source's bubble among the turns; test in `test_interview.py`). (2) A real step-2 bug: the real process's
+  queue knew only `sources.extract`, so the route 500'd; `app.py` and the e2e `chat_api.py` now list both jobs
+  (`test_receptionist_wiring.py`). (3) The prefill from `location.website` only fills a plain https address. (4) A
+  stalled or queued source has no bubble (nothing was said yet). (5) `Documents` list texts now say "ואתרים"; two
+  details tests' expected place is host and path; `documents.spec.ts` takes the first status line (the form has one too).
+- Commands: `pnpm vitest run` (apps/web) 101 files, 2979 passed; `make test` python 2252 passed, 1 skipped, web 2979;
+  workers tests 200 passed; `pytest tests/integration/test_interview.py tests/integration/test_website_routes.py` 83 passed;
+  `throwaway_run.py -g websites` 2 passed (also `documents`, `setup`, `suggestions` still pass; 17 sign-ups per full run);
+  `make lint`, `make typecheck`, `make imports`, `make contract-check` clean. No `make verify`, no real call.
+- Hebrew for the owner (question 6): see the report; all in `apps/web/messages/he.json` under `Website`, `Setup.source`,
+  `Documents.found.*OnSite` and the changed `Documents` list texts.
+
 ---
 
 ## Review — one round

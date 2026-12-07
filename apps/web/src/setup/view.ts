@@ -1,4 +1,5 @@
 import type { components } from "@aibos/api-contracts";
+import { endedAt, saidOf, type SourceView } from "../sources/view";
 import type { InterviewTurn } from "./state";
 
 // What the setup screen draws from what the API stored (T203): pure, so every rule of the screen is a unit test.
@@ -186,4 +187,33 @@ export function publishWarning(
 ): { missing: string[]; saidNone: string[] } | null {
   if (status === null || status.missing_critical.length === 0) return null;
   return { missing: status.missing_critical, saidNone: status.critical_by_none };
+}
+
+// What the chat shows, in time order (T207): the owner's turns, and between them an agent bubble for each source that
+// ended, a file or a website, done or failed (ADR-025 decision 6: worded by code from the row, never by a model). A
+// bubble comes where its source ended: before the first turn that ended after it, else after the last. A turn has the
+// time it ended (`at`); one with none (a failure made up in memory) is the newest. Turns keep their own order. A
+// source still going on, or stalled, has no bubble: its row says so.
+export type ChatItem =
+  { kind: "turn"; turn: InterviewTurn } | { kind: "source"; source: SourceView };
+
+export function chatItems(
+  turns: readonly InterviewTurn[],
+  sources: readonly SourceView[] | null,
+): ChatItem[] {
+  const ended = [...(sources ?? [])]
+    .filter((source) => saidOf(source) !== null)
+    .sort((a, b) => Date.parse(endedAt(a)) - Date.parse(endedAt(b)) || a.id.localeCompare(b.id));
+  const items: ChatItem[] = [];
+  let next = 0;
+  for (const turn of turns) {
+    const at = turn.at ? Date.parse(turn.at) : Number.POSITIVE_INFINITY;
+    while (next < ended.length && Date.parse(endedAt(ended[next]!)) < at) {
+      items.push({ kind: "source", source: ended[next]! });
+      next += 1;
+    }
+    items.push({ kind: "turn", turn });
+  }
+  for (const source of ended.slice(next)) items.push({ kind: "source", source });
+  return items;
 }

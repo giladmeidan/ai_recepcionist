@@ -36,7 +36,7 @@ from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
 from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.gate import UploadGate
-from aibos_api.modules.sources.jobs import EXTRACT
+from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 from aibos_api.modules.sources.router import router as sources_router
 
 
@@ -101,7 +101,11 @@ def create_app(
     app.state.job_queue = (
         jobs
         if jobs is not None
-        else (ProcrastinateJobQueue(settings, [EXTRACT]) if real_process else None)
+        else (
+            ProcrastinateJobQueue(settings, [EXTRACT, READ_WEBSITE])
+            if real_process
+            else None
+        )
     )
     # One upload in flight per business, and the day the daily cap counts (T206 review
     # S1):
