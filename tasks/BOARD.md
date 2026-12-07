@@ -24,6 +24,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 | Phase 2: approve each task's brief; a website to try with (T207); optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
+| Upgrades: approve T214's brief and answer its questions; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -54,10 +55,23 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 Order: T201 (done) → T203 (done) → T206 (done) → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
 list disjoint files. T201, T203 and T206 each write a migration, one at a time.
 
+## Upgrades and additions
+
+Work the owner adds outside the phases (owner, 2026-12-07). Rows here follow the same tracks and rules; they never take the
+migration slot from a phase task without the owner's word.
+
+| ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|---|
+| T214 | **Sign in with an emailed code, on better-looking sign-in and sign-up pages.** A 6-digit code by email beside the password; a new look for sign-in, sign-up and recovery ([brief](T214-email-code-sign-in.md)) | full | `security` `ui` | — | `apps/web` (auth, sign-in, sign-up, recovery), `supabase/config.jsonc`, `tests/e2e` | planned |
+| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | blocked: needs the owner's Google OAuth client, and T214 (same files) |
+
+Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
+task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
+
 ## Later phases
 
 Phases 3 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
-same size as Phase 1's. New IDs outside a phase's own numbers continue from T099.
+same size as Phase 1's. New IDs outside a phase's own numbers take the next free number (T214 on, 2026-12-07).
 
 ## Done
 

@@ -202,7 +202,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   directly, with its per-account limit and timing visible; the proxy must overwrite `Host` too, because Auth's
   allow-list is the only guard on the recovery link's address; hosted allow-list entries keep every wildcard
   after the host and port (S-M1); verifier cookies need `Secure`; a connection reset during the mail send
-  (known email only) answers "unavailable" (R6)
+  (known email only) answers "unavailable" (R6) **From T214 (planned):** a per-account limit on wrong
+  codes and on code requests: Auth's 30 verifications per 5 minutes per IP is one bucket for everybody, about 60
+  guesses at one 10-minute code; `/auth/v1/otp` is reachable directly, like `/recover`
 
 - **T095** `security` `ui` `owner`
 
@@ -214,7 +216,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   makes recovery impossible (T092 S1: first use after 310 s gives `flow_state_expired`; 300 s is Auth
   v2.198.0's default and minimum, and Supabase CLI 3.4.0 has no setting for it); it also removes T092's known
   limit that opening one link cancels other links asked for in the same browser. Needs an SMTP provider: the
-  owner's yes
+  owner's yes. **From T214 and T215 (planned):** the Hebrew code template on hosted Auth; email confirmation on
+  sign-up (closes the pre-account takeover gap: someone who signs up first with another person's address keeps
+  that password after the real person signs in by code or Google); decide `otp_expiry` again against real SMTP.
+  Before hosting Google sign-in: the Google app moved to production with brand verification, the hosted Auth
+  callback registered with Google, an allow-list entry for the web's `/auth/google`
 
 - **T051** `security`
 
