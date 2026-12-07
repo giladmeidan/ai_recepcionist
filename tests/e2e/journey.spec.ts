@@ -134,6 +134,11 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(sidebar.getByRole("link", { name: he("Account.title") })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: he("Account.signOut") })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") })).toBeVisible();
+  // T216: Escape, from a link inside the open menu, closes it and gives the focus back to the button.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await expect(back).toBeHidden();
   await page.setViewportSize(desktop);
 
   // The way back, from the dashboard: the sidebar's link, to a list that now has the business.

@@ -129,14 +129,18 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     );
     const account = /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/.exec(out)![1]!;
     expect(account.split(" ")).toEqual(
-      expect.arrayContaining(["h-10", "rounded-lg", "text-muted-foreground"]),
+      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "text-muted-foreground"]),
     );
-    expect(account).not.toContain("bg-accent-faint");
+    expect(account.split(" ")).not.toContain("bg-accent");
     expect(tail).not.toMatch(/aria-current/);
     // UX-1: the button's label has the items' weight (400), not the button's own 500.
     const button = /<button [^>]*class="([^"]*)"/.exec(tail)![1]!.split(" ");
     expect(button).toContain("font-normal");
-    expect(button).toEqual(expect.arrayContaining(["h-10", "text-start", "justify-start"]));
+    expect(button).toEqual(
+      expect.arrayContaining(["h-11", "md:h-10", "text-start", "justify-start"]),
+    );
+    // A hairline above the three, which separates them from the pages.
+    expect(row[1]!.split(" ")).toContain("border-t");
   });
 
   // UX-1: leaving the business is not one of its pages. The link comes after the groups, outside them.
@@ -153,18 +157,31 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     );
   });
 
-  it("styles the items as the design's: 40 px, 8 px radius; the current one filled, weight 500, with its icon in the accent", () => {
+  // T216: 40 px from md, 44 px on a phone; the current one navy on the soft cobalt fill, with a 3 px
+  // cobalt bar on its start edge (logical: `start-0`, rounded on its end side).
+  it("styles the items: 40 px (44 on a phone), 10 px radius; the current one filled, navy, weight 500, a cobalt bar at its start, its icon navy", () => {
     const current = /<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/.exec(out)!;
-    expect(current[0]).toMatch(
-      /class="[^"]*\bh-10\b[^"]*\brounded-lg\b[^"]*\bbg-accent-faint\b[^"]*\bfont-medium\b/,
+    const classes = /class="([^"]*)"/.exec(current[0])![1]!.split(" ");
+    expect(classes).toEqual(
+      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "bg-accent", "font-medium"]),
+    );
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "relative",
+        "text-primary",
+        "before:absolute",
+        "before:start-0",
+        "before:rounded-e-full",
+        "before:bg-brand",
+      ]),
     );
     expect(current[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-primary\b/);
     expect(current[1]).toContain(`<span>${m.Sidebar.overview}</span>`);
     const other = /<a [^>]*href="[^"]*\/details"[^>]*>(.*?)<\/a>/.exec(out)!;
-    expect(other[0]).toMatch(
-      /class="[^"]*\bh-10\b[^"]*\brounded-lg\b[^"]*\btext-muted-foreground\b/,
+    expect(/class="([^"]*)"/.exec(other[0])![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "text-muted-foreground"]),
     );
-    expect(other[0]).not.toContain("bg-accent-faint");
+    expect(other[0]).not.toMatch(/[\s"]bg-accent[\s"]|before:/);
     expect(other[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-current\b/);
   });
 
@@ -201,6 +218,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     const shown =
       /<span aria-hidden="true" dir="ltr">([^<]*)<\/span><span class="sr-only">([^<]+)</.exec(item);
     expect(shown?.[1] ?? null).toBe(badge);
+    // T216: the kit's badge, in the warning tone.
+    if (badge !== null) expect(item).toMatch(/<span data-slot="badge" data-tone="warning"/);
     if (locale === "en" && waiting === 1) {
       expect(shown![2]).toBe("1 suggestion waiting for approval");
     }
