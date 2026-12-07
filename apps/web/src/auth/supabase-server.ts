@@ -75,6 +75,42 @@ export async function createRecoveryClient() {
   return supabase ? { supabase, timedOut: () => timedOut } : null;
 }
 
+// The client for the request of an emailed code (T214). Like the password-reset client, the answer
+// must not depend on whether the address has an account, so:
+// - it does not see the session cookie: a request for a code needs no session, and with an expired
+//   one auth-js would first refresh it and could clear the session and the verifier cookies. Hidden,
+//   the signed-in session is left exactly as it was;
+// - it writes no cookie at all. auth-js stores a PKCE verifier before the request leaves and removes
+//   it after an error answer, and only an account that exists can make Auth answer with an error, so
+//   the `Set-Cookie` headers would show the difference. The verifier is not needed: Auth's `/verify`
+//   takes the emailed code without one (T214 fact C3), so dropping the write loses nothing and
+//   leaves no verifier cookie behind for every code asked for;
+// - it reports whether the call to `/otp` ran into the deadline, which auth-js hides.
+export async function createCodeRequestClient() {
+  const store = await cookies();
+  let timedOut = false;
+  const supabase = createSessionClient(
+    cookieMethods(store, () => false, true),
+    {
+      onTimeout: (url) => {
+        if (new URL(url).pathname.endsWith("/otp")) timedOut = true;
+      },
+    },
+  );
+  return supabase ? { supabase, timedOut: () => timedOut } : null;
+}
+
+// The client for the start of "Continue with Google" (T215). Auth-js stores the PKCE verifier of the
+// flow before it builds the address, so cookie writes are accepted (they are the point). It does not
+// see the session cookie, for the reasons of `createRecoveryClient`: with an expired session whose
+// refresh Auth refuses, auth-js would clear the session and every verifier cookie, after the new
+// verifier was stored. Hidden, whoever is signed in stays exactly as they were, and the start never
+// touches a session cookie.
+export async function createOAuthStartClient() {
+  const store = await cookies();
+  return createSessionClient(cookieMethods(store, () => true, true));
+}
+
 // The client for the recovery callback's exchange of the emailed code (T092 D2, D3).
 //
 // - It does not see the session cookie (`hideSession`). Auth-js reads the session of its client at the

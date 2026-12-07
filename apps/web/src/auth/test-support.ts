@@ -19,6 +19,9 @@ export const ssr = {
   resetPasswordForEmail: vi.fn(),
   exchangeCodeForSession: vi.fn(),
   updateUser: vi.fn(),
+  signInWithOtp: vi.fn(),
+  verifyOtp: vi.fn(),
+  signInWithOAuth: vi.fn(),
   options: undefined as ClientOptions | undefined,
   createServerClient: vi.fn((_url: string, _key: string, options: ClientOptions) => {
     ssr.options = options;
@@ -32,6 +35,9 @@ export const ssr = {
         resetPasswordForEmail: ssr.resetPasswordForEmail,
         exchangeCodeForSession: ssr.exchangeCodeForSession,
         updateUser: ssr.updateUser,
+        signInWithOtp: ssr.signInWithOtp,
+        verifyOtp: ssr.verifyOtp,
+        signInWithOAuth: ssr.signInWithOAuth,
       },
     };
   }),
@@ -50,6 +56,9 @@ export function resetSsr(): void {
     ssr.resetPasswordForEmail,
     ssr.exchangeCodeForSession,
     ssr.updateUser,
+    ssr.signInWithOtp,
+    ssr.verifyOtp,
+    ssr.signInWithOAuth,
   ]) {
     fn.mockReset();
   }

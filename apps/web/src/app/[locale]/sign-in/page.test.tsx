@@ -1,6 +1,6 @@
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
 import he from "../../../../messages/he.json";
 
@@ -11,12 +11,22 @@ vi.mock("next-intl/server", () => ({
     createTranslator({ locale, messages: catalogues[locale], namespace }),
 }));
 
+// Whether Auth offers Google (T215): off unless a test turns it on.
+const google = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../../auth/auth-settings", () => ({ isGoogleEnabled: async () => google.enabled }));
+beforeEach(() => {
+  google.enabled = false;
+});
+
 import SignInPage from "./page";
 
-async function render(locale: string, next?: string | string[]) {
+async function render(locale: string, next?: string | string[], error?: string | string[]) {
   const element = await SignInPage({
     params: Promise.resolve({ locale }),
-    searchParams: Promise.resolve(next === undefined ? {} : { next }),
+    searchParams: Promise.resolve({
+      ...(next === undefined ? {} : { next }),
+      ...(error === undefined ? {} : { error }),
+    }),
   });
   const messages = catalogues[locale === "en" ? "en" : "he"];
   return renderToStaticMarkup(
@@ -53,6 +63,20 @@ describe("sign-in page", () => {
     expect(card![2]).toBe("text-2xl font-medium");
     // The sentence with the link is the card's last child.
     expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+  });
+
+  // T214: a title with one line saying what the page does, then the two ways in.
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)("has a description under the title and the two ways in, in %s", async (locale, m) => {
+    const html = await render(locale);
+    expect(html).toContain(
+      `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signInIntro}</p>`,
+    );
+    expect(html).toContain(`aria-label="${m.SignInCode.waysLabel}"`);
+    expect(html.indexOf(m.AuthLook.signInIntro)).toBeLessThan(html.indexOf(m.SignInCode.waysLabel));
+    expect(html.indexOf(m.SignInCode.waysLabel)).toBeLessThan(html.indexOf("<form"));
   });
 
   it("passes a safe next path to the form", async () => {
@@ -160,5 +184,72 @@ describe("sign-in page", () => {
 
   it("is a 404 for a locale that does not exist", async () => {
     await expect(render("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+  });
+});
+
+// T215: "Continue with Google" above the two ways when Auth says Google is on, and the notice the
+// callback leaves in `?error=`.
+describe("Continue with Google on the sign-in page", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)("is not on the page when Auth says Google is off (%s)", async (locale, m) => {
+    const html = await render(locale);
+    expect(html).not.toContain(m.Google.button);
+    expect(html).not.toContain("google-g.svg");
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ] as const)(
+    "is a form above the two ways, with the divider between, in %s",
+    async (locale, m) => {
+      google.enabled = true;
+      const html = await render(locale, "/a/b");
+      expect(html).toContain(m.Google.button);
+      expect(html).toContain(`>${m.Google.or}<`);
+      const form = /<form[^>]*>(?:(?!<\/form>).)*google-g\.svg(?:(?!<\/form>).)*<\/form>/.exec(
+        html,
+      );
+      expect(form, "the button's own form").toBeTruthy();
+      expect(form![0]).toContain('name="next" value="/a/b"');
+      expect(form![0]).toContain(`name="locale" value="${locale}"`);
+      const or = html.indexOf(`>${m.Google.or}<`);
+      expect(html.indexOf(m.Google.button)).toBeLessThan(or);
+      expect(or).toBeLessThan(html.indexOf(m.SignInCode.waysLabel));
+      expect(html.indexOf(m.AuthLook.signInIntro)).toBeLessThan(html.indexOf(m.Google.button));
+    },
+  );
+
+  it.each([
+    ["google", "noticeGoogle"],
+    ["unavailable", "noticeUnavailable"],
+  ] as const)(
+    "?error=%s shows its notice above the form, in both languages",
+    async (error, key) => {
+      for (const [locale, m] of [
+        ["he", he],
+        ["en", en],
+      ] as const) {
+        const html = await render(locale, undefined, error);
+        const text = m.Google[key].replace("'", "&#x27;"); // the markup escapes the apostrophe
+        expect(html).toContain(text);
+        expect(html.indexOf(text)).toBeLessThan(html.indexOf("<form"));
+      }
+    },
+  );
+
+  it.each([undefined, "", "other", "link", ["google", "google"]])(
+    "?error=%j shows no notice",
+    async (error) => {
+      const html = await render("en", undefined, error);
+      expect(html).not.toContain("couldn&#x27;t sign you in with Google");
+      expect(html).not.toContain("unavailable right now");
+    },
+  );
+
+  it("shows the notice even with the button hidden (Auth down when the page was made)", async () => {
+    expect(await render("en", undefined, "unavailable")).toContain("unavailable right now");
   });
 });

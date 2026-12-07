@@ -73,6 +73,43 @@
     "done": "הסיסמה עודכנה.",
     "continue": "המשך"
   },
+  "AuthLook": {
+    "signInIntro": "התחברו עם הסיסמה, או עם קוד שנשלח אליכם באימייל.",
+    "signUpIntro": "פותחים חשבון ומתחילים להקים את העסק.",
+    "showPassword": "הצגת הסיסמה",
+    "hidePassword": "הסתרת הסיסמה"
+  },
+  "SignInCode": {
+    "waysLabel": "דרך התחברות",
+    "wayPassword": "סיסמה",
+    "wayCode": "קוד במייל",
+    "requestHint": "נשלח קוד בן 6 ספרות לאימייל של החשבון.",
+    "send": "שליחת קוד",
+    "sending": "שולחים…",
+    "sentTo": "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קוד בן 6 ספרות. הקוד תקף {minutes, plural, one {לדקה אחת} other {ל-# דקות}}.",
+    "code": "קוד",
+    "verify": "כניסה",
+    "verifying": "נכנסים…",
+    "resend": "שליחה חוזרת",
+    "resending": "שולחים…",
+    "resendIn": "אפשר לשלוח שוב בעוד {seconds, plural, one {שנייה} other {# שניות}}.",
+    "resent": "קוד חדש נשלח, אם קיים חשבון עם הכתובת הזו.",
+    "otherAddress": "כתובת אחרת"
+  },
+  "CodeErrors": {
+    "codeFormat": "הקוד הוא בן 6 ספרות.",
+    "codeWrong": "הקוד לא נכון או שאינו תקף יותר. בדקו אותו או בקשו קוד חדש.",
+    "codeExpired": "פג תוקפו של הקוד. בקשו קוד חדש.",
+    "codeUnavailable": "הכניסה עם קוד לא זמינה כרגע. נסו שוב בעוד רגע."
+  },
+  "Google": {
+    "button": "המשך עם Google",
+    "pending": "פותחים את Google…",
+    "or": "או",
+    "startUnavailable": "ההמשך עם Google לא זמין כרגע. אפשר להתחבר בדרך אחרת, או לנסות שוב בעוד רגע.",
+    "noticeGoogle": "לא הצלחנו להתחבר עם Google. אפשר לנסות שוב, או להתחבר בדרך אחרת.",
+    "noticeUnavailable": "ההתחברות עם Google לא זמינה כרגע. אפשר לנסות שוב בעוד רגע, או להתחבר בדרך אחרת."
+  },
   "Account": {
     "pageTitle": "החשבון שלי – AI Business OS",
     "title": "החשבון שלי",

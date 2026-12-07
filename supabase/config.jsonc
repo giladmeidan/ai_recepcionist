@@ -290,11 +290,15 @@
       // they signed in with a one-time password, magic link, or recovery link.
       // "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
-      "max_frequency": "1s",
+      // T214: one mail per account per minute (codes and recovery alike), matching the sign-in page's
+      // "send again" countdown (CODE_RESEND_S in apps/web/src/auth/code.ts; otp-config.test.ts pins both).
+      "max_frequency": "60s",
       // Number of characters used in the email OTP.
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
-      "otp_expiry": 3600,
+      // T214: 10 minutes, a sixth of the default guessing window (CODE_EXPIRY_S in the web). Auth uses it for
+      // emailed links as well; the recovery link is held to 300 s by its flow (T092).
+      "otp_expiry": 600,
 
       // Use a production-ready SMTP server
       // "smtp": {
@@ -307,13 +311,15 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // T214: the mail for a sign-in code. Only the code, Hebrew then English, no link (there is no
+      // callback for one, and a link that signs in is a login-CSRF question for T095). Auth sends this
+      // template for `signInWithOtp` to an existing account.
+      "template": {
+        "magic_link": {
+          "subject": "קוד הכניסה שלכם | Your sign-in code",
+          "content_path": "./supabase/templates/magic_link.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -417,6 +423,23 @@
         // If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
         "skip_nonce_check": false,
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
+        "email_optional": false
+      },
+      // T215: "Continue with Google" through Auth's provider (ADR-028). The client id and secret are the
+      // owner's Google OAuth client, in the root .env under these two names; `make up` passes them to
+      // the CLI (never printed). `enabled` cannot read env(): it stays false here and `make up` sets
+      // the CLI's own override SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED to true only when both values are
+      // there, so with them absent Google is off and every CLI command still works (an unset env()
+      // in these two fields is not an error; see docs/references/supabase-local.md, G1 to G4).
+      // `redirect_uri` empty = Auth's own callback, http://127.0.0.1:54321/auth/v1/callback (the
+      // address the owner lists in Google). The nonce check stays on (Google's ID token is not used).
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET)",
+        "redirect_uri": "",
+        "url": "",
+        "skip_nonce_check": false,
         "email_optional": false
       }
     },

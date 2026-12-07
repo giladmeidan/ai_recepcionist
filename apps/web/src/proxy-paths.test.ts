@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isRecoveryCallbackPath, isStaticFilePath, malformedPathRewrite } from "./proxy-paths";
+import {
+  isGoogleCallbackPath,
+  isRecoveryCallbackPath,
+  isStaticFilePath,
+  malformedPathRewrite,
+} from "./proxy-paths";
 
 describe("malformedPathRewrite", () => {
   const undecodableCases: [string, string, string][] = [
@@ -203,5 +208,29 @@ describe("isRecoveryCallbackPath", () => {
     "/account/auth/recovery",
   ])("is false for %s", (path) => {
     expect(isRecoveryCallbackPath(path)).toBe(false);
+  });
+});
+
+// T215: the same rule for the Google callback, exact and on the raw path.
+describe("isGoogleCallbackPath", () => {
+  it.each(["/auth/google", "/en/auth/google", "/he/auth/google"])("is true for %s", (path) => {
+    expect(isGoogleCallbackPath(path)).toBe(true);
+  });
+
+  it.each([
+    "/",
+    "/auth",
+    "/auth/googlex",
+    "/auth/google/",
+    "/auth/google/x",
+    "/xx/auth/google",
+    "/en/en/auth/google",
+    "/auth/recovery",
+    "/%61uth/google",
+    "/Auth/google",
+    "/en/auth/Google",
+    "/account/auth/google",
+  ])("is false for %s", (path) => {
+    expect(isGoogleCallbackPath(path)).toBe(false);
   });
 });

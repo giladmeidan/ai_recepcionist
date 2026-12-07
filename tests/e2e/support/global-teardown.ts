@@ -8,7 +8,7 @@ import { countMessagesTo, deleteMessagesTo } from "./mailpit";
 //
 // Every address that a spec makes Auth send mail to is listed here, so the cleanup is a search for that
 // one address and never wider. A killed run leaves its message behind (accepted).
-const MAIL_RECIPIENTS = ["recovery"];
+const MAIL_RECIPIENTS = ["recovery", "codeuser", "codeghost"];
 
 export default async function globalTeardown(): Promise<void> {
   const tag = process.env.E2E_RUN;

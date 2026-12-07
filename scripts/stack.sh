@@ -281,6 +281,55 @@ load_stack_env() {
     export AIBOS_STACK_SECRET_KEY=sb_secret_placeholderplaceholde_placehol
     export AIBOS_STACK_SIGNING_KEYS_PATH=$TMP/no-keys.json
   fi
+  load_google_env
+}
+
+# Google sign-in (T215, ADR-028). The owner's Google client id and secret sit in the root .env under
+# the two names below (the shell's own environment wins). They reach the CLI's environment for
+# config.jsonc's env(), and the CLI's own override SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED is set to
+# true only when both are present and well formed, because `enabled` itself cannot read env() and
+# with `true` and no value Auth would offer Google with the literal text env(...) as client id
+# (docs/references/supabase-local.md, G1 to G4). Never fails: an absent, half-set or malformed pair
+# means Google off, with both variables still defined (empty), so every CLI command works. The
+# values are never printed; they go into mask.sed and into supabase/.env.local (write_cli_env).
+GOOGLE_ID_VAR=SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID
+GOOGLE_SECRET_VAR=SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET
+GOOGLE_ID=""
+GOOGLE_SECRET=""
+GOOGLE_ON=false
+GOOGLE_NOTE=""
+
+# env_file_val NAME: the value of NAME= in $ENV_FILE ("export " and one pair of quotes allowed).
+# The last NON-EMPTY definition wins: `.env.example`'s empty `NAME=` line, copied into `.env`, must
+# not hide a value the owner adds below it (nor one above it, if they leave the empty line last).
+env_file_val() {
+  [ -f "$ENV_FILE" ] || return 0
+  sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ENV_FILE" | tr -d '\r' |
+    sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/" | grep -v '^$' | tail -1
+}
+
+load_google_env() {
+  _id=${SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID:-$(env_file_val "$GOOGLE_ID_VAR")}
+  _sec=${SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET:-$(env_file_val "$GOOGLE_SECRET_VAR")}
+  GOOGLE_ID=""
+  GOOGLE_SECRET=""
+  GOOGLE_ON=false
+  GOOGLE_NOTE=""
+  if [ -z "$_id" ] && [ -z "$_sec" ]; then
+    GOOGLE_NOTE="no client id and secret in $ENV_FILE"
+  elif [ -z "$_id" ] || [ -z "$_sec" ]; then
+    GOOGLE_NOTE="only one of $GOOGLE_ID_VAR and $GOOGLE_SECRET_VAR is set in $ENV_FILE"
+  elif printf '%s%s' "$_id" "$_sec" | grep -q '[^A-Za-z0-9._-]'; then
+    GOOGLE_NOTE="a Google value in $ENV_FILE has a character other than letters, digits, . _ - (copy it again without spaces or quotes)"
+  else
+    GOOGLE_ID=$_id
+    GOOGLE_SECRET=$_sec
+    GOOGLE_ON=true
+    printf 's/%s/.../g\ns/%s/.../g\n' "$GOOGLE_SECRET" "$GOOGLE_ID" >>"$TMP/mask.sed"
+  fi
+  export SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=$GOOGLE_ID
+  export SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET=$GOOGLE_SECRET
+  export SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED=$GOOGLE_ON
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -552,6 +601,21 @@ health_report() {
     line_fail keys "$api/auth/v1/.well-known/jwks.json" "cannot check without the secrets files or Auth: run make up first; if the stack still runs the old config, $RESTART_MSG"
   fi
 
+  # Google sign-in (T215): what Auth says against what .env asks for. Auth reads the two values only
+  # when it starts, so a difference is a WARN with the restart advice, never a failed stack.
+  if [ -z "$(missing_containers auth)" ] && [ "$(curl_code "$api/auth/v1/settings" "$pub")" = 200 ]; then
+    _g=$(grep -o '"google":[a-z]*' "$TMP/body" | head -1 | sed 's/.*://')
+    if [ "$_g" = true ] && [ "$GOOGLE_ON" = true ]; then
+      line_ok google "$api/auth/v1/settings" "on (client id and secret from $ENV_FILE, not printed)"
+    elif [ "$_g" = false ] && [ "$GOOGLE_ON" = false ]; then
+      line_ok google "$api/auth/v1/settings" "off ($GOOGLE_NOTE)"
+    elif [ "$GOOGLE_ON" = true ]; then
+      printf '  WARN  %-9s %-46s %s\n' google "$api/auth/v1/settings" "$ENV_FILE has the Google values but Auth runs with Google off; $RESTART_MSG"
+    else
+      printf '  WARN  %-9s %-46s %s\n' google "$api/auth/v1/settings" "Auth runs with Google on but $GOOGLE_NOTE; $RESTART_MSG"
+    fi
+  fi
+
   m=$(missing_containers storage)
   if [ -n "$m" ]; then
     line_fail storage "$api/storage/v1/bucket" "container ${m}is not running"
@@ -767,17 +831,31 @@ sync_env() {
 
 # supabase/.env.local (git-ignored, mode 600): the CLI reads it for env(). A manual `supabase
 # migration up` in a worktree has none of the per-machine values in its shell, and without the signing
-# key path every CLI command fails (F1). Only that one line is managed here; any other line (the file
-# is also where OPENAI_API_KEY, S3_* and so on go) is kept. The script's own environment wins over it.
+# key path every CLI command fails (F1). Only the managed lines below are written here (the signing key
+# path, and the three Google lines of T215: empty and `false` when Google is off, so a manual
+# `supabase start` agrees with `make up`); any other line (the file is also where OPENAI_API_KEY, S3_*
+# and so on go) is kept. The script's own environment wins over it. The values go to awk through its
+# environment, never its command line.
 write_cli_env() {
   _f=supabase/.env.local
   if [ -L "$_f" ] || { [ -e "$_f" ] && [ ! -f "$_f" ]; }; then
     fail "$_f is a symlink or not a regular file, so I will not write to it." "Remove it, then run: make up. $ENV_FILE was not changed."
   fi
   { [ -f "$_f" ] && cat "$_f"; true; } | AIBOS_STACK_SIGNING_KEYS_PATH=$SEC_JWK awk '
-    /^[ \t]*AIBOS_STACK_SIGNING_KEYS_PATH=/ { if (!seen) print "AIBOS_STACK_SIGNING_KEYS_PATH=" ENVIRON["AIBOS_STACK_SIGNING_KEYS_PATH"]; seen = 1; next }
-    { print }
-    END { if (!seen) print "AIBOS_STACK_SIGNING_KEYS_PATH=" ENVIRON["AIBOS_STACK_SIGNING_KEYS_PATH"] }
+    BEGIN {
+      n = split("AIBOS_STACK_SIGNING_KEYS_PATH SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED", keys, " ")
+    }
+    {
+      for (i = 1; i <= n; i++) {
+        if ($0 ~ "^[ \t]*" keys[i] "=") {
+          if (!seen[keys[i]]) print keys[i] "=" ENVIRON[keys[i]]
+          seen[keys[i]] = 1
+          next
+        }
+      }
+      print
+    }
+    END { for (i = 1; i <= n; i++) if (!seen[keys[i]]) print keys[i] "=" ENVIRON[keys[i]] }
   ' >"$TMP/cli.env"
   if [ -f "$_f" ] && [ "$(file_mode "$_f")" != 600 ]; then
     chmod 600 "$_f" && echo "  note  tightened the mode of $_f to 600"

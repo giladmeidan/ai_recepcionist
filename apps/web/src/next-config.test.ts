@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import config from "../next.config";
 
-// T092 S4: `next dev` logs every request with its query; the recovery callback's query holds the
+// T092 S4 and T215: `next dev` logs every request with its query; the recovery and Google callbacks' query hold the
 // one-time code and the flow id. The pattern is matched against the request URL.
 const ignore = (config.logging as { incomingRequests: { ignore: RegExp[] } }).incomingRequests
   .ignore;
@@ -13,6 +13,10 @@ describe("the dev request log", () => {
     "/auth/recovery?code=c&sb_flow_id=0123456789abcdef",
     "/en/auth/recovery?code=c&sb_flow_id=0123456789abcdef",
     "/he/auth/recovery?code=c",
+    "/auth/google",
+    "/auth/google?code=c&sb_flow_id=0123456789abcdef&next=%2Faccount",
+    "/en/auth/google?error=access_denied&error_description=x",
+    "/he/auth/google?code=c",
   ])("does not log %s", (url) => {
     expect(ignored(url)).toBe(true);
   });
@@ -24,6 +28,9 @@ describe("the dev request log", () => {
     "/auth/recovery-x",
     "/auth/recovery/x",
     "/account/auth/recovery",
+    "/auth/googlex",
+    "/auth/google/x",
+    "/account/auth/google",
   ])("still logs %s", (url) => {
     expect(ignored(url)).toBe(false);
   });
