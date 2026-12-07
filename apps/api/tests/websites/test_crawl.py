@@ -6,15 +6,18 @@ from collections.abc import Callable
 
 import pytest
 from aibos_api.core.fetch import FakeFetcher, FetchCode
+from aibos_api.modules.sources import crawl
 from aibos_api.modules.sources.crawl import (
     MAX_CHARACTERS,
     MAX_PAGES,
+    MAX_REQUESTS,
     Robots,
     WebsiteCode,
     WebsiteFailure,
     WebsiteReading,
     read_website,
 )
+from aibos_api.modules.sources.html_text import HtmlPage
 from aibos_api.modules.sources.website import normalize_address
 
 pytestmark = pytest.mark.anyio
@@ -108,6 +111,30 @@ async def test_the_whole_reading_stops_at_sixty_seconds_keeping_what_it_read() -
     # robots.txt took 25 s, the home page 25 s, /a 25 s (started at 50 s); 75 s is over.
     assert [p.url for p in reading.pages] == [HOME, f"{HOME}a"]
     assert reading.pages_not_read == 3
+    # Each request is told what is left of the 60 s, so a slow page cannot overrun it.
+    assert fake.seconds == [60.0, 35.0, 10.0]
+
+
+async def test_the_time_going_before_the_start_page_is_unreachable_not_no_text() -> (
+    None
+):
+    now = [0.0]
+
+    def slow(_: str) -> None:
+        now[0] += 61  # robots.txt alone uses the whole minute
+
+    fake = site(_=html("x"))
+    fake.on_fetch = slow
+    with pytest.raises(WebsiteFailure) as failure:
+        await read(fake, clock=lambda: now[0])
+    assert failure.value.code is WebsiteCode.UNREACHABLE
+    assert fake.requests == [f"{HOME}robots.txt"]
+
+
+async def test_the_start_page_timing_out_is_unreachable() -> None:
+    fake = FakeFetcher()
+    fake.fail(HOME, FetchCode.TIMEOUT)
+    assert await fails(fake) is WebsiteCode.UNREACHABLE
 
 
 async def test_sixty_thousand_characters_in_all_cutting_the_last_page_at_a_line() -> (
@@ -120,6 +147,53 @@ async def test_sixty_thousand_characters_in_all_cutting_the_last_page_at_a_line(
     assert reading.characters <= MAX_CHARACTERS
     assert len(reading.pages) == 2
     assert reading.pages[1].text.endswith(line)  # cut at a line, not in one
+    assert reading.pages_not_read == 1
+
+
+# --- the bounds on what a site is asked ----------------------------------------
+
+
+async def test_pages_that_fail_or_hold_no_text_count_against_the_twenty() -> None:
+    """C3: sixty links to script-only pages were sixty-two requests."""
+    script = "<html><body><script>app()</script></body></html>"
+    links = [f"/s{n}" for n in range(60)]
+    fake = site(_=html("", *links), **{f"s{n}": script for n in range(60)})
+    reading = await read(fake)
+    assert len(reading.pages) == 1
+    assert len(fake.requests) == 1 + MAX_PAGES  # robots.txt, then twenty pages
+    assert reading.pages_without_text == MAX_PAGES - 1
+    assert reading.pages_not_read == 60 - (MAX_PAGES - 1)
+
+
+async def test_errors_count_against_the_twenty_too() -> None:
+    fake = site(_=html("", *[f"/e{n}" for n in range(40)]))  # all 404
+    reading = await read(fake)
+    assert len(fake.requests) == 1 + MAX_PAGES
+    assert reading.skipped == {"status": MAX_PAGES - 1}
+
+
+async def test_a_page_robots_forbids_costs_no_request_and_no_place() -> None:
+    fake = site(_=html("", *[f"/no{n}" for n in range(30)], "/yes"), yes=html("y"))
+    fake.page(
+        f"{HOME}robots.txt", "User-agent: *\nDisallow: /no\n", content_type="text/plain"
+    )
+    reading = await read(fake)
+    assert [p.url for p in reading.pages] == [HOME, f"{HOME}yes"]
+    assert len(fake.requests) == 3
+
+
+async def test_total_requests_are_capped_counting_robots_and_every_hop() -> None:
+    fake = site(_=html("", *[f"/r{n}" for n in range(10)]))
+    for n in range(10):  # five hops each: 6 requests a page, 10 pages is 60 and more
+        for hop in range(5):
+            name = f"r{n}" if hop == 0 else f"r{n}h{hop}"
+            fake.redirect(f"{HOME}{name}", f"{HOME}r{n}h{hop + 1}")
+        fake.page(f"{HOME}r{n}h5", html(f"end {n}"))
+    reading = await read(fake)
+    assert len(fake.requests) == MAX_REQUESTS
+    # robots 1 + home 1 + nine pages of six requests is 56; the tenth gets four hops.
+    assert len(reading.pages) == 10
+    assert reading.skipped == {"requests": 1}
     assert reading.pages_not_read == 1
 
 
@@ -264,6 +338,104 @@ async def test_a_missing_or_unreadable_robots_allows_everything() -> None:
         assert len((await read(fake)).pages) == 2  # a 404 for None
 
 
+async def test_robots_redirected_inside_the_site_is_followed_and_honoured() -> None:
+    """C1: `robots.txt` moving from the bare host to `www.`, or from `http` to `https`,
+    is the same site's file; `txt` being a file suffix must not make it off-domain."""
+    rules = "User-agent: *\nDisallow: /secret\n"
+    bare = site(_=html("", "/secret", "/open"), open=html("o"))
+    bare.redirect(f"{HOME}robots.txt", "https://www.dana.example/robots.txt")
+    bare.page("https://www.dana.example/robots.txt", rules, content_type="text/plain")
+    reading = await read(bare)
+    assert [p.url for p in reading.pages] == [HOME, f"{HOME}open"]
+    assert f"{HOME}secret" not in bare.requests
+    assert reading.skipped == {"robots": 1}
+
+    secure = FakeFetcher()
+    secure.page("http://dana.example/", html("", "/open"))
+    secure.page("http://dana.example/open", html("o"))
+    secure.redirect("http://dana.example/robots.txt", "https://dana.example/robots.txt")
+    secure.page(
+        "https://dana.example/robots.txt",
+        "User-agent: *\nDisallow: /open\n",
+        content_type="text/plain",
+    )
+    reading = await read(secure, "http://dana.example")
+    assert [p.url for p in reading.pages] == ["http://dana.example/"]
+    assert "http://dana.example/open" not in secure.requests
+
+
+async def test_robots_disallowing_everything_after_a_redirect_fails_the_reading() -> (
+    None
+):
+    fake = site(_=html("", "/a"))
+    fake.redirect(f"{HOME}robots.txt", "https://www.dana.example/robots.txt")
+    fake.page(
+        "https://www.dana.example/robots.txt",
+        "User-agent: *\nDisallow: /\n",
+        content_type="text/plain",
+    )
+    assert await fails(fake) is WebsiteCode.ROBOTS
+    assert HOME not in fake.requests
+
+
+async def test_robots_redirected_out_of_the_site_is_not_followed() -> None:
+    fake = site(_=html("", "/a"), a=html("a"))
+    fake.redirect(f"{HOME}robots.txt", "https://other.example/robots.txt")
+    fake.page(
+        "https://other.example/robots.txt",
+        "User-agent: *\nDisallow: /\n",
+        content_type="text/plain",
+    )
+    assert len((await read(fake)).pages) == 2
+    assert "https://other.example/robots.txt" not in fake.requests
+
+
+def test_robots_rule_and_path_are_compared_percent_encoded() -> None:
+    """C6: RFC 9309 section 2.2.2: a Hebrew rule meets the quoted path."""
+    robots = Robots.parse("User-agent: *\nDisallow: /מחירון\nDisallow: /a%2fb\n")
+    quoted = "/%D7%9E%D7%97%D7%99%D7%A8%D7%95%D7%9F"
+    assert not robots.allows(quoted) and not robots.allows(f"{quoted}/x?y=1")
+    assert not robots.allows("/מחירון")  # a raw path is made the same way
+    assert not robots.allows("/a%2Fb")  # escape case does not matter
+    assert robots.allows("/%D7%9E%D7%97") and robots.allows("/other")
+
+
+async def test_a_hebrew_disallow_skips_the_quoted_link() -> None:
+    fake = site(_=html("", "/מחירון", "/open"), open=html("o"))
+    fake.page(
+        f"{HOME}robots.txt",
+        "User-agent: *\nDisallow: /מחירון\n",
+        content_type="text/plain",
+    )
+    reading = await read(fake)
+    assert [p.url for p in reading.pages] == [HOME, f"{HOME}open"]
+    assert reading.skipped == {"robots": 1}
+
+
+def test_a_hostile_robots_rule_cannot_hold_the_event_loop() -> None:
+    """S1: `/*a*a*a*a$` against a long path took seconds as a regular expression. The
+    matcher walks the parts once, left to right."""
+    robots = Robots.parse("User-agent: *\nDisallow: /*a*a*a*a$\nDisallow: /*a*a*a*b\n")
+    path = "/" + "a" * 1_999
+    began = time.perf_counter()
+    for _ in range(200):
+        robots.allows(path)
+        robots.allows(path + "c")
+    assert time.perf_counter() - began < 1.0
+    assert not robots.allows(path) and robots.allows("/aaa/c")
+
+
+def test_robots_wildcards_and_end_anchor() -> None:
+    robots = Robots.parse("User-agent: *\nDisallow: /a*b*c$\nDisallow: /x*\n")
+    assert not robots.allows("/aXbYc") and not robots.allows("/abc")
+    assert robots.allows("/aXbYcZ") and robots.allows("/abXc?")  # c is not last
+    assert (
+        robots.allows("/cba") and not robots.allows("/x") and not robots.allows("/xy")
+    )
+    assert Robots.parse("User-agent: *\nDisallow: /a$").allows("/ab")
+    assert not Robots.parse("User-agent: *\nDisallow: /a$").allows("/a")
+
+
 def test_robots_rules_longest_match_and_our_agent() -> None:
     text = (
         "User-agent: *\nDisallow: /\nAllow: /salon\n\n"
@@ -283,6 +455,39 @@ def test_robots_rules_longest_match_and_our_agent() -> None:
     assert Robots.parse("User-agent: *\nDisallow: " + "/*" * 50).allows(
         "/a"
     )  # too wild
+
+
+async def test_a_page_address_over_the_cap_once_quoted_is_skipped_and_counted() -> None:
+    """C2: 400 Hebrew letters in a link are 2,400 characters quoted, over what
+    `documents.page_url` accepts. Never asked for, never stored, counted once."""
+    long = "/" + "א" * 400
+    fake = site(_=html("", long, long, "/ok", "/redirect"), ok=html("fine"))
+    fake.redirect(f"{HOME}redirect", f"{HOME}{'א' * 400}")
+    reading = await read(fake)
+    assert [p.url for p in reading.pages] == [HOME, f"{HOME}ok"]
+    assert reading.skipped == {"url_too_long": 2}  # the link once, the redirect once
+    assert reading.pages_not_read == 2
+    assert all(len(url) <= 2_000 for url in fake.requests)
+    assert all(len(p.url) <= 2_000 for p in reading.pages)
+
+
+async def test_a_page_the_parser_cannot_read_is_one_page_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S3, the crawl's half: a parse error on a later page is a skip, not a failed
+    reading."""
+    real = crawl.read_html
+
+    def parse(body: bytes, content_type: str = "") -> HtmlPage:
+        if body == b"BROKEN":
+            raise ValueError("a codec went wrong")
+        return real(body, content_type)
+
+    monkeypatch.setattr(crawl, "read_html", parse)
+    fake = site(_=html("", "/bad", "/ok"), ok=html("fine"), bad="BROKEN")
+    reading = await read(fake)
+    assert [p.url for p in reading.pages] == [HOME, f"{HOME}ok"]
+    assert reading.skipped == {"unreadable": 1}
 
 
 # --- failures of the start page -----------------------------------------------

@@ -3,10 +3,15 @@ Pure: bytes in, text and links out.
 
 A page is DATA, never instructions (invariant 9), and what a person cannot see must not
 reach the model: `script`, `style`, `noscript`, `template`, `svg`, `iframe`, the `head`
-(title and `meta`), comments, processing instructions, every element that is `hidden` or
-styled `display:none` or `visibility:hidden`, and EVERY attribute (`alt`, `title`,
-`aria-*`, `value`) are dropped. Block elements and table rows become lines. The text
-then goes through T206's `clean_text`, the same cleaning an uploaded file's text gets.
+(title and `meta`), `noframes`, comments, processing instructions, every element that is
+`hidden`, `aria-hidden="true"`, a `dialog` that is not `open`, or styled `display:none`,
+`visibility:hidden`, `opacity:0` or `font-size:0` (CSS comments and escapes in the style
+are removed first, so `display:/**/none` and `d\\69splay:none` are read as what they
+are), and EVERY attribute (`alt`, `title`, `aria-*`, `value`) are dropped. What cannot
+be seen without a stylesheet is NOT dropped: text moved off screen, or hidden by a class
+(ADR-027 says so; the prompt and the quote check are the defence for what is kept).
+Block elements and table rows become lines. The text then goes through T206's
+`clean_text`, the same cleaning an uploaded file's text gets.
 
 The charset is the header's, else the page's `<meta>`, else UTF-8 (a Hebrew page in
 windows-1255 is read). The parser is lxml's HTML parser with no network and no entity
@@ -39,6 +44,7 @@ _DROPPED = frozenset(
         "canvas",
         "audio",
         "video",
+        "noframes",
     }
 )
 _BLOCKS = frozenset(
@@ -52,8 +58,16 @@ _BLOCKS = frozenset(
 )  # fmt: skip
 _CELLS = frozenset({"td", "th"})
 _HIDDEN_STYLE = re.compile(
-    r"(?:display\s*:\s*none|visibility\s*:\s*hidden)", re.IGNORECASE
+    r"(?:display\s*:\s*none"
+    r"|visibility\s*:\s*hidden"
+    r"|opacity\s*:\s*0*(?:\.0*)?(?![0-9.])"  # 0, 0.0, .0 but not 0.5 or 0.01
+    r"|font-size\s*:\s*0*(?:\.0*)?(?![0-9.])(?:[a-z%]*)(?![a-z0-9]))",
+    re.IGNORECASE,
 )
+_CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|$)", re.DOTALL)
+# A CSS escape: a backslash and up to six hex digits (and one space that ends them), or
+# a backslash and any one character.
+_CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|(.))", re.DOTALL)
 _META_CHARSET = re.compile(
     rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE
 )
@@ -62,6 +76,46 @@ _HEADER_CHARSET = re.compile(
 )
 _SPACES = re.compile(r"[ \t\r\n\f\v ]+")
 _BREAK = "\x00"  # a line break in the stream, before whitespace is collapsed
+
+
+# The text encodings a page may name, WHATWG labels to the codec that reads them. Only
+# these: Python also has codecs that are not text encodings (`base64`, `zlib`,
+# `punycode`, `rot13`, `uu`), some of which raise and one of which runs in quadratic
+# time on a page of a few megabytes. A name not here is passed over, as an unknown one
+# always was.
+_TEXT_ENCODINGS: dict[str, str] = {
+    label: codec
+    for codec, labels in {
+        "utf-8": ("utf-8", "utf8", "unicode-1-1-utf-8"),
+        "utf-8-sig": ("utf-8-sig",),
+        "utf-16": ("utf-16",),
+        "utf-16-le": ("utf-16le", "utf-16-le", "ucs-2"),
+        "utf-16-be": ("utf-16be", "utf-16-be"),
+        "cp1255": ("windows-1255", "cp1255", "x-cp1255"),
+        "iso8859-8": ("iso-8859-8", "iso-8859-8-i", "iso8859-8", "hebrew", "logical"),
+        "cp1252": (
+            "windows-1252", "cp1252", "iso-8859-1", "iso8859-1", "latin1", "latin-1",
+            "us-ascii", "ascii", "l1",
+        ),
+        "cp1256": ("windows-1256", "cp1256"),
+        "iso8859-6": ("iso-8859-6", "arabic"),
+        "cp1251": ("windows-1251", "cp1251"),
+        "koi8-r": ("koi8-r", "koi8"),
+        "cp1250": ("windows-1250", "cp1250"),
+        "iso8859-2": ("iso-8859-2",),
+        "cp1253": ("windows-1253", "cp1253"),
+        "iso8859-7": ("iso-8859-7", "greek"),
+        "cp1254": ("windows-1254", "cp1254"),
+        "iso8859-9": ("iso-8859-9",),
+        "iso8859-15": ("iso-8859-15",),
+        "gbk": ("gbk", "gb2312", "gb18030"),
+        "big5": ("big5",),
+        "shift_jis": ("shift_jis", "shift-jis", "sjis"),
+        "euc-jp": ("euc-jp",),
+        "euc-kr": ("euc-kr",),
+    }.items()
+    for label in labels
+}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -86,19 +140,35 @@ def decode_html(body: bytes, content_type: str) -> str:
         candidates.append(meta.group(1).decode("ascii"))
     candidates.append("utf-8")
     for name in candidates:
-        try:
-            codecs.lookup(name)
-        except LookupError:
+        label = _TEXT_ENCODINGS.get(name.strip().lower())
+        if label is None:
             continue
-        return body.decode(name, errors="replace")
+        try:
+            return body.decode(label, errors="replace")
+        except (LookupError, UnicodeError):  # pragma: no cover
+            continue
     raise AssertionError("utf-8 is always known")  # pragma: no cover
+
+
+def _css_unescape(match: re.Match[str]) -> str:
+    if match.group(1):
+        code = int(match.group(1), 16)
+        return chr(code) if 0 < code <= 0x10FFFF else "\ufffd"
+    return str(match.group(2))
 
 
 def _hidden(element: Any) -> bool:
     if element.get("hidden") is not None:
         return True
+    if (element.get("aria-hidden") or "").strip().lower() == "true":
+        return True
+    if str(element.tag).lower() == "dialog" and element.get("open") is None:
+        return True
     style = element.get("style")
-    return style is not None and _HIDDEN_STYLE.search(style) is not None
+    if style is None:
+        return False
+    style = _CSS_ESCAPE.sub(_css_unescape, _CSS_COMMENT.sub("", style[:2_000]))
+    return _HIDDEN_STYLE.search(style) is not None
 
 
 def read_html(body: bytes, content_type: str = "") -> HtmlPage:

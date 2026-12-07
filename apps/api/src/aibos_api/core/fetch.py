@@ -386,13 +386,16 @@ Canned = FetchResponse | FetchError
 class FakeFetcher:
     """A site (or any set of pages) in memory: URL to an answer or an error. A URL not
     in the table answers 404. It applies the same head checks as the real adapter and
-    records every URL asked, in order. `on_fetch` is called before each answer (a test
-    moves its fake clock there)."""
+    records every URL asked, in order, and the `max_seconds` each came with. `on_fetch`
+    is called before each answer (a test moves its fake clock there)."""
 
     answers: dict[str, Canned] = field(default_factory=dict)
     limits: FetchLimits = FetchLimits()
     on_fetch: Callable[[str], None] | None = None
     requests: list[str] = field(default_factory=list)
+    seconds: list[float | None] = field(
+        default_factory=list
+    )  # each `max_seconds` given
     closed: int = 0  # how many times `aclose` was called
 
     async def aclose(self) -> None:
@@ -435,6 +438,7 @@ class FakeFetcher:
         max_seconds: float | None = None,
     ) -> FetchResponse:
         self.requests.append(url)
+        self.seconds.append(max_seconds)
         if self.on_fetch is not None:
             self.on_fetch(url)
         answer = self.answers.get(url) or FetchResponse(url=url, status=404)

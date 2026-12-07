@@ -9,7 +9,8 @@ really resolves to (`core/fetch.py`). Neither trusts the other.
 What an address is: `http` or `https` (no scheme means `https`), no user or password, no
 port, a DNS name with a dot whose last label is a name and not a number (so `127.1`,
 `2130706433` and `0x7f.0.0.1` are refused, in every spelling an IP address has), at most
-2,000 characters. `localhost`, `*.localhost`, `.local`, `.internal`, `.home.arpa` and a
+2,000 characters (typed, and again once quoted: that is what is stored).
+`localhost`, `*.localhost`, `.local`, `.internal`, `.home.arpa` and a
 single label are refused. An internationalised name becomes punycode."""
 
 import re
@@ -104,6 +105,7 @@ def normalize_address(raw: str) -> WebsiteAddress:
     host = normalize_host(netloc)
     path = quote(parts.path or "/", safe=_URL_SAFE)
     query = f"?{quote(parts.query, safe=_URL_SAFE)}" if parts.query else ""
-    return WebsiteAddress(
-        url=f"{scheme}://{host}{path}{query}", host=host, scheme=scheme
-    )
+    url = f"{scheme}://{host}{path}{query}"
+    if len(url) > MAX_ADDRESS_CHARACTERS:  # after quoting: what is stored
+        raise AddressInvalid("too_long")
+    return WebsiteAddress(url=url, host=host, scheme=scheme)

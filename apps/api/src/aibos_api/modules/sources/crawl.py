@@ -10,7 +10,9 @@ stays on it). A link to another host, a subdomain, another port, `mailto:`, `tel
 followed. One page is read once, however its address is spelled (fragment dropped, host
 lower-cased, `www.` and the scheme not part of the identity).
 
-Limits: 20 pages, 60,000 characters, 60 s, five redirects for a page, each hop checked.
+Limits: 20 pages fetched (a page that fails or has no text counts), 60 requests in all
+(`robots.txt` and every redirect hop count), 60,000 characters, 60 s, five redirects for
+a page, each hop checked, an address of at most 2,000 characters.
 `robots.txt` is fetched through the port and its `Disallow` for `*` or for our agent is
 honoured; none, or one that cannot be read, allows everything. The start page failing
 fails the reading with a code; any other page is skipped and counted in
@@ -45,6 +47,11 @@ MAX_PAGES = 20
 MAX_CHARACTERS = 60_000
 MAX_SECONDS = 60.0
 MAX_REDIRECTS = 5
+# Every request of a reading, `robots.txt` and each redirect hop included. The 20 pages
+# are what is read; this is what the site is asked, so pages that fail or hold no text,
+# and redirect chains, cannot make the worker's reading a flood.
+MAX_REQUESTS = 60
+MAX_URL_CHARACTERS = 2_000  # a page's address, after quoting: what `documents` stores
 MIN_LETTERS = 200  # fewer in the whole reading: the site needs JavaScript
 MAX_DISCOVERED = 500  # links remembered, so a page of 100,000 links costs nothing
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
@@ -141,19 +148,33 @@ class WebsiteReading:
 
 # --- robots.txt ---------------------------------------------------------------
 
-_MAX_WILDCARDS = 4  # a rule with more is ignored: nothing here backtracks for long
+_MAX_WILDCARDS = 4  # a rule with more is ignored
+_MAX_RULE_CHARACTERS = 500
+_ROBOTS_SAFE = _URL_SAFE + "?"
+_ESCAPE = re.compile(r"%[0-9a-fA-F]{2}")
+
+
+def _encoded(text: str) -> str:
+    """A rule or a path in the one spelling they are compared in (RFC 9309 section
+    2.2.2): non-ASCII characters percent-encoded, escapes in capitals."""
+    return _ESCAPE.sub(lambda m: m.group(0).upper(), quote(text, safe=_ROBOTS_SAFE))
 
 
 class Robots:
     """The `Disallow` and `Allow` rules that apply to us: the groups naming our agent,
     else those for `*`. The longest matching rule wins and `Allow` wins a tie; `*`
-    matches anything and a final `$` anchors the end. An empty `Disallow` is nothing."""
+    matches anything and a final `$` anchors the end. An empty `Disallow` is nothing.
+
+    A rule is matched without a regular expression (`_matches`): a site's own rules
+    meet a path of up to 2,000 characters on the event loop that every business's jobs
+    share, so the work is bounded by the rule's parts, not by how they can be split."""
 
     def __init__(self, rules: list[tuple[bool, str]]) -> None:
+        encoded = [(allow, _encoded(path)) for allow, path in rules]
         self._rules = [
-            (allow, len(path), _pattern(path))
-            for allow, path in rules
-            if path.count("*") <= _MAX_WILDCARDS and len(path) <= 500
+            (allow, len(path), path)
+            for allow, path in encoded
+            if path.count("*") <= _MAX_WILDCARDS and len(path) <= _MAX_RULE_CHARACTERS
         ]
 
     @classmethod
@@ -181,20 +202,35 @@ class Robots:
         return cls(ours or anyone)
 
     def allows(self, path_and_query: str) -> bool:
+        target = _encoded(path_and_query)
         best: tuple[int, bool] | None = None
-        for allow, length, pattern in self._rules:
-            if pattern.match(path_and_query) and (
-                best is None or (length, allow) > best
-            ):
+        for allow, length, rule in self._rules:
+            if _matches(rule, target) and (best is None or (length, allow) > best):
                 best = (length, allow)
         return best is None or best[1]
 
 
-def _pattern(path: str) -> "re.Pattern[str]":
-    anchored = path.endswith("$")
-    body = path[:-1] if anchored else path
-    regex = ".*".join(re.escape(part) for part in body.split("*"))
-    return re.compile(regex + ("$" if anchored else ""), re.DOTALL)
+def _matches(rule: str, target: str) -> bool:
+    """Whether `target` starts with what `rule` describes: `*` is any run of characters
+    and a final `$` ends the match. The parts between the stars are found one after
+    the other, left to right, each at its first place: that is enough to decide, and it
+    never goes back."""
+    anchored = rule.endswith("$")
+    first, *rest = (rule[:-1] if anchored else rule).split("*")
+    if not target.startswith(first):
+        return False
+    if not rest:
+        return not anchored or len(target) == len(first)
+    *middle, last = rest
+    at = len(first)
+    for part in middle:
+        found = target.find(part, at)
+        if found < 0:
+            return False
+        at = found + len(part)
+    if anchored:
+        return len(target) - len(last) >= at and target.endswith(last)
+    return target.find(last, at) >= 0
 
 
 # --- scope --------------------------------------------------------------------
@@ -209,7 +245,9 @@ class _Scope:
     def canonical(self, url: str, *, files: bool = False) -> str | None:
         """The page's one spelling, or None if it is not in scope or not a page. With
         `files`, a link to a file is not refused here (the start address, which the
-        reading then fails as `website_not_html`)."""
+        reading then fails as `website_not_html`; and `robots.txt`). Raises `_Skip`
+        (`url_too_long`) for a page of the site whose address, once quoted, is over
+        `MAX_URL_CHARACTERS`: it is never stored."""
         try:
             parts = urlsplit(url)
             port = parts.port
@@ -238,7 +276,10 @@ class _Scope:
         ):
             return None
         query = f"?{quote(parts.query, safe=_URL_SAFE + '?')}" if parts.query else ""
-        return f"{parts.scheme}://{host}{path}{query}"
+        found = f"{parts.scheme}://{host}{path}{query}"
+        if len(found) > MAX_URL_CHARACTERS:
+            raise _Skip("url_too_long")
+        return found
 
     @staticmethod
     def key(canonical: str) -> tuple[str, str]:
@@ -272,20 +313,29 @@ async def read_website(
     less than the site holds (see `pages_not_read`)."""
     began = clock()
     scope = _Scope(address)
-    start = scope.canonical(address.url, files=True)
+    try:
+        start = scope.canonical(address.url, files=True)
+        page_start = scope.canonical(address.url)
+    except _Skip:  # `normalize_address` keeps an address within the cap
+        raise WebsiteFailure(WebsiteCode.OFF_DOMAIN) from None  # pragma: no cover
     if start is None:  # an address that passed `normalize_address` always is in scope
         raise WebsiteFailure(WebsiteCode.OFF_DOMAIN)
-    if scope.canonical(start) is None:  # in scope, but a file, not a page
+    if page_start is None:  # in scope, but a file, not a page
         raise WebsiteFailure(WebsiteCode.NOT_HTML)
+    requests = 0
 
     def remaining() -> float:
         return MAX_SECONDS - (clock() - began)
 
     async def get(
-        url: str, accept: frozenset[str], robots: Robots | None
+        url: str,
+        accept: frozenset[str],
+        robots: Robots | None,
+        files: bool = False,
     ) -> tuple[str, FetchResponse]:
         """The page at `url` after at most five redirects, each hop in scope and
         allowed by `robots`. Raises `_Skip` with the reason."""
+        nonlocal requests
         current = url
         for hop in range(MAX_REDIRECTS + 1):
             left = remaining()
@@ -293,6 +343,9 @@ async def read_website(
                 raise _Skip("time")
             if robots is not None and not robots.allows(_target(current)):
                 raise _Skip("robots")
+            if requests >= MAX_REQUESTS:
+                raise _Skip("requests")
+            requests += 1
             try:
                 response = await fetcher.fetch(current, accept=accept, max_seconds=left)
             except FetchError as error:
@@ -300,7 +353,9 @@ async def read_website(
             if response.status in _REDIRECTS and response.location:
                 if hop == MAX_REDIRECTS:
                     raise _Skip("redirects")
-                target = scope.canonical(urljoin(current, response.location.strip()))
+                target = scope.canonical(
+                    urljoin(current, response.location.strip()), files=files
+                )
                 if target is None:
                     raise _Skip("off_domain")
                 current = target
@@ -316,19 +371,23 @@ async def read_website(
     discovered = {scope.key(start)}
     done: set[tuple[str, str]] = set()
     pages: list[ReadPage] = []
+    fetched = 0  # pages asked for, whatever came of them: the 20 are these
     without_text = 0
     characters = 0
     skipped: Counter[str] = Counter()
     first = True
     full = False  # a page was cut: the budget is spent
 
-    while queue and len(pages) < MAX_PAGES and not full:
+    while queue and fetched < MAX_PAGES and requests < MAX_REQUESTS and not full:
         if remaining() <= 0:
+            if first:  # the time went before the start page was read: not "no text"
+                raise WebsiteFailure(WebsiteCode.UNREACHABLE)
             break
         url = queue.popleft()
         if scope.key(url) in done:
             continue
         done.add(scope.key(url))
+        asked = requests
         try:
             final, response = await get(url, _HTML_TYPES, robots)
             final_key = scope.key(final)
@@ -337,18 +396,34 @@ async def read_website(
                     raise _Skip("duplicate")
                 done.add(final_key)
         except _Skip as skip:
+            fetched += requests > asked
             if first:
                 raise WebsiteFailure(
                     _START_FAILURES.get(skip.reason, WebsiteCode.UNREACHABLE)
                 ) from None
             skipped[skip.reason] += 1
             continue
+        fetched += 1
         first = False
-        page = await asyncio.to_thread(read_html, response.body, response.content_type)
+        try:
+            page = await asyncio.to_thread(
+                read_html, response.body, response.content_type
+            )
+        except Exception:  # noqa: BLE001 - a page the parser cannot read: this page only
+            skipped["unreadable"] += 1
+            continue
         for href in page.links:
             if len(discovered) >= MAX_DISCOVERED:
                 break
-            link = scope.canonical(urljoin(final, href))
+            try:
+                link = scope.canonical(urljoin(final, href))
+            except _Skip as skip:
+                # Counted once however often it is linked: by a hash of its address.
+                marker = ("", str(hash(urljoin(final, href))))
+                if marker not in discovered:
+                    discovered.add(marker)
+                    skipped[skip.reason] += 1
+                continue
             if link is not None and scope.key(link) not in discovered:
                 discovered.add(scope.key(link))
                 queue.append(link)
@@ -390,16 +465,17 @@ def _target(url: str) -> str:
     return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
-_Getter = Callable[
-    [str, frozenset[str], Robots | None], Awaitable[tuple[str, FetchResponse]]
-]
+_Getter = Callable[..., Awaitable[tuple[str, FetchResponse]]]
 
 
 async def _read_robots(get: _Getter, start: str) -> Robots | None:
     parts = urlsplit(start)
     try:
         _, response = await get(
-            f"{parts.scheme}://{parts.netloc}/robots.txt", _ROBOTS_TYPES, None
+            f"{parts.scheme}://{parts.netloc}/robots.txt",
+            _ROBOTS_TYPES,
+            None,
+            True,  # `.txt` is a file suffix; robots.txt may redirect inside the site
         )
     except _Skip:
         return None  # none, or unreadable: everything is allowed

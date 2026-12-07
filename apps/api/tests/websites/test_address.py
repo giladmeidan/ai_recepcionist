@@ -85,3 +85,14 @@ def test_refused_with_one_code(typed: str) -> None:
         normalize_address(typed)
     assert refused.value.code == "address_invalid"
     assert typed.strip() not in str(refused.value) or typed.strip() == ""
+
+
+def test_the_cap_counts_the_address_once_quoted() -> None:
+    """C4: 400 Hebrew letters are 800 characters typed and 2,400 once quoted, which is
+    what `knowledge_sources.address` stores and its check refuses."""
+    typed = "dana.co.il/" + "א" * 400
+    assert len(typed) < 2_000
+    with pytest.raises(AddressInvalid) as refused:
+        normalize_address(typed)
+    assert refused.value.reason == "too_long"
+    assert len(normalize_address("dana.co.il/" + "א" * 150).url) <= 2_000

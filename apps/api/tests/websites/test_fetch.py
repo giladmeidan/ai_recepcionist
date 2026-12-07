@@ -5,7 +5,9 @@ and the fake that every other test uses."""
 import asyncio
 import inspect
 import ipaddress
+import socket
 from collections.abc import Iterable
+from typing import NoReturn
 
 import httpcore
 import pytest
@@ -20,6 +22,7 @@ from aibos_api.core.fetch import (
     Resolver,
     guarded_fetcher,
     is_public_address,
+    system_resolver,
 )
 
 from .loopback import Handler, listening, ok
@@ -343,3 +346,137 @@ async def test_the_fake_answers_like_the_adapter_and_records() -> None:
         assert refused.value.code is code
     assert fake.requests[0] == "https://a.example/"
     assert len(fake.requests) == 7
+
+
+# --- the system resolver and the connect fallback (offline) ---------------------
+
+
+async def test_the_production_adapter_refuses_localhost_by_name_unconnected() -> None:
+    """The real `system_resolver` runs: `localhost` is answered by the hosts file, with
+    no network, and every address it gives is inside."""
+    async with listening(ok(b"secret")) as server:
+        fetcher = guarded_fetcher()
+        with pytest.raises(FetchError) as refused:
+            await fetcher.fetch(f"http://localhost:{server.port}/")
+        assert refused.value.code is FetchCode.BLOCKED_ADDRESS
+        await asyncio.sleep(0.05)
+        assert server.connections == 0
+    await fetcher.aclose()
+
+
+def _answers(monkeypatch: pytest.MonkeyPatch, result: object) -> list[tuple[str, int]]:
+    """Make the running loop's `getaddrinfo` answer `result` (or raise it)."""
+    asked: list[tuple[str, int]] = []
+    loop = asyncio.get_running_loop()
+
+    async def getaddrinfo(host: str, port: int, **_: object) -> object:
+        asked.append((host, port))
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(loop, "getaddrinfo", getaddrinfo)
+    return asked
+
+
+async def test_the_system_resolver_gives_each_address_once_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    infos = [
+        (2, 1, 6, "", ("93.184.216.34", 80)),
+        (10, 1, 6, "", ("2606:4700::1111", 80, 0, 0)),
+        (2, 1, 6, "", ("93.184.216.34", 80)),
+    ]
+    asked = _answers(monkeypatch, infos)
+    assert await system_resolver("dana.example", 80) == [
+        "93.184.216.34",
+        "2606:4700::1111",
+    ]
+    assert asked == [("dana.example", 80)]
+
+
+async def test_a_name_that_does_not_resolve_is_unreachable_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _answers(monkeypatch, socket.gaierror(-2, "Name or service not known"))
+    with pytest.raises(FetchError) as failed:
+        await system_resolver("nowhere.example", 443)
+    assert failed.value.code is FetchCode.UNREACHABLE
+    fetcher = guarded_fetcher()
+    with pytest.raises(FetchError) as through:
+        await fetcher.fetch("http://nowhere.example/")
+    assert through.value.code is FetchCode.UNREACHABLE
+    await fetcher.aclose()
+
+
+async def test_an_empty_answer_is_unreachable_and_connects_to_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _answers(monkeypatch, [])
+    assert await system_resolver("dana.example", 80) == []
+    connected: list[str] = []
+
+    class Nothing(httpcore.AsyncNetworkBackend):
+        async def connect_tcp(self, host: str, port: int, **_: object) -> NoReturn:
+            connected.append(host)
+            raise AssertionError("nothing may connect")
+
+    fetcher = GuardedFetcher(network_backend=Nothing())
+    with pytest.raises(FetchError) as failed:
+        await fetcher.fetch("http://dana.example/")
+    assert failed.value.code is FetchCode.UNREACHABLE
+    assert connected == []
+    await fetcher.aclose()
+
+
+async def test_the_second_checked_address_is_tried_after_a_connect_error() -> None:
+    connected: list[str] = []
+
+    class Down(httpcore.AsyncNetworkBackend):
+        async def connect_tcp(self, host: str, port: int, **_: object) -> NoReturn:
+            connected.append(host)
+            raise httpcore.ConnectError("refused")
+
+    async def two(host: str, port: int) -> list[str]:
+        return ["93.184.216.34", "8.8.8.8"]
+
+    fetcher = GuardedFetcher(resolver=two, network_backend=Down())
+    with pytest.raises(FetchError) as failed:
+        await fetcher.fetch("http://dana.example/")
+    assert failed.value.code is FetchCode.UNREACHABLE
+    assert connected == ["93.184.216.34", "8.8.8.8"]  # both, in the order answered
+    await fetcher.aclose()
+
+
+async def test_max_seconds_shortens_the_pages_own_limit_and_never_lengthens_it() -> (
+    None
+):
+    async def trickle(_: bytes, writer: asyncio.StreamWriter) -> None:
+        writer.write(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+        )
+        while True:
+            writer.write(b"x")
+            await writer.drain()
+            await asyncio.sleep(0.05)
+
+    loop = asyncio.get_running_loop()
+    async with listening(trickle) as server:
+        resolve, _ = table(ok_example=["127.0.0.1"])
+        url = f"http://ok.example:{server.port}/"
+        shorter = GuardedFetcher(resolver=resolve, allow=loopback_only)  # 10 s default
+        began = loop.time()
+        with pytest.raises(FetchError) as cut:
+            await shorter.fetch(url, max_seconds=0.3)
+        assert cut.value.code is FetchCode.TIMEOUT
+        assert loop.time() - began < 2
+        longer = GuardedFetcher(
+            resolver=resolve, allow=loopback_only, limits=FetchLimits(page_seconds=0.3)
+        )
+        began = loop.time()
+        with pytest.raises(FetchError) as capped:
+            await longer.fetch(url, max_seconds=30.0)  # the port's own 0.3 s wins
+        assert capped.value.code is FetchCode.TIMEOUT
+        assert loop.time() - began < 2
+    await shorter.aclose()
+    await longer.aclose()

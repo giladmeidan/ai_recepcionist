@@ -2,6 +2,8 @@
 comments and attributes never reach the text; a table row is a line; a Hebrew page in
 another charset is read."""
 
+import time
+
 from aibos_api.modules.sources.html_text import read_html
 
 
@@ -90,3 +92,64 @@ def test_broken_and_deep_html_does_not_fail() -> None:
     assert isinstance(text(deep), str)  # no recursion error
     assert text("") == ""
     assert text("   ") == ""
+
+
+def test_hidden_in_ways_a_naive_check_misses_is_dropped() -> None:
+    """S2: a CSS comment or escape in the style, `aria-hidden`, a closed dialog,
+    `noframes`, and zero opacity or font size hide text from a person as well."""
+    page = """
+    <div style="display:/**/none">COMMENT-WORDS</div>
+    <div style="d\\69splay:none">ESCAPE-WORDS</div>
+    <div style="display:\\6e one">ESCAPE-VALUE-WORDS</div>
+    <div style="visibility:/* x */hidden">VISIBILITY-WORDS</div>
+    <div aria-hidden="true">ARIA-WORDS</div>
+    <div aria-hidden=" TRUE ">ARIA-CASE-WORDS</div>
+    <dialog>DIALOG-WORDS</dialog>
+    <noframes>NOFRAMES-WORDS</noframes>
+    <span style="opacity:0">OPACITY-WORDS</span>
+    <span style="opacity: 0.0 !important">OPACITY-ZERO-WORDS</span>
+    <span style="font-size:0">FONT-WORDS</span>
+    <span style="font-size: 0px">FONT-PX-WORDS</span>
+    <p>VISIBLE</p>
+    <dialog open>OPEN-DIALOG</dialog>
+    <div aria-hidden="false">ARIA-FALSE</div>
+    <span style="opacity:0.5">HALF</span>
+    <span style="opacity:0.01">FAINT</span>
+    <span style="font-size:0.9em">SMALL</span>
+    <span style="font-size:10px">TEN</span>
+    <div style="color:red /* display:none */">COMMENTED-OUT</div>
+    """
+    out = text(page)
+    assert "WORDS" not in out
+    assert out.split("\n") == [
+        "VISIBLE",
+        "OPEN-DIALOG",
+        "ARIA-FALSE",
+        "HALF FAINT SMALL TEN",
+        "COMMENTED-OUT",
+    ]
+
+
+def test_only_text_encodings_are_read_and_a_codec_that_is_not_one_is_passed_over() -> (
+    None
+):
+    """S3: `charset=base64`, `zlib`, `punycode` are codecs, not encodings; a page naming
+    one is read as UTF-8, quickly, and never raises."""
+    page = "<p>שלום</p>".encode()
+    for name in ("base64", "zlib", "punycode", "rot13", "uu", "hex", "bz2", "idna"):
+        assert read_html(page, f"text/html; charset={name}").text == "שלום"
+        meta = b'<meta charset="' + name.encode() + b'">' + page
+        assert read_html(meta, "text/html").text == "שלום"
+    assert read_html(
+        "<p>שלום</p>".encode("utf-16"), "text/html; charset=UTF-16"
+    ).text == ("שלום")
+    hebrew = "<p>שלום</p>".encode("windows-1255")
+    assert read_html(hebrew, "text/html; charset=Windows-1255").text == "שלום"
+    assert read_html(hebrew, "text/html; charset=windows-1255 ").text == "שלום"
+
+
+def test_a_big_page_naming_punycode_is_not_quadratic() -> None:
+    body = b"<p>" + b"a" * 2_000_000 + b"</p>"
+    began = time.perf_counter()
+    read_html(body, "text/html; charset=punycode")
+    assert time.perf_counter() - began < 2.0
