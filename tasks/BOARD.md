@@ -61,6 +61,15 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
+| T216 | **See the new look everywhere.** Light navy and cobalt tokens, Inter and Heebo, the new logo and favicon, the completed kit in `packages/ui`, the sidebar and header in the new look, `docs/design-system.md`, ADR-029 ([redesign plan](../docs/plan/redesign-plan.md)) | fast | `ui` | — | `packages/ui`, `apps/web/src/app/{fonts.ts,globals.css,icon.svg,layout files}`, the frame components, design guards, `docs/design*` | todo |
+| T217 | **Sign in on the new page.** The mockup's split composition for sign-in, sign-up, recovery, home, 404 and error pages | fast | `ui` | T216 | auth screens and their components | todo |
+| T218 | **Pick and create a business, see its overview.** Businesses list, create business, dashboard, account in the new look | fast | `ui` | T216 | businesses, account and dashboard screens | todo |
+| T219 | **Set up with the agent and chat with the receptionist in the new look.** Setup, sources, playground | fast | `ui` | T216 | setup, sources and playground screens | todo |
+| T220 | **Keep the Brain in the new look.** "מוח עסקי" and its section, entry and suggestion pages | fast | `ui` | T216 | Brain screens and their forms | todo |
+| T221 | **Check it all.** UX pass over every route, Hebrew and English, phone and desktop; fixes; the design-system doc checked | fast | `ui` | T217–T220 | any screen file, `docs/design-system.md` | todo |
+
+Redesign (owner, 2026-12-08): T216 merges first; T217 to T220 then run side by side (disjoint files, the plan lists them);
+T221 last. No migration, no API change.
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
