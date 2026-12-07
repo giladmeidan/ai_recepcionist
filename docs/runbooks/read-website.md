@@ -39,9 +39,17 @@ Details, limits and codes: the task file `tasks/T207-website-reading.md`, `docs/
 | `website_robots` | the site asks not to be read by programs |
 | `website_not_html` | the address is not a web page |
 | `website_no_text` | the page has no text we can read (it may need JavaScript); upload a file instead |
-| `timed_out`, `model_cut_off`, `model_*` | the same words as for a document |
+| `model_unavailable` | websites cannot be read now (the model is not available); enter the address again later |
+| `model_budget` | the reading stopped at the usage limit; enter the address again later |
+| `model_refused`, `model_failed` | the reading did not work; upload the price list or another document as a file (refused), or enter the address again (failed) |
+| `model_cut_off` | the site is too long to read at once (the answer stayed cut off after halving, or the reading used its model calls; not tried again); upload the important pages as files |
+| `timed_out` | the reading took too long; enter the address again |
+| `internal_error` (and any code not listed) | there was a fault; enter the address again |
 
-A failed or stalled website is read again by giving the same address again.
+A website has its own words for every code, the model's too (`Website.failure.*`, `WEBSITE_FAILURES` in
+`apps/web/src/sources/view.ts`); a file's words say "upload the file again", which a website never needs.
+A failed or stalled website is read again with the row's "קריאה חוזרת" button (owner and administrator), or by
+giving the same address again: either way it is a new reading, not a continuation.
 
 ## Try it on a laptop with no internet (the demo salon's site)
 

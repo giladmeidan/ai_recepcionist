@@ -150,3 +150,22 @@ def test_halving_again_reaches_the_floor_and_stops() -> None:
         for c in pieces
     )
     assert len(pieces) >= 8
+
+
+def test_a_csv_chunk_is_halved_between_records_and_each_half_has_the_header() -> None:
+    header = "שירות,מחיר,דקות"
+    rows = [f"שירות {n:03d},{100 + n},{30 + n % 5}" for n in range(60)]
+    rows[30] = f'"שירות {30:03d}\nעם הערה",130,30'  # a record with a quoted line break
+    text = "\n".join([header, *rows])
+    (whole,) = chunk_document(document(DocumentKind.CSV, text), max_characters=10_000)
+    assert whole.header == header
+    halves = halve(whole, floor=100)
+    assert halves is not None
+    for half in halves:
+        assert half.header == header  # so a half can be halved again
+        assert half.pages[0].text.split("\n")[0] == header
+    # Every record once, in order, none cut in two (the quoted break stays in its row).
+    body = [h.pages[0].text[len(header) + 1 :] for h in halves]
+    assert "\n".join(body) == "\n".join(rows)
+    assert all(len(b) > 0 for b in body)
+    assert halve(Chunk((Page(1, header),), header=header)) is None

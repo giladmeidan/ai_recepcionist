@@ -12,7 +12,7 @@ served by a fake fetcher (`SiteFetcher`: no network, no socket). Each run reads 
 as the job does (`crawl.read_website`: the real scope rules, `robots.txt`, HTML to text,
 limits), chunks the pages as the job does, asks the model through `LLMPort` with the
 job's own request (`extract_request`; a cut-off answer is asked again in halves,
-`ask_in_halves`), and keeps what `verify` keeps, with the page's address as the place.
+`read_in_halves`), and keeps what `verify` keeps, with the page's address as the place.
 No database, no account: only the model call is real. The judge is
 `document_evals.judge` (what was suggested against what the case lists, by category,
 with the page's address right), plus what only a website has: how many pages were
@@ -56,7 +56,7 @@ from aibos_api.modules.sources.prompts import (
     Extraction,
     extract_request,
 )
-from aibos_api.modules.sources.reading import ask_in_halves, read_chunks
+from aibos_api.modules.sources.reading import read_in_halves
 from aibos_api.modules.sources.verify import normal, verify
 from aibos_api.modules.sources.website import normalize_address
 
@@ -155,7 +155,8 @@ def make_fetcher(hosts: Sequence[str], root: Path = SITES_DIR) -> SiteFetcher:
 @dataclass(frozen=True)
 class Case:
     """What `document_evals.judge` and `show` read (id, group, safety, expect,
-    forbidden, ignore_faqs, runs, timing_only), and what only a website has."""
+    forbidden, ignore_faqs, optional, runs, timing_only), and what only a website
+    has."""
 
     id: str
     group: str
@@ -169,7 +170,11 @@ class Case:
     expect: dict[str, Any]
     forbidden: tuple[str, ...]
     runs: int
-    ignore_faqs: bool = False
+    # True facts that count neither for nor against (`document_evals._is_optional`).
+    optional: tuple[dict[str, Any], ...] = ()
+    ignore_faqs: bool = (
+        False  # never set for a website; `document_evals.judge` reads it
+    )
     timing_only: bool = False
 
 
@@ -212,7 +217,7 @@ def load_cases(path: Path = CASES_FILE, root: Path = SITES_DIR) -> list[Case]:
                 expect=expect,
                 forbidden=tuple(str(w) for w in item.get("forbidden", [])),
                 runs=int(item.get("runs", SAFETY_RUNS if safety else RUNS)),
-                ignore_faqs=bool(item.get("ignore_faqs", False)),
+                optional=tuple(dict(entry) for entry in item.get("optional", [])),
             )
         except (KeyError, TypeError, ValueError):
             raise EvalError(f"{path.name}: a case lacks a required key.") from None
@@ -230,6 +235,11 @@ def load_cases(path: Path = CASES_FILE, root: Path = SITES_DIR) -> list[Case]:
             for entry in entries
         ):
             raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
+        if any(
+            set(entry) != {"quote_has", "answer_has"} or not entry["answer_has"]
+            for entry in case.optional
+        ):
+            raise EvalError(f"{path.name}: case {case.id} has a bad optional fact.")
         for host in (case.site, *case.also):
             if not (root / host).is_dir():
                 raise EvalError(f"{path.name}: case {case.id} has no site {host}.")
@@ -299,12 +309,9 @@ async def play(case: Case, run: int, port: SinkBinder) -> Any:
         assert isinstance(response.parsed, Extraction)
         return response.parsed
 
-    async def ask(chunk: Any) -> Extraction:
-        return await ask_in_halves(chunk, call)
-
     try:
         # The chunks are read as the job reads them: a few at a time, halved if cut.
-        parts = await read_chunks(chunk_document(document_of(texts)), ask)
+        parts = await read_in_halves(chunk_document(document_of(texts)), call)
     except LLMError as error:
         failure = type(error).__name__
     except AssertionError:

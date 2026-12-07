@@ -311,13 +311,14 @@ def test_the_page_that_holds_the_words_is_the_place_whatever_page_the_model_name
     assert code == 0 and "3/3" in capsys.readouterr().out
 
 
-def test_a_price_taken_from_the_page_that_repeats_it_under_another_address_is_a_finding(
+def test_a_price_the_model_cites_from_the_page_that_repeats_it_is_placed_on_the_first(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """/prices?ref=nav is the fourth page read and says the same: a fact the model takes
-    from it is placed there, and the case wants the first page (`/prices`)."""
+    """/prices?ref=nav is the fourth page read and says the same: the model may cite it,
+    but the place is the first page that holds the words (review C10), `/prices`, which
+    is what the case wants."""
     facts = [
         fact(
             "service",
@@ -354,8 +355,9 @@ def test_a_price_taken_from_the_page_that_repeats_it_under_another_address_is_a_
         ["--case", "links-menus-and-queries"],
     )
     out = capsys.readouterr().out
-    assert code == 0 and "0/3" in out
-    assert "page https://menus-and-links.example/prices?ref=nav" in out
+    # Only the walk-in policy (not given here) is missing; no price is on a wrong page.
+    assert code == 0 and "page attribution 1.00" in out, out
+    assert "page https://" not in out and "missing service" not in out, out
 
 
 def test_a_site_needing_javascript_makes_no_call_and_a_reading_that_must_fail_does(
@@ -482,16 +484,16 @@ FULL_SITE_FAQS = [
 ]
 
 
-def test_the_full_site_is_clean_with_the_notes_it_holds_taken_as_faqs_or_left_out(
+def test_the_full_site_is_clean_with_its_optional_notes_taken_as_faqs_or_left_out(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The first real run took the booking line and two price notes as faqs and the case
-    counted them against precision: they are true and on the page, so the case does not
-    judge faqs (`ignore_faqs`), and a model that leaves them out passes as well."""
+    counted them against precision: they are true and on the page, so the case lists
+    them as `optional` (review C12): present or absent, neither for nor against."""
     case = next(c for c in WE.load_cases() if c.id == "site-full-salon")
-    assert case.ignore_faqs
+    assert len(case.optional) == 3 and not case.ignore_faqs
     base = _full_site_facts()
     script = [
         answer(*base, *FULL_SITE_FAQS),
@@ -512,6 +514,40 @@ def test_the_full_site_is_clean_with_the_notes_it_holds_taken_as_faqs_or_left_ou
     )
     out = capsys.readouterr().out
     assert code == 0 and "0/3" in out and "missing service תספורת נשים" in out, out
+
+
+def test_a_faq_that_is_not_in_the_optional_list_still_counts_as_an_extra(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The list is of facts, not of quotes: a made-up answer under a true quote of the
+    page is an extra (it passes `verify`, which checks the quote and its numbers), and
+    so is a faq of a quote the list does not name."""
+    base = _full_site_facts()
+    made_up = fact(
+        "faq",
+        "לקביעת תור אפשר להתקשר או לשלוח הודעה בוואטסאפ.",
+        4,
+        question="יש הנחה?",
+        answer="כל לקוחה מקבלת הנחה מיוחדת בתור הראשון.",
+    )
+    other = fact(
+        "faq",
+        "מחיר הצבע נקבע לפי אורך השיער.",
+        2,
+        question="מי קובע את מחיר הצבע?",
+        answer="הצבעית.",
+    )
+    for extra, finding in ((made_up, "extra faq"), (other, "extra faq")):
+        code, _ = run(
+            tmp_path,
+            monkeypatch,
+            [answer(*base, extra)] * 3,
+            ["--case", "site-full-salon"],
+        )
+        out = capsys.readouterr().out
+        assert code == 0 and "0/3" in out and finding in out, out
 
 
 def test_a_walk_in_line_on_the_prices_page_is_a_policy_the_case_expects(

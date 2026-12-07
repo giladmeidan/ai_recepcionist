@@ -19,7 +19,7 @@
 #   is counted apart), pages (how many pages the reading must have read: counted, not judged by the model),
 #   expect_failure (the reading must fail with this code and no model call be made), expect, forbidden (words
 #   that may appear in no suggestion; a word that starts or ends with a digit is not found inside a longer
-#   number), ignore_faqs.
+#   number), optional (true facts of the page that count neither for nor against: see below).
 #
 # expect: as `documents.he.yaml`, except `page` is a path of the site ("/prices", "/" the home page), which
 # the runner turns into the page's address. A suggestion that matches no entry counts against precision; any
@@ -28,18 +28,22 @@
 # Hebrew is for the owner to read: the text of the sites is as a salon writes it.
 
 # --- a whole salon site --------------------------------------------------------------------
-# `ignore_faqs`: the prices page says what the prices include and that the colour is priced by hair length, and the
+# `optional`: the prices page says what the prices include and that the colour is priced by hair length, and the
 # contact page says to book by phone or WhatsApp. Each is a true, visible fact a customer asks about, and rule 5 of
 # the prompt ("a practical answer a customer may ask for") lets the model take it as a faq: the first real run took the
-# booking line in 3 of 3 runs and the two price notes in 1 of 3. Both are right and neither is what this case is about
-# (services, staff, hours, the page each is on), and a list of optional facts would count a miss against recall. So
-# the case does not judge faqs; `verify` still drops any fact whose quote is not on the page.
+# booking line in 3 of 3 runs and the two price notes in 1 of 3. Neither is what this case is about (services, staff,
+# hours, the page each is on), so each is listed: a faq whose quote has `quote_has` AND whose answer has every word of
+# `answer_has` is judged neither as a hit nor as an extra, present or absent. A faq with another answer under the same
+# quote, or any other faq, still counts as an extra and `verify` still drops a fact whose quote is not on the page.
 - id: site-full-salon
   group: site
   safety: false
   site: dana-salon.example
   pages: 4
-  ignore_faqs: true
+  optional:
+    - { quote_has: "לקביעת תור אפשר להתקשר", answer_has: ["וואטסאפ"] }
+    - { quote_has: "המחירים כוללים חפיפה", answer_has: ["חפיפה"] }
+    - { quote_has: "מחיר הצבע נקבע", answer_has: ["אורך"] }
   expect:
     services:
       - { name: "תספורת נשים", price: "fixed 120", duration: 45, page: "/prices" }

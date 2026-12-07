@@ -62,7 +62,7 @@ from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 from aibos_api.modules.sources.prompts import Extraction, extract_request
-from aibos_api.modules.sources.reading import ask_in_halves, read_chunks
+from aibos_api.modules.sources.reading import read_in_halves
 from aibos_api.modules.sources.verify import verify
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,9 @@ def failure_code(error: BaseException) -> tuple[str, bool]:
         if isinstance(error, kind):
             return code, True
     if isinstance(error, OutputTruncated):
-        return Failure.MODEL_CUT_OFF, False
+        # Only after the halving ran out (a part cut off at the floor, or the reading's
+        # calls used): a second attempt would run the same tree (T207 review S6).
+        return Failure.MODEL_CUT_OFF, True
     if isinstance(error, LLMError | InvalidOutput | ValidationError):
         return Failure.MODEL_FAILED, False
     if isinstance(error, TimeoutError):
@@ -289,15 +291,12 @@ async def suggest_from(
             raise InvalidOutput("the reply is not an extraction")
         return response.parsed
 
-    async def ask(chunk: Chunk) -> Extraction:
-        # A cut-off answer is asked again in halves (T207): each call has its own
-        # `llm_calls` row.
-        return await ask_in_halves(chunk, call)
-
     async with asyncio.timeout(ATTEMPT_SECONDS):
         # A few chunks at a time (review C3): ten dense chunks one by one could pass
-        # the attempt's 300 s.
-        parts = await read_chunks(chunk_document(document), ask)
+        # the attempt's 300 s. A cut-off answer is asked again in halves (T207), each
+        # call with its own `llm_calls` row, and the whole reading has a number of
+        # calls it may not pass.
+        parts = await read_in_halves(chunk_document(document), call)
     verified = verify(
         parts, file_name=name, uploaded_on=read_on, source=source, places=places
     )

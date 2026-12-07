@@ -536,8 +536,8 @@ def two_chunks() -> list[str]:
         pytest.param(
             [scripted_reply('{"facts": [', stop_reason="max_tokens")] * 2,
             "model_cut_off",
-            2,
-            id="output cut off twice",
+            1,
+            id="output cut off at the floor: the same tree is not run again",
         ),
         pytest.param(
             [scripted_reply("not json")] * 2,

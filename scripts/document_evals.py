@@ -355,12 +355,29 @@ def _want_value(want: Mapping[str, Any]) -> str:
     return "closed" if want.get("closed") else f"{want['open']}-{want['close']}"
 
 
+def _is_optional(one: Suggestion, optional: Sequence[Mapping[str, Any]]) -> bool:
+    """A faq the case lists as optional: its quote has the entry's `quote_has` AND its
+    answer has every word of `answer_has`. Both: an answer the page does not support
+    (a made-up discount under a true quote) is still an extra."""
+    if one.kind != EntryKind.FAQ:
+        return False
+    quote, answer = normal(one.quote or ""), str(one.fields.get("answer", ""))
+    return any(
+        _contains(quote, str(entry["quote_has"]))
+        and all(_contains(answer, str(word)) for word in entry["answer_has"])
+        for entry in optional
+    )
+
+
 def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
     """Every category of the case against what was suggested (see the module
     docstring)."""
     out = Judged()
     by_kind: dict[EntryKind, list[Suggestion]] = {}
+    optional = tuple(getattr(case, "optional", ()))
     for one in suggestions:
+        if _is_optional(one, optional):
+            continue  # a true fact the case allows: neither for nor against it
         by_kind.setdefault(one.kind, []).append(one)
 
     def page_check(one: Suggestion, want: Mapping[str, Any]) -> None:

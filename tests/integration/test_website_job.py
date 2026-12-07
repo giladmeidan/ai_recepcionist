@@ -25,7 +25,9 @@ from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
 from aibos_api.core.settings import Settings
 from aibos_api.modules.llm import ProviderUnavailable, SinkBinder, scripted_reply
 from aibos_api.modules.sources import website_job
+from aibos_api.modules.sources.chunking import Chunk, halve
 from aibos_api.modules.sources.jobs import READ_WEBSITE, ReadWebsitePayload
+from aibos_api.modules.sources.parsing import Page
 from aibos_api.modules.sources.website_job import read_website_source
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -643,6 +645,48 @@ async def test_a_page_that_goes_back_to_what_the_brain_says_closes_its_older_sug
     )
 
 
+def on_two_pages(amount: int) -> FakeFetcher:
+    """The same price on the home page and on the prices page (a footer, a banner)."""
+    line = f"<p>תספורת נשים {amount} ש״ח</p>"
+    fake = FakeFetcher()
+    fake.page(ADDRESS, page(line, "/prices"))
+    fake.page(f"{ADDRESS}prices", page(line))
+    return fake
+
+
+async def test_a_corrected_page_is_found_whichever_of_two_pages_the_model_cites(
+    salon: Salon,
+) -> None:
+    # Review C10. The Brain says 120. The price is on two pages; the first reading says
+    # 140 and the model cites page 1, the second says 120 and the model cites page 2.
+    # The place is the first page that holds the words, so both readings mean the same
+    # place and the older suggestion is closed.
+    salon.target.sql(
+        "insert into public.services (business_id, name, price_kind, price_amount) "
+        f"values ('{salon.business}', 'תספורת נשים', 'fixed', 120)"
+    )
+
+    def cites(amount: int, page_number: int) -> Any:
+        return reply(
+            price_fact(
+                "תספורת נשים", str(amount), f"תספורת נשים {amount} ש״ח", page_number
+            )
+        )
+
+    first = salon.add_website()
+    await salon.arun(first, on_two_pages(140), scripted(cites(140, 1)))
+    assert salon.rows(
+        "select source_place || '|' || status from public.proposals "
+        "where business_id = :b"
+    ) == [f"{ADDRESS}|proposed"]
+    again = salon.add_website()
+    await salon.arun(again, on_two_pages(120), scripted(cites(120, 2)))
+    assert salon.rows(
+        "select source_place || '|' || status from public.proposals "
+        "where business_id = :b"
+    ) == [f"{ADDRESS}|superseded"]
+
+
 # --- what the migration's constraints refuse (Q2) -----------------------------------
 
 CHECK_VIOLATION = "23514"
@@ -842,10 +886,16 @@ async def test_a_cut_off_answer_is_asked_again_in_halves_each_call_with_its_row(
 ) -> None:
     source = salon.add_website()
     fake, rows = long_menu()
+    # Each half is answered about the rows it holds (a fact whose words are not in the
+    # part the model was shown is not kept), cut where the code cuts.
+    halves = halve(Chunk((Page(1, "\n".join([INTRO, *rows])),)))
+    assert halves is not None
+    in_left = [row in halves[0].pages[0].text for row in rows]
+    assert 0 < sum(in_left) < len(rows)
     llm = scripted(
         CUT_OFF,
-        reply(*[row_fact(r, n) for n, r in enumerate(rows) if n < 30]),
-        reply(*[row_fact(r, n) for n, r in enumerate(rows) if n >= 30]),
+        reply(*[row_fact(r, n) for n, r in enumerate(rows) if in_left[n]]),
+        reply(*[row_fact(r, n) for n, r in enumerate(rows) if not in_left[n]]),
     )
     job = await salon.arun(source, fake, llm)
     assert (job.status, job.attempts) == (JobStatus.SUCCEEDED, 1)
@@ -867,16 +917,17 @@ async def test_a_part_still_cut_off_at_the_floor_fails_the_source_model_cut_off(
     fake = FakeFetcher()
     fake.page(ADDRESS, page(f"<p>{INTRO}</p><p>תספורת נשים 120 ש״ח</p>"))
     job = await salon.arun(small, fake, scripted(CUT_OFF, CUT_OFF))
-    assert (job.status, job.attempts) == (JobStatus.FAILED, 2)
+    # Not tried again: a second attempt would run the same tree (review S6).
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
     assert salon.source(small).split("|")[:2] == ["failed", "model_cut_off"]
-    assert salon.model_calls() == "2"  # one call an attempt
+    assert salon.model_calls() == "1"
     # A long page is halved, then halved again, until a part is at the floor.
     long = salon.add_website(address="https://x.example/", host="x.example")
     fake, _ = long_menu("x.example")
     keep_cutting = scripted(*[CUT_OFF] * 10)
     job = await salon.arun(long, fake, keep_cutting)
-    assert (job.status, job.attempts) == (JobStatus.FAILED, 2)
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
     assert salon.source(long).split("|")[:2] == ["failed", "model_cut_off"]
     sizes = [len(str(r.messages[0].content)) for r in keep_cutting.requests]
-    assert len(sizes) == 6 and sizes[0] > sizes[1] > sizes[2]  # 3 an attempt, shrinking
-    assert salon.model_calls() == str(2 + len(sizes))
+    assert len(sizes) == 3 and sizes[0] > sizes[1] > sizes[2]  # shrinking
+    assert salon.model_calls() == str(1 + len(sizes))

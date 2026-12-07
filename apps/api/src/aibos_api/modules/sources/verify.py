@@ -230,13 +230,26 @@ class Verified:
     left_out: int = 0
 
 
-def _page_of(fact: FactOut, quote: str, pages: Mapping[int, str]) -> int | None:
-    """The page that holds the quote: the one the fact names, else another of the
-    chunk."""
-    named = pages.get(fact.page)
-    if named is not None and quote in named:
-        return fact.page
-    return next((number for number, text in pages.items() if quote in text), None)
+def _page_of(
+    quote: str, pages: Mapping[int, str], document: Mapping[int, str]
+) -> int | None:
+    """The place of a quote: the FIRST page, in the document's order, whose text holds
+    it, not the page the model cites (T207 review C10: the model's choice among pages
+    that say the same can change between two readings, and a reading is closed or kept
+    by its exact place). The quote must still be on a page of the chunk the model saw;
+    the first page may be an earlier chunk's."""
+    if not any(quote in text for text in pages.values()):
+        return None
+    return next((n for n in sorted(document) if quote in document[n]), None)
+
+
+def _document_pages(parts: Sequence[tuple[Chunk, Extraction]]) -> dict[int, str]:
+    """Every page's text across the chunks (pieces of one page joined), by number."""
+    pieces: dict[int, list[str]] = {}
+    for chunk, _ in parts:
+        for page in chunk.pages:
+            pieces.setdefault(page.number, []).append(page.text)
+    return {number: normal("\n".join(texts)) for number, texts in pieces.items()}
 
 
 def verify(
@@ -249,21 +262,27 @@ def verify(
 ) -> Verified:
     """The suggestions of every chunk's extraction that pass, and the rest counted.
     `file_name` is the source's name (a file's name, a website's host). A fact's place
-    is its page number, or `places[page]` for a website (the page's address)."""
+    is the first page whose text holds its quote: its number, or `places[page]` for a
+    website (the page's address). Each (chunk, extraction) is one call of the model: the
+    cap `MAX_FACTS_PER_CHUNK` is per call."""
     out = Verified()
     seen: set[tuple[EntryKind, str | None, str]] = set()
+    document = _document_pages(parts)
     for chunk, extraction in parts:
         pages = {page.number: normal(page.text) for page in chunk.pages}
-        # In the order of the pages, whatever order the model listed them in: the same
-        # fact on several pages is kept from the first page (T207). `sorted` is stable,
-        # so a page's own facts keep the model's order.
-        read = sorted(extraction.facts[:MAX_FACTS_PER_CHUNK], key=lambda f: f.page)
-        for fact in read:
-            made = _one(fact, pages, file_name, uploaded_on, source, places)
+        # Each part is one call of the model, so the cap is per call: a chunk asked
+        # again in halves keeps the facts of both halves (T207 review C8).
+        made_all: list[tuple[int, Suggestion, int]] = []
+        for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
+            made = _one(fact, pages, document, file_name, uploaded_on, source, places)
             if made is None:
                 out.dropped += 1
-                continue
-            suggestion, left_out = made
+            else:
+                made_all.append(made)
+        # In the order of the places, whatever order the model listed them in: the same
+        # fact on several pages is kept from the first page (T207). `sorted` is stable,
+        # so a page's own facts keep the model's order.
+        for _, suggestion, left_out in sorted(made_all, key=lambda m: m[0]):
             out.left_out += left_out  # kept, so not also "dropped" (review C1)
             key = (
                 suggestion.kind,
@@ -281,18 +300,19 @@ def verify(
 def _one(
     fact: FactOut,
     pages: Mapping[int, str],
+    document: Mapping[int, str],
     file_name: str,
     uploaded_on: datetime.date,
     source: Literal[Source.FILE, Source.WEBSITE],
     places: Mapping[int, str] | None,
-) -> tuple[Suggestion, int] | None:
+) -> tuple[int, Suggestion, int] | None:
     kind = KINDS.get(fact.kind.strip().lower())
     if kind is None:
         return None
     quote = normal(fact.quote)
     if not MIN_QUOTE_CHARS <= len(quote) <= MAX_QUOTE_CHARS:
         return None
-    page = _page_of(fact, quote, pages)
+    page = _page_of(quote, pages, document)
     if page is None:
         return None
     try:
@@ -323,4 +343,4 @@ def _one(
         )
     except (ValidationError, ValueError):
         return None
-    return suggestion, left_out
+    return page, suggestion, left_out
