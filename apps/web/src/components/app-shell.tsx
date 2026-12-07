@@ -8,7 +8,10 @@ import { BrandLogo, cn } from "@aibos/ui";
 //
 // `wrapHeaderEnd` (T075 D6) lets the header's row wrap, so a wide end group (the account link, sign-out
 // and the language switch) goes whole to a second row on a phone. Without it the row is the one T073
-// drew, byte for byte: the signed-out pages, `global-not-found` and `global-error` never wrap.
+// drew: the signed-out pages, `global-not-found` and `global-error` never wrap.
+//
+// T216: the header is white (`bg-card`) with a hairline under it, on the page's cool grey ground; its
+// row has the column's width, so the logo lines up with the page's start edge.
 export function AppShell({
   productName,
   headerEnd,
@@ -22,10 +25,10 @@ export function AppShell({
 }) {
   return (
     <>
-      <header className="border-b">
+      <header className="border-b bg-card">
         <div
           className={cn(
-            "mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3 sm:px-6",
+            "mx-auto flex min-h-16 w-full max-w-3xl items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6",
             wrapHeaderEnd && "flex-wrap",
           )}
         >

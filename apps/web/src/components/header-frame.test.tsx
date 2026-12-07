@@ -38,7 +38,8 @@ describe.each(["he", "en"] as const)("HeaderFrame in %s", (locale) => {
     const other = locale === "he" ? "en" : "he";
     expect(out).toMatch(
       new RegExp(
-        `<a [^>]*hrefLang="${other}"[^>]*>${catalogues[locale].LocaleSwitch.names[other]}</a>`,
+        // T216: a decorative globe before the name, so the link is named by the language alone.
+        `<a [^>]*hrefLang="${other}"[^>]*><svg aria-hidden="true"[^>]*>.*?</svg><span>${catalogues[locale].LocaleSwitch.names[other]}</span></a>`,
       ),
     );
     expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("page body"));
@@ -73,7 +74,8 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
   const other = locale === "he" ? "en" : "he";
 
   // A2: no prop, no change. The header is what T073 drew, character for character: its row, the
-  // logo (the mark and the name, T216's BrandLogo), the switch; nothing wrapped, no group.
+  // logo (the mark and the name, T216's BrandLogo), the switch; nothing wrapped, no group. T216 made it
+  // white with a 64 px row.
   it("without the prop, the header's markup is exactly T073's: the row, the mark and name, the switch", () => {
     const header = headerOf(render(locale));
     const mark = /<span class="inline-flex items-center gap-2\.5">.*?<\/span><\/span>/s.exec(
@@ -81,7 +83,7 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
     )![0];
     const switchLink = /<a hrefLang=.*?<\/a>/s.exec(header)![0];
     expect(header).toBe(
-      '<header class="border-b"><div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3 sm:px-6">' +
+      '<header class="border-b bg-card"><div class="mx-auto flex min-h-16 w-full max-w-3xl items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">' +
         mark +
         switchLink +
         "</div></header>",
@@ -123,7 +125,7 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
   });
 
   // T075 UX-2: a sighted owner on `/account` sees which item is the current page, as the sidebar's
-  // current item does (the faint accent fill, the foreground text). Same box: only colours change.
+  // current item does (T216: navy text on the soft cobalt fill). Same box: only colours change.
   it('with account="current": the link looks like the current page, with the same box as the other pages', () => {
     const classesOf = (account: "link" | "current") =>
       /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/
@@ -131,10 +133,10 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
         .split(" ");
     const current = classesOf("current");
     const plain = classesOf("link");
-    expect(current).toEqual(expect.arrayContaining(["bg-accent-faint", "text-foreground"]));
+    expect(current).toEqual(expect.arrayContaining(["bg-accent", "text-primary"]));
     expect(current).not.toContain("bg-transparent");
     expect(current).not.toContain("text-muted-foreground");
-    expect(plain).not.toContain("bg-accent-faint");
+    expect(plain).not.toContain("bg-accent");
     expect(plain).toEqual(expect.arrayContaining(["bg-transparent", "text-muted-foreground"]));
     const box = (list: string[]) =>
       list
@@ -145,14 +147,17 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
     expect(box(current)).toEqual(box(plain));
   });
 
-  // D6: both are the kit's quiet button, 44 px; the switch stays secondary. The three controls are one
-  // group, which wraps as a whole to a second row (the row may wrap only when it has the group).
-  it("draws both entries as ghost buttons, keeps the switch secondary, and wraps the group as one", () => {
+  // D6: both are the kit's quiet button, 44 px; T216 made the switch quiet too (ghost, with a globe).
+  // The three controls are one group, which wraps as a whole to a second row (the row may wrap only
+  // when it has the group).
+  it("draws both entries and the switch as quiet (ghost) controls, and wraps the group as one", () => {
     const header = headerOf(render(locale, "link"));
     const link = /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/.exec(header)![1]!.split(" ");
     expect(link).toEqual(expect.arrayContaining(["h-11", "text-muted-foreground"]));
     expect(header).toMatch(/<button[^>]*data-variant="ghost"/);
-    expect(header).toMatch(/<a hrefLang=[^>]*class="[^"]*bg-card[^"]*"/);
+    const switchLink = /<a hrefLang=[^>]*class="([^"]*)"[^>]*>(<svg[^>]*>)/.exec(header)!;
+    expect(switchLink[1]!.split(" ")).toEqual(expect.arrayContaining(["h-11", "bg-transparent"]));
+    expect(switchLink[2]).toContain('aria-hidden="true"');
     const row = /<header[^>]*><div class="([^"]*)"/.exec(header)![1]!.split(" ");
     expect(row).toEqual(expect.arrayContaining(["flex", "flex-wrap", "justify-between"]));
     const group = /<\/span><div class="([^"]*)"><a [^>]*href="[^"]*\/account"/.exec(header);

@@ -39,14 +39,15 @@ export function HeaderFrame({
     account === undefined ? (
       <LocaleSwitch />
     ) : (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1">
         <Link
           href="/account"
           aria-current={account === "current" ? "page" : undefined}
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            // The current page looks like the sidebar's current item (colours only, the box is the same).
-            account === "current" && "bg-accent-faint text-foreground hover:bg-accent-faint",
+            // The current page looks like the sidebar's current item: navy on the soft cobalt fill
+            // (colours only, the box is the same).
+            account === "current" && "bg-accent text-primary hover:bg-accent hover:text-primary",
           )}
         >
           {entries("title")}
