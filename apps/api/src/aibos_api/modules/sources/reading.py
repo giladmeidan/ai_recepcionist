@@ -12,7 +12,8 @@ the job does.
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 
-from aibos_api.modules.sources.chunking import Chunk
+from aibos_api.modules.llm import OutputTruncated
+from aibos_api.modules.sources.chunking import HALVING_FLOOR, Chunk, halve
 from aibos_api.modules.sources.prompts import Extraction
 
 CONCURRENCY = 3
@@ -40,3 +41,27 @@ async def read_chunks(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
+
+
+async def ask_in_halves(
+    chunk: Chunk,
+    ask: Callable[[Chunk], Awaitable[Extraction]],
+    *,
+    floor: int = HALVING_FLOOR,
+) -> Extraction:
+    """`ask(chunk)`; when its answer is cut off (`OutputTruncated`), each half of the
+    chunk is asked in its turn (recursively, at line breaks, down to about `floor`
+    characters) and the facts are joined in the page's order. A part that cannot be cut
+    further and is still cut off raises the same error, so the source fails
+    `model_cut_off`. Every call goes through `ask`, so each has its own log record. Any
+    other error is raised as it is: only a cut-off answer is asked again."""
+    try:
+        return await ask(chunk)
+    except OutputTruncated:
+        halves = halve(chunk, floor)
+        if halves is None:
+            raise
+    facts = []
+    for half in halves:
+        facts += (await ask_in_halves(half, ask, floor=floor)).facts
+    return Extraction(facts=facts)

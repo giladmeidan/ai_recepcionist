@@ -21,7 +21,7 @@ Anything else is DROPPED AND COUNTED, never stored. A field the kind does not ha
 a value that cannot be read, is left out of a fact whose key and other fields stand (the
 fact is kept, and counted in `left_out` only); one whose key cannot be read is dropped
 whole. The same fact
-twice in one document is one.
+twice in one document is one: the one from the first page.
 
 A DATED DAY. The model gives "MM-DD" for a day whose day and month the page writes; the
 year is the first one on or after the day the file was uploaded, which code picks.
@@ -254,7 +254,11 @@ def verify(
     seen: set[tuple[EntryKind, str | None, str]] = set()
     for chunk, extraction in parts:
         pages = {page.number: normal(page.text) for page in chunk.pages}
-        for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
+        # In the order of the pages, whatever order the model listed them in: the same
+        # fact on several pages is kept from the first page (T207). `sorted` is stable,
+        # so a page's own facts keep the model's order.
+        read = sorted(extraction.facts[:MAX_FACTS_PER_CHUNK], key=lambda f: f.page)
+        for fact in read:
             made = _one(fact, pages, file_name, uploaded_on, source, places)
             if made is None:
                 out.dropped += 1

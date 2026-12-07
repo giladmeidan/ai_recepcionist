@@ -21,7 +21,7 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
 from aibos_api.core.settings import Settings
-from aibos_api.modules.llm import ProviderUnavailable, SinkBinder
+from aibos_api.modules.llm import ProviderUnavailable, SinkBinder, scripted_reply
 from aibos_api.modules.sources.jobs import READ_WEBSITE, ReadWebsitePayload
 from aibos_api.modules.sources.website_job import read_website_source
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -147,6 +147,29 @@ class Salon:
             "select position || '|' || page_url || '|' || (page_number is null) "
             f"from public.documents where business_id = :b and source_id = '{source}' "
             "order by position"
+        )
+
+    def suggested_kinds(self, source: uuid.UUID) -> dict[str, int]:
+        found: dict[str, int] = json.loads(
+            self.one(
+                "select suggested_kinds::text from public.knowledge_sources "
+                f"where business_id = :b and id = '{source}'"
+            )
+        )
+        return found
+
+    def statuses(self) -> list[str]:
+        return self.rows(
+            "select status from public.proposals where business_id = :b "
+            "order by created_at, id"
+        )
+
+    def audit(self, action: str) -> int:
+        return int(
+            self.one(
+                "select count(*) from public.audit_events where business_id = :b "
+                f"and action = '{action}'"
+            )
         )
 
     def model_calls(self) -> str:
@@ -433,3 +456,201 @@ async def test_a_file_source_is_not_read_as_a_website(salon: Salon) -> None:
     fake = salon_site()
     job = await salon.arun(source, fake, scripted())
     assert job.status is JobStatus.FAILED and fake.requests == []
+
+
+# --- step 3: what a website's suggestions say (criterion 10) --------------------------
+
+FOOTER = "שעות פעילות: א׳–ה׳ 9:00–19:00"
+DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday")
+
+
+def footer_fact(day: str, page: int) -> dict[str, Any]:
+    return fact(
+        "hours",
+        {
+            "weekday": day,
+            "is_closed": "false",
+            "opens_at": "09:00",
+            "closes_at": "19:00",
+        },
+        FOOTER,
+        page,
+    )
+
+
+def price_fact(name: str, amount: str, quote: str, page: int) -> dict[str, Any]:
+    return fact(
+        "service",
+        {"name": name, "price_kind": "fixed", "price_amount": amount},
+        quote,
+        page,
+    )
+
+
+async def test_a_fact_on_many_pages_is_one_suggestion_and_two_prices_are_two(
+    salon: Salon,
+) -> None:
+    source = salon.add_website()
+    fake = FakeFetcher()
+    fake.page(
+        ADDRESS,
+        page(f"<footer>{FOOTER}</footer>", "/a", "/b", "/c", "/d"),
+    )
+    footer = f"<footer>{FOOTER}</footer>"
+    fake.page(f"{ADDRESS}a", page(f"<p>תספורת גברים 70 ש״ח</p>{footer}"))
+    fake.page(f"{ADDRESS}b", page(f"<p>תספורת גברים 80 ש״ח</p>{footer}"))
+    fake.page(f"{ADDRESS}c", page(f"<footer>{FOOTER}</footer>"))
+    fake.page(f"{ADDRESS}d", page(f"<footer>{FOOTER}</footer>"))
+    # The model lists the footer from the LAST page first, as it may: the first page in
+    # the reading order is still the one that is kept.
+    facts = [
+        *[footer_fact(day, 5) for day in DAYS],
+        *[footer_fact(day, 1) for day in DAYS],
+        *[footer_fact(day, 3) for day in DAYS],
+        price_fact("תספורת גברים", "70", "תספורת גברים 70 ש״ח", 2),
+        price_fact("תספורת גברים", "80", "תספורת גברים 80 ש״ח", 3),
+    ]
+    await salon.arun(source, fake, scripted(reply(*facts)))
+    assert salon.source(source).startswith("done||5|")
+    rows = salon.rows(
+        "select kind || '|' || source || '|' || source_name || '|' || source_place "
+        "|| '|' || quote from public.proposals where business_id = :b "
+        "order by created_at, id"
+    )
+    assert sorted(rows) == sorted(
+        [f"hours|website|{HOST}|{ADDRESS}|{FOOTER}"] * 5
+        + [
+            f"service|website|{HOST}|{ADDRESS}a|תספורת גברים 70 ש״ח",
+            f"service|website|{HOST}|{ADDRESS}b|תספורת גברים 80 ש״ח",
+        ]
+    )
+    # What the source says it found, by kind: five days and two prices.
+    assert salon.suggested_kinds(source) == {"hours": 5, "service": 2}
+
+
+async def test_a_reading_that_finds_nothing_new_says_so_in_an_empty_list_of_kinds(
+    salon: Salon,
+) -> None:
+    source = salon.add_website()
+    await salon.arun(source, salon_site(), scripted(reply()))
+    assert salon.source(source).startswith("done||3|")
+    assert salon.suggested_kinds(source) == {}
+
+
+# --- a corrected page (criterion 11) --------------------------------------------------
+
+
+def priced(host: str, amount: int) -> FakeFetcher:
+    fake = FakeFetcher()
+    fake.page(f"https://{host}/", page("", "/prices"))
+    fake.page(f"https://{host}/prices", page(f"<p>תספורת נשים {amount} ש״ח</p>"))
+    return fake
+
+
+def says(amount: int) -> Any:
+    return reply(price_fact("תספורת נשים", str(amount), f"תספורת נשים {amount} ש״ח", 2))
+
+
+async def test_a_page_that_goes_back_to_what_the_brain_says_closes_its_older_suggestion(
+    salon: Salon,
+) -> None:
+    salon.target.sql(
+        "insert into public.services (business_id, name, price_kind, price_amount) "
+        f"values ('{salon.business}', 'תספורת נשים', 'fixed', 120)"
+    )
+    # The page says 140, the Brain 120: a suggestion waits. Another place says 140 too.
+    first = salon.add_website()
+    await salon.arun(first, priced(HOST, 140), scripted(says(140)))
+    other = "other.example"
+    elsewhere = salon.add_website(address=f"https://{other}/", host=other)
+    await salon.arun(elsewhere, priced(other, 140), scripted(says(140)))
+    assert salon.statuses() == ["proposed", "proposed"]
+    events = salon.audit("proposal.superseded")
+    # The page is corrected to 120 and read again (a new reading is a new source).
+    again = salon.add_website()
+    await salon.arun(again, priced(HOST, 120), scripted(says(120)))
+    # Nothing new was suggested (the Brain says 120); the older suggestion of THIS page
+    # is closed, the other place's stays open.
+    assert salon.source(again).startswith("done||2|")
+    assert (
+        salon.one(
+            "select suggested_count || '|' || known_count "
+            f"from public.knowledge_sources where id = '{again}'"
+        )
+        == "0|1"
+    )
+    assert salon.suggested_kinds(again) == {}
+    assert salon.rows(
+        "select source_name || '|' || status from public.proposals "
+        "where business_id = :b order by created_at, id"
+    ) == [f"{HOST}|superseded", "other.example|proposed"]
+    assert salon.audit("proposal.superseded") == events + 1
+    assert (
+        salon.one(
+            "select count(*) from public.proposals where business_id = :b "
+            "and status = 'superseded' and decided_by is null "
+            "and decided_at is not null"
+        )
+        == "1"
+    )
+
+
+# --- a cut-off answer is asked again in halves (criterion 12) -------------------------
+
+CUT_OFF = scripted_reply('{"facts": [', stop_reason="max_tokens")
+
+
+def long_menu(host: str = HOST) -> tuple[FakeFetcher, list[str]]:
+    rows = [f"שירות מספר {n:02d} במחיר {100 + n} ש״ח" for n in range(60)]
+    fake = FakeFetcher()
+    fake.page(f"https://{host}/", page("".join(f"<p>{row}</p>" for row in rows)))
+    return fake, rows
+
+
+def row_fact(row: str, n: int) -> dict[str, Any]:
+    return price_fact(f"שירות מספר {n:02d}", str(100 + n), row, 1)
+
+
+async def test_a_cut_off_answer_is_asked_again_in_halves_each_call_with_its_row(
+    salon: Salon,
+) -> None:
+    source = salon.add_website()
+    fake, rows = long_menu()
+    llm = scripted(
+        CUT_OFF,
+        reply(*[row_fact(r, n) for n, r in enumerate(rows) if n < 30]),
+        reply(*[row_fact(r, n) for n, r in enumerate(rows) if n >= 30]),
+    )
+    job = await salon.arun(source, fake, llm)
+    assert (job.status, job.attempts) == (JobStatus.SUCCEEDED, 1)
+    first, left, right = (str(r.messages[0].content) for r in llm.requests)
+    assert all(row in first for row in rows)
+    assert rows[0] in left and rows[-1] not in left
+    assert rows[-1] in right and rows[0] not in right
+    # The whole, then each half: three calls, three rows; the facts of both halves stay.
+    assert salon.model_calls() == "3"
+    assert salon.source(source).startswith("done||1|")
+    assert salon.suggested_kinds(source) == {"service": 60}
+
+
+async def test_a_part_still_cut_off_at_the_floor_fails_the_source_model_cut_off(
+    salon: Salon,
+) -> None:
+    # About 300 characters of text: under the floor, so there is nothing to halve.
+    small = salon.add_website()
+    fake = FakeFetcher()
+    fake.page(ADDRESS, page(f"<p>{INTRO}</p><p>תספורת נשים 120 ש״ח</p>"))
+    job = await salon.arun(small, fake, scripted(CUT_OFF, CUT_OFF))
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 2)
+    assert salon.source(small).split("|")[:2] == ["failed", "model_cut_off"]
+    assert salon.model_calls() == "2"  # one call an attempt
+    # A long page is halved, then halved again, until a part is at the floor.
+    long = salon.add_website(address="https://x.example/", host="x.example")
+    fake, _ = long_menu("x.example")
+    keep_cutting = scripted(*[CUT_OFF] * 10)
+    job = await salon.arun(long, fake, keep_cutting)
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 2)
+    assert salon.source(long).split("|")[:2] == ["failed", "model_cut_off"]
+    sizes = [len(str(r.messages[0].content)) for r in keep_cutting.requests]
+    assert len(sizes) == 6 and sizes[0] > sizes[1] > sizes[2]  # 3 an attempt, shrinking
+    assert salon.model_calls() == str(2 + len(sizes))

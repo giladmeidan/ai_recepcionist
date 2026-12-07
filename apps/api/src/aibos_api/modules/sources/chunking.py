@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 
 CHUNK_CHARACTERS = 6_000
+# A chunk whose answer was cut off is asked again in halves, down to about this many
+# characters: a part this small is never cut again (T207 criterion 12).
+HALVING_FLOOR = 500
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,35 @@ def chunk_document(
     if current:
         chunks.append(Chunk(tuple(current)))
     return chunks
+
+
+def halve(chunk: Chunk, floor: int = HALVING_FLOOR) -> tuple[Chunk, Chunk] | None:
+    """The chunk as two, cut at a line break as near the middle as there is one; each
+    half keeps the page numbers of its lines, in order. None when the chunk is no more
+    than `floor` characters, or has no line break to cut at (one long line)."""
+    lines = [
+        (page.number, line) for page in chunk.pages for line in page.text.split("\n")
+    ]
+    sizes = [len(line) + 1 for _, line in lines]
+    if sum(sizes) - 1 <= floor or len(lines) < 2:
+        return None
+    half, running, cut, best = sum(sizes) / 2, 0, 1, None
+    for index in range(1, len(lines)):
+        running += sizes[index - 1]
+        distance = abs(running - half)
+        if best is None or distance < best:
+            best, cut = distance, index
+    return _as_chunk(lines[:cut]), _as_chunk(lines[cut:])
+
+
+def _as_chunk(lines: list[tuple[int, str]]) -> Chunk:
+    pages: list[Page] = []
+    for number, line in lines:
+        if pages and pages[-1].number == number:
+            pages[-1] = Page(number, pages[-1].text + "\n" + line)
+        else:
+            pages.append(Page(number, line))
+    return Chunk(tuple(pages))
 
 
 def _fit(text: str, limit: int) -> list[str]:

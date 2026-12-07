@@ -29,10 +29,11 @@ database; the logs and the audit payload hold ids, codes and counts.
 
 import asyncio
 import datetime
+import json
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
@@ -61,7 +62,7 @@ from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 from aibos_api.modules.sources.prompts import Extraction, extract_request
-from aibos_api.modules.sources.reading import read_chunks
+from aibos_api.modules.sources.reading import ask_in_halves, read_chunks
 from aibos_api.modules.sources.verify import verify
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,7 @@ _DONE = text(
     "update public.knowledge_sources set status = 'done', failure_code = null, "
     "suggested_count = :suggested, known_count = :known, dropped_count = :dropped, "
     "over_cap_count = :over_cap, rejected_before_count = :rejected_before, "
+    "suggested_kinds = cast(:kinds as jsonb), "
     "finished_at = clock_timestamp(), updated_at = clock_timestamp() "
     "where business_id = :business_id and id = :id "
     "and status in ('queued', 'reading') returning id"
@@ -202,6 +204,7 @@ async def finish(context: JobContext, source_id: uuid.UUID, result: "Counts") ->
             "dropped": result.dropped,
             "over_cap": result.over_cap,
             "rejected_before": result.rejected_before,
+            "kinds": json.dumps(dict(result.kinds)),
         },
     )
     if done.one_or_none() is not None:
@@ -228,6 +231,8 @@ class Counts:
     dropped: int
     over_cap: int
     rejected_before: int
+    # What this reading added, by Brain kind (`{"service": 4}`): the setup chat's words.
+    kinds: Mapping[str, int] = field(default_factory=dict)
 
 
 async def _read(
@@ -276,13 +281,18 @@ async def suggest_from(
     page number to the page's address) say the address."""
     port = llm.with_sinks(persisting_sinks(context.side_transaction))
 
-    async def ask(chunk: Chunk) -> Extraction:
+    async def call(chunk: Chunk) -> Extraction:
         response = await port.complete(
             extract_request(chunk, business_id=context.business_id)
         )
         if not isinstance(response.parsed, Extraction):
             raise InvalidOutput("the reply is not an extraction")
         return response.parsed
+
+    async def ask(chunk: Chunk) -> Extraction:
+        # A cut-off answer is asked again in halves (T207): each call has its own
+        # `llm_calls` row.
+        return await ask_in_halves(chunk, call)
 
     async with asyncio.timeout(ATTEMPT_SECONDS):
         # A few chunks at a time (review C3): ten dense chunks one by one could pass
@@ -298,6 +308,7 @@ async def suggest_from(
         dropped=verified.dropped,
         over_cap=result.over_cap,
         rejected_before=result.rejected_before,
+        kinds=result.added_kinds,
     )
 
 
