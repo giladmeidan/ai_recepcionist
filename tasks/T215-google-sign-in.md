@@ -98,6 +98,22 @@ Needed: yes (`security`, `owner`; a new identity provider, ADR-028) · Given on:
 
 ## Build log — written by `builder`
 
+**Steps 1 and 2 done (commits d128ee4, e271118); steps 3 and 4 not started.**
+
+Probe facts (CLI 3.4.0, Auth v2.198.0; probe project `aibos_t215_probe`, ports 55340 to 55349, dummy values; removed, shared stack untouched; full list G1 to G8 in `docs/references/supabase-local.md`):
+- `enabled` cannot take `env()` (the CLI refuses it). An unset or empty `env()` in `client_id` or `secret` is **not** an error for any command, but the literal text `env(...)` reaches Auth, and with `enabled: true` Auth then says `google: true`. So `enabled: true` in the file is wrong with the values absent.
+- **Google can be off with the values absent**, through the CLI's own override `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` (env or `supabase/.env.local`; empty means false; it beats the file in both directions). Found by trying; not in the CLI reference. A CLI upgrade should re-check it (the stack's `google` line would show Auth disagreeing with `.env`).
+- `/auth/v1/settings` needs no apikey; `external.google` true or false; Google off: `/authorize` is 400 JSON `validation_failed`. `/authorize` is a 302 to Google with `redirect_uri=http://127.0.0.1:<api port>/auth/v1/callback`, `scope=email profile`, `prompt` passed on.
+- Errors: Auth 302s to our `redirect_to` with `error=...` put BEFORE our own query (`next`, `sb_flow_id` kept) and again in the fragment; a callback with no or unknown `state` never reaches us (303 to the site URL `/?error=invalid_request&error_code=bad_oauth_callback`). The redirect allow-list is enforced at the callback (a foreign `redirect_to` ends at the site URL).
+
+Decisions: config `google.enabled` stays false; `stack.sh` (`load_google_env`, called by `load_stack_env`, so `up`, `down` and `status`) takes the two values from the shell or the root `.env`, exports both always (empty when off) and `..._ENABLED=true` only when both are present and match `[A-Za-z0-9._-]`; half-set or malformed means off (no failure; a note on the `google` line). New `google` health line compares Auth's settings with `.env`: a difference is a WARN with the restart advice, never FAIL (Auth reads the values at start; a FAIL would break `make verify` for others before the restart window). `supabase/.env.local` now also carries the three Google lines (gitignored, mode 600, checked). Values go into `mask.sed` and are never printed.
+
+Deviation: the brief says "`enabled` follow the variables"; it follows through the override, not `env()`. No migration, no new dependency.
+
+Checks run: `uv run pytest tests/integration/test_stack_script.py -k "not status"`: 18 passed (13 new; two mutations of the script made 2 and 1 of them fail); `make lint` ruff half passed, the eslint half could not run (the worktree has no `node_modules`); `mypy` on the test file: no issues. **Not run locally (shared stack, T207 uses it):** the new `test_status_never_prints_the_google_values` and the old `status` tests; CI runs them. Not run: `make imports`, `make contracts`, the whole stages (steps 3 and 4 will).
+
+Lines for the docs others own (T207): `gotchas.md`, Stack: "Google in `config.jsonc` is `enabled: false`; `make up` sets `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` only with both values in `.env`; an `env()` cannot decide `enabled`." `testing.md`: nothing yet. `CLAUDE.md`: nothing.
+
 ---
 
 ## Review — one round
