@@ -1,6 +1,8 @@
 // "Continue with Google" (T215): the markup of the button and its divider in both languages, the
 // pending state that stops a second flow, and the notice a refused start leaves. Same stand-ins as
 // the other form tests: the app has no DOM test environment, so the hooks are replaced.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,13 +61,32 @@ describe("GoogleButton", () => {
       const html = render(<GoogleButton locale={locale} next="/a/b" />, locale);
       expect(html).toContain(`name="locale" value="${locale}"`);
       expect(html).toContain('name="next" value="/a/b"');
-      expect(html).toMatch(/<img src="\/google-g\.svg" alt="" width="18" height="18"/);
+      expect(html).toMatch(/<img src="\/google-g\.svg" alt="" width="20" height="20"/);
       expect(html).toContain(`>${m.button}<`);
       expect(html).toContain(`>${m.or}<`);
-      expect(html).toContain('role="separator"');
+      expect(html).not.toContain('role="separator"');
       expect(html).toContain('type="submit"');
     },
   );
+
+  it("the divider is visual only: a screen reader skips it", () => {
+    const html = render(<GoogleButton locale="en" next="/" />, "en");
+    expect(html).toMatch(/<div[^>]*aria-hidden="true"[^>]*><span[^>]*><\/span><span>or<\/span>/);
+  });
+
+  it("the outline is the visible grey token, not the faint border, with a 10 px gap", () => {
+    const html = render(<GoogleButton locale="en" next="/" />, "en");
+    const classes = /<button[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
+    expect(classes).toContain("border-muted-foreground");
+    expect(classes).not.toContain("border-border");
+    expect(classes).toContain("gap-2.5");
+    expect(classes).not.toContain("gap-2");
+  });
+
+  it("the mark is a file that exists, a real SVG", () => {
+    const svg = readFileSync(path.resolve(__dirname, "../../public/google-g.svg"), "utf8");
+    expect(svg).toMatch(/^<svg[^>]*viewBox="10 10 20 20"/);
+  });
 
   it("names the button by its text only: the mark is decoration", () => {
     const html = render(<GoogleButton locale="en" next="/" />, "en");

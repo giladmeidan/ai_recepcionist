@@ -46,7 +46,10 @@ notice. Testing mode lets only listed test users in and asks again after 7 days.
 `make up` sets the CLI's own override `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` to true only when both values are in
 `.env` (found by trying it on CLI 3.4.0, not in the CLI reference): **re-check it on a CLI upgrade**. Auth reads the
 values at start, so a change needs the stack restarted. Hosted setup (production publishing, brand verification, the
-hosted redirect URI, `Secure` cookies) is not built.
+hosted redirect URI, `Secure` cookies) is not built. Decision 3 also rests on Google's `email_verified`: for a
+Gmail or Workspace address it is a fact about the mailbox, but for another address on a Google account it only
+reflects confirmation when the account was made, so a former holder of an address could link to its account:
+revisit at hosting.
 
 ## Alternatives considered
 

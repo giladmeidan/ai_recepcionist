@@ -19,6 +19,7 @@ import type { GoogleStartState } from "./google";
 
 const SUPABASE_URL = "http://127.0.0.1:54321";
 const ORIGIN = "http://127.0.0.1:3092";
+const HOST = "127.0.0.1:3092";
 const SESSION_NAME = /^sb-127-auth-token(\.\d+)?$/;
 const VERIFIER_NAME = /^sb-127-auth-token(-flows?(-[\w-]+)?)?-code-verifier$/;
 const EMPTY: GoogleStartState = { error: null };
@@ -98,7 +99,7 @@ async function press(fields: Record<string, string> = {}) {
 beforeEach(() => {
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
   store.current = fakeCookieStore();
-  store.headers = new Headers({ origin: ORIGIN });
+  store.headers = new Headers({ origin: ORIGIN, host: HOST });
   resetAuthSettings();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -213,8 +214,10 @@ describe("criteria 1 and 3: a post that cannot start the flow gets the notice, n
     ["a trailing slash", `${ORIGIN}/`],
     ["credentials in the origin", "http://user:pass@127.0.0.1:3092"],
     ["another scheme", "javascript:alert(1)"],
+    ["a foreign origin", "https://evil.example"],
   ])("%s: the notice, no call to Auth and no cookie", async (_name, origin) => {
-    store.headers = origin === null ? new Headers() : new Headers({ origin });
+    store.headers =
+      origin === null ? new Headers({ host: HOST }) : new Headers({ origin, host: HOST });
     const calls = stubAuth({ settings: googleOn });
     const { target, state } = await press();
     expect(target).toBeNull();
@@ -246,7 +249,7 @@ describe("criteria 1 and 3: a post that cannot start the flow gets the notice, n
   });
 
   it("the proxy found Auth down in this request: the notice, no call", async () => {
-    store.headers = new Headers({ origin: ORIGIN, [AUTH_DOWN_HEADER]: "1" });
+    store.headers = new Headers({ origin: ORIGIN, host: HOST, [AUTH_DOWN_HEADER]: "1" });
     const calls = stubAuth({ settings: googleOn });
     const { target, state } = await press();
     expect(target).toBeNull();

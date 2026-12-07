@@ -489,6 +489,28 @@ def test_the_shell_environment_wins_over_the_env_file_for_google(
     assert variables == ["from-shell", "from-shell", "true", "true"]
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # `.env.example`'s empty lines copied in, the values added below them
+        ["{I}=", "{S}=", "{I}=an-id", "{S}=a-secret"],
+        # the values first, the empty lines left below them
+        ["{I}=an-id", "{S}=a-secret", "{I}=", '{S}=""'],
+        # two real values: the later one
+        ["{I}=old-id", "{I}=an-id", "{S}=old-secret", "{S}=a-secret"],
+    ],
+    ids=["empty-then-value", "value-then-empty", "later-value"],
+)
+def test_the_last_non_empty_definition_wins_in_the_env_file(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    text = "\n".join(
+        line.format(I=GOOGLE_ID_VAR, S=GOOGLE_SECRET_VAR) for line in lines
+    )
+    variables, _ = load_google(tmp_path, text + "\n")
+    assert variables == ["an-id", "a-secret", "true", "true"]
+
+
 def run_write_cli_env(
     tmp_path: Path, existing: str | None, extra: dict[str, str]
 ) -> str:
@@ -575,5 +597,8 @@ def test_status_never_prints_the_google_values(tmp_path: Path) -> None:
         check=False,
     )
     assert "supabase local stack" in result.stdout.lower(), result.stdout
+    # The `google` health line is there (ok or WARN, as Auth and the file agree).
+    line = re.compile(r"^\s+(ok|WARN)\s+google\s", re.MULTILINE)
+    assert line.search(result.stdout), result.stdout
     assert client_id not in result.stdout + result.stderr
     assert secret not in result.stdout + result.stderr

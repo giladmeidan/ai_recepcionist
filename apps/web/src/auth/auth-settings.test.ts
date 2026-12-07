@@ -2,6 +2,11 @@
 // unreadable are the same, and a call is not made on every page view.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TEST_SUPABASE_ENV } from "./test-support";
+
+const request = vi.hoisted(() => ({ headers: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => request.headers }));
+
+import { AUTH_DOWN_HEADER } from "./auth-timeout";
 import {
   isGoogleEnabled,
   resetAuthSettings,
@@ -12,6 +17,7 @@ import {
 const settings = (google: unknown) => Response.json({ external: { google, email: true } });
 
 beforeEach(() => {
+  request.headers = new Headers();
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
   resetAuthSettings();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -32,6 +38,15 @@ function stub(...answers: (() => Response | Promise<Response>)[]) {
   vi.stubGlobal("fetch", fetchStub);
   return fetchStub;
 }
+
+describe("the proxy found Auth down in this request", () => {
+  it("is off at once, with no call", async () => {
+    request.headers = new Headers({ [AUTH_DOWN_HEADER]: "1" });
+    const fetchStub = stub(() => settings(true));
+    expect(await isGoogleEnabled()).toBe(false);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+});
 
 describe("what Auth says", () => {
   it("on: true, from the settings address, with the key and a deadline", async () => {

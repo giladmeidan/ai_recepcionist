@@ -40,6 +40,7 @@ missing or malformed Google stays off and the line says why.
 | Google's page: `redirect_uri_mismatch` | The URI in step 3 is not exactly `http://127.0.0.1:54321/auth/v1/callback` (the port is Auth's, 54321). |
 | Google's page: `access_denied` or "app not verified" for your address | The address is not a test user (step 2), or the audience is not External. |
 | Back on `/sign-in` with the Google notice | Cancelled at Google; or more than 5 minutes passed from the press (Auth ends the flow at 300 s); or the page was opened in another browser than the one that pressed the button; or the link was used twice. |
+| The Google notice right after you chose an account (not after a wait) | Usually a wrong client secret, or a client id and secret from different clients: Auth could not trade Google's code. Look in the Auth container's log (`docker logs supabase_auth_ai_recepcionist`) for "Unable to exchange external code", then copy the secret into `.env` again and restart the stack. |
 | The "unavailable" notice | Auth is down, slow or limiting calls. Try again in a moment. |
 | No button | `make status` says `google ... off`: the two values are not both in `.env`, or the stack runs the old config. Restart it. |
 | Back on `/` with `?error=` in the address | Auth could not match the return to a flow (no or unknown `state`); nothing was signed in. |

@@ -107,7 +107,7 @@ async function signIn(who: string, expiresAt: number, padding = 0) {
 // Begins a flow with the real start action; returns its flow id and the redirect URL Auth would get.
 async function startFlow(fields: Record<string, string> = {}): Promise<string> {
   stubAuth({ settings: () => Response.json({ external: { google: true } }) });
-  store.headers = new Headers({ origin: ORIGIN });
+  store.headers = new Headers({ origin: ORIGIN, host: new URL(ORIGIN).host });
   const data = new FormData();
   for (const [k, v] of Object.entries(fields)) data.set(k, v);
   const target = await redirectTarget(async () => {

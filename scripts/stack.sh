@@ -300,10 +300,12 @@ GOOGLE_ON=false
 GOOGLE_NOTE=""
 
 # env_file_val NAME: the value of NAME= in $ENV_FILE ("export " and one pair of quotes allowed).
+# The last NON-EMPTY definition wins: `.env.example`'s empty `NAME=` line, copied into `.env`, must
+# not hide a value the owner adds below it (nor one above it, if they leave the empty line last).
 env_file_val() {
   [ -f "$ENV_FILE" ] || return 0
-  sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ENV_FILE" | head -1 | tr -d '\r' |
-    sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/"
+  sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ENV_FILE" | tr -d '\r' |
+    sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/" | grep -v '^$' | tail -1
 }
 
 load_google_env() {

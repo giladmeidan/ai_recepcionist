@@ -16,6 +16,23 @@ export function googleRedirectUrl(origin: string, locale: AppLocale, next: strin
   return `${origin}${path}`;
 }
 
+// True when the checked origin names the host the request came to: the host a proxy forwarded, else
+// `Host` (the same rule as the chat relay's `sameOrigin`, and the one Next uses for its own action
+// check). A foreign `Origin` on a forged post gets the notice and no call to Auth (criterion 3).
+export function originIsThisHost(
+  origin: string,
+  headers: { get(name: string): string | null },
+): boolean {
+  const first = (value: string | null) => value?.split(",")[0]?.trim() || null;
+  const host = first(headers.get("x-forwarded-host")) ?? first(headers.get("host"));
+  if (host === null) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 // True only for Auth's own `/authorize` address, on the Supabase origin the app is configured with.
 // The action sends the browser to the address the library built; this keeps a surprise out of it.
 export function isAuthorizeUrl(value: unknown, supabaseUrl: string): boolean {

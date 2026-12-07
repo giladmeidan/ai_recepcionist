@@ -16,15 +16,22 @@ const START: GoogleStartState = { error: null };
 // comes as (`public/google-g.svg`): a component holds no colour value, and Google's branding rules
 // forbid changing the mark. It is decoration, so `alt` is empty and the text names the button. The
 // button follows Google's "Continue with Google" wording, with the mark first, on the design's
-// neutral outline button at the design's touch height.
+// neutral outline button at the design's touch height. Google's dark-theme button has a visible
+// outline (`#8E918F`), so the border is the `muted-foreground` token, the same grey, not the faint
+// `border` of other outline buttons; the mark is 20 px with a 10 px gap, as Google specifies.
 function Press() {
   const t = useTranslations("Google");
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="outline" className="w-full" disabled={pending}>
-      {/* A plain image: the mark is a fixed 18 px file, which Next's image optimiser cannot improve. */}
+    <Button
+      type="submit"
+      variant="outline"
+      className="w-full gap-2.5 border-muted-foreground"
+      disabled={pending}
+    >
+      {/* A plain image: the mark is a fixed 20 px file, which Next's image optimiser cannot improve. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/google-g.svg" alt="" width={18} height={18} aria-hidden="true" />
+      <img src="/google-g.svg" alt="" width={20} height={20} aria-hidden="true" />
       <span className="inline-grid">
         <span className={pending ? "invisible col-start-1 row-start-1" : "col-start-1 row-start-1"}>
           {t("button")}
@@ -68,13 +75,14 @@ export function GoogleButton({
           {state.error ? t("startUnavailable") : ""}
         </p>
       </form>
+      {/* Visual only: a screen reader goes from the button to the email form without a word between. */}
       <div
         className="mt-5 flex items-center gap-3 text-small text-muted-foreground"
-        role="separator"
+        aria-hidden="true"
       >
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+        <span className="h-px flex-1 bg-border" />
         <span>{t("or")}</span>
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+        <span className="h-px flex-1 bg-border" />
       </div>
     </div>
   );

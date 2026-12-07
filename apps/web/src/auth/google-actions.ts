@@ -5,7 +5,12 @@ import { redirect } from "next/navigation";
 import { getSupabaseConfig } from "../config/server-env";
 import { isGoogleEnabled } from "./auth-settings";
 import { localeOf } from "./form-input";
-import { googleRedirectUrl, isAuthorizeUrl, type GoogleStartState } from "./google";
+import {
+  googleRedirectUrl,
+  isAuthorizeUrl,
+  originIsThisHost,
+  type GoogleStartState,
+} from "./google";
 import { safeNextPath } from "./next-path";
 import { requestOrigin } from "./recovery";
 import { describeAuthError } from "./supabase-client";
@@ -13,8 +18,8 @@ import { authKnownDown, createOAuthStartClient } from "./supabase-server";
 
 // Starts "Continue with Google" (T215, ADR-028). The button is a form post, so a forged post is
 // possible and this checks everything the page's rules check:
-// - the page's own origin comes from `Origin` (Next has compared it with `Host` already); a missing
-//   or odd one gets the notice and no call;
+// - the page's own origin comes from `Origin`, and it must name the host the request came to
+//   (`originIsThisHost`); a missing, odd or foreign one gets the notice and no call;
 // - Auth must say Google is on (`isGoogleEnabled`). With Google off the library would still build an
 //   `/authorize` address, and the browser would land on Auth's raw JSON error;
 // - `next` is checked (`safeNextPath`) and rides on the callback's own address; the callback checks
@@ -29,9 +34,11 @@ export async function startGoogleAction(
   formData: FormData,
 ): Promise<GoogleStartState> {
   const unavailable: GoogleStartState = { error: "googleUnavailable" };
-  const origin = requestOrigin((await headers()).get("origin"));
+  const requestHeaders = await headers();
+  const origin = requestOrigin(requestHeaders.get("origin"));
   const config = getSupabaseConfig();
-  if (!origin || !config || (await authKnownDown())) return unavailable;
+  if (!origin || !originIsThisHost(origin, requestHeaders)) return unavailable;
+  if (!config || (await authKnownDown())) return unavailable;
   if (!(await isGoogleEnabled())) return unavailable;
 
   const client = await createOAuthStartClient();
