@@ -97,6 +97,15 @@ Needed: yes (`security`; a scope addition) · Given on: 2026-12-07, relayed by t
 
 ## Build log — written by `builder`
 
+**Step 1 (facts, 2026-12-07; full text in `docs/references/supabase-local.md`, "T214" section, C1 to C9).** Own `t214-<run>-…` users on the shared stack and on a probe stack (`aibos_t214_probe`, ports 55330-55339, own Mailpit; stopped with `stop --no-backup`); the shared stack was not restarted, my 2 users and their mail were deleted by exact address.
+- **C1 (changes the brief's picture):** the shared stack's default magic-link mail holds a link and **no code**. A code arrives only from a template with `{{ .Token }}`. Until the stack runs the new config nobody can sign in by code locally, and the e2e cannot read one.
+- `/otp`, `create_user: false`: unknown address 422 `otp_disabled` in 1-5 ms, no mail, no `auth.users` row; known 200 `{}` in 4-30 ms. So the sent state needs the 1.5 s floor, and `otp_disabled` maps to sent.
+- `verifyOtp` takes the code after a PKCE request with no verifier (200). The request client therefore writes no cookie at all.
+- Wrong, used, replaced, another address's, no-account and expired code: all 403 `otp_expired` "Token has expired or is invalid". Nothing in Auth tells expiry apart: the wording comes from the step's send time. 8 wrong tries do not void a code (then the right one: 200); a newer code replaces the older (older: 403).
+- Per-account limit: 429 `over_email_send_rate_limit` ("only request this after N seconds"; N = 59 at the new setting); it sends no mail and leaves the earlier code valid.
+- Probe: `otp_expiry` 600, `max_frequency` "60s" and a `magic_link` template reach Auth as `GOTRUE_MAILER_OTP_EXP=600`, `GOTRUE_SMTP_MAX_FREQUENCY=1m0s`, `GOTRUE_MAILER_TEMPLATES_MAGIC_LINK`; a code unused for 605 s was refused. Code session `amr` is `otp`, not `recovery`.
+- **No per-IP limit was seen:** 150 parallel `/otp` and 150 `/verify` calls all got their normal answers (limits are 30). `rateLimited` is proven with stubbed 429s only; the brief's "30 verifications per 5 minutes" did not show up locally (a note for BEFORE_PILOT: the real guess limit locally is none).
+
 ---
 
 ## Review — one round
