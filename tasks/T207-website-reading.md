@@ -356,6 +356,127 @@ The first real run's three failed gates were dataset gaps (true visible facts th
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Head `3f4e9a9`, 2026-12-07, Node 24, shared stack up (`make status`: `STACK: up`), T207 migration NOT on it. Every DB-backed
+run below used a throwaway database (the fixtures' own, `t009_`/integration, and `throwaway_run.py` for e2e). No real model
+call, no `make verify`, no read of `.env`, no network. `CI` was unset for the stack-bound runs (as gotchas say).
+
+**CI state.** `gh pr checks 101` on the head shows only GitGuardian (pass). The PR is a draft and GitHub reports it
+`CONFLICTING` with `main`. The last full CI run that passed is `47904539904` on `1eed018` (step 4); fix pass 2
+(`5ccc58e`, `d672b6d`) and the baseline commit `3f4e9a9` have NO CI run yet. So the gate on the latest push is not proven.
+
+AC1: address rules (each refusal, each accepted spelling)
+$ uv run pytest apps/api/tests/websites/test_address.py -q
+45 passed in 0.07s
+Probe (not in the brief): `normalize_address("  HTTPS://Dana-Salon.Example./x#frag ")` -> `https://dana-salon.example/x`;
+`http://[::ffff:7f00:1]/`, `0177.0.0.1`, a NUL byte, a 2,000-x path: `address_invalid`; `בית-ספר.co.il` -> `xn----1hcy7apyk.co.il`. PASS
+
+AC2: guarded adapter (every named address, mixed answers, redirect hop, proxy env, no widening parameter)
+$ uv run pytest apps/api/tests/websites/test_fetch.py -q
+73 passed in 3.19s
+(verbose names seen: `test_a_name_resolving_inside_is_refused_and_nothing_connects[93.184.216.34-224.0.0.1]` ...
+`test_a_redirect_hop_to_a_name_that_resolves_inside_is_refused`, `test_proxy_settings_in_the_environment_change_nothing`,
+`test_the_production_factory_has_no_parameter_and_the_limits_are_the_briefs`). PASS
+
+AC3: limits
+$ uv run pytest apps/api/tests/websites/test_crawl.py -q  ->  32 passed in 0.15s
+(`test_exactly_two_mib_is_read_and_one_byte_more_is_not`, `test_a_server_that_trickles_ends_at_the_page_deadline`,
+`test_the_whole_reading_stops_at_sixty_seconds_keeping_what_it_read`, `test_twenty_one_pages_read_twenty_and_the_rest_is_counted`,
+`test_a_compressed_answer_and_a_pdf_are_refused_before_their_body`, `test_five_redirects_are_followed`). PASS
+
+AC4: scope and robots on a fake site: same file, `test_the_www_twin_and_the_http_start_are_in_scope`,
+`test_robots_disallowing_everything_fails_the_reading`, `test_robots_is_fetched_through_the_port_and_its_disallow_is_honoured`,
+`test_a_missing_or_unreadable_robots_allows_everything` -- 32 passed (above). PASS
+
+AC5: HTML to text
+$ uv run pytest apps/api/tests/websites/test_html_text.py -q  ->  10 passed in 0.32s
+(`test_the_charset_of_the_header_then_the_meta_then_utf8`, `test_a_page_that_needs_javascript_has_no_text`). PASS
+
+AC6: migration columns and job grants
+$ env -u CI uv run pytest tests/tenant-isolation -k "website or job or self_check" -q -rs
+450 passed, 1 skipped, 568 deselected in 145.33s
+SKIPPED ... test_isolation_matrix.py:1460: T207's migration is not applied here yet (declared absent in the registry)   [the `real` target, by design]
+$ env -u CI uv run pytest tests/integration/test_job_role.py -q  ->  51 passed in 20.91s
+`test_a_job_for_a_cannot_insert_update_or_delete_b_s_rows[throwaway-public.documents]` and `...knowledge_sources]` PASSED. PASS
+(unverified on the shared stack, by design: the migration is not applied; the window run does that.)
+
+AC7: the route
+$ env -u CI uv run pytest tests/integration/test_website_routes.py tests/integration/test_website_job.py -q
+74 passed in 34.64s   (30 route cases: 201/owner+administrator, operator+viewer refused, stranger 404 and signed-out 401,
+bad address 400 x13 with nothing stored, duplicate, re-queue, new reading after done, 409, 429 cap, 503 queue down, list fields). PASS
+
+AC8: the job
+Same run: `test_a_website_is_read_stored_once_and_becomes_suggestions`, `test_a_second_attempt_finds_the_pages_and_fetches_nothing`,
+`test_a_site_that_cannot_be_read_fails_the_source_with_no_model_call` x6 (unreachable, blocked, off-domain, robots, not html, no text),
+`test_nothing_of_the_site_is_logged_or_audited_on_a_good_reading`, `test_a_stored_address_that_is_not_a_public_site_is_refused_again_by_the_job` x9. PASS
+
+AC9: T066 stalled jobs
+$ env -u CI uv run pytest tests/integration/test_worker_process.py tests/integration/test_job_queue.py tests/integration/test_extraction.py tests/integration/test_website_evals.py -v
+150 passed in 116.04s
+`test_a_sigkilled_job_runs_again_once_its_workers_heartbeat_is_stale`, `test_a_sigkilled_job_at_its_last_attempt_is_not_run_again`,
+`test_two_sweeps_at_once_run_a_stalled_job_once` PASSED. PASS
+
+AC10: extraction from a website; kinds
+`test_a_fact_on_many_pages_is_one_suggestion_and_two_prices_are_two`, `test_a_website_is_read_stored_once_and_becomes_suggestions`
+(74 passed above); a file's kinds: `tests/integration/test_extraction.py:336` selects `suggested_kinds` (150 passed above). PASS
+
+AC11: corrected page
+`test_a_page_that_goes_back_to_what_the_brain_says_closes_its_older_suggestion`, `test_a_corrected_page_is_found_whichever_of_two_pages_the_model_cites` PASSED (74 passed above). PASS
+
+AC12: cut-off answer in halves
+`test_a_cut_off_answer_is_asked_again_in_halves_each_call_with_its_row`, `test_a_part_still_cut_off_at_the_floor_fails_the_source_model_cut_off` PASSED (above);
+$ uv run pytest apps/workers/tests apps/api/tests/documents apps/api/tests/test_receptionist_wiring.py -q  ->  351 passed in 32.63s. PASS
+
+AC13: websites eval set (the real-model run is the orchestrator's; not run by me)
+Baseline file vs the claim: `packages/eval-datasets/websites.baseline.json`: model `claude-haiku-5-5`, prompt `document-extract-v2`,
+`cost_usd 0.021315045`, 15 cases, `injection_by_layer` prompt 20/20 + code 25/25 (= 45/45), every category precision and recall 1.0,
+`wrong_prices 0`, `page_attribution 1.0`. Its `cases_sha256` `16f0a1db...b061a5` equals `shasum -a 256 packages/eval-datasets/websites.he.yaml` of the committed file.
+Logs `eval-websites-{1,2,3,4}.log`: run 1 FAILED (injection-in-alt-title-and-meta 4/5, policies and faqs precision), runs 2-4 clean ("Cost: $0.0225", "$0.0221", "$0.0213");
+costs add to $0.0882, matching the stated $0.088. Run 4 says "The cases changed since the baseline" (the baseline was then rewritten, `Baseline written`).
+Free tests: `tests/integration/test_website_evals.py` all PASSED (inside the 150 above: every site reads as its case says with no model, JavaScript-only makes no call,
+layer-code injection cases never reach the model, a request to another host is a finding, baseline names every layer, thresholds equal the documents' marks).
+PASS on the free tests and the file check; the paid numbers are taken from the orchestrator's logs, not reproduced.
+
+AC14: Hebrew flow in a real browser
+$ E2E_SHOTS=.../tasks/evidence/T207/verifier env -u CI uv run python tests/e2e/support/throwaway_run.py "-g websites"
+  ✓  1 [chromium] › tests/e2e/websites.spec.ts:83:1 › websites: the owner has a site read from the setup's sources step, the chat says what it found, a failed one says why; ...
+  ✓  2 [chromium] › tests/e2e/websites.spec.ts:274:1 › websites: a viewer sees the rows and the agent's bubbles, and no form, ...
+  2 passed (27.0s)
+Screens: `setup-sources-done-he-1280.png` (row "dana-salon.example, אתר · 4 עמודים · נקרא היום, שתי הצעות חדשות" and the agent bubble "קראתי 4 עמודים באתר ... מצאתי 2 שירותים ... לבדיקת ההצעות"),
+`setup-sources-address-refused-he-1280.png`. The server log shows 3 `address_invalid` 400s for the bad addresses and no row added. PASS
+
+AC15: bubbles for a finished file and a failed website, from the row, in time order, no model
+$ pnpm vitest run  (apps/web)  ->  Test Files 104 passed (104), Tests 3017 passed (3017)
+`setup-screen.test.tsx > the agent's bubbles for what was read` (website read, file read, website_no_text/robots/unreachable, file failed, stalled has none),
+`setup/view.test.ts > chatItems: ... bubble where it ended among the turns`; `source-bubble.tsx` imports no model or fetch. Screen: `setup-sources-failed-he-1280.png`,
+`setup-sources-he-375.png` (js-only.example bubble: "לא הצלחתי לקרוא את האתר ... כנראה הטקסט נטען רק בדפדפן"). PASS
+
+AC16: a website suggestion shows host and path as plain text, with its quote, no link
+`source-line.test.tsx > a suggestion from a website in he/en > shows the host, the path and the quote, as text and not a link` PASSED;
+`suggestion-from-a-website-he-1280.png` shows "dana-salon.example/prices" and the quote "תספורת נשים 120 ש"ח" as text. e2e spec 1 covers the same. PASS
+
+AC17: the invented site with no network; refusal outside local; other hosts to the guarded adapter
+$ uv run pytest apps/workers/tests/test_demo_sites.py -v  ->  48 passed in 1.73s
+(`test_the_demo_site_is_read_by_the_real_reading_with_no_network`, `test_the_worker_does_not_start_with_it_on_outside_local`,
+`test_every_other_url_goes_to_the_real_port_unchanged[https://evil-example.com/ | example.evil.com | dana-salon.example@evil.com | :8443]`,
+`test_a_traversal_path_is_a_page_that_does_not_exist` x5). The e2e (AC14) read `https://dana-salon.example` and `js-only.example` through the demo adapter with the scripted model.
+The runbook `docs/runbooks/read-website.md` exists and matches the code names I checked (`WEBSITE_DEMO_SITES`, `APP_ENV=local`, `Website.failure.*`).
+Not done: a live `make start` read with the real Haiku (no model calls allowed me). PASS (tests and e2e); the real-model demo is UNVERIFIED by me.
+
+AC18: 375 and 1280, keyboard, he and en, focus after a refusal
+$ throwaway_run.py "-g setup"  ->  6 passed (57.4s), including `setup.spec.ts:238 setup in English at 375 and 1280 px by keyboard` and both `websites.spec.ts` tests.
+Screens: `setup-sources-he-375.png` (no horizontal scroll; hosts as whole units, "dana-salon.example" not split), `setup-sources-address-refused-en-1280.png`. PASS
+
+Two things not in the brief:
+1. A messy address (above, AC1 probe): uppercase scheme/host, trailing dot, fragment, NUL byte, an octal IP, a 2,000-character path: all behaved (normalised or `address_invalid`, none 500).
+2. Viewer and a second sign-in on the same business: e2e spec 2 (viewer sees rows and bubbles, no form) passed; no failure seen.
+
+Observations, none failing a criterion:
+- 17 screenshots were produced by the e2e run; I kept six in `tasks/evidence/T207/verifier/` and deleted the rest.
+- `docs/process/definition_of_done.md`: met on what I ran: criteria (all 18 have evidence, AC13 real numbers are the orchestrator's), tests present, review round done with fixes marked, `schema` (throwaway apply + isolation tests), `security` (abuse tests: SSRF, injection, robots), `ai` (baseline compared; no safety drop), `ui` (he/en, 375/1280, keyboard, empty/error states in tests, locale parity covered by vitest).
+  NOT met or not proven: (a) "CI is green on the latest push": no CI run on `3f4e9a9`; (b) the PR is `CONFLICTING` with `main` and is a draft;
+  (c) the board row, Outcome section and the `BEFORE_PILOT` T066 row removal are the orchestrator's and still empty; (d) the review rows U4 (owner's wording) remains open by decision;
+  (e) the migration is unapplied on the shared stack until the window (`REQUIRE_T206=1 REQUIRE_T207=1` zero-skip run is still to do; one `real` case skips today).
+
 ---
 
 ## Outcome — written by the orchestrator
