@@ -62,7 +62,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T215 | **Continue with Google.** Sign in or sign up with a Google account ([brief](T215-google-sign-in.md)) | full | `security` `ui` `owner` | T214; the owner's Google OAuth client | `apps/web` (auth, sign-in, sign-up), `supabase/config.jsonc`, `tests/e2e` | building |
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
@@ -140,3 +139,4 @@ How each task went is in its task file and pull request.
 | T203 | Be interviewed: "סוכן הקמה" asks in Hebrew, records each answer with the owner's words and an undo, readiness and "עדיין חסר" beside the chat, resume later, a publish warning for missing critical facts (ADR-025) | 2026-12-06, pull request #98 |
 | T206 | Upload business documents (PDF, DOCX, TXT, CSV) from "מוח עסקי" → "מקורות" or the setup chat; suggestions with the file, page and quoted words, checked by code against the quote (ADR-026) | 2026-12-06, pull request #99 |
 | T214 | Sign in with an emailed 6-digit code beside the password (sign in only, 10 minutes, one mail a minute); a new look for sign-in, sign-up and recovery with "show password" | 2026-12-07, pull request #102 |
+| T215 | Continue with Google on sign-in and sign-up: a new account or the existing one with the same address, through Auth's Google provider (ADR-028); shown only when the owner's Google client is in `.env`. The owner's real try (criterion 11) waits for the stack restart | 2026-12-07, pull request #103 |

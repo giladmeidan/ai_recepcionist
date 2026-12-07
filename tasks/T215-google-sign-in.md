@@ -174,6 +174,10 @@ Definition of done (`docs/process/definition_of_done.md`): not walked line by li
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: [#103](https://github.com/giladmeidan/ai_recepcionist/pull/103). Criteria 1-10 met (2, 3, 5, 8-10 seen on a probe stack with Google on; 1 and 10's e2e in CI; 4 and 6's success path by real-library tests). **Criterion 11 (the owner's real try) is open**, after the orchestrator's shared-stack restart.
+- Deviations: `enabled` cannot read `env()`, so `make up` sets the CLI's undocumented `SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED` (ADR-028: re-check on a CLI upgrade). A foreign `Origin` is refused by Next itself (500) before our host check; no Auth call either way.
+- Proposed for `BEFORE_PILOT.md` (orchestrator edits it): T095's entry already holds hosted Google (production publishing, brand verification, hosted callback, allow-list); add `Secure` cookies there, and the `email_verified` caveat for non-Gmail Google accounts (ADR-028). New, trigger "when `/` becomes a real page": a bad OAuth `state` lands on `/?error=invalid_request` (Auth sends it to the site URL); redirect to `/sign-in?error=google`.
+- Proposed lines for files T207 holds, from the Build log: `gotchas.md` Stack (`enabled: false` + the ENABLED override; restart to apply) and Web (`/auth/google` and `/auth/recovery` are the two paths the proxy does not refresh and `next dev` does not log: `proxy-paths.ts`, `next.config.ts`); `testing.md` (`google.spec.ts` follows Auth's settings; no mock Google); `docs/design/README.md` (optional Google outline button above the form with "או"); `CLAUDE.md` Commands (`make up` turns Google on with both values in `.env`; guide `docs/runbooks/google-sign-in.md`).
+- Proposed `HANDOFF.md` line: "**Sign in with Google (T215).** With the owner's Google client in `.env` and the stack restarted, `/sign-in` and `/sign-up` offer 'המשך עם Google'; an address with an account lands in that account. Guide: `docs/runbooks/google-sign-in.md`. Owner's try open."
+- Owner, still to see: the Hebrew `Google.*` wording; the G in Safari/Firefox (Google's official gradient mark, checked in Chromium only).
+- Docs changed because of what we learned: `docs/references/supabase-local.md` (G1-G8), ADR-028, `docs/runbooks/google-sign-in.md`.
