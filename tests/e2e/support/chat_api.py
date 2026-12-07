@@ -62,7 +62,7 @@ from aibos_api.modules.llm.port import (
     ToolUseBlock,
 )
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
-from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
+from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from fastapi import FastAPI
 
 PIECE_CHARS = 6
@@ -287,7 +287,7 @@ def build_app() -> FastAPI:
         settings,
         llm=_Model(),
         storage=FakeStorage(),
-        jobs=ProcrastinateJobQueue(settings, [EXTRACT, READ_WEBSITE]),
+        jobs=ProcrastinateJobQueue(settings, SOURCE_JOBS),
     )
 
 

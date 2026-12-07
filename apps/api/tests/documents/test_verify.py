@@ -609,7 +609,7 @@ def place_of(parts: list[tuple[Chunk, Extraction]]) -> list[str]:
         source=Source.WEBSITE,
         places={1: "https://x.example/", 2: "https://x.example/contact"},
     )
-    return [s.source_place for s in kept.suggestions]
+    return [str(s.source_place) for s in kept.suggestions]
 
 
 def cites(page: int) -> FactOut:

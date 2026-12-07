@@ -199,6 +199,24 @@ fetch, HTML) and `277cfa0` (route, job, tests, docs, eval cases).
 - Hebrew for the owner (question 6): see the report; all in `apps/web/messages/he.json` under `Website`, `Setup.source`,
   `Documents.found.*OnSite` and the changed `Documents` list texts.
 
+**Fix pass 2 (review of steps 3-4).** Commits `5ccc58e` (python, docs, eval) and the "T207 fix pass 2 (web, wiring)" commit after it.
+- C8 `read_in_halves`/`ask_in_halves` return one (part, answer) per call; `verify` caps and checks per call (test: 200 rows, 100 + 100, 0 dropped). S6 `OutputTruncated`
+  is final (`model_cut_off`, no second attempt); a reading has 2 x chunks + 10 calls over all halves, `TooManyCalls` is a cut-off (code `model_cut_off`). C9 `Chunk.header`; a halved CSV
+  chunk is cut between records, each half has the header. C10 the place is the first page of the document whose text holds the quote (the quote must still be in the chunk the
+  model saw); test of 9-19/9-20 as prices in `test_website_job.py`. C11 runbook table. C12 `optional` (`quote_has` + `answer_has`) replaces `ignore_faqs`; no threshold touched.
+- Q7 `sources/watch.ts` (the one poll, fake-timer tests) and an e2e step: add the site, press next, the bubble and the screen-reader line arrive with no reload (mutation checked:
+  `onSources` dropped in the setup screen fails it). Q8 `APP_ENV` scrubbed. Q9 `SOURCE_JOBS` and `apps/workers/tests/test_job_wiring.py`. Q10, Q11 (`api/sources.test.ts`,
+  `sources/actions.test.ts`, `business/load.test.ts`, `view.test.ts` for duplicate/again/restarted), Q12 the tab e2e submits once.
+- U1 host `inline-block max-w-full` in the three places, 375 shots retaken. U2 `Website.announce.stalled`. U3 line goes when its row ends (`readingOver`); `restarted` for a failed or
+  stuck address entered again (client side, `addedAs`). U5 a "read again" button on a failed or stuck website row (owner and administrator), same row, from its stored address.
+- Existing tests changed because behaviour changed: model_cut_off is 1 attempt; an eval case that expected a wrong page for a repeated price now expects the first page.
+- Hebrew changed in the fix pass: `Website.restarted` "האתר {host} כבר היה ברשימה, והקריאה שלו התחילה מחדש."; `Website.readAgain` "קריאה חוזרת"; `Website.readingAgain`
+  "הקריאה של האתר {name} התחילה מחדש." (screen reader); `Website.announce.stalled` "הקריאה של האתר {name} נתקעה. אפשר לקרוא אותו שוב."; `Website.stalled` now "הקריאה נתקעה.
+  אפשר לקרוא את האתר שוב, והקריאה תתחיל מחדש." (was: enter the address again). English twins in `en.json`.
+- Not done: U4 (the step's opening line) was not in the list. The paid eval baseline is the orchestrator's (the `optional` change and C10 can move it).
+- Commands: pytest apps/api 2019 passed, 1 skipped; apps/workers 201 passed; the integration files above 379 passed; vitest 104 files, 3017 passed; `throwaway_run.py -g websites` 2 passed
+  (also `-g setup` 6, `-g documents` 2); `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync).
+
 ---
 
 ## Review — one round

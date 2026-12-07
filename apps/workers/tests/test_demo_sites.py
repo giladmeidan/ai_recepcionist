@@ -231,7 +231,11 @@ def env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Callable[[str | None], None]:
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "none.env")
+    # Neither setting comes from the shell the tests run in: `APP_ENV` exported as
+    # `local` would fill `model_fields_set` and the "explicit local" cases would not
+    # tell (T207 review Q8).
     monkeypatch.delenv("WEBSITE_DEMO_SITES", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
 
     def set_it(value: str | None) -> None:
         if value is not None:

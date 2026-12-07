@@ -152,6 +152,41 @@ export function websiteFailureOf(code: string | null): WebsiteFailureWords {
     : "internalError";
 }
 
+// How an address that was given came out, in words: new (`duplicate` false), or an address already in the list. `before`
+// is that row as the screen had it. An address being read ("again"): the reading carries on. One that had failed or got
+// stuck ("restarted"): the API started a new reading, which is not a carrying on. Anything else of a duplicate (the list
+// was out of date) is "already read".
+export function addedAs(
+  before: Pick<SourceView, "status"> | undefined,
+  result: { source: Pick<SourceView, "status">; duplicate: boolean },
+): { duplicate: boolean; again: boolean; restarted: boolean } {
+  const known = result.duplicate && before !== undefined;
+  return {
+    duplicate: result.duplicate,
+    again: known && isActive(before),
+    restarted: known && !isActive(before) && isActive(result.source),
+  };
+}
+
+// Has the reading of this source ended (done, failed or stuck) in the list as it is now? The form's "added, reading
+// starts" line is said only until it has (T207 review U3). A source not in the list is not over.
+export const readingOver = (id: string, sources: readonly Pick<SourceView, "id" | "status">[]) =>
+  sources.some((one) => one.id === id && !isActive(one));
+
+// What a screen reader hears when a reading that was going on ends: done, failed or stuck. A stuck website has words of
+// its own (`Website.announce.stalled`): a website is read again from its address, never "uploaded again" (T207 review U2).
+export type Heard = "done" | "failed" | "stalled" | "stalledWebsite";
+export function heardOf(source: Pick<SourceView, "kind" | "status">): Heard {
+  if (source.status === "stalled") return isWebsite(source) ? "stalledWebsite" : "stalled";
+  return source.status === "failed" ? "failed" : "done";
+}
+
+// A failed or stalled website can be read again from its stored address (T207 review U5).
+export const canReadAgain = (source: Pick<SourceView, "kind" | "status" | "address">): boolean =>
+  isWebsite(source) &&
+  (source.status === "failed" || source.status === "stalled") &&
+  source.address !== null;
+
 // Is `iso` (a moment) on the same calendar day as `now` in the business's time zone? "נקרא היום" says it.
 export function isToday(iso: string, now: Date, timeZone: string): boolean {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
 import {
+  addedAs,
+  canReadAgain,
   failureOf,
+  heardOf,
   isActive,
   isToday,
   notAdded,
   placeOf,
   prefillAddress,
+  readingOver,
   refusalOfUpload,
   refusalOfWebsite,
   saidOf,
@@ -268,5 +272,77 @@ describe("what is shown of a website", () => {
     for (const status of ["queued", "reading", "stalled"] as const) {
       expect(saidOf(source({ status }))).toBeNull();
     }
+  });
+});
+
+describe("asking again, reading again, and what a screen reader hears (T207 review U2, U3, U5, Q11)", () => {
+  it("an address in the list: being read carries on, a failed or stuck one starts anew, a new one is new", () => {
+    const queued = source({ kind: "website", status: "queued" });
+    const reading = source({ kind: "website", status: "reading" });
+    const failed = source({ kind: "website", status: "failed" });
+    const stalled = source({ kind: "website", status: "stalled" });
+    expect(addedAs(undefined, { source: queued, duplicate: false })).toEqual({
+      duplicate: false,
+      again: false,
+      restarted: false,
+    });
+    for (const before of [queued, reading]) {
+      expect(addedAs(before, { source: before, duplicate: true })).toEqual({
+        duplicate: true,
+        again: true,
+        restarted: false,
+      });
+    }
+    for (const before of [failed, stalled]) {
+      expect(addedAs(before, { source: queued, duplicate: true })).toEqual({
+        duplicate: true,
+        again: false,
+        restarted: true,
+      });
+    }
+    // The list was out of date: a duplicate that the screen did not have is only "already there".
+    expect(addedAs(undefined, { source: queued, duplicate: true })).toEqual({
+      duplicate: true,
+      again: false,
+      restarted: false,
+    });
+    // A done site read once more is a new reading (a new row), not a duplicate.
+    expect(
+      addedAs(source({ kind: "website", status: "done" }), { source: queued, duplicate: false }),
+    ).toEqual({ duplicate: false, again: false, restarted: false });
+  });
+
+  it("a stuck website is announced in a website's words; everything else in the document's", () => {
+    expect(heardOf(source({ kind: "website", status: "stalled" }))).toBe("stalledWebsite");
+    expect(heardOf(source({ kind: "file", status: "stalled" }))).toBe("stalled");
+    expect(heardOf(source({ kind: "website", status: "failed" }))).toBe("failed");
+    expect(heardOf(source({ kind: "website", status: "done" }))).toBe("done");
+  });
+
+  it("only a failed or stuck website that has its address can be read again", () => {
+    const site = (over: Partial<SourceView>) =>
+      source({ kind: "website", address: "https://dana.example/", ...over });
+    expect(canReadAgain(site({ status: "failed" }))).toBe(true);
+    expect(canReadAgain(site({ status: "stalled" }))).toBe(true);
+    for (const status of ["queued", "reading", "done"] as const) {
+      expect(canReadAgain(site({ status }))).toBe(false);
+    }
+    expect(canReadAgain(site({ status: "failed", address: null }))).toBe(false);
+    expect(canReadAgain(source({ status: "failed" }))).toBe(false); // a file
+  });
+
+  it("the 'added, reading starts' line is over once that source's row is done, failed or stuck", () => {
+    const list = (status: SourceView["status"]) => [
+      source({ id: "a" }),
+      source({ id: "b", status }),
+    ];
+    for (const status of ["done", "failed", "stalled"] as const) {
+      expect(readingOver("b", list(status))).toBe(true);
+    }
+    for (const status of ["queued", "reading"] as const) {
+      expect(readingOver("b", list(status))).toBe(false);
+    }
+    // The row that is done is another: this one is not in the list yet.
+    expect(readingOver("c", list("done"))).toBe(false);
   });
 });

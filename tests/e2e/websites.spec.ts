@@ -39,12 +39,21 @@ function ui(page: Page, locale: Locale = "he") {
     address: page.getByLabel(w("label", undefined, locale), { exact: true }),
     submit: page.getByRole("button", { name: w("submit", undefined, locale), exact: true }),
     list: page.getByRole("list", { name: d("listLabel", undefined, locale) }),
-    row: (host: string) =>
+    // Every row of a host (a site read twice has two), and the newest of them: the list is newest first.
+    rows: (host: string) =>
       page
         .getByRole("list", { name: d("listLabel", undefined, locale) })
         .locator("> li")
         .filter({ hasText: host }),
+    row: (host: string) =>
+      page
+        .getByRole("list", { name: d("listLabel", undefined, locale) })
+        .locator("> li")
+        .filter({ hasText: host })
+        .first(),
     alert: page.locator('form p[role="alert"]'),
+    // The line under the field: what asking came to (the details page has another form with a status of its own).
+    status: page.getByRole("form", { name: w("title", undefined, locale) }).getByRole("status"),
     chat: page.getByRole("region", { name: s("chatLabel", undefined, locale) }),
   };
 }
@@ -113,16 +122,18 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   // was found. The agent's bubble comes into the chat.
   await ask(page, HOST);
   const row = view.row(HOST);
-  await expect(row).toHaveCount(1);
+  await expect(view.rows(HOST)).toHaveCount(1);
   await expect(row.locator("bdi").first()).toHaveText(HOST);
   await expect(row).toContainText(new RegExp(`${d("status.queued")}|${d("status.reading")}`));
-  await expect(page.locator('form [role="status"]')).toContainText(HOST);
+  await expect(view.status).toContainText(HOST);
   await shot(page, "setup-sources-reading-he-1280");
   await expect(row).toContainText(d("status.done"), { timeout: 90_000 });
   await expect(row).toContainText(WORDS.he.pages);
   await expect(row).toContainText(w("readToday"));
   await expect(row).toContainText(WORDS.he.twoNew);
   await expect(row).not.toContainText(d("status.failed"));
+  // The line "added, reading starts" is only for as long as that reading goes on: the row says the rest.
+  await expect(view.status).toHaveText("");
   const bubble = view.chat.locator("li").filter({ hasText: s("source.review") });
   await expect(bubble).toHaveCount(1);
   await expect(bubble).toContainText(HOST);
@@ -145,6 +156,16 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   await expect(failed).toContainText(JS_ONLY);
   await expect(failed).not.toContainText(s("source.review"));
   await shot(page, "setup-sources-failed-he-1280");
+
+  // "Read again" on the failed row starts the same row again from its stored address (no retyping): it is queued or
+  // read, the button goes while it is, and it fails again with the same words. Still one row, still one bubble.
+  const again = view.row(JS_ONLY).getByRole("button", { name: w("readAgain"), exact: true });
+  await again.click();
+  await expect(view.rows(JS_ONLY)).toHaveCount(1);
+  await expect(view.row(JS_ONLY)).toContainText(d("status.failed"), { timeout: 90_000 });
+  await expect(view.row(JS_ONLY)).toContainText(w("failure.noText"));
+  await expect(failed).toHaveCount(1);
+  await expect(again).toBeVisible();
 
   // The bubble's link goes to what waits: the suggestions with the host, the path and the quoted words, as text.
   await view.chat
@@ -213,6 +234,41 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   await expect(english.alert).toBeFocused();
   await shot(page, "setup-sources-address-refused-en-1280");
   await noSidewaysScroll(page);
+
+  // The same form on "מוח עסקי", tab "מקורות": the site read once more is a NEW reading (a new row, the site may have
+  // changed), the line says it starts, and the line goes when its row is done.
+  await page.goto(`${webUrl}/businesses/${businessId}/details?view=sources`);
+  await expect(view.rows(HOST)).toHaveCount(1);
+  await ask(page, HOST);
+  await expect(view.rows(HOST)).toHaveCount(2);
+  await expect(view.status).toContainText(HOST);
+  await expect(view.row(HOST)).toContainText(d("status.done"), { timeout: 90_000 });
+  await expect(view.status).toHaveText("");
+  await expect(view.rows(HOST).nth(1)).toContainText(d("status.done"));
+
+  // The owner adds the site and goes on to the next step before it is read: the list is gone from the screen, and the
+  // reading still ends in the chat, with no reload: the agent's bubble, and a line for the screen reader.
+  await page.goto(`${webUrl}/businesses/${businessId}/setup`);
+  await expect(view.address).toBeVisible();
+  const bubbles = view.chat.locator("li").filter({ hasText: HOST });
+  const before = await bubbles.count();
+  await ask(page, HOST);
+  await expect(view.rows(HOST)).toHaveCount(3);
+  await expect(view.row(HOST)).toContainText(
+    new RegExp(`${d("status.queued")}|${d("status.reading")}`),
+  );
+  await page.getByRole("button", { name: s("next"), exact: true }).click();
+  await expect(
+    page.getByRole("list", { name: s("stepsLabel") }).locator('[aria-current="step"]'),
+  ).toContainText(s("steps.review"));
+  await expect(view.address).toHaveCount(0);
+  await expect(bubbles).toHaveCount(before + 1, { timeout: 90_000 });
+  await expect(
+    page.getByRole("status").filter({ hasText: d("announce.done", { name: HOST }) }),
+  ).toHaveCount(1);
+  // Back to the sources step, as the viewer's test below expects to find it.
+  await page.getByRole("button", { name: s("back"), exact: true }).click();
+  await expect(view.row(HOST)).toContainText(d("status.done"));
 });
 
 test("websites: a viewer sees the rows and the agent's bubbles, and no form, in the setup and on the tab", async ({

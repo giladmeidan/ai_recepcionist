@@ -5,7 +5,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button, Card, cn, Input, Label } from "@aibos/ui";
 import { addWebsiteAction } from "../sources/actions";
 import { DAILY_UPLOAD_CAP } from "../sources/limits";
-import { isActive, refusalOfWebsite, type SourceView, type WebsiteRefusal } from "../sources/view";
+import {
+  addedAs,
+  readingOver,
+  refusalOfWebsite,
+  type SourceView,
+  type WebsiteRefusal,
+} from "../sources/view";
 
 // "קריאת אתר" (T207): the address of the business's website, and the button that has it read. It is above the list of
 // sources on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The address goes to the API as typed (it
@@ -16,10 +22,22 @@ const MAX_PAGES = 20;
 
 export type Message =
   | { kind: "busy" }
-  | { kind: "added"; host: string; duplicate: boolean; again: boolean }
+  // `restarted`: the address was a failed or stuck reading, and it was started anew (not "carried on").
+  | {
+      kind: "added";
+      id: string;
+      host: string;
+      duplicate: boolean;
+      again: boolean;
+      restarted: boolean;
+    }
   | { kind: "refused"; reason: WebsiteRefusal };
 
-const host = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+// The host is one unit: it moves whole to the next line (never split at its hyphen, so that the sentence's full stop
+// is not left at the start of a line), and only a host longer than the line itself is broken (T207 review U1).
+const host = (text: React.ReactNode) => (
+  <bdi className="inline-block max-w-full font-medium wrap-anywhere">{text}</bdi>
+);
 
 // What asking for a website came to, in words.
 export function WebsiteSaid({ message }: { message: Message }) {
@@ -27,7 +45,13 @@ export function WebsiteSaid({ message }: { message: Message }) {
   if (message.kind === "busy") return t("sending");
   if (message.kind === "refused")
     return t(`refusal.${message.reason}`, { count: DAILY_UPLOAD_CAP });
-  const key = message.duplicate ? (message.again ? "again" : "duplicate") : "added";
+  const key = message.restarted
+    ? "restarted"
+    : message.duplicate
+      ? message.again
+        ? "again"
+        : "duplicate"
+      : "added";
   return t.rich(key, { host: message.host, site: host });
 }
 
@@ -52,6 +76,10 @@ export function WebsiteForm({
   const alert = useRef<HTMLParagraphElement>(null);
   const busy = message?.kind === "busy";
   const refused = message?.kind === "refused";
+  // "Added, reading starts" is said while that reading goes on; once its row is done, failed or stuck the row says the
+  // rest, and the line goes (T207 review U3).
+  const over = message?.kind === "added" && readingOver(message.id, sources);
+  const shown = over ? null : message;
 
   // A refusal takes the focus, so a person who used the keyboard hears it, and the field is described by it.
   useEffect(() => {
@@ -79,9 +107,9 @@ export function WebsiteForm({
     onAdded(result.source);
     setMessage({
       kind: "added",
+      id: result.source.id,
       host: result.source.name,
-      duplicate: result.duplicate,
-      again: result.duplicate && before !== undefined && isActive(result.source),
+      ...addedAs(before, result),
     });
   }
 
@@ -136,7 +164,7 @@ export function WebsiteForm({
           </p>
         ) : (
           <p role="status" className="text-small text-muted-foreground wrap-anywhere">
-            {message !== null && <WebsiteSaid message={message} />}
+            {shown !== null && <WebsiteSaid message={shown} />}
           </p>
         )}
       </form>

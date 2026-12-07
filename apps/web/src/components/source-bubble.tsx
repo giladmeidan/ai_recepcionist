@@ -7,7 +7,11 @@ import { AgentBubble } from "./setup-parts";
 // decision 6): worded here, by code, from the source's row. No model writes it, so it cannot promise what the row does
 // not say, and it is there again after a reload (the list of sources is read with the page). The name is a file's name
 // or a host: plain text in a direction of its own, never markup or a link. The link goes to what waits for approval.
-const name = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+// One unit: a host is moved whole to the next line, never split at its hyphen (the sentence's full stop would start a
+// line); only a name longer than the line is broken (T207 review U1).
+const name = (text: React.ReactNode) => (
+  <bdi className="inline-block max-w-full font-medium wrap-anywhere">{text}</bdi>
+);
 
 export function SourceBubble({ source, reviewHref }: { source: SourceView; reviewHref: string }) {
   const t = useTranslations("Setup.source");

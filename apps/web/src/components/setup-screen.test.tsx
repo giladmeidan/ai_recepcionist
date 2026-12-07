@@ -431,7 +431,9 @@ describe.each(["he", "en"] as const)("the agent's bubbles for what was read, in 
     expect(plain).toContain(kinds);
     expect(out).toContain(`href="${prefix}/businesses/${ID}/details?view=suggestions"`);
     expect(out).toContain(`>${b.review}<`);
-    expect(out).toContain('<bdi class="font-medium wrap-anywhere">dana-salon.example</bdi>');
+    expect(out).toContain(
+      '<bdi class="inline-block max-w-full font-medium wrap-anywhere">dana-salon.example</bdi>',
+    );
   });
 
   it("a file read says 'file', a reading that found nothing says so and has no link", () => {

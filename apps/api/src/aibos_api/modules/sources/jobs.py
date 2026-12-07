@@ -54,3 +54,9 @@ READ_WEBSITE = JobDefinition(
     max_attempts=2,
     retry_wait_seconds=10,
 )
+
+
+# The source jobs a process that only ENQUEUES them must know (a queue refuses a job it
+# does not know): the API's own queue and the e2e API use this one list, and a test ties
+# it to what the worker handles (T207 review Q9).
+SOURCE_JOBS = (EXTRACT, READ_WEBSITE)

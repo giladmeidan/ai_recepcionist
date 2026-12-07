@@ -1130,13 +1130,14 @@
     "added": "The website <site>{host}</site> was added, and the setup agent is starting to read it.",
     "duplicate": "The website <site>{host}</site> was already read, so it was not added again.",
     "again": "The website <site>{host}</site> is already in the list, so its reading carries on.",
+    "restarted": "The website <site>{host}</site> was already in the list, and its reading started again.",
     "type": "Website",
     "readToday": "Read today",
     "readOn": "Read on {date}",
     "notRead": "{count, plural, one {1 page of the website was not read} other {# pages of the website were not read}}",
     "queued": "The website is waiting for its turn.",
     "reading": "The setup agent is reading the website. It can take about a minute. You can carry on, and the list updates by itself.",
-    "stalled": "Reading got stuck. Enter the address again to start it over.",
+    "stalled": "Reading got stuck. You can read the website again, and it starts over.",
     "refusal": {
       "required": "Enter the address of a website.",
       "addressInvalid": "That address doesn't look like a public website. Enter an address such as www.example.com, with no IP address, no user name and no port.",
@@ -1162,6 +1163,11 @@
       "modelCutOff": "The website is too long to read at once. Upload its important pages as files.",
       "timedOut": "Reading took too long. Enter the address again.",
       "internalError": "Something went wrong while reading. Enter the address again."
+    },
+    "readAgain": "Read again",
+    "readingAgain": "Reading the website {name} started again.",
+    "announce": {
+      "stalled": "Reading the website {name} got stuck. You can read it again."
     }
   }
 }

@@ -134,7 +134,9 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
         <UploadSaid message={{ kind: "uploaded", name: "salon.pdf", duplicate, again }} />,
       );
       expect(named(out), `${duplicate} ${again}`).toBe(true);
-      expect(out).toContain('<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>');
+      expect(out).toContain(
+        '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>',
+      );
     }
     expect(said({ kind: "refused", code: "file_no_text" })).toBe(d.refusal.fileNoText);
   });
@@ -220,6 +222,51 @@ describe.each(["he", "en"] as const)("websites in %s", (locale) => {
     expect(plain).toContain(locale === "he" ? "נקרא ב־1 בדצמבר 2026" : "Read on December 1, 2026");
   });
 
+  it("a website read late in the evening in UTC is the next day in the business's time zone", () => {
+    // 22:30 on 1 December in UTC is 00:30 on 2 December in Jerusalem (UTC+2): the day the owner reads is the 2nd.
+    const plain = text(draw(locale, [site({ finished_at: "2026-12-01T22:30:00Z" })]));
+    expect(plain).toContain(locale === "he" ? "נקרא ב־2 בדצמבר 2026" : "Read on December 2, 2026");
+    expect(plain).not.toContain(locale === "he" ? "1 בדצמבר" : "December 1,");
+  });
+
+  it("the restarted and the carried-on readings are said apart, and a stuck website says it is read again", () => {
+    const said = (message: WebsiteMessage) =>
+      text(html(locale, <WebsiteSaid message={message} />)).replaceAll("|", "");
+    const plain = (words: string) => esc(words.replace("<site>{host}</site>", "dana.co.il"));
+    const base = {
+      kind: "added",
+      id: "x",
+      host: "dana.co.il",
+      duplicate: true,
+      again: false,
+      restarted: false,
+    } as const;
+    expect(said({ ...base, again: true })).toContain(plain(w.again));
+    const restarted = said({ ...base, restarted: true });
+    expect(restarted).toContain(plain(w.restarted));
+    expect(restarted).not.toContain(plain(w.again));
+  });
+
+  it("a failed or stuck website offers 'read again' to an owner and not to a viewer; a done one never", () => {
+    const rows = [
+      site({
+        id: "a1111111-1111-4111-8111-111111111111",
+        status: "failed",
+        failure_code: "timed_out",
+      }),
+      site({ id: "a2222222-2222-4222-8222-222222222222", status: "stalled" }),
+      site({ id: "a3333333-3333-4333-8333-333333333333", status: "done" }),
+      one({
+        id: "a4444444-4444-4444-8444-444444444444",
+        status: "failed",
+        failure_code: "timed_out",
+      }),
+    ];
+    const owner = draw(locale, rows);
+    expect(owner.split(`>${esc(w.readAgain)}</button>`).length - 1).toBe(2);
+    expect(draw(locale, rows, false)).not.toContain(esc(w.readAgain));
+  });
+
   it("a website that found nothing says so in its own words", () => {
     const out = draw(locale, [site({ suggested_count: 0, suggested_kinds: {} })]);
     expect(out).toContain(esc(d.found.nothingOnSite));
@@ -260,13 +307,23 @@ describe.each(["he", "en"] as const)("websites in %s", (locale) => {
 
   it("what asking came to is said with the host in a direction of its own; a refusal is its own words", () => {
     const said = (message: WebsiteMessage) => html(locale, <WebsiteSaid message={message} />);
-    for (const [duplicate, again] of [
-      [false, false],
-      [true, false],
-      [true, true],
+    for (const [duplicate, again, restarted] of [
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [true, false, true],
     ] as const) {
-      const out = said({ kind: "added", host: "dana.co.il", duplicate, again });
-      expect(out).toContain('<bdi class="font-medium wrap-anywhere">dana.co.il</bdi>');
+      const out = said({
+        kind: "added",
+        id: "55555555-5555-4555-8555-555555555555",
+        host: "dana.co.il",
+        duplicate,
+        again,
+        restarted,
+      });
+      expect(out).toContain(
+        '<bdi class="inline-block max-w-full font-medium wrap-anywhere">dana.co.il</bdi>',
+      );
     }
     const refusals = w.refusal as Record<string, string>;
     for (const reason of [

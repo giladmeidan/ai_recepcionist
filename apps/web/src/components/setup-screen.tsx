@@ -47,7 +47,8 @@ import {
   type OnboardingStatus,
   type OpenQuestion,
 } from "../setup/view";
-import { isActive, POLL_MS, type SourceView } from "../sources/view";
+import { heardOf, isActive, type SourceView } from "../sources/view";
+import { watchSources } from "../sources/watch";
 import { PublishForm } from "./publish-form";
 import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
@@ -168,6 +169,7 @@ export function SetupScreen(props: SetupScreenProps) {
   // The step's list keeps this one up to date; on another step it is asked again here while one is being read.
   const [sources, setSources] = useState(props.sources);
   const documents = useTranslations("Documents");
+  const website = useTranslations("Website");
   // What a move, a start or a skip came to, when it was not done: said in the alert region.
   const [problem, setProblem] = useState<Problem | "stale" | "not_allowed" | "not_started" | null>(
     null,
@@ -289,23 +291,23 @@ export function SetupScreen(props: SetupScreenProps) {
   }, [sources]);
   useEffect(() => {
     if (!reading || onSourcesStep) return;
-    const timer = setInterval(async () => {
-      const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
-      if (result === null || result.status !== "ok") return;
-      for (const now of result.sources) {
-        const before = heardSources.current?.find(({ id }) => id === now.id);
-        if (
-          before !== undefined &&
-          isActive(before) &&
-          (now.status === "done" || now.status === "failed" || now.status === "stalled")
-        ) {
-          say(documents(`announce.${now.status}`, { name: now.name }));
-        }
-      }
-      setSources(result.sources);
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [reading, onSourcesStep, locale, businessId, documents]);
+    return watchSources({
+      read: async () => {
+        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        return result !== null && result.status === "ok" ? result.sources : null;
+      },
+      known: () => heardSources.current,
+      onEnded: (now) => {
+        const heard = heardOf(now);
+        say(
+          heard === "stalledWebsite"
+            ? website("announce.stalled", { name: now.name })
+            : documents(`announce.${heard}`, { name: now.name }),
+        );
+      },
+      onSources: setSources,
+    });
+  }, [reading, onSourcesStep, locale, businessId, documents, website]);
 
   // New text is followed when the end of the chat is near the bottom of the window.
   useEffect(() => {
