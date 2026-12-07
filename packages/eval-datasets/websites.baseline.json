@@ -1,8 +1,8 @@
 {
   "model": "claude-haiku-5-5",
   "prompt_version": "document-extract-v2",
-  "cases_sha256": "25fcd04845cb6eee531c21d44ab613ef090af2a972601ca85bc58274ba89f28e",
-  "cost_usd": "0.02206420",
+  "cases_sha256": "16f0a1db7cff559875638bdf153c5183c0639bd817300cb74f54d76f08b061a5",
+  "cost_usd": "0.021315045",
   "metrics": {
     "categories": {
       "services": {

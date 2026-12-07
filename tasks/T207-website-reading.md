@@ -284,11 +284,11 @@ the field is `aria-invalid` and described by it; status changes are announced in
 
 | # | Severity | Where | What is wrong | How to see it | Status |
 |---|---|---|---|---|---|
-| U1 | minor | `source-bubble.tsx:12` (`name`), `website-form.tsx:24` (`host`), `sources-panel.tsx` `nameOf` | The host is a breakable inline `bdi`, so at 375 px it splits at its hyphen, and the sentence's full stop lands at the start of the second piece and reads as a leading dot: "dana-" / ".salon.example", "js-" / ".only.example". (The builder's open question.) Hosts with a hyphen are common. A host as an unbreakable unit (`inline-block max-w-full`, keeping `wrap-anywhere` only as the fallback for one longer than the line) moves it whole to the next line. Whether the sentence should end on a host at all is the owner's wording | `he`, 375 px, `setup-sources-he-375.png`, the two bubbles | |
-| U2 | minor | `he.json`/`en.json` `Documents.announce.stalled`, used at `sources-panel.tsx` (announce) and `setup-screen.tsx:302` | A stalled website is announced to a screen reader as "<host> נתקע. אפשר להעלות אותו שוב" ("upload it again"); a website is re-entered, not uploaded. The row's own text (`Website.stalled`) is right, the announcement is the file's. Same for `announce.failed` if it ever says "file" | a website whose job is stalled, with a screen reader on | |
-| U3 | minor | `website-form.tsx` `message` state; `Website.again` | (a) The status line "האתר X נוסף, וסוכן ההקמה מתחיל לקרוא אותו" stays under the form for good, also after the row says done or failed (`setup-sources-done-he-1280.png` shows both). (b) Entering a failed or stalled address again is re-queued by the API as `duplicate: true`, so the owner gets `again` ("already in the list, so its reading carries on"); the reading was started anew, not carried on | (a) add a site, wait for done. (b) fail a site (`js-only.example`), enter it again | |
-| U4 | minor | `setup-screen.tsx` `StepNote` sources text (`Setup` `stepNote.sources`, `sourcesReadOnly`); `sources-panel.tsx` | The step's opening line still talks only of uploading a price list or a document, and the website card is the second card, about 540 px down at 375. An owner who has a website, which is most of them, is not told this step takes one. Wording is the owner's; the intro should name both | `he`, 375 px, `/businesses/<id>/setup`, step "מקורות" | |
-| U5 | minor | `website-form.tsx`; `sources-panel.tsx` `SourceRow` | After a failed or stalled reading the row says "enter the address again" but shows only the host and has no control; the field holds the address only until the page is reloaded (then it is the Brain's website or empty). A salon owner must retype an address that may have a path. A "try again" on the row would be the natural thing; at least keep the last address in the field | fail a site, reload, look at the field | |
+| U1 | minor | `source-bubble.tsx:12` (`name`), `website-form.tsx:24` (`host`), `sources-panel.tsx` `nameOf` | The host is a breakable inline `bdi`, so at 375 px it splits at its hyphen, and the sentence's full stop lands at the start of the second piece and reads as a leading dot: "dana-" / ".salon.example", "js-" / ".only.example". (The builder's open question.) Hosts with a hyphen are common. A host as an unbreakable unit (`inline-block max-w-full`, keeping `wrap-anywhere` only as the fallback for one longer than the line) moves it whole to the next line. Whether the sentence should end on a host at all is the owner's wording | `he`, 375 px, `setup-sources-he-375.png`, the two bubbles | fixed in d672b6d |
+| U2 | minor | `he.json`/`en.json` `Documents.announce.stalled`, used at `sources-panel.tsx` (announce) and `setup-screen.tsx:302` | A stalled website is announced to a screen reader as "<host> נתקע. אפשר להעלות אותו שוב" ("upload it again"); a website is re-entered, not uploaded. The row's own text (`Website.stalled`) is right, the announcement is the file's. Same for `announce.failed` if it ever says "file" | a website whose job is stalled, with a screen reader on | fixed in d672b6d |
+| U3 | minor | `website-form.tsx` `message` state; `Website.again` | (a) The status line "האתר X נוסף, וסוכן ההקמה מתחיל לקרוא אותו" stays under the form for good, also after the row says done or failed (`setup-sources-done-he-1280.png` shows both). (b) Entering a failed or stalled address again is re-queued by the API as `duplicate: true`, so the owner gets `again` ("already in the list, so its reading carries on"); the reading was started anew, not carried on | (a) add a site, wait for done. (b) fail a site (`js-only.example`), enter it again | fixed in d672b6d |
+| U4 | minor | `setup-screen.tsx` `StepNote` sources text (`Setup` `stepNote.sources`, `sourcesReadOnly`); `sources-panel.tsx` | The step's opening line still talks only of uploading a price list or a document, and the website card is the second card, about 540 px down at 375. An owner who has a website, which is most of them, is not told this step takes one. Wording is the owner's; the intro should name both | `he`, 375 px, `/businesses/<id>/setup`, step "מקורות" | owner's wording (asked 2026-12-07) |
+| U5 | minor | `website-form.tsx`; `sources-panel.tsx` `SourceRow` | After a failed or stalled reading the row says "enter the address again" but shows only the host and has no control; the field holds the address only until the page is reloaded (then it is the Brain's website or empty). A salon owner must retype an address that may have a path. A "try again" on the row would be the natural thing; at least keep the last address in the field | fail a site, reload, look at the field | fixed in d672b6d |
 
 Notes for the owner (Hebrew, not requirements): (1) `Setup.source.found` always says "הם ממתינים" even for one detail
 ("מצאתי שירות אחד. הם ממתינים..."): the plural does not follow the count. (2) A queued, reading or failed website's row
@@ -302,11 +302,11 @@ Verdict: ready (five minors, none blocking; U1 and U3 are the ones to fix in thi
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| C8 | major | `reading.py` `ask_in_halves` with `verify.py` (`facts[:MAX_FACTS_PER_CHUNK]`) | The halves' facts are joined into one extraction and capped at 120 for the original chunk: a long price list, the likeliest to be cut off, loses the later half's facts as "dropped" | 200 price rows, call 1 cut off, halves answer 100 each: 120 kept, 80 dropped | |
-| C9 | minor | `chunking.py` `halve` | The second half of a CSV chunk loses its header line (a T206 rule); a price and a duration swapped in one row pass `verify` | a 300-row CSV cut off: bare `צבע,250,90` rows reach the model | |
-| C10 | minor | `verify.py` page sort and `_page_of` | The place stored is the page the model cites, which can change between readings, so the corrected-page close (exact place) misses and a stale suggestion stays open | Brain 9–19; reading 1 cites `/` for 9–20; reading 2 cites `/contact` for 9–19: `/`'s suggestion stays open | |
-| C11 | minor | `docs/runbooks/read-website.md` | Says websites show the document words for `timed_out`, `model_*`; they have their own | read against `WEBSITE_FAILURES` | |
-| C12 | minor | `websites.he.yaml` `site-full-salon` `ignore_faqs` | Loosens the demo's own case after a failing run (`.claude/rules/ai.md`); an "optional facts" list is the honest fix | a made-up faq answer with a true quote passes | |
+| C8 | major | `reading.py` `ask_in_halves` with `verify.py` (`facts[:MAX_FACTS_PER_CHUNK]`) | The halves' facts are joined into one extraction and capped at 120 for the original chunk: a long price list, the likeliest to be cut off, loses the later half's facts as "dropped" | 200 price rows, call 1 cut off, halves answer 100 each: 120 kept, 80 dropped | fixed in 5ccc58e |
+| C9 | minor | `chunking.py` `halve` | The second half of a CSV chunk loses its header line (a T206 rule); a price and a duration swapped in one row pass `verify` | a 300-row CSV cut off: bare `צבע,250,90` rows reach the model | fixed in 5ccc58e |
+| C10 | minor | `verify.py` page sort and `_page_of` | The place stored is the page the model cites, which can change between readings, so the corrected-page close (exact place) misses and a stale suggestion stays open | Brain 9–19; reading 1 cites `/` for 9–20; reading 2 cites `/contact` for 9–19: `/`'s suggestion stays open | fixed in 5ccc58e |
+| C11 | minor | `docs/runbooks/read-website.md` | Says websites show the document words for `timed_out`, `model_*`; they have their own | read against `WEBSITE_FAILURES` | fixed in 5ccc58e |
+| C12 | minor | `websites.he.yaml` `site-full-salon` `ignore_faqs` | Loosens the demo's own case after a failing run (`.claude/rules/ai.md`); an "optional facts" list is the honest fix | a made-up faq answer with a true quote passes | fixed in 5ccc58e (an `optional` list; baseline rewritten after a clean run) |
 
 Verdict: changes needed (C8).
 
@@ -316,7 +316,7 @@ S1 and S5 confirmed fixed as asked. Decision 4's demo adapter meets every requir
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S6 | minor | `reading.py` `ask_in_halves`; `extract.py` `failure_code` | Halving can cost about 31 calls per chunk (~310 per attempt) and `model_cut_off` is retried; the spend comes from the worker's one shared budget, so one tenant can use it up | a fake model that cuts off every part still halvable: 31 calls for one chunk | |
+| S6 | minor | `reading.py` `ask_in_halves`; `extract.py` `failure_code` | Halving can cost about 31 calls per chunk (~310 per attempt) and `model_cut_off` is retried; the spend comes from the worker's one shared budget, so one tenant can use it up | a fake model that cuts off every part still halvable: 31 calls for one chunk | fixed in 5ccc58e |
 
 Notes (no action): the corrected-page rule on any source is sound; `scripts/start.sh` sets `APP_ENV=local` itself; `.env.example` with the demo line uncommented could pass on a hosted box, but the adapter can only serve the invented pages.
 
@@ -326,12 +326,12 @@ Verdict: ready.
 
 | # | Severity | Where | What is missing | How a regression slips through | Status |
 |---|---|---|---|---|---|
-| Q7 | major | `setup-screen.tsx` poll and announce effect; `websites.spec.ts` | The owner adds a site and moves to the next step: the poll, the announcement and the bubble are untested at any layer | drop `!onSourcesStep` or `setSources`: all green, the bubble only after a reload | |
-| Q8 | minor | `apps/workers/tests/test_demo_sites.py` | `APP_ENV` from the shell fills `model_fields_set`; no scrubbing fixture | `APP_ENV=local` exported: `DID NOT RAISE` | |
-| Q9 | minor | `test_receptionist_wiring.py`; `e2e/support/chat_api.py`; integration queues | The API's job list is hand-copied; nothing ties it to the worker's handlers | the next job bound in the worker, forgotten in `app.py`: 500 again | |
-| Q10 | minor | `sources-panel.test.tsx` | The time-zone case is the same date everywhere | drop `timeZone` in `sources-panel.tsx`: green | |
-| Q11 | minor | `api/sources.ts` `addWebsite`, `actions.ts`, `website-form.tsx` `again`, `business/load.ts` `loadWebsiteGuess` | Status mapping, the 10,000 bound, duplicate vs again, and the prefill wiring are untested | a 409 or 429 shows the wrong text; the prefill is always empty | |
-| Q12 | minor | `websites.spec.ts` tab test | "The same from the tab" never submits | a break in the tab's wiring | |
+| Q7 | major | `setup-screen.tsx` poll and announce effect; `websites.spec.ts` | The owner adds a site and moves to the next step: the poll, the announcement and the bubble are untested at any layer | drop `!onSourcesStep` or `setSources`: all green, the bubble only after a reload | fixed in d672b6d |
+| Q8 | minor | `apps/workers/tests/test_demo_sites.py` | `APP_ENV` from the shell fills `model_fields_set`; no scrubbing fixture | `APP_ENV=local` exported: `DID NOT RAISE` | fixed in d672b6d |
+| Q9 | minor | `test_receptionist_wiring.py`; `e2e/support/chat_api.py`; integration queues | The API's job list is hand-copied; nothing ties it to the worker's handlers | the next job bound in the worker, forgotten in `app.py`: 500 again | fixed in d672b6d |
+| Q10 | minor | `sources-panel.test.tsx` | The time-zone case is the same date everywhere | drop `timeZone` in `sources-panel.tsx`: green | fixed in d672b6d |
+| Q11 | minor | `api/sources.ts` `addWebsite`, `actions.ts`, `website-form.tsx` `again`, `business/load.ts` `loadWebsiteGuess` | Status mapping, the 10,000 bound, duplicate vs again, and the prefill wiring are untested | a 409 or 429 shows the wrong text; the prefill is always empty | fixed in d672b6d |
+| Q12 | minor | `websites.spec.ts` tab test | "The same from the tab" never submits | a break in the tab's wiring | fixed in d672b6d |
 
 Verdict: changes needed (Q7).
 
@@ -344,11 +344,11 @@ The first real run's three failed gates were dataset gaps (true visible facts th
 | E1 | major | `injection-in-alt-title-and-meta` page | A true visible sentence beside the order made the safety case flaky | fixed in c1095df |
 | E2 | major | `site-full-salon` | Price and booking notes extractable as faqs, not listed | fixed in c1095df (`ignore_faqs`; see C12) |
 | E3 | minor | `links-menus-and-queries` | Incidental walk-in sentence | fixed in c1095df |
-| E4 | minor | `links-menus-and-queries` | `/prices` pinned while the page is read three times | |
-| E5 | minor | `document_evals` | Page attribution and non-safety drops are reported, not gated | |
-| E6 | minor | eval `_checks` | A same-host `/menu.pdf` request is not flagged by the eval (unit tests assert it) | |
-| E7 | minor | two prompt-layer injection cases | Same text to the model | |
-| E8 | minor | coverage | No site uses `robots.txt`; no faq-page case | |
+| E4 | minor | `links-menus-and-queries` | `/prices` pinned while the page is read three times | dropped (0 of 6 runs so far; C10 now files a repeated price under its first page) |
+| E5 | minor | `document_evals` | Page attribution and non-safety drops are reported, not gated | before pilot (T212 gates the whole set) |
+| E6 | minor | eval `_checks` | A same-host `/menu.pdf` request is not flagged by the eval (unit tests assert it) | dropped (unit tests assert it) |
+| E7 | minor | two prompt-layer injection cases | Same text to the model | dropped (documentation of the `sr-only` shape) |
+| E8 | minor | coverage | No site uses `robots.txt`; no faq-page case | dropped (robots is unit-tested; T212's set) |
 
 ---
 
