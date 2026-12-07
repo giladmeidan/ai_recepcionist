@@ -4,7 +4,8 @@ Shared frontend components: shadcn/ui on Tailwind 4, imported by `apps/web` as `
 owner's light navy-and-cobalt look (T216, ADR-029). Every component is server-safe unless it says
 otherwise, has no text of its own (labels come in as props, from the app's message files), uses
 logical sides only, keeps the global focus outline, and gives a thumb 44 px where it is interactive.
-A test sits beside each one.
+A test sits beside each one. The rules of the look, every token's value and role, and when to use which
+component: [`docs/design-system.md`](../../docs/design-system.md).
 
 ## Actions
 
