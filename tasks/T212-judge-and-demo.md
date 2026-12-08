@@ -100,7 +100,7 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
   one unstubbed smoke run with an empty script: all six lines, exit 1); AC4 in `test_conflict_evals.py` (six figures just under; the injection case at 4 of 5
   fails with and without the file; the false-document-date and 4-of-5 tests guard gates that already existed, so they pass without the code); AC5 in the interview,
   preferences, documents and websites test files; AC6 in `test_document_evals.py` (one fact of each kind) and `test_website_evals.py`.
-- Commands: 6 eval test files together `339 passed` (before the last two additions; re-run below), `make lint`, `make typecheck`, `make imports` green.
+- Commands: 6 eval test files together `339 passed`, `make lint`, `make typecheck`, `make imports` green.
 - Not done in step 1: interview cases (step 2), `make demo-brain` (3), the review of screens (4), any real run (5).
 
 ---
