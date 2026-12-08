@@ -5,8 +5,8 @@ The pure checks of what the model returns are in
 `apps/api/tests/test_preferences_suggest.py`; a wrong business is also the
 tenant-isolation suite's. Here: what the route answers and writes, that the
 suggestion is reviewed like any other (approve, edit and approve, reject), that every
-failure writes nothing but the call's row, and that two presses at once leave one open
-suggestion per field."""
+failure writes nothing but the call's row, that a business has one press at a time
+(429), and that a suggestion reads only its own business's interview and suggestions."""
 
 import asyncio
 import json
@@ -20,12 +20,15 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.modules.llm import (
+    AuthenticationFailed,
     BudgetExceeded,
     LLMError,
     ProviderOverloaded,
+    ProviderTimeout,
     ScriptedLLM,
     scripted_reply,
 )
+from aibos_api.modules.onboarding import preferences
 from aibos_api.modules.onboarding.preferences import (
     DEFAULT_HANDOFF,
     DEFAULT_TOPICS,
@@ -141,6 +144,12 @@ def open_ones(salon: Salon) -> list[dict[str, Any]]:
             "order by created_at, id"
         )
     ]
+
+
+def logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Everything the log holds: each record's message AND its structured fields (what
+    `caplog.text` leaves out)."""
+    return "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
 
 
 def tables(salon: Salon) -> list[list[str]]:
@@ -330,9 +339,13 @@ async def test_what_the_model_leaves_nothing_usable_of_is_no_row(
 @pytest.mark.parametrize(
     ("item", "code"),
     [
-        (ProviderOverloaded("busy"), "model_overloaded"),
-        (BudgetExceeded("over"), "budget_exhausted"),
-        (LLMError("odd"), "model_error"),
+        # The errors' own text holds the owner's words, as a real SDK error can echo
+        # the request: it must reach neither the answer nor the log (review Q3).
+        (ProviderOverloaded(f"busy {SECRET}"), "model_overloaded"),
+        (ProviderTimeout(f"slow {SECRET}"), "model_timeout"),
+        (AuthenticationFailed(f"no key {SECRET}"), "model_unavailable"),
+        (BudgetExceeded(f"over {SECRET}"), "budget_exhausted"),
+        (LLMError(f"odd {SECRET}"), "model_error"),
         (scripted_reply("this is not json"), "model_invalid_output"),
     ],
 )
@@ -360,10 +373,40 @@ async def test_a_failed_call_writes_nothing_but_its_row_and_the_button_works_aga
             f"preferences_suggest:{VERSION}:"
         )
         assert not calls(salon)[0].endswith(":ok")
-        assert SECRET not in caplog.text and CASUAL not in caplog.text
+        assert SECRET not in logged(caplog) and CASUAL not in logged(caplog)
+        assert f"'code': '{code}'" in logged(caplog) or code == "model_invalid_output"
+        assert SECRET not in failed.text
         again = (await press(salon)).json()
         assert again["reason"] == "suggested"
         assert len(open_ones(salon)) == 1
+
+
+async def test_a_call_that_never_answers_is_stopped_by_the_backstop(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The port may write neither a row nor a log line when the wait itself is cut: the
+    route's own 60 s limit (made short here) answers `model_timeout` and logs a code."""
+    model = ScriptedLLM([answer(tone="קליל")])
+
+    async def never(request: Any, model_name: str) -> Any:
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(model._script, "send", never)
+    monkeypatch.setattr(preferences, "CALL_SECONDS", 0.05)
+    caplog.set_level(logging.DEBUG)
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        interview(salon, f"{CASUAL} {SECRET}")
+        before = tables(salon)
+        slow = await press(salon, ok=None)
+        assert refused(slow) == (502, "model_failed", [(["model"], "model_timeout")])
+        assert tables(salon) == before
+        assert "'code': 'model_timeout'" in logged(caplog)
+        assert SECRET not in logged(caplog)
+        assert not preferences.GATE.held(salon.id)
 
 
 async def test_with_no_model_and_something_to_ask_the_answer_is_503(
@@ -376,6 +419,34 @@ async def test_with_no_model_and_something_to_ask_the_answer_is_503(
         gone = await press(salon, ok=None)
         assert refused(gone) == (503, "model_unavailable", [])
         assert tables(salon) == before
+
+
+async def test_a_business_has_one_press_at_a_time_a_second_gets_429(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    model = ScriptedLLM([answer(tone="חם"), answer(tone="רשמי")])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        interview(salon, CASUAL)
+        before = tables(salon)
+        preferences.GATE.enter(salon.id)  # a press of this business is running
+        try:
+            busy = await press(salon, ok=None)
+            assert refused(busy) == (429, "preferences_suggest_busy", [])
+            assert busy.headers["retry-after"] == preferences.RETRY_AFTER_SECONDS
+            assert model.requests == [] and tables(salon) == before
+            # The role is checked first: a reader is told 403, not that a press runs.
+            viewer = Salon(http, throwaway, auth_users[1], "viewer")
+            assert refused(await press(viewer, ok=None)) == (403, "forbidden", [])
+        finally:
+            preferences.GATE.leave(salon.id)
+        # Another business is not held up, and the slot is free again at once.
+        other = Salon(http, throwaway, auth_users[0], "owner")
+        interview(other, CASUAL)
+        assert (await press(other)).json()["reason"] == "suggested"
+        assert (await press(salon)).json()["reason"] == "suggested"
+        assert not preferences.GATE.held(salon.id)
+        assert len(open_ones(salon)) == 1
 
 
 async def test_two_presses_at_once_leave_one_open_suggestion_per_field(
@@ -391,13 +462,49 @@ async def test_two_presses_at_once_leave_one_open_suggestion_per_field(
         salon = Salon(http, throwaway, auth_users[0], "owner")
         interview(salon, CASUAL)
         one, two = await asyncio.gather(
-            salon.call("POST", ROUTE), salon.call("POST", ROUTE)
+            salon.call("POST", ROUTE, ok=None), salon.call("POST", ROUTE, ok=None)
         )
-        assert {one.status_code, two.status_code} == {200}
-        reasons = sorted(r.json()["reason"] for r in (one, two))
-        assert reasons == ["nothing_to_suggest", "suggested"]
+        # Which of the two is refused is timing; one open suggestion is not.
+        assert {one.status_code, two.status_code} <= {200, 429}
         (only,) = open_ones(salon)
         assert only["status"] == "proposed"
+        assert not preferences.GATE.held(salon.id)
+
+
+# --- one user, two salons: a suggestion reads only its own business (review Q1) -------
+
+
+async def test_a_suggestion_reads_only_its_own_businesss_interview_and_suggestions(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """RLS shows the owner EVERY salon she belongs to, so only the `business_id` filter
+    of the reads keeps salon B's words out of salon A's suggestion."""
+    marker = "SALON-B-MARKER-8812"
+    model = ScriptedLLM([answer(tone="חם")])
+    async with served(throwaway, model) as http:
+        a = Salon(http, throwaway, auth_users[0], "owner")
+        b = Salon(http, throwaway, auth_users[0], "owner")
+        interview(b, f"{CASUAL} {marker}", TOURISTS)
+        # A has no interview: B's words must not make one.
+        assert (await press(a)).json()["reason"] == "no_interview"
+        assert model.requests == [] and open_ones(a) == []
+        # B holds an open suggestion for every field: A's own are still all wanted.
+        b.target.sql(
+            "insert into public.proposals (business_id, kind, status, source, "
+            "suggested, quote) "
+            f"values ('{b.id}', 'preferences', 'proposed', 'interview', "
+            '\'{"tone": "x", "reply_length": "short", "greeting": "y", '
+            '"languages": ["he", "en"], "topics_to_avoid": "z", '
+            '"handoff_rules": "w"}\', null)'
+        )
+        interview(a, "היי, מספרה קטנה")
+        made = (await press(a)).json()
+        assert made["reason"] == "suggested"
+        body = str(model.requests[0].messages[0].content)
+        assert marker not in body and "דוברי אנגלית" not in body
+        assert "<wanted>\ntone, reply_length, greeting, languages, " in body
+        (row,) = open_ones(a)
+        assert row["suggested"]["tone"] == "חם"
 
 
 # --- criterion 8: roles ---------------------------------------------------------------
