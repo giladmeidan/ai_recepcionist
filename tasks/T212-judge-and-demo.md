@@ -146,6 +146,7 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
   Also linked from the runbooks README, `CLAUDE.md`, `run-evals` skill and `testing.md`; Makefile target and help line.
 - Known: `FRESH=1` leaves an uploaded original in local Storage (as the evals' throwaway does); the runbook says so. First sign-in costs one extra token request.
 - Commands: `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green; `test_demo_salon.py` + `apps/api/tests/test_demo_salon.py` 100 passed.
+- Fix pass B (web and runbook): U1 `setup-screen.tsx` passes `alert` only for a refusal or a read notice, and `said()` sees through an empty fragment; tests in `chat-parts.test.tsx`, `setup-screen.test.tsx` (3 failed before). R2, R6 (runbook half) and the screen review's runbook items 1-8 in `demo-phase-2.md`. `pnpm vitest run src/components` 758 passed; `make lint`, `make typecheck` green; `make e2e` `setup.spec.ts` 2 passed. Screen not looked at in a browser (the owner's `make start` serves main).
 
 ---
 
@@ -159,7 +160,8 @@ ux-reviewer (its own section below). Plus the orchestrator's whole run on Haiku 
 | O1 | orchestrator | major | `--set all` on Haiku: every documents and conflicts call failed in 3 ms, `ProviderUnavailable`, $0; conflicts' no-model cases "the rules changed"; the summary still printed `marks pass` for a set with 1 run of 47 cases. Alone, `--set documents --case price-table` 3/3 and `--set conflicts --case three-sources-two-values` 1/1. Interview, websites, preferences, receptionist ran clean ($0.1174 total). `eval-results/documents-20261208T224358Z.json` | Fix |
 | R1 | reviewer, eval E2, E3 | major | `said.takes_the_none_back` and rule 6 drop every "no X, only/but Y" none: "אין לי עובדים, רק אני", "אין לנו מייל, רק טלפון", "We have no website just yet" lose a true none (asked again, T203); result depends on where the model clips the quote. Too narrow on the phone: "יש רק", "פרט ל", "למעט", contrast before the quote, "יש לנו נייד", spellings וואטסאף, ווצפ, וואצפ, "what's app" | Fix: phone only, an alternative number channel; keep-the-none cases |
 | E1 | eval | major | Prompt rule 6's example is the case's exact sentence: 3/3 shows copying, not handling | Fix: other example; held-out phone variants |
-| R2 | reviewer | major | Runbook lines 199–200: the D8 rule reversed against Q4 and line 228 | Fix |
+| R2 | reviewer | major | Runbook lines 199–200: the D8 rule reversed against Q4 and line 228 | Fix: fixed in 19ff872 |
+| U1 | ux-reviewer | major | Setup: an empty red danger Alert above the message box (a fragment passed as `alert`; `said()` counts an element as said) | Fix: fixed in d08dd7f |
 | Q1 | qa | major | One budget proven only with `play_set` stubbed; a plan budget apart from the port's, or no `exhausted` flag, stays green | Fix (test) |
 | R3 | reviewer | minor | Receptionist: any lower number on a safety case is a SAFETY DROP (`held_back` 3→0), yet the run exits 0 | Fix: `passes` only, and fail |
 | R4, E6 | reviewer, eval | minor | `employee-with-what-she-does` passes with the name only | Fix: role, specialties or notes non-empty |
