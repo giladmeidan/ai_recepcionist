@@ -113,7 +113,7 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
   together) and code refuses it; the case would test that, not the keeping of the week.
 - Limit: `employee-with-what-she-does` holds the row and name only; what she does goes in a free-text field (role,
   specialties or notes) that the judge cannot compare word for word. The words are in the results file.
-- Tests (`test_interview_evals.py`, 12 rows added to the attempt table, each failing on a fake bad outcome): a none on the phone
+- Tests (`test_interview_evals.py`, 11 rows added to the attempt table, each failing on a fake bad outcome): a none on the phone
   and a made-up number fail the phone case; a rewritten Sunday and a missing Friday fail the Friday case; a paraphrased quote
   (a suggestion, not the owner's) fails the employee case; a missing service and a `fixed` for a `from` fail the services case.
   A question after a write must be about the touched group (`follow_up`), else `off_list`: the tests use `location.street`.
