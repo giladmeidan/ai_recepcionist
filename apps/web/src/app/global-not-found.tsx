@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { buttonVariants, cn } from "@aibos/ui";
 import { AppShell } from "../components/app-shell";
+import { GlobeIcon } from "../components/auth-icons";
 import { NotFoundView } from "../components/not-found-view";
 import { getDirection } from "../i18n/direction";
 import { localeFromHeader } from "../i18n/locale";
@@ -29,14 +30,16 @@ export default async function GlobalNotFound() {
         <AppShell
           productName={messages.Header.productName}
           headerEnd={
-            // Home page of the other language; the path of a missing page has no counterpart.
+            // Home page of the other language; the path of a missing page has no counterpart. It looks
+            // like the language switch (T217): a ghost button with the globe.
             <Link
               href={getPathname({ href: "/", locale: other })}
               hrefLang={other}
               lang={other}
-              className={cn(buttonVariants({ variant: "secondary" }))}
+              className={cn(buttonVariants({ variant: "ghost" }), "gap-2 px-3")}
             >
-              {messages.LocaleSwitch.names[other]}
+              <GlobeIcon />
+              <span>{messages.LocaleSwitch.names[other]}</span>
             </Link>
           }
         >

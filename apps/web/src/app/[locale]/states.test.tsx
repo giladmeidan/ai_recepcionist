@@ -107,8 +107,13 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     expect(html).toContain(messages.NotFound.description);
     expect(html).toContain(messages.NotFound.home);
     expect(html).toContain(`href="${homeHref[locale]}"`);
-    // The design's page title: 24 px, weight 500 (also the title of `[locale]/not-found`).
-    expect(html).toMatch(/<h1 class="text-h1">/);
+    // The page title's step (also the title of `[locale]/not-found`); T217: centred under a
+    // decorative tile, the way home the one primary action.
+    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*\bbg-accent\b[^"]*"><svg /);
+    expect(html).toMatch(/<h1 class="[^"]*\btext-h1\b[^"]*">/);
+    expect(new RegExp(`<a [^>]*href="${homeHref[locale]}"[^>]*>`).exec(html)![0]).toContain(
+      "bg-primary",
+    );
   });
 });
 
