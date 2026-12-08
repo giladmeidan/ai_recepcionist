@@ -225,7 +225,10 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     shows("owner");
     form.state = state;
     const regions = [
-      ...(await draw(locale)).matchAll(/<(?:div|p) role="(alert|status)"[^>]*>(.*?)<\//g),
+      // T221: a status message has the cue's decorative info icon before its words.
+      ...(await draw(locale)).matchAll(
+        /<(?:div|p) role="(alert|status)"[^>]*>(?:<svg aria-hidden="true".*?<\/svg>)?(.*?)<\//g,
+      ),
     ].map((region) => [region[1], region[2]]);
     expect(regions).toEqual(
       ["alert", "status"].map((name) => [name, name === role ? esc(text) : ""]),
