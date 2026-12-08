@@ -12,7 +12,8 @@ is never touched.
 
   - No account: it makes one (a sign-up on the local stack) and prints how to start.
   - An account with no business: it only prints.
-  - An account with a business: it WRITES NOTHING and says how to start over.
+  - An account with a business: it WRITES NOTHING, says how to start over, and exits 1
+    (the demo cannot start from an empty list).
   - `--fresh` (`make demo-brain FRESH=1`): removes this one account and its businesses,
     then makes the account again. The removal is the evals' own path (`run_evals.
     remove_accounts`: `docker exec` psql on the local database container, the one
@@ -65,7 +66,7 @@ def remove_account() -> None:
     as the only condition. Local Docker only (checked by the caller)."""
     run_evals: Any = importlib.import_module("run_evals")
     try:
-        run_evals.remove_accounts(f"email = '{DEMO_EMAIL}'")
+        run_evals.remove_accounts(DEMO_EMAIL)
     except (OSError, subprocess.SubprocessError, run_evals.EvalError):
         raise demo_salon.DemoError(
             "Could not remove the demo-brain account. Is Docker running? "
@@ -92,7 +93,8 @@ async def command_brain(
     *,
     fresh: bool,
     remove: Callable[[], None],
-) -> None:
+) -> bool:
+    """True when the account is ready (it has no business); False when it has one."""
     engine = create_engine(settings)
     try:
         factory = create_session_factory(engine)
@@ -141,6 +143,7 @@ async def command_brain(
         term.say("The demo-brain account is there and has no business. Nothing to do.")
     term.say()
     show_start(term)
+    return not count  # a business: the demo cannot start from an empty list (exit 1)
 
 
 def show_start(term: Any) -> None:
@@ -209,7 +212,7 @@ def main(
         term.say("Nothing was done.")
         return 2
     try:
-        asyncio.run(
+        ready = asyncio.run(
             command_brain(settings, transport, term, fresh=args.fresh, remove=remove)
         )
     except demo_salon.DemoError as problem:
@@ -227,7 +230,7 @@ def main(
         term.say(f"\nSomething unexpected went wrong ({type(error).__name__}). ")
         term.say("Run it again; if it repeats, tell the developer.")
         return 1
-    return 0
+    return 0 if ready else 1
 
 
 if __name__ == "__main__":

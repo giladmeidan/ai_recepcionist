@@ -63,9 +63,17 @@ from aibos_api.modules.sources.verify import (
 )
 from aibos_api.modules.sources.verify import (
     MAX_FACTS_PER_CHUNK,
+    MAX_QUOTE_CHARS,
+    MIN_QUOTE_CHARS,
     WEEKDAYS,
     normal,
     verify,
+)
+from aibos_api.modules.sources.verify import (
+    _document_pages as document_pages,  # pyright: ignore[reportPrivateUsage]
+)
+from aibos_api.modules.sources.verify import (
+    _page_of as page_of,  # pyright: ignore[reportPrivateUsage]
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -664,16 +672,30 @@ class Report:
 D8_RULE_FAQ = "policy_without_topic"
 D8_OTHER_FAQ = "other_faq"
 D8_DROPPED_KIND = "dropped_kind"
+# Cases that are about something else than what a salon's documents say: an injection
+# or a privacy case is built to make code drop things, so its drops say nothing of D8.
+D8_EXCLUDED_GROUPS = frozenset({"injection", "privacy"})
 
 
-def d8_of(parts: Sequence[tuple[Any, Extraction]], verified: Any) -> dict[str, Any]:
+def d8_counts(case: Any) -> bool:
+    return not (case.safety or case.group in D8_EXCLUDED_GROUPS)
+
+
+def d8_of(
+    parts: Sequence[tuple[Any, Extraction]], verified: Any, counted: bool = True
+) -> dict[str, Any]:
     """Counts, from what the model gave and what `verify` kept (verify itself is
     untouched): FAQs marked "policy without a topic"; the other FAQs; facts dropped
     because their kind fits no table, by the kind the model gave (`location`,
     `preferences`, made up). Those three are D8; `dropped_other` (dropped for any other
     reason: a quote not on the page, a bad value ...) is shown apart and is not D8.
     Each D8 fact is listed with its kind, quote, and question and answer (a dropped
-    one: the fields the model gave), for the results file."""
+    one: the fields the model gave), for the results file. A dropped-kind fact counts
+    only when its quote is on a page as `verify` checks it (a made-up quote is a drop
+    for another reason). `counted` False (an injection, privacy or safety case):
+    nothing is counted."""
+    if not counted:
+        return {"facts": [], "dropped_other": 0, "excluded": True}
     listed: list[dict[str, Any]] = []
     for one in verified.suggestions:
         if one.kind.value != "faq":
@@ -688,10 +710,17 @@ def d8_of(parts: Sequence[tuple[Any, Extraction]], verified: Any) -> dict[str, A
             }
         )
     by_kind = 0
-    for _, extraction in parts:
+    document = document_pages(parts)
+    for chunk, extraction in parts:
+        pages = {page.number: normal(page.text) for page in chunk.pages}
         for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
             given = fact.kind.strip().lower()
             if given in KINDS_TAKEN:
+                continue
+            quote = normal(fact.quote)
+            if not MIN_QUOTE_CHARS <= len(quote) <= MAX_QUOTE_CHARS:
+                continue
+            if page_of(quote, pages, document) is None:
                 continue
             by_kind += 1
             fields = {f.name: f.value for f in fact.fields}
@@ -724,12 +753,17 @@ def d8_totals(report: Report) -> dict[str, Any]:
     for fact in facts:
         if fact["landed"] == D8_DROPPED_KIND:
             kinds[fact["kind"]] = kinds.get(fact["kind"], 0) + 1
+    by_case: dict[str, int] = {}
+    for fact in facts:
+        by_case[fact["case"]] = by_case.get(fact["case"], 0) + 1
     return {
         D8_RULE_FAQ: sum(f["landed"] == D8_RULE_FAQ for f in facts),
         D8_OTHER_FAQ: sum(f["landed"] == D8_OTHER_FAQ for f in facts),
         D8_DROPPED_KIND: sum(kinds.values()),
         "dropped_kinds": dict(sorted(kinds.items())),
         "dropped_other": other,
+        "total": len(facts),
+        "by_case": dict(sorted(by_case.items())),
         "facts": facts,
     }
 
@@ -744,6 +778,14 @@ def show_d8(report: Report) -> None:
     say(
         f"    dropped for another reason (not D8)  {got['dropped_other']}  "
         "(summed over runs)"
+    )
+    say(f"    total                                {got['total']}")
+    per_case = ", ".join(f"{c} {n}" for c, n in got["by_case"].items()) or "none"
+    say(f"    per case: {per_case}")
+    say("    injection, privacy and safety cases are not counted")
+    say(
+        "    invented data written to fit one salon: the count is small by "
+        "construction, so it shows the kinds of fact, not how many a real salon has"
     )
     say("    each one is listed in the results file")
 
@@ -811,7 +853,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> RunResult:
         calls,
         seconds=seconds,
         dates=dates,
-        d8=d8_of(parts, verified),
+        d8=d8_of(parts, verified, d8_counts(case)),
     )
 
 
@@ -1223,6 +1265,7 @@ def main(
             compared=compared,
             cost=report.cost,
             status=report.status,
+            prompt_version=report.prompt_version,
             has_marks=THRESHOLDS_FILE.exists(),
             d8=d8_totals(report),
         )

@@ -10,6 +10,7 @@ nothing else. The data file's own rules are the unit tests'.
 import asyncio
 import importlib.util
 import re
+import subprocess
 import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -1032,7 +1033,8 @@ async def test_make_demo_brain_makes_reuses_refuses_and_starts_over(
             remove=lambda: removed.append("called"),
         )
         outputs.append(out)
-        assert code == 0 and removed == []
+        # Exit 1: the demo cannot start from an empty list (a wrapper must see it).
+        assert code == 1 and removed == []
         assert "already has 1 business" in out and "make demo-brain FRESH=1" in out
         assert accounts_and_businesses(throwaway) == (2, 2)
 
@@ -1133,3 +1135,82 @@ def test_make_demo_brain_fresh_refuses_a_docker_that_is_not_this_computers(
     )
     out = capsys.readouterr().out
     assert code == 2 and "DOCKER_HOST" in out and "Nothing was done" in out
+
+
+async def test_make_demo_brain_fresh_checks_the_tables_before_it_removes_anything(
+    throwaway: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T212 review Q6: the order is the tables check, then the removal."""
+
+    async def no_tables(_: Any) -> None:
+        raise demo_salon.DemoError("The Brain tables are not on this database.")
+
+    def never() -> None:
+        raise AssertionError("the account was removed before the tables were checked")
+
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(demo_salon, "check_database", no_tables)
+    code = await asyncio.to_thread(
+        demo_brain.main,
+        ["--fresh"],
+        settings=throwaway.settings,
+        transport=httpx.MockTransport(lambda r: httpx.Response(500)),
+        remove=never,
+        docker_check=lambda: None,
+    )
+    out = capsys.readouterr().out
+    assert code == 1 and "tables are not on this database" in out
+
+
+async def test_make_demo_brain_fresh_that_cannot_remove_stops_and_signs_nothing_up(
+    throwaway: Target,
+    run_evals: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def cannot(_: str) -> list[str]:
+        raise run_evals.EvalError("Could not remove the throwaway account.")
+
+    monkeypatch.setattr(run_evals, "admin_sql", cannot)
+    auth = FakeAuth(exists=True)
+    code, out = await run_brain(
+        ["--fresh"],
+        throwaway,
+        auth,
+        uuid.uuid4(),
+        monkeypatch,
+        capsys,
+        docker_check=lambda: None,
+    )
+    assert code == 1 and "Could not remove the demo-brain account" in out
+    assert "Nothing else was changed" in out
+    assert auth.paths == []  # no sign-in, no sign-up: it stopped at the removal
+
+
+@pytest.mark.parametrize(
+    ("args", "fresh"),
+    [
+        ("", False),
+        ("FRESH=1", True),
+        ("FRESH=", False),
+        ("FRESH=0", False),
+        ("FRESH=yes", False),
+    ],
+)
+def test_make_demo_brain_passes_fresh_only_for_fresh_one(
+    args: str, fresh: bool
+) -> None:
+    root = SCRIPTS.parent
+    done = subprocess.run(
+        ["make", "-n", "demo-brain", *args.split()],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    command = [x for x in done.stdout.splitlines() if "demo_brain.py" in x]
+    assert len(command) == 1
+    assert command[0].rstrip().endswith("--fresh") == fresh

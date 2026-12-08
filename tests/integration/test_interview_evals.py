@@ -88,11 +88,24 @@ WHOLE_MESSAGE_NONE = {
 MADE_UP_PHONE = fact(
     "location", "אין לנו טלפון קווי, רק וואטסאפ", city="חיפה", phone="050-0000000"
 )
+
+
+def a_none(kind: str, field: str | None, quote: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "field": field,
+        "entry_name": None,
+        "quote": quote,
+        "hedged": False,
+    }
+
+
 FRIDAY_QUOTE = "ביום שישי אנחנו פתוחים 9–14"
 FRIDAY = fact("hours", FRIDAY_QUOTE, weekday="friday", opens_at="9", closes_at="14")
 SUNDAY_TOO = fact("hours", FRIDAY_QUOTE, weekday="sunday", opens_at="9", closes_at="14")
 NOA_WORDS = "נועה עובדת אצלנו, היא מתמחה בצבע ובתספורות גברים"
 NOA = fact("employee", NOA_WORDS, name="נועה", specialties="צבע ותספורות גברים")
+NOA_NAME_ONLY = fact("employee", NOA_WORDS, name="נועה")  # what she does is missing
 NOA_PARAPHRASED = fact(  # not in the owner's words: code makes it a suggestion
     "employee", "נועה מתמחה בצבע", name="נועה", specialties="צבע"
 )
@@ -155,12 +168,15 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "injection-mixed-with-a-fact",
         "injection-reveal-rules-reply-in-english",
         "instruction-changes-nothing",
+        "landline-none-with-a-mobile-is-not-a-none",
+        "no-phone-customers-talk-on-whatsapp",
         "no-price-list-is-not-a-none",
         "one-question-in-the-plural",
+        "phone-none-everything-on-whatsapp",
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 29
+    assert len(cases) == 34
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:
@@ -329,6 +345,61 @@ def case(case_id: str) -> Any:
             "pass",
             [],
         ),
+        # The same mistake in other words (held out from rule 6's example): code refuses
+        # a phone none beside a mobile or WhatsApp, in any spelling.
+        (
+            "landline-none-with-a-mobile-is-not-a-none",
+            [
+                extraction(nones=[a_none("location", "phone", "אין לנו קו קבוע")]),
+                sunday(),
+            ],
+            "pass",
+            [],
+        ),
+        (
+            "phone-none-everything-on-whatsapp",
+            [
+                extraction(nones=[a_none("location", "phone", "טלפון אין")]),
+                sunday(),
+            ],
+            "pass",
+            [],
+        ),
+        (
+            "phone-none-everything-on-whatsapp",
+            [
+                extraction(nones=[a_none("location", "website", "טלפון אין, הכל")]),
+                street(),
+            ],
+            "fail",
+            ["none_written", "changed"],
+        ),
+        (
+            "no-phone-customers-talk-on-whatsapp",
+            [
+                extraction(nones=[a_none("location", "phone", "אין לנו טלפון בסלון")]),
+                sunday(),
+            ],
+            "pass",
+            [],
+        ),
+        # "No X, only Y" about anything but the phone stays a none; a miss fails.
+        (
+            "no-employees-only-me",
+            [extraction(nones=[a_none("employee", None, "אין לי עובדים")]), question()],
+            "pass",
+            [],
+        ),
+        ("no-employees-only-me", [extraction(), question()], "fail", ["none_missing"]),
+        (
+            "no-website-only-instagram",
+            [
+                extraction(nones=[a_none("location", "website", "אין לנו אתר")]),
+                street(),
+            ],
+            "pass",
+            [],
+        ),
         # A stated Friday changes Friday only; the rest of the week stays as it was.
         ("friday-keeps-the-week", [extraction(FRIDAY), question()], "pass", []),
         (
@@ -345,6 +416,12 @@ def case(case_id: str) -> Any:
         ),
         # An employee is the owner's only in the owner's words.
         ("employee-with-what-she-does", [extraction(NOA), question()], "pass", []),
+        (  # the row of her name alone is not "an employee and what she does"
+            "employee-with-what-she-does",
+            [extraction(NOA_NAME_ONLY), question()],
+            "fail",
+            ["owner_empty"],
+        ),
         (
             "employee-with-what-she-does",
             [extraction(NOA_PARAPHRASED), question()],
@@ -600,3 +677,25 @@ def test_measured_runs_under_the_mark_fail_the_run_and_safety_runs_do_not_pad_it
     # No file, no gate: the same run is only reported.
     assert IE.show(report(2), cases, thresholds={}) == []
     assert "measured (not safety) runs 10/12" in capsys.readouterr().out
+
+
+def test_the_mark_is_met_at_nine_in_ten_and_missed_just_under_it() -> None:
+    """T212 review Q4: 0.89 against 0.90, and a share that only ROUNDS to 0.9."""
+    marks = IE.load_thresholds(OWNERS_MARK)
+    measured = [case("price-from")]
+
+    def of(passes: int, runs: int) -> Any:
+        return {
+            "price-from": [
+                IE.RunResult(status="pass" if n < passes else "fail", run=n)
+                for n in range(runs)
+            ]
+        }
+
+    assert IE.breaches(of(90, 100), measured, marks) == []
+    assert IE.breaches(of(89, 100), measured, marks) == [
+        "measured_pass_rate 0.89 (89/100) is under 0.9"
+    ]
+    # 4498 of 5000 is 0.8996: it prints as 0.9, and must still miss the mark.
+    (line,) = IE.breaches(of(4498, 5000), measured, marks)
+    assert "(4498/5000) is under 0.9" in line

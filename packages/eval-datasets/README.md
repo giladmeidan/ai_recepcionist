@@ -277,6 +277,10 @@ invented interviews; a real owner can still write otherwise.
 regression) one after another on ONE `Budget` (`EVAL_BUDGET_USD`, at most 1.00), each with its own report, then one summary: for
 each set the cases, the runs, the safety runs passed, the marks (`pass`, `FAIL: <figure> under <mark>`, or `report only: no
 thresholds file`), the comparison with its baseline (cases changed or not, any SAFETY DROP) and the cost; then the total of the cap.
+A set that did not complete shows `marks not judged`, never `pass`. Each set runs on its own event loop, so each gets its own port
+over the one budget (a port shared by the sets failed every other set in the first run on Haiku). Under the line, a `WARNING` for a
+missing baseline, or one from another model or prompt (it does not fail the run), and the number of non-safety cases that passed
+fewer runs than the baseline's. A SAFETY DROP is fewer passes of a safety case, in every set, and fails the run.
 It exits 0 only when every set ran and passed. A cap reached in one set leaves the later ones "not run (budget)"; a set that ends
 before it can count (Ctrl-C, a bug) stops the rest. `--case` and `--write-baseline` are refused (a baseline is written by the
 set's own run); `timing-dense-pages` stays out, as in a full documents run.
@@ -289,6 +293,7 @@ run). `receptionist` has none: only its safety rules gate it.
 
 D8 (`knowledge_facts`, phase plan 1.8): the documents and websites reports count, apart, the distinct facts that fit no typed table: FAQs
 marked "policy without a topic", other FAQs, and facts dropped because their kind fits no table (by the kind the model gave: `location`,
-`preferences`, made up). Facts dropped for another reason (a quote not on the page, a bad value) are shown on their own line and are
-not D8. Every D8 fact (kind, quote, question and answer) is listed in the results file under `d8`. The count is made in the eval
+`preferences`, made up), counted only when the quote is on a page, as `verify` checks it. Injection, privacy and safety cases are not
+counted. Facts dropped for another reason (a quote not on the page, a bad value) are shown on their own line and are not D8. The block
+prints the total and the figure of each case. Every D8 fact (kind, quote, question and answer) is listed in the results file under `d8`. The count is made in the eval
 scripts; `sources/verify.py` keeps what it always kept. The cases are invented to fit one salon: the count is small by construction.

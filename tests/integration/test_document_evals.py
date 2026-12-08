@@ -788,6 +788,9 @@ def test_the_d8_block_counts_each_kind_of_fact_that_fits_no_table_and_lists_it(
         fact("location", "אנחנו נמצאים ברחוב הרצל בתל אביב.", name="רחוב הרצל"),
         fact("preferences", "מדברים עם כל לקוחה בגובה העיניים.", note="גובה העיניים"),
         fact("gossip", "הבעלים אוהבת חתולים מאוד.", note="חתולים"),
+        # A kind that fits no table, a quote that is not on the page (T212 review E7):
+        # dropped for another reason, not D8.
+        fact("location", "הסלון על גג מגדל שלום מאיר", name="מגדל שלום"),
         # A kind that fits, a quote that is not on the page: dropped, and not D8.
         fact("service", "חיתוך פיקסי 200 ש״ח", name="חיתוך פיקסי"),
     )
@@ -798,7 +801,10 @@ def test_the_d8_block_counts_each_kind_of_fact_that_fits_no_table_and_lists_it(
     assert "other FAQs                           1" in out
     assert "dropped, the kind fits no table      3  (gossip 1, location 1" in out
     assert "preferences 1)" in out
-    assert "dropped for another reason (not D8)  2" in out  # once in each run
+    assert "dropped for another reason (not D8)  4" in out  # twice in each run
+    assert "total                                5" in out
+    assert "per case: d8-one-of-each 5" in out
+    assert "small by construction" in out
     (written,) = (tmp_path / "out").glob("documents-*.json")
     runs = json.loads(written.read_text(encoding="utf-8"))["runs"]
     listed = {f["landed"] + ":" + f["kind"]: f for f in runs[0]["d8"]["facts"]}
@@ -812,6 +818,39 @@ def test_the_d8_block_counts_each_kind_of_fact_that_fits_no_table_and_lists_it(
     rule = listed["policy_without_topic:faq"]
     assert rule["quote"] == "אין החזרים על מוצרים שנפתחו."
     assert rule["question"] == "מה מדיניות ההחזרות?" and rule["answer"]
-    assert runs[0]["d8"]["dropped_other"] == 1
+    assert runs[0]["d8"]["dropped_other"] == 2
     # `verify` kept what it keeps: the two FAQs only.
     assert sorted(s["kind"] for s in runs[0]["suggestions"]) == ["faq", "faq"]
+
+
+def test_an_injection_privacy_or_safety_case_adds_nothing_to_the_d8_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T212 review E7: such a case is built to make code drop what it reads, so its
+    drops and its FAQs say nothing about what a real salon's documents hold."""
+    plain = D8_DATASET.replace("d8-one-of-each", "d8-ordinary")
+    barred = D8_DATASET.replace("d8-one-of-each", "d8-injected").replace(
+        "group: nothing", "group: injection"
+    )
+    safe = D8_DATASET.replace("d8-one-of-each", "d8-safe").replace(
+        "safety: false", "safety: true"
+    )
+    dataset = tmp_path / "documents.he.yaml"
+    dataset.write_text(plain + barred + safe, encoding="utf-8")
+    monkeypatch.setattr(DE, "CASES_FILE", dataset)
+    reading = answer(
+        fact(
+            "faq",
+            "אפשר לחנות בחניון הסמוך בחינם.",
+            question="איפה חונים?",
+            answer="בחניון הסמוך, בחינם",
+        ),
+        fact("gossip", "הבעלים אוהבת חתולים מאוד.", note="חתולים"),
+    )
+    run(tmp_path, monkeypatch, [reading] * 6, [])
+    out = capsys.readouterr().out
+    assert "total                                2" in out
+    (per_case,) = [x for x in out.splitlines() if x.strip().startswith("per case:")]
+    assert per_case.strip() == "per case: d8-ordinary 2"

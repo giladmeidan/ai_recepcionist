@@ -1029,6 +1029,7 @@ def main(
             compared=compared,
             cost=report.cost,
             status=report.status,
+            prompt_version=report.prompt_version,
             has_marks=THRESHOLDS_FILE.exists(),
         )
     bad = report.status != "complete" or bool(failed)

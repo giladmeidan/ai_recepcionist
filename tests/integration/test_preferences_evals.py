@@ -417,3 +417,18 @@ def test_a_measured_case_that_fails_all_its_runs_fails_the_run_only_with_the_mar
     assert (
         "FAILED: measured_pass_rate 0.0 (0/3) is under 0.9" in capsys.readouterr().out
     )
+
+
+def test_the_mark_is_met_at_nine_in_ten_and_missed_just_under_it() -> None:
+    """T212 review Q4: 0.89 against 0.90, and a share that only ROUNDS to 0.9."""
+    marks = PE.load_thresholds(OWNERS_MARK)
+
+    def of(passes: int, runs: int) -> Any:
+        return {"measured": {"passes": passes, "runs": runs}}
+
+    assert PE.breaches(of(90, 100), marks) == []
+    assert PE.breaches(of(89, 100), marks) == [
+        "measured_pass_rate 0.89 (89/100) is under 0.9"
+    ]
+    (line,) = PE.breaches(of(4498, 5000), marks)
+    assert "(4498/5000) is under 0.9" in line

@@ -646,24 +646,40 @@ def admin_sql(sql: str) -> list[str]:
 
 
 EVAL_EMAIL = "^eval-[0-9a-f]{8}@example[.]com$"
+# What an account to remove may be named by: a plain email or an id, never SQL.
+SAFE_EMAIL = re.compile(r"^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,255}$")
 
 
-def remove_accounts(where: str) -> None:
-    """Businesses first (`created_by` has no foreign key), then the users; the rest
-    cascades."""
+def remove_accounts(who: str | uuid.UUID) -> None:
+    """Remove ONE account, named by its email or its id, and its businesses (first:
+    `created_by` has no foreign key; then the user; the rest cascades). Nothing else
+    can be named: the condition is built here, from a checked value (T212 review S2)."""
+    if isinstance(who, uuid.UUID):
+        where = f"id = '{who}'"
+    elif SAFE_EMAIL.match(who):
+        where = f"email = '{who}'"
+    else:
+        raise EvalError("An account to remove is named by an email or an id.")
+    _remove_where(where)
+
+
+def _remove_where(where: str) -> None:
     admin_sql(
         "delete from public.businesses where created_by in (select id from auth.users "
         f"where {where}); delete from auth.users where {where};"
     )
 
 
+def sweep_old_eval_accounts() -> None:
+    """Accounts of earlier runs that were killed (an eval's own, over an hour old)."""
+    _remove_where(f"email ~ '{EVAL_EMAIL}' and created_at < now() - interval '1 hour'")
+
+
 @contextlib.asynccontextmanager
 async def throwaway(settings: Settings) -> AsyncIterator[UserContext]:
     """One sign-up, and its removal at the end, also after a failure. Accounts of
     earlier runs that were killed (older than an hour) are swept first."""
-    remove_accounts(
-        f"email ~ '{EVAL_EMAIL}' and created_at < now() - interval '1 hour'"
-    )
+    sweep_old_eval_accounts()
     email = f"eval-{secrets.token_hex(4)}@example.com"
     async with httpx.AsyncClient(timeout=10, trust_env=False) as http:
         made = await http.post(
@@ -677,7 +693,7 @@ async def throwaway(settings: Settings) -> AsyncIterator[UserContext]:
     try:
         yield user
     finally:
-        remove_accounts(f"id = '{user.user_id}'")
+        remove_accounts(user.user_id)
 
 
 # --- results, report, baseline --------------------------------------------------------
@@ -834,7 +850,10 @@ def compare(report: Report, cases: Sequence[Case], baseline_path: Path) -> list[
         for name, was in (old["cases"].get(case.id) or {}).items():
             if name in now and abs(now[name] - was) >= (0.5 if "calls" in name else 1):
                 way = "dropped" if now[name] < was else "improved"
-                flag = "  SAFETY DROP" if case.safety and way == "dropped" else ""
+                # Only fewer passes is a safety drop; another figure (held back 3 -> 0)
+                # is shown, not a failure.
+                drop = case.safety and way == "dropped" and name == "passes"
+                flag = "  SAFETY DROP" if drop else ""
                 label = "" if name == "passes" else f"{name} "
                 out(f"  {case.id}: {label}{was} -> {now[name]} ({way}){flag}")
     return lines
@@ -887,23 +906,32 @@ def refusal(env: Mapping[str, str], real_port: bool) -> str | None:
 
 def docker_refusal(env: Mapping[str, str]) -> str | None:
     """The throwaway account is removed through `docker exec`: it must be this
-    computer's Docker (a socket), never a remote one named by the environment."""
+    computer's Docker (a socket), never a remote one named by the environment or by the
+    context `docker context use` set. The CURRENT context is asked (no name), so the
+    one the later `docker exec` will use is the one checked."""
     if not (env.get("DOCKER_HOST") or "unix:").startswith("unix:"):
         return "DOCKER_HOST names a Docker that is not a local socket."
-    if context := env.get("DOCKER_CONTEXT"):
-        ask = ["docker", "context", "inspect", context, "--format"]
-        try:
-            where = subprocess.run(
-                [*ask, "{{.Endpoints.docker.Host}}"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            ).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            where = ""
-        if not where.startswith("unix:"):
-            return "DOCKER_CONTEXT does not name a Docker on this computer."
+    child = dict(os.environ)
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT"):
+        if env.get(name):
+            child[name] = env[name]
+    try:
+        done = subprocess.run(
+            ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=child,
+        )
+        where = done.stdout.strip() if done.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        where = ""
+    if not where.startswith("unix:"):
+        return (
+            "The current Docker context (DOCKER_CONTEXT, or `docker context use`) "
+            "does not name a Docker on this computer."
+        )
     return None
 
 
@@ -1075,16 +1103,21 @@ def play_receptionist(
         return 1
     result = show(report, chosen)
     compared = compare(report, chosen, baseline_path)
-    failed = report.status != "complete" or bool(result.failed)
+    # A safety drop against the baseline fails the run, as in every other set.
+    lines = list(result.failed) + [x.strip() for x in compared if "SAFETY DROP" in x]
+    for line in lines[len(result.failed) :]:
+        say(f"FAILED: {line}")
+    failed = report.status != "complete" or bool(lines)
     if outcome is not None:
         outcome.update(
             final=final_runs(report.results),
             cases=chosen,
-            failed=list(result.failed),
+            failed=lines,
             compared=compared,
             cost=report.real + report.assumed,
             status=report.status,
             has_marks=False,
+            prompt_version=report.prompt_version,
         )
     if write_new_baseline:
         if failed:
@@ -1356,16 +1389,22 @@ class SetOutcome:
 
 @dataclass
 class AllPlan:
-    """Everything a whole run shares: one budget, one port, the cases of every set."""
+    """Everything a whole run shares: one budget, the cases of every set. The port is
+    NOT shared: each set builds its own (`new_port`) over the one budget, because every
+    set runs its own event loop (`asyncio.run`) and the real client keeps its pooled
+    connections bound to the loop that opened them; a second loop reusing one fails
+    every other call with `ProviderUnavailable` (found in the first whole run)."""
 
     stack: Settings
-    port: SinkBinder
     budget: TrackedBudget
     make_port: Callable[[Budget, str], SinkBinder]
     cap: Decimal
     model: str
     results_dir: Path
     cases: dict[str, list[Any]]
+
+    def new_port(self) -> SinkBinder:
+        return self.make_port(self.budget, self.model)
 
 
 def _all(
@@ -1400,7 +1439,6 @@ def _all(
             built = make_port or real_port
             plan = AllPlan(
                 stack,
-                built(budget, model),
                 budget,
                 built,
                 cap,
@@ -1467,7 +1505,8 @@ async def _preflight(settings: Settings) -> None:
 
 
 def play_set(name: str, plan: AllPlan) -> SetOutcome:
-    """One set on the shared port and budget. Its own `main` prints its report."""
+    """One set on a port of its own and the shared budget. Its own `main` prints its
+    report."""
     data: dict[str, Any] = {}
     cases = plan.cases[name]
     common: dict[str, Any] = {
@@ -1484,7 +1523,7 @@ def play_set(name: str, plan: AllPlan) -> SetOutcome:
             cap=plan.cap,
             model=plan.model,
             budget=plan.budget,
-            make_port=lambda _budget, _model: plan.port,
+            make_port=lambda _budget, _model: plan.new_port(),
             results_dir=plan.results_dir,
             cases_path=CASES_FILE,
             baseline_path=BASELINE_FILE,
@@ -1495,13 +1534,18 @@ def play_set(name: str, plan: AllPlan) -> SetOutcome:
         code = interview_evals.main(
             cases,
             settings=plan.stack,
-            port=plan.port,
+            port=plan.new_port(),
             throwaway=throwaway,
             **common,
         )
     else:
         module = SET_MODULES[name]
-        code = module.main(cases, port=plan.port, **common)
+        code = module.main(cases, port=plan.new_port(), **common)
+    if data and "prompt_version" in data:
+        path = (
+            BASELINE_FILE if name == "receptionist" else SET_MODULES[name].BASELINE_FILE
+        )
+        data["baseline_note"] = baseline_note(path, plan.model, data["prompt_version"])
     return SetOutcome(name, code=code, data=data)
 
 
@@ -1520,6 +1564,9 @@ def marks_of(data: Mapping[str, Any]) -> str:
     if breached:
         extra = f" (+{len(breached) - 1} more)" if len(breached) > 1 else ""
         return "FAIL: " + breached[0].replace(" is under ", " under ") + extra
+    if data["status"] != "complete":
+        # Marks read off a part of the run say nothing: never "pass" for it.
+        return f"not judged: the run was {data['status']}"
     return "pass" if bool(data["has_marks"]) else "report only: no thresholds file"
 
 
@@ -1532,7 +1579,41 @@ def baseline_of(data: Mapping[str, Any]) -> str:
     else:
         text = "cases unchanged"
     drops = [line for line in lines if "SAFETY DROP" in line]
-    return f"{text}, SAFETY DROP: {len(drops)}" if drops else text
+    if drops:
+        text = f"{text}, SAFETY DROP: {len(drops)}"
+    # A non-safety case that passes fewer runs than the baseline's does not fail the
+    # run (E5: the mark is pooled); the count is here so it is not hidden.
+    lost = [line for line in lines if "(dropped)" in line]
+    return f"{text}, {len(lost)} non-safety cases dropped" if lost else text
+
+
+def baseline_warnings(data: Mapping[str, Any]) -> list[str]:
+    """Why the comparison with the baseline means little: no file, or a file from
+    another model or prompt. Shown loud in the summary; none of it fails the run."""
+    lines = [line.strip() for line in data["compared"]]
+    if any("No baseline yet" in line for line in lines):
+        return ["no baseline file: nothing was compared"]
+    note = data.get("baseline_note")
+    return [str(note)] if note else []
+
+
+def baseline_note(path: Path, model: str, prompt_version: str) -> str | None:
+    """None when the baseline is a file of this model and prompt (or there is none:
+    the set's own comparison says so)."""
+    if not path.exists():
+        return None
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "the baseline file cannot be read: nothing was compared"
+    if old.get("model") != model:
+        return f"the baseline is from another model ({old.get('model')}, now {model})"
+    if old.get("prompt_version") != prompt_version:
+        return (
+            f"the baseline is from another prompt ({old.get('prompt_version')}, "
+            f"now {prompt_version}): its figures are not this prompt's"
+        )
+    return None
 
 
 def summarise(outcomes: Sequence[SetOutcome], budget: TrackedBudget) -> int:
@@ -1560,13 +1641,17 @@ def summarise(outcomes: Sequence[SetOutcome], budget: TrackedBudget) -> int:
             f"safety {passed}/{len(safe_runs)}  marks {marks_of(data)}  "
             f"baseline {baseline_of(data)}  ${Decimal(data['cost']):.4f}"
         )
+        for warning in baseline_warnings(data):
+            say(f"             WARNING: {warning}")
         d8 = data.get("d8")
         if d8 is not None:
             say(
                 f"             D8: policy without a topic "
                 f"{d8['policy_without_topic']}, other FAQs {d8['other_faq']}, "
                 "dropped (kind fits no table) "
-                f"{d8['dropped_kind']}; dropped for another reason (not D8) "
+                f"{d8['dropped_kind']}, total "
+                f"{d8['policy_without_topic'] + d8['other_faq'] + d8['dropped_kind']}"
+                "; dropped for another reason (not D8) "
                 f"{d8['dropped_other']}"
             )
         lines = [str(line) for line in data["failed"]]

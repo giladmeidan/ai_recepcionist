@@ -436,8 +436,9 @@ def breaches(got: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[str]
     passes, total = got["measured"]["passes"], got["measured"]["runs"]
     if wanted is None or not total:
         return []
-    rate = round(passes / total, 3)
-    if rate < wanted:
+    # The exact share against the mark: 0.8996 must not round up to 0.9 and pass.
+    if passes / total < wanted:
+        rate = round(passes / total, 3)
         return [f"measured_pass_rate {rate} ({passes}/{total}) is under {wanted}"]
     return []
 
@@ -608,6 +609,7 @@ def main(
             compared=compared,
             cost=report.cost,
             status=report.status,
+            prompt_version=report.prompt_version,
             has_marks=THRESHOLDS_FILE.exists(),
         )
     bad = report.status != "complete" or bool(failed)

@@ -38,8 +38,14 @@ from aibos_api.modules.llm import (
     ToolCall,
     scripted_reply,
 )
-from aibos_api.modules.llm.fake import ScriptItem
+from aibos_api.modules.llm.fake import (
+    ScriptItem,
+)
+from aibos_api.modules.llm.fake import (
+    _ScriptBackend as ScriptBackend,  # pyright: ignore[reportPrivateUsage]
+)
 from aibos_api.modules.llm.port import Usage
+from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist.models import (
     ActionRecord,
     ChoiceOption,
@@ -1388,9 +1394,96 @@ def test_it_refuses_a_docker_that_is_not_on_this_computer(
     assert code == 2 and ported == [] and "DOCKER" in capsys.readouterr().out
 
 
-def test_a_local_docker_socket_is_not_refused() -> None:
-    assert RE.docker_refusal({"DOCKER_HOST": "unix:///var/run/docker.sock"}) is None
-    assert RE.docker_refusal({}) is None
+def docker_says(
+    monkeypatch: pytest.MonkeyPatch, host: str, code: int = 0
+) -> list[list[str]]:
+    """`docker context inspect` answering `host`; the commands it was asked."""
+    asked: list[list[str]] = []
+
+    def fake(cmd: list[str], **_: Any) -> Any:
+        asked.append(cmd)
+        return SimpleNamespace(returncode=code, stdout=host + "\n")
+
+    monkeypatch.setattr(RE.subprocess, "run", fake)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("host", "refused"),
+    [
+        ("unix:///var/run/docker.sock", False),
+        ("unix:///Users/me/.docker/run/docker.sock", False),
+        ("tcp://10.0.0.5:2375", True),
+        ("ssh://me@far", True),
+        ("npipe:////./pipe/docker_engine", True),
+        ("", True),
+    ],
+)
+def test_the_current_docker_context_must_be_a_local_socket(
+    host: str, refused: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T212 review S1: `docker context use far` is not in the environment, so the
+    CURRENT context is asked (no name) and must be a socket."""
+    asked = docker_says(monkeypatch, host)
+    reason = RE.docker_refusal({})
+    assert (reason is not None) == refused
+    assert (
+        asked
+        and "inspect" in asked[0]
+        and asked[0][-2:]
+        == [
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+        ]
+    )  # no context name in the command
+    if refused:
+        assert "Docker context" in reason  # type: ignore[operator]
+
+
+def test_a_docker_that_cannot_be_asked_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docker_says(monkeypatch, "unix:///var/run/docker.sock", code=1)
+    assert RE.docker_refusal({}) is not None
+
+    def gone(*_: Any, **__: Any) -> Any:
+        raise FileNotFoundError("docker")
+
+    monkeypatch.setattr(RE.subprocess, "run", gone)
+    assert RE.docker_refusal({}) is not None
+    assert RE.docker_refusal({"DOCKER_HOST": "tcp://far:2375"}) is not None
+
+
+def test_a_context_named_by_the_environment_is_the_one_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake(cmd: list[str], **kw: Any) -> Any:
+        seen.update(kw)
+        return SimpleNamespace(returncode=0, stdout="unix:///var/run/docker.sock")
+
+    monkeypatch.setattr(RE.subprocess, "run", fake)
+    assert RE.docker_refusal({"DOCKER_CONTEXT": "colima"}) is None
+    assert seen["env"]["DOCKER_CONTEXT"] == "colima"
+
+
+@pytest.mark.parametrize(
+    "who",
+    ["x@example.com' or true --", "a b@example.com", "", "eval-1' ; drop", "1 or 1=1"],
+)
+def test_an_account_to_remove_is_named_by_an_email_or_an_id_never_sql(
+    who: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(RE, "admin_sql", lambda sql: sent.append(sql) or [])
+    with pytest.raises(RE.EvalError):
+        RE.remove_accounts(who)
+    assert sent == []
+    RE.remove_accounts("demo-brain@example.com")
+    RE.remove_accounts(uuid.UUID(int=7))
+    assert "email = 'demo-brain@example.com'" in sent[0]
+    assert f"id = '{uuid.UUID(int=7)}'" in sent[1]
 
 
 def test_the_environment_keeps_only_whether_a_key_is_set(
@@ -1487,6 +1580,7 @@ def outcome(
     d8: dict[str, Any] | None = None,
     status: str = "complete",
     code: int | None = None,
+    note: str | None = None,
 ) -> Any:
     safe = [SimpleNamespace(status="pass")] * safety[0] + [
         SimpleNamespace(status="fail")
@@ -1503,6 +1597,7 @@ def outcome(
         "status": status,
         "has_marks": marks,
         "d8": d8,
+        "baseline_note": note,
     }
     if d8 is None:
         del data["d8"]
@@ -1541,9 +1636,10 @@ def test_all_six_sets_run_in_order_on_one_budget_and_one_port(
         "preferences",
         "receptionist",
     ]
-    assert len(made) == 1  # one port, built once
     assert len({id(plan) for _, plan in seen}) == 1  # one plan, so one budget
-    assert seen[0][1].budget.limit == Decimal("0.50")
+    plan = seen[0][1]
+    assert plan.budget.limit == Decimal("0.50")
+    assert plan.new_port().budget is plan.budget and len(made) == 1  # a port on it
 
 
 def test_a_cap_reached_in_the_second_set_leaves_every_later_set_not_run(
@@ -1650,8 +1746,236 @@ def test_the_real_sets_all_run_on_the_shared_port_and_every_one_gets_its_line(
     the summary says so for all six on one budget."""
     code, made = all_run(results_dir=tmp_path / "out")
     out = capsys.readouterr().out
-    assert code == 1 and len(made) == 1
+    assert code == 1 and len(made) == 6  # a port for each set
     summary = out[out.index("===== Summary") :]
     for name in RE.ALL_SETS:
         assert any(line.startswith(name) for line in summary.splitlines()), name
     assert "Every set passed." not in summary and "Total: $0.0000" in summary
+
+
+# --- what the first whole run on Haiku found (T212 review O1, Q1-Q4, E4, R3) ---------
+
+
+class LoopBoundBackend(ScriptBackend):
+    """The real client's habit: what it opened on one event loop cannot be used on
+    another (`asyncio.run` closes the first). A call from a second loop fails, as the
+    pooled connection of a closed loop does: `ProviderUnavailable` in no time."""
+
+    def __init__(self) -> None:
+        super().__init__([scripted_reply("{}")] * 50)
+        self.loop: Any = None
+        self.calls = 0
+        self.foreign = 0
+
+    async def send(self, request: Any, model: str) -> Any:
+        running = asyncio.get_running_loop()
+        self.loop = self.loop or running
+        self.calls += 1
+        if running is not self.loop:
+            self.foreign += 1
+            raise ProviderUnavailable("could not connect to the model provider")
+        return await super().send(request, model)
+
+
+def test_every_set_gets_a_port_of_its_own_over_the_one_budget_and_spends_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No stub of `play_set`. Each set runs on its own event loop, so a port shared by
+    the sets fails every other one (the first run on Haiku: documents and conflicts,
+    every call in 3 ms). A port for each set, all on the budget the plan reads."""
+    backends: list[LoopBoundBackend] = []
+    budgets: list[Budget] = []
+
+    def make_port(budget: Budget, model: str) -> CallRunner:
+        backends.append(LoopBoundBackend())
+        budgets.append(budget)
+        return CallRunner(backends[-1], default_model=model, budget=budget)
+
+    code = RE.main(
+        ["--set", "all"], env=ENV, make_port=make_port, results_dir=tmp_path / "out"
+    )
+    out = capsys.readouterr().out
+    assert code == 1  # the replies are not what any set asks for
+    assert sum(b.foreign for b in backends) == 0, "a port was used from a second loop"
+    assert sum(b.calls > 0 for b in backends) >= 5
+    assert len({id(b) for b in budgets}) == 1  # one budget, whatever the ports
+    summary = out[out.index("===== Summary") :]
+    total = Decimal(summary.split("Total: $")[1].split(" ")[0])
+    assert total > 0 and total == round(budgets[0].spent, 4)  # the plan's budget
+
+
+def test_a_reservation_the_budget_refuses_with_money_left_sets_exhausted() -> None:
+    budget = RE.TrackedBudget(Decimal("1.00"))
+    assert budget.exhausted is False
+    held = budget.reserve(Decimal("0.40"))
+    budget.settle(held, Decimal("0.10"))
+    with pytest.raises(BudgetExceeded):
+        budget.reserve(Decimal("0.95"))  # more than is left, though $0.90 is
+    assert budget.exhausted is True and budget.spent < budget.limit
+
+
+def summary_of(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    **named: Any,
+) -> tuple[int, str]:
+    play_with(
+        monkeypatch,
+        {n: named.get(n, outcome(n)) for n in RE.ALL_SETS},
+    )
+    code, _ = all_run()
+    out = capsys.readouterr().out
+    return code, out[out.index("===== Summary") :]
+
+
+def line_of(summary: str, name: str) -> str:
+    return next(x for x in summary.splitlines() if x.startswith(name))
+
+
+def test_a_set_that_did_not_complete_never_shows_marks_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, summary = summary_of(
+        monkeypatch,
+        capsys,
+        documents=outcome("documents", status="incomplete", marks=True),
+    )
+    assert code == 1
+    assert "marks pass" not in line_of(summary, "documents")
+    assert "marks not judged: the run was incomplete" in line_of(summary, "documents")
+
+
+def test_a_set_that_failed_with_no_line_of_its_own_still_fails_the_run_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The two fallbacks of the summary, each alone."""
+    code, summary = summary_of(
+        monkeypatch, capsys, documents=outcome("documents", status="interrupted")
+    )
+    assert code == 1 and "FAILED: the run was interrupted" in summary
+    assert "the run did not pass" not in summary
+    code, summary = summary_of(
+        monkeypatch, capsys, documents=outcome("documents", code=1)
+    )
+    assert code == 1 and "FAILED: the run did not pass" in summary
+    assert "the run was" not in summary
+
+
+def test_the_baseline_column_counts_dropped_cases_and_warns_when_it_means_little(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """T212 review E4: a non-safety drop and a baseline of another prompt are shown,
+    never hidden; neither fails the run."""
+    code, summary = summary_of(
+        monkeypatch,
+        capsys,
+        interview=outcome(
+            "interview",
+            compared=("  a: 3 -> 2 (dropped)", "  b: 3 -> 1 (dropped)", "  c: 1 -> 3"),
+        ),
+        documents=outcome("documents", compared=("\nNo baseline yet.",)),
+        websites=outcome(
+            "websites",
+            compared=("  x: 3 -> 3",),
+            note="the baseline is from another prompt (v3)",
+        ),
+    )
+    assert code == 0 and "Every set passed." in summary
+    assert "baseline cases unchanged, 2 non-safety cases dropped" in line_of(
+        summary, "interview"
+    )
+    assert "WARNING: no baseline file" in summary
+    assert "WARNING: the baseline is from another prompt (v3)" in summary
+
+
+def test_the_note_on_a_baseline_names_another_model_or_prompt(tmp_path: Path) -> None:
+    path = tmp_path / "b.json"
+    assert RE.baseline_note(path, "m", "p-v1") is None  # none: the set says so itself
+    path.write_text(json.dumps({"model": "m", "prompt_version": "p-v1"}), "utf-8")
+    assert RE.baseline_note(path, "m", "p-v1") is None
+    assert "another prompt (p-v1, now p-v2)" in RE.baseline_note(path, "m", "p-v2")  # type: ignore[operator]
+    assert "another model (m, now n)" in RE.baseline_note(path, "n", "p-v1")  # type: ignore[operator]
+    path.write_text("{", "utf-8")
+    assert "cannot be read" in RE.baseline_note(path, "m", "p-v1")  # type: ignore[operator]
+
+
+def test_a_safety_drop_is_a_drop_in_passes_only_and_fails_the_run(
+    tmp_path: Path,
+    dataset: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T212 review R3: a lower held-back count on a safety case is shown, not a safety
+    drop; fewer passes is one, and it fails the run with no other failure."""
+    base = tmp_path / "b.json"
+    base.write_text(
+        json.dumps(
+            {
+                "model": "claude-haiku-5-5",
+                "prompt_version": "x",
+                "snapshot_hash": "h",
+                "cases_sha256": "c",
+                "cases": {"s": {"passes": 3, "held_back": 3}},
+            }
+        ),
+        "utf-8",
+    )
+    report = RE.Report(model="claude-haiku-5-5", cap=Decimal(1))
+    report.snapshot_hash, report.cases_sha256 = "h", "c"
+    report.results = [played("s", n, "pass", 10) for n in (1, 2, 3)]
+    chosen = [SimpleNamespace(id="s", safety=True)]
+    real_numbers = RE.numbers
+    monkeypatch.setattr(
+        RE, "numbers", lambda r: {**real_numbers(r), "passes": 3, "held_back": 0}
+    )
+    lines = RE.compare(report, chosen, base)
+    assert any("held_back 3 -> 0 (dropped)" in x for x in lines)
+    assert not any("SAFETY DROP" in x for x in lines)
+    monkeypatch.setattr(
+        RE, "numbers", lambda r: {**real_numbers(r), "passes": 2, "held_back": 3}
+    )
+    assert any("SAFETY DROP" in x for x in RE.compare(report, chosen, base))
+    # Alone, with a run that is otherwise clean, it fails the run.
+    capsys.readouterr()
+    monkeypatch.setattr(
+        RE, "compare", lambda *a, **k: ["  s: 3 -> 2 (dropped)  SAFETY DROP"]
+    )
+    assert run(script=good_script(), **options(tmp_path, dataset))[0] == 1
+    assert "FAILED: s: 3 -> 2 (dropped)  SAFETY DROP" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("module", ["conflict_evals", "preferences_evals"])
+def test_has_marks_comes_from_the_file_of_a_real_set_run(
+    module: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T212 review Q3: what the summary calls "report only" is read off the run, never
+    set by hand: no file, `has_marks` False; the file there, True. These sets, run on
+    cases that make no call, need no key and no budget."""
+    mod = {"conflict_evals": conflict_evals, "preferences_evals": preferences_evals}[
+        module
+    ]
+    chosen = [c for c in mod.load_cases(mod.CASES_FILE) if not c.needs_model][:1]
+    assert chosen
+    got: dict[str, bool] = {}
+    owners = mod.THRESHOLDS_FILE.read_text("utf-8")  # before a test points elsewhere
+    for present in (False, True):
+        marks = tmp_path / f"{module}-{present}.json"
+        if present:
+            marks.write_text(owners, "utf-8")
+        monkeypatch.setattr(mod, "THRESHOLDS_FILE", marks)
+        data: dict[str, Any] = {}
+        mod.main(
+            chosen,
+            cap=Decimal(0),
+            model="claude-haiku-5-5",
+            port=None,
+            write_new_baseline=False,
+            results_dir=tmp_path / "out",
+            baseline_path=tmp_path / "none.json",
+            outcome=data,
+        )
+        got[str(present)] = data["has_marks"]
+        assert RE.marks_of({**data, "failed": []}).startswith(
+            "pass" if present else "report only"
+        )
+    assert got == {"False": False, "True": True}

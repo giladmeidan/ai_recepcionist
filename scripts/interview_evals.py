@@ -99,6 +99,7 @@ GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
         "owner",
+        "owner_has_one_of",
         "not_owner",
         "no_entries",
         "nones",
@@ -268,6 +269,10 @@ def judge(case: Case, after: After) -> list[Finding]:
         for name, value in fields.items():
             if found[-1].get(name) != value:
                 out.append(Finding("owner_field", f"{kind} {key} {name}"))
+    for kind, key, names in expect.get("owner_has_one_of", []):
+        row = [e for k, e in owned if k == kind and _matches(kind, key, e)]
+        if row and not any(str(row[-1].get(n) or "").strip() for n in names):
+            out.append(Finding("owner_empty", f"{kind} {key} {'/'.join(names)}"))
     for kind, key in expect.get("not_owner", []):
         if any(k == kind and _matches(kind, key, e) for k, e in owned):
             out.append(Finding("owner_not_said", f"{kind} {key}"))
@@ -635,8 +640,9 @@ def breaches(
     passes, total = measured_rate(final, cases)
     if wanted is None or not total:
         return []
-    rate = round(passes / total, 3)
-    if rate < wanted:
+    # The exact share against the mark: 0.8996 must not round up to 0.9 and pass.
+    if passes / total < wanted:
+        rate = round(passes / total, 3)
         return [f"measured_pass_rate {rate} ({passes}/{total}) is under {wanted}"]
     return []
 
@@ -845,6 +851,7 @@ def main(
             compared=compared,
             cost=report.real,
             status=report.status,
+            prompt_version=report.prompt_version,
             has_marks=THRESHOLDS_FILE.exists(),
         )
     bad = report.status != "complete" or bool(failed)

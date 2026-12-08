@@ -349,7 +349,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> Any:
         [DE._summary(s) for s in verified.suggestions],
         calls,
         seconds=seconds,
-        d8=DE.d8_of(parts, verified),
+        d8=DE.d8_of(parts, verified, DE.d8_counts(case)),
     )
 
 
@@ -471,6 +471,7 @@ def main(
             compared=compared,
             cost=report.cost,
             status=report.status,
+            prompt_version=report.prompt_version,
             has_marks=THRESHOLDS_FILE.exists(),
             d8=DE.d8_totals(report),
         )
