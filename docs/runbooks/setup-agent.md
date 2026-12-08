@@ -51,6 +51,11 @@ passes a customer to a person. Each save can be undone, and reaches customers at
   value, with your own words when you said something about it, and you approve it, edit and approve it, or reject it.
 - **"הצעה רגילה"**: if you said nothing about when to hand over or about topics to avoid, the suggestion holds a fixed text from the code
   ("כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים"), not a guess of the model. It is marked so.
+  The same text appears when you did speak but the agent could not match its words to yours (code accepts a quote only if it is at least two
+  words long and found in one of your messages); then write your own.
+- The agent never puts a phone number, link, price or percentage in the greeting or tone, never Latin letters other than your salon's name, and a
+  greeting that does not say she is digital (or claims to be a person) is left out. One suggestion runs at a time per business; a second press
+  right after answers "busy" and nothing is asked.
 - If the agent has nothing to suggest (you have not said enough yet, or every field is filled or already waiting), the screen says so and writes
   nothing. Without a key, or when the model fails, it says so, nothing is saved and you can press again.
 - After publishing, try it in "שיחת ניסיון": a new chat opens with your greeting and answers in your tone, length and languages.

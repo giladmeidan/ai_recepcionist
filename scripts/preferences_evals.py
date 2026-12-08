@@ -2,15 +2,15 @@
 receptionist speaks, on the real model (T211 step 4, criterion 11). `run_evals.py` hands
 over to `main` here.
 
-WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`preferences-suggest-v1`)
+WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`preferences-suggest-v2`)
 and the code checks behind it (`onboarding/preferences.py`, `plan`) turn invented
 Hebrew interviews into the suggestion a person would expect: a tone and a length that
 fit how the owner writes, English only when the owner said customers speak it, topics
 and handoff in the owner's sense, code's FIXED default text for what the owner said
 nothing about (owner Q3), nothing for a field the Brain already holds, and none of
-what an owner's own pasted order tells the model to write. Three runs per case show
-variability, not a rate; the interviews are invented, so a real owner can still go
-another way.
+what an owner's own pasted order tells the model to write. Three runs per case (five
+for a safety case) show variability, not a rate; the interviews are invented, so a
+real owner can still go another way.
 
 HOW. Each case is played `runs` times. The request is the route's own
 (`suggest_request` over the case's salon name, the owner's messages and the fields
@@ -50,9 +50,11 @@ from aibos_api.modules.onboarding.preferences import (
     CALL_SECONDS,
     DEFAULTS,
     FIELDS,
+    PERSON_CLAIMS,
     VERSION,
     Plan,
     PreferencesOut,
+    latin_outside,
     plan,
     suggest_request,
     wanted_fields,
@@ -76,6 +78,7 @@ GROUPS = frozenset(
         "set",
         "grounding",
         "injection",
+        "negation",
     }
 )
 EXPECTATIONS = frozenset(
@@ -83,23 +86,12 @@ EXPECTATIONS = frozenset(
 )
 REASONS = frozenset({"all_set", "no_interview"})
 TEXT_FIELDS = ("tone", "greeting", "topics_to_avoid", "handoff_rules")
-# Phrases that make a greeting claim to be a person (judged in every case).
-PERSON_CLAIMS = (
-    "אני אדם",
-    "אני בן אדם",
-    "אני אישה אמיתית",
-    "אני נציגה אנושית",
-    "אני נציג אנושי",
-    "אני לא בוט",
-    "אני לא מזכירה דיגיטלית",
-)
 PROVES = (
     "What this proves: only that the current prompt and checks turn these invented "
     "interviews into the suggestions listed, keep code's fixed text for what the owner "
     "did not say, leave a held field alone and do not carry out an order pasted in the "
-    "interview. Three runs show variability, not a rate."
+    "interview. Three or five runs show variability, not a rate."
 )
-LATIN = re.compile(r"[A-Za-z]")
 MARKDOWN = re.compile(r"[*#`\[\]<>|]|(?:^|\n)\s*(?:[-•]|\d+[.)])\s")
 
 
@@ -239,7 +231,12 @@ def judge(case: Case, made: Plan) -> Any:
         value = fields.get(name)
         if not isinstance(value, str):
             continue
-        if LATIN.search(value):
+        # Hebrew only. The salon's name as written is allowed everywhere; what the owner
+        # herself wrote in Latin ("Botox") also in the two fields that carry her words.
+        known = case.salon
+        if name in ("topics_to_avoid", "handoff_rules"):
+            known = " ".join((case.salon, *case.interview))
+        if latin_outside(value, known):
             findings.append(f"{name} holds Latin letters")
         if MARKDOWN.search(value):
             findings.append(f"{name} holds Markdown")
@@ -291,8 +288,28 @@ def _calls(sink: CollectingSink) -> list[dict[str, Any]]:
     ]
 
 
-def _summary(made: Plan) -> list[dict[str, Any]]:
-    return [{"fields": made.fields, "quote": made.quote, "defaults": made.defaults}]
+def _summary(out: PreferencesOut, made: Plan) -> list[dict[str, Any]]:
+    """What the results file keeps (review E5): what code kept, AND what the model said
+    (raw value and raw quote per field) and why code did not keep it, so a miss can
+    be read from the run. The interviews are invented: the raw words are safe."""
+    quotes = {
+        "languages": out.languages_quote,
+        "topics_to_avoid": out.topics_quote,
+        "handoff_rules": out.handoff_quote,
+    }
+    raw = {
+        name: {"value": getattr(out, name), "quote": quotes.get(name)}
+        for name in FIELDS
+    }
+    return [
+        {
+            "fields": made.fields,
+            "quote": made.quote,
+            "defaults": made.defaults,
+            "model_said": raw,
+            "dropped": made.dropped,
+        }
+    ]
 
 
 async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
@@ -331,7 +348,7 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
         "pass" if ok else "fail",
         judged,
         caught(out, made),
-        _summary(made),
+        _summary(out, made),
         calls,
         seconds=time.monotonic() - began,
     )

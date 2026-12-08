@@ -402,7 +402,7 @@ def _invented_number(value: str, known: Sequence[str]) -> bool:
     return any(run not in written for run in _runs(value))
 
 
-def _latin_outside(value: str, salon_name: str) -> bool:
+def latin_outside(value: str, salon_name: str) -> bool:
     """A Latin letter that is not in a word of the salon's name as written."""
     ours = {w.casefold() for w in _LATIN_WORD.findall(salon_name)}
     rest = _LATIN_WORD.sub(
@@ -466,7 +466,7 @@ def _refusal(name: str, cleaned: Any, words: str | None, salon_name: str) -> str
         # is written, and the digits of that name.
         if _CONTACT.search(cleaned):
             return "contact"
-        if _latin_outside(cleaned, salon_name):
+        if latin_outside(cleaned, salon_name):
             return "latin"
         if _invented_number(cleaned, [salon_name]):
             return "invented_number"
