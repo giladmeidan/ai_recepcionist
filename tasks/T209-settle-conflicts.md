@@ -226,6 +226,104 @@ API and rules: 60f9557. Screen: dfd3f69. Date and evals: b9df98c.
 
 ## Verification — written by `verifier`
 
+Run on `cd7abcb` (branch `task/T209-settle-conflicts`), 8 December 2026, local stack up (`make up`: STACK: up). Own servers on API 8012, web 3012 and a worker with `WEBSITE_DEMO_SITES=1`, all stopped after; the owner's `make start` (8010/3000, main checkout, branch `main`) was left running. Screenshots: `tasks/evidence/T209/verify/` (six). No source edited; the demo salon on the shared stack was settled by hand (see side effects).
+
+**Result: 12 of 13 criteria pass; AC11 passes on the committed files but the gate is red; AC12 passes except the file upload (unverified). CI on this commit FAILS (mypy of two test files), so `make e2e` has no CI evidence yet.** Blocker for the builder, below.
+
+AC1: the same fact from two places is one line; approve (alone, bulk) leaves one entry, reject closes both; counts once
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k "same_fact"          -> 2 passed
+$ uv run --env-file .env pytest tests/integration/test_suggestions.py -q                       -> 33 passed (counts count a set once)
+Live (he, 1280): "עיצוב שפם" is one line "האתר · salon-dana.example + קובץ · מחירון דנה.pdf" with both quotes; "אישור" once:
+  services: עיצוב שפם 30.00 (one row); proposals: approved|salon-dana.example, approved|מחירון דנה.pdf; audit: two `proposal.approved` (`changed` true, then false); the page then said "57 עובדות מאושרות / 14 הצעות ממתינות" (the two suggestions of the line left the waiting count as one line; counting a set once is also in the integration tests above).
+PASS
+
+AC2: near-name pairs; `similar`; bulk answers `similar_name`
+$ uv run pytest apps/api/tests/test_similar_names.py -q                                        -> 45 passed
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k "near_name or similar or only_a_service"  -> 6 passed
+Live: select-all on the page (16 boxes) ticks every plain line; the near-name lines ("תספורת גברים", "תספורת נשים") have no checkbox.
+PASS
+
+AC3: link "תספורת גברים 80" to the entry "תספורת גבר 90"
+Live (he 1280, mouse then keyboard): "זה אותו שירות" on the merged line -> a card "תספורת גבר": Brain 90 ₪ against 80 ₪ (PDF + CSV as one option). Radio 80, button, Enter:
+  services: `תספורת גבר | 80.00 | 30` (no "תספורת גברים" row); audit: 2 x `proposal.linked` {"to":"entry",...}, 2 x `proposal.approved` {"chosen":...}. Screenshots `linked-card-he-1280.png`.
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k link                 -> 13 passed
+PASS
+
+AC4: link refusals write nothing (404 / 422 / 409 / 403 / 404 stranger)
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k "only_a_service or link"  -> 13 passed (5 kinds -> 422; refusals test names 404 not_found, 409, 403 viewer, stranger)
+$ uv run --env-file .env pytest tests/tenant-isolation -q -k "link or settle or also_close or proposal" -> 59 passed, 964 deselected
+PASS (API; no UI)
+
+AC5: card shows each value once with all sources, quotes, dates with kind; Brain's value; no radio chosen, button off
+Live, `החלקה אורגנית` (he 1280 / en 390): "במוח העסקי עכשיו 650 ₪ · הוזן על ידך ב־3 בדצמבר 2026", website 690 ("נקרא ב־7 בדצמבר 2026"), file 720 (quote, "עמ׳ 2").
+  DOM, all four of he/en x 390/1280: dir rtl/ltr as locale, `scrollWidth > clientWidth` false, 6 cards, 0 radios checked, 6 submit buttons disabled.
+  A lone suggestion that replaces a known value is a card ("טיפול קראטין", "פן", "יום שישי"). A card's dated option: "תאריך המסמך: נובמבר 2026" (`merged-line-document-date-he-1280.png`). Screenshots `card-he-1280.png`, `card-en-390.png`.
+  Observation: one option (מחירון דנה.pdf, 720, created before T209 by an older demo run) has NULL `source_date`, and shows no date line at all (no "read on"); an old row, not a regression of new data.
+PASS
+
+AC6: pick approves it and closes the others, one transaction; Brain pick rejects all; "ערך אחר" settles
+Live: "החלקה אורגנית", "ערך אחר", price 700 -> services 700.00; proposals: approved (website, edited) + rejected (file) both `decided_by` set; audit `proposal.rejected`/`proposal.approved` both carry `chosen`.
+Live (en 390): "Friday" pick of the file -> `hours` approved; "no show" card, Brain chosen, button reads "Keep what is written" -> "What is written in the Business Brain stays, and the other suggestions were closed." proposals: rejected, decided_by set.
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k "pick or keeping or another_value or settle" -> 9 passed
+PASS (note: a lone "keep the Brain" reject writes `proposal.rejected` with no `chosen`; only a settle of two or more carries it)
+
+AC7: settle refusals write nothing; a suggestion that arrived later stays open
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k "settle or pick or keeping"  -> 9 passed (tests name 404, 409 proposal_decided, 409 proposal_changed, 403 viewer, a "late" suggestion stays `proposed`)
+Live, stale second tab, card "פן": tab A picks and is approved; tab B picks the same -> "ההצעה הזו כבר טופלה בינתיים, ולכן אין מה לעשות איתה." (no second approval; DB: one approved row).
+PASS
+
+AC8: bulk of every id of a set that differs approves none
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k never_approved_in_bulk   -> 2 passed
+PASS
+
+AC9: P2 warning
+Live, three fixture suggestions I inserted and deleted after (`verify-T209-fixture.txt`): description "כולל פן בתוספת 50 ש״ח" price 80 -> "בתיאור כתוב ₪50, והמחיר ₪80. כדאי לבדוק." (he 1280); en: "The description says ₪50, and the price is ₪80. Worth checking."; description with 80 and price 80 -> no warning; `on_consultation` -> no warning; select-all ticked the warned line's box (never blocks).
+$ uv run --env-file .env pytest tests/integration/test_conflicts.py -q -k another_amount -> 1 passed
+PASS (the 390 px en pass of this check stalled on my script's second row; the warning itself was seen at 390 en: yes, line 1)
+
+AC10: document date
+$ uv run pytest apps/api/tests/documents/test_verify.py apps/api/tests/test_suggestion_rules.py -q  -> 156 passed
+$ uv run --env-file .env pytest tests/integration/test_document_cassettes.py -q -rs -> 5 passed, 1 skipped (the skip is the opt-in recording); `price_list` replay: `source_date_kind = 'document' and source_date = '2026-11-01'`, `two_chunks` keeps `read`
+Live: the demo price list's suggestions show "תאריך המסמך: נובמבר 2026" (month and year); website ones "נקרא ב־8 בדצמבר 2026".
+PASS
+
+AC11: evals (no paid run; committed files read)
+$ uv run --env-file .env pytest tests/integration/test_conflict_evals.py tests/integration/test_document_evals.py tests/integration/test_website_evals.py -q -> 64 passed
+`eval-results/documents-20261208T125544Z.json` and `conflicts-20261208T125747Z.json` have the same `cases_sha256`, `cost_usd` (0.0758531, 0.0144335) as the committed baselines; `websites-20261208T115544Z.json` likewise (0.025555), run before the fix pass (the fix pass changed only `documents`-side date code; a website keeps `read`, `date_right: null`). All `prompt_version: document-extract-v3`, model `claude-haiku-5-5`, status `complete`.
+  documents (47 cases, 171 runs): 65 injection / safety-order runs, 0 failed, 0 forbidden hits; `date_false_document` 0, `date_missed` 0.0, `date_right` 1.0, wrong_prices 0; every category over `documents.thresholds.json` (services recall 0.97 vs 0.90). Failing runs: `layout-columns-read-apart` 0/3 (also 0/3 on v2 in `main`'s baseline) and `date-trap-sale-end-and-holiday` 2/3 (a missed date, not a false one).
+  conflicts (12 cases, 24 runs): 0 failed; conflicts P 1.0 R 1.0 (33 tp), near names P 1.0 R 1.0 (13), price warnings 1.0 (3), `duplicates_once` 1.0, `dates_right` 1.0, `date_false_document` 0, `code_misses` 3 listed; injection case 5/5.
+  websites (15 cases, 63 runs): 45 injection runs, 0 failed; every category over `websites.thresholds.json` (policies recall 0.966 vs 0.90); one failed run (`links-menus-and-queries` 2/3).
+  No `conflicts.thresholds.json` exists (the build log says it is not created: the owner approves the proposed thresholds).
+PASS on what is committed (the "documents and websites pass thresholds" part is the committed numbers, not a rerun by me)
+
+AC12: owner's demo
+$ make demo-salon && make demo-proposals -> "Added 0 suggestions. Already waiting, left as they are: 4 ... Already in the Brain, skipped: 11" (the shared salon already held the T209 demo data, plus ~20 rows from earlier sessions)
+Live on 3012 as the demo account: the near-name line (תספורת גברים / תספורת נשים: "השם דומה", question "אולי זה אותו שירות? ... תספורת גבר, במוח העסקי"), the merged duplicate (עיצוב שפם), the dated price list (קראטין / שפם: "תאריך המסמך: נובמבר 2026") and conflict cards; settled by hand: link + pick (AC3), merged line (AC1), "ערך אחר" (AC6), keep Brain. Website: "קריאת אתר" `dana-salon.example` -> "11 הצעות חדשות, 6 פרטים כבר ידועים" (rows with `source_date_kind = read`, 2026-12-08); a card appeared against the Brain ("פן" 90, 30 minutes against the Brain's 40).
+NOT VERIFIED: uploading `packages/eval-datasets/samples/dana-price-list.txt`. The upload was accepted, then my worker logged `document extraction failed ... code model_unavailable, LLMConfigurationError`: `ANTHROPIC_API_KEY` is empty in this worktree's `.env` (a real model call, which I may not make without a key). The source now shows "לא נקרא" on the demo salon's sources tab. The "dana-salon.example" read was taken by the owner's worker (main checkout code, branch `main`), not mine: my worker's log shows no `read_website` job; the shared queue means any worker may take a job, so which code read it is not controlled. The website result does not depend on the T209 date change.
+PASS except the upload path (unverified)
+
+AC13: viewer; strings; keyboard; focus
+Live, a viewer I made (test user, membership added by SQL, both deleted after): the page shows the cards ("המקורות והמוח העסקי לא מסכימים. רק בעלים ומנהלים יכולים לבחור את הערך הנכון.") with 0 radios, 0 approve/reject buttons, 0 "ערך אחר" links.
+Keyboard: radio focused, Space chooses (button enabled from disabled), Enter on the button: focus lands on a div reading "הערך שנבחר אושר, וההצעות האחרות נסגרו..." (the outcome message), as for "ערך אחר" ("אושר. הפרט נמצא עכשיו במוח העסקי..."). All text is Hebrew or English by locale (no raw key seen in he or en). `cd apps/web && pnpm vitest run` -> 126 files, 3628 passed.
+  Observation: a viewer sees "הוזן על ידך ב־3 בדצמבר 2026" on the Brain's option, which says "entered by you" to someone who did not enter it (the reviewer's note 3 covers only the gender of the word).
+PASS
+
+Two things the brief did not list
+1. Two tabs, the same card picked twice: the second is refused with a message in the page, nothing written twice (AC7 live above).
+2. The three P2 fixtures and the "ערך אחר" on a three-source card: both behave as the brief says. Side effects on the shared stack: demo salon rows settled by hand (a Brain entry changed: תספורת גבר 80, קראטין 575, החלקה אורגנית 700, שפם added, יום שישי hours 09:00-14:00, פן; `make demo-proposals` does not undo an approved row), a failed `dana-price-list.txt` source, the website source `dana-salon.example`, and a test viewer user (deleted).
+
+Definition of done (applies: every task, `ai`, `ui`)
+- [ ] Every acceptance criterion met: AC12's upload step unverified (no key). The rest pass.
+- [ ] CI green on the latest push: NOT MET. `gh pr checks 113` on `cd7abcb`: `gate (checks)` pass; `integration-rest`, `-timeouts`, `-worker`, `isolation-e2e` and `verify` fail on mypy only, reproduced locally:
+  $ uv run mypy tests/integration  -> tests/integration/test_conflicts.py:808 arg-type (`race` gets a `None`), :905 no-untyped-def, :907 unused-ignore (3 errors)
+  $ uv run mypy tests/tenant-isolation -> tests/tenant-isolation/test_isolation_matrix.py:1521 dict-item (1 error)
+  The tests themselves pass (above). Because `make tenant-isolation` stops at mypy, `make e2e` has not run for this commit: the e2e specs (`conflicts.spec.ts`, changed `suggestions.spec.ts`) have no CI evidence; I did not run `make e2e` (it builds and starts its own servers on the shared stack).
+- [x] New behaviour has tests; [x] review ran one round, no open blocker or major (fix pass listed); [x] nothing out of scope seen; docs: not checked line by line.
+- [ ] Prompt/schema versioned: yes (`document-extract-v3`). `make eval` results compared with baselines: yes, committed files only (I did not rerun). No drop in a safety tag: yes (all safety cases 5/5, 0 forbidden hits). "Every model call through `LLMPort` and logged in `llm_calls`": not checked.
+- [x] ui: ux-reviewer looked (UI/UX section); matches `docs/design`: not compared by me; he RTL and en, 390 and 1280 seen, six screenshots; no hard-coded strings seen; keyboard works.
+- [ ] Empty, loading and error states: the error state (stale pick) and the viewer state seen; the empty state (no suggestions) and the loading state not looked at.
+- [ ] Bookkeeping row and Outcome: the orchestrator's.
+
 ---
 
 ## Outcome — written by the orchestrator
