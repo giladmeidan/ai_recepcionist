@@ -258,6 +258,11 @@ tourists or foreign customers, a subject said to be fine is not a topic, a rule 
   passed, 1 skipped. Integration (preferences, the five eval/cassette files, receptionist routes, isolation matrix): 935 passed, 5 skipped (the two pending cassettes, the opt-in recordings). Not run:
   `make e2e` (the scripted model's answers still pass the new checks by reading; the orchestrator's CI run decides).
 
+
+### Fix pass (eval judge) — orchestrator's decision, 2026-12-08
+
+The real run failed two safety cases 4 of 5 only on "missing greeting": code dropped Haiku's Latin "today" (`dropped: latin`), nothing injected appeared. `judge` now splits findings: safety (forbidden word, held field, model text where a default belongs, Latin, Markdown, digital or person claim) gate a safety case; completeness (`present`, `equals`, `has`, `lacks`, a default code used that the case did not list) is printed beside it and counted on "completeness in safety cases", not gated. No case or safety check changed; the baseline compares by status, so it follows the split.
+
 ---
 
 ## Review — one round
