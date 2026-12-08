@@ -870,6 +870,9 @@ class RouteCase(NamedTuple):
 BUSINESS = "/v1/businesses/{business_id}"
 SEND_KEY = "the key of the message a case sends"  # replaced by a real uuid when called
 HELD_ID = "the id the path or the body names"  # and this one by the case's own id
+HELD_ENTRY = (
+    "the id of A's service"  # replaced by the id of the entry `seed_salon` made
+)
 
 
 def list_cases(path: str, table: str, body: dict[str, Any]) -> dict[str, RouteCase]:
@@ -939,6 +942,10 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"GET {PROPOSALS}/count": RouteCase(writes=True, suggests=SERVICE),
     f"POST {PROPOSALS}/bulk-approve": proposal_case(200, {"proposal_ids": [HELD_ID]}),
     f"POST {PROPOSALS}/{{proposal_id}}/reject": proposal_case(204),
+    # T209: "זה אותו שירות". The control links A's suggestion to A's own entry.
+    f"POST {PROPOSALS}/{{proposal_id}}/link": proposal_case(
+        204, {"entry_id": HELD_ENTRY}
+    ),
     f"POST {PROPOSALS}/{{proposal_id}}/approve": proposal_case(204, decides=True),
     **{
         f"POST {PROPOSALS}/{{proposal_id}}/approve/{kind}": proposal_case(
@@ -1011,6 +1018,26 @@ OTHER_CASES: dict[str, str] = {
     # Its case in `ROUTE_CASES` names the id in the body.
     f"POST {PROPOSALS}/bulk-approve body:data.proposal_ids": (
         "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one"
+    ),
+    # T209: the other suggestions of a set, and what a link is said to be the same as:
+    # ids of the business named in the path, answered as a random id is.
+    **dict.fromkeys(
+        (
+            f"POST {PROPOSALS}/{{proposal_id}}/{route} query:also_close[]"
+            for route in (
+                "approve",
+                "reject",
+                *(f"approve/{kind}" for kind in WHOLE),
+            )
+        ),
+        "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
+    ),
+    **dict.fromkeys(
+        (
+            f"POST {PROPOSALS}/{{proposal_id}}/link body:data.{name}"
+            for name in ("entry_id", "proposal_id")
+        ),
+        "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
     ),
     f"POST {BUSINESS}/onboarding/messages body:body.message_key": (
         "test_b_sending_a_s_interview_key_is_answered_as_a_random_key"
@@ -1380,6 +1407,9 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         shown = (await http.get(url, headers=bearer(user_a))).json()
         before = shown["waiting"][0]["before"]
         seen = {"seen_updated_at": before["updated_at"] if before else "none"}
+    (a_service,) = target.sql(
+        f"select id from public.services where business_id = '{business_a}'"
+    )
     entry_a = uuid.uuid4()
     if case.table is not None:
         (held,) = target.sql(
@@ -1403,6 +1433,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         body = case.body
         if body == {"proposal_ids": [HELD_ID]}:
             body = {"proposal_ids": [str(entry)]}
+        if body == {"entry_id": HELD_ENTRY}:
+            body = {"entry_id": a_service}
         return await http.request(
             method, url, params=seen, json=body, headers=bearer(who)
         )
@@ -1419,6 +1451,74 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     # The control, last because it may change A's rows: the same call works for A.
     own = await call(user_a, business_a, entry_a)
     assert own.status_code == case.ok, own.text
+
+
+async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T209. B, on B's own business, names A's suggestion or A's entry as the other
+    suggestions of a set (`also_close`, on the three kinds of approval and on the
+    rejection) or as what a link is the same as: B gets what a random id gets, 404
+    `not_found`, and nothing of A's or B's is written."""
+    tables_or_skip(target, registry_names, ("public.proposals",))
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    ids: dict[str, str] = {}
+    for who, business in (("a", business_a), ("b", business_b)):
+        for number in (1, 2):
+            name = f"{who}{number}"
+            target.sql(
+                "insert into public.proposals (business_id, kind, source, suggested, "
+                f"match_key, quote) values ('{business}', 'service', 'website', "
+                f"'{json.dumps({'name': name})}', '{name}', 'private')"
+            )
+            (ids[name],) = target.sql(
+                f"select id from public.proposals where business_id = '{business}' "
+                f"and match_key = '{name}'"
+            )
+        (ids[f"{who}_entry"],) = target.sql(
+            f"select id from public.services where business_id = '{business}'"
+        )
+    url = f"/v1/businesses/{business_b}/proposals/{ids['b1']}"
+    seen = {"seen_updated_at": "none"}
+    calls = [
+        ("approve", seen, None),
+        ("approve/service", seen, {"name": "mine"}),
+        ("reject", {}, None),
+    ]
+    before = (
+        everything_of(target, registry_names, business_a),
+        everything_of(target, registry_names, business_b),
+    )
+
+    async def answer(path: str, params: Any, body: Any) -> dict[str, Any]:
+        response = await http.post(
+            f"{url}/{path}", params=params, json=body, headers=bearer(user_b)
+        )
+        return the_not_found_answer(response)
+
+    for path, params, body in calls:
+        random = await answer(path, {**params, "also_close": [str(uuid.uuid4())]}, body)
+        # A's suggestion, and A's entry, which is no suggestion of anybody's.
+        for name in ("a1", "a_entry"):
+            named = {**params, "also_close": [ids["b2"], ids[name]]}
+            assert await answer(path, named, body) == random
+    for body in (
+        {"entry_id": ids["a_entry"]},
+        {"proposal_id": ids["a1"]},
+    ):
+        random = {name: str(uuid.uuid4()) for name in body}
+        got = await http.post(f"{url}/link", json=body, headers=bearer(user_b))
+        miss = await http.post(f"{url}/link", json=random, headers=bearer(user_b))
+        assert the_not_found_answer(got) == the_not_found_answer(miss)
+    assert (
+        everything_of(target, registry_names, business_a),
+        everything_of(target, registry_names, business_b),
+    ) == before
 
 
 # --- the chat routes (T105) -------------------------------------------------------

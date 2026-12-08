@@ -32,9 +32,11 @@ from aibos_api.modules.brain.models import (
 from aibos_api.modules.brain.service import TABLES
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.proposals import owner, review
+from aibos_api.modules.proposals.review import Shown
 from aibos_api.modules.proposals.schemas import (
     BulkAnswer,
     BulkApproval,
+    LinkTo,
     ProposalsView,
     WaitingCount,
 )
@@ -210,6 +212,21 @@ Seen = Annotated[
 ]
 
 
+AlsoClose = Annotated[
+    list[UUID],
+    Query(
+        default_factory=list,
+        max_length=review.SETTLE_MAX,
+        description=(
+            "The other suggestions of the set the caller was shown (T209): decided in "
+            "the same transaction, each approved with no change when the entry now "
+            "says all of it, else rejected. A suggestion that is not named is not "
+            "touched."
+        ),
+    ),
+]
+
+
 def _seen(value: datetime | Literal["none"]) -> datetime | None:
     return value if isinstance(value, datetime) else None
 
@@ -257,10 +274,20 @@ async def bulk_approve_proposals(
     ),
 )
 async def approve_proposal(
-    business_id: UUID, proposal_id: UUID, seen_updated_at: Seen, session: UserSessionDep
+    business_id: UUID,
+    proposal_id: UUID,
+    seen_updated_at: Seen,
+    also_close: AlsoClose,
+    session: UserSessionDep,
 ) -> None:
-    """Put one suggestion in the Brain as it is."""
-    await review.approve(session, business_id, proposal_id, _seen(seen_updated_at))
+    """Put one suggestion in the Brain as it is, and settle the others of its set."""
+    await review.approve(
+        session,
+        business_id,
+        proposal_id,
+        _seen(seen_updated_at),
+        settle=also_close,
+    )
 
 
 @router.post(
@@ -269,10 +296,44 @@ async def approve_proposal(
     responses=_refusals(f"Nothing was written. {_DECIDED}."),
 )
 async def reject_proposal(
-    business_id: UUID, proposal_id: UUID, session: UserSessionDep
+    business_id: UUID,
+    proposal_id: UUID,
+    also_close: AlsoClose,
+    session: UserSessionDep,
+    seen_updated_at: Annotated[
+        datetime | Literal["none"] | None,
+        Query(
+            description=(
+                "What the caller was shown of the entry, as an approval's: when sent, "
+                "`proposal_changed` if it is not that any more. Sent by "
+                '"keep what is in the Brain".'
+            )
+        ),
+    ] = None,
 ) -> None:
-    """Close one suggestion. The Brain is not touched."""
-    await review.reject(session, business_id, proposal_id)
+    """Close one suggestion, and with `also_close` the others of its set. The Brain is
+    not touched."""
+    shown = None if seen_updated_at is None else Shown(_seen(seen_updated_at))
+    await review.reject(session, business_id, proposal_id, also_close, shown)
+
+
+@router.post(
+    "/{proposal_id}/link",
+    status_code=204,
+    responses=_refusals(
+        f"Nothing was written. {_DECIDED}, also of the suggestion it is linked to."
+    ),
+)
+async def link_proposal(
+    business_id: UUID, proposal_id: UUID, data: LinkTo, session: UserSessionDep
+) -> None:
+    """Say a near name is the same service or employee: the suggestion takes the key of
+    the entry (`entry_id`) or of the other suggestion (`proposal_id`) and is compared as
+    if it had that name. 404: not of its kind in this business. 422: not a service or an
+    employee suggestion."""
+    await review.link(
+        session, business_id, proposal_id, data.entry_id, data.proposal_id
+    )
 
 
 def _add_edited(kind: EntryKind) -> None:
@@ -282,11 +343,14 @@ def _add_edited(kind: EntryKind) -> None:
         business_id: UUID,
         proposal_id: UUID,
         seen_updated_at: Seen,
+        also_close: AlsoClose,
         data: spec.data,  # type: ignore[name-defined]
         session: UserSessionDep,
     ) -> None:
         seen = _seen(seen_updated_at)
-        await review.approve(session, business_id, proposal_id, seen, data)
+        await review.approve(
+            session, business_id, proposal_id, seen, data, settle=also_close
+        )
 
     router.add_api_route(
         f"/{{proposal_id}}/approve/{kind.value}",

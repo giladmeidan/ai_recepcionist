@@ -180,6 +180,7 @@
           "incomplete",
           "entry_deleted",
           "several_entries",
+          "similar_name",
           "suggestions_differ",
           "replaces_value"
         ],
@@ -1628,6 +1629,38 @@
         "title": "InterviewView",
         "type": "object"
       },
+      "LinkTo": {
+        "additionalProperties": false,
+        "description": "What a suggestion is said to be the same as: an entry of the Brain, or another\nsuggestion of the same kind. Exactly one.",
+        "properties": {
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          }
+        },
+        "title": "LinkTo",
+        "type": "object"
+      },
       "LiveSnapshot": {
         "additionalProperties": false,
         "description": "The live version without its document, or `None`: never published.",
@@ -1959,6 +1992,7 @@
           "incomplete",
           "entry_deleted",
           "several_entries",
+          "similar_name",
           "suggestions_differ",
           "replaces_value",
           "duplicate_entry",
@@ -2680,6 +2714,26 @@
         "title": "PriceKind",
         "type": "string"
       },
+      "PriceWarning": {
+        "additionalProperties": false,
+        "description": "The description says an amount that is not the price (retro P2). A warning on the\nreview screen, never a block.",
+        "properties": {
+          "described": {
+            "title": "Described",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "described",
+          "price"
+        ],
+        "title": "PriceWarning",
+        "type": "object"
+      },
       "ProposalsView": {
         "additionalProperties": false,
         "description": "`more`: there are more waiting than are listed.",
@@ -3140,6 +3194,36 @@
           "name"
         ],
         "title": "ServiceEntry",
+        "type": "object"
+      },
+      "Similar": {
+        "additionalProperties": false,
+        "description": "What a suggestion's name is near (T209): an entry of the Brain or another waiting\nsuggestion, by its id and its name. Only a service or an employee has any.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "entry",
+              "suggestion"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name"
+        ],
+        "title": "Similar",
         "type": "object"
       },
       "Skip": {
@@ -3792,6 +3876,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -3865,6 +3964,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -3971,6 +4072,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -4044,6 +4160,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -4150,6 +4268,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -4223,6 +4356,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -4329,6 +4464,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -4402,6 +4552,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -4508,6 +4660,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -4581,6 +4748,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -4687,6 +4856,21 @@
             ],
             "title": "Quote"
           },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "website",
@@ -4760,6 +4944,8 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
@@ -4855,6 +5041,16 @@
             ],
             "title": "Note"
           },
+          "price_warning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceWarning"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quote": {
             "anyOf": [
               {
@@ -4865,6 +5061,21 @@
               }
             ],
             "title": "Quote"
+          },
+          "same_as": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/Similar"
+            },
+            "title": "Similar",
+            "type": "array"
           },
           "source": {
             "enum": [
@@ -4939,10 +5150,13 @@
           "note",
           "blocks",
           "disagrees_with",
+          "same_as",
+          "similar",
           "created_at",
           "kind",
           "before",
-          "after"
+          "after",
+          "price_warning"
         ],
         "title": "WaitingService",
         "type": "object"
@@ -8767,7 +8981,7 @@
     },
     "/v1/businesses/{business_id}/proposals/{proposal_id}/approve": {
       "post": {
-        "description": "Put one suggestion in the Brain as it is.",
+        "description": "Put one suggestion in the Brain as it is, and settle the others of its set.",
         "operationId": "approve_proposal",
         "parameters": [
           {
@@ -8808,6 +9022,22 @@
               ],
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
+            }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
             }
           }
         ],
@@ -8940,6 +9170,22 @@
               ],
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
+            }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
             }
           }
         ],
@@ -9083,6 +9329,22 @@
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
             }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
+            }
           }
         ],
         "requestBody": {
@@ -9224,6 +9486,22 @@
               ],
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
+            }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
             }
           }
         ],
@@ -9367,6 +9645,22 @@
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
             }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
+            }
           }
         ],
         "requestBody": {
@@ -9508,6 +9802,22 @@
               ],
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
+            }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
             }
           }
         ],
@@ -9651,6 +9961,22 @@
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
             }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
+            }
           }
         ],
         "requestBody": {
@@ -9793,6 +10119,22 @@
               "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
               "title": "Seen Updated At"
             }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
+            }
           }
         ],
         "requestBody": {
@@ -9891,9 +10233,131 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/link": {
+      "post": {
+        "description": "Say a near name is the same service or employee: the suggestion takes the key of\nthe entry (`entry_id`) or of the other suggestion (`proposal_id`) and is compared as\nif it had that name. 404: not of its kind in this business. 422: not a service or an\nemployee suggestion.",
+        "operationId": "link_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkTo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded), also of the suggestion it is linked to."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Proposal",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/proposals/{proposal_id}/reject": {
       "post": {
-        "description": "Close one suggestion. The Brain is not touched.",
+        "description": "Close one suggestion, and with `also_close` the others of its set. The Brain is\nnot touched.",
         "operationId": "reject_proposal",
         "parameters": [
           {
@@ -9914,6 +10378,45 @@
               "format": "uuid",
               "title": "Proposal Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+            "in": "query",
+            "name": "also_close",
+            "required": false,
+            "schema": {
+              "description": "The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Also Close",
+              "type": "array"
+            }
+          },
+          {
+            "description": "What the caller was shown of the entry, as an approval's: when sent, `proposal_changed` if it is not that any more. Sent by \"keep what is in the Brain\".",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the caller was shown of the entry, as an approval's: when sent, `proposal_changed` if it is not that any more. Sent by \"keep what is in the Brain\".",
+              "title": "Seen Updated At"
             }
           }
         ],

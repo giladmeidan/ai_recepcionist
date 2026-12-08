@@ -305,6 +305,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "proposal.superseded",
         "proposal.approved",
         "proposal.rejected",
+        "proposal.linked",
         "snapshot.published",
         "snapshot.rolled_back",
         "message.taken",

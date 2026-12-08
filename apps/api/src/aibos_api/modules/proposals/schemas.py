@@ -4,10 +4,11 @@ is a link or markup."""
 
 import datetime
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from aibos_api.modules.brain.models import (
     EmployeeData,
@@ -51,6 +52,23 @@ class _Found(_View):
     suggested: dict[str, Any]
 
 
+class Similar(_View):
+    """What a suggestion's name is near (T209): an entry of the Brain or another waiting
+    suggestion, by its id and its name. Only a service or an employee has any."""
+
+    type: Literal["entry", "suggestion"]
+    id: uuid.UUID
+    name: str
+
+
+class PriceWarning(_View):
+    """The description says an amount that is not the price (retro P2). A warning on the
+    review screen, never a block."""
+
+    described: Decimal
+    price: Decimal
+
+
 class _Waiting(_Found):
     """`entry_id` is the entry it is about now: null for a new one, and for the contact
     and the preferences, which have no id. `before` is that entry as it is (null: there
@@ -64,6 +82,11 @@ class _Waiting(_Found):
     note: Literal["policy_without_topic"] | None
     blocks: list[BulkBlock]
     disagrees_with: list[uuid.UUID]
+    # The other waiting suggestions that state the same fields about the same entry
+    # (T209): one line to a person, decided together.
+    same_as: list[uuid.UUID]
+    # The entries and suggestions with a near name: asked about, never assumed.
+    similar: list[Similar]
     created_at: datetime.datetime
 
 
@@ -113,6 +136,7 @@ class WaitingService(_Waiting):
     kind: Literal[EntryKind.SERVICE]
     before: ServiceEntry | None
     after: ServiceAfter | None
+    price_warning: PriceWarning | None
 
 
 class WaitingEmployee(_Waiting):
@@ -222,6 +246,7 @@ class NotApprovedReason(StrEnum):
     INCOMPLETE = BulkBlock.INCOMPLETE.value
     ENTRY_DELETED = BulkBlock.ENTRY_DELETED.value
     SEVERAL_ENTRIES = BulkBlock.SEVERAL_ENTRIES.value
+    SIMILAR_NAME = BulkBlock.SIMILAR_NAME.value
     SUGGESTIONS_DIFFER = BulkBlock.SUGGESTIONS_DIFFER.value
     REPLACES_VALUE = BulkBlock.REPLACES_VALUE.value
     DUPLICATE_ENTRY = "duplicate_entry"
@@ -239,3 +264,19 @@ class BulkAnswer(_View):
 
     approved: list[uuid.UUID]
     not_approved: list[NotApproved]
+
+
+class LinkTo(BaseModel):
+    """What a suggestion is said to be the same as: an entry of the Brain, or another
+    suggestion of the same kind. Exactly one."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    entry_id: uuid.UUID | None = None
+    proposal_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "LinkTo":
+        if (self.entry_id is None) == (self.proposal_id is None):
+            raise ValueError("give an entry_id or a proposal_id, not both and not none")
+        return self

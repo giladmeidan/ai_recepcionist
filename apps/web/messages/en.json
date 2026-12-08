@@ -304,6 +304,7 @@
       "incomplete": "Something is missing here that it can't be approved without. Fill it in first.",
       "entry_deleted": "This detail was deleted from the Business Brain since. Approving adds it again.",
       "several_entries": "The Business Brain has several details with this name. Approving doesn't change them, it adds another one.",
+      "similar_name": "The name is near another detail or suggestion. Check whether it is the same one.",
       "suggestions_differ": "Another suggestion has a different value for the same detail.",
       "replaces_value": "Approving replaces a value the Business Brain already has."
     },
@@ -333,6 +334,7 @@
       "incomplete": "something is missing in it",
       "entry_deleted": "the detail was deleted from the Business Brain since",
       "several_entries": "several details have this name",
+      "similar_name": "the name is near another one",
       "suggestions_differ": "another suggestion has a different value",
       "replaces_value": "it would replace a value that is already there",
       "duplicate_entry": "another detail already has this name",
