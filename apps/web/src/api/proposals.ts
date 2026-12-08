@@ -124,26 +124,55 @@ async function decide(
 // Puts one suggestion in the Brain: as it is, or the whole entry `edited` in its place. `seen` is what the person
 // was shown: the `updated_at` of `before` exactly as the API gave it (a `Date` would lose its microseconds), or
 // "none" when there was no entry.
+// `alsoClose` (T209) are the other suggestions of its set that the person was shown: decided in the same step, each
+// approved with no change when the Brain now says all of it, else rejected.
 export function approveProposal(
   accessToken: string,
   businessId: string,
   proposalId: string,
   seen: string,
   edited: EditedEntry | null = null,
+  alsoClose: readonly string[] = [],
   options: Options = {},
 ): Promise<DecisionResult> {
   const kind = edited ? `/${edited.kind}` : "";
-  const decision = `approve${kind}?seen_updated_at=${encodeURIComponent(seen)}`;
+  const query = new URLSearchParams({ seen_updated_at: seen });
+  for (const id of alsoClose) query.append("also_close", id);
+  const decision = `approve${kind}?${query}`;
   return decide(accessToken, businessId, proposalId, decision, options, edited?.body);
 }
 
-// Closes one suggestion. The Brain is not touched.
-export const rejectProposal = (
+// Closes one suggestion, and with `alsoClose` the others of its set. The Brain is not touched. `seen` is sent by "keep
+// what is in the Brain": the entry as the person was shown it, checked by the API.
+export function rejectProposal(
   accessToken: string,
   businessId: string,
   proposalId: string,
+  settle: { alsoClose?: readonly string[]; seen?: string } = {},
   options: Options = {},
-): Promise<DecisionResult> => decide(accessToken, businessId, proposalId, "reject", options);
+): Promise<DecisionResult> {
+  const query = new URLSearchParams();
+  for (const id of settle.alsoClose ?? []) query.append("also_close", id);
+  if (settle.seen !== undefined) query.append("seen_updated_at", settle.seen);
+  const decision = query.size > 0 ? `reject?${query}` : "reject";
+  return decide(accessToken, businessId, proposalId, decision, options);
+}
+
+// Says a near name is the same service or employee: the suggestion takes the key of the entry or of the other
+// suggestion, and so does each of `alsoLink`, the rest of its line. Nothing is approved.
+export function linkProposal(
+  accessToken: string,
+  businessId: string,
+  proposalId: string,
+  to: { entry_id: string } | { proposal_id: string },
+  alsoLink: readonly string[] = [],
+  options: Options = {},
+): Promise<DecisionResult> {
+  const [target] = Object.values(to);
+  if (!UUID_PATTERN.test(target ?? "")) return Promise.resolve({ status: "not_found" });
+  const body = alsoLink.length > 0 ? { ...to, also_link: alsoLink } : to;
+  return decide(accessToken, businessId, proposalId, "link", options, body);
+}
 
 // Approves many as they are. What has to be decided alone stays, with its reason.
 export async function approveMany(

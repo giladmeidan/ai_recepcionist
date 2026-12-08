@@ -816,7 +816,7 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
         "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
     )
     assert code == 0, out
-    assert "Added 12 suggestions." in out
+    assert "Added 15 suggestions." in out
     assert "Already waiting, left as they are: 0" in out
     assert "Already in the Brain, skipped: 0" in out
     assert "Nothing in the Brain was changed and nothing was published." in out
@@ -825,26 +825,27 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
     after = state(throwaway)
     assert after == {
         **before,
-        "proposals": before["proposals"] + 12,  # the salon's own saves are rows too
-        "audit_events": before["audit_events"] + 12,
+        "proposals": before["proposals"] + 15,  # the salon's own saves are rows too
+        "audit_events": before["audit_events"] + 15,
     }
     assert brain_bytes(throwaway) == brain  # not a row edited, not a version made
 
-    # What the owner will see: three to decide alone, the rest may go together.
+    # What the owner will see: four to decide alone (a replaced price, two sources that
+    # differ, a near name), the rest may go together.
     async with user_session_scope(sessions, user) as session:
         view = await review.read_proposals(session, business.id)
     alone = [w for w in view.waiting if w.blocks or w.disagrees_with]
-    assert len(view.waiting) == 12 and len(alone) == 3
+    assert len(view.waiting) == 15 and len(alone) == 4
 
     # Again: nothing is doubled, nothing is written.
     code, out = await run_command(
         "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
     )
     assert code == 0 and "Added 0 suggestions." in out
-    assert "Already waiting, left as they are: 12" in out
+    assert "Already waiting, left as they are: 15" in out
     assert state(throwaway) == after
 
-    # Criterion 12, with the real twelve open: both commands write nothing, twice, and
+    # Criterion 12, with the real fifteen open: both commands write nothing, twice, and
     # a versions run ends with the Brain equal to the live version.
     for _ in range(2):
         assert not (await run_demo(sessions, user)).unpublished
@@ -857,7 +858,7 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
     assert demo_salon.brain_hash(business, now) == live.content_hash
     assert throwaway.sql(
         "select count(*) from public.proposals where status = 'proposed'"
-    ) == ["12"]
+    ) == ["15"]
 
 
 async def test_make_demo_proposals_skips_what_the_brain_has_and_what_was_rejected(
@@ -886,10 +887,10 @@ async def test_make_demo_proposals_skips_what_the_brain_has_and_what_was_rejecte
     assert code == 0, out
     assert "Added 0 suggestions." in out  # the rejected one stays out (T206)
     assert "You rejected them before, not suggested again: 1" in out
-    assert "Already waiting, left as they are: 10" in out
+    assert "Already waiting, left as they are: 13" in out
     assert "Already in the Brain, skipped: 1" in out  # the approved one
     statuses = throwaway.sql(
         "select status || ' ' || count(*) from public.proposals "
         "where source = 'website' or source = 'file' group by status order by status"
     )
-    assert statuses == ["approved 1", "proposed 10", "rejected 1"]
+    assert statuses == ["approved 1", "proposed 13", "rejected 1"]

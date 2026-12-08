@@ -27,13 +27,14 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
 from aibos_api.modules.brain.models import STORED, Entry, EntryData, EntryKind
 from aibos_api.modules.brain.service import TABLES
 from aibos_api.modules.proposals.entries import KEY_FIELDS, entry_json, match_key
+from aibos_api.modules.proposals.similar import near_key
 
 
 class BulkBlock(StrEnum):
@@ -44,6 +45,7 @@ class BulkBlock(StrEnum):
     INCOMPLETE = "incomplete"  # not a whole entry: only editing it can approve it
     ENTRY_DELETED = "entry_deleted"  # its entry is gone: approving adds it again
     SEVERAL_ENTRIES = "several_entries"  # several have its name: it would be a new one
+    SIMILAR_NAME = "similar_name"  # a near name: a person says if it is the same one
     SUGGESTIONS_DIFFER = "suggestions_differ"  # another open one has another value
     REPLACES_VALUE = "replaces_value"  # a value that is known would change
 
@@ -102,13 +104,28 @@ class KnownEntries:
             for entry in found:
                 self.put(kind, entry)
 
-    def put(self, kind: EntryKind, entry: Entry) -> None:
-        """A new entry, or the same entry after an approval (which keeps its key)."""
+    def put(
+        self, kind: EntryKind, entry: Entry, *, also_key: str | None = None
+    ) -> None:
+        """A new entry, or the same entry after an approval (which keeps its key).
+        `also_key` is the stored key of the suggestion that made it: a suggestion that a
+        person linked onto another one has that one's key, not the new entry's own, and
+        the other one must find the entry it was said to be the same as (T209)."""
         fields = entry_json(entry)
         known = _Known(entry, fields, match_key(kind, fields))
         if (kind, id_of(entry)) not in self._rows:
             self._same[(kind, known.key)].append(id_of(entry))
         self._rows[(kind, id_of(entry))] = known
+        if also_key is not None and id_of(entry) not in self._same[(kind, also_key)]:
+            self._same[(kind, also_key)].append(id_of(entry))
+
+    def names(self, kind: EntryKind) -> list[tuple[uuid.UUID, str]]:
+        """The id and the name of each entry of a kind that is named by `name`."""
+        return [
+            (entry_id, str(known.fields["name"]))
+            for (one, entry_id), known in self._rows.items()
+            if one is kind and entry_id is not None and known.fields.get("name")
+        ]
 
     def ids(self) -> list[uuid.UUID]:
         return [entry_id for _, entry_id in self._rows if entry_id is not None]
@@ -217,3 +234,102 @@ def disagreements(
 
 def _differ(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     return any(one[name] != other[name] for name in one.keys() & other.keys())
+
+
+def duplicates(
+    known: KnownEntries, waiting: Sequence[Suggested]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """For each suggestion, the others about the same entry (the same key, or the same
+    entry now) that state the same fields with the same values: the same fact found
+    twice (a price list as PDF and as CSV; a file and the website). They are shown as
+    one line and decided together. Never stored."""
+    about: dict[Any, list[Suggested]] = defaultdict(list)
+    for one in waiting:
+        about[(one.kind, "key", one.match_key)].append(one)
+        entry = known.target(one).entry
+        if entry is not None:
+            about[(one.kind, "entry", id_of(entry))].append(one)
+    found: dict[uuid.UUID, dict[uuid.UUID, None]] = {one.id: {} for one in waiting}
+    for group in about.values():
+        for one in group:
+            for other in group:
+                if one.id != other.id and one.changes == other.changes:
+                    found[one.id][other.id] = None
+    return {one: list(others) for one, others in found.items()}
+
+
+@dataclass(frozen=True)
+class NearName:
+    """What a suggestion's name is near: an entry, or another suggestion."""
+
+    type: Literal["entry", "suggestion"]
+    id: uuid.UUID
+    name: str
+
+
+# The kinds that a near name is asked about: a name a person says one way or another.
+# A question, a topic or a day is matched exactly (hours and policies by day and topic).
+_NEAR_NAMES = (EntryKind.SERVICE, EntryKind.EMPLOYEE)
+
+
+def similar_names(
+    known: KnownEntries, waiting: Sequence[Suggested]
+) -> dict[uuid.UUID, list[NearName]]:
+    """For each service or employee suggestion that has NO entry of its own name (see
+    `KnownEntries.target`), the entries of the Brain and the other waiting suggestions
+    of the kind whose name is near its own (`similar.near_key`): "maybe the same?". A
+    near
+    entry is never the target until a person links the suggestion (ADR-024 decision 10),
+    so this only asks. Entries first, then suggestions, each in the order given."""
+    entries: dict[tuple[EntryKind, str], list[NearName]] = defaultdict(list)
+    for kind in _NEAR_NAMES:
+        for entry_id, entry_name in known.names(kind):
+            entry_near = near_key(entry_name, person=kind is EntryKind.EMPLOYEE)
+            if entry_near is not None:
+                entries[(kind, entry_near)].append(
+                    NearName("entry", entry_id, entry_name)
+                )
+    named: dict[uuid.UUID, tuple[tuple[EntryKind, str], str]] = {}
+    suggestions: dict[tuple[EntryKind, str], list[Suggested]] = defaultdict(list)
+    for one in waiting:
+        name = one.fields.get("name")
+        if one.kind not in _NEAR_NAMES or not isinstance(name, str):
+            continue
+        near = near_key(name, person=one.kind is EntryKind.EMPLOYEE)
+        if near is not None:
+            named[one.id] = ((one.kind, near), name)
+            suggestions[(one.kind, near)].append(one)
+    found: dict[uuid.UUID, list[NearName]] = {one.id: [] for one in waiting}
+    for one in waiting:
+        if one.id not in named:
+            continue
+        target = known.target(one)
+        if target.entry is not None or target.candidates:
+            continue
+        group = named[one.id][0]
+        found[one.id] = [
+            *entries[group],
+            *[
+                NearName("suggestion", other.id, named[other.id][1])
+                for other in suggestions[group]
+                if other.id != one.id and other.match_key != one.match_key
+            ],
+        ]
+    return found
+
+
+def lines(same_as: Mapping[uuid.UUID, Sequence[uuid.UUID]]) -> int:
+    """How many lines a person reads: a set of duplicates counts once."""
+    seen: set[uuid.UUID] = set()
+    found = 0
+    for start in same_as:
+        if start in seen:
+            continue
+        found += 1
+        pending = [start]
+        while pending:
+            one = pending.pop()
+            if one not in seen:
+                seen.add(one)
+                pending.extend(same_as[one])
+    return found

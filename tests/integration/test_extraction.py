@@ -466,7 +466,7 @@ async def test_the_job_leaves_events_without_an_actor_and_one_cost_row_per_call(
         "select purpose || '|' || prompt_version || '|' || outcome || '|' || "
         "requested_model from public.llm_calls where business_id = :b"
     )
-    assert call == "document_extract|document-extract-v2|ok|claude-haiku-5-5"
+    assert call == "document_extract|document-extract-v3|ok|claude-haiku-5-5"
 
 
 async def test_the_model_gets_the_pages_and_nothing_of_the_owner_or_the_file(

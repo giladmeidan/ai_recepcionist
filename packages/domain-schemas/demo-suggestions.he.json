@@ -9,7 +9,7 @@
     "price_list": {
       "source": "file",
       "source_name": "מחירון דנה.pdf",
-      "source_date": "2026-11-15",
+      "source_date": "2026-11-01",
       "source_date_kind": "document"
     }
   },
@@ -106,6 +106,45 @@
         "name": "טיפול קראטין",
         "price_kind": "from",
         "price_amount": "600.00"
+      }
+    },
+    {
+      "case": "near_name",
+      "from": "site",
+      "kind": "service",
+      "source_place": "https://salon-dana.example/prices",
+      "quote": "תספורת גברים – 80 ₪",
+      "confidence": "high",
+      "fields": {
+        "name": "תספורת גברים",
+        "price_kind": "fixed",
+        "price_amount": "80.00"
+      }
+    },
+    {
+      "case": "found_twice",
+      "from": "site",
+      "kind": "service",
+      "source_place": "https://salon-dana.example/prices",
+      "quote": "עיצוב שפם – 30 ₪",
+      "confidence": "high",
+      "fields": {
+        "name": "עיצוב שפם",
+        "price_kind": "fixed",
+        "price_amount": "30.00"
+      }
+    },
+    {
+      "case": "found_twice",
+      "from": "price_list",
+      "kind": "service",
+      "source_place": "עמוד 2",
+      "quote": "עיצוב שפם ........ 30 ₪",
+      "confidence": "high",
+      "fields": {
+        "name": "עיצוב שפם",
+        "price_kind": "fixed",
+        "price_amount": "30.00"
       }
     },
     {

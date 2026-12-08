@@ -7,6 +7,7 @@ import { catalogues, esc, html, ID, OTHER_ID, view } from "../../../../../test-s
 import {
   change,
   ME,
+  origin,
   proposalId,
   proposals,
   replaced,
@@ -90,6 +91,9 @@ const list = async (ones: object[], role?: string) => {
 const cards = (out: string) => out.split(/(?=<details(?: open="")? class="group\/group)/).slice(1);
 const isOpen = (card: string) => card.startsWith('<details open=""');
 const conflicts = (out: string) => out.split('<div data-slot="card"').slice(1);
+// The radios of a card, by the text of the label around each.
+const radios = (card: string) =>
+  [...card.matchAll(/<label data-slot="radio".*?<\/label>/gs)].map((found) => text(found[0]));
 const names = (out: string, tag: string) =>
   [...out.matchAll(new RegExp(`<${tag} [^>]*aria-label="([^"]*)"`, "g"))].map((found) => found[1]);
 const differing = [
@@ -117,7 +121,7 @@ describe("the suggestions that wait", () => {
       ]),
     );
     expect(out.map((card) => text(card.slice(card.indexOf("<h3"), card.indexOf("<ul"))))).toEqual([
-      "|מחירים|חשוב במיוחד|שתי הצעות|",
+      "|מחירים|חשוב במיוחד|הצעה אחת|",
       "|מדיניות|חשוב במיוחד|הצעה אחת|",
       "|כל השאר|הצעה אחת|",
     ]);
@@ -175,13 +179,46 @@ describe("the suggestions that wait", () => {
     expect(text(await list([waiting({ source_place: "2" })]))).not.toContain("עמ׳");
   });
 
-  it("one that replaces a price: before and after, why it is alone, and what an approval was shown", async () => {
+  // T209 criterion 5: a lone suggestion that replaces a known value is a card, with the Brain's value as an option.
+  it("one that replaces a price is a card: its value and the Brain's, none chosen, and the button waits for a choice", async () => {
     const out = await list([replaced({ confidence: "check" })]);
-    expect(text(out)).toMatch(/\|כתוב עכשיו\|[^|]*180\.50.*\|אחרי האישור\|[^|]*200/s);
-    expect(text(out)).toContain(`|${he.alone} ${he.blocks.replaces_value}|`);
-    expect(text(out)).toContain(`|${he.status.conflict}|`);
-    expect(text(out)).toContain(`|${he.confidence.check}|`);
-    expect(out).toContain(`<input type="hidden" name="seen" value="${SEEN}"/>`);
+    expect(conflicts(out)).toHaveLength(1);
+    const card = conflicts(out)[0]!;
+    expect(text(card)).toContain(`|${he.status.conflict}|`);
+    expect(text(card)).toContain(catalogues.he.Conflicts.hintBrain);
+    // The Brain's value is first: what is written now, then what is suggested.
+    const [brain, suggested] = radios(card);
+    expect(suggested).toContain("200");
+    expect(brain).toContain(catalogues.he.Conflicts.brainNow);
+    expect(brain).toContain("180.50");
+    expect(card).not.toMatch(/checked=""/);
+    expect(card).toMatch(
+      new RegExp(`<button[^>]*disabled=""[^>]*>.*?${catalogues.he.Conflicts.approveChosen}`, "s"),
+    );
+    expect(text(card)).toContain(`|${he.confidence.check}|`);
+    // Where the Brain's value came from: its own source, or the owner.
+    expect(text(card)).toContain("הוזן על ידך ב־4 בדצמבר 2026");
+    expect(card).toContain(`href="${path}/suggestions/${replaced().id}"`);
+    // It is a card and not also a line.
+    expect(out).not.toContain('class="group/group');
+  });
+
+  it("the Brain's value says where it came from when a suggestion was approved", async () => {
+    const before = replaced().before as { id: string };
+    shows({
+      waiting: [replaced()],
+      origins: [
+        origin({ entry_id: before.id, quote: "תספורת – 180.50 ₪", source_date_kind: "document" }),
+      ],
+    });
+    const out = text(await draw());
+    expect(out).toContain("|salon.example|");
+    expect(out).toContain("|תספורת – 180.50 ₪|");
+    expect(out).toContain("תאריך המסמך: דצמבר 2026");
+    expect(out).not.toContain("הוזן על ידך");
+  });
+
+  it("an approval alone, with no set, still says what it was shown", async () => {
     expect(await list([waiting()])).toContain('<input type="hidden" name="seen" value="none"/>');
   });
 
@@ -230,10 +267,10 @@ describe("the suggestions that wait", () => {
 
   it("each folds to a line: its name, what it would make after what it says now, its source and status", async () => {
     const line = /<summary.*?<\/summary>/s.exec(
-      cards(await list([replaced()]))[0]!.split("<ul>")[1]!,
+      cards(await list([replaced({ blocks: [] })]))[0]!.split("<ul>")[1]!,
     )![0];
     expect(text(line)).toMatch(
-      /\|תספורת\|.*180\.50.*\|אחרי האישור: \|.*200.*האתר.*salon\.example.*\|סתירה\|/,
+      /\|תספורת\|.*180\.50.*\|אחרי האישור: \|.*200.*האתר.*salon\.example.*\|מוצע\|/,
     );
     const another = /<summary.*?<\/summary>/s.exec(
       cards(await list([waiting()]))[0]!.split("<ul>")[1]!,
@@ -256,21 +293,189 @@ describe("the suggestions that wait", () => {
     expect(names(out, "button")).toEqual(["דחייה: יום שישי"]);
   });
 
-  it("those that differ are side by side, say so once, and no two controls have one name", async () => {
+  // T209 criterion 5 and 13.
+  it("those that differ are one card: each value once with its sources, a radio each, one button, and the one that differs from none is in its group", async () => {
     const out = await list([...differing, waiting({ id: proposalId(4) })]);
-    expect(text(out)).toContain(`|שתי הצעות שונות לאותו פרט|${he.differHint}|`);
     expect(out).not.toContain(he.blocks.suggestions_differ);
-    // First, a card of their own, before the groups that fold; the one that differs from none is in its group.
     expect(conflicts(out)).toHaveLength(1);
     const card = conflicts(out)[0]!;
     expect(text(card.slice(card.indexOf("<h3")))).toMatch(/^\|סתירה\|קיצוץ קצוות\|/);
+    expect(text(card)).toContain(catalogues.he.Conflicts.hint);
+    expect(radios(card)).toHaveLength(2);
+    expect(card).not.toMatch(/checked=""/);
+    expect(card.slice(0, card.indexOf("<details")).match(/<button/g)).toHaveLength(1);
+    expect(text(card)).toContain(`|${catalogues.he.Conflicts.other}|`);
+    // First, before the groups that fold.
     expect(out.indexOf('data-slot="card"')).toBeLessThan(out.indexOf('class="group/group'));
-    expect(out.match(/<li class="flex min-w-0 flex-col gap-3 rounded-lg/g)).toHaveLength(2);
     expect(text(cards(out)[0]!)).toContain("|מחירים|חשוב במיוחד|הצעה אחת|");
-    const all = ["a", "button", "input"].flatMap((tag) => names(out, tag));
-    expect(all).toContain("אישור: קיצוץ קצוות, הצעה 1 מתוך 3");
-    expect(all).toHaveLength(3 * 3 + 1);
-    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("the values of a card are told apart, each with its own place, quote and date, kind of date too", async () => {
+    const site = { price_amount: "80.00" };
+    const file = {
+      id: proposalId(3),
+      source: "file",
+      source_name: "מחירון.pdf",
+      source_place: "2",
+      quote: "תספורת 90",
+      source_date: "2026-11-01",
+      source_date_kind: "document",
+      after: { ...waiting().after, price_amount: "90.00" },
+      suggested: { name: "קיצוץ קצוות", price_kind: "fixed", price_amount: "90.00" },
+      disagrees_with: [ONE],
+    };
+    const out = await list([
+      waiting({
+        ...site,
+        after: { ...waiting().after, ...site },
+        disagrees_with: [proposalId(3)],
+        blocks: ["suggestions_differ"],
+      }),
+      waiting({ ...file, blocks: ["suggestions_differ"] }),
+    ]);
+    const [first, second] = radios(conflicts(out)[0]!);
+    expect(first).toContain("80");
+    expect(second).toContain("90");
+    expect(text(out)).toContain("|מחירון.pdf|");
+    expect(text(out)).toContain("|עמ׳ 2|");
+    expect(text(out)).toContain("|תספורת 90|");
+    expect(text(out)).toContain("תאריך המסמך: נובמבר 2026");
+    expect(text(out)).toContain("נקרא ב־4 בדצמבר 2026");
+  });
+
+  it("the same fact found twice is one line: one value, both sources, and counted once", async () => {
+    const both = [
+      waiting({ same_as: [proposalId(5)] }),
+      waiting({
+        id: proposalId(5),
+        same_as: [ONE],
+        source: "file",
+        source_name: "מחירון.pdf",
+        source_place: "1",
+        quote: "קיצוץ קצוות 70",
+      }),
+    ];
+    const out = await list(both);
+    expect(text(out)).toContain(`|${he.title} · הצעה אחת|`);
+    expect(out.match(/<li class="relative/g)).toHaveLength(1);
+    // The tab and the stat count it once too.
+    const page = html(
+      "he",
+      await DetailsPage({
+        params: Promise.resolve({ locale: "he", id: ID }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(text(page)).toContain(`|${catalogues.he.Details.tabs.suggestions}|1|`);
+    expect(text(out)).toContain(`|${catalogues.he.Conflicts.alsoIn}|`);
+    expect(text(out)).toContain("|מחירון.pdf|");
+    expect(text(out)).toContain("|קיצוץ קצוות 70|");
+    // Decided alone, the other goes with it; chosen, both ids go in one line.
+    expect(out.match(/name="also" value="/g)).toHaveLength(1);
+    expect(out).toContain(`name="also" value="${proposalId(5)}"`);
+    expect(await draw()).toContain(`<input type="hidden" name="proposal"`);
+  });
+
+  it("a near name is asked about: 'is it the same?' for each, and 'separate' is the approval", async () => {
+    const near = [
+      { type: "entry", id: proposalId(7), name: "תספורת גבר" },
+      { type: "suggestion", id: proposalId(8), name: "תספורת גברים" },
+    ];
+    const out = await list([waiting({ blocks: ["similar_name"], similar: near })]);
+    const c = catalogues.he.Conflicts;
+    expect(text(out)).toContain(`|${c.service.similar}|`);
+    expect(text(out)).toContain("|תספורת גבר|, במוח העסקי");
+    expect(names(out, "button")).toEqual(
+      expect.arrayContaining([
+        `${c.service.sameOf.replace("{name}", "תספורת גבר")}`,
+        `${c.service.sameOf.replace("{name}", "תספורת גברים")}`,
+        c.service.separateOf.replace("{name}", "קיצוץ קצוות"),
+      ]),
+    );
+    expect(out).toContain(`<input type="hidden" name="entry" value="${proposalId(7)}"/>`);
+    expect(out).toContain(`<input type="hidden" name="suggestion" value="${proposalId(8)}"/>`);
+    expect(names(out, "button")).not.toContain(he.approveOf.replace("{name}", "קיצוץ קצוות"));
+    // An employee has the words of an employee; a viewer is not asked.
+    const staff = await list([
+      waiting({
+        kind: "employee",
+        blocks: ["similar_name"],
+        similar: near,
+        after: { name: "דנה" },
+        suggested: { name: "דנה" },
+      }),
+    ]);
+    expect(text(staff)).toContain(`|${c.employee.similar}|`);
+    expect(
+      await list([waiting({ blocks: ["similar_name"], similar: near })], "viewer"),
+    ).not.toContain(c.service.similar);
+  });
+
+  // T209 review (UX): seven cards must not be seven identical groups, and a tile is one target.
+  it("a card is a group named by its heading, its button has a name, and a viewer's card has no group to choose in", async () => {
+    const c = catalogues.he.Conflicts;
+    const card = conflicts(await list(differing))[0]!;
+    const group = /<fieldset[^>]*aria-labelledby="([^"]*)"/.exec(card)?.[1];
+    expect(group).toBeTruthy();
+    expect(card).toMatch(new RegExp(`<h3 id="${group}"`));
+    expect(names(card, "button")).toContain(c.approveChosenOf.replace("{name}", "קיצוץ קצוות"));
+    const viewer = conflicts(await list(differing, "viewer"))[0]!;
+    expect(viewer).not.toContain("<fieldset");
+    expect(viewer).not.toContain("<legend");
+    expect(text(viewer)).not.toContain(c.choose);
+    expect(viewer).toMatch(/role="group"[^>]*aria-labelledby/);
+  });
+
+  it("a near name waits for its answer on the closed line, and its reason is said once, in the box", async () => {
+    const near = [{ type: "entry", id: proposalId(7), name: "תספורת גבר" }];
+    const one = waiting({ blocks: ["similar_name"], similar: near });
+    const out = await list([one]);
+    expect(text(out)).toContain(`|${he.status.similar}|`);
+    expect(out).not.toContain(he.blocks.similar_name);
+    // A viewer has no box to answer in: the reason stays.
+    expect(await list([one], "viewer")).toContain(he.blocks.similar_name);
+  });
+
+  it("the question of a line of duplicates is answered for the whole line", async () => {
+    const near = [{ type: "entry", id: proposalId(7), name: "תספורת גבר" }];
+    const out = await list([
+      waiting({ blocks: ["similar_name"], similar: near, same_as: [proposalId(3)] }),
+      waiting({ id: proposalId(3), blocks: ["similar_name"], similar: near, same_as: [ONE] }),
+    ]);
+    const form = out.slice(out.indexOf('name="decision" value="link"') - 400);
+    expect(form).toContain(`name="also" value="${proposalId(3)}"`);
+  });
+
+  it("a description that states another amount than the price shows both and 'worth checking'; none otherwise", async () => {
+    const warning = { described: "50.00", price: "80.00" };
+    const out = text(await list([waiting({ price_warning: warning })]));
+    expect(out).toContain("בתיאור כתוב ₪50, והמחיר ₪80. כדאי לבדוק.");
+    expect(text(await list([waiting()]))).not.toContain("כדאי לבדוק.");
+    // It is a warning: the suggestion may still go in bulk.
+    expect(await list([waiting({ price_warning: warning })])).toContain(
+      'aria-label="בחירה: קיצוץ קצוות"',
+    );
+  });
+
+  it("a value that is not a whole entry is not a radio: it is completed on its own page", async () => {
+    const hours = {
+      kind: "hours",
+      after: null,
+      suggested: { weekday: 5, note: "בתיאום" },
+    };
+    const before = { ...BRAIN.hours[0], weekday: 5, updated_at: SEEN };
+    const out = await list([
+      waiting({ ...hours, before, blocks: ["incomplete", "replaces_value"] }),
+    ]);
+    expect(conflicts(out)).toHaveLength(1);
+    expect(radios(conflicts(out)[0]!)).toHaveLength(1);
+    expect(text(out)).toContain(catalogues.he.Conflicts.notWhole);
+  });
+
+  it("more than were read: the card says a value may be missing", async () => {
+    shows({ waiting: differing, more: true });
+    expect(text(await draw())).toContain(catalogues.he.Conflicts.partial);
+    expect(text(await list(differing))).not.toContain(catalogues.he.Conflicts.partial);
   });
 
   // Criterion 17.
@@ -308,16 +513,20 @@ describe("the suggestions that wait", () => {
   it.each(["operator", "viewer"])("%s: sees them all, with no control", async (role) => {
     const out = await list([waiting({ id: proposalId(4) }), replaced(), ...differing], role);
     expect(out).not.toMatch(/<(form|button|input|a)\b/);
-    for (const part of [he.hintReadOnly, he.differHintReadOnly, he.before]) {
+    for (const part of [he.hintReadOnly, catalogues.he.Conflicts.hintReadOnly]) {
       expect(out).toContain(part);
     }
-    expect(text(out)).toContain(`|${he.blocks.replaces_value}|`);
+    // The cards are there, with each value and the Brain's, and nothing to choose.
+    expect(conflicts(out)).toHaveLength(2);
+    expect(text(out)).toContain(`|${catalogues.he.Conflicts.brainNow}|`);
   });
 
   it("English has every word", async () => {
-    shows({ waiting: [waiting(), replaced(), ...differing], more: true });
+    shows({ waiting: [waiting({ id: proposalId(4) }), replaced(), ...differing], more: true });
     const out = await draw("en");
-    expect(out).toContain(catalogues.en.Suggestions.blocks.replaces_value);
+    expect(text(out)).toContain(catalogues.en.Conflicts.hint);
+    expect(text(out)).toContain(`|${catalogues.en.Conflicts.brainNow}|`);
+    expect(text(out)).toContain(`|${catalogues.en.Conflicts.other}|`);
     expect(text(out)).toContain("|Select everything that can be approved together (1)|");
     expect(out).not.toContain("Suggestions.");
   });
@@ -337,6 +546,10 @@ describe("what came of a decision", () => {
     ["approved", he.approved],
     ["rejected", he.rejected],
     ["decided", he.decided],
+    ["settled", catalogues.he.Conflicts.settled],
+    ["brainKept", catalogues.he.Conflicts.brainKept],
+    ["linkedEntry", catalogues.he.Conflicts.linkedEntry],
+    ["linkedSuggestion", catalogues.he.Conflicts.linkedSuggestion],
   ])("%s: after the one before it, which is the last that is left", async (status, words) => {
     const out = await say({ status, id: ONE, ...where }, [replaced(), waiting({ id: OTHER_ID })]);
     expect(out.indexOf(words)).toBeGreaterThan(out.indexOf("תספורת"));
@@ -365,9 +578,10 @@ describe("what came of a decision", () => {
   it("what holds the message is open: the group after the first, the line of the suggestion", async () => {
     const policy = { topic: "pets", statement: "אפשר" };
     const pets = waiting({ id: OTHER_ID, kind: "policy", after: policy, suggested: policy });
+    const price = waiting({ id: proposalId(6) });
     const after = await say(
       { status: "approved", id: ONE, group: "policies", previous: OTHER_ID },
-      [replaced(), pets],
+      [price, pets],
     );
     expect(after).toContain(he.approved);
     form.state = {
@@ -377,7 +591,7 @@ describe("what came of a decision", () => {
       group: "policies",
       previous: "",
     };
-    shows({ waiting: [replaced(), pets] });
+    shows({ waiting: [price, pets] });
     const groups = cards(await draw());
     expect(groups.map(isOpen)).toEqual([true, true]);
     expect(groups[1]).toMatch(/<details open="" class="group\/row/);
@@ -451,6 +665,42 @@ describe("the page of one suggestion", () => {
     const out = await one();
     expect(/<input [^>]*name="name"[^>]*>/.exec(out)![0]).toContain('aria-invalid="true"');
     expect(out).toContain(catalogues.he.DetailsForm.problems.nameTaken);
+  });
+
+  // T209: the other values of the set are beside the form, and close with it.
+  it("a suggestion of a set that differs shows the other values and sends their ids with the save", async () => {
+    const other = proposalId(3);
+    const mine = replaced({ id: ONE, disagrees_with: [other], same_as: [proposalId(4)] });
+    const there = waiting({
+      id: other,
+      source: "file",
+      source_name: "מחירון.pdf",
+      quote: "תספורת 90",
+      disagrees_with: [ONE],
+    });
+    const dup = waiting({
+      id: proposalId(4),
+      same_as: [ONE],
+      disagrees_with: [other],
+      source_name: "x.example",
+    });
+    shows({ waiting: [mine, there, dup] });
+    const out = await page();
+    const c = catalogues.he.Conflicts;
+    expect(text(out)).toContain(`|${c.otherValues}|${c.otherValuesHint}|`);
+    expect(text(out)).toContain("|מחירון.pdf|");
+    expect(text(out)).toContain("|תספורת 90|");
+    // Its own duplicate's place is there too, as "also found in".
+    expect(text(out)).toContain(`|${c.alsoIn}|`);
+    expect([...out.matchAll(/name="also" value="([^"]*)"/g)].map((found) => found[1])).toEqual([
+      proposalId(4),
+      other,
+    ]);
+  });
+
+  it("one that is in no set has nothing else to show, and a viewer is not asked to close anything", async () => {
+    expect(await one()).not.toContain(catalogues.he.Conflicts.otherValues);
+    expect(await one()).not.toContain('name="also"');
   });
 
   it("one that does not wait any more, or is not of this business: it says so, with a way back", async () => {

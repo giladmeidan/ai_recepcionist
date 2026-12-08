@@ -35,12 +35,15 @@ export function SuggestionForm({
   form,
   seen,
   values,
+  alsoClose = [],
 }: {
   businessId: string;
   proposalId: string;
   form: SuggestionFormName;
   seen: string;
   values: FormValues;
+  // The other suggestions of its set that are shown beside it: they close with the save (T209).
+  alsoClose?: readonly string[];
 }) {
   const t = useTranslations("Suggestions");
   const details = useTranslations("DetailsForm");
@@ -58,6 +61,9 @@ export function SuggestionForm({
       <input type="hidden" name="proposal" value={proposalId} />
       <input type="hidden" name="form" value={form} />
       <input type="hidden" name="seen" value={seen} />
+      {alsoClose.map((id) => (
+        <input key={id} type="hidden" name="also" value={id} />
+      ))}
       <input type="hidden" name={STARTED} value={JSON.stringify(values)} />
       <Card>
         <h2 className="mb-4 text-h3">{t("form")}</h2>

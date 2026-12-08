@@ -58,6 +58,8 @@ class AuditAction(StrEnum):
     PROPOSAL_SUPERSEDED = "proposal.superseded"
     PROPOSAL_APPROVED = "proposal.approved"
     PROPOSAL_REJECTED = "proposal.rejected"
+    # T209: a person said a near name is the same service or employee.
+    PROPOSAL_LINKED = "proposal.linked"
     SNAPSHOT_PUBLISHED = "snapshot.published"
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
     MESSAGE_TAKEN = "message.taken"

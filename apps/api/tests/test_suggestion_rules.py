@@ -4,19 +4,24 @@ parts of `proposals`. What is written, and when, is
 
 import datetime
 import uuid
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from aibos_api.modules.brain.models import Entry, EntryKind
 from aibos_api.modules.brain.service import TABLES, entry_of
+from aibos_api.modules.proposals.amounts import AmountMismatch, price_mismatch
 from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.proposals.rules import (
     BulkBlock,
     KnownEntries,
+    NearName,
     Suggested,
     disagreements,
+    duplicates,
     foresee,
     id_of,
+    similar_names,
 )
 from aibos_api.modules.proposals.suggest import Suggestion
 from pydantic import ValidationError
@@ -320,3 +325,146 @@ def test_two_suggestions_differ_when_they_state_another_value_for_one_field() ->
         by_row.id: [by_name.id],
         by_name.id: [by_row.id],
     }
+
+
+# --- the same fact twice (T209) -------------------------------------------------------
+
+
+def test_the_same_fact_from_two_places_lists_each_other_not_a_different_one() -> None:
+    renamed = entry("service", name="תספורת אישה")
+    here = known("service", renamed)
+
+    def service(name: str, about: Entry | None = None, **more: Any) -> Suggested:
+        return suggested("service", {"name": name, **price("fixed", 80), **more}, about)
+
+    def price(kind: str, amount: int) -> Json:
+        return {"price_kind": kind, "price_amount": amount}
+
+    a, b, c = service("תספורת"), service(" תספורת"), service("תספורת")
+    cheaper = suggested("service", {"name": "תספורת", **price("fixed", 70)})
+    more = service("תספורת", duration_minutes=30)  # says more: not the same
+    by_row, by_name = service("ישן", renamed), service("תספורת אישה")
+    other = service("צבע")  # another key
+    found = duplicates(here, [a, b, c, cheaper, more, by_row, by_name, other])
+    assert found == {
+        a.id: [b.id, c.id],
+        b.id: [a.id, c.id],
+        c.id: [a.id, b.id],
+        cheaper.id: [],
+        more.id: [],
+        by_row.id: [by_name.id],
+        by_name.id: [by_row.id],
+        other.id: [],
+    }
+    # Two that are the same are not two that differ.
+    assert disagreements(here, [a, b])[a.id] == []
+
+
+def test_a_lone_suggestion_and_one_of_another_kind_have_no_duplicate() -> None:
+    one = suggested("service", {"name": "צבע", "duration_minutes": 30})
+    ask = suggested("employee", {"name": "צבע", "role": "x"})
+    assert duplicates(KnownEntries({}), [one, ask]) == {one.id: [], ask.id: []}
+
+
+# --- near names (T209) ---------------------------------------------------------
+
+
+def named(kind: str, name: str, about: Entry | uuid.UUID | None = None) -> Suggested:
+    return suggested(kind, {"name": name}, about)
+
+
+def test_a_new_name_near_an_entry_or_another_suggestion_is_asked_about() -> None:
+    men = entry("service", name="תספורת גבר")
+    men_id = id_of(men)
+    assert men_id is not None
+    here = known("service", men)
+    plural = named("service", "תספורת גברים")
+    again = named("service", "תספורת-גברים")
+    other = named("service", "תספורת ילדים")
+    found = similar_names(here, [plural, again, other])
+    assert found == {
+        plural.id: [
+            NearName("entry", men_id, "תספורת גבר"),
+            NearName("suggestion", again.id, "תספורת-גברים"),
+        ],
+        again.id: [
+            NearName("entry", men_id, "תספורת גבר"),
+            NearName("suggestion", plural.id, "תספורת גברים"),
+        ],
+        other.id: [],
+    }
+
+
+def test_a_name_that_has_its_entry_is_not_near_anything() -> None:
+    men, women = (
+        entry("service", name="תספורת גבר"),
+        entry("service", name="תספורת נשים"),
+    )
+    here = known("service", men, women)
+    exact = named("service", "תספורת  גבר")  # the same words
+    by_row = named("service", "תספורת גברים", men)  # a person linked it
+    # Of two entries with one name, it may be about either: it is not near, it is that.
+    twins = known(
+        "employee", entry("employee", name="דנה"), entry("employee", name="דנה")
+    )
+    assert similar_names(here, [exact, by_row]) == {exact.id: [], by_row.id: []}
+    (only,) = similar_names(twins, [named("employee", "דנה")]).values()
+    assert only == []
+
+
+def test_only_services_and_employees_have_near_names() -> None:
+    here = known("employee", entry("employee", name="מיכל"))
+    ask = [
+        named("employee", "מיכל"),  # its own entry
+        named("employee", "הדנה"),  # a person's name keeps its first letter
+        suggested("faq", {"question": "יש חניה?", "answer": "כן"}),
+        suggested("faq", {"question": "יש חניה", "answer": "לא"}),
+        suggested("policy", {"topic": "pets", "statement": "x"}),
+        suggested("hours", {"weekday": 1, "is_closed": True}),
+    ]
+    assert all(found == [] for found in similar_names(here, ask).values())
+    dana = known("employee", entry("employee", name="דנה כהן"))
+    (near,) = similar_names(dana, [named("employee", "דנה-כהן")]).values()
+    assert [(one.type, one.name) for one in near] == [("entry", "דנה כהן")]
+    (not_near,) = similar_names(
+        known("employee", entry("employee", name="דנה")), [named("employee", "הדנה")]
+    ).values()
+    assert not_near == []
+
+
+# --- an amount in the description that is not the price (T209, retro P2) --------------
+
+
+@pytest.mark.parametrize(
+    ("description", "kind", "amount", "expected"),
+    [
+        ("כולל פן בתוספת 50 ש״ח", "fixed", 80, ("50", "80")),
+        ('כולל פן בתוספת 50 ש"ח', "from", 80, ("50", "80")),
+        ("בתוספת ₪50", "fixed", 80, ("50", "80")),
+        ("בתוספת ₪ 50", "fixed", 80, ("50", "80")),
+        ("שווה 50 שקלים", "fixed", 80, ("50", "80")),
+        ("שווה 1 שקל", "fixed", 80, ("1", "80")),
+        ("שירות של 45 דקות ו־30 ש״ח נוספים", "fixed", 80, ("30", "80")),
+        ("₪80 במקום ₪100", "fixed", 80, ("100", "80")),
+        ("12.5 ש״ח", "fixed", 80, ("12.5", "80")),
+        ("1,200 ש״ח", "fixed", 80, ("1200", "80")),
+        # No warning: the amounts agree, or there is no price to disagree with.
+        ("מחיר 80 ש״ח", "fixed", 80, None),
+        ("₪80.00", "fixed", 80, None),
+        ("250.00 ש״ח כולל הכל", "fixed", 250, None),
+        ("1,200 ₪", "fixed", 1200, None),
+        ("בתוספת 50 ש״ח", None, None, None),
+        ("בתוספת 50 ש״ח", "on_consultation", None, None),
+        ("שירות של 45 דקות", "fixed", 80, None),  # a number that is not money
+        ("כולל פן", "fixed", 80, None),
+        (None, "fixed", 80, None),
+    ],
+)
+def test_an_amount_in_the_description_other_than_the_price_is_named(
+    description: str | None, kind: str | None, amount: int | None, expected: Any
+) -> None:
+    found = price_mismatch(
+        description, kind, None if amount is None else Decimal(amount)
+    )
+    want = None if expected is None else AmountMismatch(*map(Decimal, expected))
+    assert found == want

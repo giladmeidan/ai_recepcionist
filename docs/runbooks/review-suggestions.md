@@ -11,7 +11,7 @@ the only way to see the review before then.
 3. `make start`, and open the address that step 2 printed, `http://127.0.0.1:3000/businesses/<id>/details`
    ("מוח עסקי" in the sidebar). Sign in with the details it printed.
 
-Step 2 adds 12 suggestions, as if read from a website (`salon-dana.example`) and a price list
+Step 2 adds 15 suggestions, as if read from a website (`salon-dana.example`) and a price list
 (`מחירון דנה.pdf`). It prints how many were added, how many were already waiting and how many the
 Brain already says. It never edits the Brain and never publishes. The texts are in
 `packages/domain-schemas/demo-suggestions.he.json`; they are a draft for you to read.
@@ -27,7 +27,7 @@ rest, as groups that fold (only the first is open). Each suggestion is one line 
 and after, the source, its status); press it to see where it was found, what is written there, how sure
 it is, and its buttons.
 
-Nine of the twelve may be approved together. Three you decide alone:
+Eleven of the fifteen may be approved together (the same fact found twice is one line; approving it approves both). Four you decide alone:
 
 | Case | Suggestion | Together |
 |---|---|---|
@@ -38,7 +38,12 @@ Nine of the twelve may be approved together. Three you decide alone:
 | a new question | איפה אפשר לחנות ליד המספרה? | yes |
 | a dated day | ערב יום כיפור, 2027-10-10, until 14:00 | yes |
 | a price that replaces a known one | טיפול הזנה לשיער, ₪150 becomes ₪170 | no: you see before and after |
-| two sources that disagree | טיפול קראטין: the site says ₪550, the price list says from ₪600 | no: the two are side by side |
+| two sources that disagree | טיפול קראטין: the site says ₪550, the price list says from ₪600 | no: one card with both values |
+| a near name of a Brain entry | תספורת גברים ₪80 (the Brain has "תספורת גבר" at ₪90) | no: "אולי זה אותו שירות?" |
+| the same fact in both sources | עיצוב שפם ₪30, from the site and from the price list | yes: one line, both sources shown |
+
+The price list carries its own date, "נובמבר 2026" (a document's date is shown as month and year); the website's suggestions say
+the day they were read.
 
 ## What to try
 
@@ -49,8 +54,20 @@ Nine of the twelve may be approved together. Three you decide alone:
 3. **Reject one** ("דחייה"). The Brain does not change.
 4. **Approve many.** Tick single ones, or "בחירת כל מה שאפשר לאשר יחד" in the bar at the bottom of the
    screen, and press "אישור מה שנבחר" there. It says how many were approved, and which stayed and why. At most 100 at once.
-5. **Choose between two.** Approve one טיפול קראטין and reject the other.
-6. **Publish.** Until then customers get the old facts. What still waits keeps waiting.
+5. **Settle a disagreement.** טיפול קראטין is one card: the site's value and the price list's, each with where
+   it was found, what is quoted and its date. Nothing is chosen at first and the button is off. Pick the right
+   one and press "אישור הערך שנבחר": it is approved and the other closes (as "rejected", so reading the same
+   file again does not bring it back). "ערך אחר" opens the edit page of one of them, to type a third value; saving
+   closes the others the same way. Nothing changes for the receptionist until you publish.
+6. **A near name.** Open תספורת גברים. It asks "אולי זה אותו שירות?" and names "תספורת גבר, במוח העסקי".
+   "זה אותו שירות" makes it a card about that entry: the Brain's ₪90 against ₪80 (the entry keeps the name "תספורת גבר").
+   "שירות נפרד" approves it as a new service.
+7. **Found twice.** עיצוב שפם is one line with "נמצא גם ב־": approve it once, both suggestions are approved and
+   the Brain has one entry.
+8. **Publish.** Until then customers get the old facts. What still waits keeps waiting.
+
+A price that disagrees with its own description (a description that says ₪50 under a price of ₪80) shows
+"כדאי לבדוק" on its line; it is a warning, it does not stop an approval.
 
 An approval or a rejection has no undo: edit or delete the fact, or type it in. Your own edits do have one
 (the "שינויים אחרונים" tab). An operator or a viewer sees all of it, with no buttons.
@@ -64,3 +81,20 @@ one you corrected while approving comes back.
 
 The sample leaves alone the price that `make demo-versions` raises, refunds, pets, gift vouchers, hair
 extensions and what the receptionist's checks name, so the demo guide and `make eval` stay as they are.
+
+## Settle a real disagreement, with no sample (T209)
+
+The same thing, from a website and a file that disagree (the invented salon site that `make start` reads with no network):
+
+1. `make demo-salon` if the salon is not there, then `make start`.
+2. On "מוח עסקי", "מקורות", read the website `dana-salon.example` ("קריאת אתר").
+3. Upload `packages/eval-datasets/samples/dana-price-list.txt` ("העלאת מסמך"). It says "מעודכן לנובמבר 2026" and
+   disagrees with the site on three prices (men's haircut ₪85 against ₪80, root colour ₪270 against ₪250, Japanese
+   straightening ₪650 against ₪600), and agrees on two (women's haircut and blow-dry: one line each, both sources).
+4. Open "ממתין לאישור": three cards, each with both prices, their sources and dates ("תאריך המסמך" for the list, "נקרא ב־"
+   for the site). "תספורת גברים" and "תספורת נשים" ask whether they are the same as the salon's "תספורת גבר" and
+   "תספורת אישה". "צבע שורשים" is not asked about "צביעת שורשים": the code does not see that pair (T212 decides).
+   A fourth card is "פן": both sources say a fixed ₪90 and 30 minutes, and the Brain says "from ₪90" and 40 minutes (one
+   value with two sources, against the Brain's). Settle each as in step 5 above.
+
+The same cases run without the app: `make eval EVAL_ARGS="--set conflicts"` (`packages/eval-datasets/README.md`).

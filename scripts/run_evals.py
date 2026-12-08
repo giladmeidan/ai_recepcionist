@@ -6,6 +6,7 @@
     make eval EVAL_ARGS="--set interview"       (the interview's cases, same rules)
     make eval EVAL_ARGS="--set documents"       (the document reading's, T206)
     make eval EVAL_ARGS="--set websites"        (the website reading's, T207)
+    make eval EVAL_ARGS="--set conflicts"       (the conflict cases, T209)
 
 WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its current job
 (answers from a pinned version, says it does not know, takes a message, hands off). It
@@ -75,6 +76,7 @@ demo_salon: Any = importlib.import_module("demo_salon")
 interview_evals: Any = importlib.import_module("interview_evals")
 document_evals: Any = importlib.import_module("document_evals")
 website_evals: Any = importlib.import_module("website_evals")
+conflict_evals: Any = importlib.import_module("conflict_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -960,7 +962,7 @@ def main(
     parser.add_argument("--write-baseline", action="store_true")
     parser.add_argument(
         "--set",
-        choices=("receptionist", "interview", "documents", "websites"),
+        choices=("receptionist", "interview", "documents", "websites", "conflicts"),
         default="receptionist",
     )
     args = parser.parse_args(argv)
@@ -970,6 +972,8 @@ def main(
         return _documents(args, env, make_port, results_dir)
     if args.set == "websites":
         return _websites(args, env, make_port, results_dir)
+    if args.set == "conflicts":
+        return _conflicts(args, env, make_port, results_dir)
     env = environment() if env is None else env
     chosen: list[Case] = []
     stack = settings
@@ -1154,6 +1158,51 @@ def _websites(
         results_dir=results_dir,
         cases_path=website_evals.CASES_FILE,
         baseline_path=website_evals.BASELINE_FILE,
+    )
+    return code
+
+
+def _conflicts(
+    args: argparse.Namespace,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+) -> int:
+    """`--set conflicts` (T209): no database, no account, no network. The model only
+    READS a source; the cases that give their suggestions (fixed) make no call, so when
+    every case chosen is of that kind nothing is asked: no key and no budget."""
+    env = environment() if env is None else env
+    chosen: list[Any] = []
+    try:
+        cases = conflict_evals.load_cases(conflict_evals.CASES_FILE)
+        chosen = [c for c in cases if not args.case or c.id in args.case]
+        reason = None
+        if len(chosen) != len(set(args.case) or chosen):
+            reason = "--case names a case that is not in the dataset."
+        if reason is None and args.write_baseline and args.case:
+            reason = "--write-baseline needs a complete run: do not name a case."
+        if reason is None and any(c.needs_model for c in chosen):
+            reason = refusal(env, make_port is None)
+    except conflict_evals.EvalError as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad dataset and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    model = env.get("EVAL_MODEL", MODEL)
+    reads = any(c.needs_model for c in chosen)
+    cap = Decimal(env["EVAL_BUDGET_USD"]) if reads else Decimal(0)
+    port = (make_port or real_port)(Budget(cap), model) if reads else None
+    code: int = conflict_evals.main(
+        chosen,
+        cap=cap,
+        model=model,
+        port=port,
+        write_new_baseline=args.write_baseline,
+        results_dir=results_dir,
+        cases_path=conflict_evals.CASES_FILE,
+        baseline_path=conflict_evals.BASELINE_FILE,
     )
     return code
 

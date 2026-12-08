@@ -377,7 +377,7 @@ describe("the facts", () => {
     const file = { source: "file", source_name: null, quote: null, source_date_kind: "document" };
     const fact = await source({ origins: [origin(file)] }, { source: "file" });
     expect(fact).not.toContain("<details");
-    expect(fact).toContain("תאריך המסמך: 4 בדצמבר 2026");
+    expect(fact).toContain("תאריך המסמך: דצמבר 2026");
   });
 
   it("an origin of another entry is not this one's: the owner's own word says no source", async () => {

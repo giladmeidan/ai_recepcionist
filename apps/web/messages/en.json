@@ -331,6 +331,7 @@
     "differHintReadOnly": "The sources don't agree with each other.",
     "status": {
       "suggested": "Suggested",
+      "similar": "Similar name",
       "conflict": "Conflict",
       "incomplete": "Incomplete"
     },
@@ -349,6 +350,7 @@
       "incomplete": "Something is missing here that it can't be approved without. Fill it in first.",
       "entry_deleted": "This detail was deleted from the Business Brain since. Approving adds it again.",
       "several_entries": "The Business Brain has several details with this name. Approving doesn't change them, it adds another one.",
+      "similar_name": "The name is near another detail or suggestion. Check whether it is the same one.",
       "suggestions_differ": "Another suggestion has a different value for the same detail.",
       "replaces_value": "Approving replaces a value the Business Brain already has."
     },
@@ -378,6 +380,7 @@
       "incomplete": "something is missing in it",
       "entry_deleted": "the detail was deleted from the Business Brain since",
       "several_entries": "several details have this name",
+      "similar_name": "the name is near another one",
       "suggestions_differ": "another suggestion has a different value",
       "replaces_value": "it would replace a value that is already there",
       "duplicate_entry": "another detail already has this name",
@@ -1251,5 +1254,46 @@
     "announce": {
       "stalled": "Reading the website {name} got stuck. You can read it again."
     }
+  },
+  "Conflicts": {
+    "hint": "Two sources give different values. Pick the right one and the others will close. Nothing changes for the receptionist until you publish.",
+    "hintBrain": "A source suggests a value that differs from what the Business Brain says. Pick the right one and the other will close. Nothing changes for the receptionist until you publish.",
+    "hintReadOnly": "The sources and the Business Brain don't agree. Only owners and administrators can pick the right value.",
+    "choose": "Pick the right value",
+    "brainNow": "In the Business Brain now",
+    "enteredByYou": "Entered by you on {date}",
+    "alsoIn": "Also found in ",
+    "approveChosen": "Approve the chosen value",
+    "approveChosenOf": "Approve the chosen value: {name}",
+    "keep": "Keep what is written",
+    "keepOf": "Keep what is written: {name}",
+    "other": "Another value",
+    "otherOf": "Another value: {name}",
+    "notWhole": "Something is missing in this suggestion, so it can be approved only after it is completed.",
+    "partial": "Some values may be missing here: there are more suggestions than can be shown at once.",
+    "service": {
+      "similar": "Maybe it's the same service?",
+      "same": "It's the same service",
+      "sameOf": "It's the same service: {name}",
+      "separate": "A separate service",
+      "separateOf": "A separate service: {name}"
+    },
+    "employee": {
+      "similar": "Maybe it's the same team member?",
+      "same": "It's the same team member",
+      "sameOf": "It's the same team member: {name}",
+      "separate": "A separate team member",
+      "separateOf": "A separate team member: {name}"
+    },
+    "similarEntry": "{name}, in the Business Brain",
+    "similarSuggestion": "{name}, another suggestion",
+    "similarHint": "The name is near, and we don't assume it is the same one. If it is, the values are compared. If not, the suggestion goes in as a separate detail.",
+    "priceWarning": "The description says ₪{described}, and the price is ₪{price}. Worth checking.",
+    "linkedEntry": "Marked as the same detail. The suggestion and the Business Brain's detail are shown together now, so you can compare and pick.",
+    "linkedSuggestion": "Marked as the same detail. The suggestions are shown together now, so you can compare and pick.",
+    "settled": "The chosen value was approved and the other suggestions were closed. It reaches customers with the next publish.",
+    "brainKept": "What is written in the Business Brain stays, and the other suggestions were closed. Nothing changed.",
+    "otherValues": "Other values suggested for the same detail",
+    "otherValuesHint": "When you save, these suggestions close."
   }
 }

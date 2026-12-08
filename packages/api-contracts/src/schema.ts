@@ -632,7 +632,7 @@ export interface paths {
         put?: never;
         /**
          * Approve Proposal
-         * @description Put one suggestion in the Brain as it is.
+         * @description Put one suggestion in the Brain as it is, and settle the others of its set.
          */
         post: operations["approve_proposal"];
         delete?: never;
@@ -781,6 +781,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Proposal
+         * @description Say a near name is the same service or employee: the suggestion, and the rest of
+         *     its line (`also_link`), take the key of the entry (`entry_id`) or of the other
+         *     suggestion (`proposal_id`) and are compared as if they had that name. 404: not of
+         *     its kind in this business. 422: not a service or an employee suggestion, or it has
+         *     an entry of its own name. 409 `proposal_changed`: an id of `also_link` is not about
+         *     the same thing.
+         */
+        post: operations["link_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/proposals/{proposal_id}/reject": {
         parameters: {
             query?: never;
@@ -792,7 +817,8 @@ export interface paths {
         put?: never;
         /**
          * Reject Proposal
-         * @description Close one suggestion. The Brain is not touched.
+         * @description Close one suggestion, and with `also_close` the others of its set. The Brain is
+         *     not touched.
          */
         post: operations["reject_proposal"];
         delete?: never;
@@ -1024,7 +1050,7 @@ export interface components {
          *     which one of them is given as THE reason.
          * @enum {string}
          */
-        BulkBlock: "incomplete" | "entry_deleted" | "several_entries" | "suggestions_differ" | "replaces_value";
+        BulkBlock: "incomplete" | "entry_deleted" | "several_entries" | "similar_name" | "suggestions_differ" | "replaces_value";
         /**
          * BusinessList
          * @description The body of `GET /v1/businesses`: the caller's businesses, oldest first.
@@ -1557,6 +1583,22 @@ export interface components {
             turns: components["schemas"]["InterviewTurn"][];
         };
         /**
+         * LinkTo
+         * @description What a suggestion is said to be the same as: an entry of the Brain, or another
+         *     suggestion of the same kind. Exactly one.
+         */
+        LinkTo: {
+            /**
+             * Also Link
+             * @description The rest of the line the person answered for: the other suggestions that say the same thing. They are linked in the same transaction.
+             */
+            also_link?: string[];
+            /** Entry Id */
+            entry_id?: string | null;
+            /** Proposal Id */
+            proposal_id?: string | null;
+        };
+        /**
          * LiveSnapshot
          * @description The live version without its document, or `None`: never published.
          */
@@ -1660,7 +1702,7 @@ export interface components {
          *     its `BulkBlock`s, or the Brain's own refusal.
          * @enum {string}
          */
-        NotApprovedReason: "decided" | "incomplete" | "entry_deleted" | "several_entries" | "suggestions_differ" | "replaces_value" | "duplicate_entry" | "entry_limit_reached";
+        NotApprovedReason: "decided" | "incomplete" | "entry_deleted" | "several_entries" | "similar_name" | "suggestions_differ" | "replaces_value" | "duplicate_entry" | "entry_limit_reached";
         /**
          * OnboardingSession
          * @description The session as the screen reads it. A business with no session is `created`,
@@ -1901,6 +1943,17 @@ export interface components {
          */
         PriceKind: "fixed" | "from" | "on_consultation";
         /**
+         * PriceWarning
+         * @description The description says an amount that is not the price (retro P2). A warning on the
+         *     review screen, never a block.
+         */
+        PriceWarning: {
+            /** Described */
+            described: string;
+            /** Price */
+            price: string;
+        };
+        /**
          * ProposalsView
          * @description `more`: there are more waiting than are listed.
          */
@@ -2042,6 +2095,25 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * Similar
+         * @description What a suggestion's name is near (T209): an entry of the Brain or another waiting
+         *     suggestion, by its id and its name. Only a service or an employee has any.
+         */
+        Similar: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "entry" | "suggestion";
         };
         /**
          * Skip
@@ -2310,6 +2382,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2357,6 +2433,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2404,6 +2484,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2451,6 +2535,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2498,6 +2586,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2545,6 +2637,10 @@ export interface components {
             note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -2590,8 +2686,13 @@ export interface components {
             kind: "service";
             /** Note */
             note: "policy_without_topic" | null;
+            price_warning: components["schemas"]["PriceWarning"] | null;
             /** Quote */
             quote: string | null;
+            /** Same As */
+            same_as: string[];
+            /** Similar */
+            similar: components["schemas"]["Similar"][];
             /**
              * Source
              * @enum {string}
@@ -5427,6 +5528,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5471,7 +5574,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5514,6 +5617,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5562,7 +5667,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5605,6 +5710,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5653,7 +5760,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5696,6 +5803,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5744,7 +5853,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5787,6 +5896,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5835,7 +5946,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5878,6 +5989,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -5926,7 +6039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5969,6 +6082,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -6017,7 +6132,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6060,6 +6175,8 @@ export interface operations {
             query: {
                 /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
                 seen_updated_at: string | "none";
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
             };
             header?: never;
             path: {
@@ -6108,7 +6225,95 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    link_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkTo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded), also of the suggestion it is linked to. proposal_changed: an id of the set is not about what the first one is about. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6148,7 +6353,12 @@ export interface operations {
     };
     reject_proposal: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The other suggestions of the set the caller was shown (T209): decided in the same transaction, each approved with no change when the entry now says all of it, else rejected. A suggestion that is not named is not touched. */
+                also_close?: string[];
+                /** @description What the caller was shown of the entry, as an approval's: when sent, `proposal_changed` if it is not that any more. Sent by "keep what is in the Brain". */
+                seen_updated_at?: string | "none" | null;
+            };
             header?: never;
             path: {
                 business_id: string;
@@ -6192,7 +6402,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: an id of the set is not about what the first one is about. */
             409: {
                 headers: {
                     [name: string]: unknown;

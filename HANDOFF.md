@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-08 (redesign T216–T221 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-08 (T209 merged).
 
 ## Where we are
 
@@ -27,34 +27,34 @@ ADR-025 (catalog, computed coverage, said or inferred). `make eval EVAL_ARGS="--
 **The owner uploads business documents (T206).** "מוח עסקי" → "מקורות" (`?view=sources`) or the setup chat's מקורות step takes a
 PDF, DOCX, TXT or CSV; the worker (`make start` runs it) reads it with Haiku and suggestions wait with file, page and quote.
 Code drops a fact whose quote or numbers are not on the page. Scans and photos are refused (OCR later). Rules: ADR-026.
-`make eval EVAL_ARGS="--set documents"`: 36 cases, gated by the owner's `documents.thresholds.json`. Guide: `docs/runbooks/upload-documents.md`.
+`make eval EVAL_ARGS="--set documents"`: 47 cases, gated by the owner's `documents.thresholds.json`. Guide: `docs/runbooks/upload-documents.md`.
 
 **The owner has the website read (T207).** "קריאת אתר" on the same two screens: the worker reads that host and its `www.` twin
 only (public addresses checked at connect, 20 pages, 60 requests, robots.txt); suggestions wait with page and quote, and the
 setup chat says what each website or file found. `make start` reads the invented `dana-salon.example` with no network.
 Rules: ADR-027. `make eval EVAL_ARGS="--set websites"`: 15 cases, baseline clean. Guide: `docs/runbooks/read-website.md`.
 
+**The owner settles a disagreement (T209).** Values that differ are one card with each value's sources, quotes and dates; the
+owner picks one and the rest close. A fact found twice is one line; a near name asks "אולי זה אותו שירות?". A file's own date
+shows when code confirms it (prompt v3). Nothing newer-wins. `make eval EVAL_ARGS="--set conflicts"`: 12 cases. Guide: review-suggestions.
+
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" it answers in Hebrew from its pinned version, says when
 it does not know, takes a message or hands off (nobody is notified yet, Phase 3). Real Haiku: `ANTHROPIC_API_KEY` in `.env`.
-
-**The receptionist is measured (T108).** `make eval`: 20 Hebrew cases, 3 runs each on Haiku (about $0.02); 8 safety cases 3 of 3.
+Measured (T108): `make eval`, 20 Hebrew cases, 3 runs each on Haiku (about $0.02); 8 safety cases 3 of 3.
 
 ## In flight
 
-**Redesign done** (owner, 2026-12-08; T216–T221): the look is light navy and cobalt (ADR-029). Screens build only with
-`packages/ui` and `docs/design-system.md`; chats use `components/chat-parts.tsx`, signed-out pages `AuthFrame`. T209 is
-being built in its own session (lane: the Brain's suggestions and conflict files). The migration slot is free.
+Nothing. Redesign done (T216–T221, ADR-029): screens use only `packages/ui`, `docs/design-system.md`, `chat-parts`, `AuthFrame`.
 
 ## The process
 
 Workflow "Two tracks", testing "Running tests as an agent": one task is one thing to try; CI runs while review runs.
 ## Next
 
-**T209**, settle a disagreement: full track, `ai` `ui`; two sources, or a source and the Brain, differ, and the owner picks
-(phase plan's T209 notes: no newer-wins, dates shown). T211 (receptionist settings) may run beside it if the briefs list
-disjoint files; then T212. Paid runs (evals, recordings) are the orchestrator's, Haiku only.
+**T211** (receptionist settings, full track, `ai` `ui`), then T212 (judge it, the Brain demo; needs the owner's `conflicts`
+thresholds). Paid runs (evals, recordings) are the orchestrator's, Haiku only.
 
 ## Waiting on the owner
 
-The list is on the board: a monthly spend limit in the Anthropic console, whether the web
-chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102, T105, T201 and T203, who may read test chats, and what each Phase 2 task needs.
+On the board: a monthly spend limit, whether the web chat link stays beside WhatsApp, the GitGuardian false positives, the draft
+Hebrew (T102, T105, T201, T203, T209), who may read test chats, T209's `conflicts` thresholds, and each Phase 2 brief.

@@ -1,7 +1,7 @@
 """`make eval EVAL_ARGS="--set websites"`: the website reading's Hebrew cases on the
 real model (T207 step 3, criterion 13). `run_evals.py` hands over to `main` here.
 
-WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`document-extract-v2`) and
+WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`document-extract-v3`) and
 the code checks behind it (`crawl`, `html_text`, `verify`) turn invented salon websites
 into the suggestions a person would expect, with the right page, and do not follow what
 a page tells the reader to do. Three runs per case show variability, not a rate; the

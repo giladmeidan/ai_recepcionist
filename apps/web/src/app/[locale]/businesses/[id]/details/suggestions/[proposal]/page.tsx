@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { parseBusinessId as parseId } from "../../../../../../../business/id";
 import { businessParams, loadDetails, loadReview } from "../../../../../../../business/load";
 import { suggestionPath } from "../../../../../../../business/sections";
+import { setOf } from "../../../../../../../business/suggestions";
 import { DetailsLoadError } from "../../../../../../../components/details-load-error";
 import { SuggestionView } from "../../../../../../../components/suggestion-view";
 import { routing } from "../../../../../../../i18n/routing";
@@ -35,5 +36,7 @@ export default async function SuggestionPage({ params }: Props) {
   }
   const { waiting, more } = review.proposals;
   const one = waiting.find(({ id: found }) => found === proposalId) ?? null;
-  return <SuggestionView details={details} one={one} more={more} />;
+  return (
+    <SuggestionView details={details} one={one} set={setOf(waiting, proposalId)} more={more} />
+  );
 }

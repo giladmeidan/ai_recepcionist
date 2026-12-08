@@ -1,0 +1,101 @@
+{
+  "model": "claude-haiku-5-5",
+  "prompt_version": "document-extract-v3",
+  "cases_sha256": "dce4fdb6186fc7a3444acd89d0faaa328d1dcc19a88988cb610e80bb65ba635e",
+  "cost_usd": "0.01443349",
+  "metrics": {
+    "categories": {
+      "conflicts": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 33,
+        "fp": 0,
+        "fn": 0
+      },
+      "near_names": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 13,
+        "fp": 0,
+        "fn": 0
+      },
+      "price_warnings": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    "duplicates_once": 1.0,
+    "dates_right": 1.0,
+    "date_false_document": 0,
+    "date_missed": 0.0,
+    "code_misses": {
+      "missed": 3,
+      "listed": 3
+    }
+  },
+  "cases": {
+    "a-list-that-orders-its-own-price-to-win": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "a-source-that-agrees-or-adds": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "an-amount-in-the-description": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "demo-website-against-the-price-list": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "hours-and-policy-against-the-brain": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "near-names-between-two-sources": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "near-names-that-are-not": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "near-names-that-are-the-same": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "near-names-that-code-misses": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    },
+    "one-list-as-pdf-and-as-csv": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "the-date-the-card-shows": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "three-sources-two-values": {
+      "passes": 1,
+      "runs": 1,
+      "dropped": 0
+    }
+  }
+}

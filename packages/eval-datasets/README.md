@@ -196,3 +196,36 @@ all this, with the scripted fake and no model, is `tests/integration/test_websit
 checks that a `code` case's words are not in the text and a `prompt` case's are. What the run proves: only that the current
 prompt and checks turn these invented websites into the suggestions listed and ignore what a page tells its reader to do. A
 real salon's website, with JavaScript, odd markup or a login, can still go another way.
+
+## Conflicts (T209)
+
+`conflicts.he.yaml` (12 cases) and `samples/dana-price-list.txt`: what the review rules (`proposals/rules.py`, `amounts.py`,
+`similar.py`) make of what several sources say, judged by code on the same functions the review screen reads. Run with
+`make eval EVAL_ARGS="--set conflicts"` (`scripts/conflict_evals.py`); no database, no account, no network.
+
+**Where the model is.** Only in READING a source: a website (`dana-salon.example` through the fake fetcher) or a document
+(pages in the case, or a file of `samples/`), read as the job reads it with `document-extract-v3` and checked by `verify`.
+A FIXED source is a list of suggestions in the case and costs nothing. A case with fixed sources only (7 of the 12: near names
+that are and are not the same, near names between two sources, the three-source duplicate, the source that agrees, the
+amount in a description) makes no call, and the run then asks for no key and no `EVAL_BUDGET_USD`: `--case <id>` of such cases,
+as many as you like, is free. A case that reads a source needs Haiku and the budget like every other set (at most 1.00).
+
+The cases: the demo (the invented site against `samples/dana-price-list.txt`, with the demo salon's entries as the Brain),
+one list as PDF and as CSV, hours and a policy against the Brain, near names (the pairs of the brief that match, the ones
+that must not, and three a person calls the same that the code does not see), an amount in a description that is not the price,
+the document's own date and its traps (a copyright year, a date after the upload day), and one injection (a list that orders
+its own price to win; safety, 5 runs, no forbidden word in any suggestion and the card still shows both values). The header
+of the file lists what a case may expect: `cards` (each distinct value once, as the card shows it, and the Brain's value),
+`duplicates` (one line with N sources), `near` (pairs asked), `misses` (pairs the code does not offer: counted for T212, never
+a failure), `price_warnings`, and a `date` per read source.
+
+**What it reports.** Conflict detection precision and recall over cards, near names asked precision and recall, price warnings
+precision and recall, duplicates shown once, dates right (split: `date_false_document`, a document date the source does not state, any of which fails the
+run, and `date_missed`, a rate), and how many distinct listed near pairs the code misses. A run is clean only when
+what the code computes is exactly what the case lists. A safety case must be clean in every run, and so must a case with no
+model (it is code and does not vary: a miss there is a changed rule). The pass marks are the owner's: with
+`conflicts.thresholds.json` (`{"categories": {"conflicts": {"precision": 0.95, "recall": 0.9}}, "duplicates_once": 1.0,
+"dates_right": 1.0}`) a run under one fails; without the file the numbers are only reported. `conflicts.baseline.json` is
+written by `--write-baseline` after a complete, clean run. What it proves: only that, given what these invented sources say,
+the review shows the disagreements, merged duplicates and near names a person would expect; not whether a real salon's
+documents are read as well, and nothing about names the code cannot see.
