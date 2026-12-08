@@ -231,6 +231,57 @@ Verdict: changes needed (1 major).
 
 ## Verification — written by `verifier` (full track only)
 
+Verifier, 2026-12-09, HEAD b4e3415, scope asked for: AC 8, 9, 10, 11 (U1 fix), 13; AC 12 is the orchestrator's. Not run: `make verify`
+and any test stage (CI does). This branch's API (8110), web (3100) and worker ran beside the owner's `make start` (3000/8010), which was not touched;
+sign-in worked on 3100 with no change. Which worker read what: the website job (`sources.read_website`, 23:33:17 to 23:33:31 UTC) was NOT taken by
+my worker (its log has no such job), so the owner's main-code worker took it; the file job (`sources.extract` 2356, 5.7 s) was mine.
+One slip: I navigated the browser pane's first tab ("seed", owner's `:3000` business page) away before opening my own tab; I put the URL back (it now answers 404).
+
+**AC8: PASS.** Evidence `tasks/evidence/T212/demo-brain.txt`.
+- Refuses with a business: `$ make demo-brain` (account held 2 businesses) -> "This account already has 2 business(es), so nothing was written. ... make demo-brain FRESH=1", `make: *** [demo-brain] Error 1`.
+- Starts over: `$ make demo-brain FRESH=1` -> "Starting over: removing the demo-brain account and its salons ... There is no account yet: making it ... Done. The demo-brain account is made and has no business yet." exit 0.
+- Reuses: `$ make demo-brain` -> "The demo-brain account is there and has no business. Nothing to do." exit 0.
+- Non-local refused: `SUPABASE_URL=https://example.supabase.co make demo-brain FRESH=1` -> "Stopped: the demo only runs on your own computer's local stack. ... Nothing was done." exit 2 (make's code for the script's 1).
+- Other accounts unchanged: per-account business counts before/after (diff in the file): only demo-brain 2 -> 0, plus `eval-2c31527a` (the orchestrator's live eval throwaway, changed by itself during my run). `demo-salon@example.com` (Phase 1) 2 -> 2, every other account the same. Accounts 10 -> 10 after the first FRESH=1; 9 after the second only because the orchestrator's throwaway was removed in between.
+- Key never printed: `grep -c "ANTHROPIC_API_KEY=\|sk-ant" demo-brain.txt` -> 0; the output says only "ANTHROPIC_API_KEY is set".
+- Limit: the account is left empty after my runs (a final `FRESH=1`), the rehearsal salons are gone; their evidence is in `rehearsal/`.
+
+**AC9: PARTLY FAILED, then fixed in the runbook (my commit).** The seven steps, preferences before publishing, timing sheet, proves/does-not-prove, not built and cost are there. Lines that
+were wrong against what I saw, now corrected in `docs/runbooks/demo-phase-2.md`: (1) conflict card heading ("סתירה" + "שני מקורות נותנים ערכים שונים", not "שתי הצעות שונות לאותו פרט");
+(2) "ערך אחר" is a link to a form page, and the two approval messages differ; (3) "settle the other two cards" (one card is left after "ערך אחר" and one pick); (4) the facts tab is by topic, "הציטוט מהמקור" is there, not on the card; (5) the suggestion in step 5
+had a tone (runbook said none) and approving fills the form, no "שמירה"; the blue banner did not stay beside the green one; (6) the playground panel shows the fact (service, name, price, minutes) and NO source; the "does not know" turn has no panel; the men's price was the typed 82;
+(7) the סקירה step said "one suggestion waiting" while 18 were (a stale count, see Failed below); (8) cost: measured 0.56 US cents, not 5 to 15. The near-name question did not appear (as the runbook says it may not). Unconfirmed by me: the runbook's
+"אמרתם שאין" list (did not appear, none said), "ביטול then write again" (done, worked), the unread parts of the Hebrew.
+
+**AC10: PASS on the time, with two product gaps found.** `make demo-brain FRESH=1` then the runbook word for word, he, 1280, built-in browser, real Haiku. Screenshots in `tasks/evidence/T212/rehearsal/` (10 files; the brief asked for these, above the usual six). Clock from "create business" (01:32:04 IST):
+
+| Step | Time | Waits inside |
+|---|---|---|
+| 1 Create business, interview (4 answers, one "ביטול" and rewrite, reload keeps the chat) | 1:13 | about 2 s per model answer |
+| 2 Website | 0:29 | reading 14 s (owner's worker) |
+| 3 Upload + cards (one picked, one "ערך אחר") | 1:01 | reading 6 s |
+| 4 Third card, bulk approve 14, facts tab | 0:45 | none |
+| 5 How she speaks | 0:35 | suggestion 4 s |
+| 6 Publish, warning, 3 questions | 1:28 (first answer at 0:45) | about 2 s per answer |
+| **Total, to first answer** | **4:48** (5:31 to the last question) | about 40 s |
+
+Under 30 minutes by a wide margin, but an agent does not read or think: the figure is a floor. Cost from `llm_calls` (`rehearsal/llm_calls.txt`): 14 calls, 0.00557 USD. The upload used a script-set file input (the pane has no file dialog) with the sample's exact text.
+Every step looked as written after the fixes above. Two things a real user would do that the brief did not list: reloading the setup mid-interview (the chat and the Brain meter came back as left, pass); asking in a new playground chat after the first (I first clicked the "new chat" button while scrolled down and typed into nothing; no message was sent, not a product fault, but the runbook now says where the button is).
+
+**AC11 (U1 only): PASS.** No empty red alert above the setup message box. Checked in a business at the interview step, composer visible: he 1280 (`rehearsal/01-setup-start-he-1280.jpg`, and again at step 4 of the interview), en 1280 (`10-u1-...en-1280.jpg`), he 390 (`11-u1-...he-390.jpg`), en 390 (checked with the DOM: `[role=alert]` count 2, text length 0, height 0 at both, no horizontal overflow, `dir=rtl lang=he` for he). The rest of AC 11 (every screen, keyboard) is the ux-reviewer's and was not redone here.
+
+**AC13: NOT VERIFIED here, as instructed.** `gh pr checks 116` once: `gate (checks) pass`, `GitGuardian pass`, `gate (integration-rest) fail 1m27s`, `gate (integration-timeouts) fail 1m34s`, `gate (integration-worker) fail 1m33s`, `gate (isolation-e2e) pending`. The three integration legs failed in under two minutes; their logs were not yet readable (run 48187242995 still in progress). Not yet green, so AC 13 is not met.
+
+**AC12:** left to the orchestrator (no `eval-report.txt` in `tasks/evidence/T212/` when I looked).
+
+**Failed or found, for the builder:**
+1. Facts that the owner said in the interview (cancelling, deposit, payment methods) show an EMPTY "מקור" cell on "מה המזכירה יודעת" (`rehearsal/05b-policies-blank-source-he-1280.jpg`); the runbook and phase exit criterion 4 ("every approved fact shows its source") say "אתם" or "שיחת ההקמה".
+2. The setup step סקירה counted "one suggestion waiting" while the Brain held 18 (right again later); the playground's fact panel shows no source.
+3. The agent asked the same lateness question twice when an answer in between was about cancelling (the runbook now says so).
+4. CI: three integration legs red (above).
+
+**Definition of done** (applicable lines): evidence per criterion, runbook corrected: met for AC 8, 10, 11 (U1). Not met: AC 13 and AC 12 (pending); the source gap (1) against exit criterion 4; docs now match what I saw except where (1) and (2) are product gaps.
+
 ---
 
 ## Outcome — written by the orchestrator

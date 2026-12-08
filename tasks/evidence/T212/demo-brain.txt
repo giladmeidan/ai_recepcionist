@@ -1,0 +1,133 @@
+$ make demo-brain   (account has 2 businesses: expect refuse, exit 1)
+uv run --locked --all-packages python scripts/demo_brain.py 
+Checking the local database ...
+Signing in as the demo-brain account ...
+
+This account already has 2 business(es), so nothing was written.
+To start over from an empty list, run:  make demo-brain FRESH=1
+  (it removes this demo account and its businesses; no other account)
+
+SIGN IN (local only)
+--------------------------------------------------------
+  Address:   http://127.0.0.1:3000   (start it with:  make start)
+  Email:     demo-brain@example.com
+  Password:  demo-brain-local-only
+
+WHAT YOU WILL TYPE AND UPLOAD
+--------------------------------------------------------
+  Website address:  dana-salon.example   (an invented site, read with no network)
+  Price list file:  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T212-judge-and-demo/packages/eval-datasets/samples/dana-price-list.txt
+
+THE KEY
+--------------------------------------------------------
+  ANTHROPIC_API_KEY is set. The interview and the readings cost a little.
+
+NEXT
+--------------------------------------------------------
+  1. make start      (keep it open; Ctrl-C stops it)
+  2. Follow the guide: docs/runbooks/demo-phase-2.md
+make: *** [demo-brain] Error 1
+exit=2
+
+$ make demo-brain FRESH=1
+uv run --locked --all-packages python scripts/demo_brain.py --fresh
+Checking the local database ...
+Starting over: removing the demo-brain account and its salons ...
+Signing in as the demo-brain account ...
+There is no account yet: making it ...
+
+Done. The demo-brain account is made and has no business yet.
+
+SIGN IN (local only)
+--------------------------------------------------------
+  Address:   http://127.0.0.1:3000   (start it with:  make start)
+  Email:     demo-brain@example.com
+  Password:  demo-brain-local-only
+
+WHAT YOU WILL TYPE AND UPLOAD
+--------------------------------------------------------
+  Website address:  dana-salon.example   (an invented site, read with no network)
+  Price list file:  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T212-judge-and-demo/packages/eval-datasets/samples/dana-price-list.txt
+
+THE KEY
+--------------------------------------------------------
+  ANTHROPIC_API_KEY is set. The interview and the readings cost a little.
+
+NEXT
+--------------------------------------------------------
+  1. make start      (keep it open; Ctrl-C stops it)
+  2. Follow the guide: docs/runbooks/demo-phase-2.md
+exit=0
+
+$ make demo-brain   (reuse: empty account)
+uv run --locked --all-packages python scripts/demo_brain.py 
+Checking the local database ...
+Signing in as the demo-brain account ...
+
+The demo-brain account is there and has no business. Nothing to do.
+
+SIGN IN (local only)
+--------------------------------------------------------
+exit=
+
+$ SUPABASE_URL=https://example.supabase.co make demo-brain FRESH=1  (non-local)
+uv run --locked --all-packages python scripts/demo_brain.py --fresh
+Stopped: the demo only runs on your own computer's local stack.
+  The sign-in service (Auth) is not on this computer.
+Nothing was done.
+make: *** [demo-brain] Error 2
+exit=2
+
+--- account and business counts per account (auth.users x business_members), BEFORE the first FRESH=1 run, then AFTER (diff) ---
+[before]
+demo-brain@example.com|2
+demo-salon@example.com|2
+eval-2c31527a@example.com|10
+lala@gmail.com|0
+meidan.gilad@gmail.com|3
+t063-ux-review1@example.com|0
+t063-verify-1@example.com|0
+t218-ce571e71@example.com|0
+ux-t207-review@example.test|1
+verifier-t211@example.test|1
+accounts|10
+businesses|19
+[after FRESH=1]
+demo-brain@example.com|0
+demo-salon@example.com|2
+eval-2c31527a@example.com|14
+lala@gmail.com|0
+meidan.gilad@gmail.com|3
+t063-ux-review1@example.com|0
+t063-verify-1@example.com|0
+t218-ce571e71@example.com|0
+ux-t207-review@example.test|1
+verifier-t211@example.test|1
+accounts|10
+businesses|21
+[diff before after]
+1c1
+< demo-brain@example.com|2
+---
+> demo-brain@example.com|0
+3c3
+< eval-2c31527a@example.com|10
+---
+> eval-2c31527a@example.com|14
+12c12
+< businesses|19
+---
+> businesses|21
+(demo-brain 2 -> 0 = removed and remade empty; eval-2c31527a is the orchestrator live eval throwaway account, it changes by itself; demo-salon (Phase 1) and every other account unchanged; accounts 10 -> 10)
+[after a second FRESH=1 that removed the rehearsal salons]
+demo-brain@example.com|0
+demo-salon@example.com|2
+lala@gmail.com|0
+meidan.gilad@gmail.com|3
+t063-ux-review1@example.com|0
+t063-verify-1@example.com|0
+t218-ce571e71@example.com|0
+ux-t207-review@example.test|1
+verifier-t211@example.test|1
+accounts|9
+businesses|7

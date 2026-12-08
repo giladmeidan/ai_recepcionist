@@ -1,0 +1,11 @@
+document_extract|claude-haiku-5-5|2|0.00287|1141|4508
+interview_ask|claude-haiku-5-5|4|0.00032|1090|323
+interview_extract|claude-haiku-5-5|4|0.00077|553|1133
+preferences_suggest|claude-haiku-5-5|1|0.00061|245|585
+receptionist_turn|claude-haiku-5-5|3|0.00100|659|354
+total|14|0.00557
+document_extract|9542|13476
+interview_ask|1390|2062
+receptionist_turn|1924|2458
+interview_extract|1810|2544
+preferences_suggest|4174|4174
