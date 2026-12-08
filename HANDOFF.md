@@ -41,7 +41,9 @@ it does not know, takes a message or hands off (nobody is notified yet, Phase 3)
 
 ## In flight
 
-Nothing is being built. The migration slot is free (T207's migration is merged and on the shared stack).
+**Redesign** (owner, 2026-12-08; `docs/plan/redesign-plan.md`): the look is light navy and cobalt (ADR-029). T216 merged the
+tokens, fonts, logo, kit and frames; screens build only with `packages/ui` and `docs/design-system.md`. T217 to T220 (screens,
+disjoint files) run side by side, then T221 checks it all. The migration slot is free.
 
 ## The process
 
