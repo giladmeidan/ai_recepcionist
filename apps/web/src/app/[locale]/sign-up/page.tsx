@@ -38,7 +38,7 @@ export default async function SignUpPage({ params, searchParams }: Props) {
       <AuthHeading title={t("title")} description={look("signUpIntro")} />
       {google ? <GoogleButton locale={locale} next={next} /> : null}
       <SignUpForm locale={locale} next={next} />
-      <p className="mt-8 border-t border-border pt-6 text-center text-small text-muted-foreground">
+      <p className="mt-6 text-center text-small text-muted-foreground">
         {t.rich("haveAccount", {
           link: (chunks) => (
             <AuthLink to="/sign-in" next={next}>

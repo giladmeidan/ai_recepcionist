@@ -6,8 +6,8 @@ import { BrandMark } from "@aibos/ui";
 export function AuthHeading({ title, description }: { title: string; description?: string }) {
   return (
     <div className="flex flex-col items-center text-center">
-      <BrandMark size={44} />
-      <h1 className="mt-5 text-h1">{title}</h1>
+      <BrandMark size={40} />
+      <h1 className="mt-4 text-h1">{title}</h1>
       {description ? <p className="mt-2 text-small text-muted-foreground">{description}</p> : null}
     </div>
   );

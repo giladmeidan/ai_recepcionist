@@ -18,22 +18,31 @@ import { LocaleSwitch } from "./locale-switch";
 // about 27rem wide from `lg` (the tighter padding and gap at `lg`, a 28rem track at `xl`, the lead's own
 // `max-w-md`), so the Hebrew headline's longer line, about 26.5rem at the display size, stays on one line.
 //
-// From `xl` an architectural drawing (a curved tower at the end edge, a soft arc at the bottom start;
-// token colours, no image, no gradient) sits behind the content. In Hebrew the composition mirrors
-// (the editorial at the right, the tower at the left, flipped with it); the logo never mirrors.
+// From `lg` the whole sign-in panel fits a laptop's first screen (a 1440 x 780 window): the header is
+// 84 px, the panel's own spacing is tight and the row's bottom padding is 24 px, so nothing is below the
+// fold. Taller windows centre it with more air.
+//
+// The ground is the mockup's: a cool wash from the page grey to a soft blue at the end edge, a white
+// haze behind the panel. From `xl` an architectural drawing (a curved glass building at the end edge, a
+// soft arc at the bottom start) sits behind the content. In Hebrew the composition mirrors (the
+// editorial at the right, the building at the left, flipped with it); the logo never mirrors.
 export function AuthFrame({ children }: { children: React.ReactNode }) {
   const header = useTranslations("Header");
   const t = useTranslations("AuthEditorial");
   return (
     <div className="relative isolate flex flex-1 flex-col overflow-x-clip bg-background">
+      <Ground />
       <ArchitecturalVisual />
       <SoftArc />
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-8 xl:max-w-360 xl:px-12">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-5 xl:max-w-360 xl:px-12">
         <BrandLogo name={header("productName")} size={28} />
         <LocaleSwitch />
       </header>
-      <div className="mx-auto grid w-full max-w-6xl flex-1 content-start items-center gap-10 px-4 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:content-center lg:gap-12 lg:px-8 lg:pb-20 xl:max-w-360 xl:grid-cols-[28rem_30rem_minmax(0,1fr)] xl:gap-16 xl:px-12">
-        <Card variant="panel" className="mx-auto w-full max-w-120 lg:col-start-2 lg:row-start-1">
+      <div className="mx-auto grid w-full max-w-6xl flex-1 content-start items-center gap-10 px-4 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:content-center lg:gap-12 lg:px-8 lg:pb-6 xl:max-w-360 xl:grid-cols-[28rem_30rem_minmax(0,1fr)] xl:gap-16 xl:px-12">
+        <Card
+          variant="panel"
+          className="mx-auto w-full max-w-120 bg-card/95 lg:col-start-2 lg:row-start-1 lg:py-6"
+        >
           {children}
         </Card>
         <div className="mx-auto w-full max-w-120 text-center lg:col-start-1 lg:row-start-1 lg:max-w-none lg:text-start">
@@ -51,26 +60,91 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
-// A curved tower of white floor plates and glass, drawn with the theme's tints (no hex, no gradient,
-// no image), after the mockup: behind it a taller grey tower with its facade lines, in front the white
-// facade sweeping from the top edge down toward the panel, its glass in the soft cobalt with mullions
-// along the curve, and a lower white wall sweeping in under it. The floor plates are the building's own
-// curved slab edges seen through the glass: white bands with a cobalt hairline at each side, clipped to
-// the glass's outline, so each one starts on the glass's edge and runs out at the window's, with no loose
-// end in the air.
+// The page's ground, after the mockup: the page grey at the start, washing to a soft blue (the cobalt
+// tint mixed with the faint grey) at the end edge, and a white haze where the panel stands. Theme
+// colours only. Flipped in RTL with the rest of the composition. Decorative.
+const GROUND = [
+  "radial-gradient(55% 75% at 48% 48%, color-mix(in oklab, var(--card) 85%, transparent) 0%, transparent 70%)",
+  "linear-gradient(100deg, var(--background) 0%, var(--background) 25%, color-mix(in oklab, var(--accent) 70%, var(--secondary)) 70%, color-mix(in oklab, var(--accent-border) 45%, var(--secondary)) 100%)",
+].join(", ");
+
+function Ground() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 -z-20 rtl:-scale-x-100"
+      style={{ backgroundImage: GROUND }}
+    />
+  );
+}
+
+// A curved glass building, after the mockup: seen from below, its floors sweep in from the far edge
+// and down toward the panel, white slabs between ribbons of blue glass with mullions, a white wing
+// behind them and a darker glass tower at the top corner. Theme colours mixed in the browser (no hex,
+// no image).
+//
+// Every floor edge is one curve of a family: curve `k` (0 at the top floor, 1 at the bottom) runs from
+// the bottom edge at `x = 150 + 230k` up to the far edge at `y = 30 + 830k`, bowing toward the upper
+// start, so the floors are thin near the panel and wide at the window's edge, as in perspective. A floor
+// is the band between two curves.
 //
 // It fills the frame's third column at `xl`: its box runs from the window's end edge to 6rem behind the
-// panel's end edge, so it overlaps the panel by 6rem (where only the facade's sweep is). That width is
-// the window's margin outside the 90rem column (`--frame`), the column's padding and the panel's gap
-// (7rem), the end track (`--frame` less the paddings, gaps, the 28rem and the 30rem: 72rem) and the
-// 6rem: `(100% - frame) / 2 + frame - 59rem`. (Written with the variable: the same `min()` nested twice
-// in one `calc()` crashes the CSS minifier of the build, lightningcss, with a stack overflow.) The
-// drawing is anchored at its panel side (`xMinYMid slice`), so the window's edge, not the box, cuts the
-// far side, and every shape starts at the top edge or the far side: no corner shows under the header.
+// panel's end edge, so it overlaps the panel by 6rem. That width is the window's margin outside the
+// 90rem column (`--frame`), the column's padding and the panel's gap (7rem), the end track (`--frame`
+// less the paddings, gaps, the 28rem and the 30rem: 72rem) and the 6rem:
+// `(100% - frame) / 2 + frame - 59rem`. (Written with the variable: the same `min()` nested twice in one
+// `calc()` crashes the CSS minifier of the build, lightningcss, with a stack overflow.) The drawing is
+// anchored at its panel side (`xMinYMid slice`), so the window's edge, not the box, cuts the far side.
 // In RTL it is flipped, so its curves still sweep in from the outer edge. Decorative: `aria-hidden`, and
 // the pointer passes through it. Below `xl` the panel would cover most of it, so it is not drawn.
-const GLASS = "M480 40C438 294 351 588 177 900H480Z";
-const SLABS = [170, 290, 410, 530].map((y) => `M150 ${y + 170}Q330 ${y + 30} 480 ${y}`);
+const W = 600;
+const H = 900;
+const round = (n: number) => Math.round(n * 10) / 10;
+function floorCurve(k: number) {
+  const left = 150 + 230 * k;
+  const top = 30 + 830 * k;
+  return {
+    left,
+    top,
+    cx: round(left + 0.25 * (W - left)),
+    cy: round(top + 0.25 * (H - top)),
+  };
+}
+function curve(k: number) {
+  const c = floorCurve(k);
+  return `M${round(c.left)} ${H}Q${c.cx} ${c.cy} ${W} ${round(c.top)}`;
+}
+function band(from: number, to: number) {
+  const a = floorCurve(from);
+  const b = floorCurve(to);
+  return (
+    `M${round(a.left)} ${H}Q${a.cx} ${a.cy} ${W} ${round(a.top)}` +
+    `L${W} ${round(b.top)}Q${b.cx} ${b.cy} ${round(b.left)} ${H}Z`
+  );
+}
+
+// White slabs and glass ribbons, top to bottom.
+const SLABS: [number, number][] = [
+  [0, 0.14],
+  [0.34, 0.46],
+  [0.62, 0.73],
+  [0.86, 1.4],
+];
+const GLASS: [number, number][] = [
+  [0.14, 0.34],
+  [0.46, 0.62],
+  [0.73, 0.86],
+];
+const MULLIONS = Array.from({ length: 12 }, (_, i) => 200 + i * 34);
+const TOWER = "M600 0H500C506 70 540 150 600 200Z";
+const WING = `M340 0C300 300 170 560 0 760V${H}H150Q262.5 247.5 ${W} 30V0Z`;
+
+const stop = (colour: string, offset: string, opacity = 1) => (
+  <stop offset={offset} style={{ stopColor: colour, stopOpacity: opacity }} />
+);
+const GLASS_DEEP = "color-mix(in oklab, var(--primary) 40%, var(--accent-border))";
+const GLASS_LIGHT = "color-mix(in oklab, var(--primary) 12%, var(--accent-border))";
+const SLAB_SHADE = "color-mix(in oklab, var(--accent-border) 35%, var(--secondary))";
 
 function ArchitecturalVisual() {
   return (
@@ -79,69 +153,53 @@ function ArchitecturalVisual() {
       className="pointer-events-none absolute inset-y-0 end-0 -z-10 [--frame:min(100%,90rem)] w-[calc((100%_-_var(--frame))/2_+_var(--frame)_-_59rem)] max-xl:hidden"
     >
       <svg
-        viewBox="0 0 480 900"
+        viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="xMinYMid slice"
         className="size-full rtl:-scale-x-100"
       >
         <defs>
+          <linearGradient id="auth-frame-wing" x1="0" y1="0" x2="1" y2="1">
+            {stop("var(--card)", "0")}
+            {stop(SLAB_SHADE, "1")}
+          </linearGradient>
+          <linearGradient id="auth-frame-glass-fill" x1="0" y1="1" x2="1" y2="0">
+            {stop(GLASS_LIGHT, "0")}
+            {stop(GLASS_DEEP, "1")}
+          </linearGradient>
+          <linearGradient id="auth-frame-slab" x1="0" y1="0" x2="0" y2="1">
+            {stop("var(--card)", "0")}
+            {stop(SLAB_SHADE, "1")}
+          </linearGradient>
           <clipPath id="auth-frame-glass">
-            <path d={GLASS} />
+            {GLASS.map(([from, to]) => (
+              <path key={from} d={band(from, to)} />
+            ))}
+            <path d={TOWER} />
           </clipPath>
         </defs>
-        {/* The taller tower behind, in the faint grey, with its facade lines. */}
-        <path
-          d="M480 0H240C234 190 226.5 380 220.5 600H480Z"
-          className="fill-secondary stroke-border"
-          strokeWidth="1"
-        />
-        <g className="fill-none stroke-border" strokeWidth="1">
-          <path d="M480 0V600" />
-          <path d="M300 0C297 200 292.5 400 288 600" />
-          <path d="M360 0C358.5 200 355.5 400 354 600" />
-          <path d="M420 0C420 200 418.5 400 418.5 600" />
+        {/* The white wing behind the floors, sweeping from the top edge toward the panel. */}
+        <path d={WING} fill="url(#auth-frame-wing)" className="stroke-border" strokeWidth="1" />
+        {/* The darker glass tower at the top corner. */}
+        <path d={TOWER} fill="url(#auth-frame-glass-fill)" />
+        {/* The floors: glass ribbons, then the white slabs over their edges. */}
+        {GLASS.map(([from, to]) => (
+          <path key={from} d={band(from, to)} fill="url(#auth-frame-glass-fill)" />
+        ))}
+        <g clipPath="url(#auth-frame-glass)" className="fill-none stroke-card/40" strokeWidth="1">
+          {MULLIONS.map((x) => (
+            <path key={x} d={`M${x} 0V${H}`} />
+          ))}
+          {GLASS.map(([from, to]) => (
+            <path key={from} d={curve((from + to) / 2)} />
+          ))}
         </g>
-        {/* The white facade, from the top edge, with a hairline along its sweep. */}
-        <path
-          d="M480 0H339C306 250 210 540 51 900H480Z"
-          className="fill-card stroke-border"
-          strokeWidth="1"
-        />
-        <path
-          d="M480 18C444 268 354 552 192 900"
-          className="fill-none stroke-border"
-          strokeWidth="1"
-        />
-        {/* The glass, in the soft cobalt, with its mullions along the curve. */}
-        <path d={GLASS} className="fill-accent stroke-accent-border" strokeWidth="1" />
+        {SLABS.map(([from, to]) => (
+          <path key={from} d={band(from, to)} fill="url(#auth-frame-slab)" />
+        ))}
         <g className="fill-none stroke-accent-border" strokeWidth="1">
-          <path d="M480 150C453 384 396 646 285 900" />
-          <path d="M480 280C465 476 432 700 381 900" />
-          <path d="M480 420C474 576 459 752 441 900" />
-        </g>
-        {/* The floor plates: the slabs' curved edges seen through the glass, cut by its outline. */}
-        <g
-          clipPath="url(#auth-frame-glass)"
-          className="fill-none stroke-accent-border"
-          strokeWidth="10"
-        >
-          {SLABS.map((d) => (
-            <path key={d} d={d} />
+          {SLABS.map(([from, to]) => (
+            <path key={from} d={curve(to)} />
           ))}
-        </g>
-        <g clipPath="url(#auth-frame-glass)" className="fill-none stroke-card" strokeWidth="8">
-          {SLABS.map((d) => (
-            <path key={d} d={d} />
-          ))}
-        </g>
-        {/* The lower wall, white, sweeping in from the far side under the glass, with its bands. */}
-        <path
-          d="M480 610C357 660 243 768 180 900H480Z"
-          className="fill-card stroke-border"
-          strokeWidth="1"
-        />
-        <g className="fill-none stroke-border" strokeWidth="1">
-          <path d="M480 662C378 704 288 790 237 900" />
-          <path d="M480 722C399 756 333 826 297 900" />
         </g>
       </svg>
     </div>
@@ -149,19 +207,26 @@ function ArchitecturalVisual() {
 }
 
 // The mockup's soft arc at the bottom start: a white dome on the page ground, rising from beyond the
-// start edge and coming down under the panel's start, edged with a hairline. Decorative, behind the
-// content, from `xl` only, mirrored in RTL with the rest of the composition. Stretched to its box
-// (`preserveAspectRatio="none"`), so its stroke does not scale.
+// start edge and coming down under the panel's start, edged with a hairline, fading toward its top.
+// Decorative, behind the content, from `xl` only, mirrored in RTL with the rest of the composition.
+// Stretched to its box (`preserveAspectRatio="none"`), so its stroke does not scale.
 function SoftArc() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute bottom-0 start-0 -z-10 h-72 w-[min(60%,56rem)] max-xl:hidden"
+      className="pointer-events-none absolute bottom-0 start-0 -z-10 h-[min(18rem,32vh)] w-[min(62%,58rem)] max-xl:hidden"
     >
       <svg viewBox="0 0 800 300" preserveAspectRatio="none" className="size-full rtl:-scale-x-100">
+        <defs>
+          <linearGradient id="auth-frame-arc" x1="0" y1="0" x2="0" y2="1">
+            {stop("var(--card)", "0", 0.55)}
+            {stop("var(--card)", "1", 0.95)}
+          </linearGradient>
+        </defs>
         <path
           d="M-80 300C40 90 360 20 610 110C700 142 760 210 800 300Z"
-          className="fill-card/70 stroke-border"
+          fill="url(#auth-frame-arc)"
+          className="stroke-border"
           strokeWidth="1"
           vectorEffect="non-scaling-stroke"
         />

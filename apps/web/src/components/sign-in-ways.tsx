@@ -50,7 +50,7 @@ export function SignInWays({
         aria-label={t("waysLabel")}
         value={way}
         onValueChange={(value) => choose(value as SignInWay)}
-        className="mt-6 grid w-full"
+        className="mt-5 grid w-full"
         options={[
           { value: "password", label: t("wayPassword"), icon: <LockIcon /> },
           { value: "code", label: t("wayCode"), icon: <EnvelopeIcon /> },
