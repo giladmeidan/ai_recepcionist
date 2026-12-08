@@ -98,4 +98,33 @@ For T209: `waiting-list.tsx` draws its own down chevron (kit has `ChevronDownIco
 
 ## Review — `reviewer`
 
+Verdict: **ready**. 0 blockers, 0 majors, 5 minors. No behaviour, route, data, id or ARIA change found.
+
+| # | Severity | file:line | What is wrong | How to see it fail |
+|---|---|---|---|---|
+| 1 | minor | `chat-parts.tsx:106` with `alert.tsx:85` | `retry !== null && …` gives `false`, and `Alert` only checks `actions != null`, so a failure with no retry draws an empty actions `<div>`. On a phone (`flex-col gap-3`) that adds 12 px under the text. | Render `<ChatProblem retry={null}>` and the markup ends `<div class="flex shrink-0 flex-wrap gap-2"></div>`. Seen: the playground's last failure when it cannot be retried, at 390 px. Fix: `retry === null ? undefined : …`. |
+| 2 | minor | `facts-table.tsx:51`, `brain-facts.tsx:193,218` | `head={false}` removes the whole `<thead>`. A one-entry row has no `th scope="row"` either (`named` is false), so the table has no headers at all and the source cell is never named "source" to a screen reader. | Brain, facts, contact, in a screen reader's table mode: the value and the source are read with no column name. Keep the head as `sr-only` instead of dropping it. |
+| 3 | minor | `password-field.tsx:45`, `input.tsx:59` | The brief asked to move the eye. The lock moved too: in Hebrew the email's envelope is at the left and the password's lock at the right, so two stacked fields start their icons on opposite sides. The mockup (`T216/reference-sign-in.webp`) has no lock in the password field. | `evidence/T221/sign-in-error-he-390-after.png`: envelope at the left, lock at the right. A design call for the owner: keep it, or drop the lock as the mockup does. |
+| 4 | minor | AC 1; `evidence/T221/playground-he-390-after.png` | The fix to the playground (one primary and a stacked picker) applies when a chat is open, but the only after-shot shows the start state. No screenshot shows the fixed state. | Open a chat at 390 px and screenshot it. The unit test covers the variant, and e2e `playground.spec` checks `composer` is in the viewport. |
+| 5 | minor | `packages/ui/src/index.ts:20`; `docs/design-system.md:433`; `packages/ui/README.md` | `InfoIcon` is now exported from the kit and used by `status-cue.tsx` on four screens, but neither shared-icon list names it. | Compare the index exports with the doc's "Shared" list: `InfoIcon` is missing. |
+
+Notes (no action needed):
+- **Field errors.** `FieldError` keeps each `id` and `role="alert"` on sign-in, code (both steps and resend), forgot, reset and Google. `aria-describedby` and `aria-invalid` are unchanged. The tests match the new attribute order and their regexes still fail on missing ids. `focus-after-error`, `auth-screens`, `sources-panel` and `chat-parts` were run: 162 passed.
+- **Guard.** The `reservesSpaceOrHides` guard now allows a plain `gap-*`. That is sound: an empty region has no children to space.
+- **Setup region.** It uses `empty:-mt-5` against `main gap-5` in both of its places, and the live region is still in the page from the start.
+- **Folded sources list.** The list mounts closed. The setup step loses the list's `<h2>`, and the rows' "review" and "read again" sit behind the fold. The brief allows this ("collapse"), and the announcements live outside the fold. The e2e `unfold` runs only after a remount (reload, goto, back), so a second click cannot close it again.
+- **Brain tabs.** `TabsList wrap` replaces the phone grid and `CurrentInView`, which has no other user and is removed. `details.spec` uses the tabs by role only.
+- **Sidebar.** The content box is sticky inside a nav that stretches. The body is `min-h-dvh` and the row is `flex-1`, so the nav is never shorter than the window. The phone menu still hangs from the `relative` nav.
+- **Scope.** No file on T209's off-limits list was touched. `docs/process/workflow.md` (the owner's one-CI-run rule) is outside the brief. It was added in the orchestrator's bookkeeping commit.
+- **Old look.** `rg -i "emerald|green"` finds only comments. No physical sides and no hard-coded strings were added.
+
 ## Outcome — written by the orchestrator
+
+- Pull request: #112. Audit (ux-reviewer, every route, he/en, 390/768/1440): 0 blockers, 2 majors and 10 minors for
+  T221, all fixed in step 2; 4 notes sent to T209 (its files). Review: 0 blockers or majors; minors 1, 2 and 5 fixed
+  by the orchestrator (no empty actions box under a chat error, the one-entry table's heads kept for screen readers,
+  `InfoIcon` in the docs); 4 is covered by a unit test and `playground.spec`.
+- For the owner (board, "Waiting on the owner"): the new wording, the signed-in home page, and review minor 3 (the
+  lock icon in the password field, which the mockup does not have).
+- `BEFORE_PILOT.md`: none new; the T216 dialog entry still waits for the first task that uses `Dialog`.
+- Docs: `docs/design-system.md`, `packages/ui/README.md`, `docs/process/workflow.md` (one CI run per parallel PR).

@@ -103,7 +103,7 @@ export function ChatProblem({
       tone="danger"
       data-chat="problem"
       actions={
-        retry !== null && (
+        retry === null ? undefined : (
           <Button type="button" variant="secondary" size="sm" onClick={retry.onClick}>
             {retry.label}
           </Button>

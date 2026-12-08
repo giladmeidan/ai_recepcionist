@@ -11,8 +11,8 @@ import { cn } from "@aibos/ui";
 //  - the box can take the focus, so a keyboard can scroll it too, and is named by the card's heading (`labelledBy`);
 //  - it is `relative`, so what is drawn out of the flow inside it (the screen-reader words of a quote) is clipped by it
 //    too and cannot widen the page.
-// A section of one entry (the contact, the preferences) is one row named by the card's heading, so it has no heading row
-// (`head={false}`).
+// A section of one entry (the contact, the preferences) is one row named by the card's heading, so its heading row is
+// for screen readers only (`head={false}`).
 // Shared by the section on the page and the search (`fact-search.tsx`).
 export const CELL = "px-4 py-3 text-start align-top sm:px-5";
 export const STICKY = "sticky start-0 z-sticky";
@@ -48,24 +48,23 @@ export function FactsTable({
             <col key={column} className={WIDTH[column]} />
           ))}
         </colgroup>
-        {head && (
-          <thead>
-            <tr className="bg-background text-small text-muted-foreground">
-              {COLUMNS.map((column) => (
-                <th
-                  key={column}
-                  scope="col"
-                  className={cn(
-                    "px-4 py-2 text-start font-medium sm:px-5",
-                    column === "name" && cn(STICKY, "bg-background"),
-                  )}
-                >
-                  {t(column)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-        )}
+        {/* A one-entry section shows no column heads, but a screen reader still names its cells. */}
+        <thead className={head ? undefined : "sr-only"}>
+          <tr className="bg-background text-small text-muted-foreground">
+            {COLUMNS.map((column) => (
+              <th
+                key={column}
+                scope="col"
+                className={cn(
+                  "px-4 py-2 text-start font-medium sm:px-5",
+                  column === "name" && cn(STICKY, "bg-background"),
+                )}
+              >
+                {t(column)}
+              </th>
+            ))}
+          </tr>
+        </thead>
         <tbody>{children}</tbody>
       </table>
     </div>

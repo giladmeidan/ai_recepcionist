@@ -336,15 +336,15 @@ describe("the facts", () => {
     ]);
   });
 
-  // The one entry of a section (the contact, the preferences) is a single row named by the card's heading: no column
-  // heads over it. A list keeps them; the columns are as wide either way.
-  it("a section of one entry has no column heads, a list has them", async () => {
+  // The one entry of a section (the contact, the preferences) is a single row named by the card's heading: its column
+  // heads are for screen readers only. A list shows them; the columns are as wide either way.
+  it("a section of one entry hides its column heads from sight only, a list shows them", async () => {
     shows("owner", BRAIN);
     const heads = async (section: Section) =>
       (await facts(section)).split('<div data-slot="card"').filter((c) => c.includes("<h3"))[0]!;
     for (const section of ["contact", "preferences"] as const) {
       const card = await heads(section);
-      expect(card).not.toContain("<thead");
+      expect(card).toContain('<thead class="sr-only">');
       expect(card).toMatch(/<colgroup>(<col class="[^"]+"\/>){3}<\/colgroup>/);
     }
     for (const section of ["hours", "services", "policies"] as const)

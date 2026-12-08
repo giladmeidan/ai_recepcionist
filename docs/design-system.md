@@ -433,7 +433,7 @@ loading itself (`aria-busy` or a status line). Give it the size of what it stand
 - **Shared** (every stroke icon that two or more screens draw, T221): `ChevronForwardIcon` (a submit's chevron, a row
   that opens a page; the only one that mirrors in RTL), `ChevronDownIcon` (a select, a fold), `GlobeIcon` (the
   language switch), `EnvelopeIcon`, `LockIcon`, `EyeIcon`, `EyeOffIcon` (the sign-in fields), `ChatIcon` (the setup
-  agent), `FlaskIcon` (the playground) and `CheckIcon` (which takes its slot's size, as in a `Badge`).
+  agent), `FlaskIcon` (the playground), `InfoIcon` (the "sent" cue) and `CheckIcon` (which takes its slot's size, as in a `Badge`).
 - An icon one screen draws itself (the sidebar's tiles and database, the code step's key) uses `StrokeIcon`, the
   same frame, in that screen's file. When a second screen needs it, it moves to the kit.
 
