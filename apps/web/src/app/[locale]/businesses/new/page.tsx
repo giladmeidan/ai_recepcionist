@@ -6,7 +6,6 @@ import { getTranslations } from "next-intl/server";
 import {
   Alert,
   buttonVariants,
-  Card,
   ChatIcon,
   CheckIcon,
   cn,
@@ -113,9 +112,10 @@ function WhatHappensNext() {
   );
 }
 
-// T218: the design's onboarding layout: the page header, the form on a card, and under it at every width (the header
-// frame's column is 768 px, too narrow for a side column) what happens next, as a quiet section on the page ground:
-// no card, no action, so the form stays the one thing to do.
+// T218: the design's onboarding layout: the page header, the form, and under it at every width (the header frame's
+// column is 768 px, too narrow for a side column) what happens next, as a quiet section: no action, so the form stays
+// the one thing to do. T221: a single form sits on the page ground (design-system §14), not on a card: two open
+// sections, each with its heading, a hairline between them.
 function CreateBusinessPage({ locale }: { locale: AppLocale }) {
   const t = useTranslations("CreateBusiness");
   const formTitle = useId();
@@ -124,15 +124,13 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
       <AllBusinessesLink />
       <PageHeader title={t("title")} description={t("lead")} />
       <section aria-labelledby={formTitle} className="mt-8">
-        <Card className="sm:p-8">
-          <h2 id={formTitle} className="text-h3">
-            {t("formTitle")}
-          </h2>
-          <p className="mt-1 mb-6 text-sm text-muted-foreground">{t("formLead")}</p>
-          {/* The zone list is computed here, on the server, and passed down: the browser's own list
-                can differ, and the action checks against this one. */}
-          <CreateBusinessForm locale={locale} timeZones={timeZoneOptions()} />
-        </Card>
+        <h2 id={formTitle} className="text-h3">
+          {t("formTitle")}
+        </h2>
+        <p className="mt-1 mb-6 text-sm text-muted-foreground">{t("formLead")}</p>
+        {/* The zone list is computed here, on the server, and passed down: the browser's own list
+              can differ, and the action checks against this one. */}
+        <CreateBusinessForm locale={locale} timeZones={timeZoneOptions()} />
       </section>
       <WhatHappensNext />
     </main>
