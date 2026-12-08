@@ -36,6 +36,32 @@ export type CardBrain = {
   source: React.ReactNode;
 };
 
+function Group({
+  edits,
+  labelledBy,
+  legend,
+  children,
+}: {
+  edits: boolean;
+  labelledBy: string;
+  legend: string;
+  children: React.ReactNode;
+}) {
+  if (!edits) {
+    return (
+      <div role="group" aria-labelledby={labelledBy} className="min-w-0">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <fieldset aria-labelledby={labelledBy} className="min-w-0">
+      <legend className="mb-2 text-sm font-medium">{legend}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
 export function ConflictCard<Row extends CardRow>({
   name,
   rows,
@@ -70,6 +96,7 @@ export function ConflictCard<Row extends CardRow>({
   const t = useTranslations("Conflicts");
   const s = useTranslations("Suggestions");
   const group = useId();
+  const heading = `${group}-name`;
   const [picked, setPicked] = useState("");
   // A choice whose value is gone (decided elsewhere) is no choice.
   const settle = settleOf(rows, brain, picked);
@@ -85,9 +112,26 @@ export function ConflictCard<Row extends CardRow>({
     details: React.ReactNode,
     choose: boolean,
   ) => (
+    // The whole tile chooses its value, not only the line of the value: a tap on its sources or its quote is a tap
+    // on it. What has a control of its own (a link, a button, the form of a near name) keeps it. The radio is still
+    // the one thing the keyboard and a screen reader use.
     <li
       key={key}
-      className="flex min-w-0 flex-col rounded-lg border bg-background px-4 pb-3 has-checked:border-brand has-checked:bg-accent-faint"
+      onClick={
+        choose && !pending
+          ? (event) => {
+              if (
+                !(event.target as HTMLElement).closest("a, button, input, label, summary, form")
+              ) {
+                setPicked(key);
+              }
+            }
+          : undefined
+      }
+      className={cn(
+        "flex min-w-0 flex-col rounded-lg border bg-background px-4 pb-3 has-checked:border-brand has-checked:bg-accent-faint",
+        choose && !pending && "cursor-pointer",
+      )}
     >
       {choose ? (
         <Radio
@@ -113,7 +157,7 @@ export function ConflictCard<Row extends CardRow>({
   return (
     <Card className="flex flex-col gap-4 border-destructive/30">
       <div>
-        <h3 className="flex flex-wrap items-center gap-2 text-h3">
+        <h3 id={heading} className="flex flex-wrap items-center gap-2 text-h3">
           <StatusPill tone="danger">{s("status.conflict")}</StatusPill>
           <bdi className="wrap-anywhere">{name}</bdi>
         </h3>
@@ -123,8 +167,9 @@ export function ConflictCard<Row extends CardRow>({
         {partial && <p className="text-small text-warning">{t("partial")}</p>}
       </div>
       {message}
-      <fieldset className="min-w-0">
-        <legend className="mb-2 text-sm font-medium">{t("choose")}</legend>
+      {/* Named by the card's heading: seven cards are seven groups with seven names. Who may not choose has no group
+          to choose in, so no legend that asks them to. */}
+      <Group edits={edits} labelledBy={heading} legend={t("choose")}>
         <ul className="grid gap-3 lg:grid-cols-2">
           {brain &&
             option(
@@ -156,7 +201,7 @@ export function ConflictCard<Row extends CardRow>({
             ),
           )}
         </ul>
-      </fieldset>
+      </Group>
       {edits && (
         <form action={action} className="flex flex-wrap items-center gap-2 max-sm:*:px-2.5">
           {target}
@@ -172,6 +217,7 @@ export function ConflictCard<Row extends CardRow>({
             value={keep ? "keep" : "approve"}
             disabled={pending || chosen === ""}
             label={keep ? t("keep") : t("approveChosen")}
+            accessibleName={keep ? t("keepOf", { name }) : t("approveChosenOf", { name })}
             pendingLabel={keep ? s("rejecting") : s("approving")}
           />
           <a

@@ -101,6 +101,9 @@ it("a conflict is with another suggestion or with the Brain, and a missing detai
   expect(status("replaces_value")).toBe("conflict");
   expect(status("several_entries", "suggestions_differ")).toBe("conflict");
   expect(status("incomplete", "suggestions_differ")).toBe("incomplete");
+  // A near name waits for an answer: its closed line says so.
+  expect(status("similar_name")).toBe("similar");
+  expect(status("similar_name", "suggestions_differ")).toBe("conflict");
 });
 
 it("the same as the Brain is the entry's own fields, whatever their order", () => {

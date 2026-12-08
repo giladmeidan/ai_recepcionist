@@ -159,17 +159,19 @@ export function rejectProposal(
 }
 
 // Says a near name is the same service or employee: the suggestion takes the key of the entry or of the other
-// suggestion. Nothing is approved.
+// suggestion, and so does each of `alsoLink`, the rest of its line. Nothing is approved.
 export function linkProposal(
   accessToken: string,
   businessId: string,
   proposalId: string,
   to: { entry_id: string } | { proposal_id: string },
+  alsoLink: readonly string[] = [],
   options: Options = {},
 ): Promise<DecisionResult> {
   const [target] = Object.values(to);
   if (!UUID_PATTERN.test(target ?? "")) return Promise.resolve({ status: "not_found" });
-  return decide(accessToken, businessId, proposalId, "link", options, to);
+  const body = alsoLink.length > 0 ? { ...to, also_link: alsoLink } : to;
+  return decide(accessToken, businessId, proposalId, "link", options, body);
 }
 
 // Approves many as they are. What has to be decided alone stays, with its reason.

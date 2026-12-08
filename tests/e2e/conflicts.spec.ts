@@ -82,7 +82,7 @@ test("conflicts: the owner settles each kind of disagreement, and the rest close
   const card = (name: string) =>
     waiting.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name }) });
   const settle = (name: string) =>
-    card(name).getByRole("button", { name: c("approveChosen"), exact: true });
+    card(name).getByRole("button", { name: c("approveChosenOf", { name }), exact: true });
   const said = page.locator(":focus");
   const badge = page
     .getByRole("navigation", { name: he("Sidebar.navLabel") })
@@ -175,10 +175,13 @@ test("conflicts: the owner settles each kind of disagreement, and the rest close
   // The Brain's value is kept: nothing changes there, and the suggestion closes.
   await page.goto(details);
   const rinse = card("שטיפה");
-  await rinse.getByRole("radio", { name: new RegExp(c("brainNow")) }).check();
-  await expect(rinse.getByRole("button", { name: c("keep"), exact: true })).toBeEnabled();
+  // The whole tile chooses, not only the line of the value: a tap on where the value came from is enough.
+  await rinse.getByText("הוזן על ידך ב־").click();
+  await expect(rinse.getByRole("radio", { name: new RegExp(c("brainNow")) })).toBeChecked();
+  const keepIt = rinse.getByRole("button", { name: c("keepOf", { name: "שטיפה" }), exact: true });
+  await expect(keepIt).toBeEnabled();
   await expect(rinse.getByRole("button", { name: c("approveChosen") })).toHaveCount(0);
-  await rinse.getByRole("button", { name: c("keep"), exact: true }).click();
+  await keepIt.click();
   await expect(said).toHaveText(c("brainKept"));
   expect(await priceOf("שטיפה")).toBe(30);
   await expect(badge).toContainText(String(LINES - 3));
@@ -193,7 +196,7 @@ test("conflicts: the owner settles each kind of disagreement, and the rest close
     .getByRole("button", { name: c("service.sameOf", { name: "תספורת גבר" }) })
     .first()
     .click();
-  await expect(said).toHaveText(c("linked"));
+  await expect(said).toHaveText(c("linkedEntry"));
   await expect(card("תספורת גבר").getByRole("radio")).toHaveCount(3);
   await expect(waiting.locator("summary").filter({ hasText: "תספורת גברים" })).toHaveCount(0);
   await card("תספורת גבר").getByRole("radio", { name: /80/ }).check();

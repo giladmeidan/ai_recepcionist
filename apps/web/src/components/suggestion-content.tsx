@@ -22,7 +22,12 @@ export function useSuggestionName() {
 }
 
 // Proposed is the quiet tone: amber is kept for what needs a look (T221 audit, note 1).
-const TONE = { suggested: "neutral", incomplete: "warning", conflict: "danger" } as const;
+const TONE = {
+  suggested: "neutral",
+  similar: "warning",
+  incomplete: "warning",
+  conflict: "danger",
+} as const;
 
 export function SuggestionPill({ one }: { one: Waiting }) {
   const t = useTranslations("Suggestions.status");
@@ -295,7 +300,8 @@ export function SuggestionContent({
   onPage?: boolean;
 }) {
   const t = useTranslations("Suggestions");
-  const reasons = one.blocks;
+  // A near name is asked about in its own box when the person can answer there: it is not said twice.
+  const reasons = one.blocks.filter((block) => block !== "similar_name" || !edits || onPage);
   return (
     <div className="flex flex-col gap-3">
       <div className={cn("grid gap-x-6 gap-y-3", !onPage && "lg:grid-cols-2")}>
@@ -320,9 +326,12 @@ export function SuggestionContent({
 // it cannot go in bulk when that is not what the card itself says (a different value, a value replaced, a detail
 // missing: the card shows those).
 const CARD_SAYS = ["suggestions_differ", "replaces_value", "incomplete"];
-export function OptionNotes({ one }: { one: Waiting }) {
+export function OptionNotes({ one, edits }: { one: Waiting; edits: boolean }) {
   const t = useTranslations("Suggestions");
-  const reasons = one.blocks.filter((block) => !CARD_SAYS.includes(block));
+  // A near name is asked about in the option's own box when the person can answer there.
+  const reasons = one.blocks.filter(
+    (block) => !CARD_SAYS.includes(block) && (block !== "similar_name" || !edits),
+  );
   return (
     <>
       <PriceWarning one={one} />

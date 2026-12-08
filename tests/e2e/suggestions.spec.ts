@@ -101,7 +101,10 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   // A changed price is a card: the Brain's value beside the suggestion's. It was changed again since the page was
   // opened: nothing is approved, and what it says now is there. Then it is approved, with one post of two clicks.
   const raised = waiting.locator('[data-slot="card"]').filter({ hasText: "טיפול הזנה" });
-  const approveRaised = raised.getByRole("button", { name: c("approveChosen"), exact: true });
+  const approveRaised = raised.getByRole("button", {
+    name: c("approveChosenOf", { name: "טיפול הזנה" }),
+    exact: true,
+  });
   await expect(raised).toContainText(c("brainNow"));
   await expect(raised).toContainText(/150.*170/s);
   await expect(approveRaised).toBeDisabled();

@@ -82,7 +82,8 @@ export function toneOf(state: Exclude<DecisionState, { status: "idle" }>): Alert
     case "decided":
     case "rejected":
     case "brainKept":
-    case "linked":
+    case "linkedEntry":
+    case "linkedSuggestion":
       return "info";
   }
 }
@@ -110,7 +111,10 @@ function Message({
         <p>{t(`problems.${state.problem}`)}</p>
       ) : state.status !== "many" ? (
         <p>
-          {state.status === "settled" || state.status === "brainKept" || state.status === "linked"
+          {state.status === "settled" ||
+          state.status === "brainKept" ||
+          state.status === "linkedEntry" ||
+          state.status === "linkedSuggestion"
             ? c(state.status)
             : t(state.status)}
         </p>
@@ -300,6 +304,9 @@ export function WaitingList({
             <input type="hidden" name="group" value={inGroup} />
             <input type="hidden" name="previous" value={previous} />
             <input type="hidden" name="decision" value={LINK} />
+            {one.ids.slice(1).map((other) => (
+              <input key={other} type="hidden" name="also" value={other} />
+            ))}
             {type === "entry" ? (
               <input type="hidden" name="entry" value={id} />
             ) : (

@@ -170,14 +170,19 @@ describe("deciding", () => {
 
   it("links to an entry or to another suggestion, with the id in the body", async () => {
     const fetcher = answering(204);
-    expect(await linkProposal("tok", ID, CHANGE, { entry_id: OTHER }, options(fetcher))).toEqual({
-      status: "ok",
-    });
-    await linkProposal("tok", ID, CHANGE, { proposal_id: THIRD }, options(fetcher));
+    expect(
+      await linkProposal("tok", ID, CHANGE, { entry_id: OTHER }, [], options(fetcher)),
+    ).toEqual({ status: "ok" });
+    // The rest of a line moves with it.
+    await linkProposal("tok", ID, CHANGE, { proposal_id: THIRD }, [OTHER], options(fetcher));
     const calls = fetcher.mock.calls.map(([url, init]) => [url, init.method, init.body]);
     expect(calls).toEqual([
       [`${BASE}/proposals/${CHANGE}/link`, "POST", JSON.stringify({ entry_id: OTHER })],
-      [`${BASE}/proposals/${CHANGE}/link`, "POST", JSON.stringify({ proposal_id: THIRD })],
+      [
+        `${BASE}/proposals/${CHANGE}/link`,
+        "POST",
+        JSON.stringify({ proposal_id: THIRD, also_link: [OTHER] }),
+      ],
     ]);
   });
 
@@ -188,12 +193,21 @@ describe("deciding", () => {
     [403, error("forbidden"), { status: "forbidden" }],
   ])("a link answered %i %j is %j", async (status, answer, expected) => {
     const fetcher = options(answering(status, answer));
-    expect(await linkProposal("tok", ID, CHANGE, { entry_id: OTHER }, fetcher)).toEqual(expected);
+    expect(await linkProposal("tok", ID, CHANGE, { entry_id: OTHER }, [], fetcher)).toEqual(
+      expected,
+    );
   });
 
   it("a link to an id that is no UUID is not found, without calling out", async () => {
     const fetcher = answering(204);
-    const result = await linkProposal("tok", ID, CHANGE, { entry_id: "../x" }, options(fetcher));
+    const result = await linkProposal(
+      "tok",
+      ID,
+      CHANGE,
+      { entry_id: "../x" },
+      [],
+      options(fetcher),
+    );
     expect(result).toEqual({ status: "not_found" });
     expect(fetcher).not.toHaveBeenCalled();
   });

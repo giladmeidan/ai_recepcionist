@@ -38,8 +38,18 @@ type Where = { id: string; group: string; previous: string };
 export type DecisionState =
   | { status: "idle" }
   // "settled": approved with the others of its set closed (T209); "brainKept": the Brain's value was chosen and the
-  // set closed; "linked": a near name was said to be the same, and nothing was decided.
-  | ({ status: "approved" | "rejected" | "decided" | "settled" | "brainKept" | "linked" } & Where)
+  // set closed; "linkedEntry" and "linkedSuggestion": a near name was said to be the same as an entry of the Brain or as
+  // another suggestion, and nothing was decided.
+  | ({
+      status:
+        | "approved"
+        | "rejected"
+        | "decided"
+        | "settled"
+        | "brainKept"
+        | "linkedEntry"
+        | "linkedSuggestion";
+    } & Where)
   | ({ status: "kept"; problem: SuggestionProblem } & Where)
   | { status: "many"; approved: number; notApproved: NotApproved[] }
   | { status: "manyKept"; problem: SuggestionProblem };
@@ -94,7 +104,8 @@ export async function decideAction(
   const { accessToken, businessId } = context;
   const seen = text(formData.get("seen"));
   let result: DecisionResult;
-  let status: "approved" | "rejected" | "settled" | "brainKept" | "linked";
+  let status:
+    "approved" | "rejected" | "settled" | "brainKept" | "linkedEntry" | "linkedSuggestion";
   switch (decision) {
     case "approve":
       result = await approveProposal(accessToken, businessId, where.id, seen, null, alsoClose);
@@ -113,8 +124,9 @@ export async function decideAction(
       const suggestion = text(formData.get("suggestion"));
       if ((entry === "") === (suggestion === "")) return kept("generic");
       const to = entry === "" ? { proposal_id: suggestion } : { entry_id: entry };
-      result = await linkProposal(accessToken, businessId, where.id, to);
-      status = "linked";
+      // `also` is the rest of the line the person answered for: it moves with it.
+      result = await linkProposal(accessToken, businessId, where.id, to, alsoClose);
+      status = entry === "" ? "linkedSuggestion" : "linkedEntry";
       break;
     }
     default:

@@ -411,6 +411,41 @@ describe("the suggestions that wait", () => {
     ).not.toContain(c.service.similar);
   });
 
+  // T209 review (UX): seven cards must not be seven identical groups, and a tile is one target.
+  it("a card is a group named by its heading, its button has a name, and a viewer's card has no group to choose in", async () => {
+    const c = catalogues.he.Conflicts;
+    const card = conflicts(await list(differing))[0]!;
+    const group = /<fieldset[^>]*aria-labelledby="([^"]*)"/.exec(card)?.[1];
+    expect(group).toBeTruthy();
+    expect(card).toMatch(new RegExp(`<h3 id="${group}"`));
+    expect(names(card, "button")).toContain(c.approveChosenOf.replace("{name}", "קיצוץ קצוות"));
+    const viewer = conflicts(await list(differing, "viewer"))[0]!;
+    expect(viewer).not.toContain("<fieldset");
+    expect(viewer).not.toContain("<legend");
+    expect(text(viewer)).not.toContain(c.choose);
+    expect(viewer).toMatch(/role="group"[^>]*aria-labelledby/);
+  });
+
+  it("a near name waits for its answer on the closed line, and its reason is said once, in the box", async () => {
+    const near = [{ type: "entry", id: proposalId(7), name: "תספורת גבר" }];
+    const one = waiting({ blocks: ["similar_name"], similar: near });
+    const out = await list([one]);
+    expect(text(out)).toContain(`|${he.status.similar}|`);
+    expect(out).not.toContain(he.blocks.similar_name);
+    // A viewer has no box to answer in: the reason stays.
+    expect(await list([one], "viewer")).toContain(he.blocks.similar_name);
+  });
+
+  it("the question of a line of duplicates is answered for the whole line", async () => {
+    const near = [{ type: "entry", id: proposalId(7), name: "תספורת גבר" }];
+    const out = await list([
+      waiting({ blocks: ["similar_name"], similar: near, same_as: [proposalId(3)] }),
+      waiting({ id: proposalId(3), blocks: ["similar_name"], similar: near, same_as: [ONE] }),
+    ]);
+    const form = out.slice(out.indexOf('name="decision" value="link"') - 400);
+    expect(form).toContain(`name="also" value="${proposalId(3)}"`);
+  });
+
   it("a description that states another amount than the price shows both and 'worth checking'; none otherwise", async () => {
     const warning = { described: "50.00", price: "80.00" };
     const out = text(await list([waiting({ price_warning: warning })]));
@@ -513,7 +548,8 @@ describe("what came of a decision", () => {
     ["decided", he.decided],
     ["settled", catalogues.he.Conflicts.settled],
     ["brainKept", catalogues.he.Conflicts.brainKept],
-    ["linked", catalogues.he.Conflicts.linked],
+    ["linkedEntry", catalogues.he.Conflicts.linkedEntry],
+    ["linkedSuggestion", catalogues.he.Conflicts.linkedSuggestion],
   ])("%s: after the one before it, which is the last that is left", async (status, words) => {
     const out = await say({ status, id: ONE, ...where }, [replaced(), waiting({ id: OTHER_ID })]);
     expect(out.indexOf(words)).toBeGreaterThan(out.indexOf("תספורת"));

@@ -104,7 +104,7 @@ export function WaitingSuggestions({
       content: <SuggestionContent one={one} also={also} name={title} edits={edits} />,
       value: <OptionValue one={one} hide={hide} />,
       sources: <Sources line={line} name={title} />,
-      notes: <OptionNotes one={one} />,
+      notes: <OptionNotes one={one} edits={edits} />,
       kind: one.kind,
       similar: one.similar,
     };

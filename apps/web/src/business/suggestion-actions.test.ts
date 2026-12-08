@@ -159,14 +159,26 @@ describe("decideAction on a near name", () => {
     );
   it("links to an entry or to another suggestion, approves nothing, and draws the page again", async () => {
     api.linkProposal.mockResolvedValue({ status: "ok" });
-    expect(await link({ entry: ENTRY })).toEqual({ status: "linked", id: ONE, ...where });
-    expect(await link({ suggestion: TWO })).toEqual({ status: "linked", id: ONE, ...where });
+    expect(await link({ entry: ENTRY })).toEqual({ status: "linkedEntry", id: ONE, ...where });
+    expect(await link({ suggestion: TWO })).toEqual({
+      status: "linkedSuggestion",
+      id: ONE,
+      ...where,
+    });
     expect(api.linkProposal.mock.calls).toEqual([
-      ["tok", ID, ONE, { entry_id: ENTRY }],
-      ["tok", ID, ONE, { proposal_id: TWO }],
+      ["tok", ID, ONE, { entry_id: ENTRY }, []],
+      ["tok", ID, ONE, { proposal_id: TWO }, []],
     ]);
     expect(api.approveProposal).not.toHaveBeenCalled();
     expect(next.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("the rest of the line it answered for is linked with it", async () => {
+    api.linkProposal.mockResolvedValue({ status: "ok" });
+    const form = formData({ decision: "link", proposal: ONE, ...where, entry: ENTRY });
+    form.append("also", THREE);
+    await decideAction({ status: "idle" }, form);
+    expect(api.linkProposal.mock.calls).toEqual([["tok", ID, ONE, { entry_id: ENTRY }, [THREE]]]);
   });
 
   it("with neither, or both, nothing is sent", async () => {

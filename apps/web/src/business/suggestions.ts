@@ -125,12 +125,12 @@ export function settleOf(
 
 export const mayGoInBulk = (one: Waiting) => one.blocks.length === 0;
 
-// The design's status of a suggestion. It conflicts when another one says otherwise, or the Brain does.
-export function statusOf({ blocks }: Waiting): "incomplete" | "conflict" | "suggested" {
+// The design's status of a suggestion. It conflicts when another one says otherwise, or the Brain does. "similar": its
+// name is near another's and it waits for the answer "is it the same one?" (T209).
+export function statusOf({ blocks }: Waiting): "incomplete" | "conflict" | "similar" | "suggested" {
   if (blocks.includes("incomplete")) return "incomplete";
-  return blocks.includes("suggestions_differ") || blocks.includes("replaces_value")
-    ? "conflict"
-    : "suggested";
+  if (blocks.includes("suggestions_differ") || blocks.includes("replaces_value")) return "conflict";
+  return blocks.includes("similar_name") ? "similar" : "suggested";
 }
 
 // What an approval sends back as "this is what I was shown": letter for letter as the API gave it.
