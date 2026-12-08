@@ -108,7 +108,7 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
   it("empty: the title, the empty text and the call to action under it, with no list", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [] });
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-h1">${m.Businesses.title}</h1>`);
+    expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${m.Businesses.title}</h1>`));
     expect(out).toContain(esc(m.Businesses.empty));
     expect(out).not.toContain("<ul");
     expect(out).not.toContain("<button");
@@ -116,23 +116,29 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     // QA-8: it is the primary button, not a bare link.
     expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
     expect(out.match(/<a /g)).toHaveLength(1);
-    // Under the empty text, not in a header row with the title.
+    // Under the empty text, in the empty state (T218), not in the page header with the title.
     expect(out.indexOf(esc(m.Businesses.empty))).toBeLessThan(out.indexOf("<a "));
-    expect(out).not.toMatch(/<div class="[^"]*justify-between[^"]*"><h1/);
+    expect(out.indexOf('data-slot="empty-state"')).toBeLessThan(out.indexOf("<a "));
+    const header = /<div data-slot="page-header".*?<\/h1>.*?<\/div>/s.exec(out)![0];
+    expect(header).not.toContain("<a ");
   });
 
-  it("list: the call to action is in the header row with the title, once", async () => {
+  it("list: the call to action is in the page header with the title, once", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [view()] });
     const out = html(locale, await page(locale));
     expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
     expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
-    const header = /<div class="([^"]*)"><h1 [^>]*>([^<]*)<\/h1><a [^>]*href="([^"]*)"/.exec(out);
-    expect(header, "the h1 and the link are in one row").toBeTruthy();
+    // T218: the kit's PageHeader: the title first in the markup, so it is at the start, and the link at the
+    // end, in a row that wraps on a phone.
+    const header =
+      /<div data-slot="page-header" class="([^"]*)">.*?<h1 [^>]*>([^<]*)<\/h1>.*?<a [^>]*href="([^"]*)"/s.exec(
+        out,
+      );
+    expect(header, "the h1 and the link are in one header").toBeTruthy();
     expect(header![1]).toContain("justify-between");
     expect(header![1]).toContain("flex-wrap");
     expect(header![2]).toBe(m.Businesses.title);
     expect(header![3]).toBe(`${prefix}/businesses/new`);
-    // The title comes first in the markup, so it is at the start, and the link at the end.
   });
 
   // Not sorted by id, name or created_at (ascending or descending), so a page that re-sorts fails.

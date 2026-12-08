@@ -36,9 +36,10 @@ describe.each([
   ["he", he, "/sign-in"],
   ["en", en, "/en/sign-in"],
 ] as const)("the forgot-password page in %s", (locale, m, signInPath) => {
-  it("shows the title and the intro inside the card, under <main>", async () => {
+  // T217: the panel is the frame's (the layout's `AuthFrame`); the page opens with its heading.
+  it("opens <main> with the mark, the title and the intro", async () => {
     const html = await render(locale);
-    expect(html).toMatch(/^<main><div data-slot="card"/);
+    expect(html).toMatch(/^<main><div class="[^"]*\btext-center\b[^"]*"><svg aria-hidden="true"/);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${m.ForgotPassword.title}</h1>`));
     expect(html.replaceAll("&#x27;", "'")).toContain(m.ForgotPassword.intro);
   });

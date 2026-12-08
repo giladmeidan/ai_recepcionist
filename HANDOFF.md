@@ -43,7 +43,7 @@ it does not know, takes a message or hands off (nobody is notified yet, Phase 3)
 
 **Redesign** (owner, 2026-12-08; `docs/plan/redesign-plan.md`): the look is light navy and cobalt (ADR-029). T216 merged the
 tokens, fonts, logo, kit and frames; screens build only with `packages/ui` and `docs/design-system.md`. T217 to T220 (screens,
-disjoint files) run side by side, then T221 checks it all. T219 merged: setup and playground share `components/chat-parts.tsx`, which new chat screens use. T220 merged: the Brain's status pills are the kit `Badge`. The migration slot is free.
+disjoint files) run side by side, then T221 checks it all. T219 merged: setup and playground share `components/chat-parts.tsx`, which new chat screens use. T220 merged: the Brain's status pills are the kit `Badge`. T218 merged: list, create, overview and account in the new look. T217 merged: signed-out pages use `AuthFrame`. The migration slot is free.
 
 ## The process
 

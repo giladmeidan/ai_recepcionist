@@ -60,11 +60,8 @@ test("sign in by emailed code: the same answer for any address, one mail for the
   // floor, no mail and no account made.
   await page.clock.install();
   await page.goto("/sign-in?next=%2Faccount");
-  await page.getByRole("button", { name: he("SignInCode.wayCode") }).click();
-  await expect(page.getByRole("button", { name: he("SignInCode.wayCode") })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await page.getByRole("radio", { name: he("SignInCode.wayCode") }).click();
+  await expect(page.getByRole("radio", { name: he("SignInCode.wayCode") })).toBeChecked();
   const ghostTook = await askForCode(page, ghost);
   expect(ghostTook, "an unknown address answers after the floor").toBeGreaterThanOrEqual(
     FLOOR_MS - 200,
@@ -155,7 +152,9 @@ test("sign in by emailed code: the same answer for any address, one mail for the
 });
 
 // No account and no request to Auth: the sign-in page's way toggle keeps the typed address both ways,
-// and "show password" flips the field between hidden and plain text and back.
+// and "show password" flips the field between hidden and plain text and back. T217: the ways are a
+// radio group (the kit's segmented control), chosen by a click and by the arrow keys; the password
+// field is found inside the form, since the "password" way's radio has the same name.
 test("sign in page: the way toggle keeps the address, show password flips the field", async ({
   page,
 }) => {
@@ -164,15 +163,34 @@ test("sign in page: the way toggle keeps the address, show password flips the fi
   const email = page.getByLabel(he("SignIn.email"));
   await email.fill(address);
 
-  const password = page.getByLabel(he("SignIn.password"), { exact: true });
+  const password = page.locator("form").getByLabel(he("SignIn.password"), { exact: true });
   await expect(password).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: he("AuthLook.showPassword") }).click();
   await expect(password).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: he("AuthLook.hidePassword") }).click();
   await expect(password).toHaveAttribute("type", "password");
 
-  await page.getByRole("button", { name: he("SignInCode.wayCode") }).click();
+  const ways = page.getByRole("radiogroup", { name: he("SignInCode.waysLabel") });
+  const byPassword = ways.getByRole("radio", { name: he("SignInCode.wayPassword") });
+  const byCode = ways.getByRole("radio", { name: he("SignInCode.wayCode") });
+  await expect(byPassword).toBeChecked();
+  await byCode.click();
+  await expect(byCode).toBeChecked();
   await expect(page.getByLabel(he("SignIn.email"))).toHaveValue(address);
-  await page.getByRole("button", { name: he("SignInCode.wayPassword") }).click();
+  await byPassword.click();
+  await expect(byPassword).toBeChecked();
   await expect(page.getByLabel(he("SignIn.email"))).toHaveValue(address);
+
+  // By keyboard: the group is one Tab stop and an arrow key moves the choice (and the form) along
+  // (down and up, which mean next and previous whatever the direction of the page).
+  await byPassword.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(byCode).toBeChecked();
+  await expect(byCode).toBeFocused();
+  await expect(page.getByLabel(he("SignInCode.code"), { exact: true })).toHaveCount(0);
+  await expect(sendButton(page)).toBeVisible();
+  await expect(page.getByLabel(he("SignIn.email"))).toHaveValue(address);
+  await page.keyboard.press("ArrowUp");
+  await expect(byPassword).toBeChecked();
+  await expect(password).toBeVisible();
 });

@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { DEFAULT_NEXT_PATH } from "../../../auth/next-path";
-import { AuthCard } from "../../../components/auth-card";
 import { AuthHeading } from "../../../components/auth-heading";
 import { AuthLink } from "../../../components/auth-link";
 import { ForgotPasswordForm } from "../../../components/forgot-password-form";
@@ -35,19 +34,17 @@ export default async function ForgotPasswordPage({ params, searchParams }: Props
 
   return (
     <main>
-      <AuthCard>
-        <AuthHeading title={t("title")} description={t("intro")} />
-        <ForgotPasswordForm locale={locale} notice={notice} />
-        <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
-          {t.rich("backToSignIn", {
-            link: (chunks) => (
-              <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>
-                {chunks}
-              </AuthLink>
-            ),
-          })}
-        </p>
-      </AuthCard>
+      <AuthHeading title={t("title")} description={t("intro")} />
+      <ForgotPasswordForm locale={locale} notice={notice} />
+      <p className="mt-8 border-t border-border pt-6 text-center text-small text-muted-foreground">
+        {t.rich("backToSignIn", {
+          link: (chunks) => (
+            <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>
+              {chunks}
+            </AuthLink>
+          ),
+        })}
+      </p>
     </main>
   );
 }

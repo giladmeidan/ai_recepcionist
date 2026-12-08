@@ -3,11 +3,12 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { buttonVariants } from "@aibos/ui";
+import { buttonVariants, cn } from "@aibos/ui";
 import { updatePasswordAction } from "../auth/recovery-actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
 import type { ResetErrorKey, ResetPasswordState } from "../auth/recovery";
 import { Link } from "../i18n/navigation";
+import { ChevronForwardIcon } from "./auth-icons";
 import { PasswordField } from "./password-field";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
@@ -138,8 +139,9 @@ export function ResetPasswordForm({
       </div>
       {state.done ? (
         <div className="mt-6">
-          <Link href="/businesses" className={buttonVariants()}>
+          <Link href="/businesses" className={cn(buttonVariants(), "w-full")}>
             {t("continue")}
+            <ChevronForwardIcon />
           </Link>
         </div>
       ) : (
@@ -171,7 +173,12 @@ export function ResetPasswordForm({
             passwordRef={passwordRef}
           />
           <div className="mt-5">
-            <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+            <SubmitButton
+              label={t("submit")}
+              pendingLabel={t("submitting")}
+              className="w-full"
+              endIcon={<ChevronForwardIcon />}
+            />
           </div>
         </form>
       )}

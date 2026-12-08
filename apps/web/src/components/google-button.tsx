@@ -16,8 +16,8 @@ const START: GoogleStartState = { error: null };
 // comes as (`public/google-g.svg`): a component holds no colour value, and Google's branding rules
 // forbid changing the mark. It is decoration, so `alt` is empty and the text names the button. The
 // button follows Google's "Continue with Google" wording, with the mark first, on the design's
-// neutral outline button at the design's touch height. Google's dark-theme button has a visible
-// outline (`#8E918F`), so the border is the `muted-foreground` token, the same grey, not the faint
+// neutral button (T217: the kit's white `secondary`, full width, after the mockup) at the design's touch height. Google's buttons have a visible grey
+// outline, so the border is the `muted-foreground` token, not the faint
 // `border` of other outline buttons; the mark is 20 px with a 10 px gap, as Google specifies.
 function Press() {
   const t = useTranslations("Google");
@@ -25,7 +25,7 @@ function Press() {
   return (
     <Button
       type="submit"
-      variant="outline"
+      variant="secondary"
       className="w-full gap-2.5 border-muted-foreground"
       disabled={pending}
     >
@@ -64,7 +64,7 @@ export function GoogleButton({
   const t = useTranslations("Google");
   const [state, formAction] = useActionState(startGoogleAction, initialState);
   return (
-    <div className="mt-6">
+    <div className="mt-8">
       <form action={formAction}>
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="next" value={next} />
@@ -77,7 +77,7 @@ export function GoogleButton({
       </form>
       {/* Visual only: a screen reader goes from the button to the email form without a word between. */}
       <div
-        className="mt-5 flex items-center gap-3 text-small text-muted-foreground"
+        className="mt-6 flex items-center gap-3 text-small text-muted-foreground"
         aria-hidden="true"
       >
         <span className="h-px flex-1 bg-border" />

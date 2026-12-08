@@ -53,16 +53,20 @@ describe("sign-in page", () => {
     },
   );
 
-  it("puts the title, the form and the cross link in one card", async () => {
+  // T217: the panel is the frame's (the layout's `AuthFrame`), so no card of its own inside it.
+  it("opens <main> with the mark and the title, and ends it with the centred cross link", async () => {
     const html = await render("en");
-    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
-    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
-    for (const expected of ["bg-card", "border", "rounded-xl"]) {
-      expect(card![1]!.split(" ")).toContain(expected);
-    }
-    expect(card![2]).toBe("text-h1");
-    // The sentence with the link is the card's last child.
-    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+    const top =
+      /^<main><div class="([^"]*)"><svg aria-hidden="true"[^>]*>.*?<\/svg><h1 class="([^"]*)"/.exec(
+        html,
+      );
+    expect(top, "the heading opens <main>, the mark first").toBeTruthy();
+    expect(top![1]!.split(" ")).toEqual(expect.arrayContaining(["items-center", "text-center"]));
+    expect(top![2]!.split(" ")).toContain("text-h1");
+    expect(html).not.toContain('data-slot="card"');
+    expect(html).toMatch(
+      /<p class="[^"]*\btext-center\b[^"]*">[^<]*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/main>/,
+    );
   });
 
   // T214: a title with one line saying what the page does, then the two ways in.

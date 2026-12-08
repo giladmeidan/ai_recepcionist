@@ -20,10 +20,11 @@ export async function signUp(
   await page.getByRole("button", { name: he("SignUp.submit") }).click();
 }
 
-// Fills the sign-in form and submits it.
+// Fills the sign-in form and submits it. The password field is found inside the form: the ways'
+// "password" radio, outside it, has the same name (T217).
 export async function signIn(page: Page, email: string, password: string): Promise<void> {
   await page.getByLabel(he("SignIn.email")).fill(email);
-  await page.getByLabel(he("SignIn.password")).fill(password);
+  await page.locator("form").getByLabel(he("SignIn.password"), { exact: true }).fill(password);
   await page.getByRole("button", { name: he("SignIn.submit") }).click();
 }
 

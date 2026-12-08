@@ -1,96 +1,109 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import en from "../../messages/en.json";
+import he from "../../messages/he.json";
+
+// The language switch reads the pathname and the query.
+vi.mock("next/navigation", async (original) =>
+  (await import("../test-support/navigation")).withNavigation(await original()),
+);
+
 import { AuthFrame } from "./auth-frame";
 
-const draw = (props: Partial<React.ComponentProps<typeof AuthFrame>> = {}) =>
+const catalogues = { he, en } as const;
+const draw = (locale: "he" | "en") =>
   renderToStaticMarkup(
-    <AuthFrame
-      productName="PRODUCT"
-      headline="HEADLINE"
-      headlineAccent="ACCENT"
-      description="DESCRIPTION"
-      headerEnd={<a href="/en">SWITCH</a>}
-      {...props}
-    >
-      <main>
-        <h1>PANEL TITLE</h1>
-      </main>
-    </AuthFrame>,
+    <NextIntlClientProvider locale={locale} messages={catalogues[locale]} timeZone="Asia/Jerusalem">
+      <AuthFrame>
+        <main>
+          <h1>PANEL TITLE</h1>
+        </main>
+      </AuthFrame>
+    </NextIntlClientProvider>,
   );
 const classesOf = (tag: string) => /class="([^"]*)"/.exec(tag)![1]!.split(" ");
 
-describe("AuthFrame", () => {
-  const out = draw();
+describe.each(["he", "en"] as const)("AuthFrame in %s", (locale) => {
+  const m = catalogues[locale];
+  const other = locale === "he" ? "en" : "he";
+  const out = draw(locale);
 
-  it("has no text of its own: every word on it came in as a prop", () => {
-    const text = out
-      .replace(/<[^>]*>/g, " ")
-      .split(/\s+/)
-      .filter(Boolean);
-    expect(text).toEqual([
-      "PRODUCT",
-      "SWITCH",
-      "HEADLINE",
-      "ACCENT",
-      "DESCRIPTION",
-      "PANEL",
-      "TITLE",
-    ]);
-  });
-
-  it("puts the logo (never mirrored) and the header's end at the top, before the columns", () => {
-    const header = /<header\b.*?<\/header>/s.exec(out)![0];
-    expect(header).toContain('<span lang="en" class="text-base font-semibold');
-    expect(header).toContain(">PRODUCT</span>");
-    expect(header.indexOf("PRODUCT")).toBeLessThan(header.indexOf("SWITCH"));
-    expect(header).not.toMatch(/scale-x|rtl:/);
-    expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("HEADLINE"));
-  });
-
-  it("draws the headline as the display text, not a heading: the page in the panel has the h1", () => {
+  it("has the page's one main and one h1, both from the page inside it", () => {
+    expect(out.match(/<main\b/g)).toEqual(["<main"]);
     expect(out.match(/<h[1-6]\b/g)).toEqual(["<h1"]);
-    const headline = /<p class="([^"]*)">HEADLINE<span class="([^"]*)">ACCENT<\/span><\/p>/.exec(
-      out,
-    )!;
-    expect(headline[1]!.split(" ")).toContain("text-display");
-    expect(headline[2]!.split(" ")).toEqual(expect.arrayContaining(["block", "text-brand"]));
-    expect(out).toMatch(/<p class="[^"]*\btext-muted-foreground\b[^"]*">DESCRIPTION<\/p>/);
-    // The short cobalt rule under it, decorative.
-    expect(out).toMatch(
-      /<div aria-hidden="true" class="[^"]*\bw-12\b[^"]*\bbg-brand\b[^"]*"><\/div>/,
-    );
   });
 
-  it("leaves out the second line and the description when they are not given", () => {
-    const bare = draw({ headlineAccent: undefined, description: undefined });
-    expect(bare).toMatch(/<p class="[^"]*">HEADLINE<\/p>/);
-    expect(bare).not.toContain("text-brand");
-    expect(bare).not.toContain("DESCRIPTION");
+  it("puts the logo (never mirrored) at the start and the language switch at the end of its header", () => {
+    const header = /<header\b.*?<\/header>/s.exec(out)![0];
+    expect(header).toContain(`>${m.Header.productName}</span>`);
+    expect(header).toMatch(new RegExp(`<a [^>]*hrefLang="${other}"`));
+    expect(header.indexOf(m.Header.productName)).toBeLessThan(header.indexOf("hrefLang"));
+    expect(header).not.toMatch(/<span lang="en"[^>]*class="[^"]*(?:scale-x|rtl:)/);
+    expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("<main"));
   });
 
-  it("holds the page in the kit's raised panel, at most 480 px, after the editorial column", () => {
-    const panel =
-      /<div data-slot="card" class="([^"]*)"><main><h1>PANEL TITLE<\/h1><\/main><\/div>/.exec(out)!;
+  it("puts the panel before the editorial in the markup, and the editorial in the start column from lg", () => {
+    const panel = /<div data-slot="card" class="([^"]*)"><main>/.exec(out)!;
     expect(panel[1]!.split(" ")).toEqual(
-      expect.arrayContaining(["rounded-panel", "shadow-lg", "max-w-120", "w-full"]),
+      expect.arrayContaining([
+        "rounded-panel",
+        "shadow-lg",
+        "max-w-120",
+        "w-full",
+        "lg:col-start-2",
+        "lg:row-start-1",
+      ]),
     );
-    expect(out.indexOf("DESCRIPTION")).toBeLessThan(out.indexOf('data-slot="card"'));
+    const headline = out.indexOf(m.AuthEditorial.headline);
+    expect(out.indexOf("PANEL TITLE")).toBeLessThan(headline);
+    const editorial = new RegExp(
+      `<div class="([^"]*)"><p class="[^"]*">${m.AuthEditorial.headline}`,
+    ).exec(out)!;
+    expect(editorial[1]!.split(" ")).toEqual(
+      expect.arrayContaining(["lg:col-start-1", "lg:row-start-1", "text-center", "lg:text-start"]),
+    );
   });
 
-  it("is two columns from lg and one below it, where the editorial text is not shown", () => {
+  it("draws the headline as a paragraph: display from lg, the h1 step below it, the second line in cobalt", () => {
+    const headline = new RegExp(
+      `<p class="([^"]*)">${m.AuthEditorial.headline}<span class="([^"]*)">${m.AuthEditorial.headlineAccent}</span></p>`,
+    ).exec(out)!;
+    expect(headline[1]!.split(" ")).toEqual(expect.arrayContaining(["text-h1", "lg:text-display"]));
+    expect(headline[2]!.split(" ")).toEqual(expect.arrayContaining(["block", "text-brand"]));
+    const description = m.AuthEditorial.description.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    expect(out).toMatch(
+      new RegExp(`<p class="[^"]*\\btext-muted-foreground\\b[^"]*">${description}</p>`),
+    );
+    // The short cobalt rule under it, decorative, from lg only.
+    expect(out).toMatch(
+      /<div aria-hidden="true" class="[^"]*\bw-12\b[^"]*\bbg-brand\b[^"]*\bmax-lg:hidden\b[^"]*"><\/div>/,
+    );
+  });
+
+  it("is one column below lg, two from lg and three (the drawing's) from xl, and never scrolls sideways", () => {
     const grid = /<div class="([^"]*\bgrid\b[^"]*)">/.exec(out)!;
-    expect(classesOf(grid[0])).toContain("lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]");
-    const editorial = /<div class="([^"]*)"><p class="[^"]*">HEADLINE/.exec(out)!;
-    expect(editorial[1]!.split(" ")).toContain("max-lg:hidden");
-    // The frame clips sideways, so the drawing can never make a phone scroll.
+    expect(classesOf(grid[0])).toEqual(
+      expect.arrayContaining([
+        "lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]",
+        "xl:grid-cols-[28rem_30rem_minmax(0,1fr)]",
+        "xl:max-w-360",
+      ]),
+    );
     expect(classesOf(/<div class="[^"]*">/.exec(out)![0])).toEqual(
       expect.arrayContaining(["relative", "isolate", "overflow-x-clip", "bg-background"]),
     );
   });
 
-  it("draws the building at the end edge, behind the content, decorative, mirrored in RTL, in token colours", () => {
-    const visual = /<div aria-hidden="true" class="([^"]*)"><svg\b.*?<\/svg><\/div>/s.exec(out)!;
-    expect(visual[1]!.split(" ")).toEqual(
+  it("draws the tower at the end edge and the arc at the bottom start: behind, decorative, mirrored in RTL, in token colours", () => {
+    const drawings = [
+      ...out.matchAll(/<div aria-hidden="true" class="([^"]*)"><svg\b.*?<\/svg><\/div>/gs),
+    ];
+    expect(drawings).toHaveLength(2);
+    const [tower, arc] = drawings.map((match) => ({ box: match[1]!.split(" "), svg: match[0] }));
+    expect(tower!.box).toEqual(
       expect.arrayContaining([
         "pointer-events-none",
         "absolute",
@@ -99,24 +112,53 @@ describe("AuthFrame", () => {
         "max-xl:hidden",
       ]),
     );
-    // Beside the panel, not behind it: from the end edge to 9rem past the content column's edge.
-    expect(visual[1]!.split(" ")).toContain("w-[max(13rem,calc((100%_-_72rem)/2_+_9rem))]");
-    // Every shape starts at the top edge (no box corner under the header), anchored at the panel side.
-    expect(visual[0]).toContain('preserveAspectRatio="xMinYMid slice"');
-    const fills = [...visual[0].matchAll(/<path d="([^"]*)" class="fill-(?!none)/g)].map(
-      (m) => m[1]!,
+    expect(tower!.svg).toContain('preserveAspectRatio="xMinYMid slice"');
+    expect(arc!.box).toEqual(
+      expect.arrayContaining([
+        "pointer-events-none",
+        "absolute",
+        "bottom-0",
+        "start-0",
+        "-z-10",
+        "max-xl:hidden",
+      ]),
     );
-    expect(fills.length).toBe(3);
-    for (const d of fills) expect(d).toMatch(/^M300 (?:0|40)[HC]/);
-    expect(visual[0]).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
-    expect(visual[0]).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
-    // Every shape takes its colour from a token class, its own or its group's.
-    const groups = [...visual[0].matchAll(/<g [^>]*>.*?<\/g>/gs)].map((group) => group[0]);
-    for (const group of groups) expect(group).toMatch(/^<g [^>]*class="[^"]*\bstroke-/);
-    const loose = groups.reduce((rest, group) => rest.replace(group, ""), visual[0]);
-    const paths = [...loose.matchAll(/<path [^>]*>/g)];
-    expect(paths.length).toBeGreaterThan(0);
-    for (const shape of paths) expect(shape[0]).toMatch(/class="[^"]*\b(?:fill|stroke)-/);
+    // The floor plates are cut by the glass's outline (a clip shape paints nothing).
+    expect(tower!.svg).toMatch(/<clipPath id="auth-frame-glass">/);
+    expect([...tower!.svg.matchAll(/<g clip-path="url\(#auth-frame-glass\)"/g)]).toHaveLength(2);
+    for (const { svg: drawn } of [tower!, arc!]) {
+      expect(drawn).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
+      expect(drawn).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
+      const svg = drawn.replace(/<defs>.*?<\/defs>/s, "");
+      // Every shape takes its colour from a token class, its own or its group's.
+      const groups = [...svg.matchAll(/<g [^>]*>.*?<\/g>/gs)].map((group) => group[0]);
+      for (const group of groups) expect(group).toMatch(/^<g [^>]*class="[^"]*\bstroke-/);
+      const loose = groups.reduce((rest, group) => rest.replace(group, ""), svg);
+      const paths = [...loose.matchAll(/<path [^>]*>/g)];
+      expect(paths.length).toBeGreaterThan(0);
+      for (const shape of paths) expect(shape[0]).toMatch(/class="[^"]*\b(?:fill|stroke)-/);
+    }
     expect(out.indexOf("<svg")).toBeLessThan(out.indexOf("<header"));
+  });
+});
+
+// T217: the signed-out pages are drawn in this frame, not the header: the four layouts, and the reset
+// page itself in both its branches (no layout is allowed there). `frames.test.ts` holds that each page
+// has exactly one frame; this holds which one.
+describe("the signed-out pages", () => {
+  const app = join(import.meta.dirname, "..", "app", "[locale]");
+  const source = (file: string) =>
+    readFileSync(join(app, file), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+
+  it.each(["sign-in", "sign-up", "forgot-password", "(shell)"])("%s/layout.tsx uses it", (dir) => {
+    const layout = source(join(dir, "layout.tsx"));
+    expect(layout).toMatch(/<AuthFrame>\{children\}<\/AuthFrame>/);
+    expect(layout).not.toMatch(/<HeaderFrame\b/);
+  });
+
+  it("reset-password/page.tsx uses it in both branches", () => {
+    const page = source(join("reset-password", "page.tsx"));
+    expect(page.match(/<AuthFrame>/g)).toHaveLength(2);
+    expect(page).not.toMatch(/<HeaderFrame\b/);
   });
 });

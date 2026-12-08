@@ -108,7 +108,8 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
     expect(html).toMatch(/<input type="email"[^>]*id="email"/);
     expect(html).toContain('autoComplete="email"');
     expect(html).toContain('autoComplete="current-password"');
-    expect(html.match(/dir="ltr"/g)).toHaveLength(2);
+    // Both fields (T217: each also sits in an icon wrapper that takes its direction).
+    expect(html.match(/<input [^>]*dir="ltr"/g)).toHaveLength(2);
     expect(html.match(/required/g)).toHaveLength(2);
     expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.SignIn.submit}.*</button>`));
     // `noValidate`: the page's own messages show, not the browser's in its own language.
@@ -211,19 +212,32 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
   );
 });
 
-// T214: a "show password" button in the password label's row, on both forms; the field starts hidden.
+// T214: a "show password" button on both forms; the field starts hidden. T217: the button is an icon
+// inside the field, after it in the markup, named by hidden text.
 describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s", (locale) => {
   it.each([
     ["sign-in", SignInForm],
     ["sign-up", SignUpForm],
-  ] as const)("%s has the button after the label and a hidden password", (_name, Form) => {
-    const html = render(locale, <Form locale={locale} next="/account" />);
-    expect(html).toMatch(
-      new RegExp(
-        `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><button type="button"[^>]*>${catalogues[locale].AuthLook.showPassword}</button>`,
-      ),
-    );
-    expect(html).toMatch(/<input[^>]*type="password"[^>]*id="password"/);
+  ] as const)(
+    "%s has the button in the field after the label and a hidden password",
+    (_name, Form) => {
+      const html = render(locale, <Form locale={locale} next="/account" />);
+      expect(html).toMatch(
+        new RegExp(
+          `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><div data-slot="input-group" dir="ltr"[^>]*><input[^>]*type="password"[^>]*id="password"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${catalogues[locale].AuthLook.showPassword}</span></button>`,
+        ),
+      );
+    },
+  );
+
+  // T217: the fields' leading icons (decorative), the envelope and the lock.
+  it("puts an icon at the start of both fields, hidden from screen readers", () => {
+    const html = render(locale, <SignInForm locale={locale} next="/account" />);
+    const groups = [...html.matchAll(/<div data-slot="input-group" dir="ltr"[^>]*>(.*?)<\/div>/g)];
+    expect(groups).toHaveLength(2);
+    for (const group of groups) {
+      expect(group[1]).toMatch(/<span aria-hidden="true" class="[^"]*\bstart-3\b[^"]*"><svg /);
+    }
   });
 });
 
@@ -254,7 +268,8 @@ describe.each(["he", "en"] as const)("sign-up form in %s", (locale) => {
     expect(html).not.toContain("current-password");
     expect(html).toMatch(/<input[^>]*type="password"[^>]*minLength="8"/);
     expect(html).not.toMatch(/<input[^>]*type="email"[^>]*minLength/);
-    expect(html.match(/dir="ltr"/g)).toHaveLength(2);
+    // Both fields (T217: each also sits in an icon wrapper that takes its direction).
+    expect(html.match(/<input [^>]*dir="ltr"/g)).toHaveLength(2);
     expect(html.match(/required/g)).toHaveLength(2);
     expect(html).toMatch(/<form[^>]*noValidate/);
     expect(html).toContain('name="next" value="/account"');
@@ -351,8 +366,9 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
 
   it("has the design's page title: 24 px, weight 500", () => {
     const html = render(locale, <AccountDetails me={{ id: ID, email: "a@b.c" }} />);
-    expect(html).toMatch(/<h1 class="text-h1">/);
-    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(/<h1 class="text-h1">/);
+    // T218: the kit's PageHeader also sets the foreground colour.
+    expect(html).toMatch(/<h1 class="text-h1[ "]/);
+    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(/<h1 class="text-h1[ "]/);
   });
 
   it("shows the id in the mono font and the retry link as a secondary button", () => {
