@@ -2,7 +2,7 @@
 
 import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, buttonVariants, Card, Checkbox, cn, EmptyState } from "@aibos/ui";
+import { Alert, type AlertTone, buttonVariants, Card, Checkbox, cn, EmptyState } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
@@ -18,8 +18,9 @@ import { SubmitButton } from "./submit-button";
 // One suggestion. `pill` and `content` are made on the server (`waiting-suggestions.tsx`).
 type Row = {
   id: string;
-  // Its name, which no other on the page has.
+  // Its name, which no other on the page has: as text, and drawn with only the entry's name in a direction of its own.
   title: string;
+  shown: React.ReactNode;
   // What an approval says it was shown.
   seen: string;
   // It can be approved as it is; else only after something is filled in.
@@ -62,7 +63,30 @@ const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
 
 const rowsOf = ({ sets }: GroupRows) => sets.flatMap((set) => set.rows);
 
-function Message({ state, titles }: { state: DecisionState; titles: Map<string, string> }) {
+// The tone of what came of a decision: a success (the kit's check mark) only when everything asked went through; some
+// or none of many approved is a warning; one that was already handled, or a rejection, is news; a refusal is danger.
+export function toneOf(state: Exclude<DecisionState, { status: "idle" }>): AlertTone {
+  switch (state.status) {
+    case "kept":
+    case "manyKept":
+      return "danger";
+    case "approved":
+      return "success";
+    case "many":
+      return state.approved > 0 && state.notApproved.length === 0 ? "success" : "warning";
+    case "decided":
+    case "rejected":
+      return "info";
+  }
+}
+
+function Message({
+  state,
+  titles,
+}: {
+  state: DecisionState;
+  titles: Map<string, React.ReactNode>;
+}) {
   const t = useTranslations("Suggestions");
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => message.current?.focus(), [state]);
@@ -71,15 +95,9 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
   // What stayed in the list, by name. One that was decided elsewhere is not there any more.
   const stayed = state.status === "many" ? state.notApproved : [];
   const named = stayed.filter(({ id }) => titles.has(id));
-  // The kit's alert in the tone of the answer: a refusal is danger, an approval a success (with its check mark), a
-  // rejection news. It is said by getting the focus, so it has no role of its own.
+  // The kit's alert in the tone of the answer (`toneOf`). It is said by getting the focus, so it has no role of its own.
   return (
-    <Alert
-      ref={message}
-      tabIndex={-1}
-      tone={refused ? "danger" : state.status === "rejected" ? "info" : "success"}
-      className="scroll-mt-24"
-    >
+    <Alert ref={message} tabIndex={-1} tone={toneOf(state)} className="scroll-mt-24">
       {refused ? (
         <p>{t(`problems.${state.problem}`)}</p>
       ) : state.status !== "many" ? (
@@ -94,7 +112,7 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
                 {named.map(({ id, reason }) => (
                   <li key={id} className="wrap-anywhere">
                     {t.rich("stayedLine", {
-                      name: () => <bdi>{titles.get(id)}</bdi>,
+                      name: () => titles.get(id),
                       reason: t(`reasons.${reason}`),
                     })}
                   </li>
@@ -222,7 +240,7 @@ export function WaitingList({
   // Where the message is: in its suggestion while that is still listed, else after the one that was before it, and
   // above the list when the whole group went or it is about many.
   const state = answer.status === "idle" ? arrived : answer;
-  const titles = new Map(groups.flatMap(rowsOf).map((row) => [row.id, row.title]));
+  const titles = new Map(groups.flatMap(rowsOf).map((row) => [row.id, row.shown]));
   const message = state.status !== "idle" && <Message state={state} titles={titles} />;
   const about = "id" in state ? state : null;
   const inRow = about !== null && titles.has(about.id);
@@ -307,9 +325,7 @@ export function WaitingList({
   const option = (one: Row, inGroup: GroupRows) => (
     <li key={one.id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-4">
       <div className="flex items-start gap-x-3">
-        <p className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">
-          <bdi>{one.title}</bdi>
-        </p>
+        <p className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{one.shown}</p>
         {one.pill}
       </div>
       {one.content}
@@ -330,7 +346,7 @@ export function WaitingList({
       >
         <summary className={cn(SUMMARY, "gap-3 py-1.5", !edits && "ps-3.5")}>
           <span className="min-w-0 flex-1 text-sm font-medium text-foreground wrap-anywhere sm:flex-none sm:basis-1/4">
-            <bdi>{one.title}</bdi>
+            {one.shown}
           </span>
           <span className="min-w-0 flex-1 truncate text-sm max-sm:hidden">{one.line}</span>
           {one.pill}
