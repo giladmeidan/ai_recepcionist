@@ -121,7 +121,8 @@ endpoint). The quote is one block per suggestion, not per field.
 109 passed. `tests/integration/test_preferences.py`: 12 passed. `pytest tests/tenant-isolation/test_isolation_matrix.py`:
 560 passed (route walk includes the new route). `make lint`, `make typecheck`, `make imports` (21 kept, 0
 broken), `make contract-check` (in sync): green. `make test`: 2391 Python passed, 1 skipped; web 3628 passed.
-`make integration`: see the report. No real model call, no cassette.
+`make integration`: 1923 passed, 4 skipped, 1 failed (`test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`,
+not touched by this task; it passes alone and with `test_preferences.py`, so load-flaky). No real model call, no cassette.
 
 ---
 
