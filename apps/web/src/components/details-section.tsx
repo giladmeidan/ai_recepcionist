@@ -66,7 +66,7 @@ export function Frame({
             {back ? t(`sections.${back}.title`) : t("title")}
           </a>
         </p>
-        <h1 className="text-2xl font-medium wrap-anywhere">{title}</h1>
+        <h1 className="text-h1 wrap-anywhere">{title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {canEdit(details.business.role) ? text : t("readOnly")}
         </p>

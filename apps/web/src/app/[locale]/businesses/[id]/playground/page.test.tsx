@@ -83,7 +83,7 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
 
   it("with no chat in the address: the picker (the live version first selected, others listed), the button, and the empty state", async () => {
     const out = await draw(locale);
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
     const options = [...out.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map(
       (o) => [o[1], o[2]],
     );
@@ -160,7 +160,7 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
   it("the versions cannot be read: the page's error state with a retry of it", async () => {
     api.readVersions.mockResolvedValue({ status: "error" });
     const out = await draw(locale);
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
     expect(out).toMatch(/<p role="alert"[^>]*>[^<]+<\/p>/);
     expect(out).not.toContain("<select");
   });

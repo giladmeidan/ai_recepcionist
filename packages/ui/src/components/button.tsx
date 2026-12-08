@@ -4,35 +4,48 @@
 //  - `Slot` comes from @radix-ui/react-slot (the single package the component needs) instead of
 //    the `radix-ui` umbrella package;
 //  - imports point at this package;
-//  - restyled to the owner's design (docs/design/README.md): 44 px tall at every width, the
-//    variants mapped to its buttons, only the sizes the app uses;
+//  - restyled to the owner's light design (T216, docs/design-system.md): 44 px tall at every width,
+//    10 px radius, weight 500, the primary action solid navy with white text (the sign-in mockup),
+//    the secondary a white outlined button, `link` in cobalt; only the sizes the app uses;
 //  - the transition lists its properties: `transition-colors` also animates `outline-color`, so the
-//    focus ring would fade in from the text colour instead of showing emerald at once;
+//    focus ring would fade in from the text colour instead of showing the ring colour at once;
 //  - no focus classes: the global `:focus-visible` rule in styles/globals.css draws the ring, and a
-//    class that removed the outline here would hide it.
+//    class that removed the outline here would hide it;
+//  - `loading`: a spinner over the label, which stays (transparent) so the button keeps its width and
+//    its accessible name; the button is disabled and `aria-busy` while it lasts;
+//  - an icon-only button (`size="icon"`) must be named: its type requires `aria-label` or
+//    `aria-labelledby`.
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 
+const PRIMARY =
+  "border-primary bg-primary text-primary-foreground shadow-xs hover:border-primary-hover hover:bg-primary-hover active:border-primary-active active:bg-primary-active";
+
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default:
-          "border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover",
-        secondary: "border-border bg-card text-foreground hover:bg-secondary",
-        outline: "border-border bg-transparent text-foreground hover:bg-card",
+        default: PRIMARY,
+        // The same button as `default`, by the design system's name for it.
+        primary: PRIMARY,
+        secondary:
+          "border-border bg-card text-foreground shadow-xs hover:bg-secondary active:bg-muted",
+        outline: "border-border bg-transparent text-foreground hover:bg-secondary active:bg-muted",
         ghost:
-          "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
-        destructive: "border-border bg-transparent text-destructive hover:bg-destructive-soft",
-        link: "border-transparent bg-transparent text-primary underline-offset-4 hover:text-primary-hover hover:underline",
+          "border-transparent bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground active:bg-muted",
+        // Red text on no fill, a soft red on hover; never white on a solid red.
+        destructive:
+          "border-destructive/30 bg-transparent text-destructive hover:bg-destructive-soft active:bg-destructive-soft",
+        link: "border-transparent bg-transparent text-brand underline-offset-4 hover:text-brand-hover hover:underline",
       },
       size: {
         default:
           "h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5",
-        sm: "h-8 gap-1.5 px-3 text-small",
+        // 32 px to see; an invisible layer above and below makes the tap area 44 px.
+        sm: "relative h-8 gap-1.5 px-3 text-small after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
         icon: "size-11",
       },
     },
@@ -43,27 +56,89 @@ const buttonVariants = cva(
   },
 );
 
+type Variants = VariantProps<typeof buttonVariants>;
+
+// An icon-only button has no text to be named by, so its type asks for a name.
+type Named =
+  | { size: "icon"; "aria-label": string; "aria-labelledby"?: string }
+  | { size: "icon"; "aria-label"?: string; "aria-labelledby": string }
+  | { size?: Exclude<Variants["size"], "icon"> };
+
+type ButtonProps = Omit<React.ComponentProps<"button">, "aria-label" | "aria-labelledby"> & {
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  variant?: Variants["variant"];
+  asChild?: boolean;
+  // A spinner over the label while something runs: disabled and `aria-busy`. Only for a `<button>`;
+  // with `asChild` it sets `aria-busy` alone.
+  loading?: boolean;
+} & Named;
+
+function Spinner() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      className="size-4 motion-safe:animate-spin"
+    >
+      <circle cx="8" cy="8" r="6" className="opacity-25" />
+      <path d="M14 8a6 6 0 0 0-6-6" />
+    </svg>
+  );
+}
+
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
+  loading = false,
+  children,
   ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean;
-  }) {
-  const Comp = asChild ? Slot : "button";
-
+}: ButtonProps) {
+  const classes = cn(buttonVariants({ variant, size }), loading && "relative", className);
+  if (asChild) {
+    return (
+      <Slot
+        data-slot="button"
+        data-variant={variant}
+        data-size={size}
+        aria-busy={loading || undefined}
+        className={classes}
+        {...props}
+      >
+        {children}
+      </Slot>
+    );
+  }
   return (
-    <Comp
+    <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      aria-busy={loading || undefined}
+      className={classes}
       {...props}
-    />
+      disabled={props.disabled || loading}
+    >
+      {loading ? (
+        <>
+          {/* Transparent, not hidden: it keeps the width and stays the button's name. */}
+          <span className="inline-flex items-center gap-[inherit] opacity-0">{children}</span>
+          <span className="absolute inset-0 flex items-center justify-center">
+            <Spinner />
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </button>
   );
 }
 
 export { Button, buttonVariants };
+export type { ButtonProps };

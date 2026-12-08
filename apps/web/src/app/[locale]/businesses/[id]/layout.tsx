@@ -22,8 +22,8 @@ import { routing } from "../../../../i18n/routing";
 // The sidebar shows the business's name, so it is drawn only from this request's `ok` answer. The
 // error state has no business and gets the header instead (T073 D5, D3), with the account link and
 // sign-out (T075 D2: the sidebar has them, so the header must, or the owner cannot leave). The page's column is beside
-// the sidebar from `md` and below it on a phone; it is fluid, and `min-w-0` lets a wide child shrink
-// it rather than scroll the page sideways.
+// the sidebar from `md` and below it on a phone; it is fluid up to 1200 px (T216, centred in what the
+// sidebar leaves), and `min-w-0` lets a wide child shrink it rather than scroll the page sideways.
 export default async function BusinessLayout({
   children,
   params,
@@ -54,7 +54,9 @@ export default async function BusinessLayout({
   return (
     <div className="flex flex-1 flex-col md:flex-row">
       <AppSidebar business={result.business} city={city} waiting={waiting ?? 0} />
-      <div className="min-w-0 flex-1 px-4 py-10 sm:px-6 md:px-8 md:pt-7">{children}</div>
+      <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10">
+        {children}
+      </div>
     </div>
   );
 }

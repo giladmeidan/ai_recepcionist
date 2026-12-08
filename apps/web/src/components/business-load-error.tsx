@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, cn } from "@aibos/ui";
+import { Alert, buttonVariants, cn } from "@aibos/ui";
 import { getPathname, usePathname } from "../i18n/navigation";
 import { AllBusinessesLink } from "./all-businesses-link";
 import { businessSubpath, currentItem } from "./sidebar-items";
@@ -12,7 +12,8 @@ import { businessSubpath, currentItem } from "./sidebar-items";
 // for that page. The link reloads the same page (a plain anchor, so every check runs again); `id` is the
 // validated, lower-case id. With no sidebar the state has its own link back to the list (T073 D2). Its
 // frame is the header with the account link and sign-out (`businesses/[id]/layout.tsx`; T075 D4: the
-// state has no button of its own).
+// state has no button of its own). T216: the message is the kit's danger `Alert`, with the retry at its
+// end; the live region stays the paragraph inside it, so it is the message alone that is announced.
 export function BusinessLoadError({ id }: { id: string }) {
   const t = useTranslations("Dashboard");
   const sidebar = useTranslations("Sidebar");
@@ -24,20 +25,21 @@ export function BusinessLoadError({ id }: { id: string }) {
   return (
     <main>
       <AllBusinessesLink />
-      <h1 className="text-2xl font-medium">
-        {item.path === "" ? t("errorTitle") : sidebar(item.label)}
-      </h1>
-      <p role="alert" className="mt-2 text-muted-foreground">
-        {t("loadError")}
-      </p>
-      <div className="mt-6">
-        <a
-          href={getPathname({ href: `/businesses/${id}${businessSubpath(pathname)}`, locale })}
-          className={cn(buttonVariants({ variant: "secondary" }))}
-        >
-          {businesses("retry")}
-        </a>
-      </div>
+      <h1 className="text-h1">{item.path === "" ? t("errorTitle") : sidebar(item.label)}</h1>
+      <Alert
+        tone="danger"
+        className="mt-4"
+        actions={
+          <a
+            href={getPathname({ href: `/businesses/${id}${businessSubpath(pathname)}`, locale })}
+            className={cn(buttonVariants({ variant: "secondary" }))}
+          >
+            {businesses("retry")}
+          </a>
+        }
+      >
+        <p role="alert">{t("loadError")}</p>
+      </Alert>
     </main>
   );
 }

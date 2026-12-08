@@ -1,25 +1,27 @@
 # Screen design
 
 The owner's screen designs for the owner dashboard, made in Claude Design. **Every task that builds
-or changes a screen follows them for layout, hierarchy, components and visual style.**
+or changes a screen follows them for layout, hierarchy, components and patterns.** The look (colour,
+type, weights, shape) comes from [`docs/design-system.md`](../design-system.md) (ADR-029).
 
-- **Source of truth (visual):** the canvas "BizOS — AI Business OS screens",
+- **Source of truth (layout):** the canvas "BizOS — AI Business OS screens",
   <https://claude.ai/artifact/1YjakeWygshahXLs7rpmpP> (owner's account, private). Open it and press
   Play to click through; every screen's sidebar links to the others.
 - **Copy in this repo:** [`screens/`](screens/) holds each artboard's source (`*.dc.html`) and the
   canvas index (`canvas.json`), synced 2026-11-29 from canvas version `1795803148-1ffa`. Read the
-  markup for exact sizes, colours and structure. The files use the canvas runtime (`<x-dc>`,
+  markup for structure and layout sizes (not colours or fonts). The files use the canvas runtime (`<x-dc>`,
   `support.js`), so they are reference, not code to copy: rebuild them with `packages/ui`
   components, Tailwind and next-intl.
 - **When the canvas changes,** re-sync `screens/` and this file in a docs pull request, and note
-  the new version above. If code and canvas disagree, the canvas wins on look; ask the owner if
-  the change looks unintended.
+  the new version above. If code and canvas disagree, the canvas wins on layout and the design
+  system on look; ask the owner if the change looks unintended.
 
 ## What the design does not decide
 
 The design is a picture of the product, not its scope. Where they disagree, this order wins:
 [product plan](../product/product_plan.md) and the task brief on **what** is built, the ADRs on
-**how**, the design on **how it looks**.
+**how**, the design on **how it is laid out** and [`docs/design-system.md`](../design-system.md) on
+**how it looks**.
 
 - The screens show features beyond the MVP or beyond an ADR: cancelling and moving bookings
   (ADR-014 allows availability and create only), CRM, Outlook, voice settings, Arabic
@@ -37,63 +39,26 @@ The design is a picture of the product, not its scope. Where they disagree, this
 - **Physical CSS:** the markup uses inline styles. Translate to logical Tailwind classes (`ms-`,
   `pe-`, `start`, `end`); never copy `left`/`right`.
 
-## Visual style: "V1 soft charcoal"
+## Visual style: see `docs/design-system.md`
 
-Dark theme only (owner decision, 2026-11-29: dark only for now; a light theme would be a new board row). Hebrew RTL first (`lang="he" dir="rtl"`). These values are the shared tokens
-in `packages/ui/src/styles/globals.css` (T063): the only file where a hex value may be written.
-`packages/ui/src/styles/tokens.test.ts` pins every value below and checks the contrast of every pair
-of text and fill. Tasks use the token names and add any missing token there, never a hex value in a
-component (`apps/web/src/design-rules.test.ts` fails on one).
+The look is no longer the canvas's. Owner decision of 2026-12-08 (ADR-029, `docs/plan/redesign-plan.md`): the light
+navy-and-cobalt identity replaced the canvas's dark "V1 soft charcoal" (charcoal surfaces, emerald accent, IBM Plex at
+400 and 500). **[`docs/design-system.md`](../design-system.md) is the source of truth for colour, type, weights,
+radius, elevation, motion and components**, and describes exactly what is built in `packages/ui` (T216).
 
-### Colour
+What the canvas still decides, for the screens it draws: layout, hierarchy, which components and patterns a screen
+uses, its content and the order of things. What it no longer decides: colours, fonts, weights, radii, shadows. Read
+its markup for structure and sizes of layout (column widths, what sits beside what); take every colour, font and
+weight from the tokens and the kit, never from the canvas's inline styles.
 
-| Role | Token (shadcn name) | Value | Used for |
-|---|---|---|---|
-| Page ground | `--background` | `#17191A` | page background, input fill |
-| Card / panel | `--card` | `#1F2223` | cards, sidebar items, secondary buttons |
-| Raised surface | `--secondary` | `#262A2B` | agent chat bubbles |
-| Track / neutral chip | `--muted` | `#2A2E2D` | progress track, neutral pills (עובדה, הוחלפה) |
-| Border / input border | `--border`, `--input` | `#2C302F` | every 1 px border |
-| Text | `--foreground` | `#E9EEEB` | body and headings |
-| Secondary text | `--muted-foreground` | `#8E9692` | labels, descriptions, table meta |
-| Faint text | `--subtle-foreground` | `#5B6460` | disabled text only (2.89:1 on the page ground, 2.62:1 on a card, below the 4.5:1 readable text needs; placeholders use `--muted-foreground`) |
-| Accent (emerald) | `--primary` | `#3FB984` | primary button, links, focus ring, active states, success |
-| Accent hover | `--primary-hover` | `#5FD3A0` | link hover |
-| Text on accent | `--primary-foreground` | `#0D1F17` | label on the primary button |
-| Accent soft fill | `--accent`, `--accent-foreground` (`#3FB984`, its text) | `#1C3027` | selected toggle, icon tiles, "approved" pill |
-| Accent border | `--accent-border` | `#2E7D5B` | selected toggle border, text selection |
-| Accent faint fill | `--accent-faint` | `#23302A` | owner chat bubble, segmented control's selected item |
-| Warning | `--warning`, `--warning-soft` | `#D9A54A` on `#33291A` | "needs checking", draft, handed to a person, publish warning |
-| Danger | `--destructive`, `--destructive-soft` | `#E07A7A` on `#352020` | conflict, failure, missing, "before" values |
-| Info | `--info`, `--info-soft` | `#79A9E0` on `#1D2838` | booking made, message taken, provider logos |
-
-Status pills are always text colour on its own soft fill (for example warning text `#D9A54A` on
-`#33291A`), never a solid colour with white text. Check contrast at 4.5:1 for 12–13 px text.
-
-### Type
-
-- Fonts: **IBM Plex Sans Hebrew** (Hebrew), **IBM Plex Sans** (Latin), **IBM Plex Mono**
-  (technical details, tool calls, IDs). Weights 400 and 500 only; headings use 500, never bold.
-- Sizes in use: page title 24 px (`h1`, weight 500, on all eight app screens; onboarding hero 32;
-  26 px is only the size of the KPI numbers), card title 15–18, body 14, secondary 13 (`text-small`),
-  meta and table 12, overline 11. Line height about 1.6 for multi-line Hebrew.
-- Numbers, phone numbers, times, URLs and Latin names sit inside Hebrew text with `dir="ltr"` (or
-  `<bdi>`) on the value.
-
-### Shape and spacing
-
-- Radius: 12 px cards, 8 px buttons, inputs and toggles, 10 px icon tiles, 4–6 px pills and
-  small chips, 3 px progress bars.
-- Card: `#1F2223` fill, 1 px `#2C302F` border, padding about 18–20 px (28–32 on the onboarding
-  form). Gaps of 20 px between cards, 32 px between page sections.
-- Controls are 44 px tall (buttons, inputs); toggles and chips 36 px.
-- Focus: 2 px emerald outline, 2 px offset, on every focusable element.
-- Icons: 16 px inline stroke icons, 1.5 stroke, round caps, no emoji. Directional icons mirror in
-  RTL.
+Unchanged rules: Hebrew RTL first (`lang="he" dir="rtl"`); a colour is a token, never a hex value in a component
+(`apps/web/src/design-rules.test.ts`); a missing token or component is added to `packages/ui` (design system,
+section 16), not drawn per screen; icons are 16 px inline strokes, 1.5 stroke, round caps, no emoji, and directional
+ones mirror in RTL.
 
 ## Layout
 
-Built so far: two frames.
+Built so far: three frames (their look, after T216: `docs/design-system.md`, section 13).
 
 - **Sidebar** (T073), on every page of a business: the product, the business with its city (its category
   until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "סוכן הקמה" (T203), "מוח עסקי" (T102, T201; with the badge of what waits, for who can decide), "שיחת ניסיון" (T105),
@@ -102,13 +67,16 @@ Built so far: two frames.
   neither). The language switch is where the design has the receptionist status. 232 px from 768 px up. On a
   phone (no design) it is above the page and closed: the product, the business and a "תפריט" button, which
   opens the rest under them. The other items below come with the screens they open.
-- **Header** (T063), on every other page: a 24 px emerald mark, the product name at 16 px weight 500,
+- **Header** (T063), on every other page: the logo (`BrandLogo`: the mark and the product name),
   the language switch at the end, and a centred column. The create page is the Onboarding screen, so it
   has the header and a "כל העסקים" link above its title. On a page that needs a signed-in owner (the
   businesses list, the create page, `/account`, the dashboard's error state) the end holds, before the
   switch, the link "החשבון שלי" and the "התנתקות" button, both the quiet 44 px button (T075; the design
   has neither). Where the three do not fit beside the product name (390 px) they go together to a second
   row of the header. The sign-in, sign-up and recovery pages, home and the 404 have none of this.
+- **Sign-in frame** (T216, `auth-frame.tsx`, after the owner's mockup `tasks/evidence/T216/reference-sign-in.webp`;
+  no canvas screen): the logo at the top, an editorial column and the form's panel side by side from 1024 px, one
+  column on a phone. T217 puts the signed-out pages in it.
 
 - **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
   side (right in Hebrew) with a border on its end side, then the content column.
@@ -142,7 +110,7 @@ Built so far: two frames.
 | 9 | Call detail: call list, transcript with actions, outcome, metadata | [Calls](screens/Calls.dc.html) | conversations | Phase 3 |
 
 Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
-customer chat): build them in the same style from these tokens and patterns, and say in the task
+customer chat): build them from `docs/design-system.md` and the patterns below, and say in the task
 file that no design exists so the owner can review the look.
 
 ## The Setup screen as built (T203)
@@ -163,7 +131,7 @@ decided by the brief:
   that asks nothing (מקורות, סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
   no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
 - **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
-  facts, not a percent), each group's count with its bar (emerald when complete, amber otherwise), and "עדיין חסר" as
+  facts, not a percent), each group's count with its bar (complete and not complete in two colours of the design system), and "עדיין חסר" as
   a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
   critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
   then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
@@ -203,5 +171,5 @@ decided by the brief:
   fail pill and a one-line reason.
 - **Readiness meter:** percentage with the threshold to publish, and per-category counts (6/6,
   14/18).
-- **Segmented toggle:** options as 36 px buttons with `aria-pressed`; the selected one uses the
-  accent soft fill and border.
+- **Segmented toggle:** two to four exclusive options as one control; built as the kit's
+  `SegmentedControl` (44 px segments, the chosen one navy; `docs/design-system.md`).

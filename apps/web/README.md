@@ -17,7 +17,7 @@ From the repo root, with Node 24 (`nvm use`):
 
 ```sh
 pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 (Hebrew), http://127.0.0.1:3000/en
-pnpm --filter @aibos/web build    # production build (downloads the IBM Plex fonts from Google Fonts: needs network)
+pnpm --filter @aibos/web build    # production build (downloads Inter, Heebo and IBM Plex Mono from Google Fonts: needs network)
 pnpm --filter @aibos/web start    # serve the build on 127.0.0.1:3000
 ```
 
@@ -26,7 +26,7 @@ Next.js telemetry is off (owner decision, 2026-11-28): every `next` script in `p
 The server listens on the loopback address only, so nobody else on the network can reach it.
 `make verify` runs lint, `tsc` and the unit tests for this package, and its last stage, `build`, runs `next build` (`make build`).
 
-`next build` downloads the three IBM Plex families (`src/app/fonts.ts`) from `fonts.googleapis.com` and
+`next build` downloads the three font families (Inter, Heebo, IBM Plex Mono; `src/app/fonts.ts`) from `fonts.googleapis.com` and
 `fonts.gstatic.com` once and serves them from our own host, so the browser never calls Google. A
 build with no network fails; `next dev` falls back to a local font after 3 s.
 

@@ -13,6 +13,6 @@ function loader(family: string) {
   });
 }
 
-export const IBM_Plex_Sans_Hebrew = loader("IBM Plex Sans Hebrew");
-export const IBM_Plex_Sans = loader("IBM Plex Sans");
+export const Inter = loader("Inter");
+export const Heebo = loader("Heebo");
 export const IBM_Plex_Mono = loader("IBM Plex Mono");

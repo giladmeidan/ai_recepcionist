@@ -1,44 +1,79 @@
 /*
- * Theme for the shared UI: the owner's "V1 soft charcoal" design (docs/design/README.md). The web
- * app imports this after `@import "tailwindcss"` (see apps/web/src/app/globals.css).
+ * Theme for the shared UI: the owner's light, navy-and-cobalt identity (owner decision of 2026-12-08,
+ * docs/plan/redesign-plan.md; it replaces the dark "V1 soft charcoal"). The web app imports this after
+ * `@import "tailwindcss"` (see apps/web/src/app/globals.css).
  *
- * This is the only file where a hex colour may be written; everything else uses the token names.
- * Dark only (owner decision, 2026-11-29): no `.dark` class, no `prefers-color-scheme`, no light
- * values. A light theme would be its own board row.
+ * This is the only file where a hex colour may be written; everything else uses the token names
+ * (the favicon, apps/web/src/app/icon.svg, is a static image and the one other exception).
+ * Light only: no `.dark` class, no `prefers-color-scheme`. No green anywhere: success is the cobalt
+ * pair, like info. No gradients. Text sits on a soft fill (warning, danger), never white on a
+ * solid warning or danger fill. tokens.test.ts pins every value and every contrast pair.
  */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --background: #17191a;
-  --foreground: #e9eeeb;
-  --card: #1f2223;
-  --card-foreground: #e9eeeb;
-  --secondary: #262a2b;
-  --secondary-foreground: #e9eeeb;
-  --muted: #2a2e2d;
-  --muted-foreground: #8e9692;
-  /* Disabled text only: 2.89:1 on the page ground, below the 4.5:1 readable text needs. */
-  --subtle-foreground: #5b6460;
+  /* Cool neutrals: page ground, white panels, two soft fills, hairlines. */
+  --background: #f7f8fa;
+  --foreground: #101828;
+  --card: #ffffff;
+  --card-foreground: #101828;
+  --popover: #ffffff;
+  --popover-foreground: #101828;
+  --secondary: #f0f2f5;
+  --secondary-foreground: #101828;
+  --muted: #e8ebf0;
+  /* 4.9:1 on muted (the status pill pair) and more on every lighter fill. */
+  --muted-foreground: #5b6577;
+  /* Disabled text only: 2.58:1 on a card, below the 4.5:1 readable text needs. */
+  --subtle-foreground: #98a2b3;
 
-  --primary: #3fb984;
-  --primary-hover: #5fd3a0;
-  --primary-foreground: #0d1f17;
+  /* Navy: hierarchy and the primary action. */
+  --primary: #14284b;
+  --primary-hover: #1e3a6b;
+  --primary-active: #0b1a33;
+  --primary-foreground: #ffffff;
 
-  --accent: #1c3027;
-  --accent-foreground: #3fb984;
-  --accent-border: #2e7d5b;
-  --accent-faint: #23302a;
+  /* Cobalt: links, focus, the active state and the brand. brand-light is decorative only (the
+     logo's facet on a navy surface), never text. */
+  --brand: #245bdb;
+  --brand-hover: #1d4bb8;
+  --brand-light: #4679e8;
+  --brand-foreground: #ffffff;
 
-  --destructive: #e07a7a;
-  --destructive-soft: #352020;
-  --warning: #d9a54a;
-  --warning-soft: #33291a;
-  --info: #79a9e0;
-  --info-soft: #1d2838;
+  --accent: #eaf0fd;
+  --accent-foreground: #1d4bb8;
+  --accent-border: #bfd0f7;
+  --accent-faint: #f4f7fe;
 
-  --border: #2c302f;
-  --input: #2c302f;
-  --ring: #3fb984;
+  /* Status: text (or an icon) on its soft fill. Success is cobalt, the same pair as info. */
+  --success: #1d4bb8;
+  --success-soft: #eaf0fd;
+  --info: #1d4bb8;
+  --info-soft: #eaf0fd;
+  --warning: #b54708;
+  --warning-soft: #fffaeb;
+  --destructive: #b42318;
+  --destructive-soft: #fef3f2;
+
+  --border: #e4e7ec;
+  /* A control's edge: 3:1 on a card and on the page ground. */
+  --input: #878fa0;
+  --ring: #245bdb;
+
+  /* The dimming behind a dialog: the foreground navy-black at 45 %. */
+  --overlay: rgba(16, 24, 40, 0.45);
+
+  /* Motion: short and calm. All of it stops under prefers-reduced-motion (below). */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 280ms;
+
+  /* Layers, lowest first. */
+  --z-sticky: 10;
+  --z-dropdown: 20;
+  --z-overlay: 30;
+  --z-modal: 40;
+  --z-toast: 50;
 }
 
 @theme inline {
@@ -46,6 +81,8 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -53,35 +90,97 @@
   --color-subtle-foreground: var(--subtle-foreground);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-light: var(--brand-light);
+  --color-brand-foreground: var(--brand-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-border: var(--accent-border);
   --color-accent-faint: var(--accent-faint);
-  --color-destructive: var(--destructive);
-  --color-destructive-soft: var(--destructive-soft);
-  --color-warning: var(--warning);
-  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
 
-  /* 4 px progress bars and small chips, 6 px pills, 8 px controls, 10 px icon tiles, 12 px cards. */
+  /* 4 px progress bars and chips, 6 px pills, 10 px controls and icon tiles, 12 px cards and
+     panels, 16 px large cards, 20 px the sign-in panel. */
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-lg: 10px;
   --radius-tile: 10px;
   --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-panel: 20px;
 
-  /* The one step between Tailwind's text-xs (12 px) and text-sm (14 px): labels, hints, errors. */
+  /* The type scale. Weights 400, 500, 600; 700 is the display heading's alone. Hebrew reads best
+     at a line height near 1.6, so body text has it. text-small is the 13 px step for labels, hints
+     and errors. */
+  --text-display: 2.75rem;
+  --text-display--line-height: 1.15;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.02em;
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 1.25;
+  --text-h1--font-weight: 600;
+  --text-h1--letter-spacing: -0.01em;
+  --text-h2: 1.25rem;
+  --text-h2--line-height: 1.35;
+  --text-h2--font-weight: 600;
+  --text-h2--letter-spacing: -0.005em;
+  --text-h3: 1rem;
+  --text-h3--line-height: 1.5;
+  --text-h3--font-weight: 600;
+  --text-h3--letter-spacing: 0em;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-body--font-weight: 400;
+  --text-body--letter-spacing: 0em;
   --text-small: 0.8125rem;
   --text-small--line-height: 1.5;
+  --text-small--font-weight: 400;
+  --text-small--letter-spacing: 0em;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
+  --text-caption--font-weight: 400;
+  --text-caption--letter-spacing: 0em;
+  --text-overline: 0.75rem;
+  --text-overline--line-height: 1.4;
+  --text-overline--font-weight: 600;
+  --text-overline--letter-spacing: 0.06em;
 
-  /* The variables come from next/font in apps/web/src/app/fonts.ts. */
-  --font-sans:
-    var(--font-plex-sans-hebrew), var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Elevation: cool-tinted (the foreground navy-black, never pure black) and subtle. */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 16px 40px -8px rgba(20, 40, 75, 0.14), 0 4px 12px -4px rgba(16, 24, 40, 0.06);
+
+  /* duration-fast / -base / -slow, ease-standard / -enter / -exit, z-sticky ... z-toast. */
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --z-index-sticky: var(--z-sticky);
+  --z-index-dropdown: var(--z-dropdown);
+  --z-index-overlay: var(--z-overlay);
+  --z-index-modal: var(--z-modal);
+  --z-index-toast: var(--z-toast);
+
+  /* The variables come from next/font in apps/web/src/app/fonts.ts. Inter first: its subset is
+     Latin only and it has no metric fallback, so a Hebrew letter passes over it to Heebo. */
+  --font-sans: var(--font-inter), var(--font-heebo), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
@@ -90,7 +189,7 @@
     @apply border-border;
   }
   body {
-    @apply bg-background font-sans leading-[1.6] text-foreground;
+    @apply bg-background font-sans leading-[1.6] text-foreground antialiased;
   }
   /* One rule for every focusable element. An outline (not a box-shadow ring) still shows in
      forced-colours mode, and its offset is transparent, so it looks the same on the page and on a
@@ -99,8 +198,28 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* Hebrew has no capitals to space out, and spaced Hebrew at 600 looks broken: the overline's
+     letter-spacing is for Latin. The utility reads `--tw-tracking` first, so this resets it for a
+     Hebrew element and a `tracking-*` class (a later layer) still wins. */
+  .text-overline:lang(he) {
+    --tw-tracking: 0em;
+  }
   ::selection {
     background: var(--accent-border);
     color: var(--foreground);
+  }
+  /* Reduced motion turns every animation and transition off. Near zero rather than none, so a
+     script waiting for `transitionend` or `animationend` still hears it. In a layer, an !important
+     beats the utilities' (a later layer), so no class can turn motion back on. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

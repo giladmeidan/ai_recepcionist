@@ -134,6 +134,31 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(sidebar.getByRole("link", { name: he("Account.title") })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: he("Account.signOut") })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") })).toBeVisible();
+  // T216: Escape, from a link inside the open menu, closes it and gives the focus back to the button.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await expect(back).toBeHidden();
+  // T216 review U1: the open menu dims the page; a press on it closes the menu, so does Tab past its
+  // last item (the focus would be on the page under the panel), and Escape closes it wherever the focus
+  // is. A press on the panel's own padding leaves it open.
+  const panel = page.locator(`[id="${await menu.getAttribute("aria-controls")}"]`);
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  const box = (await panel.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height + 40);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await menu.click();
+  await sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(back).toBeHidden();
+  await menu.click();
+  await sidebar.getByText(he("Sidebar.groupDaily")).click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
   await page.setViewportSize(desktop);
 
   // The way back, from the dashboard: the sidebar's link, to a list that now has the business.

@@ -11,7 +11,7 @@ export function PlaygroundNeverPublished({ businessId }: { businessId: string })
   return (
     <main className="flex flex-col gap-5">
       <header>
-        <h1 className="text-2xl font-medium">{t("title")}</h1>
+        <h1 className="text-h1">{t("title")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t("intro")}</p>
       </header>
       <div className="flex flex-wrap items-center gap-4 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">

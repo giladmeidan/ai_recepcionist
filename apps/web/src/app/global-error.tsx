@@ -12,13 +12,17 @@ import "./globals.css";
 
 // Shown when the `[locale]` layout itself fails, where `error.tsx` cannot help. It replaces the
 // whole document, so there is no next-intl provider: the catalogue is imported directly and the
-// locale comes from the URL.
+// locale comes from the URL. Next's metadata (so the `app/icon.svg` favicon) does not reach a client
+// `global-error`, so the document links the icon itself; `/icon.svg` is where Next serves that file.
 export default function GlobalError({ reset }: { error: Error; reset: () => void }) {
   const locale = localeFromPathname(usePathname());
   const messages = catalogues[locale];
 
   return (
     <html lang={locale} dir={getDirection(locale)} className={fontVariables}>
+      <head>
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+      </head>
       <body className="flex min-h-dvh flex-col">
         <AppShell productName={messages.Header.productName}>
           <ErrorView

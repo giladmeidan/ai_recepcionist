@@ -12,8 +12,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Use `/usr/bin/make` (3.81). Never `make -i`; trust the `RESULT:` line.
 - After pulling `main`: `make setup`, `make up`, then restart any dev server.
 - Do not `brew upgrade uv`. The pin is in `pyproject.toml` and `ci.yml` together; a task bumps both.
-- `make build` (so `make verify` and CI) needs network to Google Fonts: `next/font/google` downloads IBM Plex at
-  build time. The browser never calls Google.
+- `make build` (so `make verify` and CI) needs network to Google Fonts: `next/font/google` downloads Inter, Heebo
+  and IBM Plex Mono at build time. The browser never calls Google.
 - One `make e2e` per worktree at a time; it shares `apps/web/.next` with `make build`.
 - Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted.
 

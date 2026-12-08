@@ -60,7 +60,7 @@ describe("sign-in page", () => {
     for (const expected of ["bg-card", "border", "rounded-xl"]) {
       expect(card![1]!.split(" ")).toContain(expected);
     }
-    expect(card![2]).toBe("text-2xl font-medium");
+    expect(card![2]).toBe("text-h1");
     // The sentence with the link is the card's last child.
     expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
   });

@@ -16,7 +16,7 @@ export function NotFoundView({
 }) {
   return (
     <main>
-      <h1 className="text-2xl font-medium">{title}</h1>
+      <h1 className="text-h1">{title}</h1>
       <p className="mt-2 text-muted-foreground">{description}</p>
       <Link href={homeHref} className={cn(buttonVariants({ variant: "secondary" }), "mt-6")}>
         {homeLabel}

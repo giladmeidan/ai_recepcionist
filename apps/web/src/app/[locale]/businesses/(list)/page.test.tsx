@@ -108,7 +108,7 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
   it("empty: the title, the empty text and the call to action under it, with no list", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [] });
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Businesses.title}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${m.Businesses.title}</h1>`);
     expect(out).toContain(esc(m.Businesses.empty));
     expect(out).not.toContain("<ul");
     expect(out).not.toContain("<button");

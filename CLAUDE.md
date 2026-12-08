@@ -16,7 +16,7 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 |---|---|
 | What we are building and why | `docs/product/product_plan.md` (v1.3 — the source of scope) |
 | The order we build it in | `docs/plan/mvp_dev_plan.md` |
-| How screens look (owner's design, tokens, screen map) | `docs/design/README.md` |
+| How screens look: layout and screen map (canvas); colours, type, kit (built) | `docs/design/README.md`; `docs/design-system.md` |
 | System shape, module map, invariants, glossary | `docs/architecture/overview.md` |
 | Why a decision was made | `docs/decisions/` (ADRs) |
 | How a task moves from idea to merged | `docs/process/workflow.md` |

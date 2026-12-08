@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-07 (T207 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-08 (T216 merged).
 
 ## Where we are
 
@@ -41,12 +41,13 @@ it does not know, takes a message or hands off (nobody is notified yet, Phase 3)
 
 ## In flight
 
-Nothing is being built. The migration slot is free (T207's migration is merged and on the shared stack).
+**Redesign** (owner, 2026-12-08; `docs/plan/redesign-plan.md`): the look is light navy and cobalt (ADR-029). T216 merged the
+tokens, fonts, logo, kit and frames; screens build only with `packages/ui` and `docs/design-system.md`. T217 to T220 (screens,
+disjoint files) run side by side, then T221 checks it all. The migration slot is free.
 
 ## The process
 
 Workflow "Two tracks", testing "Running tests as an agent": one task is one thing to try; CI runs while review runs.
-
 ## Next
 
 **T209**, settle a disagreement: full track, `ai` `ui`; two sources, or a source and the Brain, differ, and the owner picks

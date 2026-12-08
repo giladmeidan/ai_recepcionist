@@ -108,7 +108,7 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     expect(html).toContain(messages.NotFound.home);
     expect(html).toContain(`href="${homeHref[locale]}"`);
     // The design's page title: 24 px, weight 500 (also the title of `[locale]/not-found`).
-    expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
+    expect(html).toMatch(/<h1 class="text-h1">/);
   });
 });
 
@@ -128,13 +128,22 @@ describe("global error", () => {
     expect(html).toContain('role="alert"');
   });
 
+  // The favicon (`app/icon.svg`) is added by Next's metadata, which a client `global-error` does not
+  // get, so the document links it itself.
+  it("links the favicon", () => {
+    const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
+    expect(html).toContain('<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any"/>');
+  });
+
   it("has the app shell's mark and the design's title, and keeps the focus outline off the title only", () => {
     const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
     expect(html).toContain(
-      '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
+      '<path d="M13.5 6.5H20L8.1 20.5H4.6q-3 0-1.06-2.29z" class="fill-primary stroke-primary">',
     );
-    expect(html).toContain('<span lang="en" class="text-base font-medium">');
-    expect(html).toMatch(/<h1 [^>]*class="text-2xl font-medium outline-none"/);
+    expect(html).toContain(
+      '<span lang="en" class="text-base font-semibold tracking-tight text-foreground">',
+    );
+    expect(html).toMatch(/<h1 [^>]*class="text-h1 outline-none"/);
     expect(html).toContain("bg-card");
   });
 });

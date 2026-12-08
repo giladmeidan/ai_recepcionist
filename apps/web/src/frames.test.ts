@@ -14,9 +14,10 @@ const uses = (file: string, frame: string) =>
     readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""),
   );
 // `AppShell` is the header without the language switch: what `HeaderFrame` is made of, and what the
-// root layout used before T073.
+// root layout used before T073. `AuthFrame` (T216) is the signed-out pages' frame, with its own logo
+// row: a page in it must not also have the header.
 const isFrame = (file: string) =>
-  ["HeaderFrame", "AppSidebar", "AppShell"].some((frame) => uses(file, frame));
+  ["HeaderFrame", "AppSidebar", "AppShell", "AuthFrame"].some((frame) => uses(file, frame));
 
 const files = readdirSync(locale, { recursive: true, encoding: "utf8" }).map((file) =>
   join(locale, file),

@@ -1,21 +1,6 @@
-import { cn } from "@aibos/ui";
+import { BrandLogo, cn } from "@aibos/ui";
 
-// The product mark and name: a 24 px emerald mark and the name at 16 px weight 500, from the design's
-// onboarding header and its sidebar. Shared by the header below and by `AppSidebar`. No hooks, no
-// text of its own: the caller passes the name.
-export function ProductMark({ productName }: { productName: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span aria-hidden="true" className="size-6 shrink-0 rounded-md bg-primary" />
-      {/* The product name is Latin in both catalogues. Drop lang="en" if it gets a Hebrew name. */}
-      <span lang="en" className="text-base font-medium">
-        {productName}
-      </span>
-    </div>
-  );
-}
-
-// The frame of every page except a business's dashboard: a header (the product mark and name at the
+// The frame of every page except a business's dashboard: a header (the logo, `BrandLogo`, at the
 // start, something at the end) and a centred column. The header follows the design's onboarding
 // header. The dashboard has the design's sidebar instead (`app-sidebar.tsx`). Used by `HeaderFrame`
 // and by the two files that render outside the root layout (global-not-found, global-error). It has
@@ -23,7 +8,10 @@ export function ProductMark({ productName }: { productName: React.ReactNode }) {
 //
 // `wrapHeaderEnd` (T075 D6) lets the header's row wrap, so a wide end group (the account link, sign-out
 // and the language switch) goes whole to a second row on a phone. Without it the row is the one T073
-// drew, byte for byte: the signed-out pages, `global-not-found` and `global-error` never wrap.
+// drew: the signed-out pages, `global-not-found` and `global-error` never wrap.
+//
+// T216: the header is white (`bg-card`) with a hairline under it, on the page's cool grey ground; its
+// row has the column's width, so the logo lines up with the page's start edge.
 export function AppShell({
   productName,
   headerEnd,
@@ -37,14 +25,14 @@ export function AppShell({
 }) {
   return (
     <>
-      <header className="border-b">
+      <header className="border-b bg-card">
         <div
           className={cn(
-            "mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3 sm:px-6",
+            "mx-auto flex min-h-16 w-full max-w-3xl items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6",
             wrapHeaderEnd && "flex-wrap",
           )}
         >
-          <ProductMark productName={productName} />
+          <BrandLogo name={productName} />
           {headerEnd}
         </div>
       </header>

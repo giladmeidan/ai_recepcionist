@@ -80,7 +80,7 @@ describe.each(["he", "en"] as const)("the setup page in %s", (locale) => {
 
   it("draws the screen from the three reads, with the user's token", async () => {
     const out = await draw(locale);
-    expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
+    expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
     // The server's open question is the one drawn.
     expect(out).toContain(esc(catalogues[locale].Catalog.setup.sources.hint));
     expect(out).toContain("<textarea");
@@ -94,7 +94,7 @@ describe.each(["he", "en"] as const)("the setup page in %s", (locale) => {
     async (read) => {
       api[read].mockResolvedValue({ status: "error" });
       const out = await draw(locale);
-      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
+      expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
       expect(out).toContain(esc(m.loadError));
       expect(out).toContain(`<a href="${setup}"`);
       expect(out).not.toContain("<textarea");

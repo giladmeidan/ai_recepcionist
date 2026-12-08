@@ -61,7 +61,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T216 | **See the new look everywhere.** Light navy and cobalt tokens, Inter and Heebo, the new logo and favicon, the completed kit in `packages/ui`, the sidebar and header in the new look, `docs/design-system.md`, ADR-029 ([redesign plan](../docs/plan/redesign-plan.md)) | fast | `ui` | — | `packages/ui`, `apps/web/src/app/{fonts.ts,globals.css,icon.svg,layout files}`, the frame components, design guards, `docs/design*` | todo |
 | T217 | **Sign in on the new page.** The mockup's split composition for sign-in, sign-up, recovery, home, 404 and error pages | fast | `ui` | T216 | auth screens and their components | todo |
 | T218 | **Pick and create a business, see its overview.** Businesses list, create business, dashboard, account in the new look | fast | `ui` | T216 | businesses, account and dashboard screens | todo |
 | T219 | **Set up with the agent and chat with the receptionist in the new look.** Setup, sources, playground | fast | `ui` | T216 | setup, sources and playground screens | todo |
@@ -149,3 +148,4 @@ How each task went is in its task file and pull request.
 | T214 | Sign in with an emailed 6-digit code beside the password (sign in only, 10 minutes, one mail a minute); a new look for sign-in, sign-up and recovery with "show password" | 2026-12-07, pull request #102 |
 | T215 | Continue with Google on sign-in and sign-up: a new account or the existing one with the same address, through Auth's Google provider (ADR-028); shown only when the owner's Google client is in `.env`. The owner's real try (criterion 11) waits for the stack restart | 2026-12-07, pull request #103 |
 | T207 | Have the website read: "קריאת אתר" in the setup's מקורות step and on "מוח עסקי" → "מקורות"; the worker reads the owner's site only (public addresses checked at connect, 20 pages, 60 requests, robots.txt), suggestions with the page and quote, the setup chat says what each source found, stalled jobs run again (T066), a local demo site (ADR-027) | 2026-12-07, pull request #101 |
+| T216 | The new look everywhere: light navy-and-cobalt tokens, Inter and Heebo, the two-facet logo and favicon, the kit in `packages/ui` (buttons, fields, badge, alert, tabs, segmented control, dialog, empty state, skeleton, page header), the sidebar and header, AuthFrame, `docs/design-system.md` (ADR-029) | 2026-12-08, pull request #107 |

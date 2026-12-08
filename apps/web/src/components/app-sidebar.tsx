@@ -1,11 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, cn } from "@aibos/ui";
+import { Badge, BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { getPathname, Link, usePathname } from "../i18n/navigation";
-import { ProductMark } from "./app-shell";
 import { LocaleSwitch } from "./locale-switch";
 import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS } from "./sidebar-items";
 import { SignOutButton } from "./sign-out-button";
@@ -21,8 +20,31 @@ import { SignOutButton } from "./sign-out-button";
 // A client component for two reasons: the menu's open state, and the current page, which a layout cannot
 // know on the server. The path is also right after a client-side redirect, when the layout is not drawn
 // again.
-const ITEM = "flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm";
-const INACTIVE = "text-muted-foreground hover:text-foreground";
+//
+// T216 (the light look): white, a hairline on the end side, the height of the window and sticky from
+// `md` (it scrolls on its own if it is taller). An item is 40 px (44 px on a phone, a thumb's size) with
+// a 16 px icon; the current one is navy on the soft cobalt fill, weight 500, with a 3 px cobalt bar on
+// its start edge (a `before:` box, so the markup is the same). The business has a tile with its first
+// letter (decorative: the name is beside it). On a phone the bar is the logo and the menu button, the
+// business under them, and the menu opens as a white panel over the page, under the bar.
+//
+// The open phone menu (T216 review, U1): the page under it is dimmed by the `overlay` scrim, and the nav
+// is in the overlay layer so its bar (white, and positioned after the scrim) and the panel paint above
+// the scrim. It closes on a press on the scrim (everywhere outside the nav), when the focus moves to
+// something outside the nav (so Tab cannot reach a control the panel hides), and on Escape wherever the
+// focus is, which also gives the focus back to the button. A focus lost to nothing (a press on the
+// panel's padding, another window) leaves it open. From `md` the scrim is not drawn and the state shows
+// nothing.
+const ITEM =
+  "relative flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-[color,background-color] md:h-10";
+const INACTIVE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
+const CURRENT =
+  "bg-accent font-medium text-primary before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-e-full before:bg-brand";
+
+// The first letter of the name, for the tile. `Array.from` so a letter outside the BMP stays whole.
+function initial(name: string): string {
+  return (Array.from(name.trim())[0] ?? "").toUpperCase();
+}
 
 export function AppSidebar({
   business,
@@ -43,40 +65,98 @@ export function AppSidebar({
   const current = currentItem(usePathname());
   const [open, setOpen] = useState(false);
   const menuId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+
+  // While open, Escape anywhere closes it and puts the focus back on the button, so it is not left on a
+  // link that is now hidden (or on the page under the scrim).
+  useEffect(() => {
+    if (!open) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
+
+  // The focus went to something outside the nav: the menu would otherwise stay open over it.
+  function closeOnFocusOut(event: React.FocusEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (open && next instanceof Node && !event.currentTarget.contains(next)) setOpen(false);
+  }
 
   return (
     <nav
       aria-label={t("navLabel")}
-      className="flex w-full flex-col gap-3 border-b px-3.5 py-3 md:w-58 md:shrink-0 md:gap-5 md:border-e md:border-b-0 md:py-5"
+      onBlur={closeOnFocusOut}
+      className="relative flex w-full flex-col border-b bg-card max-md:z-overlay md:sticky md:top-0 md:h-dvh md:w-58 md:shrink-0 md:overflow-y-auto md:border-e md:border-b-0"
     >
-      <div className="flex items-center justify-between gap-2 ps-2">
-        <ProductMark productName={header("productName")} />
-        <Button
-          variant="secondary"
-          className="px-3.5 md:hidden"
-          aria-expanded={open}
-          aria-controls={menuId}
-          onClick={() => setOpen(!open)}
-        >
-          {t("menu")}
-        </Button>
-      </div>
-      {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's
-          direction (so a Latin name in the Hebrew page starts at the start edge). They wrap beside the
-          page (a 120-character name has no space to break at) and are one line each on a phone, where
-          the page is below them. The design has the city; until there is one, the category stands in. */}
-      <div className="rounded-tile border px-3 py-2.5">
-        <div className="text-sm font-medium max-md:truncate md:wrap-anywhere">
-          <bdi>{business.name}</bdi>
+      <div
+        aria-hidden="true"
+        data-slot="scrim"
+        onClick={() => setOpen(false)}
+        className={cn("fixed inset-0 bg-overlay md:hidden", !open && "hidden")}
+      />
+      <div className="relative flex flex-col gap-2 bg-card px-4 py-2.5 md:gap-5 md:px-3.5 md:pt-5 md:pb-0">
+        <div className="flex items-center justify-between gap-2 md:ps-2">
+          <BrandLogo name={header("productName")} />
+          <Button
+            ref={button}
+            variant="ghost"
+            className="gap-2 px-3 text-foreground md:hidden"
+            aria-expanded={open}
+            aria-controls={menuId}
+            onClick={() => setOpen(!open)}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              className="size-4"
+            >
+              <path d={open ? "M4 4l8 8M12 4l-8 8" : "M2.5 4.5h11M2.5 8h11M2.5 11.5h11"} />
+            </svg>
+            {t("menu")}
+          </Button>
         </div>
-        <div className="text-xs text-muted-foreground max-md:truncate md:wrap-anywhere">
-          {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+        {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's
+            direction (so a Latin name in the Hebrew page starts at the start edge). They wrap beside the
+            page (a 120-character name has no space to break at) and are one line each on a phone, where
+            the page is below them. The design has the city; until there is one, the category stands in. */}
+        <div className="flex items-center gap-3 md:rounded-xl md:border md:bg-background md:p-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
+          >
+            {initial(business.name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-foreground max-md:truncate md:wrap-anywhere">
+              <bdi>{business.name}</bdi>
+            </div>
+            <div className="text-caption text-muted-foreground max-md:truncate md:wrap-anywhere">
+              {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+            </div>
+          </div>
         </div>
       </div>
-      <div id={menuId} className={cn("flex flex-col gap-5 md:flex-1", !open && "max-md:hidden")}>
+      <div
+        id={menuId}
+        className={cn(
+          "flex flex-col gap-5 px-3 py-4 md:flex-1 md:px-3.5 md:py-5",
+          "max-md:absolute max-md:inset-x-0 max-md:top-full max-md:z-dropdown max-md:border-y max-md:bg-card max-md:shadow-md",
+          !open && "max-md:hidden",
+        )}
+      >
         {SIDEBAR_GROUPS.map((group) => (
           <div key={group} className="flex flex-col gap-0.5">
-            <span className="px-3 pb-1.5 text-xs text-muted-foreground">{t(group)}</span>
+            <span className="px-3 pb-1.5 text-overline text-muted-foreground uppercase">
+              {t(group)}
+            </span>
             {/* Plain anchors, so each is a full request and every check runs again: a client-side link
                 between pages of one business fetches the page but not the layout, so this sidebar would
                 stay as drawn around the page's new answer or its error state. */}
@@ -85,10 +165,7 @@ export function AppSidebar({
                 key={item.path}
                 href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
                 aria-current={item === current ? "page" : undefined}
-                className={cn(
-                  ITEM,
-                  item === current ? "bg-accent-faint font-medium text-foreground" : INACTIVE,
-                )}
+                className={cn(ITEM, item === current ? CURRENT : INACTIVE)}
               >
                 <svg
                   aria-hidden="true"
@@ -107,12 +184,15 @@ export function AppSidebar({
                 </svg>
                 <span>{t(item.label)}</span>
                 {item.path === "/details" && waiting > 0 && (
-                  <span className="ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning-soft px-1.5 font-mono text-xs font-normal text-warning">
+                  <Badge
+                    tone="warning"
+                    className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums"
+                  >
                     <span aria-hidden="true" dir="ltr">
                       {waiting > 99 ? "99+" : waiting}
                     </span>
                     <span className="sr-only">{t("waiting", { count: waiting })}</span>
-                  </span>
+                  </Badge>
                 )}
               </a>
             ))}
@@ -122,21 +202,21 @@ export function AppSidebar({
         <Link href="/businesses" className={cn(ITEM, INACTIVE)}>
           <span>{t("allBusinesses")}</span>
         </Link>
-        <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 md:flex-col md:items-stretch md:gap-0.5">
+        {/* The account, sign-out and the language, under a hairline: one row that wraps on a phone, a
+            column at the foot of the sidebar from `md`. */}
+        <div className="mt-auto flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-3 md:flex-col md:items-stretch md:gap-0.5">
           <Link href="/account" className={cn(ITEM, INACTIVE)}>
             <span>{account("title")}</span>
           </Link>
-          {/* 40 px and 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
+          {/* 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
               border, so its label starts where the items' labels do. `text-start` because a button
               centres its text by default, which would put the shorter label off the start edge;
               `font-normal` because the button is weight 500 and the items around it are 400. */}
           <SignOutButton
             locale={locale}
-            className="h-10 w-full justify-start rounded-lg px-[11px] text-start text-sm font-normal"
+            className="h-11 w-full justify-start rounded-lg px-[11px] text-start text-sm font-normal md:h-10"
           />
-          <div className="md:pt-2.5">
-            <LocaleSwitch />
-          </div>
+          <LocaleSwitch className="h-11 justify-start px-[11px] font-normal md:h-10 md:w-full" />
         </div>
       </div>
     </nav>

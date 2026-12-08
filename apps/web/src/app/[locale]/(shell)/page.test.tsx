@@ -19,7 +19,7 @@ describe.each([
   );
 
   it("has the design's page title: 24 px, weight 500", () => {
-    expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
+    expect(html).toMatch(/<h1 class="text-h1">/);
   });
 
   it("has the sign-in link, as before", () => {

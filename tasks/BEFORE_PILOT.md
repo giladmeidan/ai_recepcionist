@@ -13,6 +13,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T216** `ui` · *the first task that uses `Dialog` or `ConfirmDialog` (T217 to T220)*
+
+  A Playwright check of the kit's dialog: `showModal`, Escape calls `onClose`, a busy ConfirmDialog ignores Escape,
+  and the focus returns to the opener (T216 review R2, R3; node tests cannot run them).
+
 - **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
 
   Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the

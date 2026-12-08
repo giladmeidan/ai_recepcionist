@@ -16,7 +16,8 @@ Before a phase demo you look at all the phase's screens together instead of one 
 ## Inputs
 The task file and `git diff main...HEAD`. Read `.claude/rules/web.md`, the `ui` lines of
 `docs/process/definition_of_done.md`, and the product plan's description of the screen first, then `docs/design/README.md` and the
-screen's design file in `docs/design/screens/` (open the canvas linked there to see it rendered).
+screen's design file in `docs/design/screens/` (open the canvas linked there to see it rendered) for layout, and
+`docs/design-system.md` for the look (colours, type, weights, components).
 Run the app on the task branch and look at it (the built-in browser tools, or `/run`); reading
 the JSX alone is not a UX review.
 
@@ -32,8 +33,9 @@ the JSX alone is not a UX review.
 5. **Accessibility.** Keyboard reachable in a sensible order, visible focus, labels on fields,
    contrast, headings in order.
 6. **Consistency.** Uses `packages/ui` and shadcn/ui components and the shared tokens rather than
-   one-off styles. Matches the design: layout, hierarchy, colours, type, spacing and component
-   patterns. A difference the build log does not explain is a finding; parts left out because
+   one-off styles. Matches the canvas on layout, hierarchy, spacing and component
+   patterns, and `docs/design-system.md` on colours, type and weights (ADR-029: the canvas's own
+   colours and fonts no longer apply). A difference the build log does not explain is a finding; parts left out because
    they are out of scope are not.
 7. **Clarity.** Would a salon owner know what this screen is for and what to do? Flag confusing
    flows; do not redesign the product.

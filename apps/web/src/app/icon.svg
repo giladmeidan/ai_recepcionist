@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" stroke-width="2" stroke-linejoin="round">
+  <!-- The logo's mark (packages/ui/src/components/brand.tsx), as the favicon (Next's icon.svg file
+       convention). A static image: the one place besides the token file with hex colours, the
+       primary navy, the brand cobalt and the brand-light step. On a dark browser tab the colours of
+       the mark's dark tone: white, the light cobalt, cobalt for the step. -->
+  <style>
+    .step { fill: #4679e8; stroke: #4679e8; }
+    .navy { fill: #14284b; stroke: #14284b; }
+    .cobalt { fill: #245bdb; stroke: #245bdb; }
+    @media (prefers-color-scheme: dark) {
+      .step { fill: #245bdb; stroke: #245bdb; }
+      .navy { fill: #ffffff; stroke: #ffffff; }
+      .cobalt { fill: #4679e8; stroke: #4679e8; }
+    }
+  </style>
+  <path class="step" d="M13.41 14.25H21.41L18.44 17.75H10.44z"/>
+  <path class="navy" d="M13.5 6.5H20L8.1 20.5H4.6q-3 0-1.06-2.29z"/>
+  <path class="cobalt" d="M23.75 11.5H27.25q3 0 1.06 2.29L18.35 25.5H11.85z"/>
+</svg>
