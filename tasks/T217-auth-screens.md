@@ -114,8 +114,8 @@ Links are cobalt and the notices are kit `Alert`s with their roles. `NotFoundVie
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| 1 | minor | `docs/design-system.md` §13 "From `xl`" | The doc says the tower runs "from the window's edge to past the panel's start". The code (`auth-frame.tsx` comment and width) stops it 6rem behind the panel's end edge. The doc and the code disagree. | At 1440 he, the tower's box is 0 to 515 px and the panel is 420 to 898 px (`sign-in-he-1440.png`), so it overlaps the panel by 6rem and does not reach the panel's start. | |
-| 2 | minor | AC 1, build log "Production overflow script" | Neither reset branch (the form, and Auth down) has evidence at 390, 768 or 1440. Without a recovery session `/reset-password` redirects to forgot, so a pass over "all signed-out pages" never draws either branch. Unit tests prove the frame but not the overflow. | The build log and `tasks/evidence/T217/` show no reset render. Check with a recovery link from `recovery.spec` at the three widths, or say plainly that it is not verified. | |
+| 1 | minor | `docs/design-system.md` §13 "From `xl`" | The doc says the tower runs "from the window's edge to past the panel's start". The code (`auth-frame.tsx` comment and width) stops it 6rem behind the panel's end edge. The doc and the code disagree. | At 1440 he, the tower's box is 0 to 515 px and the panel is 420 to 898 px (`sign-in-he-1440.png`), so it overlaps the panel by 6rem and does not reach the panel's start. || fixed in e4bd19c |
+| 2 | minor | AC 1, build log "Production overflow script" | Neither reset branch (the form, and Auth down) has evidence at 390, 768 or 1440. Without a recovery session `/reset-password` redirects to forgot, so a pass over "all signed-out pages" never draws either branch. Unit tests prove the frame but not the overflow. | The build log and `tasks/evidence/T217/` show no reset render. Check with a recovery link from `recovery.spec` at the three widths, or say plainly that it is not verified. || fixed in 82c72a5 |
 
 Verdict: ready. No blocker or major. Checked:
 - Scope: no change to `src/auth/**`, actions, proxy, `packages/ui` or field names; `submit-button.tsx` only gains `endIcon`.
@@ -129,11 +129,11 @@ Verdict: ready. No blocker or major. Checked:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| 1 | minor | sign-in, sign-up, reset; `password-field.tsx:12,45-46` | In Hebrew the eye is at the field's right, the start, under the label, and the lock is at the left. The mockup puts the eye at the field's left, the end in RTL, where a trailing action goes. Cause: the whole field box is `dir="ltr"`, so its slots do not mirror. | he, any width: sign-in, password field (`review/he-1440-password-eye-start.png` beside `T216/reference-sign-in.webp`). | |
-| 2 | minor | sign-in frame, xl; `auth-frame.tsx:67-127` | The floor plates read as loose ribs, not floors. They run past the glass onto the white facade and stop in mid-air with round caps. In the mockup the plates are the facade's own curved edges. The brief asked to improve the drawing. | en or he, 1440: the end edge (`review/en-1440-drawing-floor-plates.png`). | |
-| 3 | minor | every full-width submit; `submit-button.tsx:55-73` | The label and chevron are off-centre, with a wide gap before the chevron, because the invisible busy label keeps its width. This is the most visible control on each page. The builder listed it as open. | en 1440, "Sign in": the space between "Sign in" and the chevron is wider than the 8 px gap. The busy state looks right (`review/en-1440-busy-chevron.png`). | |
-| 4 | minor | sign-in frame, xl at about 1280; `auth-frame.tsx:33,38` | The `1.4fr` start track is narrow at common laptop widths. The Hebrew headline breaks into three lines ("מונע בבינה / מלאכותית.") and the lead into two, while the drawing keeps a wide column. The mockup's headline is two lines. The same happens at `lg` (1024). | he, 1280×800, `/sign-in` (`review/he-1280-headline-wrap.png`). At 1440 it is two lines. | |
-| 5 | minor (owner) | `messages/he.json:84` | Wording note for the owner, not a requirement: without vowels, "מונע בבינה מלאכותית." can be read as מונֵעַ ("prevents"), not מוּנָע ("powered"). | he, any page in the frame, the cobalt line. | |
+| 1 | minor | sign-in, sign-up, reset; `password-field.tsx:12,45-46` | In Hebrew the eye is at the field's right, the start, under the label, and the lock is at the left. The mockup puts the eye at the field's left, the end in RTL, where a trailing action goes. Cause: the whole field box is `dir="ltr"`, so its slots do not mirror. | he, any width: sign-in, password field (`review/he-1440-password-eye-start.png` beside `T216/reference-sign-in.webp`). || dropped here: kit `Input` keeps the box `dir="ltr"` (packages/ui); for T221 |
+| 2 | minor | sign-in frame, xl; `auth-frame.tsx:67-127` | The floor plates read as loose ribs, not floors. They run past the glass onto the white facade and stop in mid-air with round caps. In the mockup the plates are the facade's own curved edges. The brief asked to improve the drawing. | en or he, 1440: the end edge (`review/en-1440-drawing-floor-plates.png`). || fixed in e4bd19c |
+| 3 | minor | every full-width submit; `submit-button.tsx:55-73` | The label and chevron are off-centre, with a wide gap before the chevron, because the invisible busy label keeps its width. This is the most visible control on each page. The builder listed it as open. | en 1440, "Sign in": the space between "Sign in" and the chevron is wider than the 8 px gap. The busy state looks right (`review/en-1440-busy-chevron.png`). || fixed in 2e5f4fe |
+| 4 | minor | sign-in frame, xl at about 1280; `auth-frame.tsx:33,38` | The `1.4fr` start track is narrow at common laptop widths. The Hebrew headline breaks into three lines ("מונע בבינה / מלאכותית.") and the lead into two, while the drawing keeps a wide column. The mockup's headline is two lines. The same happens at `lg` (1024). | he, 1280×800, `/sign-in` (`review/he-1280-headline-wrap.png`). At 1440 it is two lines. || fixed in e4bd19c |
+| 5 | minor (owner) | `messages/he.json:84` | Wording note for the owner, not a requirement: without vowels, "מונע בבינה מלאכותית." can be read as מונֵעַ ("prevents"), not מוּנָע ("powered"). | he, any page in the frame, the cobalt line. || owner (wording) |
 
 Verdict: ready. No blocker or major. Checked in a production build (`next start`) against the local stack, he and en at
 390, 768, 1024, 1280 and 1440:
@@ -153,3 +153,15 @@ Verdict: ready. No blocker or major. Checked in a production build (`next start`
 ---
 
 ## Outcome — written by the orchestrator (draft; the orchestrator applies board, BEFORE_PILOT and handoff lines)
+
+- Pull request: #111 (draft opened at 745b61c; fix pass 2e5f4fe..82c72a5). Not merged: the orchestrator merges.
+- Board (proposed Done row): T217 | The signed-out pages in the new look: sign-in, sign-up, recovery and home in AuthFrame
+  (editorial headline, panel after the mockup, SVG tower), segmented ways, field icons, eye in the field, chevron submit,
+  404 in the new look | 2026-12-08, pull request #111
+- `BEFORE_PILOT.md`: none. For T221: the password eye sits at the field's start in RTL (kit `Input` keeps a `dir="ltr"`
+  box); the code step's address breaks mid-word at 390 (`break-all`, older than T217).
+- Owner: approve `AuthEditorial` Hebrew ("העסק שלכם." / "מונע בבינה מלאכותית." / "ניהול, אוטומציה וצמיחה לעסק — הכול
+  במקום אחד."); "מונע" can be read as "prevents" without vowels.
+- Handoff line: T217 in review (#111); signed-out pages use `AuthFrame`; `SubmitButton` has an optional `endIcon`.
+- Local e2e: all green but `documents.spec.ts:173`, taken by a stray main-checkout worker sharing the queue (not this diff).
+
