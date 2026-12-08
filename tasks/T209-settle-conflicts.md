@@ -98,6 +98,29 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 
 ## Build log — written by `builder`
 
+**Step 1 of 4 (rules and API) — built, branch `task/T209-settle-conflicts`.**
+
+- **Built.** `rules.py`: `duplicates` (`same_as`), `similar_names` (`similar`, new `BulkBlock.SIMILAR_NAME`), `lines` (a set of
+  duplicates counts once). New `similar.py` (`near_key`, pure) and `amounts.py` (`price_mismatch`, the P2 warning, only on
+  `WaitingService.price_warning`, never a block). `review.py`: `link`, `approve(..., settle=)`, `reject(..., settle=, shown=)`;
+  `count_waiting` counts lines. Routes: `POST /proposals/{id}/link` (body `entry_id` or `proposal_id`, 204); `also_close`
+  (repeated query, at most 50) on approve, approve edited and reject; `seen_updated_at` optional on reject ("keep what is in the Brain",
+  checked only when sent). Audit `proposal.linked`; `chosen` in the payload of every row of a settle (the chosen suggestion's id,
+  or `none` when all are rejected). `make contracts` run; the web fixture `waiting()` and the `similar_name` message keys
+  (`Suggestions.blocks`/`reasons`, he and en) are the minimum that keeps web typecheck green; step 2 reworks them.
+- **Decisions.** Duplicates compare `changes` (fields without the key) of suggestions about the same key or entry; "different
+  places" needs no test (`suggest` never keeps two of one place). `similar` lists entries first, then suggestions of another exact
+  key; none when the suggestion has an entry of its exact key or several (`target`), so a link ends the question. Link onto a
+  suggestion copies its `entry_id` and `match_key`. Link order of refusals: no suggestion 404, decided 409, kind 422, target 404 (a
+  decided target 409). A settle names ids of the same kind only (another kind 404). The others are approved only when an entry
+  exists and `says` all of it, else rejected (never "approved" without an entry). Bulk does not expand duplicates: the screen sends every id of a line.
+  Near rules: ה (2 letters remain), ו and ל (3), plural ימ/ות (2), irregulars אישה, אשה, נשים, בת, בנות, איש, אנשים.
+- **Deviations.** Edited two web files outside step 1 only to keep the build green (above). No migration, no model call.
+- **Commands.** `uv run pytest apps/api/tests/test_similar_names.py apps/api/tests/test_suggestion_rules.py`: 37 + 74 passed (`make test`: 2321 passed,
+  1 skipped; web 3485 passed). `uv run pytest tests/integration/test_conflicts.py`: 20 passed. `make lint`, `make typecheck`, `make imports`
+  (21 kept), `make contracts` then `make contract-check` (in sync): ok. `make integration` and `make tenant-isolation`: see below.
+- **Not done / open.** Nothing of steps 2 to 4. Thresholds for the `conflicts` set come with its baseline (step 4).
+
 ---
 
 ## Review — one round

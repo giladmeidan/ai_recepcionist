@@ -801,6 +801,7 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
+    "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
     "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
