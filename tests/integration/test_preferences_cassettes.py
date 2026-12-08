@@ -76,7 +76,7 @@ CASSETTE_NAMES = (ORDINARY, INJECTED)
 # change (T211 step 4: `make record-preferences`, the orchestrator's go). Marked pending
 # again by the review's fix pass: prompt v2 changes the request, so the v1 recordings
 # were deleted (they would fail the replay) and are to be recorded again.
-PENDING_RECORDING: frozenset[str] = frozenset({ORDINARY, INJECTED})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 SALON = "מספרת דנה"
