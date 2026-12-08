@@ -341,9 +341,10 @@ export function CodeSignInForm({
           {t.rich("sentTo", {
             minutes: CODE_EXPIRY_S / 60,
             // The tag's function ignores its content and shows the address itself, isolated so it
-            // reads left to right inside Hebrew (as the forgot page's sent message does).
+            // reads left to right inside Hebrew and moves to its own line whole rather than breaking
+            // mid-word (T221), as the forgot page's sent message does.
             email: () => (
-              <bdi dir="ltr" className="break-all">
+              <bdi dir="ltr" className="[overflow-wrap:anywhere]">
                 {sent.email}
               </bdi>
             ),

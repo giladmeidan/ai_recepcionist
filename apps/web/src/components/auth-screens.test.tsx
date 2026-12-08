@@ -360,7 +360,8 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
   it("shows the email and the id left-to-right", () => {
     const html = render(locale, <AccountDetails me={{ id: ID, email: "a@example.com" }} />);
     expect(html).toContain(m.Account.title);
-    expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
+    // T221: whole on its own line, broken only if longer than the line.
+    expect(html).toContain('<bdi dir="ltr" class="[overflow-wrap:anywhere]">a@example.com</bdi>');
     expect(html).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${ID}</bdi>`));
     expect(html).toContain(`>${m.Account.email}</dt>`);
     expect(html).toContain(`>${m.Account.userId}</dt>`);

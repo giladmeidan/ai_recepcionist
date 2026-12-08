@@ -138,7 +138,9 @@ describe.each(["he", "en"] as const)("the code way, code step, in %s", (locale) 
 
   it("says where the code went, with the address isolated left to right", () => {
     const html = codeStep(locale);
-    expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
+    // T221: the address moves to its own line whole, and breaks only if it is longer than the line
+    // (`break-all` broke it mid-word at 390 px).
+    expect(html).toContain('<bdi dir="ltr" class="[overflow-wrap:anywhere]">a@example.com</bdi>');
     const sentId = /<p id="([^"]+)" class="text-small">/.exec(html)![1]!;
     expect(html).toContain(sentId);
     expect(/aria-describedby="([^"]*)"/.exec(tag(html, "code"))![1]).toBe(sentId);
