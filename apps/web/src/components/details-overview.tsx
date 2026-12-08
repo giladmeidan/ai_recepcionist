@@ -19,7 +19,6 @@ import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm, type PublishWarning } from "./publish-form";
-import { CurrentInView } from "./scroll-row";
 import { SourcesPanel } from "./sources-panel";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
@@ -128,9 +127,9 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
   );
 }
 
-// The tabs: the kit's tab links, the one shown marked as the current page, each with how much is in it. Four tabs do
-// not fit one row at 375 px: two by two on a phone (none is ever cut off or out of view), one row from 640 px up,
-// which scrolls on its own with the current tab brought into view.
+// The tabs: the kit's tab links, the one shown marked as the current page, each with how much is in it. Four tabs with
+// their counts do not fit one row on a phone or beside the sidebar on a tablet: the row wraps, each tab whole on its
+// line, so none is cut off, out of view or broken over two lines.
 function Tabs({
   page,
   view,
@@ -142,31 +141,24 @@ function Tabs({
 }) {
   const t = useTranslations("Details");
   return (
-    <CurrentInView>
-      <TabsList aria-label={t("tabsLabel")} listClassName="max-sm:grid max-sm:grid-cols-2">
-        {VIEWS.map((one) => {
-          const count = counts[one];
-          return (
-            <TabLink
-              key={one}
-              href={viewHref(page, one)}
-              current={one === view}
-              className="max-sm:whitespace-normal"
-            >
-              {t(`tabs.${one}`)}
-              {count !== null && (
-                <Badge
-                  tone={one === "suggestions" && count > 0 ? "warning" : "neutral"}
-                  className="rounded-full"
-                >
-                  {count}
-                </Badge>
-              )}
-            </TabLink>
-          );
-        })}
-      </TabsList>
-    </CurrentInView>
+    <TabsList aria-label={t("tabsLabel")} wrap>
+      {VIEWS.map((one) => {
+        const count = counts[one];
+        return (
+          <TabLink key={one} href={viewHref(page, one)} current={one === view}>
+            {t(`tabs.${one}`)}
+            {count !== null && (
+              <Badge
+                tone={one === "suggestions" && count > 0 ? "warning" : "neutral"}
+                className="rounded-full"
+              >
+                {count}
+              </Badge>
+            )}
+          </TabLink>
+        );
+      })}
+    </TabsList>
   );
 }
 

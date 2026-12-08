@@ -233,7 +233,7 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
 - **`xl` (1280):** the sign-in frame's drawing appears beside the panel.
 - **`sm` (640):** fields drop from 16 px to 14 px text; the panel card's padding grows; the header's sides grow.
 - No horizontal scroll at any width (`document.documentElement.scrollWidth <= innerWidth`). A wide table scrolls
-  inside its own box; a tab row scrolls on its own (`TabsList`).
+  inside its own box; a tab row scrolls on its own or wraps (`TabsList`, `wrap`).
 - Every tap target is at least 44 px on a phone (buttons, fields, segments, choices and nav items are 44 px; the
   `sm` button has an invisible 44 px tap layer).
 - Groups of actions wrap (`flex-wrap`) instead of shrinking; a `PageHeader`'s actions go under the title.
@@ -395,7 +395,9 @@ offset, on `:focus-visible` (it shows in forced-colours mode). Nothing may remov
 ### Tabs (`tabs.tsx`)
 
 - `TabsList`: a `<nav>` (requires `aria-label`) with a `<ul>` and a hairline under it; on a phone the row scrolls
-  sideways on its own (`overflow-x-auto overscroll-x-contain`). `listClassName` styles the `<ul>`.
+  sideways on its own (`overflow-x-auto overscroll-x-contain`). With `wrap` the row wraps instead: a tab that does not
+  fit goes to the next line whole, its label never broken, and nothing scrolls. Use `wrap` where the tabs carry counts
+  and would not fit a phone or a tablet beside the sidebar (the Brain's four tabs). `listClassName` styles the `<ul>`.
 - `TabLink`: 44 px, 14 px weight 500, secondary text; hover shows a hairline under it; `current` sets
   `aria-current="page"`, navy text and a 2 px cobalt line under it. An `<a>`, or the caller's link with `asChild`.
 - Tabs are links (a page or a `?view=`), so back, reload and a shared link land on the same tab.

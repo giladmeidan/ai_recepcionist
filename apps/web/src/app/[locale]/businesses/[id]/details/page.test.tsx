@@ -571,6 +571,13 @@ describe("the tabs", () => {
     ]);
   });
 
+  it("four tabs with counts wrap onto a second line where they do not fit, each whole", async () => {
+    shows("owner", BRAIN);
+    const nav = /<nav [^>]*aria-label="חלקי המוח העסקי".*?<\/nav>/s.exec(await draw("he"))![0];
+    expect(/<ul class="([^"]*)"/.exec(nav)![1]!.split(" ")).toContain("flex-wrap");
+    expect(nav).not.toMatch(/whitespace-normal|grid-cols/);
+  });
+
   it("the numbers: facts, waiting, and sets that differ, each a way to its tab", async () => {
     shows("owner", BRAIN);
     reviews({ waiting: [waiting({ id: proposalId(5) }), ...differ], more: true });
