@@ -25,6 +25,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 | Phase 2: approve each task's brief; optionally a real salon website to try T207 with locally; optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 | Upgrades: T214's Hebrew texts and email, its look and its defaults (sign in only, 10-minute code, a mail a minute), from [PR #102](https://github.com/giladmeidan/ai_recepcionist/pull/102) and `tasks/evidence/T214/`; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
+| Redesign (T216–T221): the Hebrew and English of the new pages, marked in each task's build log: the sign-in headline ("מונע בבינה מלאכותית" can read as "prevents"), the playground's empty title, the Brain's empty lines and the hours form's two "הערה"; and whether a signed-in owner on `/` goes to the businesses list (today: "המערכת בבנייה" with sign-in buttons), the raw time zone and user ID | Wording and one redirect; nothing waits for it | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -61,10 +62,8 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T221 | **Check it all.** UX pass over every route, Hebrew and English, phone and desktop; fixes; the design-system doc checked | fast | `ui` | T217–T220 | any screen file, `docs/design-system.md` | todo |
 
-Redesign (owner, 2026-12-08): T216 merges first; T217 to T220 then run side by side (disjoint files, the plan lists them);
-T221 last. No migration, no API change.
+Redesign (owner, 2026-12-08): done; T216 to T221 merged. No migration, no API change.
 
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
@@ -149,3 +148,4 @@ How each task went is in its task file and pull request.
 | T220 | The Business Brain in the new look: version bar and draft banner, counters, kit tabs, waiting suggestions (conflicts first, folded groups, sticky bulk bar), the facts table that scrolls in its box on a phone with a sticky name column, changes and undo, the section, entry and suggestion forms on kit fields; status pills are the kit Badge | 2026-12-08, pull request #108 |
 | T218 | Businesses list as a structured list, the create-business form as a guided setup, the overview led by setup progress and the next step, and the account page, in the new look | 2026-12-08, pull request #110 |
 | T217 | The signed-out pages in the new look: sign-in, sign-up, recovery and home in AuthFrame (editorial headline, panel after the mockup, an SVG tower), segmented sign-in ways, field icons, the eye in the field, a chevron on submit, the 404 | 2026-12-08, pull request #111 |
+| T221 | The redesign checked: every route in Hebrew and English at phone, tablet and desktop; one primary per view, kit errors and cues everywhere, a full-height sidebar, the eye at the field's end, folded sources in setup, two-column setup from `lg`, an open create form, wrapping Brain tabs, shared icons in the kit | 2026-12-08, pull request #112 |

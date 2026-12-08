@@ -199,6 +199,11 @@ so tests must create their own tenants and never assume an empty database.
   both tasks' lines, regenerates anything generated from both sides (for example `make contracts`),
   runs `make setup` if the other task changed dependencies, pushes, and waits for CI on that merged
   commit. The task session does not do this step.
+- **One CI run per pull request after `main` moves** (owner, 2026-12-08). `main` requires a branch to be up to
+  date before it merges (kept on purpose), so each parallel pull request brings `main` in once, just before
+  its own merge, with its board and handoff lines in that same push; nobody brings `main` in earlier, and no
+  bookkeeping goes in a push of its own. Run the web typecheck and unit tests locally on the merged commit
+  before pushing, so a red stage does not cost a second run.
 
 ## One task, one branch, one worktree
 
