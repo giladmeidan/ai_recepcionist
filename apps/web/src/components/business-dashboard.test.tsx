@@ -81,6 +81,15 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
   });
 
+  // T218 review (UX #3): beside the 232 px sidebar the card is stacked until `lg`, then text and action side by side.
+  it("the setup card is stacked until lg", () => {
+    const card = /<section aria-labelledby="[^"]+"[^>]*><div data-slot="card" class="([^"]*)"/
+      .exec(draw({ setup: "discovery" }))![1]!
+      .split(" ");
+    expect(card).toEqual(expect.arrayContaining(["flex-col", "lg:flex-row"]));
+    expect(card.filter((c) => c.startsWith("sm:") || c.startsWith("md:"))).toEqual([]);
+  });
+
   it("the setup action is the one primary button, to the setup agent", () => {
     const out = draw({ setup: "discovery" });
     const primary = [...out.matchAll(/<a [^>]*>/g)].filter((a) =>

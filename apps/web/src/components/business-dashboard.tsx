@@ -83,7 +83,7 @@ export function BusinessDashboard({
 
       {progress !== null && setup !== null && (
         <section aria-labelledby={setupId} className="mt-8">
-          <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+          <Card className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
             <div className="min-w-0 flex-1">
               <h2 id={setupId} className="text-h3">
                 {card === null ? steps("title") : t(words[card].title)}
