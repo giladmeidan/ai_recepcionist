@@ -560,12 +560,12 @@ export function SetupScreen(props: SetupScreenProps) {
         publishes={publishes}
         readiness={readiness}
       />
-      {/* The chat (3 parts) beside the Brain's panel (2 parts) where both fit; the panel goes below it on a narrower
+      {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a narrower
           window and on a phone. */}
-      <div className="grid items-start gap-4 xl:grid-cols-5">
+      <div className="grid items-start gap-4 lg:grid-cols-5">
         <section
           aria-labelledby={`${ids}-chat`}
-          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs xl:col-span-3"
+          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs lg:col-span-3"
         >
           <h2 id={`${ids}-chat`} className="sr-only">
             {t("chatLabel")}
@@ -736,7 +736,7 @@ export function SetupScreen(props: SetupScreenProps) {
             />
           )}
         </section>
-        <aside aria-label={t("panel.title")} className="min-w-0 xl:col-span-2">
+        <aside aria-label={t("panel.title")} className="min-w-0 lg:col-span-2">
           <ReadinessPanel
             readiness={readiness}
             session={session}
