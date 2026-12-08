@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Input, Label } from "@aibos/ui";
+import { ChevronForwardIcon, EnvelopeIcon, Input, Label } from "@aibos/ui";
 import {
   signInAction,
   signUpAction,
@@ -12,7 +12,6 @@ import {
   type SignUpState,
 } from "../auth/actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
-import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
 import { PasswordField } from "./password-field";
 import { SubmitButton } from "./submit-button";
 

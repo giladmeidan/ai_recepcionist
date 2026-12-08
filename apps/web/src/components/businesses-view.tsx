@@ -1,5 +1,14 @@
 import { useTranslations } from "next-intl";
-import { Alert, Badge, buttonVariants, Card, cn, EmptyState, PageHeader } from "@aibos/ui";
+import {
+  Alert,
+  Badge,
+  buttonVariants,
+  Card,
+  ChevronForwardIcon,
+  cn,
+  EmptyState,
+  PageHeader,
+} from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { ROLE_LABEL_KEY } from "../business/labels";
 import { getPathname, Link } from "../i18n/navigation";
@@ -80,16 +89,7 @@ export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
                   </span>
                 </span>
                 <Badge tone="neutral">{t(ROLE_LABEL_KEY[business.role])}</Badge>
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 16 16"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-4 shrink-0 fill-none stroke-muted-foreground rtl:-scale-x-100"
-                >
-                  <path d="M6 3l5 5-5 5" />
-                </svg>
+                <ChevronForwardIcon className="shrink-0 text-muted-foreground" />
               </Link>
             </li>
           ))}

@@ -167,15 +167,7 @@ export function BusinessDashboard({
                       aria-hidden="true"
                       className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-accent text-brand"
                     >
-                      <svg
-                        viewBox="0 0 16 16"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="size-4 fill-none stroke-current"
-                      >
-                        {item.icon}
-                      </svg>
+                      <item.Icon />
                     </span>
                     <span className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-sm font-medium text-foreground">

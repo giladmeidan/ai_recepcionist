@@ -174,21 +174,12 @@ export function AppSidebar({
                   aria-current={item === current ? "page" : undefined}
                   className={cn(ITEM, item === current ? CURRENT : INACTIVE)}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <item.Icon
                     className={cn(
-                      "shrink-0 fill-none",
+                      "shrink-0",
                       item === current ? "stroke-primary" : "stroke-current",
                     )}
-                  >
-                    {item.icon}
-                  </svg>
+                  />
                   <span>{t(item.label)}</span>
                   {item.path === "/details" && waiting > 0 && (
                     <Badge

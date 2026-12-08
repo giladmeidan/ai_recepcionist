@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Button, Input, Label, cn } from "@aibos/ui";
+import { Button, ChevronForwardIcon, cn, EnvelopeIcon, Input, Label } from "@aibos/ui";
 import { requestCodeAction, verifyCodeAction } from "../auth/code-actions";
 import {
   CODE_EXPIRY_S,
@@ -11,7 +11,7 @@ import {
   type CodeRequestState,
   type CodeVerifyState,
 } from "../auth/code";
-import { ChevronForwardIcon, EnvelopeIcon, KeyIcon } from "./auth-icons";
+import { KeyIcon } from "./auth-icons";
 import { SubmitButton } from "./submit-button";
 
 const START_REQUEST: CodeRequestState = { email: "", sent: false, sentAt: null, error: null };

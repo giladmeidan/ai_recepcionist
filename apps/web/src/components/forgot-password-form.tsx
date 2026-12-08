@@ -3,10 +3,9 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Alert, Input, Label } from "@aibos/ui";
+import { Alert, ChevronForwardIcon, EnvelopeIcon, Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
-import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 

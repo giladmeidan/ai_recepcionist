@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Input, Label } from "@aibos/ui";
-import { EyeIcon, EyeOffIcon, LockIcon } from "./auth-icons";
+import { Button, EyeIcon, EyeOffIcon, Input, Label, LockIcon } from "@aibos/ui";
 
 // A password field with a lock at its start and a "show password" button at its end (T214; T217 after
 // the owner's mockup). The button is a 44 px icon button inside the field that changes the field's

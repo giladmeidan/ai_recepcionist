@@ -3,7 +3,17 @@ import { notFound } from "next/navigation";
 import { useId } from "react";
 import { hasLocale, useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { Alert, buttonVariants, Card, cn, PageHeader } from "@aibos/ui";
+import {
+  Alert,
+  buttonVariants,
+  Card,
+  ChatIcon,
+  CheckIcon,
+  cn,
+  FlaskIcon,
+  PageHeader,
+  StrokeIcon,
+} from "@aibos/ui";
 import { AuthUnavailableError, requireUser } from "../../../../auth/session";
 import { timeZoneOptions } from "../../../../business/rules";
 import { AllBusinessesLink } from "../../../../components/all-businesses-link";
@@ -59,14 +69,20 @@ function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
 // What happens after the form, in the order the owner meets it (the design's onboarding panel). Each step's icon
 // is the design's 16 px stroke; the text says it all, so the icons are hidden.
 const NEXT_STEPS = [
-  { key: "interview", icon: <path d="M3 3h10v7H7l-3 3v-3H3z" /> },
-  {
-    key: "sources",
-    icon: <path d="M4 1.5h5.5L12.5 4.5v10h-8.5zM9.5 1.5v3h3M6.5 8h4M6.5 10.5h4" />,
-  },
-  { key: "publish", icon: <path d="M3.5 8.5l3 3 6-7" /> },
-  { key: "try", icon: <path d="M6 2h4M7 2v4l-4 7a1 1 0 0 0 1 1.5h8a1 1 0 0 0 1-1.5l-4-7V2" /> },
+  { key: "interview", Icon: ChatIcon },
+  { key: "sources", Icon: DocumentIcon },
+  { key: "publish", Icon: () => <CheckIcon className="size-4" /> },
+  { key: "try", Icon: FlaskIcon },
 ] as const;
+
+// A document with lines: the sources step.
+function DocumentIcon() {
+  return (
+    <StrokeIcon>
+      <path d="M4 1.5h5.5L12.5 4.5v10h-8.5zM9.5 1.5v3h3M6.5 8h4M6.5 10.5h4" />
+    </StrokeIcon>
+  );
+}
 
 function WhatHappensNext() {
   const t = useTranslations("CreateBusiness");
@@ -83,15 +99,7 @@ function WhatHappensNext() {
               aria-hidden="true"
               className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-accent text-brand"
             >
-              <svg
-                viewBox="0 0 16 16"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-4 fill-none stroke-current"
-              >
-                {step.icon}
-              </svg>
+              <step.Icon />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-medium">{t(`next.${step.key}.title`)}</span>

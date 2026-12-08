@@ -7,6 +7,19 @@ export { Checkbox } from "./components/checkbox";
 export { ConfirmDialog, Dialog } from "./components/dialog";
 export { EmptyState } from "./components/empty-state";
 export { FieldError, FieldHint } from "./components/field";
+export {
+  ChatIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronForwardIcon,
+  EnvelopeIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FlaskIcon,
+  GlobeIcon,
+  LockIcon,
+  StrokeIcon,
+} from "./components/icons";
 export { Input } from "./components/input";
 export { Label } from "./components/label";
 export { PageHeader } from "./components/page-header";

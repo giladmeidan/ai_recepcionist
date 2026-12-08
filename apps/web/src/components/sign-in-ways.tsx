@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { SegmentedControl } from "@aibos/ui";
-import { EnvelopeIcon, LockIcon } from "./auth-icons";
+import { EnvelopeIcon, LockIcon, SegmentedControl } from "@aibos/ui";
 import { CodeSignInForm } from "./code-sign-in-form";
 import { SignInForm } from "./sign-in-form";
 

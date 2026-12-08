@@ -67,6 +67,10 @@ component: [`docs/design-system.md`](../../docs/design-system.md).
 - `skeleton.tsx`: `Skeleton`, a muted shape that pulses when motion is allowed, `aria-hidden`.
 - `page-header.tsx`: `PageHeader`, the screen's `h1` (at the `h1` step; `titleProps` for an id or a
   ref), a line under it, the actions at the end; they wrap under the title on a phone.
+- `icons.tsx`: the stroke icons two or more screens draw (T221): `ChevronForwardIcon` (mirrors in
+  RTL), `ChevronDownIcon`, `GlobeIcon`, `EnvelopeIcon`, `LockIcon`, `EyeIcon`, `EyeOffIcon`,
+  `ChatIcon`, `FlaskIcon`, `CheckIcon`, and `StrokeIcon`, the same frame for an icon one screen draws
+  itself. 16 px unless a class says otherwise (`CheckIcon` takes its slot's size), decorative.
 
 ## Navigation and overlays
 

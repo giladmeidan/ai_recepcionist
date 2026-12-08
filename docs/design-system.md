@@ -424,6 +424,17 @@ An icon in a 48 px soft cobalt tile (`rounded-tile bg-accent text-brand`), a tit
 A `muted` shape with 6 px corners that pulses only under `motion-safe:`; `aria-hidden`. The loading region says it is
 loading itself (`aria-busy` or a status line). Give it the size of what it stands for.
 
+### Icons (`icons.tsx`)
+
+- One style: a 16 px grid, a 1.5 px round stroke in the text colour (`currentColor`), decorative (`aria-hidden`; the
+  text beside an icon says what it means). 16 px (`size-4`) unless a class says otherwise.
+- **Shared** (every stroke icon that two or more screens draw, T221): `ChevronForwardIcon` (a submit's chevron, a row
+  that opens a page; the only one that mirrors in RTL), `ChevronDownIcon` (a select, a fold), `GlobeIcon` (the
+  language switch), `EnvelopeIcon`, `LockIcon`, `EyeIcon`, `EyeOffIcon` (the sign-in fields), `ChatIcon` (the setup
+  agent), `FlaskIcon` (the playground) and `CheckIcon` (which takes its slot's size, as in a `Badge`).
+- An icon one screen draws itself (the sidebar's tiles and database, the code step's key) uses `StrokeIcon`, the
+  same frame, in that screen's file. When a second screen needs it, it moves to the kit.
+
 ### PageHeader (`page-header.tsx`)
 
 The screen's `h1` at `text-h1`, a line under it in secondary text (`max-w-prose`), the actions at the end; on a phone

@@ -1,8 +1,7 @@
 import { headers } from "next/headers";
 import Link from "next/link";
-import { buttonVariants, cn } from "@aibos/ui";
+import { buttonVariants, cn, GlobeIcon } from "@aibos/ui";
 import { AppShell } from "../components/app-shell";
-import { GlobeIcon } from "../components/auth-icons";
 import { NotFoundView } from "../components/not-found-view";
 import { getDirection } from "../i18n/direction";
 import { localeFromHeader } from "../i18n/locale";
