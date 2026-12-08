@@ -4,7 +4,6 @@ import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { isGoogleEnabled } from "../../../auth/auth-settings";
 import { safeNextPath } from "../../../auth/next-path";
-import { AuthCard } from "../../../components/auth-card";
 import { AuthHeading } from "../../../components/auth-heading";
 import { AuthLink } from "../../../components/auth-link";
 import { GoogleButton } from "../../../components/google-button";
@@ -36,20 +35,18 @@ export default async function SignUpPage({ params, searchParams }: Props) {
 
   return (
     <main>
-      <AuthCard>
-        <AuthHeading title={t("title")} description={look("signUpIntro")} />
-        {google ? <GoogleButton locale={locale} next={next} /> : null}
-        <SignUpForm locale={locale} next={next} />
-        <p className="mt-8 border-t border-border pt-6 text-small text-muted-foreground">
-          {t.rich("haveAccount", {
-            link: (chunks) => (
-              <AuthLink to="/sign-in" next={next}>
-                {chunks}
-              </AuthLink>
-            ),
-          })}
-        </p>
-      </AuthCard>
+      <AuthHeading title={t("title")} description={look("signUpIntro")} />
+      {google ? <GoogleButton locale={locale} next={next} /> : null}
+      <SignUpForm locale={locale} next={next} />
+      <p className="mt-8 border-t border-border pt-6 text-center text-small text-muted-foreground">
+        {t.rich("haveAccount", {
+          link: (chunks) => (
+            <AuthLink to="/sign-in" next={next}>
+              {chunks}
+            </AuthLink>
+          ),
+        })}
+      </p>
     </main>
   );
 }

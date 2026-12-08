@@ -143,16 +143,17 @@ describe("sign-up page", () => {
     );
   });
 
-  it("puts the title, the form and the cross link in one card", async () => {
+  // T217: the panel is the frame's (the layout's `AuthFrame`), so no card of its own inside it.
+  it("opens <main> with the mark and the title, and ends it with the cross link after the form", async () => {
     const html = await render("en");
-    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
-    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
-    for (const expected of ["bg-card", "border", "rounded-xl"]) {
-      expect(card![1]!.split(" ")).toContain(expected);
-    }
-    expect(card![2]).toBe("text-h1");
-    // The sentence with the link is the card's last child.
-    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+    const top =
+      /^<main><div class="([^"]*)"><svg aria-hidden="true"[^>]*>.*?<\/svg><h1 class="([^"]*)"/.exec(
+        html,
+      );
+    expect(top, "the heading opens <main>, the mark first").toBeTruthy();
+    expect(top![2]!.split(" ")).toContain("text-h1");
+    expect(html).not.toContain('data-slot="card"');
+    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/main>/);
   });
 
   it("keeps the cross link's 44 px tap target off its focus ring: inline, with a ::after target", async () => {
@@ -170,11 +171,12 @@ describe("sign-up page", () => {
     ]) {
       expect(classes.split(" ")).toContain(expected);
     }
-    // The 2 px emerald outline comes from `:focus-visible` in globals.css (it shows in forced-colours
+    // The 2 px cobalt outline comes from `:focus-visible` in globals.css (it shows in forced-colours
     // mode, and on a card). A class that hid it, or drew a ring with an offset colour, would be wrong.
     expect(classes).not.toMatch(/outline-|ring/);
-    expect(classes).toContain("text-primary");
-    expect(classes).toContain("hover:text-primary-hover");
+    // T217: cobalt, like every link in running text.
+    expect(classes).toContain("text-brand");
+    expect(classes).toContain("hover:text-brand-hover");
   });
 
   it("is a 404 for a locale that does not exist", async () => {

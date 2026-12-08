@@ -14,7 +14,7 @@ import {
   ssr,
   TEST_SUPABASE_ENV,
 } from "../../../auth/test-support";
-import { expectHeaderFrame } from "../../../test-support/businesses";
+import { expectAuthFrame } from "../../../test-support/auth-frame";
 
 vi.mock("next/navigation", async (original) =>
   (await import("../../../test-support/navigation")).withNavigation(await original()),
@@ -81,10 +81,9 @@ describe.each([
   ["he", he, "/forgot-password?error=link"],
   ["en", en, "/en/forgot-password?error=link"],
 ] as const)("the reset page in %s", (locale, m, forgot) => {
-  it("shows the title and the account's email from the verified claims, isolated left to right, inside the card", async () => {
+  it("shows the title and the account's email from the verified claims, isolated left to right, in the sign-in frame", async () => {
     const html = await render(locale);
-    expectHeaderFrame(html, locale);
-    expect(html).toMatch(/<main><div data-slot="card"/);
+    expectAuthFrame(html, locale);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${m.ResetPassword.title}</h1>`));
     const bdi = /<bdi[^>]*>([^<]*)<\/bdi>/.exec(html)!;
     expect(bdi[1]).toBe("owner@example.com");
@@ -92,7 +91,7 @@ describe.each([
     for (const cls of ["inline-block", "max-w-full", "[overflow-wrap:anywhere]"]) {
       expect(bdi[0]).toContain(cls);
     }
-    const intro = /<h1[^>]*>.*?<\/h1><p[^>]*>(.*?)<\/p>/.exec(html)![1]!;
+    const intro = /<h1[^>]*>.*?<\/h1><\/div><p[^>]*>(.*?)<\/p>/.exec(html)![1]!;
     expect(intro.replace(/<[^>]+>/g, "")).toBe(
       m.ResetPassword.forAccount.replace("<email>{email}</email>", "owner@example.com"),
     );
@@ -171,15 +170,18 @@ describe.each([
         ssr.getClaims.mockResolvedValue({ data: null, error: new AuthRetryableFetchError("x", 0) }),
     ],
   ])(
-    "%s: the card with the title and an alert, no redirect, no form (D7)",
+    "%s: the sign-in frame with the title and an alert, no redirect, no form (D7)",
     async (_name, arrange) => {
       arrange();
       const html = await render(locale);
       expect(html).toMatch(new RegExp(`<h1[^>]*>${m.ResetPassword.title}</h1>`));
+      // T217: the kit's danger alert, the role kept.
       expect(html).toMatch(
-        new RegExp(`<p[^>]*role="alert"[^>]*>${m.AuthErrors.resetUnavailable}</p>`),
+        new RegExp(
+          `<div data-slot="alert" data-tone="danger"[^>]*role="alert"[^>]*>.*?<div>${m.AuthErrors.resetUnavailable}</div>`,
+        ),
       );
-      expectHeaderFrame(html, locale);
+      expectAuthFrame(html, locale);
       expect(html).not.toContain("<form");
       expect(html).not.toContain("<bdi");
     },
