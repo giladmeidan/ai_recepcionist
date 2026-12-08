@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useReducer, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, buttonVariants, Card, cn, Label, Textarea } from "@aibos/ui";
+import { Alert, Button, buttonVariants, Card, cn } from "@aibos/ui";
 import { streamEvents } from "../chat/client";
 import { failureWords, type FailureCode, type RefusalKind } from "../chat/failure";
 import { browserClock, followChat, sendMessage, type FlowDeps } from "../chat/flow";
@@ -49,6 +49,7 @@ import {
 } from "../setup/view";
 import { heardOf, isActive, type SourceView } from "../sources/view";
 import { watchSources } from "../sources/watch";
+import { ChatBar, ChatComposer, ChatNote, ChatProblem } from "./chat-parts";
 import { PublishForm } from "./publish-form";
 import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
@@ -437,8 +438,12 @@ export function SetupScreen(props: SetupScreenProps) {
     locale,
   });
 
+  // The composer is there while the step asks something (or a turn or a notice is on): then sending is the view's one
+  // primary action and "לשלב הבא" is secondary; on a step that asks nothing, moving on is the primary.
+  const composing = writes && started && (question !== null || running || state.notice !== null);
+
   const header = (
-    <header className="flex flex-wrap items-end justify-between gap-3">
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         <h1 className="text-h1">{t("title")}</h1>
         {isStep(session.state) && (
@@ -471,6 +476,7 @@ export function SetupScreen(props: SetupScreenProps) {
           {nextStep(session.state) !== null && (
             <Button
               type="button"
+              variant={composing ? "secondary" : "default"}
               disabled={moving || running}
               onClick={() => move(nextStep(session.state)!)}
             >
@@ -485,7 +491,7 @@ export function SetupScreen(props: SetupScreenProps) {
   const problemRegion = (
     <div
       role="alert"
-      className="text-small text-destructive not-empty:rounded-lg not-empty:bg-destructive-soft not-empty:px-3 not-empty:py-2.5"
+      className="text-small text-destructive not-empty:rounded-xl not-empty:border not-empty:border-destructive/30 not-empty:bg-destructive-soft not-empty:px-4 not-empty:py-3"
     >
       {problem !== null && t(`problems.${problem}`)}
     </div>
@@ -496,14 +502,14 @@ export function SetupScreen(props: SetupScreenProps) {
       <main className="flex flex-col gap-5">
         {header}
         <Card className="flex max-w-2xl flex-col items-start gap-3">
-          <h2 className="text-lg font-medium">{t("start.title")}</h2>
+          <h2 className="text-h3">{t("start.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("start.text")}</p>
           {writes ? (
             <Button type="button" disabled={moving} onClick={start}>
               {moving ? t("start.starting") : t("start.button")}
             </Button>
           ) : (
-            <p className="text-sm">{t("start.notStarted")}</p>
+            <p className="text-sm text-muted-foreground">{t("start.notStarted")}</p>
           )}
         </Card>
         {problemRegion}
@@ -532,7 +538,11 @@ export function SetupScreen(props: SetupScreenProps) {
     <main className="flex flex-col gap-5">
       {header}
       <Stepper state={session.state} />
-      {!writes && <p className="text-sm text-muted-foreground">{t("readOnly")}</p>}
+      {!writes && (
+        <Alert tone="info">
+          <p>{t("readOnly")}</p>
+        </Alert>
+      )}
       {problemRegion}
       <StepNote
         state={session.state}
@@ -547,18 +557,19 @@ export function SetupScreen(props: SetupScreenProps) {
         publishes={publishes}
         readiness={readiness}
       />
-      <div className="flex flex-wrap items-start gap-4">
+      {/* The chat (3 parts) beside the Brain's panel (2 parts) where both fit; the panel goes below it on a narrower
+          window and on a phone. */}
+      <div className="grid items-start gap-4 xl:grid-cols-5">
         <section
           aria-labelledby={`${ids}-chat`}
-          className="flex min-w-0 flex-[3_1_520px] flex-col rounded-xl border bg-card"
+          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs xl:col-span-3"
         >
           <h2 id={`${ids}-chat`} className="sr-only">
             {t("chatLabel")}
           </h2>
-          <div className="flex items-center gap-2.5 border-b px-4.5 py-3.5">
-            <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
-            <span className="text-[15px] font-medium">{t("agent")}</span>
-          </div>
+          <ChatBar>
+            <span className="text-sm font-medium">{t("agent")}</span>
+          </ChatBar>
           <ol className="flex list-none flex-col gap-3.5 p-4.5">
             <li className="flex flex-col">
               <AgentBubble>
@@ -597,20 +608,15 @@ export function SetupScreen(props: SetupScreenProps) {
                     </AgentBubble>
                   )}
                   {turn.state === "failed" && (
-                    <div className="flex flex-col items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2.5 text-small text-destructive">
+                    <ChatProblem
+                      retry={
+                        last && idle && writes
+                          ? { label: t("tryAgain"), onClick: () => send(turn.owner_text) }
+                          : null
+                      }
+                    >
                       <p>{t(`failure.${failureWords(turn.failure_code as FailureCode)}`)}</p>
-                      {last && idle && writes && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-h-11 sm:min-h-8"
-                          onClick={() => send(turn.owner_text)}
-                        >
-                          {t("tryAgain")}
-                        </Button>
-                      )}
-                    </div>
+                    </ChatProblem>
                   )}
                   {turn.state === "running" && (
                     <AgentBubble>
@@ -636,9 +642,7 @@ export function SetupScreen(props: SetupScreenProps) {
             )}
             {open !== null && (
               <li className="flex flex-col gap-2">
-                {skipped && (
-                  <p className="self-center text-small text-muted-foreground">{t("skipped")}</p>
-                )}
+                {skipped && <ChatNote>{t("skipped")}</ChatNote>}
                 <AgentBubble>
                   {open.text === null ? (
                     <CatalogQuestion requirement={open.requirement} />
@@ -676,97 +680,60 @@ export function SetupScreen(props: SetupScreenProps) {
             )}
           </ol>
           <div ref={end} className="scroll-mb-40" />
-          {writes && (asking || running || state.notice !== null) && (
-            <div className="sticky bottom-0 rounded-b-xl border-t bg-card p-3">
-              <div
-                role="status"
-                className="text-small text-info not-empty:mb-2 not-empty:rounded-lg not-empty:bg-info-soft not-empty:px-3 not-empty:py-2.5"
-              >
-                {state.notice?.kind === "lost" && t("notice.lost")}
-              </div>
-              <div
-                role="alert"
-                className="text-small text-destructive not-empty:mb-2 not-empty:rounded-lg not-empty:bg-destructive-soft not-empty:px-3 not-empty:py-2.5"
-              >
-                {refusal !== null && (
-                  <RefusalText
-                    refusal={refusal}
-                    signInHref={signInHref}
-                    onRetry={(text) => send(text)}
-                  />
-                )}
-                {(state.notice?.kind === "readFailed" || state.notice?.kind === "stillRunning") && (
-                  <div className="flex flex-col items-start gap-2">
-                    <p>{t(`notice.${state.notice.kind}`)}</p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11 sm:min-h-8"
-                      onClick={() => {
-                        dispatch({ type: "checking" });
-                        void followChat(deps, {
-                          chat: businessId,
-                          key: state.pending?.key ?? null,
-                          signal: controller.current.signal,
-                          firstMs: 0,
-                        });
-                      }}
-                    >
-                      {t("notice.checkAgain")}
-                    </Button>
-                  </div>
-                )}
-              </div>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  submit();
-                }}
-                className="flex flex-col gap-1.5"
-              >
-                <Label htmlFor={`${ids}-text`} className="sr-only">
-                  {t("composerLabel")}
-                </Label>
-                <div className="flex items-end gap-2">
-                  <Textarea
-                    ref={composer}
-                    id={`${ids}-text`}
-                    rows={1}
-                    maxLength={MAX_CHARS}
-                    value={state.draft}
-                    placeholder={t("composerPlaceholder")}
-                    aria-describedby={`${ids}-hint`}
-                    className="min-h-11 max-h-40 resize-none"
-                    dir="auto"
-                    onChange={(event) => dispatch({ type: "type", text: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === "Enter" &&
-                        !event.shiftKey &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault();
-                        submit();
-                      }
-                    }}
-                  />
-                  <Button type="submit" disabled={running || state.draft.trim() === ""}>
-                    {running ? t("sending") : t("send")}
-                  </Button>
-                </div>
-                {/* Enter and Shift+Enter: said where there is a keyboard, not on a phone or a touch screen. */}
-                <p
-                  id={`${ids}-hint`}
-                  className="hidden text-small text-muted-foreground sm:pointer-fine:block"
-                >
-                  {t("composerHint")}
-                </p>
-              </form>
-            </div>
+          {composing && (
+            <ChatComposer
+              id={`${ids}-text`}
+              hintId={`${ids}-hint`}
+              label={t("composerLabel")}
+              hint={t("composerHint")}
+              hintWhere="keyboard"
+              placeholder={t("composerPlaceholder")}
+              value={state.draft}
+              maxLength={MAX_CHARS}
+              inputRef={composer}
+              onValueChange={(text) => dispatch({ type: "type", text })}
+              onSubmit={submit}
+              sendLabel={running ? t("sending") : t("send")}
+              sendDisabled={running || state.draft.trim() === ""}
+              status={state.notice?.kind === "lost" && t("notice.lost")}
+              alert={
+                <>
+                  {refusal !== null && (
+                    <RefusalText
+                      refusal={refusal}
+                      signInHref={signInHref}
+                      onRetry={(text) => send(text)}
+                    />
+                  )}
+                  {(state.notice?.kind === "readFailed" ||
+                    state.notice?.kind === "stillRunning") && (
+                    <div className="flex flex-col items-start gap-2">
+                      <p>{t(`notice.${state.notice.kind}`)}</p>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-11 sm:min-h-8"
+                        onClick={() => {
+                          dispatch({ type: "checking" });
+                          void followChat(deps, {
+                            chat: businessId,
+                            key: state.pending?.key ?? null,
+                            signal: controller.current.signal,
+                            firstMs: 0,
+                          });
+                        }}
+                      >
+                        {t("notice.checkAgain")}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              }
+            />
           )}
         </section>
-        <aside aria-label={t("panel.title")} className="min-w-0 flex-[2_1_340px]">
+        <aside aria-label={t("panel.title")} className="min-w-0 xl:col-span-2">
           <ReadinessPanel
             readiness={readiness}
             session={session}
@@ -819,7 +786,7 @@ function RefusalText({
       {retryable && !refusal.restored && (
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="min-h-11 sm:min-h-8"
           onClick={() => onRetry(refusal.text)}

@@ -116,9 +116,10 @@ file that no design exists so the owner can review the look.
 ## The Setup screen as built (T203)
 
 The design's layout: the title with the step and the moves at the end, the stepper, then the chat (3 parts) beside the
-Brain's panel (2 parts), which goes below the chat on a phone. The chat's bubbles are the design's (the agent's on the
-raised surface with its name in the accent, the owner's on the accent's faint fill with its border). Differences, each
-decided by the brief:
+Brain's panel (2 parts), which goes below the chat (on a phone, and up to 1280 px). The chat's bubbles are the design's,
+in the look of `docs/design-system.md` (T219): the agent's on the neutral fill (`secondary`) with its name above in
+cobalt, the owner's on the soft cobalt fill (`accent`) with its hairline; the playground draws the same chat from the
+same component (`apps/web/src/components/chat-parts.tsx`). Differences, each decided by the brief:
 
 - **D4, the stepper:** the plan's five states (היכרות, מקורות, סקירה, העדפות, מוכן לפרסום), not the design's nine.
   "לשלב הבא" and "לשלב הקודם" move it; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
@@ -131,7 +132,7 @@ decided by the brief:
   that asks nothing (מקורות, סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
   no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
 - **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
-  facts, not a percent), each group's count with its bar (complete and not complete in two colours of the design system), and "עדיין חסר" as
+  facts, not a percent), each group's count with its bar (cobalt when the group is complete, amber otherwise), and "עדיין חסר" as
   a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
   critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
   then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
