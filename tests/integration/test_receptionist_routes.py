@@ -35,6 +35,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.receptionist import events
+from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import (
@@ -1108,3 +1109,132 @@ async def test_the_user_scope_runs_as_the_verified_user_each_time_it_is_opened(
         signed_out = await client.get("/v1/_probe/scope")
         assert signed_out.status_code == 401
     await asyncio.sleep(0)
+
+
+# --- the owner's settings reach the receptionist (T211, criterion 9) -----------------
+
+OLD_GREETING = "ברוכים הבאים אל הקליניקה, כאן המזכירה הדיגיטלית"
+NEW_GREETING = "היי, כאן המזכירה הדיגיטלית של הסלון, איך אפשר לעזור?"
+OLD_WISHES = {
+    "tone": "רשמי ומנומס",
+    "reply_length": "short",
+    "greeting": OLD_GREETING,
+    "topics_to_avoid": "OLD-TOPICS",
+    "handoff_rules": "OLD-HANDOFF",
+    "languages": ["he"],
+}
+NEW_WISHES = {
+    "tone": "חם וידידותי",
+    "reply_length": "detailed",
+    "greeting": NEW_GREETING,
+    "topics_to_avoid": "NEW-TOPICS ייעוץ רפואי",
+    "handoff_rules": "NEW-HANDOFF כשלקוח מתלונן",
+    "languages": ["he", "en"],
+}
+
+
+async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publish(
+    rig: Rig,
+) -> None:
+    brain = f"{rig.base()}/brain"
+    head = bearer(rig.user_a)
+
+    async def put_preferences(wishes: dict[str, Any]) -> None:
+        saved = await rig.client.put(f"{brain}/preferences", json=wishes, headers=head)
+        assert saved.status_code == 200, saved.text
+
+    async def publish() -> int:
+        made = await rig.client.post(f"{rig.base()}/snapshots", headers=head)
+        assert made.status_code == 200, made.text
+        return int(made.json()["snapshot"]["version"])
+
+    async def say(text: str) -> tuple[uuid.UUID, str, str]:
+        """A new chat and one turn: its greeting, and the system text and the last
+        user message the model was shown."""
+        started = await rig.client.post(
+            f"{rig.base()}/conversations", json={}, headers=head
+        )
+        assert started.status_code == 201, started.text
+        conversation = uuid.UUID(started.json()["conversation_id"])
+        rig.model.queue.append(scripted_reply(answer(facts=())))
+        before = len(rig.model.requests)
+        sent = await rig.send(conversation, text)
+        assert names(parse(sent.text)[0])[-1] == "done", sent.text
+        (request,) = rig.model.requests[before:]
+        last = request.messages[-1].content
+        assert isinstance(last, str)
+        return (
+            conversation,
+            started.json()["greeting"],
+            "".join(block.text for block in request.system) + "\n=====\n" + last,
+        )
+
+    # What the salon publishes first: the old settings, version 2 (the rig's own is 1).
+    made = await rig.client.post(
+        f"{brain}/services",
+        json={"name": "תספורת", "price_kind": "fixed", "price_amount": 100},
+        headers=head,
+    )
+    assert made.status_code == 201, made.text
+    hours = {
+        "days": [
+            {
+                "weekday": d,
+                "is_closed": False,
+                "opens_at": "09:00",
+                "closes_at": "18:00",
+            }
+            for d in range(5)
+        ]
+    }
+    assert (
+        await rig.client.put(f"{brain}/weekly-hours", json=hours, headers=head)
+    ).status_code == 200
+    await put_preferences(OLD_WISHES)
+    assert await publish() == 2
+    old_chat, greeting, _ = await say("שלום")
+    assert greeting == OLD_GREETING
+
+    # The owner saves new settings. Nothing is published: a new chat still opens with
+    # the old greeting and the model is told the old wishes.
+    await put_preferences(NEW_WISHES)
+    _, greeting, shown = await say("How much is a haircut?")
+    assert greeting == OLD_GREETING
+    assert "OLD-TOPICS" in shown and "OLD-HANDOFF" in shown
+    assert "NEW-TOPICS" not in shown and "NEW-HANDOFF" not in shown
+    assert "<reply_language>Hebrew</reply_language>" in shown
+
+    # Published: a new chat opens with the new greeting, and the turn's prompt holds the
+    # new wishes between the delimiters, the reply-length sentence, and English for an
+    # English message.
+    assert await publish() == 3
+    _, greeting, shown = await say("How much is a haircut?")
+    assert greeting == NEW_GREETING
+    wishes = shown.split("<owner_wishes>\n", 1)[1].split("\n</owner_wishes>", 1)[0]
+    assert wishes.splitlines() == [
+        "tone: חם וידידותי",
+        f"greeting: {NEW_GREETING}",
+        "topics_to_avoid: NEW-TOPICS ייעוץ רפואי",
+        "handoff_rules: NEW-HANDOFF כשלקוח מתלונן",
+    ]
+    assert REPLY_LENGTH_HE["detailed"] in shown
+    assert REPLY_LENGTH_HE["short"] not in shown
+    assert "OLD-TOPICS" not in shown
+    assert "<reply_language>English</reply_language>" in shown
+
+    # A chat started before stays on its own version, with the old wishes.
+    again = await rig.client.get(f"{rig.base()}/conversations/{old_chat}", headers=head)
+    assert again.json()["version"] == 2
+    rig.model.queue.append(scripted_reply(answer(facts=())))
+    before = len(rig.model.requests)
+    assert (await rig.send(old_chat, "שלום שוב")).status_code == 200
+    (request,) = rig.model.requests[before:]
+    assert "OLD-TOPICS" in "".join(block.text for block in request.system)
+
+    # English off and published: the same English message is answered in Hebrew.
+    await put_preferences(NEW_WISHES | {"languages": ["he"]})
+    assert await publish() == 4
+    _, greeting, shown = await say("How much is a haircut?")
+    assert greeting == NEW_GREETING
+    assert "<reply_language>Hebrew</reply_language>" in shown
+    assert "<reply_language>English</reply_language>" not in shown
