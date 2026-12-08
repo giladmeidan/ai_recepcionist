@@ -72,6 +72,7 @@ interview_evals: Any = load_script("interview_evals")  # and this one
 document_evals: Any = load_script("document_evals")  # and this one (T206)
 website_evals: Any = load_script("website_evals")  # and this one (T207)
 conflict_evals: Any = load_script("conflict_evals")  # and this one (T209)
+preferences_evals: Any = load_script("preferences_evals")  # and this one (T211)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
