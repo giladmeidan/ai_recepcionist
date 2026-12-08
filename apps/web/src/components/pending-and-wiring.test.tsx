@@ -75,6 +75,28 @@ describe("SubmitButton", () => {
       expect(html).toContain("inline-grid");
     }
   });
+
+  // T217: an optional decorative icon after the label; without it the button is what it was. It is in
+  // each label's layer, so the shown label and its icon are centred together.
+  it("draws an end icon after each label, hidden from screen readers, only when given one", () => {
+    const plain = render("en", <SubmitButton label="Send" pendingLabel="Sending…" />);
+    expect(plain).not.toContain("ICON");
+    expect(plain).toContain('<span class="col-start-1 row-start-1">Send</span>');
+    for (const pending of [false, true]) {
+      form.pending = pending;
+      const html = render(
+        "en",
+        <SubmitButton label="Send" pendingLabel="Sending…" endIcon={<svg>ICON</svg>} />,
+      );
+      const icon = '<span aria-hidden="true" class="flex"><svg>ICON</svg></span>';
+      const layer = (text: string, hidden: boolean) =>
+        `<span class="col-start-1 row-start-1 inline-flex items-center justify-center gap-2${hidden ? ' invisible" aria-hidden="true"' : '"'}>${text}${icon}</span>`;
+      expect(html).toContain(layer("Send", pending));
+      expect(html).toContain(layer("Sending…", !pending));
+      expect(html).toMatch(/<\/span><\/span><\/span><\/button>/);
+      expect(html).not.toContain("aria-label");
+    }
+  });
 });
 
 describe.each(["he", "en"] as const)("the sign-in form in %s", (locale) => {
@@ -95,7 +117,10 @@ describe.each(["he", "en"] as const)("the sign-in form in %s", (locale) => {
     // The existing `submitting` string, no new copy: in the button and in the status line.
     expect(html).toMatch(new RegExp(`<p role="status" class="sr-only">${m.SignIn.submitting}</p>`));
     expect(html).toMatch(
-      new RegExp(`<span class="col-start-1 row-start-1">${m.SignIn.submitting}</span>`),
+      // The shown layer (not `invisible`), with the chevron beside the words (T217).
+      new RegExp(
+        `<span class="col-start-1 row-start-1 inline-flex [^"]*gap-2">${m.SignIn.submitting}<span aria-hidden`,
+      ),
     );
   });
 
@@ -124,7 +149,10 @@ describe.each(["he", "en"] as const)("the sign-up form in %s", (locale) => {
     expect(html).toMatch(disabledAttribute);
     expect(html).toMatch(new RegExp(`<p role="status" class="sr-only">${m.SignUp.submitting}</p>`));
     expect(html).toMatch(
-      new RegExp(`<span class="col-start-1 row-start-1">${m.SignUp.submitting}</span>`),
+      // The shown layer (not `invisible`), with the chevron beside the words (T217).
+      new RegExp(
+        `<span class="col-start-1 row-start-1 inline-flex [^"]*gap-2">${m.SignUp.submitting}<span aria-hidden`,
+      ),
     );
     expect(html).not.toContain(m.SignIn.submitting);
   });

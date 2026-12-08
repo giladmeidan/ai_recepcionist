@@ -61,7 +61,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T217 | **Sign in on the new page.** The mockup's split composition for sign-in, sign-up, recovery, home, 404 and error pages | fast | `ui` | T216 | auth screens and their components | todo |
 | T221 | **Check it all.** UX pass over every route, Hebrew and English, phone and desktop; fixes; the design-system doc checked | fast | `ui` | T217–T220 | any screen file, `docs/design-system.md` | todo |
 
 Redesign (owner, 2026-12-08): T216 merges first; T217 to T220 then run side by side (disjoint files, the plan lists them);
@@ -149,3 +148,4 @@ How each task went is in its task file and pull request.
 | T219 | Setup agent, sources and playground chat in the new look: one shared chat (bubbles, action lines, composer), the stepper, readiness bars cobalt and amber, sources as one card | 2026-12-08, pull request #109 |
 | T220 | The Business Brain in the new look: version bar and draft banner, counters, kit tabs, waiting suggestions (conflicts first, folded groups, sticky bulk bar), the facts table that scrolls in its box on a phone with a sticky name column, changes and undo, the section, entry and suggestion forms on kit fields; status pills are the kit Badge | 2026-12-08, pull request #108 |
 | T218 | Businesses list as a structured list, the create-business form as a guided setup, the overview led by setup progress and the next step, and the account page, in the new look | 2026-12-08, pull request #110 |
+| T217 | The signed-out pages in the new look: sign-in, sign-up, recovery and home in AuthFrame (editorial headline, panel after the mockup, an SVG tower), segmented sign-in ways, field icons, the eye in the field, a chevron on submit, the 404 | 2026-12-08, pull request #111 |

@@ -12,6 +12,7 @@ import {
   type SignUpState,
 } from "../auth/actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
+import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
 import { PasswordField } from "./password-field";
 import { SubmitButton } from "./submit-button";
 
@@ -85,6 +86,7 @@ function Fields({
           type="email"
           autoComplete="email"
           dir="ltr"
+          startIcon={<EnvelopeIcon />}
           required
           disabled={pending}
           defaultValue={defaultEmail}
@@ -218,7 +220,12 @@ function AuthForm({
       />
 
       <div className="mt-5">
-        <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+        <SubmitButton
+          label={t("submit")}
+          pendingLabel={t("submitting")}
+          className="w-full"
+          endIcon={<ChevronForwardIcon />}
+        />
       </div>
     </form>
   );

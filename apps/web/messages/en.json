@@ -79,6 +79,11 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password"
   },
+  "AuthEditorial": {
+    "headline": "Your Business.",
+    "headlineAccent": "Powered by AI.",
+    "description": "Manage, automate and grow your business — all in one place."
+  },
   "SignInCode": {
     "waysLabel": "Sign-in method",
     "wayPassword": "Password",

@@ -3,9 +3,10 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Input, Label } from "@aibos/ui";
+import { Alert, Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
+import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
@@ -46,6 +47,7 @@ function Fields({
           type="email"
           autoComplete="email"
           dir="ltr"
+          startIcon={<EnvelopeIcon />}
           required
           disabled={pending}
           defaultValue={defaultEmail}
@@ -117,9 +119,9 @@ export function ForgotPasswordForm({
   return (
     <>
       {notice && !answeredNow ? (
-        <p className="mt-6 text-small font-medium text-destructive">
+        <Alert tone="danger" className="mt-6">
           {notice === "link" ? t("linkInvalid") : errors("resetUnavailable")}
-        </p>
+        </Alert>
       ) : null}
       {/* The sent message is a live region that is always in the page, empty until the answer. It has
           the accent border and fill only while it has text (`STATUS_CUE`, T092 D10). */}
@@ -157,7 +159,12 @@ export function ForgotPasswordForm({
           emailRef={emailRef}
         />
         <div className="mt-5">
-          <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+          <SubmitButton
+            label={t("submit")}
+            pendingLabel={t("submitting")}
+            className="w-full"
+            endIcon={<ChevronForwardIcon />}
+          />
         </div>
       </form>
     </>

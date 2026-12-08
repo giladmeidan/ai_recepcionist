@@ -18,12 +18,21 @@ describe.each([
     </NextIntlClientProvider>,
   );
 
-  it("has the design's page title: 24 px, weight 500", () => {
-    expect(html).toMatch(/<h1 class="text-h1">/);
+  // T217: the panel's heading, the mark above a centred page title.
+  it("has the page's one h1 at the page-title step, under the brand mark", () => {
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    expect(html).toMatch(
+      /<svg aria-hidden="true"[^>]*>.*<\/svg><h1 class="[^"]*\btext-h1\b[^"]*">/,
+    );
+    expect(html).toContain(`>${m.Home.title}</h1>`);
   });
 
-  it("has the sign-in link, as before", () => {
-    expect(html).toMatch(new RegExp(`<a[^>]*href="${signIn}"[^>]*>${m.Home.signIn}</a>`));
+  it("has the sign-in link, as before, full width, its chevron decorative", () => {
+    expect(html).toMatch(
+      new RegExp(`<a[^>]*href="${signIn}"[^>]*>${m.Home.signIn}<svg aria-hidden="true"[^>]*>`),
+    );
+    const signInTag = new RegExp(`<a[^>]*href="${signIn}"[^>]*>`).exec(html)![0];
+    expect(signInTag).toContain("w-full");
   });
 
   it("has a sign-up link next to it, as a secondary button", () => {

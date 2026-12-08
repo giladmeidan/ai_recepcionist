@@ -41,18 +41,21 @@ vi.mock("@aibos/ui", async (original) => ({
   Input: ({ ref, ...rest }: { ref?: { current: unknown } } & Record<string, unknown>) => {
     if (ref) ref.current = { focus: dom.focus };
     return (
-      <input
-        id={String(rest.id)}
-        name={String(rest.name)}
-        type={String(rest.type)}
-        dir={String(rest.dir)}
-        autoComplete={String(rest.autoComplete)}
-        minLength={rest.minLength as number}
-        required={rest.required as boolean}
-        disabled={rest.disabled as boolean}
-        aria-invalid={rest["aria-invalid"] as boolean}
-        aria-describedby={rest["aria-describedby"] as string}
-      />
+      <span data-input-group="">
+        <input
+          id={String(rest.id)}
+          name={String(rest.name)}
+          type={String(rest.type)}
+          dir={String(rest.dir)}
+          autoComplete={String(rest.autoComplete)}
+          minLength={rest.minLength as number}
+          required={rest.required as boolean}
+          disabled={rest.disabled as boolean}
+          aria-invalid={rest["aria-invalid"] as boolean}
+          aria-describedby={rest["aria-describedby"] as string}
+        />
+        {rest.endAction as React.ReactNode}
+      </span>
     );
   },
 }));
@@ -101,14 +104,13 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     expect(html).toContain("noValidate");
   });
 
-  it("has a show-password button in the label's row, with the password hidden (T214)", () => {
+  it("has a show-password button in the field after the label, with the password hidden (T214, T217)", () => {
     const html = render(locale);
     expect(html).toMatch(
       new RegExp(
-        `<label[^>]*for="password"[^>]*>${m.ResetPassword.newPassword}</label><button type="button"[^>]*>${m.AuthLook.showPassword}</button>`,
+        `<label[^>]*for="password"[^>]*>${m.ResetPassword.newPassword}</label><span data-input-group=""><input[^>]*id="password"[^>]*type="password"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${m.AuthLook.showPassword}</span></button>`,
       ),
     );
-    expect(html).toMatch(/<input[^>]*id="password" type="password"/);
   });
 
   it("carries the verified account id in a hidden field, once", () => {
@@ -247,11 +249,14 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     expect(html).not.toContain('name="account"');
     const region = /<div role="status"[^>]*>(.*?)<\/div>/.exec(html)![1]!;
     expect(text(region)).toBe(m.ResetPassword.done);
-    const link = /<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/.exec(html)!;
+    // T217: full width, the forward chevron after the words (decorative).
+    const link =
+      /<a [^>]*href="([^"]+)"[^>]*>([^<]*)<svg aria-hidden="true"[^>]*>.*?<\/svg><\/a>/.exec(html)!;
     expect(link[1]).toBe(locale === "en" ? "/en/businesses" : "/businesses");
     expect(link[2]).toBe(m.ResetPassword.continue);
     // The primary button, as a link (a page, not an action).
     expect(/<a [^>]*class="([^"]*)"/.exec(html)![1]).toContain("bg-primary");
+    expect(/<a [^>]*class="([^"]*)"/.exec(html)![1]!.split(" ")).toContain("w-full");
   });
 
   it("sets the message at 14 px, the design's body size, behind not-empty: like the rest of the cue", () => {

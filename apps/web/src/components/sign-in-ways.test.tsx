@@ -25,18 +25,31 @@ const render = (locale: "he" | "en", way?: SignInWay, email = "") =>
 
 describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
   const m = catalogues[locale];
-  const buttons = (html: string) =>
+  // The radios of the group, in order: [label, checked].
+  const radios = (html: string) =>
     [
-      ...html.matchAll(/<button type="button" aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g),
-    ].map((match) => [match[2], match[1]]);
+      ...html.matchAll(
+        /<label [^>]*>(<input type="radio"[^>]*\/>)(?:<span aria-hidden="true"[^>]*><svg\b.*?<\/svg><\/span>)?([^<]*)<\/label>/g,
+      ),
+    ].map(([, input, label]) => {
+      expect(input).toContain('name="sign-in-way"');
+      return [label, input!.includes('checked=""'), /value="(\w+)"/.exec(input!)![1]];
+    });
 
-  it("is a labelled group of two buttons with the password way pressed by default", () => {
+  // T217: the kit's segmented control, a named radio group (one Tab stop, arrows between).
+  it("is a named radio group of two, with the password way checked by default", () => {
     const html = render(locale);
-    expect(html).toContain(`role="group" aria-label="${m.SignInCode.waysLabel}"`);
-    expect(buttons(html)).toEqual([
-      [m.SignInCode.wayPassword, "true"],
-      [m.SignInCode.wayCode, "false"],
+    expect(html).toMatch(
+      new RegExp(`<div role="radiogroup" [^>]*aria-label="${m.SignInCode.waysLabel}"`),
+    );
+    expect(radios(html)).toEqual([
+      [m.SignInCode.wayPassword, true, "password"],
+      [m.SignInCode.wayCode, false, "code"],
     ]);
+    // A lock and an envelope before the words, decorative.
+    expect(
+      html.match(/<label [^>]*><input type="radio"[^>]*\/><span aria-hidden="true"/g),
+    ).toHaveLength(2);
   });
 
   it("shows the password form and what the page puts after it, and not the code form", () => {
@@ -51,11 +64,11 @@ describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
     expect(render(locale, "password", "a@example.com")).toContain('value="a@example.com"');
   });
 
-  it("shows the code way, with its button pressed and no password field and no forgot link", () => {
+  it("shows the code way, with its radio checked and no password field and no forgot link", () => {
     const html = render(locale, "code", "a@example.com");
-    expect(buttons(html)).toEqual([
-      [m.SignInCode.wayPassword, "false"],
-      [m.SignInCode.wayCode, "true"],
+    expect(radios(html)).toEqual([
+      [m.SignInCode.wayPassword, false, "password"],
+      [m.SignInCode.wayCode, true, "code"],
     ]);
     expect(html).toContain('value="a@example.com"');
     expect(html).not.toContain('id="password"');
@@ -63,24 +76,25 @@ describe.each(["he", "en"] as const)("the sign-in ways in %s", (locale) => {
     expect(html.indexOf(m.SignInCode.wayCode)).toBeLessThan(html.indexOf("<form"));
   });
 
-  it("has both buttons 44 px tall and the toggle before the form (Tab order)", () => {
+  it("has the group full width and before the form (Tab order), outside it (never sent)", () => {
     const html = render(locale);
-    expect(html.match(/<button type="button" aria-pressed[^>]*class="[^"]*\bh-11\b/g)).toHaveLength(
-      2,
+    const group = /<div role="radiogroup"[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
+    expect(group).toEqual(expect.arrayContaining(["grid", "w-full"]));
+    expect(html.indexOf("sign-in-way")).toBeLessThan(html.indexOf("<form"));
+    expect(html.indexOf("</div>", html.indexOf('role="radiogroup"'))).toBeLessThan(
+      html.indexOf("<form"),
     );
-    expect(html.indexOf(m.SignInCode.wayCode)).toBeLessThan(html.indexOf("<form"));
   });
 });
 
 describe.each(["he", "en"] as const)("show password in %s", (locale) => {
   const m = catalogues[locale];
-  it("is a button in the password label's row on sign-in, with the password hidden", () => {
+  it("is an icon button inside the password field on sign-in, with the password hidden", () => {
     const html = render(locale);
     expect(html).toMatch(
       new RegExp(
-        `<label[^>]*for="password"[^>]*>${m.SignIn.password}</label><button type="button"[^>]*>${m.AuthLook.showPassword}</button>`,
+        `<input[^>]*type="password"[^>]*id="password"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${m.AuthLook.showPassword}</span></button>`,
       ),
     );
-    expect(html).toMatch(/<input[^>]*type="password"[^>]*id="password"/);
   });
 });

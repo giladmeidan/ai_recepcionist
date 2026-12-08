@@ -2,17 +2,20 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { cn } from "@aibos/ui";
+import { SegmentedControl } from "@aibos/ui";
+import { EnvelopeIcon, LockIcon } from "./auth-icons";
 import { CodeSignInForm } from "./code-sign-in-form";
 import { SignInForm } from "./sign-in-form";
 
 export type SignInWay = "password" | "code";
 
 // The sign-in page's two ways in (T214): the password (the default) and an emailed code, chosen with
-// the design's segmented toggle (buttons with `aria-pressed`; the chosen one has the accent fill and
-// border). One way is on the page at a time. Switching keeps the address the person typed: it is read
-// from the way that is leaving (its field, or the hidden copy the code step holds) and handed to the
-// way that arrives. The two ways' own states (an error, a code step) are not kept.
+// the kit's `SegmentedControl` (T217, after the owner's mockup): a named radio group, one Tab stop,
+// the arrow keys between the two, a lock and an envelope before the words. It is controlled: the way
+// is this component's state. One way is on the page at a time. Switching keeps the address the person
+// typed: it is read from the way that is leaving (its field, or the hidden copy the code step holds)
+// and handed to the way that arrives. The two ways' own states (an error, a code step) are not kept.
+// The radios are outside both forms, so they are never sent with one.
 //
 // `afterPassword` is what the page puts under the password way only (the link to "forgot your
 // password"), made by the server page and passed as an element.
@@ -41,32 +44,19 @@ export function SignInWays({
     setWay(chosen);
   }
 
-  const option = (value: SignInWay, label: string) => (
-    <button
-      type="button"
-      aria-pressed={way === value}
-      onClick={() => choose(value)}
-      className={cn(
-        "h-11 rounded-md border px-3 text-small font-medium transition-[color,background-color,border-color]",
-        way === value
-          ? "border-accent-border bg-accent-faint text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {label}
-    </button>
-  );
-
   return (
     <div ref={root}>
-      <div
-        role="group"
+      <SegmentedControl
+        name="sign-in-way"
         aria-label={t("waysLabel")}
-        className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1"
-      >
-        {option("password", t("wayPassword"))}
-        {option("code", t("wayCode"))}
-      </div>
+        value={way}
+        onValueChange={(value) => choose(value as SignInWay)}
+        className="mt-6 grid w-full"
+        options={[
+          { value: "password", label: t("wayPassword"), icon: <LockIcon /> },
+          { value: "code", label: t("wayCode"), icon: <EnvelopeIcon /> },
+        ]}
+      />
       {way === "password" ? (
         <>
           <SignInForm locale={locale} next={next} initialState={{ email, error: null }} />

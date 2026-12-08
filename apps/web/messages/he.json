@@ -79,6 +79,11 @@
     "showPassword": "הצגת הסיסמה",
     "hidePassword": "הסתרת הסיסמה"
   },
+  "AuthEditorial": {
+    "headline": "העסק שלכם.",
+    "headlineAccent": "מונע בבינה מלאכותית.",
+    "description": "ניהול, אוטומציה וצמיחה לעסק — הכול במקום אחד."
+  },
   "SignInCode": {
     "waysLabel": "דרך התחברות",
     "wayPassword": "סיסמה",
