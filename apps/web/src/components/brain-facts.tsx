@@ -8,13 +8,15 @@ import { detailsPath, filledIn, SECTIONS, type Section } from "../business/secti
 import { getPathname } from "../i18n/navigation";
 import { EntryValue, useEntryName } from "./entry-value";
 import { FactSearch, type SearchSection } from "./fact-search";
-import { CELL, FactsTable } from "./facts-table";
+import { CELL, FactsTable, STICKY } from "./facts-table";
 import { FACTS_ID, LINK } from "./overview-parts";
 import { ScrollRow } from "./scroll-row";
 import { FactSource } from "./source-line";
 import { StatusPill } from "./status-pill";
 
-// What the receptionist knows: a menu of the sections and one section at a time, as the design's table (Knowledge:
+// What the receptionist knows: a menu of the sections (beside the table from 1280 px; above it, as a row of chips that
+// scrolls, below that, where the sidebar leaves too little room for both) and one section at a time, as the design's
+// table (Knowledge:
 // fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so; the
 // source is said only when it is not the owner's own word.
 
@@ -48,9 +50,16 @@ function Fact({
   const named = fact.id !== null;
   const ownWord = origin === null && fact.source === "owner";
   return (
-    <tr className="border-t transition-[background-color] hover:bg-background">
+    <tr className="border-t group/fact transition-[background-color] hover:bg-background">
       {named && (
-        <th scope="row" className={cn(CELL, "w-[28%] font-medium wrap-anywhere")}>
+        <th
+          scope="row"
+          className={cn(
+            CELL,
+            STICKY,
+            "bg-card font-medium wrap-anywhere transition-[background-color] group-hover/fact:bg-background",
+          )}
+        >
           {href ? (
             <a
               href={href}
@@ -66,7 +75,7 @@ function Fact({
       <td colSpan={named ? 1 : 2} className={cn(CELL, "min-w-0 wrap-anywhere")}>
         <EntryValue {...fact} />
       </td>
-      <td className={cn(CELL, "w-[24%]")}>
+      <td className={CELL}>
         {!ownWord && <FactSource source={fact.source} origin={origin} name={name} />}
       </td>
     </tr>
@@ -87,8 +96,8 @@ function SectionMenu({
 }) {
   const t = useTranslations("Details");
   return (
-    <nav aria-label={t("sectionsLabel")} className="min-w-0 md:sticky md:top-4">
-      <ScrollRow className="flex gap-1.5 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
+    <nav aria-label={t("sectionsLabel")} className="min-w-0 xl:sticky xl:top-4">
+      <ScrollRow className="flex gap-1.5 overflow-x-auto xl:flex-col xl:gap-0.5 xl:overflow-visible">
         {SECTIONS.map((section) => {
           const count = shownFacts(section, brain).length;
           const here = section === current;
@@ -98,10 +107,10 @@ function SectionMenu({
                 href={viewHref(page, "facts", section)}
                 aria-current={here ? "page" : undefined}
                 className={cn(
-                  "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap transition-[color,background-color,border-color] max-md:border",
+                  "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap transition-[color,background-color,border-color] max-xl:border",
                   here
-                    ? "bg-accent font-medium text-primary max-md:border-accent-border"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground max-md:bg-card",
+                    ? "bg-accent font-medium text-primary max-xl:border-accent-border"
+                    : "text-muted-foreground hover:bg-secondary hover:text-foreground max-xl:bg-card",
                 )}
               >
                 {t(`sections.${section}.title`)}
@@ -186,7 +195,7 @@ export function BrainFacts({
       <h2 id={FACTS_ID} tabIndex={-1} className="sr-only">
         {t("sectionsTitle")}
       </h2>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start">
         <SectionMenu page={page} brain={brain} current={current} waiting={waiting} />
         <FactSearch sections={all}>
           <Card className="p-0">

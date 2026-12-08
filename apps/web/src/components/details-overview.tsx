@@ -215,12 +215,15 @@ export function DetailsOverview({
 
   return (
     <main className="flex flex-col gap-5">
-      <PageHeader
-        title={t("title")}
-        description={edits ? t("intro") : t("readOnly")}
-        actions={<VersionBar business={business} live={live} warning={warning} />}
-        className="[&>div:last-child]:max-sm:w-full"
-      />
+      {/* The kit's page header, with the version bar beside it: under it, as wide as the page, on a phone. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <PageHeader
+          title={t("title")}
+          description={edits ? t("intro") : t("readOnly")}
+          className="min-w-0 flex-[1_1_20rem]"
+        />
+        <VersionBar business={business} live={live} warning={warning} />
+      </div>
       <DraftBanner live={live} />
       <Stats page={page} stats={stats} />
       <Tabs
