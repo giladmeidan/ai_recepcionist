@@ -74,7 +74,7 @@ INJECTED = "injected"
 CASSETTE_NAMES = (ORDINARY, INJECTED)
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change (T211 step 4: `make record-preferences`, the orchestrator's go).
-PENDING_RECORDING: frozenset[str] = frozenset({ORDINARY, INJECTED})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 SALON = "מספרת דנה"
