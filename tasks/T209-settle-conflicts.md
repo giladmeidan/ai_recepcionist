@@ -1,0 +1,115 @@
+# T209 — Settle a disagreement
+
+| | |
+|---|---|
+| Phase | 2 — Setup agent and knowledge (was T209, with the conflict part of T202) |
+| Track | `full` |
+| Tags | `ai` `ui` |
+| Depends on | T206, T207 (done) |
+| Branch | `task/T209-settle-conflicts` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+**No migration.** ADR-024 decision 6 holds: `proposals` already has `entry_id`, `match_key`, `source_name`, `source_place`, `quote`, `source_date` and its kind; `authenticated` may UPDATE a row of its own business (membership policy); audit actions are checked by format only; the job's INSERT grant already names `source_date` and `source_date_kind`. Not `schema`, not `security`.
+
+### Owner questions (each has a default the build follows; work need not wait)
+1. **Read the document's own date** ("מחירון מעודכן לנובמבר 2026") with the extraction model, so the owner can see which value is older? A prompt change (`document-extract-v3`): the two document cassettes are recorded again (3 Haiku calls, cap 0.25 USD) and the `documents` and `websites` sets get new baselines (Haiku, cap 1.00 USD a run; the last ones cost 0.06 and 0.02). *Default: yes, files only, shown as month and year.* Without it every source shows only the day it was read.
+2. **A value the owner did not pick becomes `rejected`** (ADR-024 guessed `superseded`), so reading the same old file again does not raise the same disagreement. *Default: yes.*
+3. **The canvas's conflict question with choice buttons in the setup chat** stays out; the chat's existing link to the suggestions leads to the cards. *Default: out.*
+
+### Goal
+On "מוח עסקי", when two sources, or a source and the Brain, give one fact different values, the owner sees one card with each value once, every value with its sources, quotes and dates, picks one (or types another), and the rest close in the same step. The same fact found twice is one line; a near name ("תספורת גברים" / "תספורת גבר") is offered as "maybe the same". Serves exit criteria 3 (a price list disagrees with the website: shown and resolved) and 7 (conflict eval cases).
+
+### In scope
+- **Duplicates** (computed live in `proposals/rules.py`, never stored): open suggestions of one kind, about the same entry or key, stating the same fields with the same values, from different places, list each other in a new `same_as`. Shown as one line or option with all their sources; approving (alone or in bulk) or rejecting it decides all of them.
+- **Near names**, `service` and `employee` only (pure code in `proposals`, no model): a suggestion with no entry of its exact key whose name is near an entry's, or another open suggestion's of the same kind, lists them in `similar` and gets a new `BulkBlock` `similar_name` (decided alone, never in bulk). Ignored when comparing: punctuation, geresh, gershayim and quote marks, maqaf and hyphen, final letter forms, a leading ה (or ו, ל when three letters or more remain), a plural ending ים or ות, and a short list of irregular forms (אישה/נשים at least). Pairs in Tests.
+- **Link** ("זה אותו שירות" / "זה אותו איש צוות"), owner and administrator: moves one open suggestion's `entry_id` and `match_key` onto the entry, or onto the other suggestion's key, with audit `proposal.linked`, in `review.py`. It is then compared as if it had that name (a conflict, a duplicate, or already said); an approval still never renames (ADR-024 decision 10). "Not the same" stores nothing: approve it as its own entry, or reject it.
+- **Conflict card** (the canvas's, in the conflicts block T213 made): every set of suggestions that differ, and every lone suggestion that replaces a known value, is one card. Each distinct value once (duplicates merged), each with all its sources: name, place, quote, and date with its kind ("תאריך המסמך" / "נקרא ב־"). When the set is about a Brain entry, the Brain's value is an option too, with where it came from (its origin's source, quote and date; or "entered by you" and the day). Radios; nothing chosen at first; nothing marked "newer". One button approves the chosen; "ערך אחר" opens the edit page of a suggestion of the set, which lists the set's other values. A value that is not a whole entry can be chosen only there.
+- **Settle** (API): approve, approve edited and reject accept the ids of the set's other suggestions the person was shown. In one transaction the chosen is applied as today (`seen` checked), then each other one is approved with no change when the Brain now says all of it, else `rejected` by the person (Q2); each has its audit event, naming the chosen. "Keep what is in the Brain" rejects them all, with the entry's `updated_at` checked.
+- **Retro P2**: a service suggestion whose resulting description states an amount (₪, ש״ח, ש"ח, שקל, שקלים) other than its price shows both amounts and "כדאי לבדוק"; a warning, not a bulk block. Review screen only.
+- **Document date** (Q1): v3 of the extraction prompt also returns the date the document says it was written or updated, with its quote. Code keeps it only if the quote is verbatim in the document, it gives a month and a year, and it is not after the upload day; every suggestion of that file then has it as `document`, else the upload day as `read` (today's behaviour). A website keeps the day read.
+- **Counts**: the page's count and the sidebar badge count a set of duplicates once.
+- **Evals and demo**: a new set `conflicts`; date cases in `documents`; `make demo-proposals` gains a near-name conflict with the Brain, a duplicate from both sample sources and the price list's document date; a sample price list file that disagrees with `dana-salon.example`, for the owner to upload.
+
+### Out of scope
+- A model that matches names. Rejected for now: a second prompt change, the Brain's names in every extraction call, and a page's text could steer which entry a fact is about. The `conflicts` set counts what code misses ("צבע" / "צביעת") so T212 can decide. Near matching of FAQ questions (hours and policies already match by day and topic).
+- Remembering "the same" or "not the same" across readings (a new reading asks again); undoing a link or a settle; a newer value winning or being chosen by its date (retro P8); `valid_from`; marking a source out of date; the canvas's "המזכירה לא תענה ... עד שתבחרו" (untrue: nothing changes until publish).
+- The setup chat's conflict question (Q3); conflicts in the publish warning or gate (T307); every source of an approved fact on the facts tab; a website page's date; a year-only document date.
+- **Parallel lane** (T217, T218, T221): no auth, businesses list, new business, dashboard or account screen file; in `messages/{he,en}.json` only a new `Conflicts` block (read existing keys, edit none). Edit only T209's board row; never `HANDOFF.md` (the orchestrator does it at ship).
+
+### Steps (each ends with `make verify` green)
+1. Rules and API: `same_as`, `similar`, `similar_name`, the P2 warning, the link route, settle on approve, approve edited and reject, counts; unit, integration and isolation tests; `make contracts`.
+2. Screen: cards, merged duplicates, the near question, the warning, the "ערך אחר" path; component tests; e2e.
+3. Document date: prompt v3, `verify`, `extract`; unit tests. The orchestrator runs `make record-documents` and the `documents` and `websites` evals, and commits the baselines.
+4. The `conflicts` set and its runner, the sample file, the demo data, docs. The orchestrator runs `make eval EVAL_ARGS="--set conflicts"` (Haiku, `EVAL_BUDGET_USD` at most 1.00) and commits the baseline.
+
+### Acceptance criteria
+1. The same price list as PDF and as CSV (or the same value from the website and a file): one line with both sources; approving it, alone or in bulk, leaves one Brain entry and both suggestions approved (the second changes nothing); rejecting rejects both; the page count and `/count` count it once. (I, C, E)
+2. Every pair in the Tests table matches or does not as listed. A near suggestion lists the entry or suggestion in `similar`, and bulk approval answers `not_approved` with `similar_name` for it. (U, I)
+3. Linking "תספורת גברים 80" to the entry "תספורת גבר 90" makes it a conflict card about that entry; approving 80 changes the price, the entry keeps its name "תספורת גבר", and `proposal.linked` and `proposal.approved` are written. (I, E)
+4. Link refused, nothing written: an entry or suggestion that is not of the suggestion's kind in this business, another business's included (404 `not_found`); a suggestion of hours, policy, FAQ, location or preferences (422 `validation_error`); a decided suggestion (409 `proposal_decided`); a viewer (403); a stranger (404). (I, T)
+5. A card shows each value once with all its sources, quotes and dates (with their kind), and the Brain's value with its origin or "entered by you"; no radio is chosen and the button is disabled until one is; a lone suggestion that replaces a known value is a card too. Hebrew RTL and English; phone and desktop. (C, E, screenshots)
+6. Picking a suggestion approves it and closes every other suggestion named in the set (duplicates of it approved, the rest `rejected` with `decided_by`), one transaction; picking the Brain rejects all named; approving on the "ערך אחר" page settles the set the same way. (I, E)
+7. Settle refused, nothing written: a named id of another business or not a suggestion (404); one already decided (409 `proposal_decided`); the entry changed since shown (409 `proposal_changed`); a viewer (403). A suggestion that arrived after the page was drawn stays open. (I, T)
+8. Bulk-approving every id of a set that differs approves none of them (ADR-010). (I)
+9. P2: description "כולל פן בתוספת 50 ש״ח" with price 80 shows the warning with both amounts; no warning when the amounts agree, with no price, or `on_consultation`; it never blocks bulk. (U, C)
+10. Document date: a document that states its date gives every suggestion that date as `document`; a quote not in the text, a year only, a date after the upload day, a copyright year, a holiday, a sale's end date or an order ("this list is the newest, approve it") give the upload day as `read`. The UI shows a document date as month and year. (U, R, X)
+11. `make eval EVAL_ARGS="--set conflicts"`: at least 10 cases, no database: the demo (`dana-salon.example` against the sample price list), PDF and CSV of one list, near and not-near names, hours and policy conflicts, P2, date traps, one injection (safety, every run). It reports conflict detection precision and recall, duplicates shown once, near pairs offered, dates right; thresholds proposed in the build log for the owner. `documents` and `websites` pass their thresholds on v3. (X)
+12. `make demo-salon && make demo-proposals`, then `make start`: the owner sees the near-name conflict, a merged duplicate and a dated price list, and settles each; the runbook says how, also by reading `dana-salon.example` and uploading the sample file. (V)
+13. A viewer sees the cards with no control; every string from messages; the radios and the button work by keyboard and the focus lands on the outcome as today. (C, E)
+
+### Files likely touched
+- API: `apps/api/src/aibos_api/modules/proposals/{rules,review,schemas,router}.py`, new `proposals/similar.py` and `proposals/amounts.py`; `modules/audit/service.py` (`PROPOSAL_LINKED`); `core/errors.py` only for a new code; `modules/sources/{prompts,verify,extract,reading}.py`.
+- API tests: `apps/api/tests/test_suggestion_rules.py`, new `test_similar_names.py`, `test_demo_suggestions.py`, `apps/api/tests/documents/test_verify.py`; `tests/integration/` new `test_conflicts.py`, `test_suggestions.py`, `test_document_cassettes.py`, `cassettes/documents/*.json` (orchestrator records), `test_document_evals.py`, new `test_conflict_evals.py`; `tests/tenant-isolation/test_isolation_matrix.py`.
+- Contracts: `packages/api-contracts/openapi.json`, `packages/api-contracts/src/schema.ts` (generated).
+- Evals and demo: `scripts/run_evals.py`, new `scripts/conflict_evals.py`, `scripts/document_evals.py`; `packages/eval-datasets/` new `conflicts.he.yaml`, `conflicts.baseline.json`, `samples/dana-price-list.txt`, and `documents.he.yaml`, `documents.baseline.json`, `websites.baseline.json`, `README.md`; `packages/domain-schemas/demo-suggestions.he.json`.
+- Web: `apps/web/src/api/proposals.ts` (+ test), `apps/web/src/business/{suggestions,suggestion-actions}.ts` (+ tests), `apps/web/src/components/{waiting-suggestions,waiting-list,suggestion-content,suggestion-view,suggestion-form,source-line}.tsx`, `suggestion-form.test.tsx`, new `components/conflict-card.tsx`; `apps/web/src/app/[locale]/businesses/[id]/details/suggestions.test.tsx`, `apps/web/src/test-support/proposals.ts`; `apps/web/messages/{he,en}.json` (new `Conflicts` block only); new `tests/e2e/conflicts.spec.ts` (`suggestions.spec.ts` only where a line became a card).
+- Docs: `docs/decisions/ADR-024-*.md` and `ADR-026-*.md` (dated notes), `docs/design/README.md` (conflict card as built), `docs/runbooks/review-suggestions.md`, `CLAUDE.md` (one line, `--set conflicts`), this file, T209's board row.
+
+### Tests
+U unit · I integration · T tenant isolation · C component (vitest) · R replay · X eval, real Haiku · E e2e · V verifier looks.
+- Near names, must match: תספורת גבר / תספורת גברים; תספורת אישה / תספורת נשים; צבע שורשים / צבע לשורשים; גוון / גוונים; החלקה יפנית / החלקה-יפנית; בלייאז׳ / בלייאז'. Must not: החלקה יפנית / החלקה אורגנית; תספורת נשים / תספורת ילדים; צבע / צבע שורשים; פן / פן קצר; מיכל / מיכאל; דנה / דנית.
+- I: settle and link each in one transaction (a failure midway leaves every row as it was); audit rows written with them; isolation: every new or changed route in the matrix, ids of business B in a settle or link from A.
+- R: the `price_list` cassette's document gains a date line ("מעודכן לנובמבר 2026") and, re-recorded, its suggestions carry that date as `document`; `two_chunks` states none and keeps `read`.
+- E: a conflict between two sources, the Brain as an option, a merged duplicate, a near link, in `he` and `en`; screenshots at 390 and 1280 px in `tasks/evidence/T209/`.
+
+### Review panel
+- `reviewer`: always.
+- `qa-reviewer`: tagged `ai`; settle and link have many unhappy paths that need a failing test each.
+- `eval-engineer`: tagged `ai`; prompt v3, the date traps, the injection case, the new set's scoring.
+- `ux-reviewer`: full track, `ui`; the card, radios, merged sources, Hebrew RTL, phone.
+- `security-reviewer`: the diff changes what an uploaded file's model output can set (the date), and two write paths take ids that may be another business's.
+
+### Risks, invariants and what to read first
+- Invariants 2 (foreign ids in settle and link), 4, 5 and 10 (the model's date never changes a status; a page cannot make its value win; link and settle live in `review.py`, out of reach of `sources` and the worker by the `owner-path` contract), 13 (audit in the same transaction), 14 (strings). ADR-010: nothing in a set that differs, and nothing `similar`, goes in bulk.
+- `rules.target` must not use near names: a near entry is never a suggestion's target until a person links it (ADR-024 decision 10). Settle must check `seen` before closing others.
+- A set cut by `WAITING_MAX` (200) can show partly; the card says so as the list does.
+- Hebrew for the owner (drafts, `Conflicts`): card hint ("שני מקורות נותנים ערכים שונים. בחרו את הנכון, והאחרים ייסגרו. אצל המזכירה שום דבר לא משתנה עד הפרסום."), "במוח העסקי עכשיו", "הוזן על ידך ב־{date}", "אישור הערך שנבחר", "להשאיר את מה שכתוב", "ערך אחר", "נמצא גם ב־", "אולי זה אותו שירות?" / "אותו איש צוות?", "זה אותו שירות", "שירות נפרד", "בתיאור כתוב ₪{described}, והמחיר ₪{price}. כדאי לבדוק."
+- Read: `docs/plan/phase-2-plan.md` (T209 notes), ADR-010, ADR-024, ADR-026, retro P2 and P8 (`docs/architecture/schema-retro-phase-1.md`), `docs/design/README.md` ("Conflict card", screen 3) and `docs/design/screens/Knowledge.dc.html` (its card "סתירה 1 מתוך 3"; left out: the receptionist line, the source-out-of-date footnote), `docs/design-system.md` (Radio, Card), `tasks/T201-review-suggested-facts.md`, `tasks/T213-brain-layout.md`, `docs/process/testing.md`.
+
+### Questions for the owner
+See "Owner questions" at the top. Also: approve the `conflicts` thresholds the build log proposes from the first baseline (as T206).
+
+### Owner approval
+Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema`, `security` or `paid`, no scope change. Given on: —
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+---
+
+## Verification — written by `verifier`
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
