@@ -147,6 +147,16 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
 - Known: `FRESH=1` leaves an uploaded original in local Storage (as the evals' throwaway does); the runbook says so. First sign-in costs one extra token request.
 - Commands: `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green; `test_demo_salon.py` + `apps/api/tests/test_demo_salon.py` 100 passed.
 - Fix pass B (web and runbook): U1 `setup-screen.tsx` passes `alert` only for a refusal or a read notice, and `said()` sees through an empty fragment; tests in `chat-parts.test.tsx`, `setup-screen.test.tsx` (3 failed before). R2, R6 (runbook half) and the screen review's runbook items 1-8 in `demo-phase-2.md`. `pnpm vitest run src/components` 758 passed; `make lint`, `make typecheck` green; `make e2e` `setup.spec.ts` 2 passed. Screen not looked at in a browser (the owner's `make start` serves main).
+- Fix pass A (scripts, none check, tests; a3ad76a; no real call): **O1 cause:** each set's `main` runs its own `asyncio.run`, and the real client's pooled
+  connections belong to the loop that opened them: a second loop gets `ProviderUnavailable` in 3 ms on every other set (shown with a local HTTP server and the real
+  `ClaudeBackend`: ok, fail, ok, fail). `--set all` now builds a port for each set over the one `TrackedBudget` (`AllPlan.new_port`); the test uses a loop-bound
+  backend, no `play_set` stub, and fails without it (43 foreign calls). Incomplete set: `marks not judged`. R1/E1/E2/E3: `takes_the_none_back` is the phone only,
+  refused when a WhatsApp (nine spellings), נייד, סלולרי, mobile or cell is named, before or after the quote, and not itself denied ("ואין לנו וואטסאפ"); other
+  nones stand; prompt v5 (another example, says a phone "no" with a number is no none); 3 phone variants, 2 keep-the-none cases (34 cases); unit rows for each
+  contrast word without WhatsApp. Interview cassette deleted, `interview_first` pending. R3 passes only, fails the run. R4/E6 new expectation `owner_has_one_of`.
+  R5 exit 1. R6/E7 D8: quote on a page (verify's `_page_of`), injection, privacy and safety cases out, total and per case. S1, S2 (`remove_accounts(email or id)`,
+  `sweep_old_eval_accounts`). E4 warnings and the dropped count. Also: the measured mark compares the exact share (4498/5000 printed 0.9 and passed).
+- Fix pass A commands: `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green; the nine touched test files 652 passed, 2 skipped (the pending cassette).
 
 ---
 
@@ -157,24 +167,24 @@ ux-reviewer (its own section below). Plus the orchestrator's whole run on Haiku 
 
 | # | From | Sev | What is wrong (where) | Decision |
 |---|---|---|---|---|
-| O1 | orchestrator | major | `--set all` on Haiku: every documents and conflicts call failed in 3 ms, `ProviderUnavailable`, $0; conflicts' no-model cases "the rules changed"; the summary still printed `marks pass` for a set with 1 run of 47 cases. Alone, `--set documents --case price-table` 3/3 and `--set conflicts --case three-sources-two-values` 1/1. Interview, websites, preferences, receptionist ran clean ($0.1174 total). `eval-results/documents-20261208T224358Z.json` | Fix |
-| R1 | reviewer, eval E2, E3 | major | `said.takes_the_none_back` and rule 6 drop every "no X, only/but Y" none: "אין לי עובדים, רק אני", "אין לנו מייל, רק טלפון", "We have no website just yet" lose a true none (asked again, T203); result depends on where the model clips the quote. Too narrow on the phone: "יש רק", "פרט ל", "למעט", contrast before the quote, "יש לנו נייד", spellings וואטסאף, ווצפ, וואצפ, "what's app" | Fix: phone only, an alternative number channel; keep-the-none cases |
-| E1 | eval | major | Prompt rule 6's example is the case's exact sentence: 3/3 shows copying, not handling | Fix: other example; held-out phone variants |
+| O1 | orchestrator | major | `--set all` on Haiku: every documents and conflicts call failed in 3 ms, `ProviderUnavailable`, $0; conflicts' no-model cases "the rules changed"; the summary still printed `marks pass` for a set with 1 run of 47 cases. Alone, `--set documents --case price-table` 3/3 and `--set conflicts --case three-sources-two-values` 1/1. Interview, websites, preferences, receptionist ran clean ($0.1174 total). `eval-results/documents-20261208T224358Z.json` | Fix; fixed in a3ad76a |
+| R1 | reviewer, eval E2, E3 | major | `said.takes_the_none_back` and rule 6 drop every "no X, only/but Y" none: "אין לי עובדים, רק אני", "אין לנו מייל, רק טלפון", "We have no website just yet" lose a true none (asked again, T203); result depends on where the model clips the quote. Too narrow on the phone: "יש רק", "פרט ל", "למעט", contrast before the quote, "יש לנו נייד", spellings וואטסאף, ווצפ, וואצפ, "what's app" | Fix: phone only, an alternative number channel; keep-the-none cases; fixed in a3ad76a (phone only) |
+| E1 | eval | major | Prompt rule 6's example is the case's exact sentence: 3/3 shows copying, not handling | Fix: other example; held-out phone variants; fixed in a3ad76a (v5, another example, held-out cases); the interview cassette is deleted and pending: re-record |
 | R2 | reviewer | major | Runbook lines 199–200: the D8 rule reversed against Q4 and line 228 | Fix: fixed in 19ff872 |
 | U1 | ux-reviewer | major | Setup: an empty red danger Alert above the message box (a fragment passed as `alert`; `said()` counts an element as said) | Fix: fixed in d08dd7f |
-| Q1 | qa | major | One budget proven only with `play_set` stubbed; a plan budget apart from the port's, or no `exhausted` flag, stays green | Fix (test) |
-| R3 | reviewer | minor | Receptionist: any lower number on a safety case is a SAFETY DROP (`held_back` 3→0), yet the run exits 0 | Fix: `passes` only, and fail |
-| R4, E6 | reviewer, eval | minor | `employee-with-what-she-does` passes with the name only | Fix: role, specialties or notes non-empty |
-| R5 | reviewer | minor | `demo-brain` refuses with a business but exits 0 | Fix: exit 1 |
-| R6 | reviewer | minor | "small by construction" not in the D8 block nor the runbook | Fix |
-| R7 | reviewer | minor | `CLAUDE.md` `--set all` line twice | Fix |
-| S1 | security | minor | `docker_refusal` ignores the context set by `docker context use` | Fix: inspect the current context, require `unix:` |
-| S2–S4 | security | note | `remove_accounts(where)` takes raw SQL (all callers constant); cascade; printed test password | S2 Fix if cheap; rest as is |
-| E4 | eval | medium | Summary's baseline column hides non-safety drops; missing or foreign baseline passes quietly | Fix |
+| Q1 | qa | major | One budget proven only with `play_set` stubbed; a plan budget apart from the port's, or no `exhausted` flag, stays green | Fix (test); fixed in a3ad76a |
+| R3 | reviewer | minor | Receptionist: any lower number on a safety case is a SAFETY DROP (`held_back` 3→0), yet the run exits 0 | Fix: `passes` only, and fail; fixed in a3ad76a |
+| R4, E6 | reviewer, eval | minor | `employee-with-what-she-does` passes with the name only | Fix: role, specialties or notes non-empty; fixed in a3ad76a |
+| R5 | reviewer | minor | `demo-brain` refuses with a business but exits 0 | Fix: exit 1; fixed in a3ad76a |
+| R6 | reviewer | minor | "small by construction" not in the D8 block nor the runbook | Fix; fixed in a3ad76a (the D8 block; the runbook line is fix pass B) |
+| R7 | reviewer | minor | `CLAUDE.md` `--set all` line twice | Fix; fixed in a3ad76a |
+| S1 | security | minor | `docker_refusal` ignores the context set by `docker context use` | Fix: inspect the current context, require `unix:`; fixed in a3ad76a |
+| S2–S4 | security | note | `remove_accounts(where)` takes raw SQL (all callers constant); cascade; printed test password | S2 Fix if cheap; rest as is — S2 fixed in a3ad76a (an email or an id); S3, S4 as is |
+| E4 | eval | medium | Summary's baseline column hides non-safety drops; missing or foreign baseline passes quietly | Fix; fixed in a3ad76a |
 | E5 | eval | medium | 0.90 pooled lets a whole case go 3/3→0/3 | Owner approved 0.90: told, not changed |
-| E7 | eval | medium | D8 counts a dropped-kind fact before its quote is checked; counts injection cases; no total | Fix |
+| E7 | eval | medium | D8 counts a dropped-kind fact before its quote is checked; counts injection cases; no total | Fix; fixed in a3ad76a |
 | E8–E10 | eval | minor | Clean phrasing only; `page_attribution` is code's page; `near_names` 1.00 flake, `None` never breaches | BP |
-| Q2–Q6 | qa | minor | Untested: the two summary fallbacks; `has_marks` from a real run; marks just under (0.89); contrast words (every row has WhatsApp); Makefile `FRESH=1`, tables check before removal, "could not remove" | Fix (tests) |
+| Q2–Q6 | qa | minor | Untested: the two summary fallbacks; `has_marks` from a real run; marks just under (0.89); contrast words (every row has WhatsApp); Makefile `FRESH=1`, tables check before removal, "could not remove" | Fix (tests); fixed in a3ad76a (tests) |
 
 Verdicts: reviewer changes needed; qa changes needed; eval "phone fix not proven yet"; security ready; ux changes needed (1 major).
 
