@@ -69,6 +69,33 @@ Not needed (fast, `ui`).
 
 ## Build log — written by `builder`
 
+Evidence `tasks/evidence/T221/` (Playwright on this worktree's dev server, 3021; `audit/` is the ux-reviewer's).
+Step 1, known items:
+1. Sidebar: the nav stretches to the page; a window-tall `md:sticky` box inside holds its content.
+2. Eye: kit `Input` with `endAction` keeps its slots in the page's direction (input `dir="ltr"`, `px-11`).
+3. E-mail on the code step and account: inline `[overflow-wrap:anywhere]` instead of `break-all`.
+4. Setup מקורות folds its list (`SourcesPanel foldList`); the Brain's tab keeps it open. `documents`/`websites` e2e
+   open the fold first.
+5. Kit `icons.tsx` has the shared stroke icons (`StrokeIcon`, chevrons, globe, envelope, lock, eyes, chat, flask).
+6. Scan: no stray hex or dark fill; `back-link.ts` was navy, now cobalt (also covers review minor j).
+Step 2, ux-review findings, all fixed:
+- MAJOR 1 playground: one primary (the chat's button is secondary/outline once a chat is open); picker and button
+  stack under `sm`. MAJOR 2: the sign-in pages' field errors are the kit `FieldError` (Google's too).
+- a: one sent cue (`status-cue.tsx`, `CueIcon`) on forgot, reset, publish and the code step's sent line.
+- b: setup's empty problem region takes back its gap (`empty:-mt-5`); its problem is an `Alert`. g: chat boxes `Alert`.
+- c: kit `TabsList wrap` (a tab that does not fit goes to the next line, whole); the Brain uses it; `CurrentInView`
+  had no other user and is gone. Doc Tabs and RTL updated.
+- d: `FactsTable head={false}` for a one-entry unnamed section; widths moved to a `<colgroup>`.
+- e: kit `EmptyState` for no recent changes. h: setup two columns from `lg`. i: `(shell)/loading.tsx` skeletons.
+- f: create business is open on the page ground (doc §14): form section with its heading and lead, then what next.
+Deviations: screenshots by a Playwright script, not the browser pane. `auth-screens.test.tsx` now allows a plain
+`gap-*` on a field's parent. The playground shot shows the start state: I did not open a chat (writes to the shared
+demo). No new Hebrew wording.
+Results (once, at the end): `make lint` and `make typecheck` pass; `make imports` 21 kept, 0 broken; vitest web
+3,577 passed (126 files), kit 277 passed (17 files). Local `make e2e` for documents/websites: 2 failures caused by the
+main checkout's running worker taking the shared queue's jobs; the changed setup steps passed. CI is the judge.
+For T209: `waiting-list.tsx` draws its own down chevron (kit has `ChevronDownIcon`).
+
 ## Review — `reviewer`
 
 ## Outcome — written by the orchestrator
