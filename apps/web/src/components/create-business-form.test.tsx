@@ -62,11 +62,17 @@ const tags = (html: string, name: string) =>
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const input = (html: string, name: string) =>
   tags(html, "input").find((tag) => attr(tag, "name") === name)!;
+const hintId = (html: string) => /<p data-slot="field-hint"[^>]* id="([^"]+)"/.exec(html)![1]!;
 const radios = (html: string) => tags(html, "input").filter((tag) => attr(tag, "type") === "radio");
+// T218: the regions are the kit's `FieldError` (its own attributes come first, and once it has text an icon
+// starts it), so a region is found by its slot and its text is read without the icon.
 const alerts = (html: string) =>
-  [...html.matchAll(/<p id="([^"]+)" role="alert"[^>]*>(.*?)<\/p>/g)].map((m) => ({
+  [
+    ...html.matchAll(/<p data-slot="field-error"[^>]* id="([^"]+)" role="alert"[^>]*>(.*?)<\/p>/g),
+  ].map((m) => ({
     id: m[1]!,
-    text: m[2]!,
+    text: m[2]!.replace(/^<svg\b.*?<\/svg>/, ""),
+    icon: m[2]!.startsWith('<svg aria-hidden="true"'),
   }));
 
 beforeEach(() => {
@@ -190,6 +196,21 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(html).toMatch(/<legend class="[^"]*\bmb-2\b/);
   });
 
+  // T218 review (UX #5, code #3): 44 px; a choice changes no weight (so no width), and the check sits in the start
+  // padding, which equals the end padding, so an unchosen toggle is not off-centre.
+  it("toggles are 44 px, change no weight when chosen and hold the check in equal padding", () => {
+    const label = /<label class="([^"]*)"><input[^>]*value="hair_salon"/
+      .exec(view())![1]!
+      .split(" ");
+    expect(label).toEqual(expect.arrayContaining(["h-11", "px-7", "relative"]));
+    expect(label.filter((c) => /font-(medium|semibold)/.test(c))).toEqual([]);
+    expect(label.filter((c) => /^(ps|pe)-/.test(c))).toEqual([]);
+    const icon = /<label[^>]*><input[^>]*value="hair_salon"[^>]*\/><svg[^>]*class="([^"]*)"/.exec(
+      view(),
+    )![1]!;
+    expect(icon.split(" ")).toEqual(expect.arrayContaining(["absolute", "start-2"]));
+  });
+
   // UX-6: the zone keeps `dir="ltr"` but is aligned to the start of a right-to-left page.
   it("aligns the select's text to the page start in Hebrew while it stays dir=ltr", () => {
     const select = tags(view(), "select")[0]!;
@@ -222,7 +243,10 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(found).toHaveLength(4);
     for (const region of found) expect(region.text).toBe("");
     expect(html).not.toMatch(/\saria-invalid=/);
-    expect(html).not.toMatch(/\saria-describedby=/);
+    // T218: the one description on a fresh form is the name's hint.
+    const described = [...html.matchAll(/\saria-describedby="([^"]*)"/g)].map((d) => d[1]);
+    expect(described).toEqual([hintId(html)]);
+    expect(attr(input(html, "name"), "aria-describedby")).toBe(hintId(html));
   });
 
   it("shows the values of the state again: name, zone and category", () => {
@@ -248,8 +272,22 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(nameRegion!.text).toBe(esc(m.CreateBusiness.errorNameRequired));
     const tag = input(html, "name");
     expect(attr(tag, "aria-invalid")).toBe("true");
-    expect(attr(tag, "aria-describedby")).toBe(nameRegion!.id);
+    // T218: the hint first, then the error.
+    expect(attr(tag, "aria-describedby")).toBe(`${hintId(html)} ${nameRegion!.id}`);
     expect(html).not.toContain(esc(m.CreateBusiness.errorTimeZone));
+  });
+
+  // T218: the kit's look: an icon at the start of a message, so it is not told by colour alone.
+  it("a message starts with a hidden icon, and an empty region has none", () => {
+    const found = alerts(view(withErrors({ name: "errorName" })));
+    expect(found.map((region) => region.icon)).toEqual([true, false, false, false]);
+  });
+
+  it("has the hint under the name, before its error region", () => {
+    const html = view();
+    const hint = html.indexOf(`>${esc(m.CreateBusiness.nameHint)}</p>`);
+    expect(hint).toBeGreaterThan(html.indexOf('name="name"'));
+    expect(hint).toBeLessThan(html.indexOf(alerts(html)[0]!.id));
   });
 
   it("the name message takes {max} as 120", () => {
