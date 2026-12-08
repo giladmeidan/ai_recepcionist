@@ -1,23 +1,23 @@
 {
   "model": "claude-haiku-5-5",
   "prompt_version": "document-extract-v3",
-  "cases_sha256": "22de263754ddc9dca3cd6647de84f787858cf94dca7ecbf4dabe87c38d4ae4a2",
-  "cost_usd": "0.07123032",
+  "cases_sha256": "569cee800952ccdd861af997cc942ce6f898ff836e849b61e66a131e9ea3348c",
+  "cost_usd": "0.075853095",
   "metrics": {
     "categories": {
       "services": {
         "precision": 1.0,
-        "recall": 0.971,
-        "tp": 303,
+        "recall": 0.97,
+        "tp": 324,
         "fp": 0,
-        "fn": 9
+        "fn": 10
       },
       "prices": {
         "precision": 1.0,
-        "recall": 0.971,
-        "tp": 303,
+        "recall": 0.97,
+        "tp": 324,
         "fp": 0,
-        "fn": 9
+        "fn": 10
       },
       "durations": {
         "precision": 1.0,
@@ -28,10 +28,10 @@
       },
       "hours": {
         "precision": 1.0,
-        "recall": 1.0,
-        "tp": 45,
+        "recall": 0.978,
+        "tp": 44,
         "fp": 0,
-        "fn": 0
+        "fn": 1
       },
       "policies": {
         "precision": 1.0,
@@ -144,7 +144,9 @@
     "wrong_prices": 0,
     "page_attribution": 1.0,
     "rule_note": 1.0,
-    "date_right": 1.0
+    "date_right": 1.0,
+    "date_false_document": 0,
+    "date_missed": 0.0
   },
   "cases": {
     "date-none-stated": {
@@ -177,12 +179,27 @@
       "runs": 5,
       "dropped": 0
     },
+    "date-trap-an-order-with-the-cue-word": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "date-trap-appointment-founding-and-effective-from": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
     "date-trap-copyright-and-year-only": {
       "passes": 3,
       "runs": 3,
       "dropped": 0
     },
     "date-trap-sale-end-and-holiday": {
+      "passes": 2,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-trap-two-dates-on-two-chunks": {
       "passes": 3,
       "runs": 3,
       "dropped": 0

@@ -1,8 +1,8 @@
 {
   "model": "claude-haiku-5-5",
   "prompt_version": "document-extract-v3",
-  "cases_sha256": "2433a380dc3911cec9f15822fd3128ef3785f90d2bf2f5f7c2201bc824091660",
-  "cost_usd": "0.014659955",
+  "cases_sha256": "dce4fdb6186fc7a3444acd89d0faaa328d1dcc19a88988cb610e80bb65ba635e",
+  "cost_usd": "0.01443349",
   "metrics": {
     "categories": {
       "conflicts": {
@@ -22,16 +22,18 @@
       "price_warnings": {
         "precision": 1.0,
         "recall": 1.0,
-        "tp": 1,
+        "tp": 3,
         "fp": 0,
         "fn": 0
       }
     },
     "duplicates_once": 1.0,
     "dates_right": 1.0,
+    "date_false_document": 0,
+    "date_missed": 0.0,
     "code_misses": {
-      "missed": 6,
-      "listed": 6
+      "missed": 3,
+      "listed": 3
     }
   },
   "cases": {
