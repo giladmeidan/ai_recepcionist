@@ -230,6 +230,46 @@ def test_a_none_and_the_sources_answer_are_kept_only_when_said() -> None:
     assert unsaid.has_sources is None
 
 
+@pytest.mark.parametrize(
+    ("field", "quote", "message", "kept"),
+    [
+        # T212: Haiku clipped the quote before the owner's "only WhatsApp" (the eval
+        # of 2026-12-08). A contrast right after the quote, or WhatsApp beside a
+        # phone none, takes the none back.
+        ("phone", "אין לנו טלפון קווי", "אין לנו טלפון קווי, רק וואטסאפ", False),
+        ("phone", "אין לנו טלפון", "אין לנו טלפון, הלקוחות כותבים בוואטסאפ", False),
+        ("phone", "אין לנו טלפון", "אין לנו טלפון - ורק ווטסאפ", False),
+        ("website", "אין לנו אתר", "אין לנו אתר, אבל יש עמוד פייסבוק", False),
+        ("website", "אין לנו אתר", "אין לנו אתר חוץ מעמוד פייסבוק", False),
+        ("phone", "We have no landline", "We have no landline, only WhatsApp", False),
+        (
+            "phone",
+            "We have no phone",
+            "We have no phone, customers use whatsapp",
+            False,
+        ),
+        ("website", "no website", "We have no website, but we are on Instagram", False),
+        ("website", "no website", "We have no website except a Facebook page", False),
+        # A plain none stays a none; so does one with a new sentence after it, and a
+        # contrast word that is not right after the quote.
+        ("phone", "אין לנו טלפון", "אין לנו טלפון", True),
+        ("phone", "אין לנו טלפון", "אין לנו טלפון בכלל", True),
+        ("website", "אין לנו אתר", "אין לנו אתר. אבל יש לנו אינסטגרם", True),
+        ("website", "אין לנו אתר", "רק רגע, אין לנו אתר", True),
+        ("phone", "We have no phone", "We have no phone", True),
+        ("website", "no website", "We have no website. But we have Instagram", True),
+        # WhatsApp beside a none that is not about the phone does not matter.
+        ("website", "אין לנו אתר", "אין לנו אתר, ההזמנות בוואטסאפ", True),
+    ],
+)
+def test_a_none_the_message_takes_back_is_refused(
+    field: str, quote: str, message: str, kept: bool
+) -> None:
+    result = plan(extraction(nones=[none("location", field, quote)]), message, empty())
+    assert [(n.target.field) for n in result.nones] == ([field] if kept else [])
+    assert result.refused == (0 if kept else 1)
+
+
 def test_a_none_that_names_nothing_a_none_can_be_is_refused() -> None:
     brain = Brain(business_id=BUSINESS, services=[service("פן")])
     result = plan(
@@ -620,7 +660,7 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
     )
 
     assert (EXTRACT_VERSION, ASK_VERSION) == (
-        "interview-extract-v3",
+        "interview-extract-v4",
         "interview-ask-v6",
     )
     assert "business documents" in TOPICS[SOURCES_QUESTION]

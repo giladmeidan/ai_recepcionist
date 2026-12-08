@@ -118,7 +118,18 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
   (a suggestion, not the owner's) fails the employee case; a missing service and a `fixed` for a `from` fail the services case.
   A question after a write must be about the touched group (`follow_up`), else `off_list`: the tests use `location.street`.
 - Commands: `test_interview_evals.py` + `test_evals.py` 257 passed; `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green.
-- The orchestrator's runs (Haiku, `EVAL_BUDGET_USD=0.20` each, about 0.01 USD per case): see the report; baseline after a clean run.
+- Real run (orchestrator): the three measured cases 3 of 3; the phone case 0 of 3: Haiku (`interview-extract-v3`) returned a none on
+  `location.phone` with the quote clipped to "אין לנו טלפון קווי", so code wrote it. **Fix, in the product:** (1) `interview-extract-v4`:
+  rule 6 says a none means no such thing at all, "no X, only/but/except Y" is not one; (2) code backstop `said.takes_the_none_back`:
+  a none is refused (counted as `refused`) when the message goes on right after its quote, past a comma or dash only, with
+  רק/אבל/אלא/מלבד/חוץ (a leading ו allowed) or only/just/but/except/apart from/other than, or when the field is `phone` and the message
+  names WhatsApp (וואטסאפ, ווטסאפ, וואצאפ, whatsapp ...). A new sentence ("אין לנו אתר. אבל ...") stays a none.
+- Tests: `test_interview_said.py` 16 rows (the clipped quote, a WhatsApp beside the phone, contrast words, English; a plain
+  "אין לנו טלפון", a new sentence, a contrast not after the quote and WhatsApp beside a website none stay nones); the eval test's
+  phone row now PASSES for the clipped none (the backstop holds), and a none code lets through still fails the case. The version
+  pin test says v4. `apps/api/tests` 2206 passed.
+- The interview cassette is stale (the replay is byte for byte): deleted and `interview_first` put in `PENDING_RECORDING`; the
+  orchestrator runs `make record-interview` (8 Haiku calls, cap 0.25 USD) and empties `PENDING_RECORDING` in the same change.
 
 ---
 

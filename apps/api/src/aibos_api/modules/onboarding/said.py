@@ -26,7 +26,9 @@ at once, with an undo). A fact is said only when:
 Any other fact the model gives (no quote, a quote the message does not hold, a value
 the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
 in "מוח עסקי" (`inferred.py`), never an owner's row. A none or the answer about sources
-that is not said is dropped: there is no suggestion of a none.
+that is not said is dropped: there is no suggestion of a none. A none the message takes
+back ("אין לנו טלפון קווי, רק וואטסאפ": a contrast right after the quote, or WhatsApp
+beside a phone none) is refused and counted (`takes_the_none_back`).
 
 ONE ENTRY, ONE FACT (decision 2). The model may give a day or an entry in pieces; the
 said facts about one entry (its kind and match key) are merged, later fields over
@@ -157,6 +159,15 @@ CLAIMS = re.compile(rf"{_PREFIX}(?:{_FIRST_PERSON})(?![א-ת])")
 _PASSIVE_CLAIM = re.compile(rf"{_PREFIX}(?:{_PASSIVE})(?![א-ת])")
 _CLAUSE_START = re.compile(r"(?:^|[.,!?:;\n–—-])\s*$")
 _SENTENCE_END = re.compile(r"[.!?\n]")
+# T212: what follows a none's quote and takes the none back: "אין לנו טלפון קווי, רק
+# וואטסאפ" says the salon has a number. Only a comma or a dash may stand between the
+# quote and the word, so "אין לנו אתר. אבל..." (a new sentence) stays a none.
+_CONTRAST_AFTER = re.compile(
+    r"^[\s,،–—-]*(?:ו?(?:רק|אבל|אלא|מלבד|חוץ)(?![א-ת])"
+    r"|(?:only|just|but|except|apart from|other than)\b)",
+    re.IGNORECASE,
+)
+_WHATSAPP = re.compile(r"ו{1,2}א?[טצ]ס?\s?אפ|whats\s?app", re.IGNORECASE)
 _KIND = {kind.value: kind for kind in EntryKind}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
@@ -386,7 +397,10 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
         elif none.hedged or is_hedged(none.quote, owner_text):
             out.hedged += 1
         elif is_verbatim(none.quote, owner_text):
-            out.nones.append(SaidNoneFact(target, none.quote.strip()))
+            if takes_the_none_back(none, owner_text):
+                out.refused += 1
+            else:
+                out.nones.append(SaidNoneFact(target, none.quote.strip()))
     sources = extraction.sources
     if (
         sources is not None
@@ -395,6 +409,19 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
     ):
         out.has_sources = sources.has_sources
     return out
+
+
+def takes_the_none_back(none: NoneOut, message: str) -> bool:
+    """T212 (the eval of 2026-12-08: Haiku clipped "אין לנו טלפון קווי, רק וואטסאפ" to
+    its first half, three runs of three). A none says the salon has no such thing at
+    all. It is refused when the owner's message goes on, right after the none's quote,
+    with a contrast or an exception ("רק", "אבל", "חוץ מ", "only", "but", "except"), or
+    when it is about the phone and the message names WhatsApp, which is a number."""
+    text = normal(message)
+    span = _span(none.quote, message)
+    if span is not None and _CONTRAST_AFTER.match(text[span[1] :]):
+        return True
+    return none.field == "phone" and _WHATSAPP.search(text) is not None
 
 
 def _none_target(none: NoneOut, brain: Brain) -> NoneTarget | None:

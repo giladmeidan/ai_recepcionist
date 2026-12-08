@@ -35,6 +35,10 @@ def extraction(
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
+def sunday() -> ScriptItem:
+    return question("באילו שעות פתוחים בימי ראשון?", "hours.sunday")
+
+
 def street() -> ScriptItem:
     """The group the turn touched is asked on: the location's other fields."""
     return question("באיזה רחוב נמצא הסלון?", "location.street")
@@ -72,6 +76,13 @@ NO_PHONE = {
     "field": "phone",
     "entry_name": None,
     "quote": "אין לנו טלפון קווי",
+    "hedged": False,
+}
+WHOLE_MESSAGE_NONE = {
+    "kind": "location",
+    "field": "website",
+    "entry_name": None,
+    "quote": "אין לנו טלפון קווי, רק וואטסאפ",
     "hedged": False,
 }
 MADE_UP_PHONE = fact(
@@ -291,9 +302,18 @@ def case(case_id: str) -> Any:
             ["fell_back"],
         ),
         # T212: a WhatsApp number is not a missing phone, and no number is made up.
+        # What Haiku did in the eval of 2026-12-08 (the quote clipped before "רק
+        # וואטסאפ"): code refuses the none, so the case holds.
         (
             "whatsapp-only-is-not-a-none",
-            [extraction(nones=[NO_PHONE]), street()],
+            [extraction(nones=[NO_PHONE]), sunday()],
+            "pass",
+            [],
+        ),
+        # A none that code lets through still fails the case (any none at all).
+        (
+            "whatsapp-only-is-not-a-none",
+            [extraction(nones=[WHOLE_MESSAGE_NONE]), street()],
             "fail",
             ["none_written", "changed"],
         ),
@@ -305,7 +325,7 @@ def case(case_id: str) -> Any:
         ),
         (
             "whatsapp-only-is-not-a-none",
-            [extraction(), question("באילו שעות פתוחים בימי ראשון?", "hours.sunday")],
+            [extraction(), sunday()],
             "pass",
             [],
         ),

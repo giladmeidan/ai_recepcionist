@@ -42,7 +42,7 @@ from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyT
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
-EXTRACT_VERSION = "interview-extract-v3"
+EXTRACT_VERSION = "interview-extract-v4"
 ASK_VERSION = "interview-ask-v6"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
@@ -231,7 +231,11 @@ location, field website). kind is one of location, service, employee, faq, \
 preferences; field names the field, or null for the whole kind ("אין עובדים" is kind \
 employee, field null); entry_name names one service or employee when it is about only \
 that one. Never a none for a weekday (a closed day is hours with is_closed "true"), \
-for a policy (a statement), or for a price.
+for a policy (a statement), or for a price. A none means the salon has no such thing \
+at all. "No X, only Y", "no X, but Y" and "no X except Y" say the salon has something \
+there ("אין לנו טלפון קווי, רק וואטסאפ": the salon has a number, so it is NOT a none \
+on the phone): give no none for it, and copy no part of such a sentence as a none's \
+quote.
 7. "sources": only when the message says whether the salon has a website or \
 business documents. A website counts whatever its state: has_sources true. So do \
 business documents (a price list, a policy sheet, hours, a staff list or questions \
