@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, Card, cn } from "@aibos/ui";
+import { Alert, buttonVariants, Card, cn } from "@aibos/ui";
 import {
   deleteEntryAction,
   saveDetailsAction,
@@ -19,7 +19,6 @@ import {
 import { orUnavailable } from "../business/or-unavailable";
 import { FIELDS } from "./details-fields";
 import { FormContext, PROBLEM } from "./form-fields";
-import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 import { UndoOffer } from "./undo";
 import { useAnswerFocus } from "./use-answer-focus";
@@ -119,9 +118,15 @@ export function DetailsForm({
               {refused?.problem && t(`problems.${refused.problem}`)}
             </p>
             <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
-            <p role="status" className={cn(STATUS_CUE, "not-empty:mt-4")}>
-              {saved && !wasUndone && !pending && t("saved")}
-            </p>
+            {/* Always in the page and empty until a save (a live region that exists is announced reliably); the news
+                in it is the kit's success alert, with its check, like the saved notice of a list. */}
+            <div role="status" className="not-empty:mt-4">
+              {saved && !wasUndone && !pending && (
+                <Alert tone="success">
+                  <p>{t("saved")}</p>
+                </Alert>
+              )}
+            </div>
           </div>
         </fieldset>
       </form>

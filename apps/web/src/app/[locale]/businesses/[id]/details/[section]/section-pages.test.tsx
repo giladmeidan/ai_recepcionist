@@ -319,9 +319,11 @@ describe("the undo of the save that was just made", () => {
   });
 });
 
-it("after a save the form says so", async () => {
+it("after a save the form says so, in the kit's success alert (T220 U3)", async () => {
   form.state = { status: "saved" };
   expect(await draw(SectionPage, "contact")).toMatch(
-    new RegExp(`<p role="status"[^>]*>${he.DetailsForm.saved}</p>`),
+    new RegExp(
+      `<div role="status"[^>]*><div data-slot="alert" data-tone="success".*?<p>${he.DetailsForm.saved}</p>`,
+    ),
   );
 });
