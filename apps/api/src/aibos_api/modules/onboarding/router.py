@@ -316,14 +316,16 @@ async def _body(channel: EventChannel) -> AsyncIterator[bytes]:
 
 async def read_suggestion(
     business_id: UUID, request: Request, scope: UserScopeDep
-) -> Prepared:
+) -> AsyncIterator[Prepared]:
     """The suggestion's long phase, a dependency that runs BEFORE `UserSessionDep`
     opens (as the upload's does, `sources.router`): the model works for seconds and the
     user transaction ends at 4 s. The role is checked first in a short scope (a
-    stranger gets 404, a reader 403, before anything is asked); a model is needed only
-    when there is something to ask."""
+    stranger gets 404, a reader 403, before anything is asked), then the business's one
+    slot is taken (a second press gets 429, T211 review S3) and held until the route is
+    done; a model is needed only when there is something to ask."""
     llm: SinkBinder | None = getattr(request.app.state, "llm", None)
-    return await preferences.prepare(scope, llm, business_id)
+    async with preferences.pressing(scope, business_id):
+        yield await preferences.prepare(scope, llm, business_id)
 
 
 @router.get("/onboarding/preferences-suggestion", responses=BUSINESS_RESPONSES)
@@ -340,6 +342,14 @@ async def get_preference_defaults(
     "/onboarding/preferences-suggestion",
     responses={
         **_WRITE,
+        429: {
+            "model": ErrorEnvelope,
+            "description": (
+                "preferences_suggest_busy: a suggestion for this business is still "
+                "being made. Nothing was asked or written; try again shortly "
+                "(`Retry-After`)."
+            ),
+        },
         502: {
             "model": ErrorEnvelope,
             "description": (

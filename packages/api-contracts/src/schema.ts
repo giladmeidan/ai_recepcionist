@@ -1308,7 +1308,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -5188,6 +5188,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description preferences_suggest_busy: a suggestion for this business is still being made. Nothing was asked or written; try again shortly (`Retry-After`). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

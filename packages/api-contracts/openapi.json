@@ -810,7 +810,8 @@
           "upload_limit",
           "address_invalid",
           "website_in_progress",
-          "model_failed"
+          "model_failed",
+          "preferences_suggest_busy"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -8507,6 +8508,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "preferences_suggest_busy: a suggestion for this business is still being made. Nothing was asked or written; try again shortly (`Retry-After`)."
           },
           "502": {
             "content": {

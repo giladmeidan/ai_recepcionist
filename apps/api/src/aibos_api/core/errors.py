@@ -85,6 +85,8 @@ class ErrorCode(StrEnum):
     # made (502, nothing written; the detail's `type` is the code: model_timeout,
     # budget_exhausted, ...). The owner may press the button again.
     MODEL_FAILED = "model_failed"
+    # T211 review S3: one suggestion at a time per business (429, nothing was asked).
+    PREFERENCES_SUGGEST_BUSY = "preferences_suggest_busy"
 
 
 class ErrorDetail(BaseModel):
