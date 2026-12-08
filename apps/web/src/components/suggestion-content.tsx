@@ -1,6 +1,7 @@
-import { useTranslations } from "next-intl";
+import { Fragment } from "react";
+import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
-import type { Waiting } from "../api/proposals";
+import type { Origin, Waiting } from "../api/proposals";
 import type { AnyEntry, EntryKey } from "../business/entries";
 import { suggestedEntry } from "../business/suggestion-forms";
 import { saysTheSame, statusOf } from "../business/suggestions";
@@ -20,7 +21,8 @@ export function useSuggestionName() {
   return (one: Waiting) => entryName(one.kind, (one.before ?? one.suggested) as EntryKey);
 }
 
-const TONE = { suggested: "warning", incomplete: "warning", conflict: "danger" } as const;
+// Proposed is the quiet tone: amber is kept for what needs a look (T221 audit, note 1).
+const TONE = { suggested: "neutral", incomplete: "warning", conflict: "danger" } as const;
 
 export function SuggestionPill({ one }: { one: Waiting }) {
   const t = useTranslations("Suggestions.status");
@@ -56,11 +58,95 @@ function Labelled({
 
 // Of the kinds whose value is a list of fields, only those that an approval changes: the rest would hide them. The
 // price and the length of a service are one line, which is always there.
-const LISTED: Partial<Record<Waiting["kind"], readonly string[]>> = {
+export const LISTED: Partial<Record<Waiting["kind"], readonly string[]>> = {
   location: ["city", "street", "phone", "email", "website", "arrival_notes"],
   employee: ["role", "specialties", "notes"],
   service: ["description"],
 };
+
+// An entry with some fields left out, to show only what is there to compare.
+const withoutFields = (kind: Waiting["kind"], entry: object, fields: readonly string[]) =>
+  ({
+    kind,
+    entry: { ...entry, ...Object.fromEntries(fields.map((field) => [field, null])) },
+  }) as AnyEntry;
+
+// The fields of a kind that every one of `entries` states alike: not worth showing beside each other. Never all of
+// them for a kind with no price line, which would show nothing.
+export function alikeFields(kind: Waiting["kind"], entries: readonly Record<string, unknown>[]) {
+  const listed = LISTED[kind] ?? [];
+  const alike = listed.filter((field) =>
+    entries.every((entry) => (entry[field] ?? null) === (entries[0]![field] ?? null)),
+  );
+  return kind !== "service" && alike.length === listed.length ? [] : alike;
+}
+
+// What a suggestion says as one option of a card, as it would be in the Brain; `hide` are the fields every option
+// states alike. One that is not a whole entry says what it states.
+export function OptionValue({ one, hide }: { one: Waiting; hide: readonly string[] }) {
+  return (
+    <div className="min-w-0 text-sm">
+      {one.after === null ? (
+        <Incomplete one={one} />
+      ) : (
+        <EntryValue {...withoutFields(one.kind, suggestedEntry(one), hide)} />
+      )}
+    </div>
+  );
+}
+
+// The Brain's own value as the other option of a card.
+export function BrainValue({
+  kind,
+  entry,
+  hide,
+}: {
+  kind: Waiting["kind"];
+  entry: Record<string, unknown>;
+  hide: readonly string[];
+}) {
+  return (
+    <div className="min-w-0 text-sm">
+      <EntryValue {...withoutFields(kind, entry, hide)} />
+    </div>
+  );
+}
+
+// Where the Brain's value came from: the approved suggestion behind it (source, quote, date), or you.
+export function BrainSource({
+  entry,
+  origin,
+  timeZone,
+}: {
+  entry: { source: string; updated_at: string };
+  origin: Origin | null;
+  timeZone: string;
+}) {
+  const t = useTranslations();
+  const format = useFormatter();
+  if (origin !== null) {
+    return (
+      <div className="min-w-0 text-small">
+        <p className="wrap-anywhere">
+          {origin.edited ? (
+            t(`Sources.edited.${origin.source}`)
+          ) : (
+            <SourceName source={origin.source} source_name={origin.source_name} />
+          )}
+        </p>
+        <SourceDetails found={origin} className="mt-1.5" />
+      </div>
+    );
+  }
+  const date = format.dateTime(new Date(entry.updated_at), { dateStyle: "long", timeZone });
+  return (
+    <p className="text-small">
+      {entry.source === "owner"
+        ? t("Conflicts.enteredByYou", { date })
+        : t(`Sources.${entry.source as "website" | "file" | "interview"}`)}
+    </p>
+  );
+}
 
 // Before and after, when there is an entry; a new one is only what it would be. `onPage`: the form beside it has the
 // whole entry, so all of it is here as it is now, also what the approval does not change.
@@ -92,10 +178,7 @@ function Value({ one, edits, onPage }: { one: Waiting; edits: boolean; onPage: b
     (field) => (now[field] ?? null) === (then[field] ?? null),
   );
   const without = (entry: object, fields: readonly string[] = same) =>
-    ({
-      kind,
-      entry: { ...entry, ...Object.fromEntries(fields.map((field) => [field, null])) },
-    }) as AnyEntry;
+    withoutFields(kind, entry, fields);
   const changes = (LISTED[kind] ?? []).filter((field) => !same.includes(field));
   const rest = onPage && same.some((field) => now[field] != null);
   const empty =
@@ -131,12 +214,14 @@ function Value({ one, edits, onPage }: { one: Waiting; edits: boolean; onPage: b
 // A quote can be a whole page of a file: a long one is folded.
 const QUOTE_MAX = 300;
 
-function Found({ one, name }: { one: Waiting; name: string }) {
+// `also`: it is the second place the same value was found in ("also found in").
+export function Found({ one, name, also = false }: { one: Waiting; name: string; also?: boolean }) {
   const t = useTranslations();
   const folded = one.quote !== null && one.quote.length > QUOTE_MAX;
   return (
     <div className="min-w-0 text-small">
       <p className="wrap-anywhere">
+        {also && <span className="text-muted-foreground">{t("Conflicts.alsoIn")}</span>}
         <SourceName source={one.source} source_name={one.source_name} />
       </p>
       {one.confidence && (
@@ -167,41 +252,89 @@ function Found({ one, name }: { one: Waiting; name: string }) {
   );
 }
 
+// Every place one value was found in: the first as it is, each other after "also found in".
+export function Sources({ line, name }: { line: readonly Waiting[]; name: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {line.map((one, index) => (
+        <Found key={one.id} one={one} name={name} also={index > 0} />
+      ))}
+    </div>
+  );
+}
+
+// The warning of retro P2: a description that states an amount other than the price. Never a block.
+export function PriceWarning({ one }: { one: Waiting }) {
+  const t = useTranslations("Conflicts");
+  const format = useFormatter();
+  if (one.kind !== "service" || !one.price_warning) return null;
+  const amount = (value: string) => format.number(Number(value), { maximumFractionDigits: 2 });
+  const { described, price } = one.price_warning;
+  return (
+    <p className="text-small text-warning">
+      {t("priceWarning", { described: amount(described), price: amount(price) })}
+    </p>
+  );
+}
+
 export function SuggestionContent({
   one,
+  also = [],
   name,
   edits,
-  differShown = false,
   onPage = false,
 }: {
   one: Waiting;
+  // The same fact found in other places (T209): one line, all its sources.
+  also?: readonly Waiting[];
   // As its buttons call it.
   name: string;
   // For who can decide.
   edits: boolean;
-  // The suggestions it differs from are beside it, with words of their own.
-  differShown?: boolean;
   // On its own page, beside its form.
   onPage?: boolean;
 }) {
   const t = useTranslations("Suggestions");
-  const reasons = one.blocks.filter((block) => !(differShown && block === "suggestions_differ"));
+  const reasons = one.blocks;
   return (
     <div className="flex flex-col gap-3">
-      <div className={cn("grid gap-x-6 gap-y-3", !differShown && !onPage && "lg:grid-cols-2")}>
+      <div className={cn("grid gap-x-6 gap-y-3", !onPage && "lg:grid-cols-2")}>
         <Value one={one} edits={edits} onPage={onPage} />
-        <Found one={one} name={name} />
+        <Sources line={[one, ...also]} name={name} />
       </div>
+      <PriceWarning one={one} />
       {one.note !== null && (
         <p className="text-small text-muted-foreground">{t(`notes.${one.note}`)}</p>
       )}
       {reasons.length > 0 && (
         <p className="text-small text-warning">
-          {edits && !differShown && !onPage && `${t("alone")} `}
+          {edits && !onPage && `${t("alone")} `}
           {reasons.map((block) => t(`blocks.${block}`)).join(" ")}
         </p>
       )}
     </div>
+  );
+}
+
+// What else a card says of one of its values: the amount warning (P2), the note of a rule with no topic, and why
+// it cannot go in bulk when that is not what the card itself says (a different value, a value replaced, a detail
+// missing: the card shows those).
+const CARD_SAYS = ["suggestions_differ", "replaces_value", "incomplete"];
+export function OptionNotes({ one }: { one: Waiting }) {
+  const t = useTranslations("Suggestions");
+  const reasons = one.blocks.filter((block) => !CARD_SAYS.includes(block));
+  return (
+    <>
+      <PriceWarning one={one} />
+      {one.note !== null && (
+        <p className="text-small text-muted-foreground">{t(`notes.${one.note}`)}</p>
+      )}
+      {reasons.length > 0 && (
+        <p className="text-small text-warning">
+          {reasons.map((block) => t(`blocks.${block}`)).join(" ")}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -255,7 +388,7 @@ const BESIDE: readonly Waiting["kind"][] = ["service", "hours", "policy", "faq"]
 
 // The folded line of a suggestion: what it would make, after what it says now when it changes a value, and where it
 // was found. The arrow points the way the line is read.
-export function SuggestionLine({ one }: { one: Waiting }) {
+export function SuggestionLine({ one, also = [] }: { one: Waiting; also?: readonly Waiting[] }) {
   const t = useTranslations("Suggestions");
   const now = one.before as Record<string, unknown> | null;
   const changes =
@@ -269,14 +402,14 @@ export function SuggestionLine({ one }: { one: Waiting }) {
           </span>
           <span
             aria-hidden="true"
-            className="mx-1.5 inline-block text-subtle-foreground rtl:-scale-x-100"
+            className="mx-1.5 inline-block text-muted-foreground rtl:-scale-x-100"
           >
             →
           </span>
           <span className="sr-only">{t("after")}: </span>
         </>
       )}
-      <span className="text-primary">
+      <span className="text-brand">
         <Short
           kind={one.kind}
           entry={suggestedEntry(one)}
@@ -285,7 +418,12 @@ export function SuggestionLine({ one }: { one: Waiting }) {
       </span>
       <span className="text-small text-muted-foreground">
         {" · "}
-        <SourceName source={one.source} source_name={one.source_name} />
+        {[one, ...also].map((found, index) => (
+          <Fragment key={found.id}>
+            {index > 0 && " + "}
+            <SourceName source={found.source} source_name={found.source_name} />
+          </Fragment>
+        ))}
       </span>
     </>
   );

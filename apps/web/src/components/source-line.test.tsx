@@ -50,3 +50,27 @@ describe.each(["he", "en"] as const)("a suggestion from a website in %s", (local
     expect(out).toContain("&lt;b&gt;x&lt;/b&gt;.example");
   });
 });
+
+// T209: a file that states its own date says it as a month and a year; what was read says the day.
+describe.each([
+  ["he", "תאריך המסמך: נובמבר 2026", "נקרא ב־1 בנובמבר 2026"],
+  ["en", "Document date: November 2026", "Read on November 1, 2026"],
+] as const)("the date of a source in %s", (locale, document, read) => {
+  const draw = (kind: "document" | "read") =>
+    html(
+      locale,
+      <SourceDetails
+        found={found({
+          source: "file",
+          source_place: null,
+          quote: null,
+          source_date: "2026-11-01",
+          source_date_kind: kind,
+        })}
+      />,
+    );
+  it("a document's is the month and the year, a read one's the day", () => {
+    expect(draw("document")).toContain(document);
+    expect(draw("read")).toContain(read);
+  });
+});

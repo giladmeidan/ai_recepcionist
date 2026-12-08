@@ -2,11 +2,12 @@
 
 import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, type AlertTone, buttonVariants, Card, Checkbox, cn, EmptyState } from "@aibos/ui";
+import { Alert, type AlertTone, buttonVariants, Checkbox, cn, EmptyState } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
 import { BULK_MAX, CONFLICTS, type Group } from "../business/suggestions";
+import { ConflictCard, type CardBrain, type CardRow } from "./conflict-card";
 import { StatusPill } from "./status-pill";
 import { SubmitButton } from "./submit-button";
 
@@ -15,27 +16,25 @@ import { SubmitButton } from "./submit-button";
 // live region, as in `undo.tsx`), at the suggestion it was about, or where that was. Whatever holds the message is
 // drawn open, so the focus can reach it (T213: the groups and the suggestions in them fold).
 
-// One suggestion. `pill` and `content` are made on the server (`waiting-suggestions.tsx`).
-type Row = {
-  id: string;
-  // Its name, which no other on the page has: as text, and drawn with only the entry's name in a direction of its own.
-  title: string;
-  shown: React.ReactNode;
-  // What an approval says it was shown.
-  seen: string;
-  // It can be approved as it is; else only after something is filled in.
-  whole: boolean;
+// One line: a fact, and every suggestion that states it (T209). `pill`, `content` and what the card shows of it are
+// made on the server (`waiting-suggestions.tsx`).
+type Row = CardRow & {
   // It may be approved with others: only these can be chosen.
   bulk: boolean;
-  href: string;
+  // Its name as text, and drawn with only the entry's name in a direction of its own (`title` is the text).
+  shown: React.ReactNode;
   pill: React.ReactNode;
   // What it would make and where it was found, on the line that opens it.
   line: React.ReactNode;
   content: React.ReactNode;
+  // Of what kind it is, and the entries and suggestions its name is near: asked about, never assumed.
+  kind: string;
+  similar: { type: "entry" | "suggestion"; id: string; name: string }[];
 };
-// `differ`: the words above suggestions that say different things, and `name` what they are about; null and "" for
-// one on its own.
-type Set_ = { name: string; differ: string | null; rows: Row[] };
+// A card (T209): the Brain's value among its options when it is about an entry, and whether a value may be missing.
+type Card = { brain: CardBrain | null; partial: boolean };
+// `name` is what the suggestions are about, and `card` is set for those that are one card.
+type Set_ = { name: string; card: Card | null; rows: Row[] };
 export type GroupRows = {
   group: Group | typeof CONFLICTS;
   title: string;
@@ -47,6 +46,9 @@ export type GroupRows = {
 // What opens for the keyboard beside the box that was ticked last: from there the bar can be a whole list away.
 const TO_CHOSEN =
   "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:start-5 focus-visible:top-full focus-visible:z-dropdown focus-visible:h-11 focus-visible:bg-background focus-visible:px-4.5";
+
+// The decision that says a near name is the same one.
+const LINK = "link";
 
 const START: DecisionState = { status: "idle" };
 const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
@@ -62,6 +64,8 @@ const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
 );
 
 const rowsOf = ({ sets }: GroupRows) => sets.flatMap((set) => set.rows);
+// Stands where a name goes in a message, so that only the name is drawn in a direction of its own.
+const MARK = "\u2063";
 
 // The tone of what came of a decision: a success (the kit's check mark) only when everything asked went through; some
 // or none of many approved is a warning; one that was already handled, or a rejection, is news; a refusal is danger.
@@ -71,11 +75,14 @@ export function toneOf(state: Exclude<DecisionState, { status: "idle" }>): Alert
     case "manyKept":
       return "danger";
     case "approved":
+    case "settled":
       return "success";
     case "many":
       return state.approved > 0 && state.notApproved.length === 0 ? "success" : "warning";
     case "decided":
     case "rejected":
+    case "brainKept":
+    case "linked":
       return "info";
   }
 }
@@ -88,6 +95,7 @@ function Message({
   titles: Map<string, React.ReactNode>;
 }) {
   const t = useTranslations("Suggestions");
+  const c = useTranslations("Conflicts");
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => message.current?.focus(), [state]);
   if (state.status === "idle") return null;
@@ -101,7 +109,11 @@ function Message({
       {refused ? (
         <p>{t(`problems.${state.problem}`)}</p>
       ) : state.status !== "many" ? (
-        <p>{t(state.status)}</p>
+        <p>
+          {state.status === "settled" || state.status === "brainKept" || state.status === "linked"
+            ? c(state.status)
+            : t(state.status)}
+        </p>
       ) : (
         <>
           <p>{t("approvedMany", { count: state.approved })}</p>
@@ -194,6 +206,7 @@ export function WaitingList({
   groups: GroupRows[];
 }) {
   const t = useTranslations("Suggestions");
+  const c = useTranslations("Conflicts");
   const [answer, action, pending] = useActionState(decide, START);
   const heading = useId();
 
@@ -209,18 +222,24 @@ export function WaitingList({
 
   // Only what may go in bulk can be chosen, and what is gone or may not go any more is not chosen either.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const open = groups
-    .flatMap(rowsOf)
-    .filter((row) => row.bulk)
-    .map((row) => row.id);
+  const rows = groups.flatMap(rowsOf);
+  const open = rows.filter((row) => row.bulk).map((row) => row.id);
   const chosen = open.filter((id) => picked.has(id));
-  const full = chosen.length >= BULK_MAX;
+  // Bulk does not expand duplicates: a line goes with every one of its ids, and one call takes at most BULK_MAX.
+  const sizeOf = (id: string) => rows.find((row) => row.id === id)?.ids.length ?? 1;
+  const used = chosen.reduce((sum, id) => sum + sizeOf(id), 0);
+  const full = used >= BULK_MAX;
   const [last, setLast] = useState("");
   const bar = useRef<HTMLButtonElement>(null);
   // All of `ids` that still fit, or none of them when nothing can be added. `box` is the one that was clicked.
   const toggle = (box: string, ids: string[]) => {
     setLast(box);
-    const add = ids.filter((id) => !picked.has(id)).slice(0, BULK_MAX - chosen.length);
+    let room = BULK_MAX - used;
+    const add = ids.filter((id) => {
+      if (picked.has(id) || sizeOf(id) > room) return false;
+      room -= sizeOf(id);
+      return true;
+    });
     const keep = add.length > 0 ? chosen : chosen.filter((id) => !ids.includes(id));
     setPicked(new Set([...keep, ...add]));
   };
@@ -240,7 +259,7 @@ export function WaitingList({
   // Where the message is: in its suggestion while that is still listed, else after the one that was before it, and
   // above the list when the whole group went or it is about many.
   const state = answer.status === "idle" ? arrived : answer;
-  const titles = new Map(groups.flatMap(rowsOf).map((row) => [row.id, row.shown]));
+  const titles = new Map(rows.flatMap((row) => row.ids.map((id) => [id, row.shown] as const)));
   const message = state.status !== "idle" && <Message state={state} titles={titles} />;
   const about = "id" in state ? state : null;
   const inRow = about !== null && titles.has(about.id);
@@ -250,13 +269,67 @@ export function WaitingList({
   const holds = (one: GroupRows) =>
     group === one || (inRow && rowsOf(one).some((row) => row.id === about?.id));
 
-  // The buttons of one suggestion, and what came of deciding it.
+  // A near name is asked about, never assumed (T209): "is it the same one?", one answer for each entry or suggestion it
+  // is near. Yes links them (nothing is approved: the two are compared next); no is approving it as a detail of its
+  // own, or rejecting it, with the other buttons.
+  const near = (one: Row, inGroup: string, previous: string) => {
+    const kind = one.kind === "employee" ? "employee" : one.kind === "service" ? "service" : null;
+    if (!edits || kind === null || one.similar.length === 0) return null;
+    const around = (key: "similarEntry" | "similarSuggestion", name: string) => {
+      const [before = "", after = ""] = c(key, { name: MARK }).split(MARK);
+      return (
+        <>
+          {before}
+          <bdi>{name}</bdi>
+          {after}
+        </>
+      );
+    };
+    return (
+      <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+        <p className="text-sm font-medium">{c(`${kind}.similar`)}</p>
+        <p className="text-small text-muted-foreground">{c("similarHint")}</p>
+        {one.similar.map(({ type, id, name }) => (
+          <form
+            key={id}
+            action={action}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:*:px-2.5"
+          >
+            <Target businessId={businessId} />
+            <input type="hidden" name="proposal" value={one.id} />
+            <input type="hidden" name="group" value={inGroup} />
+            <input type="hidden" name="previous" value={previous} />
+            <input type="hidden" name="decision" value={LINK} />
+            {type === "entry" ? (
+              <input type="hidden" name="entry" value={id} />
+            ) : (
+              <input type="hidden" name="suggestion" value={id} />
+            )}
+            <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+              {around(type === "entry" ? "similarEntry" : "similarSuggestion", name)}
+            </span>
+            <SubmitButton
+              variant="secondary"
+              disabled={pending}
+              label={c(`${kind}.same`)}
+              pendingLabel={t("approving")}
+              accessibleName={c(`${kind}.sameOf`, { name })}
+            />
+          </form>
+        ))}
+      </div>
+    );
+  };
+
+  // The buttons of one suggestion, and what came of deciding it. The duplicates of a line are decided with it.
   const decision = (one: Row, inGroup: GroupRows, boxed: boolean) => {
     const rows = rowsOf(inGroup);
     const previous = rows[rows.indexOf(one) - 1]?.id ?? "";
+    const asked = one.similar.length > 0 && (one.kind === "service" || one.kind === "employee");
     return (
       <>
         {inRow && about?.id === one.id && message}
+        {near(one, inGroup.group, previous)}
         {edits && (
           <form
             action={action}
@@ -267,6 +340,9 @@ export function WaitingList({
           >
             <Target businessId={businessId} />
             <input type="hidden" name="proposal" value={one.id} />
+            {one.ids.slice(1).map((id) => (
+              <input key={id} type="hidden" name="also" value={id} />
+            ))}
             <input type="hidden" name="seen" value={one.seen} />
             <input type="hidden" name="group" value={inGroup.group} />
             <input type="hidden" name="previous" value={previous} />
@@ -276,9 +352,13 @@ export function WaitingList({
                 value="approve"
                 variant="secondary"
                 disabled={pending}
-                label={t("approve")}
+                label={asked ? c(`${one.kind as "service" | "employee"}.separate`) : t("approve")}
                 pendingLabel={t("approving")}
-                accessibleName={t("approveOf", { name: one.title })}
+                accessibleName={
+                  asked
+                    ? c(`${one.kind as "service" | "employee"}.separateOf`, { name: one.title })
+                    : t("approveOf", { name: one.title })
+                }
               />
             )}
             <a
@@ -320,18 +400,6 @@ export function WaitingList({
         {toChosen(one.id)}
       </>
     );
-
-  // A suggestion that differs from others: all of it, side by side with them, as in the design's conflict card.
-  const option = (one: Row, inGroup: GroupRows) => (
-    <li key={one.id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-4">
-      <div className="flex items-start gap-x-3">
-        <p className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{one.shown}</p>
-        {one.pill}
-      </div>
-      {one.content}
-      {decision(one, inGroup, true)}
-    </li>
-  );
 
   // One suggestion on its own: a line that opens to all of it.
   const line = (one: Row, inGroup: GroupRows) => (
@@ -411,7 +479,12 @@ export function WaitingList({
         >
           <Target businessId={businessId} />
           {chosen.map((id) => (
-            <input key={id} type="hidden" name="proposal" value={id} />
+            <input
+              key={id}
+              type="hidden"
+              name="line"
+              value={rows.find((row) => row.id === id)?.ids.join(",")}
+            />
           ))}
           <div className="min-w-0 flex-1 text-small">
             <p className="font-medium">{t("chosen", { count: chosen.length })}</p>
@@ -432,26 +505,31 @@ export function WaitingList({
           return (
             <div key={one.group} className="flex flex-col gap-3">
               {group === one && afterSet < 0 && message}
-              {one.sets.map((set, index) => (
-                <div key={set.rows[0]!.id} className="flex flex-col gap-3">
-                  <Card className="flex flex-col gap-4 border-destructive/30">
-                    <div>
-                      <h3 className="flex flex-wrap items-center gap-2 text-h3">
-                        <StatusPill tone="danger">{t("status.conflict")}</StatusPill>
-                        <bdi className="wrap-anywhere">{set.name}</bdi>
-                      </h3>
-                      <p className="mt-1 text-sm font-medium text-destructive">{set.differ}</p>
-                      <p className="text-small text-muted-foreground">
-                        {t(edits ? "differHint" : "differHintReadOnly")}
-                      </p>
-                    </div>
-                    <ul className="grid gap-3 lg:grid-cols-2">
-                      {set.rows.map((r) => option(r, one))}
-                    </ul>
-                  </Card>
-                  {after(one, index, (node) => node)}
-                </div>
-              ))}
+              {one.sets.map((set, index) => {
+                const previous = one.sets[index - 1]?.rows.at(-1)?.id ?? "";
+                return (
+                  <div key={set.rows[0]!.id} className="flex flex-col gap-3">
+                    <ConflictCard
+                      name={set.name}
+                      rows={set.rows}
+                      brain={set.card?.brain ?? null}
+                      partial={set.card?.partial ?? false}
+                      edits={edits}
+                      action={action}
+                      pending={pending}
+                      target={<Target businessId={businessId} />}
+                      where={{ group: one.group, previous }}
+                      message={
+                        inRow &&
+                        set.rows.some((row) => row.ids.includes(about?.id ?? "")) &&
+                        message
+                      }
+                      link={(row) => near(row, one.group, previous)}
+                    />
+                    {after(one, index, (node) => node)}
+                  </div>
+                );
+              })}
             </div>
           );
         }

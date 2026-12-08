@@ -66,8 +66,9 @@ export function SourceDetails({ found, className }: { found: Found; className?: 
       {day && (
         <p>
           {t(kind === "document" ? "document" : "read", {
+            // A document says its month and year, not a day (T209); a day read is a day.
             date: format.dateTime(new Date(`${day}T00:00:00Z`), {
-              dateStyle: "long",
+              ...(kind === "document" ? { year: "numeric", month: "long" } : { dateStyle: "long" }),
               timeZone: "UTC",
             }),
           })}

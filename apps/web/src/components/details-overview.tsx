@@ -11,6 +11,7 @@ import {
   type View,
 } from "../business/details-view";
 import { canEdit, canPublish } from "../business/labels";
+import { lineCount } from "../business/suggestions";
 import type { Review } from "../business/load";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
@@ -200,7 +201,7 @@ export function DetailsOverview({
     ...(waiting === null
       ? []
       : ([
-          { key: "waiting", view: "suggestions", value: waiting.length, more: proposals!.more },
+          { key: "waiting", view: "suggestions", value: lineCount(waiting), more: proposals!.more },
           { key: "conflicts", view: "suggestions", value: conflictCount(waiting) },
         ] as const)),
   ];
@@ -222,7 +223,7 @@ export function DetailsOverview({
         page={page}
         view={view}
         counts={{
-          suggestions: waiting?.length ?? null,
+          suggestions: waiting === null ? null : lineCount(waiting),
           facts,
           changes: proposals?.changes.length ?? null,
           sources: null,

@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   approveProposal: vi.fn(),
   rejectProposal: vi.fn(),
   approveMany: vi.fn(),
+  linkProposal: vi.fn(),
 }));
 vi.mock("../api/proposals", () => api);
 const next = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -37,9 +38,17 @@ const decide = (decision: string, fields: Record<string, string> = {}) =>
     { status: "idle" },
     formData({ decision, proposal: ONE, seen: SEEN, ...where, ...fields }),
   );
-const many = (...ids: string[]) => {
+// Each argument is a line: the ids of the suggestions that state the same thing, which go together.
+const many = (...lines: string[][]) => {
   const data = formData({ decision: "many" });
-  for (const id of ids) data.append("proposal", id);
+  for (const line of lines) data.append("line", line.join(","));
+  return decideAction({ status: "idle" }, data);
+};
+const THREE = proposalId(3);
+const ENTRY = "66666666-6666-4666-8666-666666666666";
+const withAlso = (decision: string, also: string[], fields: Record<string, string> = {}) => {
+  const data = formData({ decision, proposal: ONE, seen: SEEN, ...where, ...fields });
+  for (const id of also) data.append("also", id);
   return decideAction({ status: "idle" }, data);
 };
 const details = `/en/businesses/${ID}/details`;
@@ -54,8 +63,8 @@ beforeEach(() => {
 
 describe("decideAction on one", () => {
   it.each([
-    ["approve", "approved", api.approveProposal, ["tok", ID, ONE, SEEN]],
-    ["reject", "rejected", api.rejectProposal, ["tok", ID, ONE]],
+    ["approve", "approved", api.approveProposal, ["tok", ID, ONE, SEEN, null, []]],
+    ["reject", "rejected", api.rejectProposal, ["tok", ID, ONE, { alsoClose: [] }]],
   ])("%s: once, and the page is drawn again", async (decision, status, call, args) => {
     expect(await decide(decision)).toEqual({ status, id: ONE, ...where });
     expect(call.mock.calls).toEqual([args]);
@@ -98,13 +107,113 @@ describe("decideAction on one", () => {
   });
 });
 
+// T209: the others of a set go along, and the person is told it was settled.
+describe("decideAction on a set", () => {
+  it("approving with the others of its set closes them in the same call, and says it was settled", async () => {
+    expect(await withAlso("approve", [TWO, THREE])).toEqual({
+      status: "settled",
+      id: ONE,
+      ...where,
+    });
+    expect(api.approveProposal.mock.calls).toEqual([["tok", ID, ONE, SEEN, null, [TWO, THREE]]]);
+    expect(next.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejecting a line of duplicates sends the others with it and says rejected", async () => {
+    expect(await withAlso("reject", [TWO])).toEqual({ status: "rejected", id: ONE, ...where });
+    expect(api.rejectProposal.mock.calls).toEqual([["tok", ID, ONE, { alsoClose: [TWO] }]]);
+  });
+
+  it("keeping what the Brain says rejects all of the set, with the entry as it was seen", async () => {
+    expect(await withAlso("keep", [TWO])).toEqual({ status: "brainKept", id: ONE, ...where });
+    expect(api.rejectProposal.mock.calls).toEqual([
+      ["tok", ID, ONE, { alsoClose: [TWO], seen: SEEN }],
+    ]);
+  });
+
+  it("a set that was changed since it was shown stays as it was, and says so", async () => {
+    api.rejectProposal.mockResolvedValue({ status: "refused", reason: "changed" });
+    expect(await withAlso("keep", [TWO])).toEqual({
+      status: "kept",
+      problem: "changed",
+      id: ONE,
+      ...where,
+    });
+    expect(next.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("an id that is no UUID is not sent", async () => {
+    expect(await withAlso("approve", ["../x"])).toMatchObject({
+      status: "kept",
+      problem: "generic",
+    });
+    expect(api.approveProposal).not.toHaveBeenCalled();
+  });
+});
+
+describe("decideAction on a near name", () => {
+  const link = (fields: Record<string, string>) =>
+    decideAction(
+      { status: "idle" },
+      formData({ decision: "link", proposal: ONE, ...where, ...fields }),
+    );
+  it("links to an entry or to another suggestion, approves nothing, and draws the page again", async () => {
+    api.linkProposal.mockResolvedValue({ status: "ok" });
+    expect(await link({ entry: ENTRY })).toEqual({ status: "linked", id: ONE, ...where });
+    expect(await link({ suggestion: TWO })).toEqual({ status: "linked", id: ONE, ...where });
+    expect(api.linkProposal.mock.calls).toEqual([
+      ["tok", ID, ONE, { entry_id: ENTRY }],
+      ["tok", ID, ONE, { proposal_id: TWO }],
+    ]);
+    expect(api.approveProposal).not.toHaveBeenCalled();
+    expect(next.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("with neither, or both, nothing is sent", async () => {
+    expect(await link({})).toMatchObject({ status: "kept", problem: "generic" });
+    expect(await link({ entry: ENTRY, suggestion: TWO })).toMatchObject({ problem: "generic" });
+    expect(api.linkProposal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ status: "refused", reason: "decided" }, "decided"],
+    [{ status: "not_found" }, "kept"],
+    [{ status: "forbidden" }, "kept"],
+  ])("%j", async (result, status) => {
+    api.linkProposal.mockResolvedValue(result);
+    expect(await link({ entry: ENTRY })).toMatchObject({ status });
+  });
+});
+
 describe("decideAction on many", () => {
   it("sends what was chosen in one call, and says what stayed", async () => {
     const notApproved = [{ id: TWO, reason: "replaces_value" }];
     api.approveMany.mockResolvedValue({ status: "ok", approved: [ONE], notApproved });
-    expect(await many(ONE, TWO)).toEqual({ status: "many", approved: 1, notApproved });
+    expect(await many([ONE], [TWO])).toEqual({ status: "many", approved: 1, notApproved });
     expect(api.approveMany.mock.calls).toEqual([["tok", ID, [ONE, TWO]]]);
     expect(next.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // T209: bulk does not expand duplicates, so the screen sends every id of a line. A line counts once, by its lead.
+  it("a line of duplicates goes with all its ids and counts once, approved or not", async () => {
+    const notApproved = [
+      { id: THREE, reason: "similar_name" },
+      { id: proposalId(4), reason: "similar_name" },
+    ];
+    api.approveMany.mockResolvedValue({ status: "ok", approved: [ONE, TWO], notApproved });
+    const four = proposalId(4);
+    expect(await many([ONE, TWO], [THREE, four])).toEqual({
+      status: "many",
+      approved: 1,
+      notApproved: [notApproved[0]],
+    });
+    expect(api.approveMany.mock.calls).toEqual([["tok", ID, [ONE, TWO, THREE, four]]]);
+  });
+
+  it("a line with one approved and one not is approved", async () => {
+    const notApproved = [{ id: TWO, reason: "decided" }];
+    api.approveMany.mockResolvedValue({ status: "ok", approved: [ONE], notApproved });
+    expect(await many([ONE, TWO])).toEqual({ status: "many", approved: 1, notApproved: [] });
   });
 
   it.each([
@@ -113,7 +222,7 @@ describe("decideAction on many", () => {
     [{ status: "not_found" }, "gone", 1],
   ])("%j: nothing was approved, as %s", async (result, problem, refreshes) => {
     api.approveMany.mockResolvedValue(result);
-    expect(await many(ONE)).toEqual({ status: "manyKept", problem });
+    expect(await many([ONE])).toEqual({ status: "manyKept", problem });
     expect(next.refresh).toHaveBeenCalledTimes(refreshes);
   });
 });
@@ -129,7 +238,7 @@ describe("approveEditedAction", () => {
   it("approves what was typed, its own fields only, and ends on the first page, which says so", async () => {
     expect(await redirectTarget(() => save({ source: "owner", id: "x" }))).toBe(details);
     expect(api.approveProposal.mock.calls).toEqual([
-      ["tok", ID, ONE, SEEN, { kind: "faq", body: typed }],
+      ["tok", ID, ONE, SEEN, { kind: "faq", body: typed }, []],
     ]);
     expect(next.refresh).toHaveBeenCalledTimes(1);
     expect(jar.set.mock.calls).toEqual([
