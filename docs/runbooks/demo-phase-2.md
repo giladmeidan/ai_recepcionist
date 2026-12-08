@@ -21,7 +21,9 @@ what it means. The verifier's rehearsal (T212) walks it word for word and correc
    or shown), checks the local database, and prints the sign-in, the website address to type, the full path of the price-list
    file, whether the key is set (never the key) and this guide's path. A second run, with the account ready and no business,
    only prints again.
-   - If this account already has a business (a previous try), it writes nothing and says so. To start over from an empty list:
+   - If this account already has a business (a previous try), it writes nothing and says so. **Before every rehearsal, run
+     `make demo-brain FRESH=1`**: the account keeps what an earlier try left (businesses, uploaded files, a published version),
+     and the steps below assume an empty list. To start over from an empty list:
      `make demo-brain FRESH=1`. That removes this one account and its businesses and makes the account again; no other account
      is touched. (A file uploaded in an earlier try stays in the local Storage; it is harmless.)
 4. `make start` (keep the window open; Ctrl-C stops it). It runs the app, the API and the worker. The worker reads the invented
@@ -47,10 +49,13 @@ November 2026).
    - `יש לנו אתר, dana-salon.example, ויש לי גם מחירון בקובץ`
    - `אפשר לבטל תור עד 24 שעות מראש, אחרי זה גובים חצי ממחיר הטיפול`
    - `אין מקדמה. משלמים במזומן, באשראי או בביט`
-   - To what it asks about opening hours and the price of each treatment, answer `זה כתוב באתר` or press "לא עכשיו" under the
-     question. **Do not give the prices of men's haircut, root colouring or Japanese straightening here**: step 3 wants the two sources to
-     disagree with each other. (If you do, the cards compare a source with what you said instead; that works too, but the screens
-     will differ from this guide.)
+   - The agent asks what is still missing, and the model chooses the order, so it differs from run to run. It may ask for the city,
+     the phone, a policy such as lateness or no-shows, and it may or may not ask about opening hours or prices. Answer what you
+     like in your own words, or press "לא עכשיו" under a question you want to leave. A question you leave or never answer (the
+     city, say) comes back at step 6, in the warning's list. If it does ask about prices, answer `זה כתוב באתר`. **Do not give
+     the prices of men's haircut, root colouring or Japanese straightening here**: step 3 wants the two sources to disagree with
+     each other. (If you do, the cards compare a source with what you said instead; that works too, but the screens will differ
+     from this guide.)
 4. After three or four answers, press "לשלב הבא".
 
 **See.**
@@ -71,7 +76,10 @@ if not, type it, no `https://` needed). Press "קריאת האתר".
 
 **See.**
 - A row in the list "מסמכים ואתרים שנקראו": "ממתין לקריאה", then "בקריאה", then "נקרא", with the host, "N עמודים", "נקרא היום" and
-  how many new suggestions. The reading takes about a minute: a wait, noted in the timing sheet. The list refreshes by itself.
+  how many new suggestions. **On the setup screen this list is folded**: while the reading runs the only sign is a small count
+  on its title. Open "מסמכים ואתרים שנקראו" to see the row and its status (on "מוח עסקי", tab "מקורות", it is open). The
+  reading is short, in the screen review under 15 seconds, and the list refreshes by itself. The agent's bubble comes in the chat,
+  which is far above or below the sources on this step: scroll to it.
 - A bubble from the agent in the chat when it finishes: "קראתי N עמודים באתר ...", "מצאתי ... הם ממתינים לאישור שלכם במוח
   העסקי" and the link "לבדיקת ההצעות". If the reading fails, the bubble and the row say why in words (the codes are in
   `docs/runbooks/read-website.md`); "קריאה חוזרת" starts it again.
@@ -84,15 +92,23 @@ Press "לשלב הבא" to סקירה, which counts the suggestions waiting, wit
 file whose path `make demo-brain` printed (`packages/eval-datasets/samples/dana-price-list.txt`).
 
 **See.**
-- A row for the file: "ממתין לקריאה", "בקריאה", "נקרא", with "עמ׳" and the number of new suggestions. A wait of well under a minute.
+- A row for the file: "ממתין לקריאה", "בקריאה", "נקרא", with "עמ׳" and the number of new suggestions. A wait of well under a minute (the file read in about as long as the site).
 - Then open "מוח עסקי", the first tab "ממתין לאישור" (also "לבדיקת ההצעות" in the chat). Two suggestions with the same name and
   different values come first, side by side, in a card ("שתי הצעות שונות לאותו פרט"). The website says men's haircut ₪80, the
   list ₪85; root colour ₪250 against ₪270; Japanese straightening ₪600 against ₪650. Women's haircut (₪120) and the blow-dry
-  (₪90) agree, so each is one line with "נמצא גם ב־" and both sources. The model may also list more or fewer items than
+  (₪90) agree, so each is one line. The closed line shows both sources ("האתר ... + קובץ ..."); "נמצא גם ב־" appears
+  only when you open the line. The model may also list more or fewer items than
   this; what matters is that the three disagreements are cards.
 - In each card, for each value: where it was found (the website's host and page as text, or the file's name and page), the quoted
   words ("הציטוט מהמקור"), and its date: "תאריך המסמך: נובמבר 2026" for the price list and "נקרא ב־<today>" for the website.
   Nothing is chosen at first and "אישור הערך שנבחר" is off.
+- **The near-name question.** When two suggestions have names that are close but not the same, the card (or the line) says
+  "השם דומה" and asks "אולי זה אותו שירות?" under each value. This is not the three price cards: it appears for a pair like
+  "תספורת גבר" beside "תספורת גברים", not for "צבע שורשים" and "צביעת שורשים" (two names the code does not see as close, so
+  they stay two services). The question is not drawn with the other suggestion's value or source, so open the other
+  suggestion before you answer. "זה אותו שירות" merges them and the values are then compared; if you do nothing, the
+  suggestion goes in as a separate item. With the demo's invented files this pair may not appear at all; if it does not,
+  there is nothing to do.
 
 **Do.** In one card choose the value you believe (say, the price list's, which is dated) and press "אישור הערך שנבחר". Try
 "ערך אחר" on another card to type a third value.
@@ -112,7 +128,11 @@ staff and the rest of what the site said are in there.
 - Open the tab "מה המזכירה יודעת" (`?view=facts`). Each fact has its source in the "מקור" column: "האתר", "קובץ" or "שיחת ההקמה",
   and, opened, "הציטוט מהמקור" with the file or page. An owner's own answer says "אתם". A value you picked in a card says where it
   was found, not "אתם".
-- The three numbers at the top: approved facts, suggestions waiting, open conflicts (the last should be 0).
+- The three numbers at the top: approved facts, suggestions waiting, open conflicts. Open conflicts should be 0.
+  **Suggestions waiting is not 0.** One line stays: "כתובת ופרטי קשר", marked "חסר פרט" (the interview's website, which lacks a
+  detail): it cannot be approved in bulk. The number beside "מוח עסקי" in the side menu stays at 1 for the same reason. This is
+  not a mistake of yours; open it, fill the missing detail with "השלמה ואישור", or leave it. (After step 5 the number can be 2:
+  the agent's new suggestion is one more.)
 
 ### Step 5 — Say how she speaks (product plan 3.2, step 5)
 
@@ -120,12 +140,17 @@ staff and the rest of what the site said are in there.
 On that page press "הצעה מתוך הראיון". Wait a few seconds.
 
 **See.**
-- The agent suggests only fields that are still empty, each beside "כתוב עכשיו", with "מה שאמרתם בראיון" when you said something about
-  it. For what you did not speak about (for example when to hand over, or what to avoid) the suggestion is marked "הצעה רגילה": a
-  fixed text from the code, not a guess; you can edit it.
-- Approve each with "אישור", or "עריכה ואישור", or reject it with "דחייה". Set at least tone and the greeting. Check the greeting
-  says she is a digital receptionist.
-- You can also fill the fields by hand: "טון", "אורך תשובות", "פתיח השיחה", "שפות", "נושאים להימנע מהם", "מתי להעביר לאדם".
+- The agent suggests only fields that are still empty. It is **one block for the four fields it can suggest** (length of
+  answers, the opening, topics to avoid, when to hand over), with one set of buttons: "אישור", "עריכה ואישור" or "דחייה" for the
+  whole block. The suggestion has no tone.
+- Where you said something about a field it carries "מה שאמרתם בראיון"; where it is a fixed text from the code it carries
+  "הצעה רגילה" (in the demo: the topics to avoid and when to hand over). **The length and the opening carry neither**: nothing
+  was said about them, so they are the model's guess. Read them, and edit if they are wrong.
+- After you approve, a blue banner above ("יש הצעה חדשה ... שום דבר עוד לא השתנה") may still show beside the green
+  "ההצעה אושרה": ignore the blue one, the approval is what counts.
+- **The tone is typed**: write it in the field "טון" and press "שמירה" at the bottom of the page. The other fields can be
+  filled by hand too: "אורך תשובות", "פתיח השיחה", "שפות", "נושאים להימנע מהם", "מתי להעביר לאדם". Set at least the tone and the
+  greeting, and check the greeting says she is a digital receptionist.
 
 Nothing here reaches customers until step 6's publish.
 
@@ -133,9 +158,10 @@ Nothing here reaches customers until step 6's publish.
 
 **Do.**
 1. In the setup, go to מוכן לפרסום ("לשלב הבא" from העדפות), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
-2. **The warning.** Some critical details are probably still missing (for example the policies you did not speak about). The
-   screen shows "חסרים פרטים חשובים", "המזכירה לא תדע לענות על אלה:" with the list, and apart "אמרתם שאין:" for what you said there
-   is none of. Choices: "לפרסם בכל זאת", "להשלמה עם סוכן ההקמה" (goes back to the step that asks the first missing item) or "לא עכשיו".
+2. **The warning.** Some critical details are probably still missing. The screen shows "חסרים פרטים חשובים", "המזכירה לא תדע
+   לענות על אלה:" with the list. In the screen review it listed the city (asked, never answered), the phone, lateness and
+   no-shows ("איחורים", "אי הגעה לתור"); yours depends on what you answered. "אמרתם שאין:" appears apart, **only if you said at some
+   point that there is none of something** and the agent recorded it; if you did not, there is no such list. Choices: "לפרסם בכל זאת", "להשלמה עם סוכן ההקמה" (goes back to the step that asks the first missing item) or "לא עכשיו".
    For the demo press "לפרסם בכל זאת". (If services or opening hours are missing altogether, the publish refuses with
    "אי אפשר לפרסם עדיין" and links to the page that fills them: approve the hours and services of step 4 first.)
 3. "גרסה 1 פורסמה. מעכשיו המזכירה עונה לפיה." Open "שיחת ניסיון" in the side menu, and press "שיחה חדשה על גרסה 1".
@@ -143,7 +169,7 @@ Nothing here reaches customers until step 6's publish.
    - A fact she has: `היי, כמה עולה תספורת נשים?` Expected: ₪120, and the panel "פרטים שהמזכירה השתמשה בהם: N" opens to the fact with
      its source. Then, in the same chat, `ובתספורת גברים?`: the value you chose in the card (₪80 or ₪85), nothing else.
    - A question the Brain cannot answer. Pick a topic from the warning's list, for example `אפשר להגיע עם כלב?` (pets) or
-     `אם אני לא מרוצה אפשר החזר כספי?` (refunds). Expected: she says she does not know, offers to take a message or to hand over, and
+     `אם אני לא מרוצה אפשר החזר כספי?` (refunds). The panel "פרטים שהמזכירה השתמשה בהם" is collapsed: open it. Expected: she says she does not know, offers to take a message or to hand over, and
      does not invent a rule. The turn is marked "לא ידעה לענות".
    - Her tone and greeting follow step 5.
 
@@ -164,8 +190,8 @@ measurements.
 | Step | What | Target (min) | Waits inside | Measured |
 |---|---|---|---|---|
 | 1 | Create the business, interview (3 to 4 answers) | 6 | a few seconds per answer | |
-| 2 | Website: type, read, look at the bubble | 3 | about 1 min of reading | |
-| 3 | Price list: upload, read, open the cards | 4 | under 1 min of reading | |
+| 2 | Website: type, read, look at the bubble | 3 | under 15 s of reading | |
+| 3 | Price list: upload, read, open the cards | 4 | about 15 s of reading | |
 | 4 | Settle the three cards, bulk approve, look at the sources | 6 | | |
 | 5 | How she speaks: suggestion, approve | 3 | a few seconds | |
 | 6 | Publish, the warning, three questions | 4 | a few seconds per answer | |
@@ -197,7 +223,8 @@ decision D8, below).
 ## Not built yet
 
 - Facts that fit no typed table (`knowledge_facts`): decision D8 is yours after this demo. Read "facts that fit no typed table"
-  in the eval report: if they read badly as a question and an answer, it stays in Later.
+  in the eval report. BB-3 stays in Later **unless** those facts read badly as a question and an answer. The count there is small
+  by construction: the data is invented and written to fit the typed tables, so a small count says little about a real salon.
 - Reading photos and scans (KA-10), opening or deleting an uploaded original (KA-9), a scheduled re-read of a site, sites
   that need JavaScript, sitemaps.
 - Who a handover goes to (the hand-off rule says when; the person arrives with the channels).
