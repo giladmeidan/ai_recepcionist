@@ -12,7 +12,9 @@ import { Button, cn } from "@aibos/ui";
 // pending label. `disabled` is for what else runs on the page.
 //
 // `endIcon` (T217) is a decorative icon after the label (the sign-in panel's forward chevron): hidden from
-// screen readers, so the name stays the label.
+// screen readers, so the name stays the label. It is drawn inside each label's layer, not after the grid:
+// the shown label and its icon are centred together, so the shorter label's chevron does not sit apart
+// across the room the hidden longer one keeps. Without it the markup is what it was.
 export function SubmitButton({
   label,
   pendingLabel,
@@ -39,6 +41,12 @@ export function SubmitButton({
 }) {
   const { pending: running, data } = useFormStatus();
   const pending = running && (name === undefined || data.get(name) === value);
+  const icon = endIcon != null && (
+    <span aria-hidden="true" className="flex">
+      {endIcon}
+    </span>
+  );
+  const layout = endIcon != null && "inline-flex items-center justify-center gap-2";
   return (
     <Button
       ref={ref}
@@ -54,23 +62,20 @@ export function SubmitButton({
     >
       <span className="inline-grid">
         <span
-          className={cn("col-start-1 row-start-1", pending && "invisible")}
+          className={cn("col-start-1 row-start-1", layout, pending && "invisible")}
           aria-hidden={pending || undefined}
         >
           {label}
+          {icon}
         </span>
         <span
-          className={cn("col-start-1 row-start-1", !pending && "invisible")}
+          className={cn("col-start-1 row-start-1", layout, !pending && "invisible")}
           aria-hidden={!pending || undefined}
         >
           {pendingLabel}
+          {icon}
         </span>
       </span>
-      {endIcon != null && (
-        <span aria-hidden="true" className="flex">
-          {endIcon}
-        </span>
-      )}
     </Button>
   );
 }
