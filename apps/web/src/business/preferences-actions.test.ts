@@ -54,6 +54,7 @@ describe("suggestPreferencesAction", () => {
   it.each([
     [{ status: "model", code: "model_failed" }, "model_failed"],
     [{ status: "model", code: "model_unavailable" }, "model_unavailable"],
+    [{ status: "busy" }, "busy"],
     [{ status: "forbidden" }, "forbidden"],
     [{ status: "not_found" }, "gone"],
     [{ status: "unavailable" }, "unavailable"],

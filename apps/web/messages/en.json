@@ -493,6 +493,7 @@
     "save": "Save",
     "pending": "Saving…",
     "saved": "Saved.",
+    "unsaved": "You have changes that are not saved.",
     "contact": {
       "city": "City",
       "street": "Street and number",
@@ -1327,6 +1328,7 @@
       "english": "English",
       "englishHint": "When a customer writes in English, she answers in English.",
       "others": "Other languages that were saved: {names}. Saving here won't remove them.",
+      "othersLabel": "Other languages that were saved",
       "on": "On",
       "off": "Off"
     },
@@ -1349,12 +1351,14 @@
       "done": {
         "suggested": "There is a new suggestion. It's shown below, and nothing has changed yet.",
         "no_interview": "You haven't told the agent enough in the interview yet. Talk to the setup agent and try again.",
+        "no_interview_link": "Go to the setup agent",
         "all_set": "Every field is already filled in, or has a suggestion waiting. There is nothing to suggest.",
         "nothing_to_suggest": "The agent found nothing in the interview to suggest."
       },
       "problems": {
         "model_failed": "The agent couldn't read the interview just now. Nothing was saved, and you can try again.",
         "model_unavailable": "The agent isn't available right now. Nothing was saved.",
+        "busy": "The agent is already preparing a suggestion for this business. Wait a moment and try again.",
         "forbidden": "You don't have permission to ask for a suggestion. Only owners and administrators can.",
         "gone": "We couldn't find the business, so nothing was saved.",
         "unavailable": "The service isn't available right now. Try again in a moment.",
@@ -1370,7 +1374,6 @@
       "field": "Field",
       "current": "Written now",
       "proposed": "Suggested",
-      "empty": "Not filled in",
       "default": "Standard suggestion",
       "defaultHint": "A standard text, added because you didn't speak of this in the interview. You can edit it before approving.",
       "quote": "What you said in the interview",

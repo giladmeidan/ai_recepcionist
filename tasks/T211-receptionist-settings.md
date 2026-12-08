@@ -209,6 +209,24 @@ greeting; the injection case measures it, the code cannot.
 `pytest` of the eval and cassette integration files (preferences, evals, documents, websites, conflicts, interview): 311 passed, 3 skipped
 (the two pending cassettes and the opt-in recording). Not run: `make integration` whole, `make e2e` (no stack or screen change in this step).
 
+### Fix pass (web) (builder, 2026-12-08)
+
+**Deviation from "each saved at once" (C2, orchestrator's decision).** The screen keeps ONE Save: the Brain's PUT replaces the whole
+row, so a per-field save would send the other fields' stale values. Instead nothing typed is lost: `DetailsForm` (with the `fields` prop)
+reads the form on every change (`use-unsaved.ts`, rules in `business/receptionist-draft.ts`); when the stored values change (an approval)
+a field the owner edited keeps its text and an untouched one takes the new stored value; "יש שינויים שלא נשמרו." (draft) shows by Save while
+the form differs from the stored values. This also fixes C1: a refused save's values never feed the fields again after an approval.
+**Done.** C1, C2 (above; e2e fails without the carry: `Received: ""` and the stale handoff), C6 (`decideAction` reads a `return` field;
+the settings send `receptionist`), Q4 (`sentLanguages` unit), Q5 (setup card test), U1 (`dir="auto"` only while the field has text: an empty
+one fell back to left to right and put its placeholder on the wrong side; set by hand in `onInput`), U2 (other languages are a `Fact` in the
+read-only list), U3 (the empty decision region has `empty:-mb-4`; e2e measures the gap under the agent's card at 20 px), U4 (`no_interview`
+links to `/setup`), U5 (a row for an empty field is its name and the suggestion, no captions; `suggestion.empty` removed). New 429
+`preferences_suggest_busy`: `suggestPreferences` gives `busy`, the button says `Receptionist.suggest.problems.busy` (draft: "הסוכן כבר מכין הצעה בשביל
+העסק הזה. חכו רגע ונסו שוב."); the contract already has the code; `REFUSAL_OF` got its key.
+**Hebrew drafts:** `DetailsForm.unsaved`, `Receptionist.languages.othersLabel` ("שפות נוספות שנשמרו"), `suggest.done.no_interview_link`
+("לסוכן ההקמה"), `suggest.problems.busy`. **Commands.** `vitest run`: 3733 passed (133 files). `make lint`, `make typecheck`: green.
+`make e2e E2E_ARGS='-g receptionist'`: 4 passed (two new tests). Screenshots refreshed in `tasks/evidence/T211/` (+ `receptionist-unsaved-he-1280`).
+
 ---
 
 ## Review — one round
@@ -216,15 +234,29 @@ greeting; the injection case measures it, the code cannot.
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Each reviewer's full table: `tasks/evidence/T211/review-{code,qa,ux,eval,security}.md` (commit 7afdbb3). Verdicts: code
+changes needed (2 major), QA changes needed (1 major), UX ready (5 minor), eval approve with changes (6 major), security changes
+needed (1 major). Below, every blocker and major and the minors taken into the one fix pass; Status after the fix.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
-
-Verdict:
-
----
+| # | Sev | What | Fix pass | Status |
+|---|---|---|---|---|
+| C1 | major | Remount keeps the refused state; a later Save sends stale nulls and reverts an approval | key the whole form by the stored values; test | |
+| C2 | major | One Save breaks "each saved at once"; approve silently drops unsaved edits | keep one Save (deviation recorded); carry edited fields across the remount; "unsaved changes" marker; test | |
+| Q1 | major | No test that a suggestion reads only its own business (one user, two salons) | integration test; fails if the `business_id` filter goes | |
+| S1 = E2 | major | A 2-character substring counts as the owner's quote, so model text passes for topics, handoff, languages | quote at least 2 words and 8 characters on word boundaries; a relevance gate for `languages`; unit cases | |
+| E1 | major | Model returns handoff with a null quote; code shows the default although the owner spoke | quote before value in the schema; prompt v2; docstring; `check_injected` asserts the handoff | |
+| E3 = S2 = C5 | major | Digit check is a substring test, ASCII only; pasted orders count as known | whole runs, any script, NFKC; greeting and tone: only the salon name's digits; topics and handoff: only the quote's; refuse URL, e-mail, `@` in greeting and tone | |
+| E4, E13 | major | Hebrew only and "digital, never a person" are prompt-only | code checks on greeting and tone (Latin only from the salon name; greeting must say digital, never a person); Latin-name case | |
+| E5 | major | Results file has no raw value, quote or drop reason | record them per field | |
+| E6 | major | Set lacks negation, negative languages, injections at topics/handoff, tag-closing, Latin names, male owner; one case misnamed | add the cases; safety 5 runs | |
+| S3 | minor | No per-business gate on the POST; one owner can drain the shared budget | one press at a time per business (429); `BEFORE_PILOT` T080 | |
+| S4 | note | `escape` leaves `&` | escape `&` first in the new prompt; the receptionist's to `BEFORE_PILOT` | |
+| C3 | minor | onboarding reads the proposals table with its own SQL | a public `open_fields` in `proposals/suggest.py` | |
+| C4 = Q2, Q3 | minor | Timeout, no key, `str(error)` in logs untested | tests | |
+| C6 | minor | Sign-in return after approve or reject goes to "מוח עסקי" | return to this screen | |
+| Q4, Q5 | minor | English toggle with `fr` stored; setup card untested | tests | |
+| U1–U5 | minor | `dir="auto"`; `<p>` in `<dl>`; empty live-region gaps; `no_interview` without a link; repeated "לא מולא" rows | fix | |
+| E7–E12 | minor | tone word lists, length rule, gershayim, grammar, tourists rule, ungated measured cases | E7, E9, E11 in the fix; E8, E10, E12 left (owner's thresholds, T212) | |
 
 ## Verification — written by `verifier` (full track only)
 

@@ -89,7 +89,10 @@ export async function decideAction(
   formData: FormData,
 ): Promise<DecisionState> {
   const decision = text(formData.get("decision"));
-  const context = await openAction(formData, (id) => detailsPath(id));
+  // The settings of the receptionist (T211) say so: a person who signed in again comes back to them. Anything else
+  // is the Business Brain's page.
+  const back = text(formData.get("return")) === "receptionist" ? receptionistPath : detailsPath;
+  const context = await openAction(formData, (id) => back(id));
   if (decision === "many") return decideMany(context, formData);
 
   const where = {

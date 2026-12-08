@@ -193,6 +193,32 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
     expect(out).toContain(m.languages.others.split("{names}")[0]);
   });
 
+  // Review U1: the owner's own words, in either language, go by their first letter. A field with nothing in it has no
+  // letter to follow (it would fall back to left to right), so its placeholder stays with the page's direction.
+  it("a text field that has text follows its direction, and an empty one the page's", async () => {
+    const out = await draw(locale);
+    expect(control(out, "tone")).toContain('dir="auto"');
+    for (const name of ["greeting", "handoff_rules", "topics_to_avoid"]) {
+      expect(control(out, name), name).not.toContain("dir=");
+    }
+  });
+
+  // Review U2: in the list of facts a role that may not edit reads, every child is a group of a name and its value.
+  it.each(["operator", "viewer"])("%s reads the other stored languages as a fact", async (role) => {
+    shows(role, {
+      ...BRAIN,
+      preferences: { ...BRAIN.preferences!, languages: ["he", "fr", "en"] },
+    });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.languages.othersLabel));
+    expect(out).not.toContain(m.languages.others.split("{names}")[0]);
+    for (const [, list] of out.matchAll(/<dl\b[^>]*>([^]*?)<\/dl>/g)) {
+      expect(list, "no paragraph directly in a list of facts").not.toMatch(
+        /^\s*<p\b|<\/div>\s*<p\b/,
+      );
+    }
+  });
+
   it.each(["operator", "viewer"])(
     "%s sees the values and has nothing to press or save",
     async (role) => {
@@ -223,13 +249,7 @@ describe("the setup agent's suggestion", () => {
     shows("owner", BRAIN, { waiting: [ask()] });
     const out = await draw();
     const one = text(out);
-    for (const part of [
-      m.suggestion.title,
-      m.suggestion.current,
-      m.suggestion.proposed,
-      "שלום מהמזכירה הדיגיטלית",
-      "תספורות בלבד",
-    ]) {
+    for (const part of [m.suggestion.title, "שלום מהמזכירה הדיגיטלית", "תספורות בלבד"]) {
       expect(one, part).toContain(part);
     }
     // Greeting, topics, handoff: the form's order, three rows.
@@ -240,6 +260,22 @@ describe("the setup agent's suggestion", () => {
     expect(out).toContain(`href="/businesses/${ID}/details/suggestions/${proposalId(1)}"`);
     expect(out).toContain(`value="approve" name="decision"`);
     expect(out).toContain(`name="proposal" value="${proposalId(1)}"`);
+  });
+
+  // Review U5: a field that is empty now is its name and the suggestion, not "written now: not filled in" four times.
+  it("an empty field is its name and the suggestion; one that holds a value is shown beside it", async () => {
+    shows("owner", BRAIN, { waiting: [ask()] });
+    const empty = text(await draw());
+    expect(empty).not.toContain(m.suggestion.current);
+    expect(empty).not.toContain(m.suggestion.proposed);
+    expect(empty).not.toContain("לא מולא");
+    // The tone is written, so a suggestion for it (a replacing one) shows both.
+    shows("owner", BRAIN, { waiting: [ask({ suggested: { tone: "רשמי" } })] });
+    const holds = text(await draw());
+    expect(holds).toContain(m.suggestion.current);
+    expect(holds).toContain(m.suggestion.proposed);
+    expect(holds).toContain("חם");
+    expect(holds).toContain("רשמי");
   });
 
   it("marks the fixed text as a standard suggestion, and only that", async () => {
@@ -300,6 +336,7 @@ describe("the setup agent's suggestion", () => {
     [{ status: "done", reason: "nothing_to_suggest" }, m.suggest.done.nothing_to_suggest],
     [{ status: "failed", problem: "model_failed" }, m.suggest.problems.model_failed],
     [{ status: "failed", problem: "model_unavailable" }, m.suggest.problems.model_unavailable],
+    [{ status: "failed", problem: "busy" }, m.suggest.problems.busy],
     [{ status: "failed", problem: "forbidden" }, m.suggest.problems.forbidden],
     [{ status: "failed", problem: "unavailable" }, m.suggest.problems.unavailable],
   ])("the button's answer %j is said in words", async (state, words) => {
@@ -308,6 +345,34 @@ describe("the setup agent's suggestion", () => {
     expect(out).toContain(esc(words));
     // The button is there to press again.
     expect(out).toContain(`>${m.suggest.button}</span>`);
+  });
+
+  // Review U4: the one answer whose next step is another screen has the way there.
+  it("says that nothing was told yet with a link to the setup agent, and only then", async () => {
+    actions.states.set(actions.suggest, { status: "done", reason: "no_interview" });
+    const out = await draw();
+    expect(out).toContain(
+      `href="/businesses/${ID}/setup" class="inline-flex min-h-11 items-center font-medium text-brand underline underline-offset-4 hover:text-brand-hover">${m.suggest.done.no_interview_link}</a>`,
+    );
+    actions.states.set(actions.suggest, { status: "done", reason: "all_set" });
+    expect(await draw()).not.toContain(m.suggest.done.no_interview_link);
+    actions.states.set(actions.suggest, { status: "done", reason: "no_interview" });
+    expect(await draw("en")).toContain(
+      `href="/en/businesses/${ID}/setup" class="inline-flex min-h-11 items-center font-medium text-brand underline underline-offset-4 hover:text-brand-hover">${catalogues.en.Receptionist.suggest.done.no_interview_link}</a>`,
+    );
+  });
+
+  // Review U3: the decision's message is a direct child of the card stack; empty, it takes no room of its own, so the
+  // gap under the suggestion button is the stack's one gap. Filled, it keeps the one gap.
+  it("keeps the decision's message in the page without a gap of its own", async () => {
+    const regions = [
+      ...(await draw()).matchAll(/<div tabindex="-1" role="status" class="([^"]*)">/g),
+    ];
+    expect(regions).toHaveLength(2);
+    // The one in the card has its own space above when filled; the one in the stack cancels the stack's gap when empty.
+    expect(regions[0]![1]!.split(" ")).toContain("not-empty:mt-4");
+    expect(regions[1]![1]!.split(" ")).toContain("empty:-mb-4");
+    expect(regions[1]![1]!.split(" ")).not.toContain("not-empty:mt-4");
   });
 
   it.each([

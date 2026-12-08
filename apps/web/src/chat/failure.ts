@@ -93,6 +93,8 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   website_in_progress: "unavailable",
   // T211: the receptionist settings' own failure gets its words on that screen (step 2).
   model_failed: "unavailable",
+  // T211: a second press of the settings' suggestion button; the receptionist's turns never meet it.
+  preferences_suggest_busy: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",

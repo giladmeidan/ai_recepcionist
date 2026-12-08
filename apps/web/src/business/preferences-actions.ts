@@ -11,7 +11,7 @@ import { receptionistPath } from "./sections";
 
 // Keys of `Receptionist.suggest.problems`.
 export type SuggestProblem =
-  "model_failed" | "model_unavailable" | "forbidden" | "gone" | "unavailable" | "generic";
+  "model_failed" | "model_unavailable" | "busy" | "forbidden" | "gone" | "unavailable" | "generic";
 
 export type SuggestState =
   | { status: "idle" }
@@ -39,6 +39,7 @@ export async function suggestPreferencesAction(
       return redirectToSignIn(context.locale, context.path);
     case "model":
       return failed(result.code);
+    case "busy":
     case "forbidden":
     case "unavailable":
       return failed(result.status);

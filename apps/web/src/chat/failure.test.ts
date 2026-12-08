@@ -109,6 +109,7 @@ describe("what each code means to the owner", () => {
       address_invalid: "unavailable",
       website_in_progress: "unavailable",
       model_failed: "unavailable",
+      preferences_suggest_busy: "unavailable",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

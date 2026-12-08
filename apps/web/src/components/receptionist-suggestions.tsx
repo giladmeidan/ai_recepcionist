@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, buttonVariants, Card, type AlertTone } from "@aibos/ui";
+import { Alert, buttonVariants, Card, cn, type AlertTone } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { suggestPreferencesAction, type SuggestState } from "../business/preferences-actions";
 import type { FieldValue, OpenSuggestion, SuggestedField } from "../business/receptionist-view";
@@ -10,6 +10,7 @@ import { detailsPath, suggestionPath } from "../business/sections";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
 import { getPathname } from "../i18n/navigation";
+import { setupPath } from "../setup/paths";
 import { useLanguageNames } from "./language-names";
 import { SourceDetails } from "./source-line";
 import { StatusPill } from "./status-pill";
@@ -20,6 +21,9 @@ import { SubmitButton } from "./submit-button";
 // the Business Brain (approve, edit and approve, reject). Two that disagree are settled on the Business Brain's
 // card, not here. What each press came to is said in a message that gets the focus: a suggestion that was decided
 // leaves the page, and with it the button that had the focus.
+
+// What the decision says about where it was made (`suggestion-actions.ts`): the sign-in comes back here.
+const RETURN = "receptionist";
 const IDLE_SUGGEST: SuggestState = { status: "idle" };
 const IDLE_DECIDE: DecisionState = { status: "idle" };
 const suggest = orUnavailable<SuggestState>(suggestPreferencesAction, () => ({
@@ -31,11 +35,21 @@ const decide = orUnavailable<DecisionState>(decideAction, () => ({
   problem: "unavailable",
 }));
 
-type Said = { text: string; tone: AlertTone };
+// `link` is where to go when the next step is on another screen.
+type Said = { text: string; tone: AlertTone; link?: { href: string; label: string } };
 
 // A message in a live region that is always in the page, empty until there is one; it gets the focus whenever the
-// state it speaks for changes (`answer` is that state, so the same words said twice are said twice).
-function Outcome({ said, answer }: { said: Said | null; answer: unknown }) {
+// state it speaks for changes (`answer` is that state, so the same words said twice are said twice). `className` is
+// for where the page puts it: in a stack that has its own gap, an empty one cancels the gap above it.
+function Outcome({
+  said,
+  answer,
+  className,
+}: {
+  said: Said | null;
+  answer: unknown;
+  className?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (said !== null) box.current?.focus();
@@ -43,20 +57,27 @@ function Outcome({ said, answer }: { said: Said | null; answer: unknown }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer]);
   return (
-    <div ref={box} tabIndex={-1} role="status" className="not-empty:mt-4">
+    <div ref={box} tabIndex={-1} role="status" className={className ?? "not-empty:mt-4"}>
       {said && (
         <Alert tone={said.tone}>
           <p>{said.text}</p>
+          {said.link && (
+            <a
+              href={said.link.href}
+              className="inline-flex min-h-11 items-center font-medium text-brand underline underline-offset-4 hover:text-brand-hover"
+            >
+              {said.link.label}
+            </a>
+          )}
         </Alert>
       )}
     </div>
   );
 }
 
-function Value({ field, value }: { field: SuggestedField["field"]; value: FieldValue | null }) {
+function Value({ field, value }: { field: SuggestedField["field"]; value: FieldValue }) {
   const t = useTranslations("Receptionist");
   const names = useLanguageNames();
-  if (value === null) return <span className="text-muted-foreground">{t("suggestion.empty")}</span>;
   if (typeof value !== "string") return <>{names(value)}</>;
   if (field === "reply_length" && ["short", "balanced", "detailed"].includes(value)) {
     return <>{t(`lengths.${value as "short" | "balanced" | "detailed"}`)}</>;
@@ -64,17 +85,34 @@ function Value({ field, value }: { field: SuggestedField["field"]; value: FieldV
   return <bdi className="whitespace-pre-line">{value}</bdi>;
 }
 
+// A field that is empty now (what the agent suggests for) is its name and the suggestion: the card's hint says that
+// these are for empty fields, so "written now: not filled in" is not repeated in every row. A field that holds
+// something shows it beside the suggestion.
 function Field({ row }: { row: SuggestedField }) {
   const t = useTranslations("Receptionist");
+  const { current } = row;
   return (
-    <div className="grid gap-x-6 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 sm:grid-cols-[9rem_1fr_1fr]">
+    <div
+      className={cn(
+        "grid gap-x-6 gap-y-1 border-t py-3 first:border-t-0 first:pt-0",
+        current !== null ? "sm:grid-cols-[9rem_1fr_1fr]" : "sm:grid-cols-[9rem_1fr]",
+      )}
+    >
       <dt className="text-small font-medium">{t(`fields.${row.field}`)}</dt>
+      {current !== null && (
+        <dd className="min-w-0 text-sm wrap-anywhere">
+          <span className="block text-caption text-muted-foreground">
+            {t("suggestion.current")}
+          </span>
+          <Value field={row.field} value={current} />
+        </dd>
+      )}
       <dd className="min-w-0 text-sm wrap-anywhere">
-        <span className="block text-caption text-muted-foreground">{t("suggestion.current")}</span>
-        <Value field={row.field} value={row.current} />
-      </dd>
-      <dd className="min-w-0 text-sm wrap-anywhere">
-        <span className="block text-caption text-muted-foreground">{t("suggestion.proposed")}</span>
+        {current !== null && (
+          <span className="block text-caption text-muted-foreground">
+            {t("suggestion.proposed")}
+          </span>
+        )}
         <Value field={row.field} value={row.suggested} />
         {row.isDefault && (
           <span className="mt-1.5 flex flex-col items-start gap-1">
@@ -175,6 +213,7 @@ function SuggestionCard({
         <form action={action}>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="business" value={businessId} />
+          <input type="hidden" name="return" value={RETURN} />
           <input type="hidden" name="proposal" value={one.id} />
           <input type="hidden" name="seen" value={one.seen} />
           <input type="hidden" name="group" value="" />
@@ -192,13 +231,22 @@ function SuggestionCard({
 }
 
 // The words of the answer to the button.
-function useAsked(state: SuggestState): Said | null {
+function useAsked(state: SuggestState, businessId: string): Said | null {
   const t = useTranslations("Receptionist.suggest");
+  const locale = useLocale();
   switch (state.status) {
     case "done":
       return {
         text: t(`done.${state.reason}`),
         tone: state.reason === "suggested" ? "success" : "info",
+        // Nothing was said in the interview yet: the way on is that screen.
+        link:
+          state.reason === "no_interview"
+            ? {
+                href: getPathname({ href: setupPath(businessId), locale }),
+                label: t("done.no_interview_link"),
+              }
+            : undefined,
       };
     case "failed":
       return { text: t(`problems.${state.problem}`), tone: "danger" };
@@ -252,7 +300,7 @@ export function ReceptionistSuggestions({
       document.cookie = `${APPROVED_COOKIE}=; Max-Age=0; Path=${window.location.pathname}`;
     }
   }, [approved]);
-  const askedWords = useAsked(asked);
+  const askedWords = useAsked(asked, businessId);
   const decidedWords = useDecided(decided, approved);
   return (
     <section aria-labelledby="receptionist-suggest" className="flex flex-col gap-4">
@@ -294,7 +342,8 @@ export function ReceptionistSuggestions({
           </p>
         </div>
       )}
-      <Outcome said={decidedWords} answer={decided} />
+      {/* A direct child of the stack: empty, it takes no room of its own, not even the stack's gap. */}
+      <Outcome said={decidedWords} answer={decided} className="empty:-mb-4 not-empty:mt-0" />
       {open.map((one) => (
         <SuggestionCard
           key={one.id}

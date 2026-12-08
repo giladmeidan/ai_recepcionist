@@ -72,6 +72,22 @@ describe("suggestPreferences", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-TEXT");
   });
 
+  // Another press is making a suggestion for this business (the API's own code; the contract types may not have it yet).
+  it("says that a suggestion is already being made (429 preferences_suggest_busy)", async () => {
+    const result = await suggestPreferences(
+      TOKEN,
+      ID,
+      options(answering(429, error("preferences_suggest_busy"))),
+    );
+    expect(result).toEqual({ status: "busy" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-TEXT");
+  });
+
+  it("any other 429 is an error, not a busy agent", async () => {
+    const result = await suggestPreferences(TOKEN, ID, options(answering(429, error("x"))));
+    expect(result).toEqual({ status: "error" });
+  });
+
   it.each([
     [401, { status: "unauthenticated" }],
     [403, { status: "forbidden" }],

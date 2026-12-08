@@ -22,6 +22,7 @@ import { FormContext, PROBLEM } from "./form-fields";
 import { SubmitButton } from "./submit-button";
 import { UndoOffer } from "./undo";
 import { useAnswerFocus } from "./use-answer-focus";
+import { useUnsaved } from "./use-unsaved";
 
 // No line of a form is wider than is easy to fill in and to read (672 px), however wide the page.
 export const WIDTH = "max-w-2xl";
@@ -79,7 +80,8 @@ export function DetailsForm({
   stored: FormValues;
   readOnly: boolean;
   // A form whose fields draw their own cards, in a page as wide as they like (T211: the receptionist's settings).
-  // It starts again from what is stored when that changes, which a suggestion that was approved does.
+  // When what is stored changes, which a suggestion that was approved does, its fields start again from it: what
+  // was typed and not saved stays, and the form says that it is not saved.
   fields?: React.ComponentType;
 }) {
   const t = useTranslations("DetailsForm");
@@ -87,16 +89,23 @@ export function DetailsForm({
   const [state, formAction, pending] = useActionState(save, START);
   const { element, button } = useAnswerFocus(state);
   const refused = state.status === "refused" ? state : null;
+  const Fields = Custom ?? FIELDS[form];
+  const { carried, unsaved, onChange } = useUnsaved({
+    off: !Custom,
+    form: element,
+    fields: formOf(form).fields,
+    stored,
+    state,
+  });
   const saved = state.status === "saved" ? state : null;
   const [undone, setUndone] = useState<string>();
   const wasUndone = undone !== undefined && undone === saved?.change;
 
-  const Fields = Custom ?? FIELDS[form];
   const fields = (
     <FormContext
       value={{
         id,
-        values: refused?.values ?? stored,
+        values: carried ?? refused?.values ?? stored,
         problems: refused?.fields ?? {},
         readOnly,
       }}
@@ -114,7 +123,7 @@ export function DetailsForm({
   }
   return (
     <div className={cn(!Custom && WIDTH, "flex flex-col gap-4")}>
-      <form ref={element} action={formAction} noValidate>
+      <form ref={element} action={formAction} noValidate onChange={Custom ? onChange : undefined}>
         <Target form={form} businessId={businessId} entryId={entryId} />
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
           {fields}
@@ -122,7 +131,11 @@ export function DetailsForm({
             <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
               {refused?.problem && t(`problems.${refused.problem}`)}
             </p>
-            <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
+            <div className={cn(Custom && "flex flex-wrap items-center gap-x-4 gap-y-2")}>
+              <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
+              {/* Only what is typed and not saved yet: the form has one Save, so nothing is saved until it. */}
+              {unsaved && <p className="text-small text-muted-foreground">{t("unsaved")}</p>}
+            </div>
             {/* Always in the page and empty until a save (a live region that exists is announced reliably); the news
                 in it is the kit's success alert, with its check, like the saved notice of a list. */}
             <div role="status" className="not-empty:mt-4">

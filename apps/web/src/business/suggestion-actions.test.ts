@@ -107,6 +107,29 @@ describe("decideAction on one", () => {
   });
 });
 
+// T211 (review C6): on the receptionist's settings the sign-in comes back to that screen, not to the Business Brain.
+describe("decideAction on the receptionist's settings", () => {
+  const settings = `/businesses/${ID}/receptionist`;
+
+  it.each(["approve", "reject"])(
+    "a session that ended on %s comes back to the settings after sign-in",
+    async (decision) => {
+      api.approveProposal.mockResolvedValue({ status: "unauthenticated" });
+      api.rejectProposal.mockResolvedValue({ status: "unauthenticated" });
+      expect(await redirectTarget(() => decide(decision, { return: "receptionist" }))).toBe(
+        `/en/sign-in?next=${encodeURIComponent(settings)}`,
+      );
+    },
+  );
+
+  it("asks for the session at the settings, and at the Business Brain when nothing says otherwise", async () => {
+    await decide("reject", { return: "receptionist" });
+    expect(session.requireUser).toHaveBeenLastCalledWith("en", settings);
+    await decide("reject", { return: "elsewhere" });
+    expect(session.requireUser).toHaveBeenLastCalledWith("en", details.slice(3));
+  });
+});
+
 // T209: the others of a set go along, and the person is told it was settled.
 describe("decideAction on a set", () => {
   it("approving with the others of its set closes them in the same call, and says it was settled", async () => {

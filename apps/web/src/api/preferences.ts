@@ -64,6 +64,8 @@ export async function suggestPreferences(
 ): Promise<
   | { status: "ok"; suggestion: PreferencesSuggestion }
   | { status: "model"; code: ModelCode }
+  // 429 `preferences_suggest_busy`: a suggestion is already being made for this business; nothing was asked.
+  | { status: "busy" }
   | WriteFailure
 > {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
@@ -88,6 +90,8 @@ export async function suggestPreferences(
       return { status: "forbidden" };
     case 404:
       return { status: "not_found" };
+    case 429:
+      return code === "preferences_suggest_busy" ? { status: "busy" } : { status: "error" };
     case 502:
       return code === "model_failed" ? { status: "model", code } : { status: "error" };
     case 503:

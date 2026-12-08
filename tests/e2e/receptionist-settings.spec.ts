@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addInterview, addMember, emailOf, preferencesSource } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, signUp } from "./support/auth";
@@ -271,6 +271,123 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
     "חם וידידותי",
   );
   await expect(page.getByRole("switch", { name: r("languages.english", {}, "en") })).toBeChecked();
+});
+
+// The form has one Save, so what is typed and not saved must survive what else happens on the page (review C1, C2).
+// The interview says nothing of English, so the scripted agent suggests no language: the switch can only be the owner's.
+const NO_ENGLISH = ["היי, אנחנו מספרה קטנה בחיפה.", "תלונות תעבירו אליי"];
+
+test("receptionist settings: unsaved changes survive an approval, and a refused save never reaches the next one", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepdraft");
+  addInterview(id, NO_ENGLISH);
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const said = page.locator(":focus");
+  const field = (key: string) => main.getByLabel(r(key), { exact: true });
+  const save = main.getByRole("button", { name: he("DetailsForm.save") });
+  const unsaved = main.getByText(he("DetailsForm.unsaved"));
+  const english = main.getByRole("switch", { name: r("languages.english") });
+  const approve = main.getByRole("button", { name: r("suggestion.approve"), exact: true });
+
+  await expect(unsaved).toHaveCount(0);
+
+  // The agent's card sits one gap above the form, like every card of the page (the empty live region under it takes
+  // no room of its own): 20 px, not 36.
+  const top = async (card: Locator) => (await card.boundingBox())!;
+  const asking = main
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("button", { name: r("suggest.button") }) });
+  const first = main
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByLabel(r("style.tone"), { exact: true }) });
+  const above = await top(asking);
+  const below = await top(first);
+  expect(below.y - (above.y + above.height), "the gap under the agent's card").toBeLessThanOrEqual(
+    21,
+  );
+
+  await main.getByRole("button", { name: r("suggest.button") }).click();
+  await expect(said).toHaveText(r("suggest.done.suggested"));
+  await expect(approve).toBeVisible();
+
+  // An empty text field keeps the page's direction (its placeholder is on the right in Hebrew); one with text follows its
+  // first letter, which the owner's own words, in either language, need.
+  for (const key of ["style.tone", "style.greeting", "handoff.label", "topics.label"]) {
+    await expect(field(key)).not.toHaveAttribute("dir", /./);
+    expect(await field(key).evaluate((el) => getComputedStyle(el).direction), key).toBe("rtl");
+  }
+  await field("style.tone").fill("friendly");
+  await expect(field("style.tone")).toHaveAttribute("dir", "auto");
+  await field("style.tone").fill("");
+  await expect(field("style.tone")).not.toHaveAttribute("dir", /./);
+
+  // Typed and not saved: a handoff text and English. The marker says so.
+  const typed = "תלונות רק אליי, ובקשות מיוחדות לצוות";
+  await field("handoff.label").fill(typed);
+  await english.check();
+  await expect(unsaved).toBeVisible();
+  await shot(page, "receptionist-unsaved-he-1280");
+
+  // The suggestion is approved: what was not touched shows what the Brain has now, what was typed stays.
+  await approve.click();
+  await expect(said).toHaveText(r("suggestion.approved"));
+  await expect(field("style.tone")).toHaveValue("חם וידידותי");
+  await expect(field("handoff.label")).toHaveValue(typed);
+  await expect(english).toBeChecked();
+  await expect(unsaved).toBeVisible();
+  const before = (await brainOf(page, id)).preferences;
+  expect(before.languages, "English is not saved yet").toEqual(["he"]);
+  expect(before).toMatchObject({ tone: "חם וידידותי", reply_length: "short" });
+
+  // One Save: the owner's text and English are stored on top of what was approved, and the marker is gone.
+  await save.click();
+  await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
+  await expect(unsaved).toHaveCount(0);
+  expect((await brainOf(page, id)).preferences).toMatchObject({
+    tone: "חם וידידותי",
+    handoff_rules: typed,
+    languages: ["he", "en"],
+  });
+});
+
+test("receptionist settings: a save that was refused does not undo a suggestion approved after it", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepstale");
+  addInterview(id, NO_ENGLISH);
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const said = page.locator(":focus");
+  const field = (key: string) => main.getByLabel(r(key), { exact: true });
+  const save = main.getByRole("button", { name: he("DetailsForm.save") });
+  const saved = main.getByRole("status").filter({ hasText: he("DetailsForm.saved") });
+
+  await main.getByRole("button", { name: r("suggest.button") }).click();
+  await expect(said).toHaveText(r("suggest.done.suggested"));
+
+  // A greeting of 301 characters is refused, and the field says so.
+  await field("style.greeting").fill("ש".repeat(301));
+  await save.click();
+  await expect(field("style.greeting")).toHaveAttribute("aria-invalid", "true");
+  expect((await brainOf(page, id)).preferences, "nothing was saved").toBeNull();
+
+  // The suggestion is approved: the tone and the handoff are the Brain's, and the form shows them.
+  await main.getByRole("button", { name: r("suggestion.approve"), exact: true }).click();
+  await expect(said).toHaveText(r("suggestion.approved"));
+  await expect(field("style.tone")).toHaveValue("חם וידידותי");
+  await expect(field("handoff.label")).toHaveValue("תלונות, ובקשה לדבר עם הבעלים");
+
+  // The greeting is fixed and saved: the approved tone and handoff are still there afterwards, not blanked.
+  await field("style.greeting").fill("שלום, כאן המזכירה הדיגיטלית");
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect((await brainOf(page, id)).preferences).toMatchObject({
+    tone: "חם וידידותי",
+    handoff_rules: "תלונות, ובקשה לדבר עם הבעלים",
+    greeting: "שלום, כאן המזכירה הדיגיטלית",
+  });
 });
 
 test("receptionist settings: a viewer sees the values and a waiting suggestion and has no control", async ({

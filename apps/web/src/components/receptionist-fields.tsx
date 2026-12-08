@@ -3,6 +3,7 @@
 import { useContext, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Badge, Card, FieldHint, SegmentedControl, Switch } from "@aibos/ui";
+import { sentLanguages } from "../business/receptionist-draft";
 import { Fact, FormContext, TextField } from "./form-fields";
 import { useLanguageNames } from "./language-names";
 
@@ -66,22 +67,15 @@ function Languages() {
   const stored = (values.languages || "he").split("_");
   const [english, setEnglish] = useState(stored.includes("en"));
   const others = stored.filter((code) => code !== "he" && code !== "en");
-  // Hebrew first; what was stored stays where it was; English is added at the end when it was not there.
-  const sent = [
-    "he",
-    ...stored.filter((code) => code !== "he" && (code !== "en" || english)),
-    ...(english && !stored.includes("en") ? ["en"] : []),
-  ];
+  const sent = sentLanguages(stored, english);
   const hint = `${id}-english-hint`;
-  const note = others.length > 0 && (
-    <p className="text-small text-muted-foreground">{t("others", { names: names(others) })}</p>
-  );
   if (readOnly) {
+    // A list of facts holds facts only: the others are one more, not a paragraph among them.
     return (
       <>
         <Fact label={t("hebrew")}>{t("primary")}</Fact>
         <Fact label={t("english")}>{t(english ? "on" : "off")}</Fact>
-        {note}
+        {others.length > 0 && <Fact label={t("othersLabel")}>{names(others)}</Fact>}
       </>
     );
   }
@@ -105,7 +99,9 @@ function Languages() {
         </Switch>
         <FieldHint id={hint}>{t("englishHint")}</FieldHint>
       </div>
-      {note}
+      {others.length > 0 && (
+        <p className="text-small text-muted-foreground">{t("others", { names: names(others) })}</p>
+      )}
     </>
   );
 }
