@@ -11,6 +11,7 @@ import {
   type CodeRequestState,
   type CodeVerifyState,
 } from "../auth/code";
+import { ChevronForwardIcon, EnvelopeIcon, KeyIcon } from "./auth-icons";
 import { SubmitButton } from "./submit-button";
 
 const START_REQUEST: CodeRequestState = { email: "", sent: false, sentAt: null, error: null };
@@ -130,6 +131,7 @@ function AddressFields({
           type="email"
           autoComplete="email"
           dir="ltr"
+          startIcon={<EnvelopeIcon />}
           required
           disabled={pending}
           defaultValue={defaultEmail}
@@ -182,6 +184,7 @@ function CodeFields({
           inputMode="numeric"
           autoComplete="one-time-code"
           dir="ltr"
+          startIcon={<KeyIcon />}
           required
           disabled={pending}
           aria-invalid={errorMessage ? true : undefined}
@@ -363,7 +366,12 @@ export function CodeSignInForm({
             codeRef={codeRef}
           />
           <div className="mt-5">
-            <SubmitButton label={t("verify")} pendingLabel={t("verifying")} />
+            <SubmitButton
+              label={t("verify")}
+              pendingLabel={t("verifying")}
+              className="w-full"
+              endIcon={<ChevronForwardIcon />}
+            />
           </div>
         </form>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -414,7 +422,12 @@ export function CodeSignInForm({
         emailRef={emailRef}
       />
       <div className="mt-5">
-        <SubmitButton label={t("send")} pendingLabel={t("sending")} />
+        <SubmitButton
+          label={t("send")}
+          pendingLabel={t("sending")}
+          className="w-full"
+          endIcon={<ChevronForwardIcon />}
+        />
       </div>
     </form>
   );
