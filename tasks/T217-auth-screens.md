@@ -119,6 +119,16 @@ label keeps the width. At 390 the code step's address breaks mid-word (`break-al
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | minor | `docs/design-system.md` §13 "From `xl`" | The doc says the tower runs "from the window's edge to past the panel's start". The code (`auth-frame.tsx` comment and width) stops it 6rem behind the panel's end edge. The doc and the code disagree. | At 1440 he, the tower's box is 0 to 515 px and the panel is 420 to 898 px (`sign-in-he-1440.png`), so it overlaps the panel by 6rem and does not reach the panel's start. | |
+| 2 | minor | AC 1, build log "Production overflow script" | Neither reset branch (the form, and Auth down) has evidence at 390, 768 or 1440. Without a recovery session `/reset-password` redirects to forgot, so a pass over "all signed-out pages" never draws either branch. Unit tests prove the frame but not the overflow. | The build log and `tasks/evidence/T217/` show no reset render. Check with a recovery link from `recovery.spec` at the three widths, or say plainly that it is not verified. | |
+
+Verdict: ready. No blocker or major. Checked:
+- Scope: no change to `src/auth/**`, actions, proxy, `packages/ui` or field names; `submit-button.tsx` only gains `endIcon`.
+- Behaviour: the email survives a switch of way; the password re-hides on submit (`button.form`, and the kit `Button` forwards its ref); live regions and roles are unchanged; the forgot notice still has no role; one `main` and one `h1`; reset has no `loading.tsx`; `AuthFrame` reads no cookie or header.
+- Accessibility: the radiogroup is named; the eye's name is its hidden text; every icon is `aria-hidden`.
+- Tests: none weakened in substance. The e2e still tests the same switch and show/hide, plus arrow keys.
+- Guards and checks: the guards pass; vitest passes (120 files, 3474 tests); typecheck, `tsc -p tests/e2e` and eslint on tracked files pass.
+- `documents.spec`: not caused by this diff. A main-checkout `.venv` `python -m aibos_workers` is running and shares the queue, and only `tests/e2e/support/e2e_worker.py` refuses "תקלה-קבועה".
 
 ### UX — `ux-reviewer`
 
