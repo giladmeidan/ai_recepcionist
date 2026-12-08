@@ -79,37 +79,32 @@ Read `docs/design-system.md` (all), ADR-029, `.claude/rules/web.md`, the mockup.
 
 ## Build log — written by `builder`
 
-**Built.** `AuthFrame` is self-contained and wraps sign-in, sign-up, forgot, `(shell)` and both reset branches.
-- DOM order is the panel, then the editorial (`<p>` headline, cobalt line, lead, rule). From `xl` there are three
-  columns with an SVG tower and an arc (mirrored in RTL); below `lg` the editorial is condensed under the panel.
-- Panel: `AuthHeading` is a `BrandMark` above the `h1`, and `AuthCard` is deleted. The ways are a `SegmentedControl`;
-  fields have icons; the eye sits in the field, named by sr-only text, and still re-hides on submit. Submits are full
-  width with a chevron (`SubmitButton endIcon`, tested). Links are cobalt. The forgot, Google and Auth-down notices
-  are kit `Alert`s with unchanged roles. `NotFoundView` has a compass tile; `global-not-found` has ghost and globe.
-  Design-system §13 is updated.
+**Built.** `AuthFrame` is self-contained and wraps sign-in, sign-up, forgot, `(shell)` and both reset branches. The
+panel comes first in the DOM, then the editorial. From `xl` there are 3 columns, a tower and an arc (mirrored in RTL).
+In the panel: `AuthHeading` (BrandMark and `h1`; `AuthCard` deleted), a `SegmentedControl`, fields with icons, the eye
+in the field (sr-only name, re-hides on submit), and full-width submits with a chevron (`SubmitButton endIcon`).
+Links are cobalt and the notices are kit `Alert`s with their roles. `NotFoundView` and `global-not-found` are restyled.
+**Decisions.** Field errors stay the reserved `<p role="alert">` (`FieldError` breaks the empty-region guard).
+`error.tsx` is unchanged. Google keeps `border-muted-foreground` (3:1). The tower width uses `--frame`, because a nested
+`min()` crashed lightningcss. The "סיסמה" radio shares the field's name, so the e2e scopes the field to `form`.
 
-**Decisions.**
-- Field errors stay the reserved `<p role="alert">`, because `FieldError`'s flex box breaks the empty-region guard.
-  `error.tsx` is unchanged (`ErrorView` already has the T216 look). Google keeps `border-muted-foreground` (3:1).
-- The tower width uses `[--frame:min(…)]`: a nested `min()` in the arbitrary `calc()` crashed lightningcss.
-- The "סיסמה" radio shares the field's name, so `support/auth.ts` and `sign-in-code.spec.ts` scope the field to `form`,
-  `exact`. `sign-in-code` uses radios with `toBeChecked` and the arrow keys.
+**Fix pass.**
+- Code #1: §13 says the tower stops 6rem behind the panel's end edge, so the panel overlaps it by 6rem.
+- Code #2: the reset form, reached through a Mailpit recovery link as `recovery.spec` does, has 0 px overflow at
+  390, 768 and 1440, he and en. The Auth-down branch was checked with `SUPABASE_URL` empty. Shots are `reset-*`.
+- UX #2: the floor plates are clipped to the glass's outline (`clipPath`), so none ends in the air.
+- UX #3: the chevron is in each label layer, so the shown label and the chevron are centred. Without `endIcon` the
+  markup is the same (the test is extended).
+- UX #4: the `xl` editorial track is 28rem, and the `lg` padding and gap are tighter. The he headline is two lines
+  at 1024, 1280, 1440 and 1920.
 
-**Deviations.** None. `src/auth/**`, actions, proxy, `packages/ui` and field names are untouched.
-
-**Commands.**
-- eslint apps/web tests/e2e: exit 0. `prettier --check .`: clean. Web typecheck and `tsc -p tests/e2e`: exit 0.
-- vitest (web): 120 files, 3474 passed. Design guards: 53/53. `make imports`: 21 kept, 0 broken.
-- `make e2e`: 53 passed, 5 skipped, 1 failed. The failure is `documents.spec.ts:173` (`refused.txt` read, not
-  refused), the same when re-run alone. A main-checkout `aibos_workers` (started Dec 7) shares the local queue and
-  took the job; only the e2e worker refuses "תקלה-קבועה". My diff does not touch documents; CI should settle it.
-- Production overflow script: all signed-out pages and 404, at 390, 768 and 1440, he and en: 0 px overflow, one
-  `main`, one `h1`. Evidence: 13 PNGs in `tasks/evidence/T217/` (about 1 MB).
+**Commands (last).** eslint: exit 0. prettier: clean. typecheck and `tsc -p tests/e2e`: exit 0. vitest: 120 files,
+3474 passed. Guards: 53/53. imports: 21 kept. e2e sign-in-code, recovery and journey: 4 passed. The first full e2e had
+53 passed and 1 failed: `documents.spec:173`, because a main-checkout worker shares the local queue. Not this diff.
 
 **For the owner (new Hebrew, AuthEditorial):** "העסק שלכם." / "מונע בבינה מלאכותית." / "ניהול, אוטומציה וצמיחה לעסק — הכול במקום אחד."
-
-**Open.** The headline wording needs the owner's approval. The chevron sits a little off-centre, because the hidden busy
-label keeps the width. At 390 the code step's address breaks mid-word (`break-all`, from before T217).
+**Open.** The headline wording needs the owner's approval. At 390 the code step's address breaks mid-word
+(`break-all`, from before T217). UX #1 (the eye's side in RTL) is `packages/ui` and goes to T221.
 
 ---
 
