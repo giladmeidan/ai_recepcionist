@@ -27,9 +27,9 @@ def near(one: str, other: str) -> bool:
         ("החלקה יפנית", "החלקה־יפנית"),  # maqaf
         ("ת״א", "תא"),  # gershayim
         ('בלייאז"', "בלייאז"),
-        ("פן", "הפן"),  # a leading ה
-        ("תספורת", "ותספורת"),  # a leading ו, three letters remain
-        ("מניקור", "למניקור"),
+        ("תספורת פן", "תספורת הפן"),  # a leading ה, in a name of two words
+        ("תספורת ומניקור", "תספורת מניקור"),  # a leading ו, three letters remain
+        ("צבע מניקור", "צבע למניקור"),
         ("ילדות", "ילד"),  # ות
         ("אישה", "אשה"),  # the two spellings
         ("תספורת נשים", "תספורת האישה"),
@@ -61,10 +61,24 @@ def test_near_names_are_the_same_name_to_a_person(one: str, other: str) -> None:
         ("בן", "ב"),
         ("גבר", "גברת"),
         ("תספורת", "ספורת"),  # ת is not a prefix we cut
+        # A name that begins with ה, ו or ל is a name (T209 review); so is a one-word
+        # service; a plural needs three letters left.
+        ("לירון", "ירון"),
+        ("הילה", "ילה"),
+        ("ליאור", "יאור"),
+        ("הדר", "דר"),
+        ("פן", "פנים"),
+        ("פן", "הפן"),
+        ("תספורת", "ותספורת"),
     ],
 )
 def test_other_names_are_never_offered_as_the_same(one: str, other: str) -> None:
     assert not near(one, other)
+
+
+def test_the_name_of_a_person_never_loses_its_first_letter_even_after_a_space() -> None:
+    assert near_key("דנה הדר", person=True) != near_key("דנה דר", person=True)
+    assert near_key("דנה הדר") == near_key("דנה דר")  # a service: two words, a prefix
 
 
 @pytest.mark.parametrize("name", ["", "   ", "-", "״'׳", "\u200f"])

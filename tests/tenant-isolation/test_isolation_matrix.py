@@ -1036,7 +1036,7 @@ OTHER_CASES: dict[str, str] = {
     **dict.fromkeys(
         (
             f"POST {PROPOSALS}/{{proposal_id}}/link body:data.{name}"
-            for name in ("entry_id", "proposal_id")
+            for name in ("entry_id", "proposal_id", "also_link[]")
         ),
         "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
     ),
@@ -1462,8 +1462,8 @@ async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id
 ) -> None:
     """T209. B, on B's own business, names A's suggestion or A's entry as the other
     suggestions of a set (`also_close`, on the three kinds of approval and on the
-    rejection) or as what a link is the same as: B gets what a random id gets, 404
-    `not_found`, and nothing of A's or B's is written."""
+    rejection) or as what a link is the same as, or as the rest of a line: B gets what
+    a random id gets, 404 `not_found`, and nothing of A's or B's is written."""
     tables_or_skip(target, registry_names, ("public.proposals",))
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
@@ -1513,6 +1513,13 @@ async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id
         {"proposal_id": ids["a1"]},
     ):
         random = {name: str(uuid.uuid4()) for name in body}
+        got = await http.post(f"{url}/link", json=body, headers=bearer(user_b))
+        miss = await http.post(f"{url}/link", json=random, headers=bearer(user_b))
+        assert the_not_found_answer(got) == the_not_found_answer(miss)
+    # The rest of a line is named the same way: A's suggestion, or A's entry.
+    for name in ("a1", "a_entry"):
+        body = {"proposal_id": ids["b2"], "also_link": [ids[name]]}
+        random = {**body, "also_link": [str(uuid.uuid4())]}
         got = await http.post(f"{url}/link", json=body, headers=bearer(user_b))
         miss = await http.post(f"{url}/link", json=random, headers=bearer(user_b))
         assert the_not_found_answer(got) == the_not_found_answer(miss)

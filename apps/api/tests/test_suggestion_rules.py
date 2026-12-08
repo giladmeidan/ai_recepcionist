@@ -416,16 +416,20 @@ def test_only_services_and_employees_have_near_names() -> None:
     here = known("employee", entry("employee", name="מיכל"))
     ask = [
         named("employee", "מיכל"),  # its own entry
-        named("employee", "הדנה"),
+        named("employee", "הדנה"),  # a person's name keeps its first letter
         suggested("faq", {"question": "יש חניה?", "answer": "כן"}),
         suggested("faq", {"question": "יש חניה", "answer": "לא"}),
         suggested("policy", {"topic": "pets", "statement": "x"}),
         suggested("hours", {"weekday": 1, "is_closed": True}),
     ]
     assert all(found == [] for found in similar_names(here, ask).values())
-    dana = known("employee", entry("employee", name="דנה"))
-    (near,) = similar_names(dana, [named("employee", "הדנה")]).values()
-    assert [(one.type, one.name) for one in near] == [("entry", "דנה")]
+    dana = known("employee", entry("employee", name="דנה כהן"))
+    (near,) = similar_names(dana, [named("employee", "דנה-כהן")]).values()
+    assert [(one.type, one.name) for one in near] == [("entry", "דנה כהן")]
+    (not_near,) = similar_names(
+        known("employee", entry("employee", name="דנה")), [named("employee", "הדנה")]
+    ).values()
+    assert not_near == []
 
 
 # --- an amount in the description that is not the price (T209, retro P2) --------------

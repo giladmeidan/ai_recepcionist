@@ -30,6 +30,7 @@ A suggestion that was decided stays decided; approvals and rejections have no un
 """
 
 import datetime
+import hashlib
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
@@ -448,6 +449,25 @@ async def _others(
     return rows
 
 
+def _in_the_set(
+    known: KnownEntries, chosen: Suggested, others: Sequence[RowMapping]
+) -> None:
+    """Each of `others` is about what `chosen` is about: the same stored key, or the
+    same entry now. A person was shown a set of those (a conflict card, a line of
+    duplicates); an id that is not one is a page that no longer says what is true, and a
+    request
+    cannot use a settle to close any suggestion of the business: `ProposalChanged`,
+    nothing written."""
+    entry = id_of(known.target(chosen).entry)
+    for row in others:
+        then = _suggested(row)
+        about = then.match_key == chosen.match_key or (
+            entry is not None and id_of(known.target(then).entry) == entry
+        )
+        if not about:
+            raise ProposalChanged
+
+
 async def approve(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -474,6 +494,7 @@ async def approve(
     suggested = _suggested(row)
     others = await _others(session, business_id, proposal_id, suggested.kind, settle)
     known = await _known(session, business_id, [suggested.kind])
+    _in_the_set(known, suggested, others)
     now = foresee(known, suggested)
     if seen != (None if now.entry is None else now.entry.updated_at):
         raise ProposalChanged
@@ -498,7 +519,7 @@ async def approve(
         ]
         rejected: list[RowMapping] = []
         if change.after is not None:
-            known.put(suggested.kind, change.after)
+            known.put(suggested.kind, change.after, also_key=suggested.match_key)
         for other in others:
             then = _suggested(other)
             found = foresee(known, then)
@@ -545,10 +566,13 @@ async def reject(
     others = await _others(
         session, business_id, proposal_id, EntryKind(row["kind"]), settle
     )
-    if shown is not None:
+    if shown is not None or others:
         known = await _known(session, business_id, [EntryKind(row["kind"])])
+        _in_the_set(known, _suggested(row), others)
         entry = foresee(known, _suggested(row)).entry
-        if shown.updated_at != (None if entry is None else entry.updated_at):
+        if shown is not None and shown.updated_at != (
+            None if entry is None else entry.updated_at
+        ):
             raise ProposalChanged
     async with session.begin_nested():
         await _record_rejected(
@@ -593,6 +617,7 @@ async def link(
     proposal_id: uuid.UUID,
     entry_id: uuid.UUID | None,
     other_id: uuid.UUID | None,
+    also: Sequence[uuid.UUID] = (),
 ) -> None:
     """A person says this suggestion is the same service or employee as an entry of the
     Brain (`entry_id`) or as another suggestion (`other_id`): it takes that one's entry
@@ -600,23 +625,32 @@ async def link(
     already said). An approval still never renames (ADR-024 decision 10). Nothing else
     changes; "not the same" stores nothing.
 
+    `also` is the rest of its line: the suggestions that say the same thing, which the
+    person was shown as one line and answers for as one. They move together, in one
+    transaction, each with its event.
+
     `not_found`: no such suggestion, or the entry or the other suggestion is not of its
-    kind in this business. `ProposalDecided`: it, or the other one, is decided. A kind
-    that has no near name, or itself: `validation_error`. Nothing was written."""
+    kind in this business. `ProposalDecided`: one of them, or the other one, is decided.
+    A kind that has no near name, itself, or a suggestion that already has an entry of
+    its own name: `validation_error`. An id of `also` that is not about what the first
+    one is about: `ProposalChanged`. Nothing was written."""
     await begin_write(session, business_id)
     row = await _open_one(session, business_id, proposal_id)
     kind = EntryKind(row["kind"])
-    if kind not in LINKABLE or other_id == proposal_id:
+    if kind not in LINKABLE or other_id == proposal_id or other_id in also:
         raise _not_linkable()
+    moved = [
+        row,
+        *await _others(session, business_id, proposal_id, kind, also),
+    ]
+    known = await _known(session, business_id, [kind])
+    _in_the_set(known, _suggested(row), moved[1:])
+    for one in moved:
+        target = known.target(_suggested(one))
+        if target.entry is not None or target.candidates:
+            raise _not_linkable("It already has an entry of its own name.")
     if entry_id is not None:
-        entry = next(
-            (
-                one
-                for one in await read_entries(session, business_id, kind)
-                if id_of(one) == entry_id
-            ),
-            None,
-        )
+        entry = known.entry(kind, entry_id)
         if entry is None:
             raise _not_found()
         found, key, to = entry_id, match_key(kind, entry_json(entry)), "entry"
@@ -626,34 +660,49 @@ async def link(
         other = await _open_one(session, business_id, other_id, kind)
         found, key, to = other["entry_id"], other["match_key"], "suggestion"
     async with session.begin_nested():
-        await session.execute(
-            text(
-                "update public.proposals set entry_id = :entry_id, match_key = :key "
-                "where business_id = :business_id and id = :id and status = 'proposed'"
-            ),
-            {
-                "business_id": business_id,
-                "id": proposal_id,
-                "entry_id": found,
-                "key": key,
-            },
-        )
-        await record(
-            session,
-            business_id=business_id,
-            action=AuditAction.PROPOSAL_LINKED,
-            target_type=AuditTarget.PROPOSAL,
-            target_id=proposal_id,
-            payload={
-                "kind": kind.value,
-                "to": to,
-                "target_id": str(entry_id or other_id),
-            },
-        )
+        for one in moved:
+            await session.execute(
+                text(
+                    "update public.proposals set entry_id = :entry_id, "
+                    "match_key = :key where business_id = :business_id "
+                    "and id = :id and status = 'proposed'"
+                ),
+                {
+                    "business_id": business_id,
+                    "id": one["id"],
+                    "entry_id": found,
+                    "key": key,
+                },
+            )
+            await record(
+                session,
+                business_id=business_id,
+                action=AuditAction.PROPOSAL_LINKED,
+                target_type=AuditTarget.PROPOSAL,
+                target_id=one["id"],
+                payload={
+                    "kind": kind.value,
+                    "to": to,
+                    "target_id": str(entry_id or other_id),
+                    "from_entry_id": None
+                    if one["entry_id"] is None
+                    else str(one["entry_id"]),
+                    "from_match_key": _digest(one["match_key"]),
+                },
+            )
 
 
-def _not_linkable() -> AppError:
-    message = "Only a service or an employee suggestion can be linked, to another."
+def _digest(key: str | None) -> str | None:
+    """The audit holds codes, never a name: the key a suggestion had before a link is
+    its SHA-256 digest (16 hex digits), enough to tell it from another key."""
+    if key is None:
+        return None
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def _not_linkable(
+    message: str = "Only a service or an employee suggestion can be linked.",
+) -> AppError:
     return AppError(
         ErrorCode.VALIDATION_ERROR,
         422,
@@ -714,7 +763,7 @@ async def approve_many(
                 reasons[one] = NotApprovedReason(refusal.code.value)
                 continue
             if change.after is not None:
-                known.put(suggested.kind, change.after)
+                known.put(suggested.kind, change.after, also_key=suggested.match_key)
             del reasons[one]
             applied.append(_Approved(one, source, change, edited=False))
         await _record_approved(session, business_id, applied)

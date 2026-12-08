@@ -104,13 +104,20 @@ class KnownEntries:
             for entry in found:
                 self.put(kind, entry)
 
-    def put(self, kind: EntryKind, entry: Entry) -> None:
-        """A new entry, or the same entry after an approval (which keeps its key)."""
+    def put(
+        self, kind: EntryKind, entry: Entry, *, also_key: str | None = None
+    ) -> None:
+        """A new entry, or the same entry after an approval (which keeps its key).
+        `also_key` is the stored key of the suggestion that made it: a suggestion that a
+        person linked onto another one has that one's key, not the new entry's own, and
+        the other one must find the entry it was said to be the same as (T209)."""
         fields = entry_json(entry)
         known = _Known(entry, fields, match_key(kind, fields))
         if (kind, id_of(entry)) not in self._rows:
             self._same[(kind, known.key)].append(id_of(entry))
         self._rows[(kind, id_of(entry))] = known
+        if also_key is not None and id_of(entry) not in self._same[(kind, also_key)]:
+            self._same[(kind, also_key)].append(id_of(entry))
 
     def names(self, kind: EntryKind) -> list[tuple[uuid.UUID, str]]:
         """The id and the name of each entry of a kind that is named by `name`."""
@@ -277,7 +284,7 @@ def similar_names(
     entries: dict[tuple[EntryKind, str], list[NearName]] = defaultdict(list)
     for kind in _NEAR_NAMES:
         for entry_id, entry_name in known.names(kind):
-            entry_near = near_key(entry_name)
+            entry_near = near_key(entry_name, person=kind is EntryKind.EMPLOYEE)
             if entry_near is not None:
                 entries[(kind, entry_near)].append(
                     NearName("entry", entry_id, entry_name)
@@ -288,7 +295,7 @@ def similar_names(
         name = one.fields.get("name")
         if one.kind not in _NEAR_NAMES or not isinstance(name, str):
             continue
-        near = near_key(name)
+        near = near_key(name, person=one.kind is EntryKind.EMPLOYEE)
         if near is not None:
             named[one.id] = ((one.kind, near), name)
             suggestions[(one.kind, near)].append(one)

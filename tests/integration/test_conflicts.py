@@ -9,6 +9,7 @@ Here: what the routes answer, what is written together, and that a refusal write
 nothing."""
 
 import datetime
+import hashlib
 from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
@@ -16,10 +17,19 @@ import httpx
 import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.modules.audit.service import record
+from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.service import DuplicateEntry
 from aibos_api.modules.proposals import review
 
 from tests.integration.test_brain import scope, sessions
-from tests.integration.test_brain_routes import Json, Salon, http, refused, salon
+from tests.integration.test_brain_routes import (
+    Json,
+    Salon,
+    http,
+    race,
+    refused,
+    salon,
+)
 from tests.integration.test_businesses import AuthUsers, throwaway
 from tests.integration.test_owner_changes import everything, fill, proposals
 from tests.integration.test_suggestions import (
@@ -98,8 +108,16 @@ async def keep_brain(
 
 
 async def link(salon: Salon, proposal: Any, **to: Any) -> httpx.Response:
-    body = {name: str(one) for name, one in to.items()}
+    body = {
+        name: [str(i) for i in one] if isinstance(one, list) else str(one)
+        for name, one in to.items()
+    }
     return await salon.call("POST", f"/proposals/{proposal}/link", body)
+
+
+def digest(key: str) -> str:
+    """What the audit holds of a key a link moved (a name is never in it)."""
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
 def statuses(salon: Salon) -> dict[str, str]:
@@ -275,18 +293,22 @@ async def test_a_name_near_one_is_asked_only_of_a_service_or_an_employee(
         "insert into public.faqs (business_id, source, question, answer) "
         f"values ('{salon.id}', 'owner', 'יש חניה?', 'כן')"
     )
-    ask, ruth, ruths = (
+    ask, ruth, ruths, hadar, dar = (
         await add(
             salon,
             sessions,
             fact("faq", {"question": "יש חניה", "answer": "לא"}),
-            fact("employee", {"name": "רות", "role": "צבעית"}),
-            fact("employee", {"name": "הרות", "role": "צבעית"}, **FILE),
+            fact("employee", {"name": "רות כהן", "role": "צבעית"}),
+            fact("employee", {"name": "רות-כהן", "role": "צבעית"}, **FILE),
+            fact("employee", {"name": "הדר", "role": "צבעית"}),
+            fact("employee", {"name": "דר", "role": "צבעית"}, **FILE),
         )
     ).added
     shown = await waiting(salon)
     assert shown[str(ask)]["similar"] == []
     assert [s["id"] for s in shown[str(ruth)]["similar"]] == [str(ruths)]
+    # A person's name keeps its first letter: "הדר" is not "דר".
+    assert shown[str(hadar)]["similar"] == shown[str(dar)]["similar"] == []
     assert shown[str(ask)]["blocks"] == []
 
 
@@ -312,7 +334,13 @@ async def test_linking_a_near_suggestion_to_an_entry_makes_it_a_conflict_about_i
     ((action, payload),) = salon.events()[events:]
     assert (action, payload) == (
         "proposal.linked",
-        {"kind": "service", "to": "entry", "target_id": men["id"]},
+        {
+            "kind": "service",
+            "to": "entry",
+            "target_id": men["id"],
+            "from_entry_id": None,
+            "from_match_key": digest("תספורת גברים"),
+        },
     )
     shown = (await waiting(salon))[made]
     assert (shown["entry_id"], shown["similar"]) == (men["id"], [])
@@ -351,7 +379,13 @@ async def test_linking_to_another_suggestion_moves_it_onto_that_key(
     assert (await waiting(salon))[str(other)]["similar"] == []
     await link(salon, other, proposal_id=str(one))
     (payload,) = audit(salon, "proposal.linked")
-    assert payload == {"kind": "employee", "to": "suggestion", "target_id": str(one)}
+    assert payload == {
+        "kind": "employee",
+        "to": "suggestion",
+        "target_id": str(one),
+        "from_entry_id": None,
+        "from_match_key": digest("דנית"),
+    }
     assert stored(salon, str(other))["match_key"] == "דנה"
     shown = await waiting(salon)
     assert set(shown[str(other)]["disagrees_with"]) == {str(one), str(same)}
@@ -443,6 +477,139 @@ async def test_a_link_that_is_refused_writes_nothing(
     salon.user = auth_users[1]
     assert await refusal({"entry_id": mine["id"]}) == (403, "forbidden")
     assert (everything(salon), everything(stranger)) == left
+
+
+async def the_line_and_a_near_one(
+    salon: Salon, sessions: SessionFactory, *, other_price: int
+) -> tuple[Any, Any, Any]:
+    """A line of two suggestions of "תספורת גברים" 80 (website and file) and a third,
+    "תספורת גבר", from a csv: the near name the person answers for."""
+    one, two, near = (
+        await add(
+            salon,
+            sessions,
+            fact("service", price("תספורת גברים", 80)),
+            fact("service", price("תספורת גברים", 80), **FILE),
+            fact("service", price("תספורת גבר", other_price), **CSV),
+        )
+    ).added
+    return one, two, near
+
+
+async def test_linking_a_line_moves_every_suggestion_of_it_in_one_step(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    one, two, near = await the_line_and_a_near_one(salon, sessions, other_price=90)
+    shown = await waiting(salon)
+    assert set(shown[str(one)]["same_as"]) == {str(two)}
+    assert str(near) in {s["id"] for s in shown[str(one)]["similar"]}
+    events = len(salon.events())
+    await link(salon, one, proposal_id=str(near), also_link=[two])
+    assert [stored(salon, str(i))["match_key"] for i in (one, two, near)] == [
+        "תספורת גבר"
+    ] * 3
+    assert [found for found, _ in salon.events()[events:]] == ["proposal.linked"] * 2
+    assert [p["from_match_key"] for p in audit(salon, "proposal.linked")] == [
+        digest("תספורת גברים")
+    ] * 2
+    shown = await waiting(salon)
+    # One line of two and the other value: a card, and nothing asks again.
+    assert set(shown[str(two)]["same_as"]) == {str(one)}
+    assert set(shown[str(one)]["disagrees_with"]) == {str(near)}
+    assert [shown[str(i)]["similar"] for i in (one, two, near)] == [[], [], []]
+    assert await count(salon) == 2
+
+
+async def test_approving_a_linked_line_leaves_one_entry_and_every_suggestion_approved(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    one, two, near = await the_line_and_a_near_one(salon, sessions, other_price=80)
+    await link(salon, one, proposal_id=str(near), also_link=[two])
+    await decide(salon, one, [two, near], ok=204)
+    (service,) = (await salon.brain())["services"]
+    # It never renames: the entry has the chosen one's name and source.
+    assert (service["name"], service["source"]) == ("תספורת גברים", "website")
+    assert set(names(salon, {"one": one, "two": two, "near": near}).values()) == {
+        "approved"
+    }
+    assert [p["changed"] for p in audit(salon, "proposal.approved")] == [True] + [
+        False
+    ] * 2
+    assert await count(salon) == 0
+
+
+async def test_bulk_approving_a_linked_line_leaves_one_entry(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    one, two, near = await the_line_and_a_near_one(salon, sessions, other_price=80)
+    await link(salon, one, proposal_id=str(near), also_link=[two])
+    answer = await bulk(salon, one, two, near)
+    assert (answer["approved"], answer["not_approved"]) == (
+        [str(one), str(two), str(near)],
+        [],
+    )
+    (service,) = (await salon.brain())["services"]
+    assert (service["name"], service["source"]) == ("תספורת גברים", "website")
+    assert await count(salon) == 0
+
+
+async def test_a_link_of_a_line_that_is_refused_writes_nothing(
+    salon: Salon, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    stranger = Salon(salon.http, salon.target, auth_users[1], "owner")
+    one, two, near = await the_line_and_a_near_one(salon, sessions, other_price=90)
+    outside, gone, theirs = (
+        await add_one(salon, sessions, fact("service", price("פן", 100))),
+        await add_one(salon, sessions, fact("service", price("צבע", 300))),
+        await add_one(stranger, sessions, fact("service", price("תספורת גברים", 80))),
+    )
+    await salon.call("POST", f"/proposals/{gone}/reject", ok=204)
+    owned = (
+        await salon.call("POST", "/brain/services", price("תספורת", 90), ok=201)
+    ).json()
+    own = await add_one(salon, sessions, fact("service", price("תספורת", 95)))
+    left = everything(salon), everything(stranger)
+
+    async def refusal(*also: Any, **to: Any) -> tuple[int, str]:
+        to = to or {"proposal_id": near}
+        return refused(await link(salon, one, **to, also_link=list(also)))[:2]
+
+    # Not about what the first one is about: the page was not true.
+    assert await refusal(outside) == (409, "proposal_changed")
+    assert await refusal(two, outside) == (409, "proposal_changed")
+    assert await refusal(theirs) == (404, "not_found")
+    assert await refusal("00000000-0000-4000-8000-000000000001") == (404, "not_found")
+    assert await refusal(gone) == (409, "proposal_decided")
+    # The one it is linked onto cannot be in its own line, and a line has a limit.
+    assert await refusal(near) == (422, "validation_error")
+    many = [f"00000000-0000-4000-8000-{i:012d}" for i in range(51)]
+    assert await refusal(*many) == (422, "validation_error")
+    # A suggestion that has an entry of its own name is not asked: nothing to answer.
+    answer = await link(salon, own, entry_id=owned["id"])
+    assert refused(answer)[:2] == (422, "validation_error")
+    assert (everything(salon), everything(stranger)) == left
+
+
+async def test_a_link_of_a_line_that_fails_part_way_keeps_nothing(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one, two, near = await the_line_and_a_near_one(salon, sessions, other_price=90)
+    left = everything(salon)
+    calls = 0
+
+    async def second_fails(*args: Any, **more: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("the audit write failed")
+        await record(*args, **more)
+
+    monkeypatch.setattr(review, "record", second_fails)
+    async with scope(sessions, salon.user.id) as session:
+        with pytest.raises(RuntimeError, match="audit"):
+            await review.link(session, salon.id, one, None, near, [two])
+    assert calls == 2
+    assert everything(salon) == left
 
 
 # --- settling -------------------------------------------------------------------------
@@ -597,6 +764,85 @@ async def test_a_settle_that_is_refused_writes_nothing(
     assert (everything(salon), everything(stranger)) == left
 
 
+async def test_a_settle_names_only_the_set_of_the_one_chosen(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    ids = await disagreement(salon, sessions)
+    other = await add_one(salon, sessions, fact("service", price("פן", 100)))
+    left = everything(salon)
+    a, b, dup = ids["a"], ids["b"], ids["dup"]
+    # An id that is not about what the chosen one is about: nothing is written.
+    for answer in (
+        await decide(salon, a, [b, other]),
+        await keep_brain(salon, a, [b, other]),
+    ):
+        assert refused(answer)[:2] == (409, "proposal_changed")
+    # More ids than a set has is a bad request.
+    many = [f"00000000-0000-4000-8000-{i:012d}" for i in range(51)]
+    assert refused(await decide(salon, a, many))[:2] == (422, "validation_error")
+    assert refused(await keep_brain(salon, a, many))[:2] == (422, "validation_error")
+    assert everything(salon) == left
+    # The chosen one among the others is no error: it is the chosen one, once.
+    await decide(salon, a, [a, b, b, dup], ok=204)
+    assert names(salon, ids) == {"a": "approved", "b": "rejected", "dup": "approved"}
+    assert statuses(salon)[str(other)] == "proposed"
+
+
+async def test_a_second_pick_of_the_same_set_at_once_is_refused_and_nothing_is_twice(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = await disagreement(salon, sessions)
+    a, b, dup = ids["a"], ids["b"], ids["dup"]
+    (service,) = [s for s in (await salon.brain())["services"] if s["name"] == "תספורת"]
+
+    def pick(chosen: Any, also: list[Any]) -> tuple[str, str, None]:
+        query = httpx.QueryParams(
+            [
+                ("seen_updated_at", service["updated_at"]),
+                *[("also_close", str(i)) for i in also],
+            ]
+        )
+        return ("POST", f"/proposals/{chosen}/approve?{query}", None)
+
+    events = len(salon.events())
+    answers = await race(salon, monkeypatch, pick(a, [b, dup]), pick(b, [a, dup]))
+    assert answers[0].status_code == 204
+    assert refused(answers[1])[:2] == (409, "proposal_decided")
+    assert names(salon, ids) == {"a": "approved", "b": "rejected", "dup": "approved"}
+    (service,) = [s for s in (await salon.brain())["services"] if s["name"] == "תספורת"]
+    assert service["price_amount"] == "140.00"
+    made = [found for found, _ in salon.events()[events:]]
+    assert made.count("proposal.approved") == 2 and made.count("proposal.rejected") == 1
+    # The same pick again, the double click: refused, nothing more.
+    again = await decide(salon, a, [b, dup], seen=service["updated_at"])
+    assert refused(again)[:2] == (409, "proposal_decided")
+    assert [found for found, _ in salon.events()[events:]] == made
+
+
+async def test_keeping_the_brain_that_fails_part_way_keeps_nothing(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = await disagreement(salon, sessions)
+    left = everything(salon)
+    calls = 0
+
+    async def third_fails(*args: Any, **more: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise RuntimeError("the audit write failed")
+        await record(*args, **more)
+
+    monkeypatch.setattr(review, "record", third_fails)
+    async with scope(sessions, salon.user.id) as session:
+        with pytest.raises(RuntimeError, match="audit"):
+            await review.reject(
+                session, salon.id, ids["a"], settle=[ids["b"], ids["dup"]]
+            )
+    assert calls == 3
+    assert everything(salon) == left
+
+
 async def test_a_settle_that_fails_part_way_keeps_nothing(
     salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -641,6 +887,33 @@ async def test_a_set_that_differs_is_never_approved_in_bulk(
     assert reasons(answer) == dict.fromkeys(map(str, (a, b, c)), "suggestions_differ")
     assert everything(salon) == left
     assert await count(salon) == 2  # 350 twice is one line
+
+
+async def test_a_bulk_save_that_finds_the_name_taken_leaves_that_one_as_it_is(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fine, taken = (
+        await add(
+            salon,
+            sessions,
+            fact("service", price("צבע", 300)),
+            fact("service", price("פן", 100)),
+        )
+    ).added
+    once = review._apply
+
+    async def refuse_one(
+        session: Any, business_id: Any, entry: Any, data: Any, *a: Any
+    ):  # type: ignore[no-untyped-def]
+        if data.name == "פן":
+            raise DuplicateEntry(EntryKind.SERVICE, "name")
+        return await once(session, business_id, entry, data, *a)
+
+    monkeypatch.setattr(review, "_apply", refuse_one)
+    answer = await bulk(salon, fine, taken)
+    assert answer["approved"] == [str(fine)]
+    assert reasons(answer) == {str(taken): "duplicate_entry"}
+    assert [s["name"] for s in (await salon.brain())["services"]] == ["צבע"]
 
 
 # --- a description that says another price (retro P2) ------------------------------

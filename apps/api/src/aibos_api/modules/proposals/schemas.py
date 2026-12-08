@@ -274,6 +274,14 @@ class LinkTo(BaseModel):
 
     entry_id: uuid.UUID | None = None
     proposal_id: uuid.UUID | None = None
+    also_link: list[uuid.UUID] = Field(
+        default_factory=list,
+        max_length=50,
+        description=(
+            "The rest of the line the person answered for: the other suggestions that "
+            "say the same thing. They are linked in the same transaction."
+        ),
+    )
 
     @model_validator(mode="after")
     def _exactly_one(self) -> "LinkTo":

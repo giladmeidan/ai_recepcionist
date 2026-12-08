@@ -240,6 +240,9 @@ _DECIDED = (
     "(approved, rejected or superseded)"
 )
 _CHANGED = "proposal_changed: the entry is not what `seen_updated_at` says any more"
+_CHANGED_SET = (
+    "proposal_changed: an id of the set is not about what the first one is about"
+)
 _BRAIN = "entry_limit_reached: the list is full, or duplicate_entry: the name is taken"
 
 
@@ -269,8 +272,8 @@ async def bulk_approve_proposals(
     "/{proposal_id}/approve",
     status_code=204,
     responses=_refusals(
-        f"Nothing was written. {_DECIDED}. {_CHANGED}. proposal_incomplete: it can "
-        f"only be approved edited. {_BRAIN}."
+        f"Nothing was written. {_DECIDED}. {_CHANGED}. {_CHANGED_SET}. "
+        f"proposal_incomplete: it can only be approved edited. {_BRAIN}."
     ),
 )
 async def approve_proposal(
@@ -293,7 +296,7 @@ async def approve_proposal(
 @router.post(
     "/{proposal_id}/reject",
     status_code=204,
-    responses=_refusals(f"Nothing was written. {_DECIDED}."),
+    responses=_refusals(f"Nothing was written. {_DECIDED}. {_CHANGED_SET}."),
 )
 async def reject_proposal(
     business_id: UUID,
@@ -321,18 +324,26 @@ async def reject_proposal(
     "/{proposal_id}/link",
     status_code=204,
     responses=_refusals(
-        f"Nothing was written. {_DECIDED}, also of the suggestion it is linked to."
+        f"Nothing was written. {_DECIDED}, also of the suggestion it is linked to. "
+        f"{_CHANGED_SET}."
     ),
 )
 async def link_proposal(
     business_id: UUID, proposal_id: UUID, data: LinkTo, session: UserSessionDep
 ) -> None:
-    """Say a near name is the same service or employee: the suggestion takes the key of
-    the entry (`entry_id`) or of the other suggestion (`proposal_id`) and is compared as
-    if it had that name. 404: not of its kind in this business. 422: not a service or an
-    employee suggestion."""
+    """Say a near name is the same service or employee: the suggestion, and the rest of
+    its line (`also_link`), take the key of the entry (`entry_id`) or of the other
+    suggestion (`proposal_id`) and are compared as if they had that name. 404: not of
+    its kind in this business. 422: not a service or an employee suggestion, or it has
+    an entry of its own name. 409 `proposal_changed`: an id of `also_link` is not about
+    the same thing."""
     await review.link(
-        session, business_id, proposal_id, data.entry_id, data.proposal_id
+        session,
+        business_id,
+        proposal_id,
+        data.entry_id,
+        data.proposal_id,
+        data.also_link,
     )
 
 
@@ -363,7 +374,9 @@ def _add_edited(kind: EntryKind) -> None:
             "Put the whole entry that is sent in the Brain instead of the suggestion. "
             "404 when the suggestion is of another kind."
         ),
-        responses=_refusals(f"Nothing was written. {_DECIDED}. {_CHANGED}. {_BRAIN}."),
+        responses=_refusals(
+            f"Nothing was written. {_DECIDED}. {_CHANGED}. {_CHANGED_SET}. {_BRAIN}."
+        ),
     )
 
 

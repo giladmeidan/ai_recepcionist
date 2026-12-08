@@ -13,9 +13,11 @@ What is ignored, word by word:
   separates two words;
 - the final letter forms (ם is מ, ן is נ, and the others);
 - one leading ה ("the", two letters or more remain), or ו ("and") or ל ("to", three
-  letters or more remain);
-- a plural ending ים or ות, when two letters or more remain, and a short list of
-  irregular forms (`_IRREGULAR`).
+  letters or more remain), but only in a name of two words or more and never in a
+  person's name: "הדר" is not "דר", "לירון" is not "ירון", "הילה" is not "ילה" (a name
+  that begins with those letters is a name, not a prefix and a word);
+- a plural ending ים or ות, when three letters or more remain ("פנים" is not "פן"), and
+  a short list of irregular forms (`_IRREGULAR`).
 
 Nothing else is: no edit distance, no word order, no ending ה or ת. "מיכל" and "מיכאל",
 "דנה" and "דנית", "צבע" and "צבע שורשים" are different names.
@@ -31,7 +33,7 @@ _QUOTES = {"'", '"', "`", "׳", "״", "‘", "’", "“", "”"}
 _PREFIXES = {"ה": 2, "ו": 3, "ל": 3}
 # Plural endings, spelled after the final forms (the final ם is already מ).
 _PLURALS = ("ימ", "ות")
-_REST_MIN = 2
+_REST_MIN = 3
 # Spelled out, after the final forms: every spelling of the word, to one.
 _IRREGULAR = {
     "אישה": "אשה",
@@ -57,8 +59,8 @@ def _clean(name: str) -> str:
     return _SPACES.sub(" ", "".join(kept).translate(_FINAL)).strip()
 
 
-def _word(word: str) -> str:
-    rest = _PREFIXES.get(word[0])
+def _word(word: str, prefixes: bool) -> str:
+    rest = _PREFIXES.get(word[0]) if prefixes else None
     if rest is not None and len(word) - 1 >= rest:
         word = word[1:]
     if word in _IRREGULAR:
@@ -69,7 +71,10 @@ def _word(word: str) -> str:
     return word
 
 
-def near_key(name: str) -> str | None:
-    """The name in the form near names share, or None when nothing is left."""
-    words = [_word(word) for word in _clean(name).split(" ") if word]
+def near_key(name: str, *, person: bool = False) -> str | None:
+    """The name in the form near names share, or None when nothing is left. `person`:
+    the name of a person, whose first letters are never cut."""
+    found = [word for word in _clean(name).split(" ") if word]
+    prefixes = len(found) > 1 and not person
+    words = [_word(word, prefixes) for word in found]
     return " ".join(words) or None

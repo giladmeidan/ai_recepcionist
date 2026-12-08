@@ -792,10 +792,12 @@ export interface paths {
         put?: never;
         /**
          * Link Proposal
-         * @description Say a near name is the same service or employee: the suggestion takes the key of
-         *     the entry (`entry_id`) or of the other suggestion (`proposal_id`) and is compared as
-         *     if it had that name. 404: not of its kind in this business. 422: not a service or an
-         *     employee suggestion.
+         * @description Say a near name is the same service or employee: the suggestion, and the rest of
+         *     its line (`also_link`), take the key of the entry (`entry_id`) or of the other
+         *     suggestion (`proposal_id`) and are compared as if they had that name. 404: not of
+         *     its kind in this business. 422: not a service or an employee suggestion, or it has
+         *     an entry of its own name. 409 `proposal_changed`: an id of `also_link` is not about
+         *     the same thing.
          */
         post: operations["link_proposal"];
         delete?: never;
@@ -1586,6 +1588,11 @@ export interface components {
          *     suggestion of the same kind. Exactly one.
          */
         LinkTo: {
+            /**
+             * Also Link
+             * @description The rest of the line the person answered for: the other suggestions that say the same thing. They are linked in the same transaction.
+             */
+            also_link?: string[];
             /** Entry Id */
             entry_id?: string | null;
             /** Proposal Id */
@@ -5567,7 +5574,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5660,7 +5667,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5753,7 +5760,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5846,7 +5853,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5939,7 +5946,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6032,7 +6039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6125,7 +6132,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6218,7 +6225,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_changed: an id of the set is not about what the first one is about. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6306,7 +6313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded), also of the suggestion it is linked to. */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded), also of the suggestion it is linked to. proposal_changed: an id of the set is not about what the first one is about. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6395,7 +6402,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). */
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: an id of the set is not about what the first one is about. */
             409: {
                 headers: {
                     [name: string]: unknown;
