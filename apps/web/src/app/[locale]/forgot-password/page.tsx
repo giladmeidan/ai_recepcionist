@@ -36,7 +36,7 @@ export default async function ForgotPasswordPage({ params, searchParams }: Props
     <main>
       <AuthHeading title={t("title")} description={t("intro")} />
       <ForgotPasswordForm locale={locale} notice={notice} />
-      <p className="mt-8 border-t border-border pt-6 text-center text-small text-muted-foreground">
+      <p className="mt-6 text-center text-small text-muted-foreground">
         {t.rich("backToSignIn", {
           link: (chunks) => (
             <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>

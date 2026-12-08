@@ -97,7 +97,7 @@ describe.each(["he", "en"] as const)("AuthFrame in %s", (locale) => {
     );
   });
 
-  it("draws the tower at the end edge and the arc at the bottom start: behind, decorative, mirrored in RTL, in token colours", () => {
+  it("draws the ground, the glass building at the end edge and the arc at the bottom start: behind, decorative, mirrored in RTL, in theme colours", () => {
     const drawings = [
       ...out.matchAll(/<div aria-hidden="true" class="([^"]*)"><svg\b.*?<\/svg><\/div>/gs),
     ];
@@ -123,21 +123,41 @@ describe.each(["he", "en"] as const)("AuthFrame in %s", (locale) => {
         "max-xl:hidden",
       ]),
     );
-    // The floor plates are cut by the glass's outline (a clip shape paints nothing).
+    // The mullions are cut by the glass's outline (a clip shape paints nothing).
     expect(tower!.svg).toMatch(/<clipPath id="auth-frame-glass">/);
-    expect([...tower!.svg.matchAll(/<g clip-path="url\(#auth-frame-glass\)"/g)]).toHaveLength(2);
+    expect([...tower!.svg.matchAll(/<g clip-path="url\(#auth-frame-glass\)"/g)]).toHaveLength(1);
     for (const { svg: drawn } of [tower!, arc!]) {
       expect(drawn).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
-      expect(drawn).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
+      expect(drawn).not.toMatch(/#[0-9a-f]{3,8}\b|<image/i);
+      // Every gradient stop is a theme colour (a token, or tokens mixed), never a literal.
+      const stops = [...drawn.matchAll(/<stop [^>]*style="stop-color:([^;"]*)/g)];
+      expect(stops.length).toBeGreaterThan(0);
+      for (const stop of stops)
+        expect(stop[1]).toMatch(/^(?:var\(--[\w-]+\)|color-mix\(.*var\(--)/);
+      // Every painted shape takes its colour from a token class or one of those gradients.
       const svg = drawn.replace(/<defs>.*?<\/defs>/s, "");
-      // Every shape takes its colour from a token class, its own or its group's.
       const groups = [...svg.matchAll(/<g [^>]*>.*?<\/g>/gs)].map((group) => group[0]);
       for (const group of groups) expect(group).toMatch(/^<g [^>]*class="[^"]*\bstroke-/);
       const loose = groups.reduce((rest, group) => rest.replace(group, ""), svg);
       const paths = [...loose.matchAll(/<path [^>]*>/g)];
       expect(paths.length).toBeGreaterThan(0);
-      for (const shape of paths) expect(shape[0]).toMatch(/class="[^"]*\b(?:fill|stroke)-/);
+      for (const shape of paths)
+        expect(shape[0]).toMatch(/fill="url\(#auth-frame-[\w-]+\)"|class="[^"]*\bfill-/);
     }
+    // The ground: a wash in theme colours behind everything, flipped in RTL.
+    const ground =
+      /<div aria-hidden="true" class="([^"]*)" style="background-image:([^"]*)"><\/div>/.exec(out)!;
+    expect(ground[1]!.split(" ")).toEqual(
+      expect.arrayContaining([
+        "pointer-events-none",
+        "absolute",
+        "inset-0",
+        "-z-20",
+        "rtl:-scale-x-100",
+      ]),
+    );
+    expect(ground[2]).toContain("var(--accent)");
+    expect(ground[2]).not.toMatch(/#[0-9a-f]{3,8}\b|url\(/i);
     expect(out.indexOf("<svg")).toBeLessThan(out.indexOf("<header"));
   });
 });

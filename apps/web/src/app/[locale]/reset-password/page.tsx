@@ -59,7 +59,7 @@ export default async function ResetPasswordPage({ params }: Props) {
             {errors("resetUnavailable")}
           </Alert>
           {/* A way out of the panel: the existing "back to sign in" link (no new copy). */}
-          <p className="mt-8 border-t border-border pt-6 text-center text-small text-muted-foreground">
+          <p className="mt-6 text-center text-small text-muted-foreground">
             {forgot.rich("backToSignIn", {
               link: (chunks) => (
                 <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>

@@ -48,13 +48,13 @@ describe("sign-up page", () => {
     ["he", he],
     ["en", en],
   ] as const)(
-    "has a description under the title and a ruled link line, in %s",
+    "has a description under the title and a link line under the form, in %s",
     async (locale, m) => {
       const html = await render(locale);
       expect(html).toContain(
         `</h1><p class="mt-2 text-small text-muted-foreground">${m.AuthLook.signUpIntro}</p>`,
       );
-      expect(html).toMatch(/<\/form><p class="mt-8 border-t border-border pt-6 [^"]*">/);
+      expect(html).toMatch(/<\/form><p class="mt-6 [^"]*">/);
     },
   );
 

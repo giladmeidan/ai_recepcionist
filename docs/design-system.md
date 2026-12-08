@@ -485,15 +485,19 @@ Every page has exactly one frame (`frames.test.ts`).
 
 - **Self-contained:** `<AuthFrame>{panel content}</AuthFrame>`. The frame draws the logo, the language switch, the
   editorial text (`AuthEditorial`) and the panel (`Card variant="panel"`, at most 480 px); a page gives only what is
-  inside the panel: `AuthHeading` (a 44 px `BrandMark`, the page's `h1`, a muted line), the form, then a foot
-  sentence under a hairline. Fields carry a leading stroke icon; the password field's show/hide is an icon button
+  inside the panel: `AuthHeading` (a 40 px `BrandMark`, the page's `h1`, a muted line), the form, then a foot
+  sentence (no hairline, as in the mockup). Fields carry a leading stroke icon; the password field's show/hide is an icon button
   inside the field; the sign-in way is a `SegmentedControl`; every submit is full width with a chevron at its end.
 - **From `lg`:** the logo (28 px) and the switch on one row; two columns: the editorial one (a `text-display`
   headline as a `<p>`, its second line in cobalt, a muted lead, a 48 x 2 px cobalt rule) and the panel. The editorial
   column is at least about 27rem wide, so the Hebrew headline stays on two lines.
+- **Fits the first screen:** from `lg` the tallest panel (sign-in) fits a 1440 x 780 window with no scroll: an 84 px
+  header, the panel's `lg:py-6` and tight inner spacing, 24 px under the row. Check this when adding anything to a panel.
+- **Ground (the one exception to "no gradients", the owner's mockup):** a wash from `background` to a soft blue
+  (`accent` mixed with `secondary`) at the end edge, with a white haze behind the panel; theme colours only, mirrored in RTL.
 - **From `xl`:** the row widens to `max-w-360` in three columns (28rem, the 30rem panel, `1fr`). An architectural
-  drawing (a tower with glass in `secondary`, `card`, `accent` and `accent-border`, its curved floor plates seen
-  through the glass and cut by its outline; no image, no gradient) stands at the end edge: from the window's edge
+  drawing (a curved glass building seen from below: white slabs and blue glass ribbons with mullions, a white wing and
+  a darker glass tower at the top; soft gradients of theme colours mixed with `color-mix`, no image, no hex) stands at the end edge: from the window's edge
   to 6rem behind the panel's end edge, so the panel overlaps it by 6rem. A soft white arc with a hairline rises from
   the bottom start corner. Both are SVG, decorative, mirrored in RTL. (The drawing's width uses a `--frame`
   variable: a nested `min()` inside the arbitrary `calc()` crashes lightningcss.)
