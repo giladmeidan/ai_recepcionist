@@ -89,13 +89,14 @@ export function ChatAction({
   );
 }
 
-// A turn that failed: what to do, in the danger colours, and the action that tries again.
+// A turn that failed: what to do, in the danger colours, and the button that tries again (the same on both screens:
+// small to see, with the kit's 44 px tap layer). No retry: the turn is not the last, or something else is running.
 export function ChatProblem({
   children,
-  action,
+  retry = null,
 }: {
   children: React.ReactNode;
-  action?: React.ReactNode;
+  retry?: { label: string; onClick: () => void } | null;
 }) {
   return (
     <div
@@ -103,7 +104,11 @@ export function ChatProblem({
       className="flex flex-col items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2.5 text-small text-destructive"
     >
       {children}
-      {action}
+      {retry !== null && (
+        <Button type="button" variant="secondary" size="sm" onClick={retry.onClick}>
+          {retry.label}
+        </Button>
+      )}
     </div>
   );
 }

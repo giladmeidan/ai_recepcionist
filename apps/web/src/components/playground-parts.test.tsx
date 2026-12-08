@@ -323,8 +323,8 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
       },
     });
     const out = draw(locale, [withChoices]);
-    expect(out).toMatch(/<summary class="cursor-pointer py-3\.5">/);
-    expect(out).toMatch(/<summary class="cursor-pointer py-3">/);
+    expect(out).toMatch(/<summary class="min-h-11 cursor-pointer py-3\.5">/);
+    expect(out).toMatch(/<summary class="min-h-11 cursor-pointer py-3">/);
     expect(out).toContain("min-h-11");
   });
 });

@@ -106,7 +106,7 @@ function NoticeText({
         )}
       </p>
       {(kind === "gone" || kind === "full") && (
-        <Button type="button" size="sm" onClick={onNewChat}>
+        <Button type="button" variant="secondary" size="sm" onClick={onNewChat}>
           {newChatLabel}
         </Button>
       )}
@@ -390,6 +390,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
             hintId={hint}
             label={t("composerLabel")}
             hint={t("composerHint")}
+            hintWhere="keyboard"
             value={state.draft}
             maxLength={MAX_CHARS}
             inputRef={composer}

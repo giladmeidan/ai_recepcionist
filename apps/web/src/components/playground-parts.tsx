@@ -98,7 +98,7 @@ export function ActionLine({ action }: { action: ActionRecord }) {
       }
       details={
         <details className="text-caption text-muted-foreground">
-          <summary className="cursor-pointer py-3.5">{t("actions.technical")}</summary>
+          <summary className="min-h-11 cursor-pointer py-3.5">{t("actions.technical")}</summary>
           <div
             dir="ltr"
             className="mt-1.5 rounded-md border bg-card px-2.5 py-2 text-start font-mono text-caption wrap-anywhere text-foreground"
@@ -186,7 +186,7 @@ function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean 
     return (
       <li className="rounded-md border bg-card px-3">
         <details>
-          <summary className="cursor-pointer py-2.5 text-small">
+          <summary className="min-h-11 cursor-pointer py-3 text-small">
             <span className="font-medium text-foreground">{t(`sections.${fact.section}`)}</span>
             {first !== undefined && (
               <span className="text-muted-foreground">
@@ -221,7 +221,9 @@ export function FactsUsed({ turn }: { turn: TurnView }) {
   const compact = facts.length > COMPACT_FROM;
   return (
     <details className="text-small text-muted-foreground">
-      <summary className="cursor-pointer py-3">{t("summary", { count: facts.length })}</summary>
+      <summary className="min-h-11 cursor-pointer py-3">
+        {t("summary", { count: facts.length })}
+      </summary>
       <ul className="mt-1.5 flex flex-col gap-1.5">
         {facts.map((fact, index) => (
           <FactEntry key={index} fact={fact} compact={compact} />
@@ -249,15 +251,7 @@ export function FailureNotice({
 }) {
   const t = useTranslations("Playground");
   return (
-    <ChatProblem
-      action={
-        onTryAgain !== null && (
-          <Button type="button" variant="secondary" size="sm" onClick={onTryAgain}>
-            {t("tryAgain")}
-          </Button>
-        )
-      }
-    >
+    <ChatProblem retry={onTryAgain === null ? null : { label: t("tryAgain"), onClick: onTryAgain }}>
       <p>{t(`failure.${failureWords(code)}`)}</p>
     </ChatProblem>
   );

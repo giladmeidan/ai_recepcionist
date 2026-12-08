@@ -75,11 +75,18 @@ describe("the one chat look", () => {
   });
 
   it("draws a failure in the danger colours, as text on its soft fill", () => {
-    const out = html(<ChatProblem action={<button>שוב</button>}>לא הצליח</ChatProblem>);
+    const out = html(
+      <ChatProblem retry={{ label: "שוב", onClick: () => undefined }}>לא הצליח</ChatProblem>,
+    );
     expect(classOf(out, "problem")).toEqual(
       expect.arrayContaining(["bg-destructive-soft", "text-destructive"]),
     );
     expect(out).not.toMatch(/bg-destructive[ "]/);
+    // The retry is the same small secondary button on both screens, with the kit's 44 px tap layer.
+    expect(out).toContain('data-variant="secondary"');
+    expect(out).toContain('data-size="sm"');
+    expect(out.match(/<button/g)).toHaveLength(1);
+    expect(html(<ChatProblem>לא הצליח</ChatProblem>)).not.toContain("<button");
   });
 
   it("has the composer's two live regions in the page while empty, a label, the hint and one primary send", () => {

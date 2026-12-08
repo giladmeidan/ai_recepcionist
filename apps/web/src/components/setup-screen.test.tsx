@@ -236,6 +236,17 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(s.panel.waiting));
   });
 
+  it("one primary per view: send while the step asks, the next step when it asks nothing (T219)", () => {
+    const variantOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*data-variant="([a-z]+)"[^>]*>${esc(label)}</button>`).exec(out)![1];
+    const asking = draw(locale, { question: PHONE });
+    expect(variantOf(asking, s.next)).toBe("secondary");
+    expect(variantOf(asking, s.send)).toBe("default");
+    const quiet = draw(locale, { session: session({ state: "review" }), question: null });
+    expect(quiet).not.toContain("<textarea");
+    expect(variantOf(quiet, s.next)).toBe("default");
+  });
+
   it("a group's bar is cobalt when the group is complete and amber otherwise, on a muted track (T219)", () => {
     const out = draw(locale, {
       readiness: readiness({

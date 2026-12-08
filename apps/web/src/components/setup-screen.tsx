@@ -438,6 +438,10 @@ export function SetupScreen(props: SetupScreenProps) {
     locale,
   });
 
+  // The composer is there while the step asks something (or a turn or a notice is on): then sending is the view's one
+  // primary action and "לשלב הבא" is secondary; on a step that asks nothing, moving on is the primary.
+  const composing = writes && started && (question !== null || running || state.notice !== null);
+
   const header = (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
@@ -472,6 +476,7 @@ export function SetupScreen(props: SetupScreenProps) {
           {nextStep(session.state) !== null && (
             <Button
               type="button"
+              variant={composing ? "secondary" : "default"}
               disabled={moving || running}
               onClick={() => move(nextStep(session.state)!)}
             >
@@ -604,20 +609,10 @@ export function SetupScreen(props: SetupScreenProps) {
                   )}
                   {turn.state === "failed" && (
                     <ChatProblem
-                      action={
-                        last &&
-                        idle &&
-                        writes && (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="min-h-11 sm:min-h-8"
-                            onClick={() => send(turn.owner_text)}
-                          >
-                            {t("tryAgain")}
-                          </Button>
-                        )
+                      retry={
+                        last && idle && writes
+                          ? { label: t("tryAgain"), onClick: () => send(turn.owner_text) }
+                          : null
                       }
                     >
                       <p>{t(`failure.${failureWords(turn.failure_code as FailureCode)}`)}</p>
@@ -685,7 +680,7 @@ export function SetupScreen(props: SetupScreenProps) {
             )}
           </ol>
           <div ref={end} className="scroll-mb-40" />
-          {writes && (asking || running || state.notice !== null) && (
+          {composing && (
             <ChatComposer
               id={`${ids}-text`}
               hintId={`${ids}-hint`}
