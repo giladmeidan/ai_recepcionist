@@ -11,7 +11,7 @@ are step 4's, below.
    of each page, and queues one `sources.extract` job. The same bytes again are the same source.
 2. The worker (`make start` runs it; `make worker` runs it alone with a sample job) takes the job. It marks the
    source `reading` (the list shows it at once), cuts the pages into chunks of up to 6,000 characters, and asks
-   Haiku (`document-extract-v2`) once per chunk, three chunks at a time (`reading.py`): a dense chunk takes about 30 s,
+   Haiku (`document-extract-v3`) once per chunk, three chunks at a time (`reading.py`): a dense chunk takes about 30 s,
    and ten of them one by one would pass the attempt's 300 s. A chunk with about 100 services or more is cut off at
    16,000 tokens and the document fails `model_cut_off` (the screen says to split it): see the task file. Each call's cost is a row of `llm_calls`, written even when the
    attempt later fails.

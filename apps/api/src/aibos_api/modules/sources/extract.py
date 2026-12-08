@@ -7,7 +7,7 @@ ONE ATTEMPT, IN THIS ORDER
 1. Read the source and its pages in the attempt's own transaction (the job role sees
    its business only). A source that is `done` is left alone: delivery is at-least-once.
 2. A SIDE transaction marks it `reading`, so the screen sees progress at once.
-3. One `document-extract-v2` call per chunk, through `LLMPort`, while the attempt's
+3. One `document-extract-v3` call per chunk, through `LLMPort`, while the attempt's
    transaction is idle. Each call's `llm_calls` row is written in a side transaction of
    its own (`JobContext.side_transaction`), so an attempt that is rolled back keeps the
    money it spent (invariant 12). The whole attempt may take `ATTEMPT_SECONDS`.

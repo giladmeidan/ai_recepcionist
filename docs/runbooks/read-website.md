@@ -23,7 +23,7 @@ What the owner does, what runs, and how to try it on a laptop with no internet. 
 `POST /v1/businesses/{id}/sources/website` `{address}` checks the address (`sources/website.py`), stores the source
 and queues one `sources.read_website` job. The worker (`make start` runs it) reads the site through the guarded
 fetcher (public addresses only, at most 20 pages of the same site, `robots.txt` honoured), stores the page texts,
-and asks Haiku (`document-extract-v2`) as for a document. Code keeps a fact only when its quote is on its page.
+and asks Haiku (`document-extract-v3`) as for a document. Code keeps a fact only when its quote is on its page.
 Details, limits and codes: the task file `tasks/T207-website-reading.md`, `docs/runbooks/upload-documents.md`
 (the shared reading), `docs/runbooks/job-queue.md` (the sweep of stalled jobs).
 
