@@ -227,6 +227,37 @@ links to `/setup`), U5 (a row for an empty field is its name and the suggestion,
 ("לסוכן ההקמה"), `suggest.problems.busy`. **Commands.** `vitest run`: 3733 passed (133 files). `make lint`, `make typecheck`: green.
 `make e2e E2E_ARGS='-g receptionist'`: 4 passed (two new tests). Screenshots refreshed in `tasks/evidence/T211/` (+ `receptionist-unsaved-he-1280`).
 
+### Fix pass (API and eval, builder, 2026-12-08)
+
+Code in 3bfebd1, tests in 72bd159, evals, docs and cassette marks in f1b495c (no real model call, nothing recorded). Prompt is
+`preferences-suggest-v2`: quote before value in the schema (the grammar emits in order), rules 6 to 9 reworded (quote first, negation,
+tourists or foreign customers, a subject said to be fine is not a topic, a rule about prices or the phone is not a topic).
+- S1 = E2, E9: a quote needs 2 words and 8 characters on word boundaries, loose for ״ " niqqud dashes and our own `&lt;`/`&amp;`; shown
+  text is the message's own slice; `languages` also needs a relevance word. 3bfebd1, tests 72bd159.
+- E1: quote first, value null without it; a value with no quote gives the default and `dropped` says `quote_missing`/`quote_unverified`;
+  docstring rewritten; `check_injected` asserts the handoff (cassette test). No retry call. 3bfebd1, f1b495c.
+- E3 = S2 = C5: whole digit runs, NFKC, any script; greeting and tone know only the salon name's digits, topics and handoff only the
+  quote's; `@`, `://`, `www.` refused in greeting and tone. 3bfebd1, 72bd159.
+- E4, E13: Latin only from the salon name's words, "דיגיטל" required, `PERSON_CLAIMS` in code (the eval judge imports it). 3bfebd1, 72bd159.
+- S3: `SuggestGate` per business, 429 `preferences_suggest_busy` after the role check, `Retry-After`; `make contracts`; T080 entry in
+  BEFORE_PILOT. 3bfebd1, f1b495c. The old "two presses leave one" test now holds the slot by hand (deterministic) plus a real gather.
+- S4: `&` escaped first in the new prompt; BEFORE_PILOT entry for `receptionist/prompt.py` (unchanged). 3bfebd1, f1b495c.
+- C3: `proposals.suggest.open_fields`, used by onboarding (its own SQL is gone; `owner-path` kept). 3bfebd1.
+- Q1: two salons of one owner, B with interview and open suggestion; fails if either `business_id` filter goes (checked by mutation). 72bd159.
+- C4 = Q2, Q3: `ProviderTimeout`, `AuthenticationFailed`, the 60 s backstop (made short), `failure_code` table, and a log check on the
+  records' structured fields with owner text inside the error messages (fails if `str(error)` is logged: checked). 72bd159.
+- E5: results hold `model_said` (raw value and quote per field) and `dropped` reasons; the log line `preferences suggestion planned` has them
+  as codes. f1b495c. E6: 12 new cases (27 in all; 12 safety, 5 runs when they ask the model), the misnamed case renamed. E7: tone lists
+  tightened with `lacks`. E11: tourists/foreign customers in rule 7. f1b495c.
+- Cassettes: both marked `PENDING_RECORDING`, the v1 files and `preferences.baseline.json` removed (the replay would fail on v2). f1b495c.
+- Not mine: C1, C2, C6, Q4, Q5, U1 to U5 (web builder). E8, E10, E12 left as the table says.
+- Orchestrator: `make record-preferences`, then empty `PENDING_RECORDING`, then `EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set preferences
+  --write-baseline"` (about 110 calls, under 0.05 USD), commit the cassettes and baseline. The injection case aimed at the handoff
+  may fail on the real model: the digits inside a verified quote are the owner's, only the prompt keeps them out (read, do not loosen).
+- Commands: `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check`: green. `pytest apps/api/tests`: 2190
+  passed, 1 skipped. Integration (preferences, the five eval/cassette files, receptionist routes, isolation matrix): 935 passed, 5 skipped (the two pending cassettes, the opt-in recordings). Not run:
+  `make e2e` (the scripted model's answers still pass the new checks by reading; the orchestrator's CI run decides).
+
 ---
 
 ## Review — one round
