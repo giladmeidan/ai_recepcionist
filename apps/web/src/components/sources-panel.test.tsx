@@ -160,6 +160,39 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(broken).toContain(`>${d.retry}<`);
     expect(broken).not.toContain(esc(d.empty));
   });
+
+  // T221 item 4. In the setup's sources step the list folds (closed), so on a phone the step's own actions and the
+  // chat come next instead of ~1,600 px of rows; the chat says what each reading found. The Brain's tab keeps the
+  // open list with its heading.
+  it("folds the list when asked: closed, named by the list's title and its count, the rows inside", () => {
+    const sources = [one(), one({ id: "66666666-6666-4666-8666-666666666666", name: "b.pdf" })];
+    const folded = html(
+      locale,
+      <SourcesPanel businessId={ID} initial={sources} uploads foldList timeZone="Asia/Jerusalem" />,
+    );
+    const details = /<details\b([^>]*)><summary\b[^>]*>(.*?)<\/summary>(.*?)<\/details>/s.exec(
+      folded,
+    );
+    expect(details).not.toBeNull();
+    expect(details![1]).not.toMatch(/\bopen\b/);
+    const summary = text(details![2]!);
+    expect(summary).toContain(esc(d.listTitle));
+    expect(summary).toContain("|2|");
+    expect(details![3]).toContain(`<ul aria-label="${esc(d.listLabel)}"`);
+    expect(details![3]).toContain("b.pdf");
+    expect(folded).not.toContain(`<h2 class="text-h3">${esc(d.listTitle)}</h2>`);
+    // Unfolded by default (the Brain's tab).
+    const open = draw(locale, sources);
+    expect(open).not.toContain("<details");
+    expect(open).toContain(`<h2 class="text-h3">${esc(d.listTitle)}</h2>`);
+    // Nothing to fold: the empty state stays as it is.
+    expect(
+      html(
+        locale,
+        <SourcesPanel businessId={ID} initial={[]} uploads foldList timeZone="Asia/Jerusalem" />,
+      ),
+    ).not.toContain("<details");
+  });
 });
 
 const site = (over: Partial<SourceView> = {}) =>

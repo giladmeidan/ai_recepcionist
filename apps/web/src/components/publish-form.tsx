@@ -10,7 +10,7 @@ import { getPathname } from "../i18n/navigation";
 import { completeSetupAction } from "../setup/actions";
 import { setupPath } from "../setup/paths";
 import { useCatalog } from "./setup-parts";
-import { STATUS_CUE } from "./status-cue";
+import { CueIcon, STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: PublishState = { status: "idle" };
@@ -212,6 +212,7 @@ export function PublishForm({
         <Problem state={state} businessId={businessId} />
       </div>
       <p role="status" className={cn(STATUS_CUE, "not-empty:mt-4")}>
+        {(state.status === "published" || state.status === "unchanged") && <CueIcon />}
         {state.status === "published" && t("done", { version: state.version })}
         {state.status === "unchanged" && t("unchanged", { version: state.version })}
       </p>

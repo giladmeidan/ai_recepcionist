@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Input, Label } from "@aibos/ui";
+import { ChevronForwardIcon, EnvelopeIcon, FieldError, Input, Label } from "@aibos/ui";
 import {
   signInAction,
   signUpAction,
@@ -12,7 +12,6 @@ import {
   type SignUpState,
 } from "../auth/actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
-import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
 import { PasswordField } from "./password-field";
 import { SubmitButton } from "./submit-button";
 
@@ -94,13 +93,9 @@ function Fields({
           aria-describedby={problems.email ? problems.emailRegionId : undefined}
         />
       </div>
-      <p
-        id={problems.emailRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={problems.emailRegionId} role="alert">
         {problems.emailMessage}
-      </p>
+      </FieldError>
 
       <div className="mt-4.5 flex flex-col gap-1.5">
         <PasswordField
@@ -122,13 +117,9 @@ function Fields({
           </p>
         ) : null}
       </div>
-      <p
-        id={problems.lowerRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={problems.lowerRegionId} role="alert">
         {problems.lowerMessage}
-      </p>
+      </FieldError>
 
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">

@@ -91,13 +91,20 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     },
   );
 
-  // T218 (review UX #2): the form on the one card, then, under it at every width, what happens next as a quiet
-  // section on the page ground: no card, no link, no button.
-  it("shows the title, the form on a card, what happens next under it, with the server's zone list", async () => {
+  // T218 (review UX #2), T221 (design-system §14: a single form sits on the page ground): the form, open, as a
+  // section with its heading and its explanation, then, under it at every width, what happens next as a quiet
+  // section: no card anywhere, no link, no button.
+  it("shows the title, the open form, what happens next under it, with the server's zone list", async () => {
     const out = html(locale, await page(locale));
     expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
-    expect(out.match(/data-slot="card"/g)).toHaveLength(1);
     const main = /<main\b.*<\/main>/s.exec(out)![0];
+    expect(main).not.toContain('data-slot="card"');
+    const form = /<section aria-labelledby="([^"]+)"[^>]*>(.*?)<\/section>/s.exec(main)!;
+    expect(form[2]).toMatch(
+      new RegExp(`^<h2 id="${form[1]}" class="text-h3">${esc(m.CreateBusiness.formTitle)}</h2>`),
+    );
+    expect(form[2]).toContain(esc(m.CreateBusiness.formLead));
+    expect(form[2]).toContain("<form");
     const panel = /<aside aria-labelledby="[^"]+"[^>]*>.*<\/aside>/s.exec(main)![0];
     expect(main.indexOf("</form>")).toBeLessThan(main.indexOf("<aside"));
     expect(panel).not.toMatch(/<(a|button|form)\b|data-slot="card"/);
@@ -109,7 +116,7 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
       expect(panel).toContain(esc(m.CreateBusiness.next[key].title));
       expect(panel).toContain(esc(m.CreateBusiness.next[key].text));
     }
-    // Two forms: sign-out in the header, and the create form in the card. Only the create form is
+    // Two forms: sign-out in the header, and the create form. Only the create form is
     // inside `<main>`.
     expect(out.match(/<form\b/g)).toHaveLength(2);
     expect(main.match(/<form\b/g)).toHaveLength(1);

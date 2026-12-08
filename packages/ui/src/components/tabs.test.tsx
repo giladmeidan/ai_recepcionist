@@ -46,6 +46,18 @@ describe("Tabs", () => {
     expect(classes(/<nav [^>]*>/.exec(html)![0])).toContain("min-w-0");
   });
 
+  it("with `wrap`, the tabs that do not fit go to a second line, whole, and nothing scrolls", () => {
+    const wrapped = renderToStaticMarkup(
+      <TabsList aria-label="Views" wrap>
+        <TabLink href="?view=a">A</TabLink>
+      </TabsList>,
+    );
+    const list = classes(/<ul [^>]*>/.exec(wrapped)![0]);
+    expect(list).toEqual(expect.arrayContaining(["flex", "flex-wrap"]));
+    expect(list).not.toContain("overflow-x-auto");
+    expect(classes(/<a [^>]*>/.exec(wrapped)![0])).toContain("whitespace-nowrap");
+  });
+
   it("can render the caller's link component", () => {
     const one = renderToStaticMarkup(
       <TabLink asChild current>

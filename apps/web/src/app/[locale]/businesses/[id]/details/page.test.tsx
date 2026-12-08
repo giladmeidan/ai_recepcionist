@@ -225,7 +225,10 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     shows("owner");
     form.state = state;
     const regions = [
-      ...(await draw(locale)).matchAll(/<(?:div|p) role="(alert|status)"[^>]*>(.*?)<\//g),
+      // T221: a status message has the cue's decorative info icon before its words.
+      ...(await draw(locale)).matchAll(
+        /<(?:div|p) role="(alert|status)"[^>]*>(?:<svg aria-hidden="true".*?<\/svg>)?(.*?)<\//g,
+      ),
     ].map((region) => [region[1], region[2]]);
     expect(regions).toEqual(
       ["alert", "status"].map((name) => [name, name === role ? esc(text) : ""]),
@@ -331,6 +334,21 @@ describe("the facts", () => {
       `${details}/staff/${ENTRY.staff}`,
       `${details}/faqs/${ENTRY.faqs}`,
     ]);
+  });
+
+  // The one entry of a section (the contact, the preferences) is a single row named by the card's heading: its column
+  // heads are for screen readers only. A list shows them; the columns are as wide either way.
+  it("a section of one entry hides its column heads from sight only, a list shows them", async () => {
+    shows("owner", BRAIN);
+    const heads = async (section: Section) =>
+      (await facts(section)).split('<div data-slot="card"').filter((c) => c.includes("<h3"))[0]!;
+    for (const section of ["contact", "preferences"] as const) {
+      const card = await heads(section);
+      expect(card).toContain('<thead class="sr-only">');
+      expect(card).toMatch(/<colgroup>(<col class="[^"]+"\/>){3}<\/colgroup>/);
+    }
+    for (const section of ["hours", "services", "policies"] as const)
+      expect(await heads(section)).toContain(`<th scope="col"`);
   });
 
   const source = async (over: object | null, entry: object = {}) => {
@@ -441,9 +459,15 @@ describe("the last changes", () => {
     );
   };
 
-  it("none: the tab says so", async () => {
+  it("none: the tab says so, in the kit's empty state (T221, ux minor e)", async () => {
     shows("owner", BRAIN);
-    expect(await draw("he", { view: "changes" })).toContain(catalogues.he.Changes.empty);
+    const out = await draw("he", { view: "changes" });
+    expect(out).toMatch(
+      new RegExp(
+        `<div data-slot="empty-state"[^>]*>.*?<p[^>]*>${esc(catalogues.he.Changes.empty)}</p>`,
+        "s",
+      ),
+    );
   });
 
   it("each says what, when in the business's time zone and who, with an undo of its own name", async () => {
@@ -545,6 +569,13 @@ describe("the tabs", () => {
       { href: `${page}?view=changes`, current: current === 2, text: `${he.tabs.changes}|1|` },
       { href: `${page}?view=sources`, current: current === 3, text: he.tabs.sources },
     ]);
+  });
+
+  it("four tabs with counts wrap onto a second line where they do not fit, each whole", async () => {
+    shows("owner", BRAIN);
+    const nav = /<nav [^>]*aria-label="חלקי המוח העסקי".*?<\/nav>/s.exec(await draw("he"))![0];
+    expect(/<ul class="([^"]*)"/.exec(nav)![1]!.split(" ")).toContain("flex-wrap");
+    expect(nav).not.toMatch(/whitespace-normal|grid-cols/);
   });
 
   it("the numbers: facts, waiting, and sets that differ, each a way to its tab", async () => {

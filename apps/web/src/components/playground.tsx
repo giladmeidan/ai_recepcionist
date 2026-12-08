@@ -296,16 +296,11 @@ export function Playground({ businessId, versions, truncated, initial, problem }
         <form
           ref={form}
           onSubmit={start}
-          className={cn("flex items-end gap-3", compact ? "flex-nowrap sm:flex-wrap" : "flex-wrap")}
+          className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
         >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="business" value={businessId} />
-          <div
-            className={cn(
-              "flex min-w-0 flex-1 flex-col gap-1.5",
-              compact ? "basis-40 sm:basis-60" : "basis-60",
-            )}
-          >
+          <div className="flex min-w-0 flex-col gap-1.5 sm:flex-1 sm:basis-60">
             <Label htmlFor={`${ids}-version`} className={cn(compact && "max-sm:sr-only")}>
               {t("versionLabel")}
             </Label>
@@ -325,12 +320,11 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           </div>
           <Button
             type="submit"
-            variant={closed ? "outline" : "default"}
+            // One primary per view (T221): with a chat open, sending is the primary; with a full or gone chat
+            // its notice offers the new chat itself.
+            variant={!compact ? "default" : closed ? "outline" : "secondary"}
             disabled={starting}
-            className={cn(
-              "shrink-0",
-              compact && "max-sm:shrink max-sm:px-3 max-sm:leading-tight max-sm:whitespace-normal",
-            )}
+            className="shrink-0 max-sm:w-full"
           >
             {starting ? t("starting") : newChatLabel}
           </Button>

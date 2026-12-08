@@ -34,7 +34,7 @@ export function AccountDetails({ me }: { me: { id: string; email: string | null 
                 {me.email === null ? (
                   <span className="text-muted-foreground">{t("noEmail")}</span>
                 ) : (
-                  <bdi dir="ltr" className="break-all">
+                  <bdi dir="ltr" className="[overflow-wrap:anywhere]">
                     {me.email}
                   </bdi>
                 )}

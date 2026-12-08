@@ -1,45 +1,38 @@
+import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
+
 // The pages of one business in the sidebar, in order: a new page is one entry here (and its label in
-// `Sidebar.*`). `path` is what follows `/businesses/<id>`. The icons are the design's, 16 px strokes.
+// `Sidebar.*`). `path` is what follows `/businesses/<id>`. The icons are the design's, 16 px strokes in the kit's
+// frame; the chat bubble and the flask are the kit's own, because the create-business page draws them too (T221).
 export const SIDEBAR_ITEMS = [
-  {
-    path: "",
-    group: "groupDaily",
-    label: "overview",
-    icon: (
-      <>
-        <rect x="2" y="2" width="5" height="5" rx="1" />
-        <rect x="9" y="2" width="5" height="5" rx="1" />
-        <rect x="2" y="9" width="5" height="5" rx="1" />
-        <rect x="9" y="9" width="5" height="5" rx="1" />
-      </>
-    ),
-  },
-  {
-    // The setup agent (T203), first of its group as in the design: a chat bubble.
-    path: "/setup",
-    group: "groupSetup",
-    label: "setup",
-    icon: <path d="M3 3h10v7H7l-3 3v-3H3z" />,
-  },
-  {
-    path: "/details",
-    group: "groupSetup",
-    label: "details",
-    icon: (
-      <>
-        <ellipse cx="8" cy="4" rx="5" ry="2" />
-        <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
-      </>
-    ),
-  },
-  {
-    path: "/playground",
-    group: "groupSetup",
-    label: "playground",
-    // The design's flask (Simulation.dc.html): a try-out.
-    icon: <path d="M6 2h4M7 2v4l-4 7a1 1 0 0 0 1 1.5h8a1 1 0 0 0 1-1.5l-4-7V2" />,
-  },
+  { path: "", group: "groupDaily", label: "overview", Icon: GridIcon },
+  // The setup agent (T203), first of its group as in the design: a chat bubble.
+  { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
+  { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
+  // The design's flask (Simulation.dc.html): a try-out.
+  { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
 ] as const;
+
+// The overview: four tiles.
+function GridIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <rect x="2" y="2" width="5" height="5" rx="1" />
+      <rect x="9" y="2" width="5" height="5" rx="1" />
+      <rect x="2" y="9" width="5" height="5" rx="1" />
+      <rect x="9" y="9" width="5" height="5" rx="1" />
+    </StrokeIcon>
+  );
+}
+
+// The Business Brain: a database.
+function DatabaseIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <ellipse cx="8" cy="4" rx="5" ry="2" />
+      <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
+    </StrokeIcon>
+  );
+}
 
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
 export const SIDEBAR_GROUPS = [...new Set(SIDEBAR_ITEMS.map((item) => item.group))];

@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Card, cn } from "@aibos/ui";
+import { Alert, Card, cn, EmptyState } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import type { SavedNote } from "../business/saved-change";
 import { SAVED_COOKIE } from "../business/saved-cookie";
@@ -180,7 +180,7 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
         <UndoMessage state={state} className={cn("mt-3", state.status === "undone" && BOX)} />
       </div>
       {changes.length === 0 && (
-        <p className="border-t px-5 py-6 text-center text-sm text-muted-foreground">{t("empty")}</p>
+        <EmptyState className="border-t" icon={<HistoryIcon />} title={t("empty")} titleAs="p" />
       )}
       <ul>
         {changes.map((change) => (
@@ -207,5 +207,22 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
         ))}
       </ul>
     </Card>
+  );
+}
+
+// The empty list's tile (T221): a clock with a turning arrow, for "what changed lately", on the 24 px grid of the
+// other empty states' icons. Decorative (the tile hides it).
+function HistoryIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 12a8 8 0 1 0 2.35-5.65M4 4v4h4M12 8v4l3 2" />
+    </svg>
   );
 }

@@ -118,6 +118,23 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(viewer).toContain(esc(s.start.notStarted));
   });
 
+  // T221 (ux minors b, g): the problem line is a live region in the page from the start; empty, it cancels the stack's
+  // gap above it (no doubled space under the stepper), and filled it holds the kit's danger Alert.
+  // T221 (ux minor h): the chat and the Brain's panel side by side from lg (1024 px), 3 to 2, so at a laptop's width
+  // they are not far down the page.
+  it("puts the chat and the panel side by side from lg, 3 to 2", () => {
+    const out = draw(locale, { turns: [turn()], question: PHONE });
+    expect(out).toMatch(/<div class="grid items-start gap-4 lg:grid-cols-5">/);
+    expect(out).toMatch(/<section aria-labelledby="[^"]+" class="[^"]*\blg:col-span-3\b/);
+    expect(out).toMatch(/<aside [^>]*class="min-w-0 lg:col-span-2"/);
+    expect(out).not.toMatch(/\bxl:(?:grid-cols|col-span)-/);
+  });
+
+  it("keeps the empty problem region in the page without a gap of its own", () => {
+    const region = /<div role="alert" class="([^"]*)"><\/div>/.exec(draw(locale))!;
+    expect(region[1]!.split(" ")).toContain("empty:-mt-5");
+  });
+
   it("the stepper has the plan's five steps, the current one marked; next and no back on the first", () => {
     const out = draw(locale);
     const steps = /<ol aria-label="([^"]*)"[^>]*>(.*?)<\/ol>/s.exec(out)!;

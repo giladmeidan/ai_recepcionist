@@ -215,7 +215,7 @@ Most surfaces need only the hairline. A shadow says "this is above something".
 
 | Token | Class | Value | Use |
 |---|---|---|---|
-| `--z-sticky` | `z-sticky` | 10 | A sticky bar over the content (the Brain's bulk bar still writes `z-10`; its screen task moves it to the name) |
+| `--z-sticky` | `z-sticky` | 10 | A sticky bar over the content (the Brain's bulk bar), a sticky table column |
 | `--z-dropdown` | `z-dropdown` | 20 | The sidebar's phone menu |
 | `--z-overlay` | `z-overlay` | 30 | A scrim of its own: the sidebar on a phone, with its menu's scrim |
 | `--z-modal` | `z-modal` | 40 | A dialog (it is in the top layer anyway; the class names it) |
@@ -233,7 +233,7 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
 - **`xl` (1280):** the sign-in frame's drawing appears beside the panel.
 - **`sm` (640):** fields drop from 16 px to 14 px text; the panel card's padding grows; the header's sides grow.
 - No horizontal scroll at any width (`document.documentElement.scrollWidth <= innerWidth`). A wide table scrolls
-  inside its own box; a tab row scrolls on its own (`TabsList`).
+  inside its own box; a tab row scrolls on its own or wraps (`TabsList`, `wrap`).
 - Every tap target is at least 44 px on a phone (buttons, fields, segments, choices and nav items are 44 px; the
   `sm` button has an invisible 44 px tap layer).
 - Groups of actions wrap (`flex-wrap`) instead of shrinking; a `PageHeader`'s actions go under the title.
@@ -247,7 +247,9 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
   and their CSS forms) fail `physical-classes.test.ts`, which scans `apps/web/src` and `packages/ui/src`.
 - **User content in `<bdi>`:** a business name, a city, a file name. A block of it keeps the page's direction.
 - **LTR fields keep `dir="ltr"`:** email, password, a website address, a phone number; `Input` puts its icon at the
-  start of the field's own direction (the envelope on the left of an email field in Hebrew).
+  start of the field's own direction (the envelope on the left of an email field in Hebrew). A field with an
+  `endAction` (the password's eye) keeps its slots in the page's direction instead: the eye is at the end of the line
+  in both languages (the left in Hebrew, as in the owner's mockup) and the lock at its start (T221).
 - **Icons:** an icon that points along the line mirrors in RTL with `rtl:-scale-x-100` (a "next" chevron, as in
   `link-row.tsx`). An icon that does not point does not mirror: a chevron pointing down (the `Select`), a check, a
   globe, the menu icon. **The logo never mirrors** (no transform, no `rtl:` class in `brand.tsx`).
@@ -320,7 +322,8 @@ offset, on `:focus-visible` (it shows in forced-colours mode). Nothing may remov
   keeps it red under the pointer. No ring of its own: focus is the global outline.
 - **`Input`**: 44 px. `startIcon` / `endIcon` are decorative (`aria-hidden`, the pointer passes through); `endAction`
   is a real control at the end (a 44 px button, such as "show password"). With a slot the input is wrapped in a
-  `relative` box (`containerClassName`) that takes the input's `dir`.
+  `relative` box (`containerClassName`) that takes the input's `dir`; with an `endAction` the box keeps the page's
+  direction (an action is read with the page) and the input is padded the same on both sides (`px-11`).
 - **`Select`**: a native `<select>` in the same box, 44 px, with a chevron at the logical end (`end-3`), no
   mirroring. A new `defaultValue` remounts it.
 - **`Textarea`**: the same box, from 88 px (`min-h-22`), growing with its text (`field-sizing-content`).
@@ -392,7 +395,9 @@ offset, on `:focus-visible` (it shows in forced-colours mode). Nothing may remov
 ### Tabs (`tabs.tsx`)
 
 - `TabsList`: a `<nav>` (requires `aria-label`) with a `<ul>` and a hairline under it; on a phone the row scrolls
-  sideways on its own (`overflow-x-auto overscroll-x-contain`). `listClassName` styles the `<ul>`.
+  sideways on its own (`overflow-x-auto overscroll-x-contain`). With `wrap` the row wraps instead: a tab that does not
+  fit goes to the next line whole, its label never broken, and nothing scrolls. Use `wrap` where the tabs carry counts
+  and would not fit a phone or a tablet beside the sidebar (the Brain's four tabs). `listClassName` styles the `<ul>`.
 - `TabLink`: 44 px, 14 px weight 500, secondary text; hover shows a hairline under it; `current` sets
   `aria-current="page"`, navy text and a 2 px cobalt line under it. An `<a>`, or the caller's link with `asChild`.
 - Tabs are links (a page or a `?view=`), so back, reload and a shared link land on the same tab.
@@ -421,6 +426,17 @@ An icon in a 48 px soft cobalt tile (`rounded-tile bg-accent text-brand`), a tit
 A `muted` shape with 6 px corners that pulses only under `motion-safe:`; `aria-hidden`. The loading region says it is
 loading itself (`aria-busy` or a status line). Give it the size of what it stands for.
 
+### Icons (`icons.tsx`)
+
+- One style: a 16 px grid, a 1.5 px round stroke in the text colour (`currentColor`), decorative (`aria-hidden`; the
+  text beside an icon says what it means). 16 px (`size-4`) unless a class says otherwise.
+- **Shared** (every stroke icon that two or more screens draw, T221): `ChevronForwardIcon` (a submit's chevron, a row
+  that opens a page; the only one that mirrors in RTL), `ChevronDownIcon` (a select, a fold), `GlobeIcon` (the
+  language switch), `EnvelopeIcon`, `LockIcon`, `EyeIcon`, `EyeOffIcon` (the sign-in fields), `ChatIcon` (the setup
+  agent), `FlaskIcon` (the playground), `InfoIcon` (the "sent" cue) and `CheckIcon` (which takes its slot's size, as in a `Badge`).
+- An icon one screen draws itself (the sidebar's tiles and database, the code step's key) uses `StrokeIcon`, the
+  same frame, in that screen's file. When a second screen needs it, it moves to the kit.
+
 ### PageHeader (`page-header.tsx`)
 
 The screen's `h1` at `text-h1`, a line under it in secondary text (`max-w-prose`), the actions at the end; on a phone
@@ -437,8 +453,9 @@ Every page has exactly one frame (`frames.test.ts`).
 
 ### Sidebar (`app-sidebar.tsx`, `sidebar-items.tsx`; every page of one business)
 
-- **From `md`:** a white column of 232 px (`md:w-58`) on the start side, a hairline on its end side, the window's
-  height and sticky (`md:sticky md:top-0 md:h-dvh`, scrolling on its own if taller). Top: `BrandLogo`; the business
+- **From `md`:** a white column of 232 px (`md:w-58`) on the start side, a hairline on its end side, as tall as the
+  page (it stretches in the layout's row); its content is a window-tall box that is sticky (`md:sticky md:top-0
+  md:h-dvh`, scrolling on its own if taller), so the white and the hairline reach the foot of a long page (T221). Top: `BrandLogo`; the business
   in a block on the page ground with a hairline (`md:rounded-xl md:border md:bg-background`): a 36 px navy tile with
   its first letter (decorative) and the name and city (or category) in `<bdi>`.
 - **Groups** with an overline name ("תפעול יומי", "הקמה והגדרות"); then "כל העסקים"; at the foot, under a hairline, the
@@ -505,9 +522,9 @@ Every page has exactly one frame (`frames.test.ts`).
   badge has `check`; never tell a state by colour alone.
 - **Alert roles** as in section 12: `status` after an action, `alert` for what needs attention now, none for a
   message that is part of the page.
-- **Links** in running text are cobalt (`text-brand`, `buttonVariants({ variant: "link" })`). Links written as
-  `text-primary` are navy until their screen task (T218-T220) moves them; the signed-out pages' links are cobalt
-  (T217).
+- **Links** in running text are cobalt (`text-brand`, `buttonVariants({ variant: "link" })`), the link back above a
+  page's title included (`back-link.ts`). Navy text (`text-primary`) is a selection, not a link: the current sidebar
+  item, the current account link, the current step.
 - **Every screen** has its empty, loading and error states (`EmptyState`, `Skeleton`, `Alert`).
 
 ## 15. Documented, not built

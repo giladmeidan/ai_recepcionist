@@ -2,7 +2,7 @@
 
 import { useContext } from "react";
 import { useTranslations } from "next-intl";
-import { cn, Input, Label, Select } from "@aibos/ui";
+import { ChevronDownIcon, cn, Input, Label, Select } from "@aibos/ui";
 import { known, type FormValues } from "../business/details-forms";
 import { FieldProblemText, FormContext, TextField, useChoice, useField } from "./form-fields";
 
@@ -104,18 +104,7 @@ export function DayFields({ prefix = "", label }: { prefix?: string; label?: str
         <details open={filled} className={cn("group/more", chosen === "open" && "mt-1")}>
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-small font-medium text-brand hover:text-brand-hover [&::-webkit-details-marker]:hidden">
             {chosen === "open" ? t("more") : t("note")}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-3.5 shrink-0 group-open/more:rotate-180"
-            >
-              <path d="M4 6l4 4 4-4" />
-            </svg>
+            <ChevronDownIcon className="size-3.5 shrink-0 group-open/more:rotate-180" />
           </summary>
           <div hidden={chosen !== "open"} className="mb-4.5">
             <div className="flex gap-3">
