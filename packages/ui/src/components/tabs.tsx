@@ -5,7 +5,9 @@
 //
 // Look: a hairline under the row; the current tab in navy with a 2 px cobalt line under it, the others
 // in the secondary colour. Every tab is 44 px tall. When the row is wider than the screen (a phone), the
-// row scrolls sideways on its own and the page does not (`overflow-x-auto`, `overscroll-x-contain`).
+// row scrolls sideways on its own and the page does not (`overflow-x-auto`, `overscroll-x-contain`). With `wrap`, the
+// tabs that do not fit go to a second line instead, each whole, so none is ever out of view (four tabs with counts on a
+// phone or a tablet).
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cn } from "../lib/utils";
@@ -13,18 +15,22 @@ import { cn } from "../lib/utils";
 function TabsList({
   className,
   listClassName,
+  wrap = false,
   children,
   ...props
 }: Omit<React.ComponentProps<"nav">, "aria-label"> & {
   "aria-label": string;
-  // Classes for the `<ul>` (a grid on a phone, for example).
+  // Classes for the `<ul>`.
   listClassName?: string;
+  // The row wraps onto more lines instead of scrolling.
+  wrap?: boolean;
 }) {
   return (
     <nav data-slot="tabs" className={cn("min-w-0 border-b border-border", className)} {...props}>
       <ul
         className={cn(
-          "-mb-px flex overflow-x-auto overscroll-x-contain [scrollbar-width:thin]",
+          "-mb-px flex",
+          wrap ? "flex-wrap" : "overflow-x-auto overscroll-x-contain [scrollbar-width:thin]",
           listClassName,
         )}
       >

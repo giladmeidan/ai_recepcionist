@@ -74,12 +74,14 @@ describe("the one chat look", () => {
     expect(action).toContain("<details></details>");
   });
 
-  it("draws a failure in the danger colours, as text on its soft fill", () => {
+  // T221 (ux minor g): the kit's danger Alert (its icon, its soft fill), not a box drawn here.
+  it("draws a failure as the kit's danger Alert, text on its soft fill", () => {
     const out = html(
       <ChatProblem retry={{ label: "שוב", onClick: () => undefined }}>לא הצליח</ChatProblem>,
     );
-    expect(classOf(out, "problem")).toEqual(
-      expect.arrayContaining(["bg-destructive-soft", "text-destructive"]),
+    expect(out).toMatch(/^<div data-slot="alert" data-tone="danger"[^>]* data-chat="problem"/);
+    expect(/^<div [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["bg-destructive-soft"]),
     );
     expect(out).not.toMatch(/bg-destructive[ "]/);
     // The retry is the same small secondary button on both screens, with the kit's 44 px tap layer.
@@ -106,6 +108,14 @@ describe("the one chat look", () => {
     const out = html(<ChatComposer {...props} />);
     expect(out).toMatch(
       /<div role="status" class="[^"]*"><\/div><div role="alert" class="[^"]*"><\/div>/,
+    );
+    // T221 (ux minor g): filled, each holds the kit's Alert in its tone (info, danger); the region stays the live one.
+    const filled = html(<ChatComposer {...props} status="בודק" alert="נכשל" />);
+    expect(filled).toMatch(
+      /<div role="status" class="[^"]*"><div data-slot="alert" data-tone="info"/,
+    );
+    expect(filled).toMatch(
+      /<div role="alert" class="[^"]*"><div data-slot="alert" data-tone="danger"/,
     );
     expect(out).toContain('<label data-slot="label"');
     expect(out).toContain('for="c-text"');

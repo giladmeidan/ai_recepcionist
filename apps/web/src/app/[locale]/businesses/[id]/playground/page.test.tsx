@@ -108,6 +108,22 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(composer).not.toContain("<select");
   });
 
+  // T221 (ux M1): one primary per view. With a chat open, sending is the primary and a new chat is secondary; on a
+  // phone the picker and the button are two full-width rows, so neither is cut off nor wraps.
+  it("the new-chat button is the primary with no chat, secondary beside an open one; picker and button stack on a phone", async () => {
+    const button = (out: string) =>
+      new RegExp(`<button [^>]*>${m.newChatOn.replace("{version}", "\\d")}</button>`).exec(out)![0];
+    expect(button(await draw(locale))).toMatch(/data-variant="default"/);
+    const open = await draw(locale, { chat: CHAT });
+    expect(button(open)).toMatch(/data-variant="secondary"/);
+    expect(/class="([^"]*)"/.exec(button(open))![1]!.split(" ")).toContain("max-sm:w-full");
+    const picker = /<form [^>]*class="([^"]*)"[^>]*>(?:(?!<\/form>).)*<select/s
+      .exec(open)![1]!
+      .split(" ");
+    expect(picker).toEqual(expect.arrayContaining(["flex-col", "sm:flex-row"]));
+    expect(picker).not.toContain("flex-nowrap");
+  });
+
   it("with a chat in the address: its greeting, its turns and the composer, on the chat's own version", async () => {
     const out = await draw(locale, { chat: CHAT });
     expect(api.readChat).toHaveBeenCalledExactlyOnceWith("tok", ID, CHAT);

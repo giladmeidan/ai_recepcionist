@@ -3,11 +3,10 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Alert, Input, Label } from "@aibos/ui";
+import { Alert, ChevronForwardIcon, EnvelopeIcon, FieldError, Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
-import { ChevronForwardIcon, EnvelopeIcon } from "./auth-icons";
-import { STATUS_CUE } from "./status-cue";
+import { CueIcon, STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: ForgotPasswordState = { email: "", sent: false, error: null };
@@ -55,13 +54,9 @@ function Fields({
           aria-describedby={errorMessage ? errorRegionId : undefined}
         />
       </div>
-      <p
-        id={errorRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={errorRegionId} role="alert">
         {errorMessage}
-      </p>
+      </FieldError>
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
         {pending ? forgot("submitting") : ""}
@@ -128,6 +123,7 @@ export function ForgotPasswordForm({
       <div ref={sentRef} role="status" tabIndex={-1} className={STATUS_CUE}>
         {state.sent ? (
           <>
+            <CueIcon />
             <p>
               {/* The approved message names the tag and the argument alike (`<email>{email}</email>`),
                   and a rich-text value cannot be both. The tag's function ignores its content and

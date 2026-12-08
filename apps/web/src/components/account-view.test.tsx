@@ -30,7 +30,8 @@ describe.each(["he", "en"] as const)("the account page's states in %s", (locale)
       ),
     ];
     expect(rows.map((row) => row[1])).toEqual([m.Account.email, m.Account.userId]);
-    expect(rows[0]![2]).toBe('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
+    // T221: whole on its own line, broken only if longer than the line.
+    expect(rows[0]![2]).toBe('<bdi dir="ltr" class="[overflow-wrap:anywhere]">a@example.com</bdi>');
     expect(rows[1]![2]).toMatch(
       new RegExp(`^<bdi dir="ltr" class="[^"]*\\bfont-mono\\b[^"]*">${ID}</bdi>$`),
     );

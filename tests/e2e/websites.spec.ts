@@ -34,6 +34,15 @@ const WORDS = {
 
 let businessId = "";
 
+// T221: the setup's sources step folds the list of sources (closed, under its title and count); the rows are in it.
+async function unfold(page: Page, locale: Locale = "he") {
+  const fold = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: d("listTitle", undefined, locale) }) });
+  await fold.locator("summary").click();
+  await expect(fold).toHaveAttribute("open", "");
+}
+
 function ui(page: Page, locale: Locale = "he") {
   return {
     address: page.getByLabel(w("label", undefined, locale), { exact: true }),
@@ -121,6 +130,7 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   // The invented site, typed with no scheme: queued or reading at once, then done with the host, the pages and what
   // was found. The agent's bubble comes into the chat.
   await ask(page, HOST);
+  await unfold(page);
   const row = view.row(HOST);
   await expect(view.rows(HOST)).toHaveCount(1);
   await expect(row.locator("bdi").first()).toHaveText(HOST);
@@ -144,6 +154,7 @@ test("websites: the owner has a site read from the setup's sources step, the cha
 
   // A reload: the row and the bubble are still there (they come from the stored source, not from the browser).
   await page.reload();
+  await unfold(page);
   await expect(view.row(HOST)).toContainText(d("status.done"));
   await expect(view.chat.locator("li").filter({ hasText: s("source.review") })).toHaveCount(1);
 
@@ -222,6 +233,7 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   const english = ui(page, "en");
   await expect(english.address).toBeVisible();
+  await unfold(page, "en");
   await expect(english.row(HOST)).toContainText(d("status.done", undefined, "en"));
   await expect(english.row(HOST)).toContainText(WORDS.en.pages);
   const bubbleEn = english.chat
@@ -250,6 +262,7 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   // reading still ends in the chat, with no reload: the agent's bubble, and a line for the screen reader.
   await page.goto(`${webUrl}/businesses/${businessId}/setup`);
   await expect(view.address).toBeVisible();
+  await unfold(page);
   const bubbles = view.chat.locator("li").filter({ hasText: HOST });
   const before = await bubbles.count();
   await ask(page, HOST);
@@ -268,6 +281,7 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   ).toHaveCount(1);
   // Back to the sources step, as the viewer's test below expects to find it.
   await page.getByRole("button", { name: s("back"), exact: true }).click();
+  await unfold(page);
   await expect(view.row(HOST)).toContainText(d("status.done"));
 });
 
@@ -285,6 +299,7 @@ test("websites: a viewer sees the rows and the agent's bubbles, and no form, in 
   ]) {
     await page.goto(where);
     const view = ui(page);
+    if (where.endsWith("/setup")) await unfold(page);
     await expect(view.row(HOST)).toContainText(d("status.done"));
     await expect(view.row(JS_ONLY)).toContainText(d("status.failed"));
     await expect(view.address).toHaveCount(0);

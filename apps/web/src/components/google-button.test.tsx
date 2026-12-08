@@ -124,7 +124,7 @@ describe("GoogleButton", () => {
     (locale) => {
       const m = catalogues[locale].Google;
       const quiet = render(<GoogleButton locale={locale} next="/" />, locale);
-      expect(quiet).toMatch(/<p role="alert"[^>]*><\/p>/);
+      expect(quiet).toMatch(/<p data-slot="field-error"[^>]* role="alert"><\/p>/);
       dom.state = { error: "googleUnavailable" } satisfies GoogleStartState;
       const html = render(<GoogleButton locale={locale} next="/" />, locale);
       expect(html.replace(/&#x27;/g, "'")).toContain(`>${m.startUnavailable}<`);

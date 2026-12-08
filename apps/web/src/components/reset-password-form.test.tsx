@@ -166,7 +166,7 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
   it("starts with the done message and the error message as live regions in the page, both empty", () => {
     const html = render(locale);
     expect(html).toMatch(/<div role="status" tabindex="-1" class="[^"]*"><\/div>/);
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
+    expect(html).toMatch(/<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"><\/p>/);
     expect(html).not.toContain(m.ResetPassword.done);
   });
 
@@ -189,7 +189,10 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     "after %s shows the message in the alert and adds it to the field's description",
     (error) => {
       const html = render(locale, { done: false, error });
-      const alert = /<p id="([^"]+)" role="alert"[^>]*>([^<]+)<\/p>/.exec(html)!;
+      const alert =
+        /<p data-slot="field-error" class="[^"]*" id="([^"]+)" role="alert"[^>]*>(?:<svg\b.*?<\/svg>)?([^<]+)<\/p>/.exec(
+          html,
+        )!;
       expect(alert[2]!.replaceAll("&#x27;", "'")).toBe(
         m.AuthErrors[error as keyof typeof m.AuthErrors].replace("{min}", "8"),
       );
@@ -202,7 +205,9 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
 
   it("names 8 in the weak-password message", () => {
     const html = render(locale, { done: false, error: "weakPassword" });
-    expect(html).toMatch(/<p id="[^"]+" role="alert"[^>]*>[^<]*8[^<]*<\/p>/);
+    expect(html).toMatch(
+      /<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"[^>]*>(?:<svg\b.*?<\/svg>)?[^<]*8[^<]*<\/p>/,
+    );
   });
 
   it("marks the field invalid for a problem with the password, not for the others", () => {
@@ -235,7 +240,7 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     dom.pending = true;
     const html = render(locale, { done: false, error: "samePassword" });
     expect(html).not.toContain(m.AuthErrors.samePassword.replaceAll("'", "&#x27;"));
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
+    expect(html).toMatch(/<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"><\/p>/);
     expect(html).not.toMatch(/<input[^>]*aria-invalid/);
     const described = /<input[^>]*id="password"[^>]*aria-describedby="([^"]*)"/.exec(html)![1]!;
     expect(described.split(" ")).toHaveLength(1);

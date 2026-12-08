@@ -193,6 +193,25 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(nav.some((name) => /^(?:md:)?border-(?:l|r)\b/.test(name))).toBe(false);
   });
 
+  // T221 item 1. The white column and its end hairline run the page's whole height (the nav stretches in
+  // the layout's row, no height of its own), and what is in it is a window-tall box that stays in view
+  // while a long page (the setup, the Brain) scrolls, and scrolls on its own if it is taller.
+  it("is a full-height column from md, with its content in a sticky, window-tall box inside", () => {
+    const nav = /<nav [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
+    expect(nav).not.toEqual(expect.arrayContaining(["md:sticky"]));
+    expect(nav.some((name) => /^md:(?:h|max-h)-/.test(name))).toBe(false);
+    const inner = /<div data-slot="sidebar-content" class="([^"]*)">/.exec(out);
+    expect(inner).not.toBeNull();
+    expect(inner![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["md:sticky", "md:top-0", "md:h-dvh", "md:overflow-y-auto"]),
+    );
+    // The bar and the menu are inside it; the phone's scrim stays outside, before it.
+    const at = out.indexOf('data-slot="sidebar-content"');
+    expect(out.indexOf('data-slot="scrim"')).toBeLessThan(at);
+    expect(out.indexOf("<bdi>Dana")).toBeGreaterThan(at);
+    expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(at);
+  });
+
   // Decision 6. The open state is checked in a browser (tests/e2e/journey.spec.ts).
   it("starts closed on a phone: the button says so and names the rest, which only a phone hides", () => {
     const button = /<button [^>]*aria-expanded[^>]*>/.exec(out)![0];

@@ -97,7 +97,7 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
   it("starts with both live regions in the page and empty", () => {
     const html = render(locale);
     expect(html).toMatch(/<div role="status" tabindex="-1" class="[^"]*"><\/div>/);
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
+    expect(html).toMatch(/<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"><\/p>/);
     expect(html).not.toContain(m.ForgotPassword.sentHelp);
   });
 
@@ -109,8 +109,10 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
       m.ForgotPassword.sent.replace(/<email>\{email\}<\/email>/, "a@example.com"),
     );
     expect(region).toContain(m.ForgotPassword.sentHelp);
+    // T221 (ux minor a): the cue has the info icon at its start, as an info Alert does; decorative.
+    expect(region).toMatch(/^<svg aria-hidden="true"[^>]*class="[^"]*\btext-brand\b/);
     expect(html).toMatch(/<input[^>]*name="email"[^>]*value="a@example.com"/);
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
+    expect(html).toMatch(/<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"><\/p>/);
   });
 
   it("escapes the email in the sent message", () => {
@@ -122,7 +124,10 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     "after %s shows the message in the alert, describes the field by it and says nothing was sent",
     (error) => {
       const html = render(locale, { email: "a@b", sent: false, error });
-      const id = /<p id="([^"]+)" role="alert"[^>]*>([^<]+)<\/p>/.exec(html)!;
+      const id =
+        /<p data-slot="field-error" class="[^"]*" id="([^"]+)" role="alert"[^>]*>(?:<svg\b.*?<\/svg>)?([^<]+)<\/p>/.exec(
+          html,
+        )!;
       expect(id[2]).toBe(m.AuthErrors[error]);
       expect(html).toMatch(new RegExp(`<input[^>]*aria-describedby="${id[1]}"`));
       expect(html).not.toContain(m.ForgotPassword.sentHelp);

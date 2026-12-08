@@ -90,13 +90,35 @@ describe("Input", () => {
         }
       />,
     );
-    expect(classesOf(tag(html, "input"))).toContain("pe-11");
+    expect(classesOf(tag(html, "input"))).toContain("px-11");
     const slot = tag(html, "span");
     expect(slot).not.toContain("aria-hidden");
     expect(classesOf(slot)).toContain("end-0");
     expect(classesOf(slot)).not.toContain("pointer-events-none");
     expect(html).toContain('aria-label="Show"');
     expect(html.match(/<span/g)).toHaveLength(1);
+  });
+
+  // T221 item 2. An action is read with the page, so with one the slots take the page's direction, not
+  // the field's: the password field's eye is at the left of a Hebrew page and the right of an English
+  // one (the owner's mockup), its lock at the other side, while the text typed stays `dir="ltr"`. The
+  // input's own padding resolves in its own direction, so it is the same on both sides.
+  it("with an end action, puts the slots in the page's direction and pads the field on both sides", () => {
+    const html = renderToStaticMarkup(
+      <Input
+        dir="ltr"
+        startIcon={<svg />}
+        endAction={<button type="button">x</button>}
+        containerClassName="mt-2"
+      />,
+    );
+    expect(html).toMatch(/^<div data-slot="input-group" class="relative mt-2">/);
+    const input = tag(html, "input");
+    expect(input).toContain('dir="ltr"');
+    expect(classesOf(input)).toContain("px-11");
+    expect(classesOf(input).join(" ")).not.toMatch(/\b(?:ps|pe)-/);
+    expect(html.indexOf("start-3")).toBeGreaterThan(-1);
+    expect(classesOf(/<span class="([^"]*)">/.exec(html)![0])).toContain("end-0");
   });
 
   it("uses logical sides only", () => {

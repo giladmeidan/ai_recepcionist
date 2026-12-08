@@ -1,5 +1,5 @@
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, Card, cn, PageHeader } from "@aibos/ui";
+import { buttonVariants, Card, PageHeader } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
 import type { BusinessView } from "../api/businesses";
 import {
@@ -62,7 +62,7 @@ export function Frame({
                   )
                 : getPathname({ href: detailsPath(details.business.id, back), locale })
             }
-            className={cn(BACK_LINK, "text-brand hover:text-brand-hover")}
+            className={BACK_LINK}
           >
             {back ? t(`sections.${back}.title`) : t("title")}
           </a>

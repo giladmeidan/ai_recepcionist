@@ -21,9 +21,9 @@ import { SignOutButton } from "./sign-out-button";
 // know on the server. The path is also right after a client-side redirect, when the layout is not drawn
 // again.
 //
-// T216 (the light look): white, a hairline on the end side, the height of the window and sticky from
-// `md` (it scrolls on its own if it is taller). An item is 40 px (44 px on a phone, a thumb's size) with
-// a 16 px icon; the current one is navy on the soft cobalt fill, weight 500, with a 3 px cobalt bar on
+// T216 (the light look): white, a hairline on the end side, as tall as the page from `md`, its content
+// in a window-tall box that is sticky (it scrolls on its own if it is taller; T221). An item is 40 px
+// (44 px on a phone, a thumb's size) with a 16 px icon; the current one is navy on the soft cobalt fill, weight 500, with a 3 px cobalt bar on
 // its start edge (a `before:` box, so the markup is the same). The business has a tile with its first
 // letter (decorative: the name is beside it). On a phone the bar is the logo and the menu button, the
 // business under them, and the menu opens as a white panel over the page, under the bar.
@@ -90,7 +90,7 @@ export function AppSidebar({
     <nav
       aria-label={t("navLabel")}
       onBlur={closeOnFocusOut}
-      className="relative flex w-full flex-col border-b bg-card max-md:z-overlay md:sticky md:top-0 md:h-dvh md:w-58 md:shrink-0 md:overflow-y-auto md:border-e md:border-b-0"
+      className="relative flex w-full flex-col border-b bg-card max-md:z-overlay md:w-58 md:shrink-0 md:border-e md:border-b-0"
     >
       <div
         aria-hidden="true"
@@ -98,125 +98,124 @@ export function AppSidebar({
         onClick={() => setOpen(false)}
         className={cn("fixed inset-0 bg-overlay md:hidden", !open && "hidden")}
       />
-      <div className="relative flex flex-col gap-2 bg-card px-4 py-2.5 md:gap-5 md:px-3.5 md:pt-5 md:pb-0">
-        <div className="flex items-center justify-between gap-2 md:ps-2">
-          <BrandLogo name={header("productName")} />
-          <Button
-            ref={button}
-            variant="ghost"
-            className="gap-2 px-3 text-foreground md:hidden"
-            aria-expanded={open}
-            aria-controls={menuId}
-            onClick={() => setOpen(!open)}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              className="size-4"
+      {/* T221: the nav stretches to the page's height in the layout's row, so its white and its hairline
+          run to the foot of a long page; what is in it stays in view in this window-tall box. On a phone
+          the box is static, so the menu below still hangs from the nav. */}
+      <div
+        data-slot="sidebar-content"
+        className="flex flex-col md:sticky md:top-0 md:h-dvh md:overflow-y-auto"
+      >
+        <div className="relative flex flex-col gap-2 bg-card px-4 py-2.5 md:gap-5 md:px-3.5 md:pt-5 md:pb-0">
+          <div className="flex items-center justify-between gap-2 md:ps-2">
+            <BrandLogo name={header("productName")} />
+            <Button
+              ref={button}
+              variant="ghost"
+              className="gap-2 px-3 text-foreground md:hidden"
+              aria-expanded={open}
+              aria-controls={menuId}
+              onClick={() => setOpen(!open)}
             >
-              <path d={open ? "M4 4l8 8M12 4l-8 8" : "M2.5 4.5h11M2.5 8h11M2.5 11.5h11"} />
-            </svg>
-            {t("menu")}
-          </Button>
-        </div>
-        {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                className="size-4"
+              >
+                <path d={open ? "M4 4l8 8M12 4l-8 8" : "M2.5 4.5h11M2.5 8h11M2.5 11.5h11"} />
+              </svg>
+              {t("menu")}
+            </Button>
+          </div>
+          {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's
             direction (so a Latin name in the Hebrew page starts at the start edge). They wrap beside the
             page (a 120-character name has no space to break at) and are one line each on a phone, where
             the page is below them. The design has the city; until there is one, the category stands in. */}
-        <div className="flex items-center gap-3 md:rounded-xl md:border md:bg-background md:p-2.5">
-          <span
-            aria-hidden="true"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
-          >
-            {initial(business.name)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-foreground max-md:truncate md:wrap-anywhere">
-              <bdi>{business.name}</bdi>
-            </div>
-            <div className="text-caption text-muted-foreground max-md:truncate md:wrap-anywhere">
-              {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+          <div className="flex items-center gap-3 md:rounded-xl md:border md:bg-background md:p-2.5">
+            <span
+              aria-hidden="true"
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
+            >
+              {initial(business.name)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-foreground max-md:truncate md:wrap-anywhere">
+                <bdi>{business.name}</bdi>
+              </div>
+              <div className="text-caption text-muted-foreground max-md:truncate md:wrap-anywhere">
+                {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+              </div>
             </div>
           </div>
         </div>
-      </div>
-      <div
-        id={menuId}
-        className={cn(
-          "flex flex-col gap-5 px-3 py-4 md:flex-1 md:px-3.5 md:py-5",
-          "max-md:absolute max-md:inset-x-0 max-md:top-full max-md:z-dropdown max-md:border-y max-md:bg-card max-md:shadow-md",
-          !open && "max-md:hidden",
-        )}
-      >
-        {SIDEBAR_GROUPS.map((group) => (
-          <div key={group} className="flex flex-col gap-0.5">
-            <span className="px-3 pb-1.5 text-overline text-muted-foreground uppercase">
-              {t(group)}
-            </span>
-            {/* Plain anchors, so each is a full request and every check runs again: a client-side link
+        <div
+          id={menuId}
+          className={cn(
+            "flex flex-col gap-5 px-3 py-4 md:flex-1 md:px-3.5 md:py-5",
+            "max-md:absolute max-md:inset-x-0 max-md:top-full max-md:z-dropdown max-md:border-y max-md:bg-card max-md:shadow-md",
+            !open && "max-md:hidden",
+          )}
+        >
+          {SIDEBAR_GROUPS.map((group) => (
+            <div key={group} className="flex flex-col gap-0.5">
+              <span className="px-3 pb-1.5 text-overline text-muted-foreground uppercase">
+                {t(group)}
+              </span>
+              {/* Plain anchors, so each is a full request and every check runs again: a client-side link
                 between pages of one business fetches the page but not the layout, so this sidebar would
                 stay as drawn around the page's new answer or its error state. */}
-            {SIDEBAR_ITEMS.filter((item) => item.group === group).map((item) => (
-              <a
-                key={item.path}
-                href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
-                aria-current={item === current ? "page" : undefined}
-                className={cn(ITEM, item === current ? CURRENT : INACTIVE)}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={cn(
-                    "shrink-0 fill-none",
-                    item === current ? "stroke-primary" : "stroke-current",
-                  )}
+              {SIDEBAR_ITEMS.filter((item) => item.group === group).map((item) => (
+                <a
+                  key={item.path}
+                  href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
+                  aria-current={item === current ? "page" : undefined}
+                  className={cn(ITEM, item === current ? CURRENT : INACTIVE)}
                 >
-                  {item.icon}
-                </svg>
-                <span>{t(item.label)}</span>
-                {item.path === "/details" && waiting > 0 && (
-                  <Badge
-                    tone="warning"
-                    className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums"
-                  >
-                    <span aria-hidden="true" dir="ltr">
-                      {waiting > 99 ? "99+" : waiting}
-                    </span>
-                    <span className="sr-only">{t("waiting", { count: waiting })}</span>
-                  </Badge>
-                )}
-              </a>
-            ))}
-          </div>
-        ))}
-        {/* Outside the groups: leaving this business is not one of its pages. */}
-        <Link href="/businesses" className={cn(ITEM, INACTIVE)}>
-          <span>{t("allBusinesses")}</span>
-        </Link>
-        {/* The account, sign-out and the language, under a hairline: one row that wraps on a phone, a
-            column at the foot of the sidebar from `md`. */}
-        <div className="mt-auto flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-3 md:flex-col md:items-stretch md:gap-0.5">
-          <Link href="/account" className={cn(ITEM, INACTIVE)}>
-            <span>{account("title")}</span>
+                  <item.Icon
+                    className={cn(
+                      "shrink-0",
+                      item === current ? "stroke-primary" : "stroke-current",
+                    )}
+                  />
+                  <span>{t(item.label)}</span>
+                  {item.path === "/details" && waiting > 0 && (
+                    <Badge
+                      tone="warning"
+                      className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums"
+                    >
+                      <span aria-hidden="true" dir="ltr">
+                        {waiting > 99 ? "99+" : waiting}
+                      </span>
+                      <span className="sr-only">{t("waiting", { count: waiting })}</span>
+                    </Badge>
+                  )}
+                </a>
+              ))}
+            </div>
+          ))}
+          {/* Outside the groups: leaving this business is not one of its pages. */}
+          <Link href="/businesses" className={cn(ITEM, INACTIVE)}>
+            <span>{t("allBusinesses")}</span>
           </Link>
-          {/* 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
+          {/* The account, sign-out and the language, under a hairline: one row that wraps on a phone, a
+            column at the foot of the sidebar from `md`. */}
+          <div className="mt-auto flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-3 md:flex-col md:items-stretch md:gap-0.5">
+            <Link href="/account" className={cn(ITEM, INACTIVE)}>
+              <span>{account("title")}</span>
+            </Link>
+            {/* 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
               border, so its label starts where the items' labels do. `text-start` because a button
               centres its text by default, which would put the shorter label off the start edge;
               `font-normal` because the button is weight 500 and the items around it are 400. */}
-          <SignOutButton
-            locale={locale}
-            className="h-11 w-full justify-start rounded-lg px-[11px] text-start text-sm font-normal md:h-10"
-          />
-          <LocaleSwitch className="h-11 justify-start px-[11px] font-normal md:h-10 md:w-full" />
+            <SignOutButton
+              locale={locale}
+              className="h-11 w-full justify-start rounded-lg px-[11px] text-start text-sm font-normal md:h-10"
+            />
+            <LocaleSwitch className="h-11 justify-start px-[11px] font-normal md:h-10 md:w-full" />
+          </div>
         </div>
       </div>
     </nav>

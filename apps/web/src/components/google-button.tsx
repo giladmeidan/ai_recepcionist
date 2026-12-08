@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useId } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Button } from "@aibos/ui";
+import { Button, FieldError } from "@aibos/ui";
 import { startGoogleAction } from "../auth/google-actions";
 import type { GoogleStartState } from "../auth/google";
 
@@ -63,6 +63,7 @@ export function GoogleButton({
 }) {
   const t = useTranslations("Google");
   const [state, formAction] = useActionState(startGoogleAction, initialState);
+  const errorId = useId();
   return (
     <div className="mt-8">
       <form action={formAction}>
@@ -71,9 +72,9 @@ export function GoogleButton({
         <Press />
         {/* Always in the page, empty until there is something to say (a live region that exists is
             announced reliably when its text is filled in), with no height of its own when empty. */}
-        <p role="alert" className="text-small font-medium text-destructive not-empty:mt-2">
+        <FieldError id={errorId} role="alert" className="not-empty:mt-2">
           {state.error ? t("startUnavailable") : ""}
-        </p>
+        </FieldError>
       </form>
       {/* Visual only: a screen reader goes from the button to the email form without a word between. */}
       <div

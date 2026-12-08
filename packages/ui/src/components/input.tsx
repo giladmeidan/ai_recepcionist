@@ -10,6 +10,11 @@
 // the start of the text the field holds (an email field is `dir="ltr"` inside a Hebrew page, and its
 // envelope is at its left, like the mockup's). An icon is decoration (`aria-hidden`, and the pointer
 // passes through it to the field); the end action is a real control, so it is neither.
+//
+// An end action is read with the page, not with the text typed (T221): with one, the wrapper keeps the
+// page's direction, so the password field's eye is at the end of the line in both languages (the left
+// of a Hebrew page, as in the owner's mockup) and its lock at the start, while the input itself stays
+// `dir="ltr"`. Its logical padding resolves in its own direction then, so it is the same on both sides.
 import * as React from "react";
 import { cn } from "../lib/utils";
 import { FIELD_BOX } from "./field-box";
@@ -41,8 +46,7 @@ function Input({
       className={cn(
         FIELD_BOX,
         "h-11 px-3 file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground",
-        startIcon != null && "ps-10",
-        endAction != null ? "pe-11" : endIcon != null && "pe-10",
+        endAction != null ? "px-11" : [startIcon != null && "ps-10", endIcon != null && "pe-10"],
         className,
       )}
       {...props}
@@ -50,7 +54,11 @@ function Input({
   );
   if (startIcon == null && endIcon == null && endAction == null) return input;
   return (
-    <div data-slot="input-group" dir={props.dir} className={cn("relative", containerClassName)}>
+    <div
+      data-slot="input-group"
+      dir={endAction != null ? undefined : props.dir}
+      className={cn("relative", containerClassName)}
+    >
       {input}
       {startIcon != null && (
         <span aria-hidden="true" className={cn(SLOT, "pointer-events-none start-3")}>

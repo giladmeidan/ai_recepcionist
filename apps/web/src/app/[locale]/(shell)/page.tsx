@@ -1,6 +1,5 @@
 import { useTranslations } from "next-intl";
-import { buttonVariants, cn } from "@aibos/ui";
-import { ChevronForwardIcon } from "../../../components/auth-icons";
+import { buttonVariants, ChevronForwardIcon, cn } from "@aibos/ui";
 import { AuthHeading } from "../../../components/auth-heading";
 import { Link } from "../../../i18n/navigation";
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, cn } from "@aibos/ui";
+import { buttonVariants, cn, GlobeIcon } from "@aibos/ui";
 import { keepDraft } from "../business/create-draft";
 import { usePathname } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
@@ -34,19 +34,7 @@ function SwitchLink({ search, className }: { search: string; className?: string 
       lang={target}
       className={cn(buttonVariants({ variant: "ghost" }), "gap-2 px-3", className)}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="size-4"
-      >
-        <circle cx="8" cy="8" r="6.25" />
-        <path d="M1.75 8h12.5M8 1.75c1.7 1.7 2.5 3.8 2.5 6.25S9.7 12.55 8 14.25C6.3 12.55 5.5 10.45 5.5 8S6.3 3.45 8 1.75z" />
-      </svg>
+      <GlobeIcon />
       <span>{t(`names.${target}`)}</span>
     </Link>
   );

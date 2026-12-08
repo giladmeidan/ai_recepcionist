@@ -7,6 +7,7 @@
 // (`alert` for an error that appears after a submit) and its text; this has none of its own.
 import * as React from "react";
 import { cn } from "../lib/utils";
+import { DangerIcon } from "./icons";
 
 type LineProps = Omit<React.ComponentProps<"p">, "id"> & { id: string };
 
@@ -31,20 +32,7 @@ function FieldError({ className, children, ...props }: LineProps) {
       )}
       {...props}
     >
-      {filled && (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          className="mt-0.5 size-3.5 shrink-0"
-        >
-          <circle cx="8" cy="8" r="6.25" />
-          <path d="M8 4.75v3.75M8 11v.25" />
-        </svg>
-      )}
+      {filled && <DangerIcon className="mt-0.5 size-3.5 shrink-0" />}
       {children}
     </p>
   );

@@ -488,12 +488,15 @@ export function SetupScreen(props: SetupScreenProps) {
     </header>
   );
 
+  // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
+  // space under the stepper is one gap, not two (T221); filled, it holds the kit's danger Alert.
   const problemRegion = (
-    <div
-      role="alert"
-      className="text-small text-destructive not-empty:rounded-xl not-empty:border not-empty:border-destructive/30 not-empty:bg-destructive-soft not-empty:px-4 not-empty:py-3"
-    >
-      {problem !== null && t(`problems.${problem}`)}
+    <div role="alert" className="empty:-mt-5">
+      {problem !== null && (
+        <Alert tone="danger">
+          <p>{t(`problems.${problem}`)}</p>
+        </Alert>
+      )}
     </div>
   );
 
@@ -557,12 +560,12 @@ export function SetupScreen(props: SetupScreenProps) {
         publishes={publishes}
         readiness={readiness}
       />
-      {/* The chat (3 parts) beside the Brain's panel (2 parts) where both fit; the panel goes below it on a narrower
-          window and on a phone. */}
-      <div className="grid items-start gap-4 xl:grid-cols-5">
+      {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
+          narrower window and on a phone. */}
+      <div className="grid items-start gap-4 lg:grid-cols-5">
         <section
           aria-labelledby={`${ids}-chat`}
-          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs xl:col-span-3"
+          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs lg:col-span-3"
         >
           <h2 id={`${ids}-chat`} className="sr-only">
             {t("chatLabel")}
@@ -733,7 +736,7 @@ export function SetupScreen(props: SetupScreenProps) {
             />
           )}
         </section>
-        <aside aria-label={t("panel.title")} className="min-w-0 xl:col-span-2">
+        <aside aria-label={t("panel.title")} className="min-w-0 lg:col-span-2">
           <ReadinessPanel
             readiness={readiness}
             session={session}
@@ -840,6 +843,7 @@ function StepNote({
             timeZone={timeZone}
             website={website}
             onChange={onSources}
+            foldList
           />
         </div>
       );

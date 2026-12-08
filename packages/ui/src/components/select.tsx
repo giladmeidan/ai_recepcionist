@@ -13,6 +13,7 @@
 import * as React from "react";
 import { cn } from "../lib/utils";
 import { FIELD_BOX } from "./field-box";
+import { ChevronDownIcon } from "./icons";
 
 function Select({
   className,
@@ -36,18 +37,7 @@ function Select({
         className={cn(FIELD_BOX, "peer h-11 appearance-none ps-3 pe-10", className)}
         {...props}
       />
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4 text-muted-foreground peer-disabled:opacity-50"
-      >
-        <path d="M4 6l4 4 4-4" />
-      </svg>
+      <ChevronDownIcon className="pointer-events-none absolute inset-y-0 end-3 my-auto text-muted-foreground peer-disabled:opacity-50" />
     </div>
   );
 }

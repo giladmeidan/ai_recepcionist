@@ -32,24 +32,30 @@ function render(locale: "he" | "en", node: React.ReactNode) {
 }
 
 // The two error regions of a form, in page order: the one under the email field, then the one under
-// the password field. Both are always in the page.
+// the password field. Both are always in the page. T221: they are the kit's `FieldError` (a danger icon
+// before the text once there is one).
 type Region = { id: string; classes: string; text: string; at: number };
 function regionsOf(html: string): Region[] {
-  return [...html.matchAll(/<p id="([^"]+)" role="alert" class="([^"]*)">([^<]*)<\/p>/g)].map(
-    (match) => ({ id: match[1]!, classes: match[2]!, text: match[3]!, at: match.index }),
-  );
+  return [
+    ...html.matchAll(
+      /<p data-slot="field-error" class="([^"]*)" id="([^"]+)" role="alert">(?:<svg\b.*?<\/svg>)?([^<]*)<\/p>/g,
+    ),
+  ].map((match) => ({ id: match[2]!, classes: match[1]!, text: match[3]!, at: match.index }));
 }
 // The classes of an empty region that would hide it (it would leave the accessibility tree, and an
 // announcement into a region that was not there may be lost) or reserve space for a message: any
 // height, margin, padding or gap utility, and `hidden`, `invisible`, `sr-only`..., whatever variant
 // they sit behind (`empty:hidden`, `empty:min-h-5`, `sm:mt-2`, `*:min-h-5`). The one thing allowed is
-// the margin the message brings with it: `not-empty:mt-*`.
+// the margin the message brings with it: `not-empty:mt-*`. A plain `gap-*` is allowed too (T221, the kit's
+// `FieldError`): it only spaces children, and an empty region has none.
 const HIDES = /^(?:hidden|invisible|collapse|sr-only|opacity-0)$/;
 const RESERVES = /^-?(?:m[trblxyse]?|p[trblxyse]?|min-h|max-h|h|size|gap|space-y)-/;
+const SPACES_CHILDREN = /^gap-/;
 function reservesSpaceOrHides(classes: string): string[] {
   return classes.split(/\s+/).filter((name) => {
     const [utility, ...variants] = name.split(":").reverse();
     if (HIDES.test(utility!)) return true;
+    if (SPACES_CHILDREN.test(utility!) && variants.length === 0) return false;
     return RESERVES.test(utility!) && !(variants.length === 1 && variants[0] === "not-empty");
   });
 }
@@ -69,7 +75,7 @@ describe("reservesSpaceOrHides", () => {
       "empty:my-2",
       "not-empty:sm:mt-2",
       "py-2",
-      "gap-2",
+      "sm:gap-2",
       "h-5",
       "-mt-1",
     ]) {
@@ -213,7 +219,9 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
 });
 
 // T214: a "show password" button on both forms; the field starts hidden. T217: the button is an icon
-// inside the field, after it in the markup, named by hidden text.
+// inside the field, after it in the markup, named by hidden text. T221: its box takes the page's
+// direction (no `dir`), so the eye is at the end of the line in Hebrew and in English, while the
+// password itself is typed left to right.
 describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s", (locale) => {
   it.each([
     ["sign-in", SignInForm],
@@ -224,19 +232,23 @@ describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s
       const html = render(locale, <Form locale={locale} next="/account" />);
       expect(html).toMatch(
         new RegExp(
-          `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><div data-slot="input-group" dir="ltr"[^>]*><input[^>]*type="password"[^>]*id="password"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${catalogues[locale].AuthLook.showPassword}</span></button>`,
+          `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><div data-slot="input-group" class="[^"]*"><input[^>]*type="password"[^>]*id="password"[^>]*dir="ltr"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${catalogues[locale].AuthLook.showPassword}</span></button>`,
         ),
       );
     },
   );
 
-  // T217: the fields' leading icons (decorative), the envelope and the lock.
+  // T217: the fields' leading icons (decorative), the envelope and the lock. The email's box is the
+  // field's own direction (the envelope at the left in Hebrew, like the mockup); the password's is the
+  // page's (T221), so its lock is at the start of the line and the eye at its end.
   it("puts an icon at the start of both fields, hidden from screen readers", () => {
     const html = render(locale, <SignInForm locale={locale} next="/account" />);
-    const groups = [...html.matchAll(/<div data-slot="input-group" dir="ltr"[^>]*>(.*?)<\/div>/g)];
-    expect(groups).toHaveLength(2);
+    const groups = [
+      ...html.matchAll(/<div data-slot="input-group"( dir="ltr")?[^>]*>(.*?)<\/div>/g),
+    ];
+    expect(groups.map((group) => group[1] ?? null)).toEqual([' dir="ltr"', null]);
     for (const group of groups) {
-      expect(group[1]).toMatch(/<span aria-hidden="true" class="[^"]*\bstart-3\b[^"]*"><svg /);
+      expect(group[2]).toMatch(/<span aria-hidden="true" class="[^"]*\bstart-3\b[^"]*"><svg /);
     }
   });
 });
@@ -354,7 +366,8 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
   it("shows the email and the id left-to-right", () => {
     const html = render(locale, <AccountDetails me={{ id: ID, email: "a@example.com" }} />);
     expect(html).toContain(m.Account.title);
-    expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
+    // T221: whole on its own line, broken only if longer than the line.
+    expect(html).toContain('<bdi dir="ltr" class="[overflow-wrap:anywhere]">a@example.com</bdi>');
     expect(html).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${ID}</bdi>`));
     expect(html).toContain(`>${m.Account.email}</dt>`);
     expect(html).toContain(`>${m.Account.userId}</dt>`);
