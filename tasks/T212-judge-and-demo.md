@@ -131,6 +131,22 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
 - The interview cassette is stale (the replay is byte for byte): deleted and `interview_first` put in `PENDING_RECORDING`; the
   orchestrator runs `make record-interview` (8 Haiku calls, cap 0.25 USD) and empties `PENDING_RECORDING` in the same change.
 
+**Step 3 — `make demo-brain` and the runbook (no real call made).**
+- `scripts/demo_brain.py` (a sibling: `run_evals` imports `demo_salon`, so `admin_sql` cannot be imported the other way). Order: `demo_salon.refusal`,
+  for `--fresh` the Docker-is-a-socket check, the tables check, then the removal (`run_evals.remove_accounts("email = 'demo-brain@example.com'")`, the
+  evals' `admin_sql` path), then sign in or sign up. Prints what the brief lists; the key only as set or not. `make demo-brain FRESH=1` passes `--fresh` (only `1`).
+- `demo_salon.get_token`/`demo_user` take an optional email and password, and raise `NoAccount` (a `DemoError`, same message) when no sign-up is allowed.
+- The password is a constant in the script, as the Phase 1 demo's is in `demo_salon.py` (no seed file holds either). Run for real on the local stack:
+  made, reused, and `FRESH=1` (9 accounts, 7 businesses before and after; the Phase 1 account still there).
+- Tests (`test_demo_salon.py`, 4): makes, reuses, refuses and starts over, with the real removal SQL on the throwaway database (its `auth.users` gets an
+  `email` column; the shared stack may hold the owner's real demo-brain account) and counts of accounts and businesses, Phase 1 salon's Brain unchanged,
+  key never printed; a non-local stack is refused with nothing sent or removed (with and without `--fresh`); a non-socket Docker refuses `--fresh`.
+  Shown to fail with the removal widened to `email like 'demo-%'`.
+- Runbook `docs/runbooks/demo-phase-2.md`: written from the code, `he.json` and the other runbooks, NOT rehearsed: its model-dependent lines say "about".
+  Also linked from the runbooks README, `CLAUDE.md`, `run-evals` skill and `testing.md`; Makefile target and help line.
+- Known: `FRESH=1` leaves an uploaded original in local Storage (as the evals' throwaway does); the runbook says so. First sign-in costs one extra token request.
+- Commands: `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green; `test_demo_salon.py` + `apps/api/tests/test_demo_salon.py` 100 passed.
+
 ---
 
 ## Review — one round

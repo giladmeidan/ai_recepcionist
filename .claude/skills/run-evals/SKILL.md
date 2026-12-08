@@ -32,3 +32,11 @@ The format of cases is in `docs/process/testing.md` and `packages/eval-datasets/
 `make eval EVAL_ARGS="--case <id>"`; the baseline is `packages/eval-datasets/receptionist.baseline.json`, written
 only by a complete clean run with `EVAL_ARGS="--write-baseline"`. Results and transcripts are in `eval-results/`.
 It proves only that the current receptionist does its current job, nothing about the future setup agent.
+
+Every other set has its own `--set` (`interview`, `documents`, `websites`, `conflicts`, `preferences`; each its own
+thresholds file and baseline in `packages/eval-datasets/`). `make eval EVAL_ARGS="--set all"` (T212) plays all six, the
+receptionist last as a regression, on ONE budget (`EVAL_BUDGET_USD`, at most 1.00 for the whole run), prints each set's report
+and then one summary: a line per set (cases, runs, safety runs passed, marks, baseline, cost) and the total of the cap. It
+exits 0 only when every set passed; a set the budget did not reach is "not run (budget)" and the run fails. `--case` and
+`--write-baseline` are refused with it: fix one set with its own `--set`, and write its baseline there. Use `--set all` for the
+whole check at the end of a phase or a task that touches several sets; use one `--set` while you work.

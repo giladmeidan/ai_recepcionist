@@ -371,16 +371,24 @@ def anthropic_key_is_set() -> bool:
 STACK_DOWN = "The local stack is not running. Run:  make up   and then try again."
 
 
+class NoAccount(DemoError):
+    """The account does not exist (the sign-in said "no") and the caller did not let
+    it be made."""
+
+
 async def get_token(
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None,
     *,
     may_sign_up: bool,
+    email: str = DEMO_EMAIL,
+    password: str = DEMO_PASSWORD,
 ) -> str:
     """The demo account's access token: sign in; and, only when `may_sign_up`, make the
-    account if it is not there. Auth is the local stack's own."""
+    account if it is not there. Auth is the local stack's own. `email` and `password`
+    are another demo's own test account (`make demo-brain`, T212)."""
     headers = {"apikey": publishable_key()}
-    body = {"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
+    body = {"email": email, "password": password}
     base = f"{settings.supabase_url}/auth/v1"
     try:
         # `trust_env=False`: the password goes to the address checked above, never to a
@@ -399,7 +407,7 @@ async def get_token(
             if signed_in.status_code != 400:
                 raise DemoError("The sign-in service did not answer as expected.")
             if not may_sign_up:
-                raise DemoError(NO_SALON)
+                raise NoAccount(NO_SALON)
             made = await http.post(f"{base}/signup", json=body)
             if made.status_code == 200 and "access_token" in made.json():
                 return str(made.json()["access_token"])
@@ -419,8 +427,16 @@ async def demo_user(
     transport: httpx.AsyncBaseTransport | None,
     *,
     may_sign_up: bool,
+    email: str = DEMO_EMAIL,
+    password: str = DEMO_PASSWORD,
 ) -> UserContext:
-    token = await get_token(settings, transport, may_sign_up=may_sign_up)
+    token = await get_token(
+        settings,
+        transport,
+        may_sign_up=may_sign_up,
+        email=email,
+        password=password,
+    )
     verifier = create_token_verifier(settings)
     try:
         verified = await asyncio.to_thread(verifier.verify, token)

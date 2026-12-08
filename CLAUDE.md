@@ -111,6 +111,8 @@ publishes version 1, prints the sign-in details and the salon; needs `make up`; 
 `make eval EVAL_ARGS="--set all"` (T212) runs every set above (and the receptionist as a regression) under ONE budget, against each set's thresholds file, and prints one summary; it takes neither `--case` nor `--write-baseline`.
 The owner uploads documents on "מוח עסקי" (tab "מקורות") or in the setup's מקורות step; guide `docs/runbooks/upload-documents.md`.
 The owner gives a website address in the same two places ("קריאת אתר"); `make start` runs the worker with `WEBSITE_DEMO_SITES=1` so the invented `dana-salon.example` is read with no network (T207; guide `docs/runbooks/read-website.md`).
+`make eval EVAL_ARGS="--set all"` (T212) plays every set above and the receptionist's, one after another on ONE budget (`EVAL_BUDGET_USD`, at most 1.00), and prints one summary against each set's marks; `--case` and `--write-baseline` are refused with it.
+`make demo-brain` (T212) is the empty start of the Phase 2 demo: its own local account (`demo-brain@example.com`), it makes it, reuses it, or says how to start over; `make demo-brain FRESH=1` removes that one account and its businesses and makes it again (local only; needs `make up`). Guide: `docs/runbooks/demo-phase-2.md`.
 `make demo` (T108) is the owner's demo of Phase 1: no live version, it makes and publishes the salon; a live version, it writes nothing and says if there are unpublished edits; then it prints the sign-in, `make start` and the playground address. Guide: `docs/runbooks/demo-phase-1.md`.
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
 Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no
