@@ -158,6 +158,33 @@ test_import_boundaries.py tests/integration/test_preferences.py`: 122 passed. Is
 the proof that published settings reach the receptionist (criterion 9). `decideAction` returns to the Business Brain
 page for sign-in only.
 
+### Step 3 — E2E and the proof that published settings reach the receptionist (builder, 2026-12-08)
+
+**Built.** `tests/e2e/receptionist-settings.spec.ts` (two tests): the owner presses "הצעה מתוך הראיון" and sees one card
+per field with the owner's quotes and "הצעה רגילה" on the topics default only; a second press says `all_set`; approve (source
+`interview`), edit and approve on the suggestion's page (source `owner`, back here), reject (Brain unchanged); one Save with
+undo; English off and on (stored `["he","en"]`, Hebrew first); publish; the playground's new chat shows version 1's greeting until
+publish and the new one after, in he and en; `/details/preferences` redirects in both locales; the facts tab links here; a viewer sees
+values and the waiting suggestion and has no button, field, switch or radio. Integration (criterion 9):
+`test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publish` in `test_receptionist_routes.py`, through the real Brain
+and publish routes: old greeting and old `<owner_wishes>` until publish, then the new greeting, new wishes, reply-length sentence and
+`reply_language` English; a chat started before keeps the old wishes; English off, Hebrew. Mutating `render_wishes` (no preferences) or
+the language list (always Hebrew) makes it fail (checked by hand, reverted).
+
+**Decisions / deviations.** (1) `tests/e2e/support/chat_api.py` (scripted model) got a `preferences_suggest` branch, and
+`support/admin-sql.ts` got `addInterview` and `preferencesSource`: outside the brief's file list, needed to script the agent and to write
+the owner's interview (no route writes it without a model turn). (2) The scripted greeting has no salon name: the e2e business name holds
+the run's hex digits, which the code's digit check would (rightly) drop. (3) Approve and reject of a field the Brain already holds use
+`suggestFacts` (the way suggestions.spec does); the button's own suggestion is approved once, before that. No step 2 screen bug found.
+Screenshots: `tasks/evidence/T211/` (settings he/en at 390 and 1280, suggestion he at 390 and 1280, viewer, playground).
+
+**Commands.** `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken): green. `pytest tests/integration/test_receptionist_routes.py -k reach`:
+1 passed. `E2E_SHOTS=tasks/evidence/T211 make e2e E2E_ARGS='-g receptionist'`: 2 passed. Whole `make e2e`: 56 passed, 1 failed
+(`documents.spec.ts:101`, "refused.txt" never shows "לא נקרא"; reproduces alone with `-g documents`; not touched by this task: another
+session's `make start` worker (`python -m aibos_workers`, started 21:26) takes the run's jobs from the shared queue and reads
+the file with its own model, so the scripted refusal never happens; I did not stop it. Our spec passes in the whole run).
+Whole `make integration`: 1926 passed, 4 skipped, 0 failed (12m38s); the step 1 flake did not appear.
+
 ---
 
 ## Review — one round
