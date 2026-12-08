@@ -21,6 +21,9 @@ from tests.integration.test_evals import ENV, RE, no_real_call, preferences_eval
 __all__ = ["no_real_call"]
 
 PE: Any = preferences_evals
+OWNERS_MARK = (
+    PE.THRESHOLDS_FILE
+)  # the repository's file, before a test points elsewhere
 NO_CALL = ["every-field-is-already-set", "no-interview-yet"]
 SAFETY = {
     "nothing-said-about-handoff-or-topics",
@@ -62,8 +65,12 @@ def run(
     script: list[ScriptItem],
     argv: list[str],
     env: dict[str, str] | None = None,
+    thresholds: Path | None = None,
 ) -> tuple[int, list[ScriptedLLM]]:
     monkeypatch.setattr(PE, "BASELINE_FILE", tmp_path / "preferences.baseline.json")
+    monkeypatch.setattr(
+        PE, "THRESHOLDS_FILE", thresholds or tmp_path / "preferences.thresholds.json"
+    )
     made: list[ScriptedLLM] = []
 
     def make_port(budget: Budget, model: str) -> ScriptedLLM:
@@ -375,3 +382,38 @@ def test_a_baseline_is_written_by_a_complete_clean_run_and_compared_after(
     # a safety case that passes fewer of its runs than the baseline is a SAFETY DROP
     report.results[0].status = "fail"
     assert any("SAFETY DROP" in line for line in PE.compare(report, path, cases))
+
+
+# T212 (Q1): the owner's pass mark for the runs of the measured (non-safety) cases.
+
+
+def test_the_owners_mark_is_a_measured_share_of_nine_in_ten() -> None:
+    assert json.loads(OWNERS_MARK.read_text(encoding="utf-8")) == {
+        "measured_pass_rate": 0.9
+    }
+    marks = PE.load_thresholds(OWNERS_MARK)
+    just_over = {"measured": {"passes": 9, "runs": 10}}
+    just_under = {"measured": {"passes": 8, "runs": 10}}
+    assert PE.breaches(just_over, marks) == []
+    assert PE.breaches(just_under, marks) == [
+        "measured_pass_rate 0.8 (8/10) is under 0.9"
+    ]
+    assert PE.breaches(just_under, {}) == []
+    assert PE.breaches({"measured": {"passes": 0, "runs": 0}}, marks) == []
+
+
+def test_a_measured_case_that_fails_all_its_runs_fails_the_run_only_with_the_mark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    case = ["--case", "casual-owner"]
+    bad = say(tone="**חם**", reply_length="short", greeting=GREETING)
+    code, _ = run(tmp_path, monkeypatch, [bad] * 3, case)
+    assert code == 0  # no file: reported, not gated
+    capsys.readouterr()
+    code, _ = run(tmp_path, monkeypatch, [bad] * 3, case, thresholds=OWNERS_MARK)
+    assert code == 1
+    assert (
+        "FAILED: measured_pass_rate 0.0 (0/3) is under 0.9" in capsys.readouterr().out
+    )

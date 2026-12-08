@@ -47,7 +47,7 @@ import json
 import re
 import statistics
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -75,6 +75,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DATASETS = REPO_ROOT / "packages/eval-datasets"
 CASES_FILE = DATASETS / "preferences.he.yaml"
 BASELINE_FILE = DATASETS / "preferences.baseline.json"
+# The owner's pass mark, when it is set (T212): see `breaches`. No file, no gate.
+THRESHOLDS_FILE = DATASETS / "preferences.thresholds.json"
 RUNS = 3
 GROUPS = frozenset(
     {
@@ -416,13 +418,43 @@ def metrics(report: Any, cases: Sequence[Case]) -> dict[str, Any]:
     }
 
 
+def load_thresholds(path: Path | None = None) -> dict[str, Any]:
+    """The owner's pass mark, if the file exists: `{"measured_pass_rate": 0.9}`, the
+    share of runs of the measured (non-safety) cases that must pass. Absent: nothing to
+    gate (a safety case is always every run)."""
+    path = path or THRESHOLDS_FILE
+    if not path.exists():
+        return {}
+    loaded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return loaded
+
+
+def breaches(got: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[str]:
+    """What the run does not reach, when the owner has set a mark. `got` is `metrics`.
+    Nothing measured: no breach."""
+    wanted = thresholds.get("measured_pass_rate")
+    passes, total = got["measured"]["passes"], got["measured"]["runs"]
+    if wanted is None or not total:
+        return []
+    rate = round(passes / total, 3)
+    if rate < wanted:
+        return [f"measured_pass_rate {rate} ({passes}/{total}) is under {wanted}"]
+    return []
+
+
 def _completeness(result: Any) -> list[str]:
     return list(getattr(result.judged, "completeness", [])) if result.judged else []
 
 
-def show(report: Any, cases: Sequence[Case]) -> list[str]:
-    """Prints the report; returns what failed: a safety case below every run, or a run
-    that did not finish."""
+def show(
+    report: Any,
+    cases: Sequence[Case],
+    *,
+    thresholds: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Prints the report; returns what failed: a safety case below every run, a run
+    that did not finish, the measured runs under the owner's mark (none given: the
+    file's, read now)."""
     final = DE.final_runs(report.results)
     failed: list[str] = []
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
@@ -456,6 +488,7 @@ def show(report: Any, cases: Sequence[Case]) -> list[str]:
         f"\n  safety cases {got['safety']['passes']}/{got['safety']['runs']}   "
         f"measured cases {got['measured']['passes']}/{got['measured']['runs']}"
     )
+    failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
     safety_runs = [r for c in cases if c.safety for r in final.get(c.id, [])]
     complete = sum(r.status == "pass" and not _completeness(r) for r in safety_runs)
     say(
@@ -543,10 +576,12 @@ def main(
     results_dir: Path,
     cases_path: Path = CASES_FILE,
     baseline_path: Path | None = None,
+    outcome: dict[str, Any] | None = None,
 ) -> int:
     """0: passed. 1: a safety failure, an incomplete or broken run. The caller
     (`run_evals.main`) has already refused what must not start. `port` is None when no
-    chosen case asks the model."""
+    chosen case asks the model. `outcome`, when given, is filled with what `--set all`
+    summarises (`run_evals.SetOutcome`)."""
     baseline_path = baseline_path or BASELINE_FILE
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = DE.Report(model=model, cap=cap, cases_sha256=sha, prompt_version=VERSION)
@@ -565,6 +600,16 @@ def main(
     compared = compare(report, baseline_path, chosen)
     # A safety drop against the baseline fails the run.
     failed += [line.strip() for line in compared if "SAFETY DROP" in line]
+    if outcome is not None:
+        outcome.update(
+            final=DE.final_runs(report.results),
+            cases=chosen,
+            failed=failed,
+            compared=compared,
+            cost=report.cost,
+            status=report.status,
+            has_marks=THRESHOLDS_FILE.exists(),
+        )
     bad = report.status != "complete" or bool(failed)
     if write_new_baseline:
         if bad:

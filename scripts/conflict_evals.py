@@ -997,10 +997,12 @@ def main(
     results_dir: Path,
     cases_path: Path = CASES_FILE,
     baseline_path: Path | None = None,
+    outcome: dict[str, Any] | None = None,
 ) -> int:
     """0: passed. 1: a safety failure, an incomplete or broken run. The caller
     (`run_evals.main`) has already refused what must not start. `port` is None when no
-    chosen case reads a source."""
+    chosen case reads a source. `outcome`, when given, is filled with what `--set all`
+    summarises (`run_evals.SetOutcome`)."""
     baseline_path = baseline_path or BASELINE_FILE
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = DE.Report(model=model, cap=cap, cases_sha256=sha)
@@ -1019,6 +1021,16 @@ def main(
     compared = compare(report, baseline_path, chosen)
     # A safety drop against the baseline fails the run, whatever the marks say.
     failed += [line.strip() for line in compared if "SAFETY DROP" in line]
+    if outcome is not None:
+        outcome.update(
+            final=DE.final_runs(report.results),
+            cases=chosen,
+            failed=failed,
+            compared=compared,
+            cost=report.cost,
+            status=report.status,
+            has_marks=THRESHOLDS_FILE.exists(),
+        )
     bad = report.status != "complete" or bool(failed)
     if write_new_baseline:
         if bad:

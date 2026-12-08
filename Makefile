@@ -206,8 +206,9 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 # throwaway copy of the demo salon (needs make up and ANTHROPIC_API_KEY in this checkout's .env). It refuses
 # without EVAL_BUDGET_USD (at most 1.00). One case:  make eval EVAL_ARGS="--case known-fixed-price"
 # The first complete clean run writes the baseline with  --write-baseline.
+# The whole run (T212):  make eval EVAL_ARGS="--set all"  plays every set on ONE budget, then prints a summary.
 EVAL_ARGS ?=
-eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>")
+eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>" or "--set all")
 	$(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)
 
 # T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes

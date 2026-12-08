@@ -83,6 +83,26 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
 
 ## Build log — written by `builder`
 
+**Step 1 — whole run, thresholds, D8 (scripted fake only; no real call made).**
+- `--set all` (`run_evals._all`): refusals as one set plus `--case`/`--write-baseline`, the T203 and Brain tables checked in a pre-flight
+  (all exit 2, before the port is built); then the six sets in order on ONE `TrackedBudget` and ONE port, then `summarise`. A refused
+  reservation sets `TrackedBudget.exhausted`; later sets are "not run (budget)". A set that ends before counting (Ctrl-C, bug) stops the rest.
+  Each set's `main` got an optional `outcome` dict (what the summary reads); receptionist's tail is now `play_receptionist`, and its `compare` returns its lines.
+- Thresholds: `conflicts.thresholds.json` (the owner's six figures); `interview`/`preferences` `{"measured_pass_rate": 0.9}` (Q1: pooled runs of
+  non-safety cases); `page_attribution` 0.95 in `document_evals.breaches`, `documents`/`websites` files (Q2).
+- D8: `document_evals.d8_of/d8_totals/show_d8`, counted from the model's facts and `verify`'s output (verify untouched); distinct facts across runs;
+  every D8 fact (kind, quote, question, answer) in the results file under `d8`; "dropped for another reason" apart, not D8.
+- Decisions and deviations: (1) interview `main` now fails on a SAFETY DROP like the other four sets (it only printed it); (2) a `--set all` summary
+  caps each set's FAILED lines at 4 (the set's own report has all); (3) "each" in Q1 read as: each of the two sets, runs pooled over its non-safety cases;
+  (4) conflicts/preferences thresholds `has_marks` is "the file exists", so with no file the line says "report only"; (5) `pnpm install --frozen-lockfile --offline`
+  in the worktree (no new dependency) because lint/typecheck need `node_modules`.
+- Tests (each shown to fail with the scripts and files reverted to HEAD: 22 failed, 2 collection errors): AC1-3 in `test_evals.py` (stubbed `play_set`, plus
+  one unstubbed smoke run with an empty script: all six lines, exit 1); AC4 in `test_conflict_evals.py` (six figures just under; the injection case at 4 of 5
+  fails with and without the file; the false-document-date and 4-of-5 tests guard gates that already existed, so they pass without the code); AC5 in the interview,
+  preferences, documents and websites test files; AC6 in `test_document_evals.py` (one fact of each kind) and `test_website_evals.py`.
+- Commands: 6 eval test files together `339 passed` (before the last two additions; re-run below), `make lint`, `make typecheck`, `make imports` green.
+- Not done in step 1: interview cases (step 2), `make demo-brain` (3), the review of screens (4), any real run (5).
+
 ---
 
 ## Review — one round

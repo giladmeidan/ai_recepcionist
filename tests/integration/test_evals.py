@@ -26,6 +26,7 @@ from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     Budget,
+    BudgetExceeded,
     InvalidOutput,
     LLMSettings,
     ModelRefused,
@@ -1416,3 +1417,241 @@ def test_an_assumed_gender_is_counted_in_a_case_that_does_not_fail_on_it(
         and "Assumed gender (rule 5): 1 of 3" in out
     )
     assert [a["status"] for a in saved(tmp_path)["attempts"]] == ["pass"] * 3
+
+
+# --- `--set all`: every set, one budget, one summary (T212) ---------------------------
+
+
+def all_run(
+    argv: list[str] | None = None,
+    env: dict[str, str] | None = None,
+    script: list[ScriptItem] | None = None,
+    **options: Any,
+) -> tuple[int, list[ScriptedLLM]]:
+    return run(["--set", "all", *(argv or [])], env, script, **options)
+
+
+def never_played(monkeypatch: pytest.MonkeyPatch) -> None:
+    def played(name: str, plan: Any) -> Any:
+        raise AssertionError(f"{name} must not run: the run was refused")
+
+    monkeypatch.setattr(RE, "play_set", played)
+
+
+@pytest.mark.parametrize(
+    ("env", "argv", "reason"),
+    [
+        ({}, [], "EVAL_BUDGET_USD"),
+        ({**ENV, "EVAL_BUDGET_USD": "1.01"}, [], "1.00"),
+        ({**ENV, "EVAL_MODEL": "claude-sonnet-5-5"}, [], "claude-haiku-5-5"),
+        (ENV, ["--case", "price-from"], "--case"),
+        (ENV, ["--write-baseline"], "--write-baseline"),
+    ],
+)
+def test_a_whole_run_is_refused_before_any_call(
+    env: dict[str, str],
+    argv: list[str],
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    never_played(monkeypatch)
+    code, made = all_run(argv, env)
+    assert code == 2 and made == []
+    assert reason in capsys.readouterr().out
+
+
+def test_a_whole_run_is_refused_without_a_key_on_a_far_stack_or_without_the_tables(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    never_played(monkeypatch)
+    assert RE.main(["--set", "all"], env=ENV) == 2  # the real port would be built
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().out
+    far: Settings = load_settings().model_copy(update={"app_env": "production"})
+    code, made = all_run(settings=far)
+    assert code == 2 and made == [] and "APP_ENV" in capsys.readouterr().out
+    monkeypatch.setattr(interview_evals, "NEEDED_TABLES", ("no_such_table_t203",))
+    code, made = all_run()
+    out = capsys.readouterr().out
+    assert code == 2 and made == [] and "no setup interview tables" in out
+
+
+def outcome(
+    name: str,
+    *,
+    failed: tuple[str, ...] = (),
+    compared: tuple[str, ...] = ("\nNo baseline yet.",),
+    marks: bool = True,
+    safety: tuple[int, int] = (5, 5),
+    cost: str = "0.0100",
+    d8: dict[str, Any] | None = None,
+    status: str = "complete",
+    code: int | None = None,
+) -> Any:
+    safe = [SimpleNamespace(status="pass")] * safety[0] + [
+        SimpleNamespace(status="fail")
+    ] * (safety[1] - safety[0])
+    data: dict[str, Any] = {
+        "final": {"measured": [SimpleNamespace(status="pass")] * 3, "safe": safe},
+        "cases": [
+            SimpleNamespace(id="measured", safety=False),
+            SimpleNamespace(id="safe", safety=True),
+        ],
+        "failed": list(failed),
+        "compared": list(compared),
+        "cost": Decimal(cost),
+        "status": status,
+        "has_marks": marks,
+        "d8": d8,
+    }
+    if d8 is None:
+        del data["d8"]
+    bad = bool(failed) or status != "complete"
+    return RE.SetOutcome(
+        name, code=(1 if bad else 0) if code is None else code, data=data
+    )
+
+
+def play_with(
+    monkeypatch: pytest.MonkeyPatch, outcomes: dict[str, Any]
+) -> list[tuple[str, Any]]:
+    seen: list[tuple[str, Any]] = []
+
+    def played(name: str, plan: Any) -> Any:
+        seen.append((name, plan))
+        made = outcomes[name]
+        return made(plan) if callable(made) else made
+
+    monkeypatch.setattr(RE, "play_set", played)
+    return seen
+
+
+def test_all_six_sets_run_in_order_on_one_budget_and_one_port(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = play_with(monkeypatch, {n: outcome(n) for n in RE.ALL_SETS})
+    code, made = all_run()
+    out = capsys.readouterr().out
+    assert code == 0 and "Every set passed." in out
+    assert [name for name, _ in seen] == [
+        "interview",
+        "documents",
+        "websites",
+        "conflicts",
+        "preferences",
+        "receptionist",
+    ]
+    assert len(made) == 1  # one port, built once
+    assert len({id(plan) for _, plan in seen}) == 1  # one plan, so one budget
+    assert seen[0][1].budget.limit == Decimal("0.50")
+
+
+def test_a_cap_reached_in_the_second_set_leaves_every_later_set_not_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def spends_the_cap(plan: Any) -> Any:
+        held = plan.budget.reserve(plan.budget.limit)
+        plan.budget.settle(held, plan.budget.limit)
+        with pytest.raises(BudgetExceeded):
+            plan.budget.reserve(Decimal("0.0001"))
+        return outcome("documents", status="incomplete", cost="0.5000")
+
+    seen = play_with(
+        monkeypatch,
+        {"interview": outcome("interview"), "documents": spends_the_cap},
+    )
+    code, _ = all_run()
+    out = capsys.readouterr().out
+    assert code == 1
+    assert [name for name, _ in seen] == ["interview", "documents"]
+    for later in ("websites", "conflicts", "preferences", "receptionist"):
+        assert f"{later:<12} not run (budget)" in out
+    assert "Total: $0.5000 of the $0.50 cap" in out
+    assert "FAILED:" in out and "websites: not run (budget)" in out
+
+
+def test_the_summary_has_one_line_per_set_and_names_what_failed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    d8 = {
+        "policy_without_topic": 2,
+        "other_faq": 3,
+        "dropped_kind": 1,
+        "dropped_other": 4,
+    }
+    play_with(
+        monkeypatch,
+        {
+            "interview": outcome("interview", compared=("  x: 3 -> 3",)),
+            "documents": outcome(
+                "documents",
+                failed=("services recall 0.5 is under 0.9",),
+                d8=d8,
+                compared=("\nCompared with the baseline:", "  The cases changed since"),
+            ),
+            "websites": outcome("websites", marks=False, d8=d8),
+            "conflicts": outcome(
+                "conflicts",
+                safety=(4, 5),
+                failed=("a-list: safety case passed 4 of 5", "x: SAFETY DROP"),
+                compared=("  a-list: 5/5 -> 4/5 (SAFETY DROP)",),
+            ),
+            "preferences": outcome("preferences", cost="0.0300"),
+            "receptionist": outcome("receptionist", marks=False),
+        },
+    )
+    code, _ = all_run()
+    out = capsys.readouterr().out
+    summary = out[out.index("===== Summary") :]
+    lines = {
+        n: next(x for x in summary.splitlines() if x.startswith(n)) for n in RE.ALL_SETS
+    }
+    assert (
+        "cases   2  runs   8  safety 5/5  marks pass  baseline cases unchanged"
+        in lines["interview"]
+    )
+    assert lines["interview"].endswith("$0.0100")
+    assert "marks FAIL: services recall 0.5 under 0.9" in lines["documents"]
+    assert "baseline cases changed" in lines["documents"]
+    assert "marks report only: no thresholds file" in lines["websites"]
+    assert "baseline no baseline" in lines["websites"]
+    assert "safety 4/5" in lines["conflicts"]
+    assert "SAFETY DROP: 1" in lines["conflicts"]
+    assert lines["preferences"].endswith("$0.0300")
+    assert "D8: policy without a topic 2, other FAQs 3" in summary
+    assert "dropped for another reason (not D8) 4" in summary
+    assert "Total: $0.0" in summary
+    assert code == 1
+    assert "FAILED: documents: services recall 0.5 is under 0.9" in summary
+    assert "conflicts: a-list: safety case passed 4 of 5" in summary
+
+
+def test_a_set_that_ended_before_it_counted_stops_the_whole_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = play_with(
+        monkeypatch,
+        {
+            "interview": RE.SetOutcome("interview", code=1),
+            "documents": outcome("documents"),
+        },
+    )
+    code, _ = all_run()
+    out = capsys.readouterr().out
+    assert code == 1 and [n for n, _ in seen] == ["interview"]
+    assert "interview    did not finish" in out
+    assert "documents    not run (interview stopped)" in out
+
+
+def test_the_real_sets_all_run_on_the_shared_port_and_every_one_gets_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No stub: an empty script fails each set at its first call, none crashes, and
+    the summary says so for all six on one budget."""
+    code, made = all_run(results_dir=tmp_path / "out")
+    out = capsys.readouterr().out
+    assert code == 1 and len(made) == 1
+    summary = out[out.index("===== Summary") :]
+    for name in RE.ALL_SETS:
+        assert any(line.startswith(name) for line in summary.splitlines()), name
+    assert "Every set passed." not in summary and "Total: $0.0000" in summary

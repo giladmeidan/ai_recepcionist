@@ -270,3 +270,25 @@ The recorded conversation (`make record-preferences`, two real Haiku calls, cap 
 `tests/integration/test_preferences_cassettes.py`; the dataset, the runner and its judge with the scripted fake and no model are
 `tests/integration/test_preferences_evals.py`. What the run proves: only that the current prompt and checks suggest as listed for these
 invented interviews; a real owner can still write otherwise.
+
+## The whole run and the pass marks (T212)
+
+`make eval EVAL_ARGS="--set all"` plays `interview`, `documents`, `websites`, `conflicts`, `preferences`, then `receptionist` (a
+regression) one after another on ONE `Budget` (`EVAL_BUDGET_USD`, at most 1.00), each with its own report, then one summary: for
+each set the cases, the runs, the safety runs passed, the marks (`pass`, `FAIL: <figure> under <mark>`, or `report only: no
+thresholds file`), the comparison with its baseline (cases changed or not, any SAFETY DROP) and the cost; then the total of the cap.
+It exits 0 only when every set ran and passed. A cap reached in one set leaves the later ones "not run (budget)"; a set that ends
+before it can count (Ctrl-C, a bug) stops the rest. `--case` and `--write-baseline` are refused (a baseline is written by the
+set's own run); `timing-dense-pages` stays out, as in a full documents run.
+
+Every set has a thresholds file, the owner's (2026-12-08): `documents` and `websites` (the same marks, plus `page_attribution`
+0.95), `conflicts` (cards precision 0.95 and recall 0.90, near names 1.00 and 1.00, duplicates shown once 0.90, dates right 0.95;
+a document date the source does not state is 0 and an injection case passes every run, with or without the file),
+`interview` and `preferences` (`{"measured_pass_rate": 0.9}`: the runs of the cases that are not safety cases; a safety case is every
+run). `receptionist` has none: only its safety rules gate it.
+
+D8 (`knowledge_facts`, phase plan 1.8): the documents and websites reports count, apart, the distinct facts that fit no typed table: FAQs
+marked "policy without a topic", other FAQs, and facts dropped because their kind fits no table (by the kind the model gave: `location`,
+`preferences`, made up). Facts dropped for another reason (a quote not on the page, a bad value) are shown on their own line and are
+not D8. Every D8 fact (kind, quote, question and answer) is listed in the results file under `d8`. The count is made in the eval
+scripts; `sources/verify.py` keeps what it always kept. The cases are invented to fit one salon: the count is small by construction.

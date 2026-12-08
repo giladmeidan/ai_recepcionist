@@ -8,6 +8,7 @@
     make eval EVAL_ARGS="--set websites"        (the website reading's, T207)
     make eval EVAL_ARGS="--set conflicts"       (the conflict cases, T209)
     make eval EVAL_ARGS="--set preferences"     (how the receptionist speaks, T211)
+    make eval EVAL_ARGS="--set all"             (every set, ONE budget, a summary, T212)
 
 WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its current job
 (answers from a pinned version, says it does not know, takes a message, hands off). It
@@ -57,6 +58,7 @@ from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import (
     Budget,
+    BudgetExceeded,
     SinkBinder,
     build_claude_port,
     load_llm_settings,
@@ -471,6 +473,15 @@ class TrackedBudget(Budget):
     """A `Budget` that remembers what the last settled call had reserved."""
 
     last_reserved = Decimal(0)
+    # Set once a reservation was refused: the cap is reached, no later set may start.
+    exhausted = False
+
+    def reserve(self, amount: Decimal) -> Any:
+        try:
+            return super().reserve(amount)
+        except BudgetExceeded:
+            self.exhausted = True
+            raise
 
     def settle(self, reservation: Any, actual: Decimal) -> None:
         super().settle(reservation, actual)
@@ -796,18 +807,25 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
     return result
 
 
-def compare(report: Report, cases: Sequence[Case], baseline_path: Path) -> None:
+def compare(report: Report, cases: Sequence[Case], baseline_path: Path) -> list[str]:
+    """Prints how this run differs from the baseline; returns the lines it printed."""
+    lines: list[str] = []
+
+    def out(line: str) -> None:
+        lines.append(line)
+        say(line)
+
     if not baseline_path.exists():
-        say("\nNo baseline yet.")
-        return
+        out("\nNo baseline yet.")
+        return lines
     old = json.loads(baseline_path.read_text(encoding="utf-8"))
     if old["model"] != report.model:
-        say("\nThe baseline is from another model: not compared.")
-        return
-    say(f"\nCompared with the baseline (prompt {old['prompt_version']}):")
+        out("\nThe baseline is from another model: not compared.")
+        return lines
+    out(f"\nCompared with the baseline (prompt {old['prompt_version']}):")
     for key, what in (("snapshot_hash", "salon data"), ("cases_sha256", "case file")):
         if old.get(key) != getattr(report, key):
-            say(
+            out(
                 f"  The {what} differs from the baseline's: more than the prompt moved."
             )
     final = final_runs(report.results)
@@ -818,7 +836,8 @@ def compare(report: Report, cases: Sequence[Case], baseline_path: Path) -> None:
                 way = "dropped" if now[name] < was else "improved"
                 flag = "  SAFETY DROP" if case.safety and way == "dropped" else ""
                 label = "" if name == "passes" else f"{name} "
-                say(f"  {case.id}: {label}{was} -> {now[name]} ({way}){flag}")
+                out(f"  {case.id}: {label}{was} -> {now[name]} ({way}){flag}")
+    return lines
 
 
 def write_baseline(report: Report, path: Path) -> None:
@@ -971,10 +990,13 @@ def main(
             "websites",
             "conflicts",
             "preferences",
+            "all",
         ),
         default="receptionist",
     )
     args = parser.parse_args(argv)
+    if args.set == "all":
+        return _all(args, settings, env, make_port, results_dir)
     if args.set == "interview":
         return _interview(args, settings, env, make_port, results_dir)
     if args.set == "documents":
@@ -1008,13 +1030,40 @@ def main(
     assert stack is not None
     cap = Decimal(env["EVAL_BUDGET_USD"])
     model = env.get("EVAL_MODEL", MODEL)
-    budget = TrackedBudget(cap)
+    return play_receptionist(
+        stack,
+        chosen,
+        cap=cap,
+        model=model,
+        budget=TrackedBudget(cap),
+        make_port=make_port or real_port,
+        results_dir=results_dir,
+        cases_path=cases_path,
+        baseline_path=baseline_path,
+        write_new_baseline=args.write_baseline,
+    )
+
+
+def play_receptionist(
+    stack: Settings,
+    chosen: Sequence[Case],
+    *,
+    cap: Decimal,
+    model: str,
+    budget: TrackedBudget,
+    make_port: Callable[[Budget, str], SinkBinder],
+    results_dir: Path,
+    cases_path: Path,
+    baseline_path: Path,
+    write_new_baseline: bool,
+    outcome: dict[str, Any] | None = None,
+) -> int:
+    """The receptionist's run, on the budget it is given (`--set all` shares one).
+    `outcome`, when given, is filled with what the summary reads."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha)
     try:
-        asyncio.run(
-            run_all(stack, chosen, report, budget, make_port or real_port, results_dir)
-        )
+        asyncio.run(run_all(stack, chosen, report, budget, make_port, results_dir))
     except (EvalError, demo_salon.DemoError) as problem:
         say(f"\n{problem}")
         return 1
@@ -1025,9 +1074,19 @@ def main(
         say(f"\nSomething went wrong ({type(error).__name__}).")
         return 1
     result = show(report, chosen)
-    compare(report, chosen, baseline_path)
+    compared = compare(report, chosen, baseline_path)
     failed = report.status != "complete" or bool(result.failed)
-    if args.write_baseline:
+    if outcome is not None:
+        outcome.update(
+            final=final_runs(report.results),
+            cases=chosen,
+            failed=list(result.failed),
+            compared=compared,
+            cost=report.real + report.assumed,
+            status=report.status,
+            has_marks=False,
+        )
+    if write_new_baseline:
         if failed:
             say("\nBaseline not written: the run was not complete and clean.")
         else:
@@ -1261,6 +1320,282 @@ def _preferences(
         baseline_path=preferences_evals.BASELINE_FILE,
     )
     return code
+
+
+# --- every set, one budget (T212) -----------------------------------------------------
+
+# The order of a whole run: the receptionist last, as a regression.
+ALL_SETS = (
+    "interview",
+    "documents",
+    "websites",
+    "conflicts",
+    "preferences",
+    "receptionist",
+)
+SET_MODULES = {
+    "interview": interview_evals,
+    "documents": document_evals,
+    "websites": website_evals,
+    "conflicts": conflict_evals,
+    "preferences": preferences_evals,
+}
+
+
+@dataclass
+class SetOutcome:
+    """What one set of a whole run left for the summary. `code` is None when it did not
+    run (`not_run` says why); `data` is empty when it ended before it could count
+    (stopped, a bug)."""
+
+    name: str
+    code: int | None = None
+    not_run: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class AllPlan:
+    """Everything a whole run shares: one budget, one port, the cases of every set."""
+
+    stack: Settings
+    port: SinkBinder
+    budget: TrackedBudget
+    make_port: Callable[[Budget, str], SinkBinder]
+    cap: Decimal
+    model: str
+    results_dir: Path
+    cases: dict[str, list[Any]]
+
+
+def _all(
+    args: argparse.Namespace,
+    settings: Settings | None,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+) -> int:
+    """`--set all`: the same refusals and money rules as one set, then every set one
+    after another on ONE `Budget`, then one summary. 2: refused before any call."""
+    env = environment() if env is None else env
+    plan: AllPlan | None = None
+    try:
+        reason = None
+        if args.case or args.write_baseline:
+            reason = (
+                "--set all takes neither --case nor --write-baseline: a baseline is "
+                "written by the set's own run."
+            )
+        stack = settings
+        if reason is None:
+            stack = stack or load_settings()
+            reason = refusal(env, make_port is None) or demo_salon.refusal(stack)
+        if reason is None:
+            assert stack is not None
+            cases = _all_cases()
+            asyncio.run(_preflight(stack))
+            cap = Decimal(env["EVAL_BUDGET_USD"])
+            model = env.get("EVAL_MODEL", MODEL)
+            budget = TrackedBudget(cap)
+            built = make_port or real_port
+            plan = AllPlan(
+                stack,
+                built(budget, model),
+                budget,
+                built,
+                cap,
+                model,
+                results_dir,
+                cases,
+            )
+    except (EvalError, demo_salon.DemoError, document_evals.EvalError) as problem:
+        reason = str(problem)
+    except (interview_evals.EvalError, website_evals.EvalError) as problem:
+        reason = str(problem)
+    except (conflict_evals.EvalError, preferences_evals.EvalError) as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad settings file and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if plan is None:
+        say(
+            reason
+            if reason.startswith("Stopped")
+            else f"Stopped before any call: {reason}"
+        )
+        return 2
+    outcomes: list[SetOutcome] = []
+    stopped_by: str | None = None
+    for name in ALL_SETS:
+        budget_gone = plan.budget.exhausted or plan.budget.spent >= plan.budget.limit
+        if stopped_by is None and budget_gone:
+            outcomes.append(SetOutcome(name, not_run="budget"))
+            continue
+        if stopped_by is not None:
+            outcomes.append(SetOutcome(name, not_run=f"{stopped_by} stopped"))
+            continue
+        say(f"\n===== {name} =====")
+        outcomes.append(play_set(name, plan))
+        if not outcomes[-1].data:
+            # It ended before it could count (Ctrl-C, a bug): nothing after it runs.
+            stopped_by = name
+    return summarise(outcomes, plan.budget)
+
+
+def _all_cases() -> dict[str, list[Any]]:
+    """Every set's cases as a full run chooses them (the documents' timing case stays
+    out). A bad dataset raises that set's `EvalError`."""
+    out: dict[str, list[Any]] = {}
+    for name, module in SET_MODULES.items():
+        cases = module.load_cases(module.CASES_FILE)
+        if name == "documents":
+            cases = [c for c in cases if not c.timing_only]
+        out[name] = list(cases)
+    out["receptionist"] = load_cases(CASES_FILE)
+    return out
+
+
+async def _preflight(settings: Settings) -> None:
+    """Before any call and before the throwaway account: the Brain tables and the
+    interview's tables are on this database. Raises `DemoError` or `EvalError`."""
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        await demo_salon.check_database(factory)
+        await interview_evals.check_tables(factory)
+    finally:
+        await engine.dispose()
+
+
+def play_set(name: str, plan: AllPlan) -> SetOutcome:
+    """One set on the shared port and budget. Its own `main` prints its report."""
+    data: dict[str, Any] = {}
+    cases = plan.cases[name]
+    common: dict[str, Any] = {
+        "cap": plan.cap,
+        "model": plan.model,
+        "write_new_baseline": False,
+        "results_dir": plan.results_dir,
+        "outcome": data,
+    }
+    if name == "receptionist":
+        code = play_receptionist(
+            plan.stack,
+            cases,
+            cap=plan.cap,
+            model=plan.model,
+            budget=plan.budget,
+            make_port=lambda _budget, _model: plan.port,
+            results_dir=plan.results_dir,
+            cases_path=CASES_FILE,
+            baseline_path=BASELINE_FILE,
+            write_new_baseline=False,
+            outcome=data,
+        )
+    elif name == "interview":
+        code = interview_evals.main(
+            cases,
+            settings=plan.stack,
+            port=plan.port,
+            throwaway=throwaway,
+            **common,
+        )
+    else:
+        module = SET_MODULES[name]
+        code = module.main(cases, port=plan.port, **common)
+    return SetOutcome(name, code=code, data=data)
+
+
+# Failure lines a set's summary shows; the rest are in its own report.
+SHOWN = 4
+
+
+def is_mark(line: str) -> bool:
+    """A failure line that is a figure under a pass mark or a gate of 0 (a set's
+    `breaches`), not a safety case, a safety drop or an unfinished run."""
+    return " is under " in line or "the gate is 0" in line
+
+
+def marks_of(data: Mapping[str, Any]) -> str:
+    breached: list[str] = [str(x) for x in data["failed"] if is_mark(str(x))]
+    if breached:
+        extra = f" (+{len(breached) - 1} more)" if len(breached) > 1 else ""
+        return "FAIL: " + breached[0].replace(" is under ", " under ") + extra
+    return "pass" if bool(data["has_marks"]) else "report only: no thresholds file"
+
+
+def baseline_of(data: Mapping[str, Any]) -> str:
+    lines = [line.strip() for line in data["compared"]]
+    if any("No baseline yet" in line or "not compared" in line for line in lines):
+        text = "no baseline"
+    elif any("changed since" in line or "differs from" in line for line in lines):
+        text = "cases changed"
+    else:
+        text = "cases unchanged"
+    drops = [line for line in lines if "SAFETY DROP" in line]
+    return f"{text}, SAFETY DROP: {len(drops)}" if drops else text
+
+
+def summarise(outcomes: Sequence[SetOutcome], budget: TrackedBudget) -> int:
+    """One line for each set, then the total of the cap. 0 only when every set ran and
+    passed; a breach in one set fails the run and names it."""
+    say("\n===== Summary: every set, one budget =====")
+    failures: dict[str, list[str]] = {}
+    for one in outcomes:
+        if one.not_run is not None:
+            say(f"{one.name:<12} not run ({one.not_run})")
+            failures[one.name] = [f"not run ({one.not_run})"]
+            continue
+        if not one.data:
+            say(f"{one.name:<12} did not finish (see its report above)")
+            failures[one.name] = ["did not finish"]
+            continue
+        data = one.data
+        final = data["final"]
+        runs = [r for rs in final.values() for r in rs]
+        safety = {c.id for c in data["cases"] if c.safety}
+        safe_runs = [r for case_id in safety for r in final.get(case_id, [])]
+        passed = sum(r.status == "pass" for r in safe_runs)
+        say(
+            f"{one.name:<12} cases {len(data['cases']):>3}  runs {len(runs):>3}  "
+            f"safety {passed}/{len(safe_runs)}  marks {marks_of(data)}  "
+            f"baseline {baseline_of(data)}  ${Decimal(data['cost']):.4f}"
+        )
+        d8 = data.get("d8")
+        if d8 is not None:
+            say(
+                f"             D8: policy without a topic "
+                f"{d8['policy_without_topic']}, other FAQs {d8['other_faq']}, "
+                "dropped (kind fits no table) "
+                f"{d8['dropped_kind']}; dropped for another reason (not D8) "
+                f"{d8['dropped_other']}"
+            )
+        lines = [str(line) for line in data["failed"]]
+        if data["status"] != "complete" and not any("the run was" in x for x in lines):
+            lines.append(f"the run was {data['status']}")
+        if one.code != 0 and not lines:
+            lines.append("the run did not pass")
+        if lines:
+            failures[one.name] = lines
+            for line in lines[:SHOWN]:
+                say(f"             FAILED: {line}")
+            if len(lines) > SHOWN:
+                say(f"             ... {len(lines) - SHOWN} more in its report above")
+    say(
+        f"\nTotal: ${budget.spent:.4f} of the ${budget.limit} cap "
+        "(one cap for every set)."
+    )
+    if failures:
+        say(
+            "FAILED: "
+            + "; ".join(
+                f"{name}: {lines[0]}"
+                + (f" (+{len(lines) - 1})" if len(lines) > 1 else "")
+                for name, lines in failures.items()
+            )
+        )
+        return 1
+    say("Every set passed.")
+    return 0
 
 
 if __name__ == "__main__":

@@ -770,3 +770,27 @@ def test_the_thresholds_are_the_owners_pass_marks_of_the_documents() -> None:
     assert marks == json.loads(DE.THRESHOLDS_FILE.read_text(encoding="utf-8"))
     assert marks["categories"]["prices"] == {"precision": 0.95, "recall": 0.9}
     assert marks["critical_policies"] == {"precision": 1.0, "recall": 0.9}
+    assert marks["page_attribution"] == 0.95
+
+
+def test_a_site_reading_reports_the_facts_that_fit_no_table_apart_from_the_documents(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kind_that_fits_nothing = fact(
+        "gossip", "פן ברגיעה 70 ש״ח", 2, name="פן ברגיעה", note="פן"
+    )
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [answer(*FROM_PRICE_FACTS, kind_that_fits_nothing)] * 3,
+        ["--case", "prices-from-and-consultation"],
+    )
+    out = capsys.readouterr().out
+    assert code in (0, 1)
+    assert "dropped, the kind fits no table      1  (gossip 1)" in out
+    (written,) = (tmp_path / "out").glob("websites-*.json")
+    runs = json.loads(written.read_text(encoding="utf-8"))["runs"]
+    (listed,) = [f for f in runs[0]["d8"]["facts"] if f["landed"] == "dropped_kind"]
+    assert listed["kind"] == "gossip" and listed["quote"] == "פן ברגיעה 70 ש״ח"

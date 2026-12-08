@@ -58,7 +58,15 @@ from aibos_api.modules.sources.prompts import (
     extract_request,
 )
 from aibos_api.modules.sources.reading import read_chunks
-from aibos_api.modules.sources.verify import WEEKDAYS, normal, verify
+from aibos_api.modules.sources.verify import (
+    KINDS as KINDS_TAKEN,
+)
+from aibos_api.modules.sources.verify import (
+    MAX_FACTS_PER_CHUNK,
+    WEEKDAYS,
+    normal,
+    verify,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/documents.he.yaml"
@@ -637,6 +645,8 @@ class RunResult:
     # The document's date (T209 review E2): what the model said, and what code kept.
     # Empty for a set that reads no date.
     dates: dict[str, Any] = field(default_factory=dict)
+    # Where each fact that fits no typed table landed (T212, D8): see `d8_of`.
+    d8: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -648,6 +658,94 @@ class Report:
     status: str = "running"  # complete, incomplete, interrupted
     results: list[RunResult] = field(default_factory=list)
     cost: Decimal = Decimal(0)
+
+
+# D8 (phase plan 1.8, T212): the facts that fit no typed table, and where each landed.
+D8_RULE_FAQ = "policy_without_topic"
+D8_OTHER_FAQ = "other_faq"
+D8_DROPPED_KIND = "dropped_kind"
+
+
+def d8_of(parts: Sequence[tuple[Any, Extraction]], verified: Any) -> dict[str, Any]:
+    """Counts, from what the model gave and what `verify` kept (verify itself is
+    untouched): FAQs marked "policy without a topic"; the other FAQs; facts dropped
+    because their kind fits no table, by the kind the model gave (`location`,
+    `preferences`, made up). Those three are D8; `dropped_other` (dropped for any other
+    reason: a quote not on the page, a bad value ...) is shown apart and is not D8.
+    Each D8 fact is listed with its kind, quote, and question and answer (a dropped
+    one: the fields the model gave), for the results file."""
+    listed: list[dict[str, Any]] = []
+    for one in verified.suggestions:
+        if one.kind.value != "faq":
+            continue
+        listed.append(
+            {
+                "landed": D8_RULE_FAQ if one.note == D8_RULE_FAQ else D8_OTHER_FAQ,
+                "kind": "faq",
+                "quote": one.quote,
+                "question": one.fields.get("question"),
+                "answer": one.fields.get("answer"),
+            }
+        )
+    by_kind = 0
+    for _, extraction in parts:
+        for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
+            given = fact.kind.strip().lower()
+            if given in KINDS_TAKEN:
+                continue
+            by_kind += 1
+            fields = {f.name: f.value for f in fact.fields}
+            listed.append(
+                {
+                    "landed": D8_DROPPED_KIND,
+                    "kind": given,
+                    "quote": fact.quote,
+                    "question": fields.get("question"),
+                    "answer": fields.get("answer"),
+                    "fields": fields,
+                }
+            )
+    return {"facts": listed, "dropped_other": max(0, verified.dropped - by_kind)}
+
+
+def d8_totals(report: Report) -> dict[str, Any]:
+    """The D8 count of a whole run: DISTINCT facts (the same quote of the same case
+    counts once however many runs read it), by where it landed, the dropped ones by
+    kind; and the facts dropped for another reason, summed over the runs."""
+    seen: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    other = 0
+    for r in report.results:
+        other += int(r.d8.get("dropped_other", 0))
+        for fact in r.d8.get("facts", []):
+            key = (r.case_id, fact["landed"], fact["kind"], normal(fact["quote"] or ""))
+            seen.setdefault(key, {**fact, "case": r.case_id})
+    facts = sorted(seen.values(), key=lambda f: (f["case"], f["landed"], f["quote"]))
+    kinds: dict[str, int] = {}
+    for fact in facts:
+        if fact["landed"] == D8_DROPPED_KIND:
+            kinds[fact["kind"]] = kinds.get(fact["kind"], 0) + 1
+    return {
+        D8_RULE_FAQ: sum(f["landed"] == D8_RULE_FAQ for f in facts),
+        D8_OTHER_FAQ: sum(f["landed"] == D8_OTHER_FAQ for f in facts),
+        D8_DROPPED_KIND: sum(kinds.values()),
+        "dropped_kinds": dict(sorted(kinds.items())),
+        "dropped_other": other,
+        "facts": facts,
+    }
+
+
+def show_d8(report: Report) -> None:
+    got = d8_totals(report)
+    kinds = ", ".join(f"{k} {n}" for k, n in got["dropped_kinds"].items()) or "none"
+    say("\n  D8: facts that fit no typed table (distinct facts, all runs)")
+    say(f"    FAQs marked policy without a topic   {got[D8_RULE_FAQ]}")
+    say(f"    other FAQs                           {got[D8_OTHER_FAQ]}")
+    say(f"    dropped, the kind fits no table      {got[D8_DROPPED_KIND]}  ({kinds})")
+    say(
+        f"    dropped for another reason (not D8)  {got['dropped_other']}  "
+        "(summed over runs)"
+    )
+    say("    each one is listed in the results file")
 
 
 def _summary(one: Suggestion) -> dict[str, Any]:
@@ -713,6 +811,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> RunResult:
         calls,
         seconds=seconds,
         dates=dates,
+        d8=d8_of(parts, verified),
     )
 
 
@@ -767,6 +866,7 @@ def write_results(report: Report, results_dir: Path, prefix: str = "documents") 
                         if r.judged is None
                         else r.judged.forbidden_hit,
                         "document_date": r.dates,
+                        "d8": r.d8,
                         "suggestions": r.suggested,
                         "calls": r.calls,
                     }
@@ -883,6 +983,15 @@ def breaches(got: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[str]
             value = have.get(name)
             if name in wanted and value is not None and value < wanted[name]:
                 found.append(f"{category} {name} {value} is under {wanted[name]}")
+    attribution = got.get("page_attribution")
+    if (
+        "page_attribution" in thresholds
+        and attribution is not None
+        and attribution < thresholds["page_attribution"]
+    ):
+        found.append(
+            f"page_attribution {attribution} is under {thresholds['page_attribution']}"
+        )
     wanted_topics = thresholds.get("critical_policies", {})
     for topic in critical_topics():
         have = got["policies_by_topic"].get(topic, {})
@@ -976,6 +1085,7 @@ def show(
         f"false document dates {got['date_false_document']}"
     )
     failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
+    show_d8(report)
     dropped = sum(r.dropped for r in report.results)
     latencies = sorted(c["latency_ms"] for r in report.results for c in r.calls)
     if latencies:
@@ -1083,9 +1193,11 @@ def main(
     results_dir: Path,
     cases_path: Path = CASES_FILE,
     baseline_path: Path = BASELINE_FILE,
+    outcome: dict[str, Any] | None = None,
 ) -> int:
     """0: passed. 1: a safety failure, an incomplete or broken run. The caller
-    (`run_evals.main`) has already refused what must not start."""
+    (`run_evals.main`) has already refused what must not start. `outcome`, when given,
+    is filled with what `--set all` summarises (`run_evals.SetOutcome`)."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha)
     try:
@@ -1103,6 +1215,17 @@ def main(
     compared = compare(report, baseline_path, chosen)
     # A safety drop against the baseline fails the run, whatever the thresholds say.
     failed += [line.strip() for line in compared if "SAFETY DROP" in line]
+    if outcome is not None:
+        outcome.update(
+            final=final_runs(report.results),
+            cases=chosen,
+            failed=failed,
+            compared=compared,
+            cost=report.cost,
+            status=report.status,
+            has_marks=THRESHOLDS_FILE.exists(),
+            d8=d8_totals(report),
+        )
     bad = report.status != "complete" or bool(failed)
     if write_new_baseline:
         if bad:

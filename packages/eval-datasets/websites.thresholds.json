@@ -8,5 +8,6 @@
     "staff": { "precision": 0.95, "recall": 0.9 },
     "faqs": { "precision": 0.95, "recall": 0.9 }
   },
-  "critical_policies": { "precision": 1.0, "recall": 0.9 }
+  "critical_policies": { "precision": 1.0, "recall": 0.9 },
+  "page_attribution": 0.95
 }

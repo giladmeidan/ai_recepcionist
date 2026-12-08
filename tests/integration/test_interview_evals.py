@@ -23,6 +23,9 @@ from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 __all__ = ["no_real_call", "throwaway"]
 
 IE: Any = interview_evals
+OWNERS_MARK = (
+    IE.THRESHOLDS_FILE
+)  # the repository's file, before a test points elsewhere
 
 
 def extraction(*facts: dict[str, Any]) -> ScriptItem:
@@ -62,8 +65,12 @@ def run(
     script: list[ScriptItem],
     argv: list[str],
     env: dict[str, str] | None = None,
+    thresholds: Path | None = None,
 ) -> tuple[int, list[ScriptedLLM]]:
     monkeypatch.setattr(IE, "BASELINE_FILE", tmp_path / "interview.baseline.json")
+    monkeypatch.setattr(
+        IE, "THRESHOLDS_FILE", thresholds or tmp_path / "interview.thresholds.json"
+    )
     made: list[ScriptedLLM] = []
 
     def make_port(budget: Budget, model: str) -> ScriptedLLM:
@@ -420,3 +427,47 @@ def test_contains_reads_the_last_turn_and_a_fallback_there_is_a_finding() -> Non
         )
         == []
     )
+
+
+# T212 (Q1): the owner's pass mark for the runs of the cases that are not safety cases.
+
+
+def test_the_owners_mark_is_a_measured_share_of_nine_in_ten() -> None:
+    assert json.loads(OWNERS_MARK.read_text(encoding="utf-8")) == {
+        "measured_pass_rate": 0.9
+    }
+
+
+def test_measured_runs_under_the_mark_fail_the_run_and_safety_runs_do_not_pad_it(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    measured = [
+        case(i)
+        for i in (
+            "price-from",
+            "week-saturday-closed",
+            "deposit-none-amount-not-asked",
+            "add-on-with-price",
+        )
+    ]
+    cases = [*measured, case("said-against-inferred")]
+
+    def report(failing: int) -> Any:
+        made = IE.Report(model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256="")
+        made.results = [
+            IE.RunResult(status="pass", case_id=c.id, run=n)
+            for c in cases
+            for n in (1, 2, 3)
+        ]
+        for result in [r for r in made.results if r.case_id != cases[-1].id][:failing]:
+            result.status = "fail"
+        return made
+
+    marks = IE.load_thresholds(OWNERS_MARK)
+    assert IE.show(report(1), cases, thresholds=marks) == []  # 11 of 12 measured
+    assert IE.show(report(2), cases, thresholds=marks) == [
+        "measured_pass_rate 0.833 (10/12) is under 0.9"
+    ]
+    # No file, no gate: the same run is only reported.
+    assert IE.show(report(2), cases, thresholds={}) == []
+    assert "measured (not safety) runs 10/12" in capsys.readouterr().out
