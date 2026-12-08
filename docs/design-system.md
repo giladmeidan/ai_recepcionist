@@ -215,7 +215,7 @@ Most surfaces need only the hairline. A shadow says "this is above something".
 
 | Token | Class | Value | Use |
 |---|---|---|---|
-| `--z-sticky` | `z-sticky` | 10 | A sticky bar over the content (the Brain's bulk bar still writes `z-10`; its screen task moves it to the name) |
+| `--z-sticky` | `z-sticky` | 10 | A sticky bar over the content (the Brain's bulk bar), a sticky table column |
 | `--z-dropdown` | `z-dropdown` | 20 | The sidebar's phone menu |
 | `--z-overlay` | `z-overlay` | 30 | A scrim of its own: the sidebar on a phone, with its menu's scrim |
 | `--z-modal` | `z-modal` | 40 | A dialog (it is in the top layer anyway; the class names it) |
@@ -520,9 +520,9 @@ Every page has exactly one frame (`frames.test.ts`).
   badge has `check`; never tell a state by colour alone.
 - **Alert roles** as in section 12: `status` after an action, `alert` for what needs attention now, none for a
   message that is part of the page.
-- **Links** in running text are cobalt (`text-brand`, `buttonVariants({ variant: "link" })`). Links written as
-  `text-primary` are navy until their screen task (T218-T220) moves them; the signed-out pages' links are cobalt
-  (T217).
+- **Links** in running text are cobalt (`text-brand`, `buttonVariants({ variant: "link" })`), the link back above a
+  page's title included (`back-link.ts`). Navy text (`text-primary`) is a selection, not a link: the current sidebar
+  item, the current account link, the current step.
 - **Every screen** has its empty, loading and error states (`EmptyState`, `Skeleton`, `Alert`).
 
 ## 15. Documented, not built
