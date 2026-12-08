@@ -186,7 +186,8 @@ describe("the suggestions that wait", () => {
     const card = conflicts(out)[0]!;
     expect(text(card)).toContain(`|${he.status.conflict}|`);
     expect(text(card)).toContain(catalogues.he.Conflicts.hintBrain);
-    const [suggested, brain] = radios(card);
+    // The Brain's value is first: what is written now, then what is suggested.
+    const [brain, suggested] = radios(card);
     expect(suggested).toContain("200");
     expect(brain).toContain(catalogues.he.Conflicts.brainNow);
     expect(brain).toContain("180.50");

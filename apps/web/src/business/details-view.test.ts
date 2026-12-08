@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRAIN } from "../test-support/brain";
-import { proposalId, waiting } from "../test-support/proposals";
+import { proposalId, replaced, waiting } from "../test-support/proposals";
 import { conflictCount, factCount, searchText, viewOf, waitingSections } from "./details-view";
 
 // T213: which tab and which section of the facts the address asks for, and the numbers of the stats row.
@@ -52,7 +52,7 @@ describe("the numbers", () => {
     expect(factCount(empty)).toBe(9);
   });
 
-  it("conflicts: sets of suggestions that differ, not the suggestions in them", () => {
+  it("conflicts: the cards: sets that differ, and one that replaces what the Brain says; not the suggestions in them", () => {
     const differ = (n: number, other: number) =>
       waiting({ id: proposalId(n), disagrees_with: [proposalId(other)] });
     expect(conflictCount([waiting()])).toBe(0);
@@ -65,6 +65,11 @@ describe("the numbers", () => {
         waiting({ id: proposalId(5) }),
       ]),
     ).toBe(2);
+    expect(conflictCount([replaced(), waiting({ id: proposalId(5) })])).toBe(1);
+    // The same fact twice is one line, not a set that differs.
+    const same = (n: number, other: number) =>
+      waiting({ id: proposalId(n), same_as: [proposalId(other)] });
+    expect(conflictCount([same(1, 2), same(2, 1)])).toBe(0);
   });
 
   it("the sections that have a suggestion waiting", () => {

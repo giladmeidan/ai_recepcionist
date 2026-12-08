@@ -7,6 +7,7 @@ import { webDownUrl, webUrl } from "./support/ports";
 import { suggestFacts, type SuggestedFact } from "./support/suggestions";
 
 const t = (key: string, values?: Record<string, string>) => he(`Suggestions.${key}`, values);
+const c = (key: string, values?: Record<string, string>) => he(`Conflicts.${key}`, values);
 
 // Text with no place to break, and markup: from a page nobody here wrote.
 const LONG = "a".repeat(220);
@@ -83,34 +84,35 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
     .getByRole("link", { name: he("Sidebar.details") });
   const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
 
-  // Eight wait. The two prices that differ are a card first, open. Only the five that may go in bulk can be chosen,
+  // Eight wait. The two prices that differ are a card, and the price that replaces the Brain's another (T209): a card
+  // is decided by its radios and has no line, so five lines are left. Only the five that may go in bulk can be chosen,
   // and all of them at once in the bar.
   await page.goto(details);
   await expect(badge).toContainText("8");
-  await expect(rejects).toHaveCount(8);
+  await expect(rejects).toHaveCount(5);
   await expect(boxes).toHaveCount(5 + 1);
-  await expect(waiting).toContainText(t("differHint"));
-  await expect(waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`) })).toHaveCount(2);
+  await expect(waiting).toContainText(c("hint"));
+  await expect(waiting.locator('[data-slot="card"]')).toHaveCount(2);
   await expect(tabs.getByRole("link", { name: he("Details.tabs.suggestions") })).toHaveAttribute(
     "aria-current",
     "page",
   );
 
-  // A changed price shows before and after. It was changed again since the page was opened: nothing is approved, and
-  // what it says now is there. Then it is approved, with one post of two clicks.
-  await open("טיפול הזנה");
-  const raised = waiting.getByRole("listitem").filter({
-    has: page.getByRole("button", { name: t("approveOf", { name: "טיפול הזנה" }) }),
-  });
-  await expect(raised).toContainText(new RegExp(`${t("before")}.*150.*${t("after")}.*170`, "s"));
-  await expect(raised.getByRole("checkbox")).toHaveCount(0);
+  // A changed price is a card: the Brain's value beside the suggestion's. It was changed again since the page was
+  // opened: nothing is approved, and what it says now is there. Then it is approved, with one post of two clicks.
+  const raised = waiting.locator('[data-slot="card"]').filter({ hasText: "טיפול הזנה" });
+  const approveRaised = raised.getByRole("button", { name: c("approveChosen"), exact: true });
+  await expect(raised).toContainText(c("brainNow"));
+  await expect(raised).toContainText(/150.*170/s);
+  await expect(approveRaised).toBeDisabled();
+  await raised.getByRole("radio", { name: /170/ }).check();
   await callApi(page, "PUT", `${api}/brain/services/${service.id}`, {
     ...known,
     price_amount: "155",
   });
-  await button("approveOf", "טיפול הזנה").click();
+  await approveRaised.click();
   await expect(said).toHaveText(t("problems.changed"));
-  await expect(raised).toContainText(new RegExp(`${t("before")}.*155.*${t("after")}.*170`, "s"));
+  await expect(raised).toContainText(/155.*170/s);
   // A line opened below it stays open when it goes (R1).
   await open("קיצוץ קצוות");
   const trim = waiting.locator('details[class*="group/row"]').filter({
@@ -121,7 +123,8 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   );
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
-  await button("approveOf", "טיפול הזנה").dblclick();
+  await raised.getByRole("radio", { name: /170/ }).check();
+  await approveRaised.dblclick();
   await expect(said).toHaveText(t("approved"));
   expect(posts, "posts of one approval").toBe(1);
   await expect(raised).toHaveCount(0);
@@ -201,7 +204,7 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(main.getByRole("status")).toHaveText(he("Publish.done", { version: "1" }));
   await page.reload();
   await expect(badge).toContainText("3");
-  await expect(rejects).toHaveCount(3);
+  await expect(rejects).toHaveCount(1);
   const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");
   await expect(stats.nth(1)).toContainText("3");
   await expect(stats.nth(2)).toContainText("1");

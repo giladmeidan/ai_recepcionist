@@ -5,7 +5,7 @@ import type { Brain } from "../api/brain";
 import type { Waiting } from "../api/proposals";
 import { factsOf, SECTION_OF, type BrainFact } from "./entries";
 import { filledIn, SECTIONS, type Section } from "./sections";
-import { groupsOf } from "./suggestions";
+import { groupsOf, isCard } from "./suggestions";
 
 export const VIEWS = ["suggestions", "facts", "changes", "sources"] as const;
 export type View = (typeof VIEWS)[number];
@@ -35,9 +35,10 @@ export const shownFacts = (section: Section, brain: Brain): BrainFact[] =>
 export const factCount = (brain: Brain): number =>
   SECTIONS.reduce((sum, section) => sum + shownFacts(section, brain).length, 0);
 
-// Sets of suggestions that say different things about one fact.
+// The cards of the suggestions page (T209): sets of suggestions that say different things about one fact, and a
+// suggestion that says something different from what the Brain does.
 export const conflictCount = (waiting: readonly Waiting[]): number =>
-  groupsOf(waiting).reduce((sum, { sets }) => sum + sets.filter((set) => set.length > 1).length, 0);
+  groupsOf(waiting).reduce((sum, { sets }) => sum + sets.filter(isCard).length, 0);
 
 export const waitingSections = (waiting: readonly Waiting[]): Set<Section> =>
   new Set(waiting.map(({ kind }) => SECTION_OF[kind]));

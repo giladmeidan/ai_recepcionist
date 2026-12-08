@@ -126,6 +126,16 @@ export function ConflictCard<Row extends CardRow>({
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-medium">{t("choose")}</legend>
         <ul className="grid gap-3 lg:grid-cols-2">
+          {brain &&
+            option(
+              BRAIN,
+              <>
+                <p className="mb-1 text-small font-medium text-muted-foreground">{t("brainNow")}</p>
+                {brain.value}
+              </>,
+              brain.source,
+              edits,
+            )}
           {rows.map((one) =>
             option(
               one.id,
@@ -145,16 +155,6 @@ export function ConflictCard<Row extends CardRow>({
               edits && one.whole,
             ),
           )}
-          {brain &&
-            option(
-              BRAIN,
-              <>
-                <p className="mb-1 text-small font-medium text-muted-foreground">{t("brainNow")}</p>
-                {brain.value}
-              </>,
-              brain.source,
-              edits,
-            )}
         </ul>
       </fieldset>
       {edits && (
