@@ -15,6 +15,7 @@ from typing import Any, Literal
 import httpx
 import pytest
 from aibos_api.core.db import SessionFactory
+from aibos_api.modules.audit.service import record
 from aibos_api.modules.proposals import review
 
 from tests.integration.test_brain import scope, sessions
@@ -603,14 +604,14 @@ async def test_a_settle_that_fails_part_way_keeps_nothing(
     (service,) = [s for s in (await salon.brain())["services"] if s["name"] == "תספורת"]
     seen = datetime.datetime.fromisoformat(service["updated_at"])
     left = everything(salon)
-    real, calls = review.record, 0
+    calls = 0
 
     async def third_fails(*args: Any, **more: Any) -> None:
         nonlocal calls
         calls += 1
         if calls == 3:
             raise RuntimeError("the audit write failed")
-        await real(*args, **more)
+        await record(*args, **more)
 
     monkeypatch.setattr(review, "record", third_fails)
     async with scope(sessions, salon.user.id) as session:

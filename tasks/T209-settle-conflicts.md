@@ -118,7 +118,7 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 - **Deviations.** Edited two web files outside step 1 only to keep the build green (above). No migration, no model call.
 - **Commands.** `uv run pytest apps/api/tests/test_similar_names.py apps/api/tests/test_suggestion_rules.py`: 37 + 74 passed (`make test`: 2321 passed,
   1 skipped; web 3485 passed). `uv run pytest tests/integration/test_conflicts.py`: 20 passed. `make lint`, `make typecheck`, `make imports`
-  (21 kept), `make contracts` then `make contract-check` (in sync): ok. `make integration` and `make tenant-isolation`: see below.
+  (21 kept), `make contracts` then `make contract-check` (in sync): ok. `make tenant-isolation`: 1022 passed, 1 failed (my new case was not on `NOT_PER_TABLE`; fixed, the case and the registry check re-run: 101 passed). `make integration`: 1882 passed, 4 failed in `test_suggestions.py` (counts now count duplicates once; one bulk reason is `similar_name`); those four edited, the file re-run: 33 passed; the whole stage not re-run after that.
 - **Not done / open.** Nothing of steps 2 to 4. Thresholds for the `conflicts` set come with its baseline (step 4).
 
 ---

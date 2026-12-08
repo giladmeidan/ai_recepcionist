@@ -184,7 +184,8 @@ async def test_a_suggestion_of_every_kind_and_source_waits_and_changes_nothing(
         ("proposal.suggested", {"kind": one.kind.value, "source": one.source.value})
         for one in facts
     ]
-    assert await count(salon) == 19
+    # The same fact from three sources is one line (T209): seven kinds.
+    assert await count(salon) == 7
 
 
 async def test_what_is_known_or_already_waiting_is_not_added(
@@ -243,7 +244,8 @@ async def test_a_new_value_closes_the_older_one_of_the_same_place_and_fields_onl
     assert len(new) == 3
     still = {str(one) for one in (page, name, source, more, other)}
     assert set(await waiting(salon)) == still | new
-    assert await count(salon) == 8
+    # Eight waiting; the same fact twice is one line, so five.
+    assert await count(salon) == 5
     row = stored(salon, str(closed))
     assert (row["status"], row["decided_by"]) == ("superseded", str(salon.user.id))
     what = {"kind": "service", "source": "website"}
@@ -553,8 +555,10 @@ async def test_a_taken_name_or_a_full_list_is_the_brains_own_refusal(
     # In bulk they stay open with the reason, and the rest is approved.
     many = await bulk(salon, full, taken, first, rename)
     assert many["approved"] == [str(rename), str(first)]
+    # `taken` has no entry of its key and a name near one that exists: since T209 the
+    # person is asked first (`similar_name`); alone, the Brain's own refusal is above.
     assert reasons(many) == {
-        str(taken): "duplicate_entry",
+        str(taken): "similar_name",
         str(full): "entry_limit_reached",
     }
     assert set(await waiting(salon)) == {str(taken), str(full)}
@@ -1014,7 +1018,7 @@ async def test_a_changed_value_of_a_place_makes_room_in_a_full_key_and_a_full_li
         salon, sessions, fact("service", price("צבע", 330), source_place="/page9")
     )
     assert (len(sixth.added), sixth.over_cap) == (0, 1)
-    assert await count(salon) == 5
+    assert await count(salon) == 2  # five waiting, the same value is one line
     # The list as a whole: full at 7 (patched), a changed value still fits.
     monkeypatch.setattr(module, "MAX_OPEN", 7)
     fill = await add(
