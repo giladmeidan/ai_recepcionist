@@ -65,7 +65,7 @@ export function GoogleButton({
   const [state, formAction] = useActionState(startGoogleAction, initialState);
   const errorId = useId();
   return (
-    <div className="mt-8">
+    <div className="mt-6">
       <form action={formAction}>
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="next" value={next} />
@@ -78,7 +78,7 @@ export function GoogleButton({
       </form>
       {/* Visual only: a screen reader goes from the button to the email form without a word between. */}
       <div
-        className="mt-6 flex items-center gap-3 text-small text-muted-foreground"
+        className="mt-5 flex items-center gap-3 text-small text-muted-foreground"
         aria-hidden="true"
       >
         <span className="h-px flex-1 bg-border" />

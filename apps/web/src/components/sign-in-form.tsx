@@ -97,7 +97,7 @@ function Fields({
         {problems.emailMessage}
       </FieldError>
 
-      <div className="mt-4.5 flex flex-col gap-1.5">
+      <div className="mt-4 flex flex-col gap-1.5">
         <PasswordField
           label={t("password")}
           inputRef={passwordRef}
@@ -197,7 +197,7 @@ function AuthForm({
       action={formAction}
       noValidate
       aria-describedby={error ? (emailProblem ? emailRegionId : lowerRegionId) : undefined}
-      className="mt-6"
+      className="mt-5"
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="next" value={next} />
