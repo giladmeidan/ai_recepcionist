@@ -1,3 +1,4 @@
+import { Fragment, isValidElement } from "react";
 import { Alert, Button, cn, Label, Textarea } from "@aibos/ui";
 
 // The one chat look of the setup agent (T203) and the playground (T105), in the design system's language (T219,
@@ -145,7 +146,15 @@ export function ChatBar({ children }: { children: React.ReactNode }) {
 // are in the page from the start and empty until there is something to say, so what comes is announced; then each
 // holds the kit's Alert in its tone (T221).
 const REGION = "not-empty:mb-2";
-const said = (value: React.ReactNode) => value != null && value !== false && value !== "";
+// A fragment of nothing (`<>{false}{false}</>`) says nothing: a caller that builds its notice from conditions gets no
+// empty Alert (T212).
+const said = (value: React.ReactNode): boolean => {
+  if (Array.isArray(value)) return value.some(said);
+  if (isValidElement<{ children?: React.ReactNode }>(value) && value.type === Fragment) {
+    return said(value.props.children);
+  }
+  return value != null && value !== false && value !== true && value !== "";
+};
 
 // The message box and the one primary button that sends it, at the bottom of the chat's card (sticky to the window's
 // bottom). Enter sends, Shift+Enter is a new line, and nothing is sent while a word is being composed (an IME).

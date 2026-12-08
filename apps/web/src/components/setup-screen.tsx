@@ -535,6 +535,10 @@ export function SetupScreen(props: SetupScreenProps) {
   const lastSaysNothingLeft =
     lastTurn !== undefined && questionOf(lastTurn)?.kind === "nothingLeft";
   const refusal = state.notice?.kind === "refusal" ? state.notice : null;
+  const readNotice =
+    state.notice?.kind === "readFailed" || state.notice?.kind === "stillRunning"
+      ? state.notice
+      : null;
   const announce = (slot: 0 | 1) => (said !== null && said.n % 2 === slot ? said.text : "");
 
   return (
@@ -700,38 +704,39 @@ export function SetupScreen(props: SetupScreenProps) {
               sendDisabled={running || state.draft.trim() === ""}
               status={state.notice?.kind === "lost" && t("notice.lost")}
               alert={
-                <>
-                  {refusal !== null && (
-                    <RefusalText
-                      refusal={refusal}
-                      signInHref={signInHref}
-                      onRetry={(text) => send(text)}
-                    />
-                  )}
-                  {(state.notice?.kind === "readFailed" ||
-                    state.notice?.kind === "stillRunning") && (
-                    <div className="flex flex-col items-start gap-2">
-                      <p>{t(`notice.${state.notice.kind}`)}</p>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="min-h-11 sm:min-h-8"
-                        onClick={() => {
-                          dispatch({ type: "checking" });
-                          void followChat(deps, {
-                            chat: businessId,
-                            key: state.pending?.key ?? null,
-                            signal: controller.current.signal,
-                            firstMs: 0,
-                          });
-                        }}
-                      >
-                        {t("notice.checkAgain")}
-                      </Button>
-                    </div>
-                  )}
-                </>
+                refusal !== null || readNotice !== null ? (
+                  <>
+                    {refusal !== null && (
+                      <RefusalText
+                        refusal={refusal}
+                        signInHref={signInHref}
+                        onRetry={(text) => send(text)}
+                      />
+                    )}
+                    {readNotice !== null && (
+                      <div className="flex flex-col items-start gap-2">
+                        <p>{t(`notice.${readNotice.kind}`)}</p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-11 sm:min-h-8"
+                          onClick={() => {
+                            dispatch({ type: "checking" });
+                            void followChat(deps, {
+                              chat: businessId,
+                              key: state.pending?.key ?? null,
+                              signal: controller.current.signal,
+                              firstMs: 0,
+                            });
+                          }}
+                        >
+                          {t("notice.checkAgain")}
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                ) : null
               }
             />
           )}

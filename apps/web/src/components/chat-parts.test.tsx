@@ -117,6 +117,33 @@ describe("the one chat look", () => {
     expect(filled).toMatch(
       /<div role="alert" class="[^"]*"><div data-slot="alert" data-tone="danger"/,
     );
+    // T212: a notice built from conditions that are all false says nothing, so no empty Alert; one that holds text shows.
+    const nothing = html(
+      <ChatComposer
+        {...props}
+        alert={
+          <>
+            {false}
+            {null}
+          </>
+        }
+      />,
+    );
+    expect(nothing).not.toContain('data-slot="alert"');
+    const something = html(
+      <ChatComposer
+        {...props}
+        alert={
+          <>
+            {false}
+            <p>נכשל</p>
+          </>
+        }
+      />,
+    );
+    expect(something).toMatch(
+      /<div role="alert" class="[^"]*"><div data-slot="alert" data-tone="danger"/,
+    );
     expect(out).toContain('<label data-slot="label"');
     expect(out).toContain('for="c-text"');
     expect(out).toContain('aria-describedby="c-hint"');

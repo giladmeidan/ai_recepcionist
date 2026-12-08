@@ -135,6 +135,13 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(region[1]!.split(" ")).toContain("empty:-mt-5");
   });
 
+  // T212 (ux major 1): with no refusal and no notice the composer's problem region is empty, not a red Alert with no text.
+  it("draws no danger Alert above the message box when there is nothing to say", () => {
+    const out = draw(locale, { turns: [turn()], question: PHONE });
+    expect(out).toMatch(/<div role="alert" class="not-empty:mb-2"><\/div>/);
+    expect(out).not.toContain('data-slot="alert"');
+  });
+
   it("the stepper has the plan's five steps, the current one marked; next and no back on the first", () => {
     const out = draw(locale);
     const steps = /<ol aria-label="([^"]*)"[^>]*>(.*?)<\/ol>/s.exec(out)!;
