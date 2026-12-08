@@ -89,6 +89,40 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+### Step 1 — API (builder, 2026-12-08)
+
+**Built.** `POST /v1/businesses/{id}/onboarding/preferences-suggestion` (owner, administrator) and its
+file `onboarding/preferences.py`: prompt `preferences-suggest-v1` (one fixed system block, owner text
+and salon name escaped inside `<owner_messages>` / `<salon_name>`, `<wanted>` written by code), the
+nine-field `PreferencesOut`, `plan` (the code checks), `prepare` (role, read, model call, plan, no
+transaction held) and `write` (under the Brain's write lock, re-reads Brain and open suggestions, then
+ONE `interview` suggestion through `inferred.suggest_inferred`, whose `owner_text` may now be None).
+Reasons answered: `suggested`, `no_interview`, `all_set` (both without a model call), `nothing_to_suggest`.
+Added to `owner-path` (pyproject, `test_import_boundaries` planted cases). New `ErrorCode.model_failed`
+(502, detail type = stable code). `make contracts` run; `model_failed` added to `chat/failure.ts` (+ its test).
+
+**Decisions.** (1) The route's long phase is a dependency that runs BEFORE `UserSessionDep`, as the
+upload's does: the user transaction ends at 4 s. (2) `preferences.py` cannot import `messages.py` or
+`interview.py` (they import `proposals.owner`), so it reads the owner's messages and the open
+suggestions with its own SQL and has its own `failure_code`. (3) One suggestion holds one `quote`: the
+verified owner words of each field, each once, in field order, joined by a line break (each clipped to
+600 chars); none when only inferred or default fields remain. (4) Defaults: no verified quote means
+the fixed text (`DEFAULT_HANDOFF`, `DEFAULT_TOPICS`) for an empty, uncovered field; a field the owner
+did speak of whose text fails a check is left out, not defaulted. (5) Brain "holds" `languages` when it is
+not `["he"]`; `["he"]` from the model says nothing and is dropped. (6) A digit run is accepted if it is
+(a part of) a run the owner wrote, separators ignored.
+
+**Open for step 2 (the screen).** The suggestion row has no per-field mark: a field is a default when its
+text equals the fixed text. `defaults` is in the POST answer only; after a reload the screen has to
+compare with the two constants (copy them into the web, pinned by a test, or the orchestrator wants an
+endpoint). The quote is one block per suggestion, not per field.
+
+**Commands.** `uv run pytest apps/api/tests/test_preferences_suggest.py apps/api/tests/test_import_boundaries.py`:
+109 passed. `tests/integration/test_preferences.py`: 12 passed. `pytest tests/tenant-isolation/test_isolation_matrix.py`:
+560 passed (route walk includes the new route). `make lint`, `make typecheck`, `make imports` (21 kept, 0
+broken), `make contract-check` (in sync): green. `make test`: 2391 Python passed, 1 skipped; web 3628 passed.
+`make integration`: see the report. No real model call, no cassette.
+
 ---
 
 ## Review — one round

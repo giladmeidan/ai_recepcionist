@@ -344,13 +344,14 @@ allowed_importers = ["aibos_api.modules.proposals"]
 # imports stay forbidden (the default), so no file or router can relay one.
 [[tool.importlinter.contracts]]
 id = "owner-path"
-name = "sources, the worker, suggest and onboarding.inferred cannot reach the owner's path or an approval (ADR-024)"
+name = "sources, the worker, suggest, onboarding.inferred and onboarding.preferences cannot reach the owner's path or an approval (ADR-024)"
 type = "forbidden"
 source_modules = [
   "aibos_api.modules.sources",
   "aibos_workers",
   "aibos_api.modules.proposals.suggest",
   "aibos_api.modules.onboarding.inferred",
+  "aibos_api.modules.onboarding.preferences",
 ]
 forbidden_modules = [
   "aibos_api.modules.proposals.owner",

@@ -37,9 +37,11 @@ async def suggest_inferred(
     session: AsyncSession,
     business_id: uuid.UUID,
     facts: Sequence[InferredFact],
-    owner_text: str,
+    owner_text: str | None,
 ) -> Suggested:
-    """Suggest each fact, as `interview`, with the owner's message as its quote. In
+    """Suggest each fact, as `interview`, with `owner_text` as its quote: the owner's
+    message (a turn), or the owner's verified words, or none (T211: a default text,
+    which no one said). In
     the caller's transaction; `suggest` takes the Brain's write lock and checks the
     role (owner and administrator)."""
     made: list[Suggestion] = []

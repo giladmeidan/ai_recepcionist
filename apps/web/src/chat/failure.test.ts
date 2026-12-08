@@ -108,6 +108,7 @@ describe("what each code means to the owner", () => {
       upload_limit: "unavailable",
       address_invalid: "unavailable",
       website_in_progress: "unavailable",
+      model_failed: "unavailable",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

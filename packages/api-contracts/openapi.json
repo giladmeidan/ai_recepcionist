@@ -809,7 +809,8 @@
           "upload_in_progress",
           "upload_limit",
           "address_invalid",
-          "website_in_progress"
+          "website_in_progress",
+          "model_failed"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -2713,6 +2714,54 @@
           "updated_at"
         ],
         "title": "PreferencesEntry",
+        "type": "object"
+      },
+      "PreferencesSuggestion": {
+        "description": "What the route answers. `reason` is the code the screen words: `suggested`\n(`suggestion_id` is the open suggestion, `fields` what it holds, `defaults` which of\nthem are the fixed text and not from the interview), `no_interview` (the owner has\nwritten nothing yet), `all_set` (every field is filled or covered: no model call)\nor `nothing_to_suggest` (the agent had nothing usable left).",
+        "properties": {
+          "defaults": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Defaults",
+            "type": "array"
+          },
+          "fields": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "reason": {
+            "enum": [
+              "suggested",
+              "no_interview",
+              "all_set",
+              "nothing_to_suggest"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "suggestion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion Id"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PreferencesSuggestion",
         "type": "object"
       },
       "PriceKind": {
@@ -8283,6 +8332,115 @@
           }
         ],
         "summary": "Send Interview Message",
+        "tags": [
+          "onboarding"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/onboarding/preferences-suggestion": {
+      "post": {
+        "description": "Ask the setup agent how the receptionist should speak, from the interview. One\nmodel call; code checks every field. What is left becomes ONE open `interview`\nsuggestion of kind `preferences`, to approve, edit or reject like any other. With no\ninterview, or every field filled or covered, no model is asked and nothing is\nwritten: `reason` says so. Owner and administrator.",
+        "operationId": "suggest_preferences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesSuggestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "model_failed: the model could not answer (the detail's type says why: model_timeout, budget_exhausted, model_invalid_output, ...). Nothing was written; the owner may try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "model_unavailable (no model is wired into this process, and one was needed), auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Suggest Preferences",
         "tags": [
           "onboarding"
         ]

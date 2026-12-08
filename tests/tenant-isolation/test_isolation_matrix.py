@@ -980,6 +980,11 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/onboarding/messages": RouteCase(
         200, {"message_key": SEND_KEY, "text": "שלום"}, interview=True
     ),
+    # T211: the receptionist's settings, suggested. With no interview of A's it answers
+    # `no_interview` and asks no model; a stranger's 404 comes before anything else.
+    f"POST {BUSINESS}/onboarding/preferences-suggestion": RouteCase(
+        200, tables=ONBOARDING
+    ),
     f"POST {BUSINESS}/brain/nones/{{none_id}}/undo": RouteCase(
         204, None, "public.brain_nones", tables=ONBOARDING, said_none=True
     ),
