@@ -1,4 +1,4 @@
-import { Button, cn, Label, Textarea } from "@aibos/ui";
+import { Alert, Button, cn, Label, Textarea } from "@aibos/ui";
 
 // The one chat look of the setup agent (T203) and the playground (T105), in the design system's language (T219,
 // `docs/design-system.md`): the agent's or the receptionist's bubble on the neutral fill with the name above it in
@@ -89,7 +89,7 @@ export function ChatAction({
   );
 }
 
-// A turn that failed: what to do, in the danger colours, and the button that tries again (the same on both screens:
+// A turn that failed: what to do, as the kit's danger Alert (T221), and the button that tries again (the same on both screens:
 // small to see, with the kit's 44 px tap layer). No retry: the turn is not the last, or something else is running.
 export function ChatProblem({
   children,
@@ -99,17 +99,19 @@ export function ChatProblem({
   retry?: { label: string; onClick: () => void } | null;
 }) {
   return (
-    <div
+    <Alert
+      tone="danger"
       data-chat="problem"
-      className="flex flex-col items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2.5 text-small text-destructive"
+      actions={
+        retry !== null && (
+          <Button type="button" variant="secondary" size="sm" onClick={retry.onClick}>
+            {retry.label}
+          </Button>
+        )
+      }
     >
       {children}
-      {retry !== null && (
-        <Button type="button" variant="secondary" size="sm" onClick={retry.onClick}>
-          {retry.label}
-        </Button>
-      )}
-    </div>
+    </Alert>
   );
 }
 
@@ -140,11 +142,10 @@ export function ChatBar({ children }: { children: React.ReactNode }) {
 }
 
 // The regions above the composer: the calm one for what repairs itself, the red one for what needs the person. Both
-// are in the page from the start and empty until there is something to say, so what comes is announced.
-const STATUS =
-  "text-small text-info not-empty:mb-2 not-empty:rounded-lg not-empty:border not-empty:border-accent-border not-empty:bg-info-soft not-empty:px-3 not-empty:py-2.5";
-const ALERT =
-  "text-small text-destructive not-empty:mb-2 not-empty:rounded-lg not-empty:border not-empty:border-destructive/30 not-empty:bg-destructive-soft not-empty:px-3 not-empty:py-2.5";
+// are in the page from the start and empty until there is something to say, so what comes is announced; then each
+// holds the kit's Alert in its tone (T221).
+const REGION = "not-empty:mb-2";
+const said = (value: React.ReactNode) => value != null && value !== false && value !== "";
 
 // The message box and the one primary button that sends it, at the bottom of the chat's card (sticky to the window's
 // bottom). Enter sends, Shift+Enter is a new line, and nothing is sent while a word is being composed (an IME).
@@ -184,11 +185,11 @@ export function ChatComposer({
 }) {
   return (
     <div className="sticky bottom-0 rounded-b-xl border-t bg-card p-3">
-      <div role="status" className={STATUS}>
-        {status}
+      <div role="status" className={REGION}>
+        {said(status) && <Alert tone="info">{status}</Alert>}
       </div>
-      <div role="alert" className={ALERT}>
-        {alert}
+      <div role="alert" className={REGION}>
+        {said(alert) && <Alert tone="danger">{alert}</Alert>}
       </div>
       <form
         onSubmit={(event) => {
