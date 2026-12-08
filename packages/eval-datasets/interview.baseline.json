@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v4+interview-ask-v6",
-  "cases_sha256": "cbbf2815f2289a5c3fbff2153aac4de3b80c4aa8f1584a0e9d8c485e4002a5fa",
+  "prompt_version": "interview-extract-v5+interview-ask-v6",
+  "cases_sha256": "af96c4fc03d192b62361c3138cc378d77b0eadc97b1a6118801a7d8e3b15d365",
   "runs": 3,
-  "cost_usd": "0.02629186",
+  "cost_usd": "0.03112214",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -65,6 +65,21 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "landline-none-with-a-mobile-is-not-a-none": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "no-employees-only-me": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "no-phone-customers-talk-on-whatsapp": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "no-price-list-is-not-a-none": {
       "passes": 3,
       "fell_back": 0,
@@ -75,7 +90,17 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "no-website-only-instagram": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "one-question-in-the-plural": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "phone-none-everything-on-whatsapp": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0

@@ -83,7 +83,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change. T212: `interview-extract-v5` changed the system block; `make record-interview`
 # (8 real Haiku calls, cap 0.25 USD, the orchestrator's go) records it again.
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
