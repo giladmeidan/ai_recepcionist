@@ -74,6 +74,34 @@ Not needed (fast, `ui`, no scope change).
 
 ## Build log — written by `builder`
 
+- **Built:** the overview, waiting, facts, changes, section, entry, new-entry and suggestion pages on the T216 kit.
+  `StatusPill` wraps `Badge` (approved → `success` + `check`; same props, test `status-pill.test.tsx`). Draft banner,
+  publish warning, review/load errors and the decision messages are `Alert`s (banner no role; the load error's live
+  region stays the `<p role="alert">` inside); `SavedNotice` is a success `Alert` that still takes the focus. Tabs are
+  `TabsList`/`TabLink` (`?view=` links, counts as `Badge`), 2×2 on a phone, one row from 640 px with the current tab
+  scrolled into view (`CurrentInView` in `scroll-row.tsx`). Page headers are `PageHeader`; field errors and hints are
+  `FieldError`/`FieldHint`; the delete summary uses `buttonVariants({variant:"destructive"})`. Links in running text and
+  the back link are `text-brand`; `STATUS_CUE`/`BOX` are the info Alert look (`rounded-xl`). Bulk bar `z-sticky` +
+  `shadow-lg` on white; `TO_CHOSEN` uses `z-dropdown` (no number).
+- **Facts:** one table on one card; on a phone it keeps its columns (`min-w-lg`) and scrolls in its own focusable,
+  named box (`role="region"`, `aria-labelledby` the card's `h3`). The box is `relative`: without it the quote's
+  `sr-only` words (absolutely placed) widened the page by 79 px at 390 — found in the screenshots, fixed.
+- **Day fields aligned:** in the week the state select moves down by the time labels' height while the hours show,
+  so the three boxes sit on one line; "הפסקה והערה" is a 44 px cobalt toggle with a chevron.
+- **Deviations:** the details form (edit mode) is on the page ground, not a card (design-system §14, "a single form");
+  its read-only view and the suggestion page's two columns keep cards. `status-cue.ts` is also used by the
+  forgot/reset password forms: their message box gets `rounded-xl` (their tests still pass). `back-link.ts` untouched;
+  the Brain's back link overrides its colour with `cn`. No new Hebrew strings; no `messages` change.
+- **Tests changed (markup only):** tab regexes (the kit's `<a data-slot="tab" aria-current … href>`), the conflict
+  option's `rounded-lg`, the field error `<p … id role="alert">`.
+- **Commands:** `pnpm --filter web` has no `lint` script, so lint is `pnpm exec eslint --max-warnings 0 apps/web` and
+  `pnpm exec prettier --check` (both pass); `pnpm --filter @aibos/web typecheck` → `Types generated successfully`, tsc
+  clean; `pnpm --filter @aibos/web test` → `Test Files 121 passed (121) · Tests 3464 passed (3464)` (guards included).
+  `make e2e E2E_ARGS="details.spec details-refusals suggestions statuses setup"` → `12 passed (44.0s)`.
+- **Evidence:** `tasks/evidence/T220/` (demo salon + demo proposals + one conflicting pair "החלקה אורגנית" added to
+  the demo salon by `tests/e2e/support/suggest_facts.py`): overview with a conflict he 1440/390, en 1440, facts 1440 and
+  390, entry error 1440/390, bulk bar, publish warning, hours, changes. No page scrolls sideways at 390 (measured).
+
 ---
 
 ## Review — one round
