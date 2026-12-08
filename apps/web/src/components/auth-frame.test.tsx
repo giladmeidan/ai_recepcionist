@@ -88,7 +88,7 @@ describe.each(["he", "en"] as const)("AuthFrame in %s", (locale) => {
     expect(classesOf(grid[0])).toEqual(
       expect.arrayContaining([
         "lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]",
-        "xl:grid-cols-[minmax(0,1.4fr)_30rem_minmax(0,1fr)]",
+        "xl:grid-cols-[28rem_30rem_minmax(0,1fr)]",
         "xl:max-w-360",
       ]),
     );
@@ -123,9 +123,13 @@ describe.each(["he", "en"] as const)("AuthFrame in %s", (locale) => {
         "max-xl:hidden",
       ]),
     );
-    for (const { svg } of [tower!, arc!]) {
-      expect(svg).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
-      expect(svg).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
+    // The floor plates are cut by the glass's outline (a clip shape paints nothing).
+    expect(tower!.svg).toMatch(/<clipPath id="auth-frame-glass">/);
+    expect([...tower!.svg.matchAll(/<g clip-path="url\(#auth-frame-glass\)"/g)]).toHaveLength(2);
+    for (const { svg: drawn } of [tower!, arc!]) {
+      expect(drawn).toMatch(/<svg [^>]*class="[^"]*\brtl:-scale-x-100\b/);
+      expect(drawn).not.toMatch(/fill="#|stroke="#|Gradient|<image/i);
+      const svg = drawn.replace(/<defs>.*?<\/defs>/s, "");
       // Every shape takes its colour from a token class, its own or its group's.
       const groups = [...svg.matchAll(/<g [^>]*>.*?<\/g>/gs)].map((group) => group[0]);
       for (const group of groups) expect(group).toMatch(/^<g [^>]*class="[^"]*\bstroke-/);

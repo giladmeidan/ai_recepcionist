@@ -159,7 +159,7 @@ Tailwind's 4 px scale (`p-1` = 4 px, `p-4` = 16 px), nothing custom. The steps t
 | Dialog | `p-6`, actions `mt-6` | 24 |
 | Button | `px-4.5` (default), `px-3` (`sm`) | 18, 12 |
 | Field | `px-3`, `ps-10` / `pe-10` with an icon | 12, 40 |
-| Sign-in frame | `gap-10`, `lg:gap-16`, `lg:px-12` | 40 / 64 between columns, 48 at the sides |
+| Sign-in frame | `gap-10`, `lg:gap-12 lg:px-8`, `xl:gap-16 xl:px-12` | 40 / 48 / 64 between columns; 32, then 48 at the sides |
 
 Between cards in a list: `gap-4` to `gap-5` (16 to 20 px); between page sections about 32 px (`mt-8`).
 
@@ -472,12 +472,14 @@ Every page has exactly one frame (`frames.test.ts`).
   sentence under a hairline. Fields carry a leading stroke icon; the password field's show/hide is an icon button
   inside the field; the sign-in way is a `SegmentedControl`; every submit is full width with a chevron at its end.
 - **From `lg`:** the logo (28 px) and the switch on one row; two columns: the editorial one (a `text-display`
-  headline as a `<p>`, its second line in cobalt, a muted lead, a 48 x 2 px cobalt rule) and the panel.
-- **From `xl`:** the row widens to `max-w-360` in three columns (1.4fr, the 30rem panel, 1fr). An architectural
-  drawing (a tower with glass and floor plates in `secondary`, `card`, `accent` and `accent-border`, no image, no
-  gradient) stands at the end edge, from the window's edge to past the panel's start; a soft white arc with a hairline
-  rises from the bottom start corner. Both are SVG, decorative, mirrored in RTL. (The drawing's width uses a
-  `--frame` variable: a nested `min()` inside the arbitrary `calc()` crashes lightningcss.)
+  headline as a `<p>`, its second line in cobalt, a muted lead, a 48 x 2 px cobalt rule) and the panel. The editorial
+  column is at least about 27rem wide, so the Hebrew headline stays on two lines.
+- **From `xl`:** the row widens to `max-w-360` in three columns (28rem, the 30rem panel, `1fr`). An architectural
+  drawing (a tower with glass in `secondary`, `card`, `accent` and `accent-border`, its curved floor plates seen
+  through the glass and cut by its outline; no image, no gradient) stands at the end edge: from the window's edge
+  to 6rem behind the panel's end edge, so the panel overlaps it by 6rem. A soft white arc with a hairline rises from
+  the bottom start corner. Both are SVG, decorative, mirrored in RTL. (The drawing's width uses a `--frame`
+  variable: a nested `min()` inside the arbitrary `calc()` crashes lightningcss.)
 - **Below `lg`:** one column, the logo and switch, the panel, then the editorial text condensed under it (centred,
   `text-h1`, no rule, no drawing): the form comes first.
 
