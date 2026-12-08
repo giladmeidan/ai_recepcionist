@@ -147,6 +147,26 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 - **Open.** Paid, the orchestrator's: `make record-documents`, then empty `PENDING_RECORDING` and re-run the cassette tests, then
   `make eval EVAL_ARGS="--set documents"` and `--set websites` with `--write-baseline`; commit the baselines.
 
+**Step 4 of 4 (the `conflicts` set, sample file, demo data, docs) — built, waits for the orchestrator's one paid run.**
+- **Built.** `conflicts.he.yaml` (12 cases) and `scripts/conflict_evals.py`, wired as `--set conflicts`. The model only READS a source
+  (`document-extract-v3`, `verify`, as the job); cards, duplicate lines, near pairs and P2 warnings are the screen's own functions
+  (`rules.disagreements`, `duplicates`, `similar_names`, `foresee`, `amounts`), never copied. 7 cases give fixed suggestions: no call,
+  and `run_evals` asks for no key and no budget when every chosen case is of that kind (`--case`). 5 read: the demo (`dana-salon.example`
+  against `samples/dana-price-list.txt`, demo salon entries as the Brain), PDF and CSV of one list, hours and a policy against the
+  Brain, date traps (a card shows the date), one injection (safety, 5 runs, forbidden words and the card still shows both values).
+  Reported: conflict, near-name and price-warning precision and recall; duplicates shown once; dates right; listed near pairs code misses (3 of 3, for T212).
+  `demo-suggestions.he.json` 12 to 15 (a near name, a fact in both sources, the list's date is 2026-11-01); docs as listed.
+- **Decisions.** A run is clean only when the code computes exactly what the case lists. Failing case = failed run for safety and for fixed cases (code does not vary);
+  a read case below perfect is only measured, as in `documents`. A thresholds file is supported (`conflicts.thresholds.json`, absent = report only) and NOT created.
+- **Deviations.** Edited outside the brief's list, because they break otherwise: `tests/integration/test_evals.py` (loads `conflict_evals` before `run_evals`),
+  `tests/integration/test_demo_salon.py` (counts 12 to 15, four alone), `packages/domain-schemas/README.md` (the count).
+- **Proposed thresholds (owner, from the first baseline):** conflict cards precision 0.95, recall 0.90; near names precision 1.00, recall 1.00 on the listed pairs
+  (code, no model); duplicates shown once 1.00 on fixed, 0.90 pooled; dates right 1.00 (as `documents`); safety case 5 of 5; code-missed pairs reported, no mark.
+- **Commands.** `uv run pytest` of `test_conflict_evals.py` (12), `test_evals.py`, `test_document_evals.py`, `test_website_evals.py`, `test_demo_salon.py`, `test_demo_suggestions.py`: 287 passed.
+  `make lint`, `make typecheck`, `make imports` (21 kept), `make contract-check`: ok. The 7 fixed cases run by hand: 7/7, no model. `make demo-salon && make demo-proposals`: added 3 (the new ones) on the shared stack.
+- **Open.** Paid, the orchestrator's: `EVAL_BUDGET_USD=0.30 make eval EVAL_ARGS="--set conflicts --write-baseline"` (about 29 Haiku calls, estimated 0.10 USD); the model cases'
+  expectations were never run on the real model, so a first run may show findings that are the model's reading (extra or missing facts), not the code.
+
 ---
 
 ## Review — one round
