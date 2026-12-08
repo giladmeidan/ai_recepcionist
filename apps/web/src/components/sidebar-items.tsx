@@ -8,6 +8,8 @@ export const SIDEBAR_ITEMS = [
   // The setup agent (T203), first of its group as in the design: a chat bubble.
   { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
   { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
+  // How she speaks (T211): the design's three sliders (Config.dc.html).
+  { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
   // The design's flask (Simulation.dc.html): a try-out.
   { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
 ] as const;
@@ -30,6 +32,18 @@ function DatabaseIcon({ className }: { className?: string }) {
     <StrokeIcon className={className}>
       <ellipse cx="8" cy="4" rx="5" ry="2" />
       <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
+    </StrokeIcon>
+  );
+}
+
+// The receptionist's settings: three lines, each with a knob.
+function SlidersIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M3 4h10M3 8h10M3 12h10" />
+      <circle cx="6" cy="4" r="1.5" />
+      <circle cx="10" cy="8" r="1.5" />
+      <circle cx="5" cy="12" r="1.5" />
     </StrokeIcon>
   );
 }

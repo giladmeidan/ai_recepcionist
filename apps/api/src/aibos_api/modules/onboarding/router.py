@@ -53,7 +53,11 @@ from aibos_api.modules.onboarding.events import (
     failed,
 )
 from aibos_api.modules.onboarding.messages import BegunTurn, InterviewView, OwnerText
-from aibos_api.modules.onboarding.preferences import PreferencesSuggestion, Prepared
+from aibos_api.modules.onboarding.preferences import (
+    PreferencesDefaults,
+    PreferencesSuggestion,
+    Prepared,
+)
 from aibos_api.modules.onboarding.sessions import OnboardingSession, Skip, StateMove
 from aibos_api.modules.onboarding.status import OnboardingStatus
 
@@ -320,6 +324,16 @@ async def read_suggestion(
     when there is something to ask."""
     llm: SinkBinder | None = getattr(request.app.state, "llm", None)
     return await preferences.prepare(scope, llm, business_id)
+
+
+@router.get("/onboarding/preferences-suggestion", responses=BUSINESS_RESPONSES)
+async def get_preference_defaults(
+    business_id: UUID, session: UserSessionDep
+) -> PreferencesDefaults:
+    """The two fixed texts a suggestion holds for a field the owner said nothing about
+    (handoff, topics), so the screen can mark such a field "a common default" after a
+    reload. Any member."""
+    return await preferences.read_defaults(session, business_id)
 
 
 @router.post(

@@ -214,7 +214,8 @@
     "links": {
       "setup": "A conversation that builds the Business Brain: hours, services, prices and policies.",
       "details": "Every detail the receptionist answers from, the suggestions waiting for approval, and publishing.",
-      "playground": "Ask the receptionist as a customer would, before she answers customers."
+      "playground": "Ask the receptionist as a customer would, before she answers customers.",
+      "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person."
     }
   },
   "Sidebar": {
@@ -227,7 +228,8 @@
     "setup": "Setup agent",
     "details": "Business Brain",
     "playground": "Try the receptionist",
-    "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}"
+    "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}",
+    "receptionist": "Receptionist settings"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -1295,5 +1297,106 @@
     "brainKept": "What is written in the Business Brain stays, and the other suggestions were closed. Nothing changed.",
     "otherValues": "Other values suggested for the same detail",
     "otherValuesHint": "When you save, these suggestions close."
+  },
+  "Receptionist": {
+    "pageTitle": "Receptionist settings – AI Business OS",
+    "title": "Receptionist settings",
+    "intro": "How the receptionist talks to customers, in which languages, and when she hands over to a person. Every save can be undone.",
+    "readOnly": "You can view the settings. Only owners and administrators can change them.",
+    "loadError": "We couldn't load the settings. Try again in a moment.",
+    "reviewError": "We couldn't load the suggestions, so there may be suggestions waiting for approval. The settings themselves are shown here as usual.",
+    "style": {
+      "title": "Voice and style",
+      "tone": "Tone",
+      "toneHint": "How the receptionist addresses customers, in a short phrase. For example: warm and friendly, or formal and polite.",
+      "replyLength": "Length of answers",
+      "replyLengthHint": "How much she says in an answer.",
+      "greeting": "Opening line",
+      "greetingHint": "The sentence she opens a chat with. It's best if it makes clear she is a digital receptionist."
+    },
+    "lengths": {
+      "short": "Short",
+      "balanced": "Regular",
+      "detailed": "Detailed"
+    },
+    "languages": {
+      "title": "Languages",
+      "hebrew": "Hebrew",
+      "primary": "Main language",
+      "hebrewHint": "The receptionist can always answer in Hebrew.",
+      "english": "English",
+      "englishHint": "When a customer writes in English, she answers in English.",
+      "others": "Other languages that were saved: {names}. Saving here won't remove them.",
+      "on": "On",
+      "off": "Off"
+    },
+    "handoff": {
+      "title": "When to hand over to a person",
+      "label": "When to hand over",
+      "hint": "In which situations the receptionist passes a customer to a person, for example a complaint, or a request to speak to a member of staff. Who receives the handover will come later."
+    },
+    "topics": {
+      "title": "Topics she doesn't talk about",
+      "label": "Topics to avoid",
+      "hint": "Subjects you don't want the receptionist to discuss, for example medical advice or recommending other businesses. This isn't the place for rules about prices or the business's data: those are in the Business Brain."
+    },
+    "suggest": {
+      "title": "Suggestion from the interview",
+      "text": "The agent reads what you told it in the interview and suggests values for the fields that are still empty. Nothing changes until you approve.",
+      "textReadOnly": "The agent can suggest values from the interview. Only owners and administrators can ask for a suggestion and approve it.",
+      "button": "Suggest from the interview",
+      "pending": "The agent is reading the interview…",
+      "done": {
+        "suggested": "There is a new suggestion. It's shown below, and nothing has changed yet.",
+        "no_interview": "You haven't told the agent enough in the interview yet. Talk to the setup agent and try again.",
+        "all_set": "Every field is already filled in, or has a suggestion waiting. There is nothing to suggest.",
+        "nothing_to_suggest": "The agent found nothing in the interview to suggest."
+      },
+      "problems": {
+        "model_failed": "The agent couldn't read the interview just now. Nothing was saved, and you can try again.",
+        "model_unavailable": "The agent isn't available right now. Nothing was saved.",
+        "forbidden": "You don't have permission to ask for a suggestion. Only owners and administrators can.",
+        "gone": "We couldn't find the business, so nothing was saved.",
+        "unavailable": "The service isn't available right now. Try again in a moment.",
+        "generic": "That didn't work. Try again."
+      }
+    },
+    "suggestion": {
+      "title": "The agent's suggestion",
+      "hint": "What the agent suggested for the fields that are still empty. Approve it, edit and approve, or reject it.",
+      "hintReadOnly": "What the agent suggested. Only owners and administrators can approve or reject.",
+      "count": "{count, plural, one {# suggestion waiting} other {# suggestions waiting}}",
+      "fieldsLabel": "The fields in the suggestion",
+      "field": "Field",
+      "current": "Written now",
+      "proposed": "Suggested",
+      "empty": "Not filled in",
+      "default": "Standard suggestion",
+      "defaultHint": "A standard text, added because you didn't speak of this in the interview. You can edit it before approving.",
+      "quote": "What you said in the interview",
+      "settle": "This suggestion differs from another one. The two are settled in the Business Brain.",
+      "settleLink": "Settle it in the Business Brain",
+      "approve": "Approve",
+      "edit": "Edit and approve",
+      "reject": "Reject",
+      "approving": "Approving…",
+      "rejecting": "Rejecting…",
+      "partial": "The suggestion is missing a detail, so you can only edit and approve it, or reject it.",
+      "approved": "The suggestion was approved. It is in the settings now, and reaches customers at the next publish.",
+      "rejected": "The suggestion was rejected. Nothing changed in the settings.",
+      "decided": "This suggestion was already handled, so there is nothing to do with it."
+    },
+    "fields": {
+      "tone": "Tone",
+      "reply_length": "Length of answers",
+      "greeting": "Opening line",
+      "languages": "Languages",
+      "topics_to_avoid": "Topics to avoid",
+      "handoff_rules": "When to hand over to a person"
+    },
+    "setupCard": {
+      "text": "How the receptionist speaks: tone, length of answers, opening line, languages and when to hand over to a person. You can fill it in yourself or ask the agent to suggest it from the interview.",
+      "link": "Receptionist settings"
+    }
   }
 }

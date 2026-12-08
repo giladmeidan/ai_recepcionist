@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
+import { readPreferenceDefaults } from "../api/preferences";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
 import { prefillAddress } from "../sources/view";
@@ -86,6 +87,15 @@ export const loadReview = cache((locale: AppLocale, id: string) =>
   optional<Review>(locale, id, async ({ accessToken, claims }) => {
     const result = await readProposals(accessToken, id);
     return result.status === "ok" ? { proposals: result.proposals, userId: claims.sub } : null;
+  }),
+);
+
+// The two fixed texts of the setup agent's suggestion (T211), which tell a standard suggestion from one the owner's words
+// made. Null is "could not be read": no suggestion is marked, and the page is drawn as it is.
+export const loadPreferenceDefaults = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await readPreferenceDefaults(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.defaults : null;
   }),
 );
 

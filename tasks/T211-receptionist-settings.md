@@ -124,6 +124,40 @@ broken), `make contract-check` (in sync): green. `make test`: 2391 Python passed
 `make integration`: 1923 passed, 4 skipped, 1 failed (`test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`,
 not touched by this task; it passes alone and with `test_preferences.py`, so load-flaky). No real model call, no cassette.
 
+### Step 2 — Screen (builder, 2026-12-08)
+
+**Built.** `/businesses/<id>/receptionist` (page, `receptionist-settings.tsx`, `receptionist-fields.tsx`,
+`receptionist-suggestions.tsx`): the draft banner, the agent's card with "הצעה מתוך הראיון", the open
+`preferences` suggestions field by field beside the Brain's value (owner's quote once, "הצעה רגילה" on a text equal to
+a fixed default, approve / edit and approve (T201's page, which now returns here for preferences) / reject, a link to
+"מוח עסקי" for two that disagree), and the form in four cards (one Save, one change, undo: the existing
+`saveDetailsAction`, `DetailsForm` got a `fields` prop and starts again when the stored values change). Sidebar item
+(sliders icon), overview link row, setup PREFERENCES card, `/details/preferences` redirect; `detailsPath(id,
+"preferences")` itself now points here, so every link and return path follows. New route `GET
+.../onboarding/preferences-suggestion` (any member) returns the two fixed texts, so the screen marks defaults after a
+reload (orchestrator decision 1); it is in the isolation walk, an integration test and `make contracts`.
+
+**Decisions.** (1) One Save for the whole form, no per-field autosave: the Brain's PUT replaces the row, and "save at
+once" is the canvas's draft model left out. (2) Reply length has no "not set" segment (three, as the canvas); an unset
+one shows none chosen. (3) After an approval the form remounts from the stored values, so a later Save cannot undo it;
+text typed and not saved is lost then. (4) A suggestion with `suggestions_differ`/`disagrees_with` has no buttons;
+one with `replaces_value` is decided here (the Brain's value is shown beside it). (5) The decision actions are
+`decideAction` (T201) with the sign-in return path of the Business Brain page. (6) Model failures: `model_failed`,
+`model_unavailable` and the four reasons have their own words in `Receptionist.suggest`.
+
+**Hebrew drafts for the owner (Q4):** page title "הגדרות המזכירה", the two hints ("נושאים להימנע מהם", "מתי להעביר"
+in `Receptionist.topics.hint`, `handoff.hint`), the button "הצעה מתוך הראיון", the setup card line
+(`Receptionist.setupCard.text`), plus every other `Receptionist.*` string (all new; English written beside them).
+
+**Commands.** `vitest run`: 3704 passed (132 files). `make lint`, `make typecheck`, `make imports` (21 kept, 0
+broken), `make contract-check` (in sync), `make build`: green. `pytest test_preferences_suggest.py
+test_import_boundaries.py tests/integration/test_preferences.py`: 122 passed. Isolation matrix: 562 passed. Not run:
+`make e2e`, `make integration` whole (step 3), no live browser look (ports 3000 and 8010 belong to another session).
+
+**Open for step 3.** Screenshots at 390 and 1280 px, he and en; e2e of suggest, approve, edit, save, publish, playground;
+the proof that published settings reach the receptionist (criterion 9). `decideAction` returns to the Business Brain
+page for sign-in only.
+
 ---
 
 ## Review — one round

@@ -16,7 +16,7 @@ import { openAction, type ActionContext } from "./action-context";
 import { fieldProblems, typedValues, type FieldProblem, type FormValues } from "./details-forms";
 import { parseBusinessId as parseId, UUID_PATTERN } from "./id";
 import { rememberApproval } from "./saved-change";
-import { detailsPath, suggestionPath } from "./sections";
+import { detailsPath, receptionistPath, suggestionPath } from "./sections";
 import { changedValues, isSuggestionForm, SUGGESTION_FORMS } from "./suggestion-forms";
 
 // The decisions on what was suggested: on the first page (`decideAction`) and on a suggestion's own page
@@ -218,7 +218,8 @@ export async function approveEditedAction(
   );
   switch (result.status) {
     case "ok": {
-      const href = detailsPath(businessId);
+      // The preferences are approved on their own screen and come back to it (T211).
+      const href = name === "preferences" ? receptionistPath(businessId) : detailsPath(businessId);
       await rememberApproval(getPathname({ href, locale }));
       refresh();
       return redirect({ href, locale });

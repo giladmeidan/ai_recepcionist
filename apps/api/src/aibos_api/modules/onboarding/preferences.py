@@ -53,7 +53,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.brain.models import EntryKind, PreferencesData
-from aibos_api.modules.brain.service import WRITERS, read_brain, take_write_lock
+from aibos_api.modules.brain.service import (
+    READERS,
+    WRITERS,
+    read_brain,
+    take_write_lock,
+)
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.identity.service import UserScope
 from aibos_api.modules.llm import (
@@ -392,6 +397,25 @@ class PreferencesSuggestion(BaseModel):
     suggestion_id: uuid.UUID | None = None
     fields: list[str] = []
     defaults: list[str] = []
+
+
+class PreferencesDefaults(BaseModel):
+    """The two fixed texts code gives a field the owner said nothing about (owner Q3).
+    The screen marks a suggested field "הצעה רגילה" when its text is the same, so after
+    a reload it needs them: they are written here and nowhere else."""
+
+    model_config = ConfigDict(frozen=True)
+
+    handoff_rules: str = DEFAULT_HANDOFF
+    topics_to_avoid: str = DEFAULT_TOPICS
+
+
+async def read_defaults(
+    session: AsyncSession, business_id: uuid.UUID
+) -> PreferencesDefaults:
+    """Any member of the business may read them (a stranger gets 404 first)."""
+    await require_role(session, business_id, READERS)
+    return PreferencesDefaults()
 
 
 @dataclass(frozen=True)

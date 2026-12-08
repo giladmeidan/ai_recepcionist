@@ -424,3 +424,21 @@ async def test_only_an_owner_or_an_administrator_asks_a_stranger_gets_404(
         admin = Salon(http, throwaway, auth_users[1], "administrator")
         interview(admin, CASUAL)
         assert (await press(admin)).json()["reason"] == "suggested"
+
+
+# --- the fixed default texts, for the screen to mark them by --------------------------
+
+
+async def test_any_member_reads_the_two_default_texts_a_stranger_gets_404(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    async with served(throwaway, ScriptedLLM()) as http:
+        mine = Salon(http, throwaway, auth_users[0], "owner")
+        want = {"handoff_rules": DEFAULT_HANDOFF, "topics_to_avoid": DEFAULT_TOPICS}
+        assert (await mine.call("GET", ROUTE)).json() == want
+        viewer = Salon(http, throwaway, auth_users[1], "viewer")
+        assert (await viewer.call("GET", ROUTE)).json() == want
+        url = f"/v1/businesses/{mine.id}{ROUTE}"
+        stranger = await http.get(url, headers=bearer(auth_users[1]))
+        assert refused(stranger) == (404, "not_found", [])
+        assert refused(await http.get(url)) == (401, "unauthenticated", [])

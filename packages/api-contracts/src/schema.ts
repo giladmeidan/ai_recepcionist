@@ -498,7 +498,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Preference Defaults
+         * @description The two fixed texts a suggestion holds for a field the owner said nothing about
+         *     (handoff, topics), so the screen can mark such a field "a common default" after a
+         *     reload. Any member.
+         */
+        get: operations["get_preference_defaults"];
         put?: never;
         /**
          * Suggest Preferences
@@ -1940,6 +1946,24 @@ export interface components {
             tone?: string | null;
             /** Topics To Avoid */
             topics_to_avoid?: string | null;
+        };
+        /**
+         * PreferencesDefaults
+         * @description The two fixed texts code gives a field the owner said nothing about (owner Q3).
+         *     The screen marks a suggested field "הצעה רגילה" when its text is the same, so after
+         *     a reload it needs them: they are written here and nowhere else.
+         */
+        PreferencesDefaults: {
+            /**
+             * Handoff Rules
+             * @default כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן
+             */
+            handoff_rules: string;
+            /**
+             * Topics To Avoid
+             * @default ייעוץ רפואי, והמלצות על עסקים אחרים
+             */
+            topics_to_avoid: string;
         };
         /** PreferencesEntry */
         PreferencesEntry: {
@@ -5029,6 +5053,73 @@ export interface operations {
                 };
             };
             /** @description model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_preference_defaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesDefaults"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

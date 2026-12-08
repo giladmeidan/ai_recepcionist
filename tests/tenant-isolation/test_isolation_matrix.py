@@ -985,6 +985,9 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/onboarding/preferences-suggestion": RouteCase(
         200, tables=ONBOARDING
     ),
+    # T211 step 2: the two fixed default texts the screen marks "הצעה רגילה" by. Any
+    # member reads; nothing of a business is in it, but a stranger still gets 404.
+    f"GET {BUSINESS}/onboarding/preferences-suggestion": RouteCase(),
     f"POST {BUSINESS}/brain/nones/{{none_id}}/undo": RouteCase(
         204, None, "public.brain_nones", tables=ONBOARDING, said_none=True
     ),

@@ -258,6 +258,19 @@ describe("approveEditedAction", () => {
     ]);
   });
 
+  // T211: the preferences have a screen of their own, which the approval of one returns to.
+  it("ends on the receptionist's settings after the preferences, which say so", async () => {
+    const stored = { greeting: "שלום", tone: "חם", reply_length: "short", languages: "he_en" };
+    const to = `/en/businesses/${ID}/receptionist`;
+    const preferences = formData({ form: "preferences", proposal: ONE, seen: SEEN, ...stored });
+    expect(await redirectTarget(() => approveEditedAction({ status: "idle" }, preferences))).toBe(
+      to,
+    );
+    expect(jar.set.mock.calls).toEqual([
+      ["approved-suggestion", "1", expect.objectContaining({ path: to })],
+    ]);
+  });
+
   it.each([
     [{ status: "refused", reason: "changed" }, "changed", 1],
     [{ status: "limit" }, "limit", 0],

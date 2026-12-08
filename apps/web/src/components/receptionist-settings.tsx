@@ -1,0 +1,52 @@
+import { useTranslations } from "next-intl";
+import { PageHeader } from "@aibos/ui";
+import type { PreferenceDefaults } from "../api/preferences";
+import { canEdit } from "../business/labels";
+import type { Review } from "../business/load";
+import { openSuggestions } from "../business/receptionist-view";
+import { storedValues } from "../business/details-forms";
+import { DetailsForm } from "./details-form";
+import type { Details } from "./details-section";
+import { DraftBanner } from "./draft-banner";
+import { ReceptionistFields } from "./receptionist-fields";
+import { ReceptionistSuggestions } from "./receptionist-suggestions";
+
+// "הגדרות מזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
+// out. It replaces the style form of the Business Brain's preferences. A save is one change of the Brain with an
+// undo, like every details form, and reaches customers at the next publish: the draft banner says so. `review` is
+// null when what waits could not be read; `defaults` when the two fixed texts could not.
+export function ReceptionistSettings({
+  details,
+  review,
+  defaults,
+  approved,
+}: {
+  details: Details;
+  review: Review | null;
+  defaults: PreferenceDefaults | null;
+  approved: boolean;
+}) {
+  const t = useTranslations("Receptionist");
+  const { business, brain, live } = details;
+  const edits = canEdit(business.role);
+  return (
+    <main className="flex flex-col gap-5">
+      <PageHeader title={t("title")} description={edits ? t("intro") : t("readOnly")} />
+      <DraftBanner live={live} />
+      <ReceptionistSuggestions
+        businessId={business.id}
+        edits={edits}
+        open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
+        approved={approved && edits}
+        reviewFailed={review === null}
+      />
+      <DetailsForm
+        form="preferences"
+        businessId={business.id}
+        stored={storedValues("preferences", brain)!}
+        readOnly={!edits}
+        fields={ReceptionistFields}
+      />
+    </main>
+  );
+}

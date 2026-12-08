@@ -71,12 +71,16 @@ export function DetailsForm({
   entryId = null,
   stored,
   readOnly,
+  fields: Custom,
 }: {
   form: FormName;
   businessId: string;
   entryId?: string | null;
   stored: FormValues;
   readOnly: boolean;
+  // A form whose fields draw their own cards, in a page as wide as they like (T211: the receptionist's settings).
+  // It starts again from what is stored when that changes, which a suggestion that was approved does.
+  fields?: React.ComponentType;
 }) {
   const t = useTranslations("DetailsForm");
   const id = useId();
@@ -87,7 +91,7 @@ export function DetailsForm({
   const [undone, setUndone] = useState<string>();
   const wasUndone = undone !== undefined && undone === saved?.change;
 
-  const Fields = FIELDS[form];
+  const Fields = Custom ?? FIELDS[form];
   const fields = (
     <FormContext
       value={{
@@ -97,10 +101,11 @@ export function DetailsForm({
         readOnly,
       }}
     >
-      <Fields key={undone} />
+      <Fields key={Custom ? `${undone}|${JSON.stringify(stored)}` : undone} />
     </FormContext>
   );
   if (readOnly) {
+    if (Custom) return fields;
     return (
       <Card className={WIDTH}>
         <dl className="flex flex-col gap-4">{fields}</dl>
@@ -108,12 +113,12 @@ export function DetailsForm({
     );
   }
   return (
-    <div className={cn(WIDTH, "flex flex-col gap-4")}>
+    <div className={cn(!Custom && WIDTH, "flex flex-col gap-4")}>
       <form ref={element} action={formAction} noValidate>
         <Target form={form} businessId={businessId} entryId={entryId} />
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
           {fields}
-          <div className="border-t pt-5">
+          <div className={cn(!Custom && "border-t pt-5")}>
             <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
               {refused?.problem && t(`problems.${refused.problem}`)}
             </p>
