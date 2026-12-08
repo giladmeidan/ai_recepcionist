@@ -17,6 +17,7 @@ export {
   EyeOffIcon,
   FlaskIcon,
   GlobeIcon,
+  InfoIcon,
   LockIcon,
   StrokeIcon,
 } from "./components/icons";

@@ -109,6 +109,8 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
       m.ForgotPassword.sent.replace(/<email>\{email\}<\/email>/, "a@example.com"),
     );
     expect(region).toContain(m.ForgotPassword.sentHelp);
+    // T221 (ux minor a): the cue has the info icon at its start, as an info Alert does; decorative.
+    expect(region).toMatch(/^<svg aria-hidden="true"[^>]*class="[^"]*\btext-brand\b/);
     expect(html).toMatch(/<input[^>]*name="email"[^>]*value="a@example.com"/);
     expect(html).toMatch(/<p data-slot="field-error" class="[^"]*" id="[^"]+" role="alert"><\/p>/);
   });

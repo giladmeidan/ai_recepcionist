@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Alert, ChevronForwardIcon, EnvelopeIcon, FieldError, Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
-import { STATUS_CUE } from "./status-cue";
+import { CueIcon, STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: ForgotPasswordState = { email: "", sent: false, error: null };
@@ -123,6 +123,7 @@ export function ForgotPasswordForm({
       <div ref={sentRef} role="status" tabIndex={-1} className={STATUS_CUE}>
         {state.sent ? (
           <>
+            <CueIcon />
             <p>
               {/* The approved message names the tag and the argument alike (`<email>{email}</email>`),
                   and a rich-text value cannot be both. The tag's function ignores its content and

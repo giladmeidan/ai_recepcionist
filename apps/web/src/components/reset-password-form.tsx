@@ -9,7 +9,7 @@ import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
 import type { ResetErrorKey, ResetPasswordState } from "../auth/recovery";
 import { Link } from "../i18n/navigation";
 import { PasswordField } from "./password-field";
-import { STATUS_CUE } from "./status-cue";
+import { CueIcon, STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: ResetPasswordState = { done: false, error: null };
@@ -130,7 +130,12 @@ export function ResetPasswordForm({
     <>
       {/* The done message is a live region that is always in the page, empty until the answer. */}
       <div ref={doneRef} role="status" tabIndex={-1} className={STATUS_CUE}>
-        {state.done ? <p>{t("done")}</p> : null}
+        {state.done ? (
+          <>
+            <CueIcon />
+            <p>{t("done")}</p>
+          </>
+        ) : null}
       </div>
       {state.done ? (
         <div className="mt-6">

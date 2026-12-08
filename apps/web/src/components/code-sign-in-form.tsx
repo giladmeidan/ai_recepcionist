@@ -12,6 +12,7 @@ import {
   type CodeVerifyState,
 } from "../auth/code";
 import { KeyIcon } from "./auth-icons";
+import { CUE_BOX, CueIcon } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START_REQUEST: CodeRequestState = { email: "", sent: false, sentAt: null, error: null };
@@ -329,19 +330,22 @@ export function CodeSignInForm({
       undefined;
     return (
       <div className="mt-6">
-        <p id={sentId} className="text-small">
-          {t.rich("sentTo", {
-            minutes: CODE_EXPIRY_S / 60,
-            // The tag's function ignores its content and shows the address itself, isolated so it
-            // reads left to right inside Hebrew and moves to its own line whole rather than breaking
-            // mid-word (T221), as the forgot page's sent message does.
-            email: () => (
-              <bdi dir="ltr" className="[overflow-wrap:anywhere]">
-                {sent.email}
-              </bdi>
-            ),
-          })}
-        </p>
+        <div className={CUE_BOX}>
+          <CueIcon />
+          <p id={sentId}>
+            {t.rich("sentTo", {
+              minutes: CODE_EXPIRY_S / 60,
+              // The tag's function ignores its content and shows the address itself, isolated so it
+              // reads left to right inside Hebrew and moves to its own line whole rather than breaking
+              // mid-word (T221), as the forgot page's sent message does.
+              email: () => (
+                <bdi dir="ltr" className="[overflow-wrap:anywhere]">
+                  {sent.email}
+                </bdi>
+              ),
+            })}
+          </p>
+        </div>
         <form
           action={verifyAction}
           noValidate
