@@ -247,7 +247,9 @@ Tailwind's defaults, no custom ones: `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `
   and their CSS forms) fail `physical-classes.test.ts`, which scans `apps/web/src` and `packages/ui/src`.
 - **User content in `<bdi>`:** a business name, a city, a file name. A block of it keeps the page's direction.
 - **LTR fields keep `dir="ltr"`:** email, password, a website address, a phone number; `Input` puts its icon at the
-  start of the field's own direction (the envelope on the left of an email field in Hebrew).
+  start of the field's own direction (the envelope on the left of an email field in Hebrew). A field with an
+  `endAction` (the password's eye) keeps its slots in the page's direction instead: the eye is at the end of the line
+  in both languages (the left in Hebrew, as in the owner's mockup) and the lock at its start (T221).
 - **Icons:** an icon that points along the line mirrors in RTL with `rtl:-scale-x-100` (a "next" chevron, as in
   `link-row.tsx`). An icon that does not point does not mirror: a chevron pointing down (the `Select`), a check, a
   globe, the menu icon. **The logo never mirrors** (no transform, no `rtl:` class in `brand.tsx`).
@@ -320,7 +322,8 @@ offset, on `:focus-visible` (it shows in forced-colours mode). Nothing may remov
   keeps it red under the pointer. No ring of its own: focus is the global outline.
 - **`Input`**: 44 px. `startIcon` / `endIcon` are decorative (`aria-hidden`, the pointer passes through); `endAction`
   is a real control at the end (a 44 px button, such as "show password"). With a slot the input is wrapped in a
-  `relative` box (`containerClassName`) that takes the input's `dir`.
+  `relative` box (`containerClassName`) that takes the input's `dir`; with an `endAction` the box keeps the page's
+  direction (an action is read with the page) and the input is padded the same on both sides (`px-11`).
 - **`Select`**: a native `<select>` in the same box, 44 px, with a chevron at the logical end (`end-3`), no
   mirroring. A new `defaultValue` remounts it.
 - **`Textarea`**: the same box, from 88 px (`min-h-22`), growing with its text (`field-sizing-content`).
@@ -437,8 +440,9 @@ Every page has exactly one frame (`frames.test.ts`).
 
 ### Sidebar (`app-sidebar.tsx`, `sidebar-items.tsx`; every page of one business)
 
-- **From `md`:** a white column of 232 px (`md:w-58`) on the start side, a hairline on its end side, the window's
-  height and sticky (`md:sticky md:top-0 md:h-dvh`, scrolling on its own if taller). Top: `BrandLogo`; the business
+- **From `md`:** a white column of 232 px (`md:w-58`) on the start side, a hairline on its end side, as tall as the
+  page (it stretches in the layout's row); its content is a window-tall box that is sticky (`md:sticky md:top-0
+  md:h-dvh`, scrolling on its own if taller), so the white and the hairline reach the foot of a long page (T221). Top: `BrandLogo`; the business
   in a block on the page ground with a hairline (`md:rounded-xl md:border md:bg-background`): a 36 px navy tile with
   its first letter (decorative) and the name and city (or category) in `<bdi>`.
 - **Groups** with an overline name ("תפעול יומי", "הקמה והגדרות"); then "כל העסקים"; at the foot, under a hairline, the

@@ -213,7 +213,9 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
 });
 
 // T214: a "show password" button on both forms; the field starts hidden. T217: the button is an icon
-// inside the field, after it in the markup, named by hidden text.
+// inside the field, after it in the markup, named by hidden text. T221: its box takes the page's
+// direction (no `dir`), so the eye is at the end of the line in Hebrew and in English, while the
+// password itself is typed left to right.
 describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s", (locale) => {
   it.each([
     ["sign-in", SignInForm],
@@ -224,19 +226,23 @@ describe.each(["he", "en"] as const)("show password on sign-in and sign-up in %s
       const html = render(locale, <Form locale={locale} next="/account" />);
       expect(html).toMatch(
         new RegExp(
-          `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><div data-slot="input-group" dir="ltr"[^>]*><input[^>]*type="password"[^>]*id="password"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${catalogues[locale].AuthLook.showPassword}</span></button>`,
+          `<label[^>]*for="password"[^>]*>${catalogues[locale].SignIn.password}</label><div data-slot="input-group" class="[^"]*"><input[^>]*type="password"[^>]*id="password"[^>]*dir="ltr"[^>]*/>.*?<button[^>]*type="button"[^>]*>.*?<span class="sr-only">${catalogues[locale].AuthLook.showPassword}</span></button>`,
         ),
       );
     },
   );
 
-  // T217: the fields' leading icons (decorative), the envelope and the lock.
+  // T217: the fields' leading icons (decorative), the envelope and the lock. The email's box is the
+  // field's own direction (the envelope at the left in Hebrew, like the mockup); the password's is the
+  // page's (T221), so its lock is at the start of the line and the eye at its end.
   it("puts an icon at the start of both fields, hidden from screen readers", () => {
     const html = render(locale, <SignInForm locale={locale} next="/account" />);
-    const groups = [...html.matchAll(/<div data-slot="input-group" dir="ltr"[^>]*>(.*?)<\/div>/g)];
-    expect(groups).toHaveLength(2);
+    const groups = [
+      ...html.matchAll(/<div data-slot="input-group"( dir="ltr")?[^>]*>(.*?)<\/div>/g),
+    ];
+    expect(groups.map((group) => group[1] ?? null)).toEqual([' dir="ltr"', null]);
     for (const group of groups) {
-      expect(group[1]).toMatch(/<span aria-hidden="true" class="[^"]*\bstart-3\b[^"]*"><svg /);
+      expect(group[2]).toMatch(/<span aria-hidden="true" class="[^"]*\bstart-3\b[^"]*"><svg /);
     }
   });
 });
