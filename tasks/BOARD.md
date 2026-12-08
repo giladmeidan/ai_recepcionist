@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing. The migration slot is free (T207's migration is merged and on the shared stack).
+**In progress:** T212 (planned). The migration slot is free (T207's migration is merged and on the shared stack).
 
 ## Waiting on the owner
 
@@ -50,7 +50,7 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
+| T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | planned |
 
 Order: T201 (done) → T203 (done) → T206 (done) → T207 (done) → T209 (done), T211 (done) → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
 list disjoint files. T201, T203 and T206 each write a migration, one at a time.
