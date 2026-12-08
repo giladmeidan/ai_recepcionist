@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Iterator
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 import pytest
@@ -1120,7 +1120,7 @@ def test_make_demo_brain_fresh_refuses_a_docker_that_is_not_this_computers(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def never(*_: Any, **__: Any) -> None:
+    def never(*_: Any, **__: Any) -> NoReturn:
         raise AssertionError("something was reached after the refusal")
 
     monkeypatch.setenv("DOCKER_HOST", "tcp://10.0.0.5:2375")

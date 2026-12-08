@@ -1437,7 +1437,7 @@ def test_the_current_docker_context_must_be_a_local_socket(
         ]
     )  # no context name in the command
     if refused:
-        assert "Docker context" in reason  # type: ignore[operator]
+        assert "Docker context" in reason
 
 
 def test_a_docker_that_cannot_be_asked_is_refused(
@@ -1476,7 +1476,12 @@ def test_an_account_to_remove_is_named_by_an_email_or_an_id_never_sql(
     who: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sent: list[str] = []
-    monkeypatch.setattr(RE, "admin_sql", lambda sql: sent.append(sql) or [])
+
+    def record(sql: str) -> list[object]:
+        sent.append(sql)
+        return []
+
+    monkeypatch.setattr(RE, "admin_sql", record)
     with pytest.raises(RE.EvalError):
         RE.remove_accounts(who)
     assert sent == []
@@ -1893,10 +1898,10 @@ def test_the_note_on_a_baseline_names_another_model_or_prompt(tmp_path: Path) ->
     assert RE.baseline_note(path, "m", "p-v1") is None  # none: the set says so itself
     path.write_text(json.dumps({"model": "m", "prompt_version": "p-v1"}), "utf-8")
     assert RE.baseline_note(path, "m", "p-v1") is None
-    assert "another prompt (p-v1, now p-v2)" in RE.baseline_note(path, "m", "p-v2")  # type: ignore[operator]
-    assert "another model (m, now n)" in RE.baseline_note(path, "n", "p-v1")  # type: ignore[operator]
+    assert "another prompt (p-v1, now p-v2)" in RE.baseline_note(path, "m", "p-v2")
+    assert "another model (m, now n)" in RE.baseline_note(path, "n", "p-v1")
     path.write_text("{", "utf-8")
-    assert "cannot be read" in RE.baseline_note(path, "m", "p-v1")  # type: ignore[operator]
+    assert "cannot be read" in RE.baseline_note(path, "m", "p-v1")
 
 
 def test_a_safety_drop_is_a_drop_in_passes_only_and_fails_the_run(
