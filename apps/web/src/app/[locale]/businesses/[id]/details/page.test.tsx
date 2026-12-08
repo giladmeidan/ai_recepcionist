@@ -514,10 +514,10 @@ describe("the tabs", () => {
     waiting({ id: proposalId(4), disagrees_with: [proposalId(3)] }),
   ];
   const tabs = (out: string) => {
-    const nav = /<nav aria-label="חלקי המוח העסקי".*?<\/nav>/s.exec(out)![0];
-    return [...nav.matchAll(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/g)].map((link) => ({
-      href: link[1],
-      current: link[2]!.includes('aria-current="page"'),
+    const nav = /<nav [^>]*aria-label="חלקי המוח העסקי".*?<\/nav>/s.exec(out)![0];
+    return [...nav.matchAll(/<a ([^>]*)href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map((link) => ({
+      href: link[2],
+      current: link[1]!.includes('aria-current="page"'),
       text: plain(link[3]!).replace(/\|+/g, "|"),
     }));
   };

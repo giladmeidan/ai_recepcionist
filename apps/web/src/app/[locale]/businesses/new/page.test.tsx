@@ -91,14 +91,27 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     },
   );
 
-  it("shows the title and one card holding the form, with the server's zone list", async () => {
+  // T218 (review UX #2): the form on the one card, then, under it at every width, what happens next as a quiet
+  // section on the page ground: no card, no link, no button.
+  it("shows the title, the form on a card, what happens next under it, with the server's zone list", async () => {
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
     expect(out.match(/data-slot="card"/g)).toHaveLength(1);
+    const main = /<main\b.*<\/main>/s.exec(out)![0];
+    const panel = /<aside aria-labelledby="[^"]+"[^>]*>.*<\/aside>/s.exec(main)![0];
+    expect(main.indexOf("</form>")).toBeLessThan(main.indexOf("<aside"));
+    expect(panel).not.toMatch(/<(a|button|form)\b|data-slot="card"/);
+    expect(main).not.toMatch(/\b(sm|md|lg|xl):grid-cols-\[/);
+    expect(panel).toContain(esc(m.CreateBusiness.nextTitle));
+    expect(panel).toContain(esc(m.CreateBusiness.nextNote));
+    expect([...panel.matchAll(/<li\b/g)]).toHaveLength(4);
+    for (const key of ["interview", "sources", "publish", "try"] as const) {
+      expect(panel).toContain(esc(m.CreateBusiness.next[key].title));
+      expect(panel).toContain(esc(m.CreateBusiness.next[key].text));
+    }
     // Two forms: sign-out in the header, and the create form in the card. Only the create form is
     // inside `<main>`.
     expect(out.match(/<form\b/g)).toHaveLength(2);
-    const main = /<main\b.*<\/main>/s.exec(out)![0];
     expect(main.match(/<form\b/g)).toHaveLength(1);
     expect(main).toContain(`name="locale" value="${locale}"`);
     const offered = [...out.matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
@@ -110,8 +123,10 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
   it("Auth unavailable: the error state, with no create form, no redirect and no other check", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
     expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.CreateBusiness.loadError)}</p>`));
+    // T218: the list's error look: the message in a danger alert, after the title.
+    expect(out).toContain('data-slot="alert" data-tone="danger"');
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),
     );
@@ -135,7 +150,7 @@ describe("the create-business page: metadata", () => {
     vi.mocked(getTranslations).mockImplementation(
       (async ({ locale }: { locale: "he" | "en" }) =>
         (key: string) =>
-          (catalogues[locale].CreateBusiness as Record<string, string>)[key]) as never,
+          (catalogues[locale].CreateBusiness as Record<string, unknown>)[key]) as never,
     );
     const { generateMetadata } = await import("./page");
     for (const locale of ["he", "en"] as const) {

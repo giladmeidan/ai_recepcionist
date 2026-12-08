@@ -124,7 +124,9 @@
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "loadError": "We could not load your account details.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "lead": "The account you're signed in with.",
+    "detailsTitle": "Account details"
   },
   "Businesses": {
     "pageTitle": "My businesses – AI Business OS",
@@ -136,7 +138,9 @@
     "roleViewer": "Viewer",
     "loadError": "We couldn't load your businesses.",
     "retry": "Try again",
-    "createCta": "Create a business"
+    "createCta": "Create a business",
+    "lead": "Pick a business to manage its receptionist, or create a new one.",
+    "emptyTitle": "No businesses yet"
   },
   "Categories": {
     "hair_salon": "Hair salon",
@@ -159,7 +163,31 @@
     "errorCategory": "Choose the business type.",
     "errorUnavailable": "The service is unavailable right now. Your details are still here; try again in a moment.",
     "errorGeneric": "We couldn't create the business. Try again.",
-    "loadError": "We couldn't load this page. Try again in a moment."
+    "loadError": "We couldn't load this page. Try again in a moment.",
+    "lead": "At the end you'll have a receptionist that answers your customers, books appointments and passes on to you only what needs you.",
+    "formTitle": "Tell us about the business",
+    "formLead": "Three basic details. The setup agent asks about the rest in a conversation.",
+    "nameHint": "The name your customers know, as on your sign or website.",
+    "nextTitle": "What happens next",
+    "next": {
+      "interview": {
+        "title": "A conversation with the setup agent",
+        "text": "The agent asks about hours, services, prices and policies, and says why it asks."
+      },
+      "sources": {
+        "title": "Documents and website",
+        "text": "Upload a price list or give your website address, and the agent suggests details from them for your approval."
+      },
+      "publish": {
+        "title": "Approve and publish",
+        "text": "You approve the details and publish a version of the Business Brain."
+      },
+      "try": {
+        "title": "A test conversation",
+        "text": "Ask the receptionist as a customer would, and see what she answers."
+      }
+    },
+    "nextNote": "You can stop at any step and come back later."
   },
   "Dashboard": {
     "pageTitle": "Overview – AI Business OS",
@@ -175,7 +203,19 @@
     "setupStart": "Start with the setup agent",
     "publishTitle": "The Business Brain is ready to publish",
     "publishText": "Once you publish, the receptionist answers customers from the Business Brain.",
-    "publishLink": "Go to publish"
+    "publishLink": "Go to publish",
+    "published": "Business Brain published",
+    "notPublished": "Business Brain not published yet",
+    "setupNotStarted": "Setup not started yet",
+    "setupDone": "Setup complete",
+    "setupNext": "Next: {name}",
+    "factsTitle": "Business details",
+    "linksTitle": "Manage the business",
+    "links": {
+      "setup": "A conversation that builds the Business Brain: hours, services, prices and policies.",
+      "details": "Every detail the receptionist answers from, the suggestions waiting for approval, and publishing.",
+      "playground": "Ask the receptionist as a customer would, before she answers customers."
+    }
   },
   "Sidebar": {
     "navLabel": "Main navigation",

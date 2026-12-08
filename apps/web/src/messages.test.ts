@@ -247,6 +247,24 @@ const T072_KEYS = [
   "CreateBusiness.loadError",
 ];
 
+// T218's new CreateBusiness copy (the onboarding layout), marked for the owner's approval in the task's build log.
+const T218_KEYS = [
+  "CreateBusiness.lead",
+  "CreateBusiness.formTitle",
+  "CreateBusiness.formLead",
+  "CreateBusiness.nameHint",
+  "CreateBusiness.nextTitle",
+  "CreateBusiness.next.interview.title",
+  "CreateBusiness.next.interview.text",
+  "CreateBusiness.next.sources.title",
+  "CreateBusiness.next.sources.text",
+  "CreateBusiness.next.publish.title",
+  "CreateBusiness.next.publish.text",
+  "CreateBusiness.next.try.title",
+  "CreateBusiness.next.try.text",
+  "CreateBusiness.nextNote",
+];
+
 const APPROVED_T072: Record<string, [he: string, en: string]> = {
   "Businesses.createCta": ["יצירת עסק חדש", "Create a business"],
   "CreateBusiness.pageTitle": ["עסק חדש – AI Business OS", "New business – AI Business OS"],
@@ -307,7 +325,9 @@ describe("approved T072 copy", () => {
       const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
         k.startsWith("CreateBusiness."),
       );
-      expect(keys.sort()).toEqual(T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")).sort());
+      expect(keys.sort()).toEqual(
+        [...T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")), ...T218_KEYS].sort(),
+      );
     }
   });
 });

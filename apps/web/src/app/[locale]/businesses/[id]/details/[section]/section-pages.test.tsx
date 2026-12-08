@@ -244,7 +244,7 @@ describe("after a refused save", () => {
     const city = control(out, "city");
     expect(city).toContain('aria-invalid="true"');
     const region = /aria-describedby="([^"]*)"/.exec(city)![1]!;
-    expect(out).toContain(`<p id="${region}" role="alert"`);
+    expect(out).toMatch(new RegExp(`<p [^>]*id="${region}" role="alert"`));
     expect(out).toContain(`>${problems.required}</p>`);
     expect(control(out, "street")).toContain('value="רחוב חדש"');
     expect(control(out, "phone")).toContain('value=""');
@@ -319,9 +319,11 @@ describe("the undo of the save that was just made", () => {
   });
 });
 
-it("after a save the form says so", async () => {
+it("after a save the form says so, in the kit's success alert (T220 U3)", async () => {
   form.state = { status: "saved" };
   expect(await draw(SectionPage, "contact")).toMatch(
-    new RegExp(`<p role="status"[^>]*>${he.DetailsForm.saved}</p>`),
+    new RegExp(
+      `<div role="status"[^>]*><div data-slot="alert" data-tone="success".*?<p>${he.DetailsForm.saved}</p>`,
+    ),
   );
 });

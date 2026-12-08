@@ -59,9 +59,9 @@ export function SuggestionForm({
       <input type="hidden" name="form" value={form} />
       <input type="hidden" name="seen" value={seen} />
       <input type="hidden" name={STARTED} value={JSON.stringify(values)} />
-      <Card className="p-4 sm:p-5">
-        <h2 className="mb-4 text-base font-medium">{t("form")}</h2>
-        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4.5">
+      <Card>
+        <h2 className="mb-4 text-h3">{t("form")}</h2>
+        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
           <FormContext
             value={{
               id,
@@ -72,7 +72,7 @@ export function SuggestionForm({
           >
             <Fields />
           </FormContext>
-          <div>
+          <div className="border-t pt-5">
             <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
               {problem === "changed"
                 ? t("changedEdited")
@@ -98,7 +98,7 @@ export function NotWaiting({ businessId, more }: { businessId: string; more: boo
   return (
     <Card className="max-w-2xl">
       <div ref={box} tabIndex={-1}>
-        <p className="text-base font-medium">{t(more ? "notShown" : "handled")}</p>
+        <p className="text-h3">{t(more ? "notShown" : "handled")}</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {t(more ? "notShownText" : "handledText")}
         </p>

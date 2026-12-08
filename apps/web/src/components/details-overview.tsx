@@ -1,5 +1,5 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { buttonVariants, Card, cn } from "@aibos/ui";
+import { Alert, Badge, buttonVariants, Card, cn, PageHeader, TabLink, TabsList } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
 import type { BusinessView } from "../api/businesses";
 import {
@@ -19,7 +19,7 @@ import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm, type PublishWarning } from "./publish-form";
-import { ScrollRow } from "./scroll-row";
+import { CurrentInView } from "./scroll-row";
 import { SourcesPanel } from "./sources-panel";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
@@ -43,7 +43,7 @@ function VersionBar({
   const owner = canPublish(business.role);
   const status = (
     <div className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
         {live === null ? (
           t("never")
         ) : (
@@ -68,7 +68,7 @@ function VersionBar({
     </div>
   );
   return (
-    <Card role="group" aria-label={t("title")} className="w-full px-4 py-2.5 sm:w-auto sm:max-w-md">
+    <Card role="group" aria-label={t("title")} className="w-full px-4 py-3 sm:w-auto sm:max-w-md">
       {owner ? (
         <PublishForm businessId={business.id} warning={warning}>
           {status}
@@ -81,17 +81,21 @@ function VersionBar({
 }
 
 // What the suggestions, the quotes and the last changes are when they could not be read: not "there are none".
-// `retry` is the tab it is on.
+// `retry` is the tab it is on. Part of the page when it loads, so no role (docs/design-system.md, "Alert").
 function ReviewError({ retry }: { retry: string }) {
   const t = useTranslations("Details");
   const businesses = useTranslations("Businesses");
   return (
-    <Card className="flex flex-col items-start gap-3">
-      <p className="text-sm">{t("reviewError")}</p>
-      <a href={retry} className={buttonVariants({ variant: "secondary" })}>
-        {businesses("retry")}
-      </a>
-    </Card>
+    <Alert
+      tone="danger"
+      actions={
+        <a href={retry} className={buttonVariants({ variant: "secondary" })}>
+          {businesses("retry")}
+        </a>
+      }
+    >
+      <p>{t("reviewError")}</p>
+    </Alert>
   );
 }
 
@@ -103,21 +107,18 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
   const t = useTranslations("Details");
   const tone = { facts: "", waiting: "text-warning", conflicts: "text-destructive" } as const;
   return (
-    <ul aria-label={t("statsLabel")} className="grid grid-cols-3 gap-2 sm:gap-2.5">
+    <ul aria-label={t("statsLabel")} className="grid grid-cols-3 gap-2 sm:gap-4">
       {stats.map(({ key, view, value, more }) => (
         <li key={key}>
           <a
             href={viewHref(page, view)}
-            className="block h-full rounded-xl border bg-card px-3 py-2.5 hover:border-accent-border sm:px-4 sm:py-3"
+            className="block h-full rounded-xl border bg-card px-3 py-3 shadow-xs transition-[border-color] hover:border-accent-border sm:px-5 sm:py-4"
           >
-            <bdi
-              dir="ltr"
-              className={cn("block text-2xl leading-tight font-medium", value > 0 && tone[key])}
-            >
+            <bdi dir="ltr" className={cn("block text-h1 text-foreground", value > 0 && tone[key])}>
               {value}
               {more && "+"}
             </bdi>
-            <span className="text-small text-muted-foreground">
+            <span className="mt-1 block text-small text-muted-foreground">
               {t(`stats.${key}`, { count: value })}
             </span>
           </a>
@@ -127,7 +128,9 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
   );
 }
 
-// The tabs: a link each, the one shown marked as the current page, each with how much is in it.
+// The tabs: the kit's tab links, the one shown marked as the current page, each with how much is in it. Four tabs do
+// not fit one row at 375 px: two by two on a phone (none is ever cut off or out of view), one row from 640 px up,
+// which scrolls on its own with the current tab brought into view.
 function Tabs({
   page,
   view,
@@ -139,43 +142,31 @@ function Tabs({
 }) {
   const t = useTranslations("Details");
   return (
-    <nav aria-label={t("tabsLabel")} className="border-b">
-      {/* Four tabs do not fit one row at 375 px: two by two on a phone (none is ever cut off or out of view), one scrolling row from 640 px up. */}
-      <ScrollRow className="grid grid-cols-2 gap-x-1 sm:flex sm:overflow-x-auto">
+    <CurrentInView>
+      <TabsList aria-label={t("tabsLabel")} listClassName="max-sm:grid max-sm:grid-cols-2">
         {VIEWS.map((one) => {
           const count = counts[one];
-          const current = one === view;
           return (
-            <li key={one} className="shrink-0">
-              <a
-                href={viewHref(page, one)}
-                aria-current={current ? "page" : undefined}
-                className={cn(
-                  "flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm sm:whitespace-nowrap",
-                  current
-                    ? "border-primary text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t(`tabs.${one}`)}
-                {count !== null && (
-                  <span
-                    className={cn(
-                      "rounded-full px-2 text-xs",
-                      one === "suggestions" && count > 0
-                        ? "bg-warning-soft text-warning"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {count}
-                  </span>
-                )}
-              </a>
-            </li>
+            <TabLink
+              key={one}
+              href={viewHref(page, one)}
+              current={one === view}
+              className="max-sm:whitespace-normal"
+            >
+              {t(`tabs.${one}`)}
+              {count !== null && (
+                <Badge
+                  tone={one === "suggestions" && count > 0 ? "warning" : "neutral"}
+                  className="rounded-full"
+                >
+                  {count}
+                </Badge>
+              )}
+            </TabLink>
           );
         })}
-      </ScrollRow>
-    </nav>
+      </TabsList>
+    </CurrentInView>
   );
 }
 
@@ -223,14 +214,16 @@ export function DetailsOverview({
   ];
 
   return (
-    <main className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-72">
-          <h1 className="text-h1">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{edits ? t("intro") : t("readOnly")}</p>
-        </div>
+    <main className="flex flex-col gap-5">
+      {/* The kit's page header, with the version bar beside it: under it, as wide as the page, on a phone. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <PageHeader
+          title={t("title")}
+          description={edits ? t("intro") : t("readOnly")}
+          className="min-w-0 flex-[1_1_20rem]"
+        />
         <VersionBar business={business} live={live} warning={warning} />
-      </header>
+      </div>
       <DraftBanner live={live} />
       <Stats page={page} stats={stats} />
       <Tabs

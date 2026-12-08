@@ -14,8 +14,14 @@ import {
 import { WaitingList } from "./waiting-list";
 
 // What each suggestion is called here. Those of one name (from a page and from a file, say) are told apart by number,
-// so no two buttons have one name.
-function useTitles(waiting: readonly Waiting[]): Map<string, string> {
+// so no two buttons have one name. `title` is the plain text (for the buttons' names); `shown` is the same words drawn
+// with only the name isolated in its own direction, so an English page reads "Keratin, suggestion 1 of 2" left to
+// right even when the name is Hebrew.
+const MARK = "\u2063";
+
+function useTitles(
+  waiting: readonly Waiting[],
+): Map<string, { title: string; shown: React.ReactNode }> {
   const t = useTranslations("Suggestions");
   const nameOf = useSuggestionName();
   const same = new Map<string, Waiting[]>();
@@ -27,7 +33,16 @@ function useTitles(waiting: readonly Waiting[]): Map<string, string> {
     [...same].flatMap(([name, ones]) =>
       ones.map(({ id }, index) => {
         const of = { name, index: index + 1, count: ones.length };
-        return [id, ones.length === 1 ? name : t("one", of)] as const;
+        if (ones.length === 1) return [id, { title: name, shown: <bdi>{name}</bdi> }] as const;
+        const [before = "", after = ""] = t("one", { ...of, name: MARK }).split(MARK);
+        const shown = (
+          <>
+            {before}
+            <bdi>{name}</bdi>
+            {after}
+          </>
+        );
+        return [id, { title: t("one", of), shown }] as const;
       }),
     ),
   );
@@ -54,10 +69,11 @@ export function WaitingSuggestions({
   const titles = useTitles(waiting);
   const total = waiting.length;
   const rowOf = (one: Waiting, differShown: boolean) => {
-    const title = titles.get(one.id)!;
+    const { title, shown } = titles.get(one.id)!;
     return {
       id: one.id,
       title,
+      shown,
       seen: seenOf(one),
       whole: one.after !== null,
       bulk: mayGoInBulk(one),

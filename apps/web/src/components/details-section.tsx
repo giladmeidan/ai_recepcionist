@@ -1,5 +1,5 @@
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, Card } from "@aibos/ui";
+import { buttonVariants, Card, cn, PageHeader } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
 import type { BusinessView } from "../api/businesses";
 import {
@@ -27,7 +27,8 @@ import { SavedNotice } from "./undo";
 
 export type Details = { business: BusinessView; brain: Brain; live: LiveVersion | null };
 
-// The frame of every page under the first one: the way back, the title, the draft banner.
+// The frame of every page under the first one: the way back (a cobalt link, like every link in running text), the
+// kit's page header, the draft banner.
 export function Frame({
   back,
   from,
@@ -61,15 +62,16 @@ export function Frame({
                   )
                 : getPathname({ href: detailsPath(details.business.id, back), locale })
             }
-            className={BACK_LINK}
+            className={cn(BACK_LINK, "text-brand hover:text-brand-hover")}
           >
             {back ? t(`sections.${back}.title`) : t("title")}
           </a>
         </p>
-        <h1 className="text-h1 wrap-anywhere">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {canEdit(details.business.role) ? text : t("readOnly")}
-        </p>
+        <PageHeader
+          title={title}
+          titleProps={{ className: "wrap-anywhere" }}
+          description={canEdit(details.business.role) ? text : t("readOnly")}
+        />
       </header>
       <DraftBanner live={details.live} />
       {children}
@@ -110,7 +112,7 @@ function EntryList({ form, details }: { form: ListForm; details: Details }) {
       {(edits || form === "dates" || entries.length === 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="min-w-0 flex-1">
-            {form === "dates" && <h2 className="text-base font-medium">{t("dates.title")}</h2>}
+            {form === "dates" && <h2 className="text-h3">{t("dates.title")}</h2>}
             {entries.length === 0 && (
               <p className="text-sm text-muted-foreground">{t(`${form}.empty`)}</p>
             )}
@@ -130,7 +132,7 @@ function EntryList({ form, details }: { form: ListForm; details: Details }) {
           const values = storedValues(form, brain, id)!;
           return (
             <LinkRow key={id} href={getPathname({ href: `${path}/${id}`, locale })}>
-              <span className="min-w-0 text-base wrap-anywhere">
+              <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
                 <EntryName form={form} values={values} />
               </span>
               <span className="min-w-0 text-small wrap-anywhere text-muted-foreground sm:max-w-1/2 sm:text-end">
@@ -177,8 +179,8 @@ export function SectionView({
       )}
       {form === "week" && (
         <div>
-          <h2 className="text-base font-medium">{week("title")}</h2>
-          <p className="text-small text-muted-foreground">{week("hint")}</p>
+          <h2 className="text-h3">{week("title")}</h2>
+          <p className="mt-0.5 text-small text-muted-foreground">{week("hint")}</p>
         </div>
       )}
       {form && (

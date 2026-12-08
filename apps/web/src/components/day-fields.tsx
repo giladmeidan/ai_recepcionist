@@ -50,7 +50,9 @@ function TimeField({ name, label }: { name: string; label: string }) {
 // One day: open, closed or (in the week) not known. The hours show for an open day only, the break and the
 // note behind a native `<details>` that is open when there is something in it. What is hidden stays in the
 // form, so a day that is marked closed by mistake keeps its hours; they are not sent
-// (`details-forms.ts`). `label` is the weekday's name, which then names the choice.
+// (`details-forms.ts`). `label` is the weekday's name, which then names the choice. In the week each day is a row: its
+// name and choice at the start, its hours beside them from 640 px, the boxes on one line (the choice moves down by the
+// height of the hours' labels while the hours show).
 export function DayFields({ prefix = "", label }: { prefix?: string; label?: string }) {
   const t = useTranslations("DetailsForm.day");
   const details = useTranslations("Details");
@@ -70,16 +72,16 @@ export function DayFields({ prefix = "", label }: { prefix?: string; label?: str
       role={label && "group"}
       aria-label={label}
       className={cn(
-        label && "grid gap-x-6 border-t py-4 first:border-t-0 sm:grid-cols-[15rem_1fr]",
+        label && "grid gap-x-6 border-t py-4 first:border-t-0 first:pt-0 sm:grid-cols-[15rem_1fr]",
       )}
     >
-      <div>
+      <div className={cn(label && chosen === "open" && "sm:pt-6.5")}>
         <div
           className={
             label ? "grid grid-cols-[1fr_9rem] items-center gap-3" : "flex flex-col gap-1.5"
           }
         >
-          <Label htmlFor={state.input.id} className={cn(label && "text-base text-foreground")}>
+          <Label htmlFor={state.input.id} className={cn(label && "text-sm")}>
             {label ?? t("state")}
           </Label>
           <Select {...state.input} {...select}>
@@ -99,9 +101,21 @@ export function DayFields({ prefix = "", label }: { prefix?: string; label?: str
           <FieldProblemText id={opens.errorId} problem={opens.problem} />
           <FieldProblemText id={closes.errorId} problem={closes.problem} />
         </div>
-        <details open={filled} className={cn(chosen === "open" && "mt-2")}>
-          <summary className="w-fit cursor-pointer rounded-sm py-2.5 text-small text-muted-foreground hover:text-foreground">
+        <details open={filled} className={cn("group/more", chosen === "open" && "mt-1")}>
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-small font-medium text-brand hover:text-brand-hover [&::-webkit-details-marker]:hidden">
             {chosen === "open" ? t("more") : t("note")}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-3.5 shrink-0 group-open/more:rotate-180"
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
           </summary>
           <div hidden={chosen !== "open"} className="mb-4.5">
             <div className="flex gap-3">
