@@ -488,12 +488,15 @@ export function SetupScreen(props: SetupScreenProps) {
     </header>
   );
 
+  // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
+  // space under the stepper is one gap, not two (T221); filled, it holds the kit's danger Alert.
   const problemRegion = (
-    <div
-      role="alert"
-      className="text-small text-destructive not-empty:rounded-xl not-empty:border not-empty:border-destructive/30 not-empty:bg-destructive-soft not-empty:px-4 not-empty:py-3"
-    >
-      {problem !== null && t(`problems.${problem}`)}
+    <div role="alert" className="empty:-mt-5">
+      {problem !== null && (
+        <Alert tone="danger">
+          <p>{t(`problems.${problem}`)}</p>
+        </Alert>
+      )}
     </div>
   );
 

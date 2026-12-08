@@ -118,6 +118,13 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(viewer).toContain(esc(s.start.notStarted));
   });
 
+  // T221 (ux minors b, g): the problem line is a live region in the page from the start; empty, it cancels the stack's
+  // gap above it (no doubled space under the stepper), and filled it holds the kit's danger Alert.
+  it("keeps the empty problem region in the page without a gap of its own", () => {
+    const region = /<div role="alert" class="([^"]*)"><\/div>/.exec(draw(locale))!;
+    expect(region[1]!.split(" ")).toContain("empty:-mt-5");
+  });
+
   it("the stepper has the plan's five steps, the current one marked; next and no back on the first", () => {
     const out = draw(locale);
     const steps = /<ol aria-label="([^"]*)"[^>]*>(.*?)<\/ol>/s.exec(out)!;
