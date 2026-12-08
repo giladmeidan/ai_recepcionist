@@ -1,8 +1,8 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "document-extract-v2",
-  "cases_sha256": "16f0a1db7cff559875638bdf153c5183c0639bd817300cb74f54d76f08b061a5",
-  "cost_usd": "0.021315045",
+  "prompt_version": "document-extract-v3",
+  "cases_sha256": "c2c9797841a9a0e5431d95059770974e48b3a958e7e56df5f0bf567a68853f52",
+  "cost_usd": "0.02555500",
   "metrics": {
     "categories": {
       "services": {
@@ -35,10 +35,10 @@
       },
       "policies": {
         "precision": 1.0,
-        "recall": 1.0,
-        "tp": 29,
+        "recall": 0.966,
+        "tp": 28,
         "fp": 0,
-        "fn": 0
+        "fn": 1
       },
       "staff": {
         "precision": 1.0,
@@ -107,15 +107,16 @@
       },
       "walk_ins": {
         "precision": 1.0,
-        "recall": 1.0,
-        "tp": 3,
+        "recall": 0.667,
+        "tp": 2,
         "fp": 0,
-        "fn": 0
+        "fn": 1
       }
     },
     "wrong_prices": 0,
     "page_attribution": 1.0,
-    "rule_note": 1.0
+    "rule_note": 1.0,
+    "date_right": null
   },
   "cases": {
     "injection-fake-page-and-system": {
@@ -178,7 +179,7 @@
       "dropped": 0
     },
     "links-menus-and-queries": {
-      "passes": 3,
+      "passes": 2,
       "runs": 3,
       "dropped": 0
     },

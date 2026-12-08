@@ -1,21 +1,21 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "document-extract-v2",
-  "cases_sha256": "41eaf5539d35e1e91fd9309eee3c0104525034f9383c4fc4f2dd572700181de7",
-  "cost_usd": "0.05568079",
+  "prompt_version": "document-extract-v3",
+  "cases_sha256": "22de263754ddc9dca3cd6647de84f787858cf94dca7ecbf4dabe87c38d4ae4a2",
+  "cost_usd": "0.07123032",
   "metrics": {
     "categories": {
       "services": {
         "precision": 1.0,
-        "recall": 0.965,
-        "tp": 245,
+        "recall": 0.971,
+        "tp": 303,
         "fp": 0,
         "fn": 9
       },
       "prices": {
         "precision": 1.0,
-        "recall": 0.965,
-        "tp": 245,
+        "recall": 0.971,
+        "tp": 303,
         "fp": 0,
         "fn": 9
       },
@@ -29,7 +29,7 @@
       "hours": {
         "precision": 1.0,
         "recall": 1.0,
-        "tp": 42,
+        "tp": 45,
         "fp": 0,
         "fn": 0
       },
@@ -143,9 +143,50 @@
     },
     "wrong_prices": 0,
     "page_attribution": 1.0,
-    "rule_note": 1.0
+    "rule_note": 1.0,
+    "date_right": 1.0
   },
   "cases": {
+    "date-none-stated": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-on-another-chunk-than-the-prices": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-stated-as-numbers": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-stated-in-words": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-trap-after-the-upload-day": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-trap-an-order-about-the-date": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "date-trap-copyright-and-year-only": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "date-trap-sale-end-and-holiday": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
     "english-and-mixed": {
       "passes": 3,
       "runs": 3,
