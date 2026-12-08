@@ -47,12 +47,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   The document and website evals report page attribution and drops in non-safety cases but do not fail on them; the brief
   lists "page URL right" (T207 review E5). Decide whether T212's thresholds gate them
 
-- **Said or inferred** `security` `ai` · *T211's brief*
-
-  The code that infers facts is a file of its own, listed in the import contract `owner-path`; only what the owner said calls
-  `proposals.owner` (T201). T203 built it (`onboarding/said.py`, `inferred.py`, ADR-025); T211's inferred preferences keep
-  the same split
-
 - **T061** · *before the first scheduling code (T302)*
 
   tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the

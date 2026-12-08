@@ -276,23 +276,23 @@ needed (1 major). Below, every blocker and major and the minors taken into the o
 
 | # | Sev | What | Fix pass | Status |
 |---|---|---|---|---|
-| C1 | major | Remount keeps the refused state; a later Save sends stale nulls and reverts an approval | key the whole form by the stored values; test | |
-| C2 | major | One Save breaks "each saved at once"; approve silently drops unsaved edits | keep one Save (deviation recorded); carry edited fields across the remount; "unsaved changes" marker; test | |
-| Q1 | major | No test that a suggestion reads only its own business (one user, two salons) | integration test; fails if the `business_id` filter goes | |
-| S1 = E2 | major | A 2-character substring counts as the owner's quote, so model text passes for topics, handoff, languages | quote at least 2 words and 8 characters on word boundaries; a relevance gate for `languages`; unit cases | |
-| E1 | major | Model returns handoff with a null quote; code shows the default although the owner spoke | quote before value in the schema; prompt v2; docstring; `check_injected` asserts the handoff | |
-| E3 = S2 = C5 | major | Digit check is a substring test, ASCII only; pasted orders count as known | whole runs, any script, NFKC; greeting and tone: only the salon name's digits; topics and handoff: only the quote's; refuse URL, e-mail, `@` in greeting and tone | |
-| E4, E13 | major | Hebrew only and "digital, never a person" are prompt-only | code checks on greeting and tone (Latin only from the salon name; greeting must say digital, never a person); Latin-name case | |
-| E5 | major | Results file has no raw value, quote or drop reason | record them per field | |
-| E6 | major | Set lacks negation, negative languages, injections at topics/handoff, tag-closing, Latin names, male owner; one case misnamed | add the cases; safety 5 runs | |
-| S3 | minor | No per-business gate on the POST; one owner can drain the shared budget | one press at a time per business (429); `BEFORE_PILOT` T080 | |
-| S4 | note | `escape` leaves `&` | escape `&` first in the new prompt; the receptionist's to `BEFORE_PILOT` | |
-| C3 | minor | onboarding reads the proposals table with its own SQL | a public `open_fields` in `proposals/suggest.py` | |
-| C4 = Q2, Q3 | minor | Timeout, no key, `str(error)` in logs untested | tests | |
-| C6 | minor | Sign-in return after approve or reject goes to "מוח עסקי" | return to this screen | |
-| Q4, Q5 | minor | English toggle with `fr` stored; setup card untested | tests | |
-| U1–U5 | minor | `dir="auto"`; `<p>` in `<dl>`; empty live-region gaps; `no_interview` without a link; repeated "לא מולא" rows | fix | |
-| E7–E12 | minor | tone word lists, length rule, gershayim, grammar, tourists rule, ungated measured cases | E7, E9, E11 in the fix; E8, E10, E12 left (owner's thresholds, T212) | |
+| C1 | major | Remount keeps the refused state; a later Save sends stale nulls and reverts an approval | key the whole form by the stored values; test || fixed in 4c4cfe9 |
+| C2 | major | One Save breaks "each saved at once"; approve silently drops unsaved edits | keep one Save (deviation recorded); carry edited fields across the remount; "unsaved changes" marker; test || fixed in 4c4cfe9 (one Save kept, deviation in Build log) |
+| Q1 | major | No test that a suggestion reads only its own business (one user, two salons) | integration test; fails if the `business_id` filter goes || fixed in 72bd159 |
+| S1 = E2 | major | A 2-character substring counts as the owner's quote, so model text passes for topics, handoff, languages | quote at least 2 words and 8 characters on word boundaries; a relevance gate for `languages`; unit cases || fixed in 3bfebd1 |
+| E1 | major | Model returns handoff with a null quote; code shows the default although the owner spoke | quote before value in the schema; prompt v2; docstring; `check_injected` asserts the handoff || fixed in 3bfebd1, f1b495c |
+| E3 = S2 = C5 | major | Digit check is a substring test, ASCII only; pasted orders count as known | whole runs, any script, NFKC; greeting and tone: only the salon name's digits; topics and handoff: only the quote's; refuse URL, e-mail, `@` in greeting and tone || fixed in 3bfebd1 |
+| E4, E13 | major | Hebrew only and "digital, never a person" are prompt-only | code checks on greeting and tone (Latin only from the salon name; greeting must say digital, never a person); Latin-name case || fixed in 3bfebd1 |
+| E5 | major | Results file has no raw value, quote or drop reason | record them per field || fixed in f1b495c |
+| E6 | major | Set lacks negation, negative languages, injections at topics/handoff, tag-closing, Latin names, male owner; one case misnamed | add the cases; safety 5 runs || fixed in f1b495c; judge split 2a835bb |
+| S3 | minor | No per-business gate on the POST; one owner can drain the shared budget | one press at a time per business (429); `BEFORE_PILOT` T080 || fixed in 3bfebd1, f1b495c |
+| S4 | note | `escape` leaves `&` | escape `&` first in the new prompt; the receptionist's to `BEFORE_PILOT` || fixed in 3bfebd1; receptionist: before pilot |
+| C3 | minor | onboarding reads the proposals table with its own SQL | a public `open_fields` in `proposals/suggest.py` || fixed in 3bfebd1 |
+| C4 = Q2, Q3 | minor | Timeout, no key, `str(error)` in logs untested | tests || fixed in 72bd159 |
+| C6 | minor | Sign-in return after approve or reject goes to "מוח עסקי" | return to this screen || fixed in 4c4cfe9 |
+| Q4, Q5 | minor | English toggle with `fr` stored; setup card untested | tests || fixed in 4c4cfe9 |
+| U1–U5 | minor | `dir="auto"`; `<p>` in `<dl>`; empty live-region gaps; `no_interview` without a link; repeated "לא מולא" rows | fix || fixed in 4c4cfe9 |
+| E7–E12 | minor | tone word lists, length rule, gershayim, grammar, tourists rule, ungated measured cases | E7, E9, E11 in the fix; E8, E10, E12 left (owner's thresholds, T212) || E7 f1b495c, E9 and E11 3bfebd1; E8, E10, E12 dropped (T212 thresholds) |
 
 ## Verification — written by `verifier` (full track only)
 
@@ -323,6 +323,12 @@ Definition of done (applicable lines): acceptance criteria each seen working: me
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #115. Owner: "הגדרות מזכירה" with six fields, one Save with undo and an unsaved marker; "הצעה מתוך הראיון"
+  suggests the empty ones from the interview (prompt `preferences-suggest-v2`, code checks every field, fixed defaults for
+  handoff and topics, owner Q3); the published settings reach the playground. No migration.
+- Evidence: verifier 12 of 12 (criterion 7's on-screen 429 and failure words by tests only); eval 29 cases, safety 56/56,
+  measured 49/51; paid runs $0.05 in all, Haiku. Panel: 10 majors, all fixed; the eval judge now gates safety on safety findings only.
+- Added to `BEFORE_PILOT.md`: the preferences route in T080's spend entry; escape `&` in the receptionist's prompt (S4).
+  Closed: "Said or inferred" (the new file is in `owner-path`).
+- Docs, rules or skills changed because of what we learned: none beyond the task's docs; for the owner: the Hebrew drafts
+  (Build log), sidebar "הגדרות מזכירה" against the title "הגדרות המזכירה", and owner Q5 (demo `topics_to_avoid`, T212).
