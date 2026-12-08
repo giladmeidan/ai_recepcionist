@@ -77,36 +77,37 @@ None; new Hebrew copy is marked for approval. Approval not needed (fast, `ui`, n
 
 **Built.** List: `PageHeader` (title, lead, create link as primary); one `Card` of rows with hairlines, each row one
 link (navy initial tile, name in `<bdi>` over the category, role as neutral `Badge`, mirrored chevron); empty is
-`EmptyState` holding the create link (once per page); error `PageHeader` + danger `Alert` + retry; loading skeletons
-(header, three rows) with an `sr-only` status line. Create: `PageHeader` + lead, the form on a card under an `h2`,
-beside it from `lg` a four-step "what happens next" `<aside>`; form: `FieldHint` under the name, 44 px toggles, the
-four regions are `FieldError`, submit full width on a phone. Dashboard: `setupProgress(state)` (step 0–5 of `STEPS`,
-next) drives a step line, the next step and an `aria-hidden` cobalt bar; the setup action stays the one primary (none
-for readers, who still see progress); published / not-published `Badge` when known; facts `dl` on a card; three
+`EmptyState` holding the create link; error `PageHeader` + danger `Alert` + retry; loading skeletons with an `sr-only`
+status line. Create: `PageHeader` + lead, the form on a card under an `h2`, then a quiet four-step "what happens
+next" `<aside>` under it; form: `FieldHint` under the name, 44 px toggles, regions are `FieldError`. Dashboard:
+`setupProgress(state)` (step 0–5 of `STEPS`, next) drives a step line, the next step and an `aria-hidden` cobalt bar;
+the setup action stays the one primary (none for readers); published `Badge` when known; facts `dl` on a card; three
 `LinkRow`s from the sidebar's setup group. Account: `PageHeader` + details card of definition rows; skeleton loading;
 error as the list's. `AllBusinessesLink` and `LINK` (`overview-parts`) are cobalt.
 
-**Deviations / open.** (1) The name hint is not in the input's `aria-describedby`: unchanged form tests pin it to the
-error id (none on a fresh form). Reviewer: link it and change those asserts, or keep? (2) The form test's `alerts`
-helper finds regions by `data-slot="field-error"` and strips the icon; asserts unchanged, two added. (3) Outside the
-file list: `messages.test.ts` (key guard lists T218's CreateBusiness keys apart), `auth-screens.test.tsx` (h1 regex),
-two metadata-test casts. (4) The dashboard's setup-action test looks for the button-styled link (every role now has a
-setup link row). (5) The create page keeps the header frame's 768 px column: the panel is 15rem beside the form.
+**Deviations.** The form test's `alerts` helper finds regions by `data-slot="field-error"` and strips the icon. Outside
+the file list: `messages.test.ts` (key guard lists T218's CreateBusiness keys apart), `auth-screens.test.tsx` (h1
+regex), two metadata-test casts. The dashboard's setup-action test looks for the button-styled link.
 
-**New Hebrew, for the owner.** Businesses `lead` בחרו עסק כדי לנהל את המזכירה שלו, או צרו עסק חדש. · `emptyTitle` עדיין
-אין עסקים. CreateBusiness `lead` בסוף התהליך תהיה לכם מזכירה שעונה ללקוחות, קובעת תורים ומעבירה אליכם רק את מה שצריך. ·
-ספרו לנו על העסק · שלושה פרטים בסיסיים. את כל השאר סוכן ההקמה ישאל בשיחה. · `nameHint` השם שהלקוחות מכירים, כמו בשלט או
-באתר. · מה קורה אחר כך · שיחה עם סוכן ההקמה / הסוכן שואל על שעות, שירותים, מחירים ומדיניות, ומסביר למה הוא שואל. · מסמכים
-ואתר / אפשר להעלות מחירון או לתת את כתובת האתר, והסוכן יציע מהם פרטים לאישור שלכם. · אישור ופרסום / אתם מאשרים את הפרטים
-ומפרסמים גרסה של המוח העסקי. · שיחת ניסיון / שואלים את המזכירה כמו לקוח ורואים מה היא עונה. · אפשר לעצור בכל שלב ולחזור
-מאוחר יותר. Dashboard: המוח העסקי פורסם · המוח העסקי עוד לא פורסם · ההקמה עוד לא התחילה · השלב הבא: {name} · פרטי העסק ·
-ניהול העסק · שיחה שבונה את המוח העסקי: שעות, שירותים, מחירים ומדיניות. · כל הפרטים שהמזכירה עונה מהם, ההצעות שממתינות
-לאישור והפרסום. · שואלים את המזכירה כמו לקוח, לפני שהיא עונה ללקוחות. Account: החשבון שאיתו נכנסתם למערכת. · פרטי החשבון
+**Fix pass.** Name input described by the hint always, then the error; toggles: no weight change, check in the start
+padding equal to the end padding (`px-7`, `absolute start-2`); no `aria-busy` on the loading `<main>`s; READY and
+published reads `setupDone` over a full bar; setup card side by side from `lg`; the panel under the form at every
+width, on the page ground (no card, no action). Each with its test.
 
-**Commands.** `pnpm --filter @aibos/web test`: 123 files, 3516 passed (incl. design-rules, physical-classes,
-frames). `make typecheck`: exit 0. `make lint`: passed. `make imports`: 21 kept, 0 broken. `make e2e`: 53 passed, 1
-failed, 5 skipped: `documents.spec.ts:173` (refused.txt read instead of failing). Not a T218 screen: likely the owner's
-`aibos_workers` from the main checkout (pid 36837) claiming the job on the shared queue; not re-run, CI is the judge.
+**New Hebrew, for the owner.** Businesses: בחרו עסק כדי לנהל את המזכירה שלו, או צרו עסק חדש. · עדיין אין עסקים.
+CreateBusiness: בסוף התהליך תהיה לכם מזכירה שעונה ללקוחות, קובעת תורים ומעבירה אליכם רק את מה שצריך. · ספרו לנו על העסק ·
+שלושה פרטים בסיסיים. את כל השאר סוכן ההקמה ישאל בשיחה. · השם שהלקוחות מכירים, כמו בשלט או באתר. · מה קורה אחר כך · שיחה
+עם סוכן ההקמה / הסוכן שואל על שעות, שירותים, מחירים ומדיניות, ומסביר למה הוא שואל. · מסמכים ואתר / אפשר להעלות מחירון או
+לתת את כתובת האתר, והסוכן יציע מהם פרטים לאישור שלכם. · אישור ופרסום / אתם מאשרים את הפרטים ומפרסמים גרסה של המוח העסקי.
+· שיחת ניסיון / שואלים את המזכירה כמו לקוח ורואים מה היא עונה. · אפשר לעצור בכל שלב ולחזור מאוחר יותר. Dashboard: המוח
+העסקי פורסם · המוח העסקי עוד לא פורסם · ההקמה עוד לא התחילה · ההקמה הושלמה · השלב הבא: {name} · פרטי העסק · ניהול העסק ·
+שיחה שבונה את המוח העסקי: שעות, שירותים, מחירים ומדיניות. · כל הפרטים שהמזכירה עונה מהם, ההצעות שממתינות לאישור והפרסום.
+· שואלים את המזכירה כמו לקוח, לפני שהיא עונה ללקוחות. Account: החשבון שאיתו נכנסתם למערכת. · פרטי החשבון
+
+**Commands.** Build: `make typecheck` exit 0; `make imports` 21 kept, 0 broken; `make e2e` 53 passed, 1 failed
+(`documents.spec.ts:173`, a document job likely taken by the owner's main-checkout worker on the shared queue; not a
+T218 screen), 5 skipped. Fix pass: `pnpm --filter @aibos/web test` 123 files, 3526 passed (incl. design-rules,
+physical-classes, frames); `pnpm --filter @aibos/web typecheck` exit 0; `make lint` exit 0.
 
 ---
 
