@@ -163,9 +163,17 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   alone; three actions (approve, edit and approve, reject). The groups are prices (what states a price), hours and
   policies, each marked "חשוב במיוחד", and the rest. "אישור נבחרים" is a bar at the bottom of the list, there while
   something is chosen, and not in the page's header: the list is long, and the header is then out of sight.
-- **Conflict card:** both values side by side, each with its source and a quoted excerpt, the
-  chosen one marked, then "what happens after approval". T201 has the suggestions side by side, each with its own actions; picking one for
-  all is T209.
+- **Conflict card (built, T209; `components/conflict-card.tsx`):** one card for every set of suggestions that differ and for every lone
+  suggestion that replaces a known value. Each distinct value appears once as a radio row, with all its sources under it
+  ("נמצא גם ב־"): the source's name and place, the quoted excerpt, and its date with its kind ("תאריך המסמך", shown as month
+  and year, or "נקרא ב־"). When the set is about a Brain entry the Brain's value is the first row ("במוח העסקי עכשיו", with its
+  origin, or "הוזן על ידך ב־{date}"). Nothing is chosen at first, nothing is marked "newer", and the one button
+  ("אישור הערך שנבחר", "להשאיר את מה שכתוב" when the Brain's row is chosen) is off until a row is. "ערך אחר" opens the edit page of
+  one suggestion of the set, which lists the others. A value that is not a whole entry has no radio. The line "אצל המזכירה
+  שום דבר לא משתנה עד הפרסום" is in the hint; the canvas's "המזכירה לא תענה ... עד שתבחרו" and the out-of-date footnote are left out.
+  A viewer sees the card with no control. The same fact found twice is one row (not two), and a near name is a question on
+  the line ("אולי זה אותו שירות?", "זה אותו שירות" or "שירות נפרד"); a description that names another amount than the price
+  has "כדאי לבדוק". The page, the tab and the sidebar count a card or a merged line once.
 - **Action in a transcript:** a line between bubbles saying what the receptionist did, a status
   pill (הצליח / failure), and a collapsed "פרטים טכניים" with the tool call in IBM Plex Mono.
 - **Checklist with status:** gate checks and simulation checks, each with a pass / warning /

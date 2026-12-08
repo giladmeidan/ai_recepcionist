@@ -26,7 +26,9 @@ from aibos_api.modules.proposals.rules import (
     KnownEntries,
     Suggested,
     disagreements,
+    duplicates,
     foresee,
+    similar_names,
 )
 from aibos_api.modules.proposals.suggest import Confidence, DateKind, Suggestion
 
@@ -86,8 +88,10 @@ def of_case(every: list[Suggested], name: str) -> list[Suggested]:
 
 def test_the_file_has_about_a_dozen_and_every_one_is_a_valid_suggestion() -> None:
     suggestions = demo_salon.load_suggestions(TODAY)
-    assert len(suggestions) == 12
+    assert len(suggestions) == 15
     assert set(CASES) == {
+        "near_name",
+        "found_twice",
         "new_service",
         "filled_field",
         "replaced_price",
@@ -104,6 +108,8 @@ def test_every_case_is_what_it_claims_by_the_rules_on_the_demo_salon() -> None:
     known = salon_entries()
     every = waiting()
     differ = disagreements(known, every)
+    same = duplicates(known, every)
+    near = similar_names(known, every)
     for one in every:
         assert not known.says(one)  # none is what the Brain already holds
 
@@ -111,7 +117,7 @@ def test_every_case_is_what_it_claims_by_the_rules_on_the_demo_salon() -> None:
         return foresee(known, one).blocks
 
     def fits_bulk(one: Suggested) -> bool:
-        return not own_blocks(one) and not differ[one.id]
+        return not own_blocks(one) and not differ[one.id] and not near[one.id]
 
     # Whole, new, alone: a new service, a staff member, a question, two policy topics,
     # a dated day. Each is a new entry in the Brain.
@@ -148,12 +154,29 @@ def test_every_case_is_what_it_claims_by_the_rules_on_the_demo_salon() -> None:
     assert not own_blocks(one) and not own_blocks(other)
     assert not fits_bulk(one) and not fits_bulk(other)
 
-    # At least six may go together; the only ones that may not are those three.
+    # A near name of the Brain's (T209): no entry of its own name, so it is a new
+    # entry unless the owner links it; the screen asks "maybe the same?" and it is
+    # never in bulk.
+    (close,) = of_case(every, "near_name")
+    assert known.target(close).entry is None and not differ[close.id]
+    assert [(n.type, n.name) for n in near[close.id]] == [("entry", "תספורת גבר")]
+    assert not own_blocks(close) and not fits_bulk(close)
+
+    # The same fact in both sources (T209): one line, decided together, fit for bulk.
+    first, second = of_case(every, "found_twice")
+    assert first.match_key == second.match_key and known.target(first).entry is None
+    assert same[first.id] == [second.id] and same[second.id] == [first.id]
+    assert not differ[first.id] and not near[first.id]
+    assert fits_bulk(first) and fits_bulk(second)
+    assert all(not same[one.id] for one in every if one not in (first, second))
+
+    # At least six may go together; the only ones that may not are those four.
     assert sum(fits_bulk(one) for one in every) >= 6
     assert {one.id for one in every if not fits_bulk(one)} == {
         replaced.id,
         one.id,
         other.id,
+        close.id,
     }
 
 
@@ -209,7 +232,7 @@ def test_the_sources_are_sample_ones_and_vary_the_way_real_ones_do() -> None:
         if one.source_date_kind is DateKind.READ:
             assert one.source_date == TODAY
         if one.source_date_kind is DateKind.DOCUMENT:
-            assert one.source_date == datetime.date(2026, 11, 15)
+            assert one.source_date == datetime.date(2026, 11, 1)
     assert {one.source.value for one in suggestions} == {"website", "file"}
     assert {one.confidence for one in suggestions} == {
         Confidence.HIGH,

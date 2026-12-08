@@ -11,6 +11,23 @@ and what it inferred through `proposals/suggest.py` from `onboarding/inferred.py
 The one exception is the "owner said none" record (`brain_nones`): written and undone through `proposals/owner.py` with
 an audit event each way, it leaves no `proposals` row (ADR-025, decision 4).
 
+T209, 8 December 2026 (settling a disagreement; no migration, as decision 6 said). (a) **Link**: `POST /proposals/{id}/link`
+(owner and administrator; one open suggestion of a service or an employee; body `entry_id` or `proposal_id`) moves the
+suggestion's `entry_id` and `match_key` onto that entry, or onto the other suggestion's key, with the audit action
+`proposal.linked`. It is the only place a near name becomes a target (decision 10 stands: an approval never renames, and
+`rules.target` never uses near names); "not the same" stores nothing. (b) **Settle**: approve, approve edited and reject take
+`also_close` (the ids of the set's other suggestions the person was shown, at most 50). In one transaction the chosen is
+applied as before, then each other is approved with no change when the Brain now says all of it, else marked
+`rejected` by the person, never `superseded` (the owner's answer to the brief's Q2, 2026-12-08: this note replaces the
+guess "marks `superseded`" in decision 6). So reading the same old file again does not raise the same disagreement, as a
+rejected value is not suggested again from a file or a website (ADR-026). Each row has its audit event naming the chosen
+(`chosen`, or `none` when the Brain's value was kept; that check sends the entry's `updated_at`). (c) **Duplicates and near
+names are computed live, never stored** (`proposals/rules.py`, `similar.py`): open suggestions about the same key or entry
+with the same fields and values list each other in `same_as` and are one line, decided together; a service or employee
+suggestion with no entry of its exact name lists the entries and other suggestions whose name is near its own in `similar`,
+and is never in bulk (`similar_name`). The model matches no names (a page's text could steer which entry a fact is about):
+what code misses ("צבע שורשים" and "צביעת שורשים") is counted by `make eval EVAL_ARGS="--set conflicts"` for T212.
+
 T206, 6 December 2026 (ADR-026): the job's grants the note in Decision 3's migration promised are in `20261206100000_knowledge_sources.sql`: INSERT of named columns (no `status`, `created_by`, `decided_by`, `before`, `after`), UPDATE of `status` and `decided_at` only, SELECT; and `proposals.note`. The job's two policies are narrower than ADR-020's one shape (ADR-026 decision 4): INSERT only from `file` or `website`, `proposed`, no person; UPDATE only of an open such row, only to `superseded`. `owner` as a source is also impossible by the checks (a row that is not `approved` or `undone`). The job's `created_by` default is `auth.uid()` spelled with `pg_catalog` names.
 
 ## Context
