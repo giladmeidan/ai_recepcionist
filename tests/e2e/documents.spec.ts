@@ -52,6 +52,15 @@ function ui(page: Page, locale: Locale = "he") {
   };
 }
 
+// T221: the setup's sources step folds the list of sources (closed, under its title and count); the rows are in it.
+async function unfold(page: Page, locale: Locale = "he") {
+  const fold = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: d("listTitle", undefined, locale) }) });
+  await fold.locator("summary").click();
+  await expect(fold).toHaveAttribute("open", "");
+}
+
 // Opens the file chooser the way a keyboard does (focus the button, press Enter) and gives it the file.
 async function pick(
   page: Page,
@@ -220,6 +229,7 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
     page.getByRole("list", { name: he("Setup.stepsLabel") }).locator('[aria-current="step"]'),
   ).toContainText(he("Setup.steps.sources"));
   await expect(page.getByText(he("Setup.stepText.sources"))).toBeVisible();
+  await unfold(page);
   await expect(view.row("salon_chrome.pdf")).toContainText(d("status.done"));
   await refused(
     page,
@@ -292,6 +302,7 @@ test("documents: a viewer sees the list and no upload, on the tab and in the set
   ]) {
     await page.goto(where);
     const view = ui(page);
+    if (where.endsWith("/setup")) await unfold(page);
     await expect(view.row("salon_chrome.pdf")).toContainText(d("status.done"));
     await expect(view.upload).toHaveCount(0);
     await expect(view.input).toHaveCount(0);

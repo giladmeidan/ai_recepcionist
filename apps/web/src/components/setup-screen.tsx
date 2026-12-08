@@ -840,6 +840,7 @@ function StepNote({
             timeZone={timeZone}
             website={website}
             onChange={onSources}
+            foldList
           />
         </div>
       );

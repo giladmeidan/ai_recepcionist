@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { Alert, Button, buttonVariants, Card, cn, EmptyState } from "@aibos/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  buttonVariants,
+  Card,
+  ChevronDownIcon,
+  cn,
+  EmptyState,
+} from "@aibos/ui";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
@@ -213,6 +222,7 @@ export function SourcesPanel({
   timeZone,
   website = "",
   onChange,
+  foldList = false,
 }: {
   businessId: string;
   // The list as the server read it; null when it could not be read.
@@ -227,6 +237,9 @@ export function SourcesPanel({
   website?: string;
   // Told every time the list changes, so the setup chat can say what a reading found (T207).
   onChange?: (sources: SourceView[]) => void;
+  // Fold the list, closed, under its title and count (T221: the setup's sources step, where the chat says what each
+  // reading found; on a phone the rows would push the chat ~1,600 px down). What the rows do is the same inside.
+  foldList?: boolean;
 }) {
   const t = useTranslations("Documents");
   const w = useTranslations("Website");
@@ -338,6 +351,17 @@ export function SourcesPanel({
     });
   }
 
+  const rows = (sources ?? []).map((source) => (
+    <SourceRow
+      key={source.id}
+      source={source}
+      reviewHref={reviewHref}
+      timeZone={timeZone}
+      onReadAgain={uploads ? readAgain : undefined}
+      again={again?.id === source.id ? again : null}
+    />
+  ));
+
   return (
     <section aria-labelledby="documents-title" className="flex flex-col gap-4">
       <Card className="flex flex-col gap-3">
@@ -429,6 +453,19 @@ export function SourcesPanel({
         <Card className="p-0">
           <EmptyState icon={<FileIcon />} title={t("empty")} titleAs="p" />
         </Card>
+      ) : foldList ? (
+        <details className="group/list rounded-xl border bg-card shadow-xs">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-5 py-3 [&::-webkit-details-marker]:hidden">
+            <span className="text-h3">{t("listTitle")}</span>
+            <Badge tone="neutral" className="min-w-5.5 justify-center rounded-full tabular-nums">
+              <bdi dir="ltr">{sources.length}</bdi>
+            </Badge>
+            <ChevronDownIcon className="ms-auto shrink-0 text-muted-foreground group-open/list:rotate-180" />
+          </summary>
+          <ul aria-label={t("listLabel")} className="flex flex-col divide-y border-t">
+            {rows}
+          </ul>
+        </details>
       ) : (
         <div className="flex flex-col gap-2">
           <h2 className="text-h3">{t("listTitle")}</h2>
@@ -436,16 +473,7 @@ export function SourcesPanel({
             aria-label={t("listLabel")}
             className="flex flex-col divide-y rounded-xl border bg-card shadow-xs"
           >
-            {sources.map((source) => (
-              <SourceRow
-                key={source.id}
-                source={source}
-                reviewHref={reviewHref}
-                timeZone={timeZone}
-                onReadAgain={uploads ? readAgain : undefined}
-                again={again?.id === source.id ? again : null}
-              />
-            ))}
+            {rows}
           </ul>
         </div>
       )}
