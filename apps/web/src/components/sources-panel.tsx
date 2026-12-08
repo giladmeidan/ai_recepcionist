@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { Button, buttonVariants, Card, cn } from "@aibos/ui";
+import { Alert, Button, buttonVariants, Card, cn, EmptyState } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
@@ -31,7 +31,8 @@ import { WebsiteForm } from "./website-form";
 
 // The documents and websites of a business (T206, T207): the button that uploads a document, the form that has a website
 // read, and the list with what reading each found. It is the
-// same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The file goes to the relay
+// same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The list is one card with a hairline
+// between its rows (design system §14), not a card per row. The file goes to the relay
 // (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
 // name is a file name: plain text in a direction of its own, never markup or a link.
 const TONE = {
@@ -122,56 +123,68 @@ export function SourceRow({
           })
       : null;
   return (
-    <li>
-      <Card className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-          <div className="min-w-0">
-            <p className="text-sm">{nameOf(source.name)}</p>
-            <p className="text-small text-muted-foreground">
-              {website && w("type")}
-              {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
-              {(website || type !== null) && " · "}
-              {t("pages", { count: source.pages })}
-              {read !== null && ` · ${read}`}
-            </p>
-          </div>
-          <StatusPill tone={TONE[source.status]}>{t(`status.${source.status}`)}</StatusPill>
+    <li className="flex flex-col gap-2 px-5 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="min-w-0">
+          <p className="text-sm">{nameOf(source.name)}</p>
+          <p className="text-small text-muted-foreground">
+            {website && w("type")}
+            {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
+            {(website || type !== null) && " · "}
+            {t("pages", { count: source.pages })}
+            {read !== null && ` · ${read}`}
+          </p>
         </div>
-        <ul className="flex flex-col gap-0.5 text-small text-muted-foreground">
-          {lines.map((line, index) => (
-            <li key={index}>{line}</li>
-          ))}
-        </ul>
-        {source.status === "done" && source.suggested_count > 0 && (
-          <a
-            href={reviewHref}
-            className={cn(buttonVariants({ variant: "secondary" }), "self-start")}
+        <StatusPill tone={TONE[source.status]}>{t(`status.${source.status}`)}</StatusPill>
+      </div>
+      <ul className="flex flex-col gap-0.5 text-small text-muted-foreground">
+        {lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+      {source.status === "done" && source.suggested_count > 0 && (
+        <a href={reviewHref} className={cn(buttonVariants({ variant: "secondary" }), "self-start")}>
+          {t("found.review")}
+        </a>
+      )}
+      {onReadAgain !== undefined && canReadAgain(source) && (
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-disabled={again?.busy === true}
+            className={cn("self-start", again?.busy === true && "opacity-50")}
+            onClick={() => {
+              if (again?.busy !== true) onReadAgain(source);
+            }}
           >
-            {t("found.review")}
-          </a>
-        )}
-        {onReadAgain !== undefined && canReadAgain(source) && (
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-disabled={again?.busy === true}
-              className={cn("self-start", again?.busy === true && "opacity-50")}
-              onClick={() => {
-                if (again?.busy !== true) onReadAgain(source);
-              }}
-            >
-              {again?.busy === true ? w("sending") : w("readAgain")}
-            </Button>
-            {again !== null && !again.busy && (
-              <p role="alert" className="text-small text-destructive wrap-anywhere">
-                {w(`refusal.${again.reason}`, { count: DAILY_UPLOAD_CAP })}
-              </p>
-            )}
-          </>
-        )}
-      </Card>
+            {again?.busy === true ? w("sending") : w("readAgain")}
+          </Button>
+          {again !== null && !again.busy && (
+            <p role="alert" className="text-small text-destructive wrap-anywhere">
+              {w(`refusal.${again.reason}`, { count: DAILY_UPLOAD_CAP })}
+            </p>
+          )}
+        </>
+      )}
     </li>
+  );
+}
+
+// A page, for the empty list (decorative: the empty state's tile hides it from a screen reader).
+function FileIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h4" />
+    </svg>
   );
 }
 
@@ -328,7 +341,7 @@ export function SourcesPanel({
   return (
     <section aria-labelledby="documents-title" className="flex flex-col gap-4">
       <Card className="flex flex-col gap-3">
-        <h2 id="documents-title" className="text-base font-medium">
+        <h2 id="documents-title" className="text-h3">
           {t("title")}
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -347,6 +360,7 @@ export function SourcesPanel({
             />
             <Button
               type="button"
+              variant="secondary"
               aria-disabled={busy}
               className={cn(busy && "opacity-50")}
               onClick={() => {
@@ -389,28 +403,39 @@ export function SourcesPanel({
         {announce}
       </div>
       {pollFailed && sources !== null && (
-        <Card className="flex flex-col items-start gap-3">
-          <p role="alert" className="text-sm">
-            {t("pollFailed")}
-          </p>
-          <Button type="button" variant="secondary" onClick={retry}>
-            {t("retry")}
-          </Button>
-        </Card>
+        <Alert
+          tone="warning"
+          actions={
+            <Button type="button" variant="secondary" onClick={retry}>
+              {t("retry")}
+            </Button>
+          }
+        >
+          <p role="alert">{t("pollFailed")}</p>
+        </Alert>
       )}
       {sources === null ? (
-        <Card className="flex flex-col items-start gap-3">
-          <p className="text-sm">{t("listError")}</p>
-          <Button type="button" variant="secondary" onClick={retry}>
-            {t("retry")}
-          </Button>
-        </Card>
+        <Alert
+          tone="danger"
+          actions={
+            <Button type="button" variant="secondary" onClick={retry}>
+              {t("retry")}
+            </Button>
+          }
+        >
+          <p>{t("listError")}</p>
+        </Alert>
       ) : sources.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        <Card className="p-0">
+          <EmptyState icon={<FileIcon />} title={t("empty")} titleAs="p" />
+        </Card>
       ) : (
         <div className="flex flex-col gap-2">
-          <h2 className="text-base font-medium">{t("listTitle")}</h2>
-          <ul aria-label={t("listLabel")} className="flex flex-col gap-2.5">
+          <h2 className="text-h3">{t("listTitle")}</h2>
+          <ul
+            aria-label={t("listLabel")}
+            className="flex flex-col divide-y rounded-xl border bg-card shadow-xs"
+          >
             {sources.map((source) => (
               <SourceRow
                 key={source.id}

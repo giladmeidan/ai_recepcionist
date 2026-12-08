@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button, buttonVariants, Card, cn } from "@aibos/ui";
+import { Badge, Button, buttonVariants, Card, cn } from "@aibos/ui";
 import type { AnyEntry } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import {
@@ -18,10 +18,16 @@ import {
   type RecordedNone,
 } from "../setup/view";
 import type { InterviewTurn } from "../setup/state";
+import {
+  AgentBubble as ChatAgentBubble,
+  OwnerBubble as ChatOwnerBubble,
+  OWNER_SIDE,
+} from "./chat-parts";
 import { EntryValue, useEntryName } from "./entry-value";
 
-// The pieces of the setup screen (T203), in the design's pattern (Setup.dc.html): the stepper, the agent's and the
-// owner's bubbles, what an answer recorded under it, and the Brain's panel beside the chat. Everything the owner or
+// The pieces of the setup screen (T203), in the design's pattern (Setup.dc.html) and the design system's look (T219):
+// the stepper, the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
+// it, and the Brain's panel beside the chat. Everything the owner or
 // the model wrote is TEXT (never markup), with `dir="auto"`. What was recorded is read from the turn's rows, never
 // from the model's words (decision 3).
 const TEXT = "whitespace-pre-line wrap-anywhere";
@@ -45,20 +51,22 @@ const CHECK = (
     strokeWidth="1.5"
     strokeLinecap="round"
     strokeLinejoin="round"
-    className="fill-none stroke-primary-foreground"
+    className="fill-none stroke-brand-foreground"
   >
     <path d="M3 8.5l3 3 7-7" />
   </svg>
 );
 
-// The plan's five states (D4: not the design's nine), the current one marked. Done ones carry a check. The line
+// The plan's five states (D4: not the design's nine), the current one marked. Done ones are cobalt with a check, the
+// current one navy with a ring and its name in the heavier weight, the upcoming ones muted with their number: never
+// told by colour alone. The line
 // between two steps is drawn only where the five fit in one row (the list's own width, a container query): a narrow
 // window wraps the steps with no line left hanging at the end of a row.
 export function Stepper({ state }: { state: OnboardingState }) {
   const t = useTranslations("Setup");
   const at = isStep(state) ? STEPS.indexOf(state) : -1;
   return (
-    <div className="@container rounded-xl border bg-card px-4.5 py-3.5">
+    <div className="@container rounded-xl border bg-card px-4.5 py-3.5 shadow-xs">
       <ol
         aria-label={t("stepsLabel")}
         className="flex list-none flex-wrap items-center gap-x-4 gap-y-2.5 @2xl:flex-nowrap @2xl:gap-x-2"
@@ -75,15 +83,15 @@ export function Stepper({ state }: { state: OnboardingState }) {
               <span
                 className={cn(
                   "flex items-center gap-2 text-small whitespace-nowrap",
-                  current ? "text-foreground" : "text-muted-foreground",
+                  current ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "flex size-5.5 shrink-0 items-center justify-center rounded-full text-xs",
-                    done && "bg-primary",
-                    current && "border-2 border-primary",
+                    "flex size-5.5 shrink-0 items-center justify-center rounded-full text-caption",
+                    done && "bg-brand",
+                    current && "border-2 border-primary font-semibold text-primary",
                     !done && !current && "border",
                   )}
                 >
@@ -97,7 +105,7 @@ export function Stepper({ state }: { state: OnboardingState }) {
                   data-connector=""
                   className={cn(
                     "hidden h-px min-w-3 flex-1 @2xl:block",
-                    done ? "bg-primary" : "bg-border",
+                    done ? "bg-brand" : "bg-border",
                   )}
                 />
               )}
@@ -111,23 +119,17 @@ export function Stepper({ state }: { state: OnboardingState }) {
 
 export function AgentBubble({ children }: { children: React.ReactNode }) {
   const t = useTranslations("Setup");
-  return (
-    <div className="flex max-w-[92%] flex-col gap-1 self-start sm:max-w-[82%]">
-      <span className="text-xs text-primary">{t("agent")}</span>
-      <div className="rounded-xl bg-secondary px-3.5 py-2.5 text-sm leading-[1.6]">{children}</div>
-    </div>
-  );
+  return <ChatAgentBubble name={t("agent")}>{children}</ChatAgentBubble>;
 }
 
 export function OwnerBubble({ text }: { text: string }) {
   const t = useTranslations("Setup");
   return (
-    <div className="max-w-[92%] self-end rounded-xl border border-accent-border bg-accent-faint px-3.5 py-2.5 text-sm leading-[1.6] sm:max-w-[78%]">
-      <span className="sr-only">{t("you")}: </span>
+    <ChatOwnerBubble who={t("you")}>
       <p dir="auto" className={TEXT}>
         {text}
       </p>
-    </div>
+    </ChatOwnerBubble>
   );
 }
 
@@ -322,11 +324,11 @@ export function Echo({
   return (
     <section
       aria-label={t("title")}
-      className="flex w-full max-w-[92%] flex-col gap-2 self-end rounded-xl border px-3 py-2.5 sm:max-w-[78%]"
+      className={cn("flex w-full flex-col gap-2 rounded-xl border bg-card px-3 py-2.5", OWNER_SIDE)}
     >
       {(changes.length > 0 || turn.nones.length > 0) && (
         <>
-          <h3 className="text-xs font-medium text-primary">{t("title")}</h3>
+          <h3 className="text-caption font-medium text-brand">{t("title")}</h3>
           <ul className="flex list-none flex-col gap-1.5 p-0">
             {changes.map((change) => (
               <ChangeItem key={change.changeId} change={change} undo={undo} />
@@ -342,7 +344,7 @@ export function Echo({
           {t("suggestions", { count: turn.suggestions })}{" "}
           <a
             href={suggestionsHref}
-            className="font-medium underline underline-offset-4 hover:text-primary-hover"
+            className="font-medium text-brand underline underline-offset-4 hover:text-brand-hover"
           >
             {t("suggestionsLink")}
           </a>
@@ -355,7 +357,8 @@ export function Echo({
   );
 }
 
-const TONE = { done: "bg-primary", partial: "bg-warning", empty: "bg-warning" } as const;
+// A group's bar: cobalt when the group is complete, amber otherwise (the count beside it says the same in numbers).
+export const BAR_TONE = { done: "bg-brand", partial: "bg-warning", empty: "bg-warning" } as const;
 // How many missing items the panel lists before "and N more", which opens the whole list.
 const MISSING_SHOWN = 8;
 
@@ -384,11 +387,11 @@ export function ReadinessPanel({
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-medium">{t("title")}</h2>
-          <span className="text-xs text-muted-foreground">{t("live")}</span>
+          <h2 className="text-h3">{t("title")}</h2>
+          <span className="text-caption text-muted-foreground">{t("live")}</span>
         </div>
         <p className="flex items-baseline gap-2">
-          <bdi dir="ltr" className="font-mono text-[32px] font-medium">
+          <bdi dir="ltr" className="text-h1 tabular-nums">
             {readiness.percent}%
           </bdi>
           <span className="text-small text-muted-foreground">{t("readiness")}</span>
@@ -403,13 +406,14 @@ export function ReadinessPanel({
                   <span>
                     {groups.has(group.group as never) ? groups(group.group as never) : ""}
                   </span>
-                  <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
+                  <bdi dir="ltr" className="text-caption text-muted-foreground tabular-nums">
                     {group.done}/{group.total}
                   </bdi>
                 </div>
-                <div aria-hidden="true" className="h-1.5 rounded-[3px] bg-muted">
+                <div aria-hidden="true" className="h-1.5 rounded-sm bg-muted">
                   <div
-                    className={cn("h-1.5 rounded-[3px]", TONE[tone])}
+                    data-tone={tone}
+                    className={cn("h-1.5 rounded-sm", BAR_TONE[tone])}
                     style={{ width: `${width}%` }}
                   />
                 </div>
@@ -419,7 +423,7 @@ export function ReadinessPanel({
         </ul>
       </Card>
       <Card className="flex flex-col gap-3">
-        <h2 className="text-[15px] font-medium">{t("missing")}</h2>
+        <h2 className="text-h3">{t("missing")}</h2>
         {missing.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("nothingMissing")}</p>
         ) : (
@@ -434,21 +438,17 @@ export function ReadinessPanel({
                 >
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     {label}
-                    {item.tier === "critical" && (
-                      <span className="inline-flex h-5.5 items-center rounded-sm bg-destructive-soft px-2 text-xs whitespace-nowrap text-destructive">
-                        {t("critical")}
-                      </span>
-                    )}
+                    {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
                     {item.status === "waiting" && (
                       <a
                         href={suggestionsHref}
-                        className="inline-flex min-h-11 items-center text-xs text-warning underline underline-offset-4 sm:min-h-0"
+                        className="inline-flex min-h-11 items-center text-caption text-brand underline underline-offset-4 hover:text-brand-hover sm:min-h-0"
                       >
                         {t("waiting")}
                       </a>
                     )}
                     {item.status === "missing" && session.skipped.includes(item.id) && (
-                      <span className="text-xs text-muted-foreground">{t("later")}</span>
+                      <span className="text-caption text-muted-foreground">{t("later")}</span>
                     )}
                   </span>
                   {why !== null && (
