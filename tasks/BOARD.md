@@ -26,6 +26,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Phase 2: approve each task's brief; optionally a real salon website to try T207 with locally; optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 | Upgrades: T214's Hebrew texts and email, its look and its defaults (sign in only, 10-minute code, a mail a minute), from [PR #102](https://github.com/giladmeidan/ai_recepcionist/pull/102) and `tasks/evidence/T214/`; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
 | Redesign (T216–T221): the Hebrew and English of the new pages, marked in each task's build log: the sign-in headline ("מונע בבינה מלאכותית" can read as "prevents"), the playground's empty title, the Brain's empty lines and the hours form's two "הערה"; and whether a signed-in owner on `/` goes to the businesses list (today: "המערכת בבנייה" with sign-in buttons), the raw time zone and user ID; keep or drop the lock icon in the password field (the mockup has none) | Wording and one redirect; nothing waits for it | open |
+| T209: thresholds for the `conflicts` eval (recommended in `tasks/T209-settle-conflicts.md`, Review, eval-engineer); the Hebrew of the conflict cards (the `Conflicts` block, and the notes under Review, UI/UX); try uploading `packages/eval-datasets/samples/dana-price-list.txt` on the demo salon after `make start` | T212 (thresholds); wording only | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -48,7 +49,6 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | verifying |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
 
@@ -149,3 +149,4 @@ How each task went is in its task file and pull request.
 | T218 | Businesses list as a structured list, the create-business form as a guided setup, the overview led by setup progress and the next step, and the account page, in the new look | 2026-12-08, pull request #110 |
 | T217 | The signed-out pages in the new look: sign-in, sign-up, recovery and home in AuthFrame (editorial headline, panel after the mockup, an SVG tower), segmented sign-in ways, field icons, the eye in the field, a chevron on submit, the 404 | 2026-12-08, pull request #111 |
 | T221 | The redesign checked: every route in Hebrew and English at phone, tablet and desktop; one primary per view, kit errors and cues everywhere, a full-height sidebar, the eye at the field's end, folded sources in setup, two-column setup from `lg`, an open create form, wrapping Brain tabs, shared icons in the kit | 2026-12-08, pull request #112 |
+| T209 | Settle a disagreement on "מוח עסקי": values that differ are one card with each value's sources, quotes and dates, the owner picks one and the rest close; a fact found twice is one line; near names ask "אולי זה אותו שירות?"; a price against an amount in the description warns; a file's own date shown when code confirms it (prompt `document-extract-v3`); `make eval EVAL_ARGS="--set conflicts"` | 2026-12-08, pull request #113 |

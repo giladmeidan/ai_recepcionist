@@ -13,6 +13,20 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T209** `ai` · *T212 decides, from the `conflicts` eval's "names the code misses"*
+
+  A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
+  of T209: a second prompt change, the Brain's names in every extraction call, and a page could steer which entry a fact is about.
+
+- **T209** `ui` · *when sources are read again on a schedule or on request (KA-10)*
+
+  Remember a person's "the same" / "not the same" answer across readings; today a new reading of the same page asks again.
+
+- **T209** `ui` · *if the owner asks for it*
+
+  The canvas's conflict question with choice buttons inside the setup chat (owner, 2026-12-08: left out of T209); the
+  chat's link to the suggestions leads to the cards.
+
 - **T216** `ui` · *the first task that uses `Dialog` or `ConfirmDialog` (T217 to T220)*
 
   A Playwright check of the kit's dialog: `showModal`, Escape calls `onClose`, a busy ConfirmDialog ignores Escape,

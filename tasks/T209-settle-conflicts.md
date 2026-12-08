@@ -328,6 +328,10 @@ Definition of done (applies: every task, `ai`, `ui`)
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- What works: on "מוח עסקי", values that differ are one card (each value once, its sources, quotes and dates, the Brain's value an option); the owner picks one and the rest close in one step; the same fact found twice is one line; a near name asks "אולי זה אותו שירות?" and links the whole line; a price that differs from an amount in the description warns; a file's own date ("מעודכן לנובמבר 2026") is shown as month and year when code confirms it. No migration.
+- Evidence: CI green on the merged commit; panel of five, 4 majors fixed (`Fix pass`); verifier 12 of 13 criteria pass, AC12 all but the live upload of the sample file (this worktree had no key, and the owner's `make start` worker shares the queue); the upload path is proven by the replayed price-list cassette.
+- Paid runs (Haiku, orchestrator): cassettes $0.004; documents $0.071 then $0.076; websites $0.026; conflicts $0.015 then $0.014. About $0.21 in all.
+- For the owner: thresholds for `conflicts` (eval-engineer's recommendation in Review; no `conflicts.thresholds.json` yet); the Hebrew of the `Conflicts` block and the UI/UX "note, for the owner", plus "הוזן על ידך" shown to a viewer; the websites case `links-menus-and-queries` now 2 of 3 in its baseline (judged noise).
+- Pull request: #113
+- Added to `BEFORE_PILOT.md`: "same / not the same" remembered across readings; a model name matcher (T212 decides); the conflict question in the setup chat.
+- Docs, rules or skills changed because of what we learned: ADR-024 and ADR-026 dated notes, `docs/design/README.md` (conflict card as built), `docs/runbooks/review-suggestions.md`, `CLAUDE.md` (`--set conflicts`). Process: two orchestrators in two lanes worked without a collision; the redesign lane's audit notes on T209's files came by message and were fixed here.
