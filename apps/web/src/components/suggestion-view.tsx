@@ -34,9 +34,9 @@ export function SuggestionView({
   return (
     <Frame title={<bdi>{name}</bdi>} text={t("pageHint")} details={details}>
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card className="min-w-0 p-4 sm:p-5">
+        <Card className="min-w-0">
           <div className="mb-4 flex items-start justify-between gap-3">
-            <h2 className="text-base font-medium">{t("found")}</h2>
+            <h2 className="text-h3">{t("found")}</h2>
             <SuggestionPill one={one} />
           </div>
           <SuggestionContent one={one} name={name} edits={edits} onPage />

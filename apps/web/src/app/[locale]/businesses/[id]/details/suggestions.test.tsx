@@ -79,7 +79,7 @@ const text = (out: string) => out.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 const draw = async (locale: "he" | "en" = "he") => {
   const page = { params: Promise.resolve({ locale, id: ID }), searchParams: Promise.resolve({}) };
   const out = html(locale, await DetailsPage(page));
-  expect(out).toMatch(/<a href="[^"]*\/details" aria-current="page"/);
+  expect(out).toMatch(/<a data-slot="tab" aria-current="page" [^>]*href="[^"]*\/details"/);
   return /<section aria-labelledby=.*?<\/section>/s.exec(out)?.[0] ?? "";
 };
 const list = async (ones: object[], role?: string) => {
@@ -265,7 +265,7 @@ describe("the suggestions that wait", () => {
     const card = conflicts(out)[0]!;
     expect(text(card.slice(card.indexOf("<h3")))).toMatch(/^\|סתירה\|קיצוץ קצוות\|/);
     expect(out.indexOf('data-slot="card"')).toBeLessThan(out.indexOf('class="group/group'));
-    expect(out.match(/<li class="flex min-w-0 flex-col gap-3 rounded-tile/g)).toHaveLength(2);
+    expect(out.match(/<li class="flex min-w-0 flex-col gap-3 rounded-lg/g)).toHaveLength(2);
     expect(text(cards(out)[0]!)).toContain("|מחירים|חשוב במיוחד|הצעה אחת|");
     const all = ["a", "button", "input"].flatMap((tag) => names(out, tag));
     expect(all).toContain("אישור: קיצוץ קצוות, הצעה 1 מתוך 3");

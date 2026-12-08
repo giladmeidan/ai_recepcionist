@@ -63,8 +63,6 @@ migration slot from a phase task without the owner's word.
 |---|---|---|---|---|---|---|
 | T217 | **Sign in on the new page.** The mockup's split composition for sign-in, sign-up, recovery, home, 404 and error pages | fast | `ui` | T216 | auth screens and their components | todo |
 | T218 | **Pick and create a business, see its overview.** Businesses list, create business, dashboard, account in the new look | fast | `ui` | T216 | businesses, account and dashboard screens | todo |
-| T219 | **Set up with the agent and chat with the receptionist in the new look.** Setup, sources, playground | fast | `ui` | T216 | setup, sources and playground screens | todo |
-| T220 | **Keep the Brain in the new look.** "מוח עסקי" and its section, entry and suggestion pages | fast | `ui` | T216 | Brain screens and their forms | todo |
 | T221 | **Check it all.** UX pass over every route, Hebrew and English, phone and desktop; fixes; the design-system doc checked | fast | `ui` | T217–T220 | any screen file, `docs/design-system.md` | todo |
 
 Redesign (owner, 2026-12-08): T216 merges first; T217 to T220 then run side by side (disjoint files, the plan lists them);
@@ -149,3 +147,5 @@ How each task went is in its task file and pull request.
 | T215 | Continue with Google on sign-in and sign-up: a new account or the existing one with the same address, through Auth's Google provider (ADR-028); shown only when the owner's Google client is in `.env`. The owner's real try (criterion 11) waits for the stack restart | 2026-12-07, pull request #103 |
 | T207 | Have the website read: "קריאת אתר" in the setup's מקורות step and on "מוח עסקי" → "מקורות"; the worker reads the owner's site only (public addresses checked at connect, 20 pages, 60 requests, robots.txt), suggestions with the page and quote, the setup chat says what each source found, stalled jobs run again (T066), a local demo site (ADR-027) | 2026-12-07, pull request #101 |
 | T216 | The new look everywhere: light navy-and-cobalt tokens, Inter and Heebo, the two-facet logo and favicon, the kit in `packages/ui` (buttons, fields, badge, alert, tabs, segmented control, dialog, empty state, skeleton, page header), the sidebar and header, AuthFrame, `docs/design-system.md` (ADR-029) | 2026-12-08, pull request #107 |
+| T219 | Setup agent, sources and playground chat in the new look: one shared chat (bubbles, action lines, composer), the stepper, readiness bars cobalt and amber, sources as one card | 2026-12-08, pull request #109 |
+| T220 | The Business Brain in the new look: version bar and draft banner, counters, kit tabs, waiting suggestions (conflicts first, folded groups, sticky bulk bar), the facts table that scrolls in its box on a phone with a sticky name column, changes and undo, the section, entry and suggestion forms on kit fields; status pills are the kit Badge | 2026-12-08, pull request #108 |

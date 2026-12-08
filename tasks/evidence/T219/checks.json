@@ -1,0 +1,254 @@
+[
+ {
+  "name": "demo-setup",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "demo-setup",
+  "locale": "he",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "demo-setup",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "demo-setup",
+  "locale": "en",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "demo-setup",
+  "locale": "en",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "demo-setup",
+  "locale": "en",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "he",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "en",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "en",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-empty",
+  "locale": "en",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-0-not-started",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-0-not-started",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "he",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "en",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "en",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-1-discovery",
+  "locale": "en",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "he",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "en",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "en",
+  "width": 768,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-2-sources",
+  "locale": "en",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-3-review",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-3-review",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-4-preferences",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-4-preferences",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-5-ready",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "setup-5-ready",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-never-published",
+  "locale": "he",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-never-published",
+  "locale": "he",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-never-published",
+  "locale": "en",
+  "width": 390,
+  "overflow": 0,
+  "small": []
+ },
+ {
+  "name": "playground-never-published",
+  "locale": "en",
+  "width": 1440,
+  "overflow": 0,
+  "small": []
+ }
+]

@@ -2,12 +2,11 @@
 
 import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants, Card, Checkbox, cn } from "@aibos/ui";
+import { Alert, type AlertTone, buttonVariants, Card, Checkbox, cn, EmptyState } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
 import { BULK_MAX, CONFLICTS, type Group } from "../business/suggestions";
-import { BOX } from "./status-cue";
 import { StatusPill } from "./status-pill";
 import { SubmitButton } from "./submit-button";
 
@@ -19,8 +18,9 @@ import { SubmitButton } from "./submit-button";
 // One suggestion. `pill` and `content` are made on the server (`waiting-suggestions.tsx`).
 type Row = {
   id: string;
-  // Its name, which no other on the page has.
+  // Its name, which no other on the page has: as text, and drawn with only the entry's name in a direction of its own.
   title: string;
+  shown: React.ReactNode;
   // What an approval says it was shown.
   seen: string;
   // It can be approved as it is; else only after something is filled in.
@@ -46,7 +46,7 @@ export type GroupRows = {
 
 // What opens for the keyboard beside the box that was ticked last: from there the bar can be a whole list away.
 const TO_CHOSEN =
-  "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:start-5 focus-visible:top-full focus-visible:z-20 focus-visible:h-11 focus-visible:bg-background focus-visible:px-4.5";
+  "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:start-5 focus-visible:top-full focus-visible:z-dropdown focus-visible:h-11 focus-visible:bg-background focus-visible:px-4.5";
 
 const START: DecisionState = { status: "idle" };
 const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
@@ -63,7 +63,30 @@ const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
 
 const rowsOf = ({ sets }: GroupRows) => sets.flatMap((set) => set.rows);
 
-function Message({ state, titles }: { state: DecisionState; titles: Map<string, string> }) {
+// The tone of what came of a decision: a success (the kit's check mark) only when everything asked went through; some
+// or none of many approved is a warning; one that was already handled, or a rejection, is news; a refusal is danger.
+export function toneOf(state: Exclude<DecisionState, { status: "idle" }>): AlertTone {
+  switch (state.status) {
+    case "kept":
+    case "manyKept":
+      return "danger";
+    case "approved":
+      return "success";
+    case "many":
+      return state.approved > 0 && state.notApproved.length === 0 ? "success" : "warning";
+    case "decided":
+    case "rejected":
+      return "info";
+  }
+}
+
+function Message({
+  state,
+  titles,
+}: {
+  state: DecisionState;
+  titles: Map<string, React.ReactNode>;
+}) {
   const t = useTranslations("Suggestions");
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => message.current?.focus(), [state]);
@@ -72,16 +95,13 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
   // What stayed in the list, by name. One that was decided elsewhere is not there any more.
   const stayed = state.status === "many" ? state.notApproved : [];
   const named = stayed.filter(({ id }) => titles.has(id));
+  // The kit's alert in the tone of the answer (`toneOf`). It is said by getting the focus, so it has no role of its own.
   return (
-    <div
-      ref={message}
-      tabIndex={-1}
-      className={cn("scroll-mt-24", refused ? "text-sm font-medium text-destructive" : BOX)}
-    >
+    <Alert ref={message} tabIndex={-1} tone={toneOf(state)} className="scroll-mt-24">
       {refused ? (
-        t(`problems.${state.problem}`)
+        <p>{t(`problems.${state.problem}`)}</p>
       ) : state.status !== "many" ? (
-        t(state.status)
+        <p>{t(state.status)}</p>
       ) : (
         <>
           <p>{t("approvedMany", { count: state.approved })}</p>
@@ -92,7 +112,7 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
                 {named.map(({ id, reason }) => (
                   <li key={id} className="wrap-anywhere">
                     {t.rich("stayedLine", {
-                      name: () => <bdi>{titles.get(id)}</bdi>,
+                      name: () => titles.get(id),
                       reason: t(`reasons.${reason}`),
                     })}
                   </li>
@@ -105,7 +125,7 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
           )}
         </>
       )}
-    </div>
+    </Alert>
   );
 }
 
@@ -136,6 +156,20 @@ function Chevron({ className }: { className: string }) {
     </svg>
   );
 }
+
+// The icon of an empty list: nothing waits, everything was decided. Decorative.
+const CHECKS = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M4 7.5l2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M13 8h7M13 16h7" />
+  </svg>
+);
 
 // What opens a `<details>` here: a row of 44 px at least, with no marker of the platform's own.
 const SUMMARY =
@@ -206,7 +240,7 @@ export function WaitingList({
   // Where the message is: in its suggestion while that is still listed, else after the one that was before it, and
   // above the list when the whole group went or it is about many.
   const state = answer.status === "idle" ? arrived : answer;
-  const titles = new Map(groups.flatMap(rowsOf).map((row) => [row.id, row.title]));
+  const titles = new Map(groups.flatMap(rowsOf).map((row) => [row.id, row.shown]));
   const message = state.status !== "idle" && <Message state={state} titles={titles} />;
   const about = "id" in state ? state : null;
   const inRow = about !== null && titles.has(about.id);
@@ -289,11 +323,9 @@ export function WaitingList({
 
   // A suggestion that differs from others: all of it, side by side with them, as in the design's conflict card.
   const option = (one: Row, inGroup: GroupRows) => (
-    <li key={one.id} className="flex min-w-0 flex-col gap-3 rounded-tile border bg-background p-4">
+    <li key={one.id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-4">
       <div className="flex items-start gap-x-3">
-        <p className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
-          <bdi>{one.title}</bdi>
-        </p>
+        <p className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{one.shown}</p>
         {one.pill}
       </div>
       {one.content}
@@ -303,15 +335,18 @@ export function WaitingList({
 
   // One suggestion on its own: a line that opens to all of it.
   const line = (one: Row, inGroup: GroupRows) => (
-    <li key={one.id} className="relative flex items-start gap-x-1 border-t ps-1.5 pe-5">
+    <li
+      key={one.id}
+      className="relative flex items-start gap-x-1 border-t ps-1.5 pe-5 transition-[background-color] last:rounded-b-xl has-[>details[open]]:bg-background"
+    >
       {box(one)}
       <details
         open={inRow && about?.id === one.id ? true : undefined}
         className="group/row min-w-0 flex-1"
       >
         <summary className={cn(SUMMARY, "gap-3 py-1.5", !edits && "ps-3.5")}>
-          <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere sm:flex-none sm:basis-1/4">
-            <bdi>{one.title}</bdi>
+          <span className="min-w-0 flex-1 text-sm font-medium text-foreground wrap-anywhere sm:flex-none sm:basis-1/4">
+            {one.shown}
           </span>
           <span className="min-w-0 flex-1 truncate text-sm max-sm:hidden">{one.line}</span>
           {one.pill}
@@ -341,7 +376,16 @@ export function WaitingList({
           {t("title")}
           {count && ` · ${count}`}
         </h2>
-        <p className="text-sm text-muted-foreground">{intro}</p>
+        {count === null ? (
+          <EmptyState
+            icon={CHECKS}
+            title={intro}
+            titleAs="p"
+            className="rounded-xl border border-dashed bg-card"
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">{intro}</p>
+        )}
         {more && <p className="text-small text-muted-foreground">{more}</p>}
       </div>
       {!inRow && !group && message}
@@ -363,14 +407,14 @@ export function WaitingList({
       {chosen.length > 0 && (
         <form
           action={action}
-          className="sticky bottom-3 z-10 order-last flex items-center gap-x-3 rounded-xl border border-accent-border bg-secondary py-1.5 ps-4 pe-1.5 shadow-lg"
+          className="sticky bottom-3 z-sticky order-last flex items-center gap-x-3 rounded-xl border bg-card py-1.5 ps-4 pe-1.5 shadow-lg"
         >
           <Target businessId={businessId} />
           {chosen.map((id) => (
             <input key={id} type="hidden" name="proposal" value={id} />
           ))}
           <div className="min-w-0 flex-1 text-small">
-            <p>{t("chosen", { count: chosen.length })}</p>
+            <p className="font-medium">{t("chosen", { count: chosen.length })}</p>
             {full && <p className="text-muted-foreground">{t("max", { max: BULK_MAX })}</p>}
           </div>
           <SubmitButton
@@ -390,13 +434,13 @@ export function WaitingList({
               {group === one && afterSet < 0 && message}
               {one.sets.map((set, index) => (
                 <div key={set.rows[0]!.id} className="flex flex-col gap-3">
-                  <Card className="flex flex-col gap-3 border-destructive-soft p-4">
+                  <Card className="flex flex-col gap-4 border-destructive/30">
                     <div>
-                      <h3 className="flex flex-wrap items-center gap-2 text-base font-medium">
+                      <h3 className="flex flex-wrap items-center gap-2 text-h3">
                         <StatusPill tone="danger">{t("status.conflict")}</StatusPill>
                         <bdi className="wrap-anywhere">{set.name}</bdi>
                       </h3>
-                      <p className="mt-1 text-sm text-destructive">{set.differ}</p>
+                      <p className="mt-1 text-sm font-medium text-destructive">{set.differ}</p>
                       <p className="text-small text-muted-foreground">
                         {t(edits ? "differHint" : "differHintReadOnly")}
                       </p>
@@ -416,10 +460,15 @@ export function WaitingList({
           <details
             key={one.group}
             open={first || holds(one) ? true : undefined}
-            className="group/group rounded-xl border bg-card"
+            className="group/group rounded-xl border bg-card shadow-xs"
           >
-            <summary className={cn(SUMMARY, "gap-x-3 gap-y-1 px-5 py-1.5")}>
-              <h3 className="text-base font-medium">{one.title}</h3>
+            <summary
+              className={cn(
+                SUMMARY,
+                "gap-x-3 gap-y-1 rounded-xl px-5 py-2 transition-[background-color] group-open/group:rounded-b-none hover:bg-background",
+              )}
+            >
+              <h3 className="text-h3">{one.title}</h3>
               {one.critical && <StatusPill tone="warning">{t("critical")}</StatusPill>}
               <span className="text-small whitespace-nowrap text-muted-foreground">
                 {one.count}

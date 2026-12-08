@@ -18,6 +18,21 @@ export type SearchSection = {
 
 const never = () => () => {};
 
+// A magnifier at the start of the field; decorative.
+const SEARCH_ICON = (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    className="size-4"
+  >
+    <circle cx="7" cy="7" r="4.25" />
+    <path d="M10.25 10.25L13 13" />
+  </svg>
+);
+
 export function FactSearch({
   sections,
   children,
@@ -60,6 +75,7 @@ export function FactSearch({
           type="search"
           aria-label={t("label")}
           placeholder={t("placeholder")}
+          startIcon={SEARCH_ICON}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -88,8 +104,10 @@ export function FactSearch({
         ? children
         : found.map((one) => (
             <Card key={one.section} className="p-0">
-              <h3 className="px-5 pt-3 text-base font-medium">{one.title}</h3>
-              <FactsTable>
+              <h3 id={`found-${one.section}`} className="px-5 py-3 text-h3">
+                {one.title}
+              </h3>
+              <FactsTable labelledBy={`found-${one.section}`}>
                 {one.rows.map((row) => (
                   <Fragment key={row.key}>{row.row}</Fragment>
                 ))}
