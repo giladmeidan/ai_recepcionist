@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { buttonVariants, ChevronForwardIcon, cn } from "@aibos/ui";
+import { buttonVariants, ChevronForwardIcon, cn, FieldError } from "@aibos/ui";
 import { updatePasswordAction } from "../auth/recovery-actions";
 import { MIN_PASSWORD_LENGTH } from "../auth/password-rules";
 import type { ResetErrorKey, ResetPasswordState } from "../auth/recovery";
@@ -67,13 +67,9 @@ function Fields({
           {signUp("passwordHint", { min: MIN_PASSWORD_LENGTH })}
         </p>
       </div>
-      <p
-        id={errorRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={errorRegionId} role="alert">
         {message}
-      </p>
+      </FieldError>
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
         {pending ? t("submitting") : ""}

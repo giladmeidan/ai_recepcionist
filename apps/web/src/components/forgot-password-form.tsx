@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Alert, ChevronForwardIcon, EnvelopeIcon, Input, Label } from "@aibos/ui";
+import { Alert, ChevronForwardIcon, EnvelopeIcon, FieldError, Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
 import { STATUS_CUE } from "./status-cue";
@@ -54,13 +54,9 @@ function Fields({
           aria-describedby={errorMessage ? errorRegionId : undefined}
         />
       </div>
-      <p
-        id={errorRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={errorRegionId} role="alert">
         {errorMessage}
-      </p>
+      </FieldError>
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
         {pending ? forgot("submitting") : ""}

@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Button, ChevronForwardIcon, cn, EnvelopeIcon, Input, Label } from "@aibos/ui";
+import { Button, ChevronForwardIcon, cn, EnvelopeIcon, FieldError, Input, Label } from "@aibos/ui";
 import { requestCodeAction, verifyCodeAction } from "../auth/code-actions";
 import {
   CODE_EXPIRY_S,
@@ -142,13 +142,9 @@ function AddressFields({
           {code("requestHint")}
         </p>
       </div>
-      <p
-        id={errorRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={errorRegionId} role="alert">
         {errorMessage}
-      </p>
+      </FieldError>
       <p role="status" className="sr-only">
         {pending ? code("sending") : ""}
       </p>
@@ -191,13 +187,9 @@ function CodeFields({
           aria-describedby={errorMessage ? `${sentId} ${errorRegionId}` : sentId}
         />
       </div>
-      <p
-        id={errorRegionId}
-        role="alert"
-        className="text-small font-medium text-destructive not-empty:mt-1.5"
-      >
+      <FieldError id={errorRegionId} role="alert">
         {errorMessage}
-      </p>
+      </FieldError>
       <p role="status" className="sr-only">
         {pending ? t("verifying") : ""}
       </p>
@@ -398,13 +390,9 @@ export function CodeSignInForm({
         <p role="status" className="text-small not-empty:mt-1.5">
           {current.resent && verify === current.quietVerify ? t("resent") : ""}
         </p>
-        <p
-          id={resendErrorId}
-          role="alert"
-          className="text-small font-medium text-destructive not-empty:mt-1.5"
-        >
+        <FieldError id={resendErrorId} role="alert">
           {resendMessage}
-        </p>
+        </FieldError>
       </div>
     );
   }

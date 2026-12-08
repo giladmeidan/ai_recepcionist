@@ -65,7 +65,9 @@ function fieldTag(html: string, name: "email" | "password") {
   return new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)![0];
 }
 const alertIds = (html: string) =>
-  [...html.matchAll(/<p id="([^"]+)" role="alert"/g)].map((match) => match[1]!);
+  [...html.matchAll(/<p data-slot="field-error" class="[^"]*" id="([^"]+)" role="alert"/g)].map(
+    (match) => match[1]!,
+  );
 
 beforeEach(() => {
   dom.focus.email.mockClear();

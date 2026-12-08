@@ -70,8 +70,12 @@ const codeStep = (
   );
 
 const alerts = (html: string) =>
-  [...html.matchAll(/<p id="([^"]+)" role="alert" class="([^"]*)">([^<]*)<\/p>/g)].map((m) => ({
-    id: m[1]!,
+  [
+    ...html.matchAll(
+      /<p data-slot="field-error" class="([^"]*)" id="([^"]+)" role="alert">(?:<svg\b.*?<\/svg>)?([^<]*)<\/p>/g,
+    ),
+  ].map((m) => ({
+    id: m[2]!,
     text: m[3]!,
     at: m.index,
   }));

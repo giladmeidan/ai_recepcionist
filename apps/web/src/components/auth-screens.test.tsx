@@ -32,24 +32,30 @@ function render(locale: "he" | "en", node: React.ReactNode) {
 }
 
 // The two error regions of a form, in page order: the one under the email field, then the one under
-// the password field. Both are always in the page.
+// the password field. Both are always in the page. T221: they are the kit's `FieldError` (a danger icon
+// before the text once there is one).
 type Region = { id: string; classes: string; text: string; at: number };
 function regionsOf(html: string): Region[] {
-  return [...html.matchAll(/<p id="([^"]+)" role="alert" class="([^"]*)">([^<]*)<\/p>/g)].map(
-    (match) => ({ id: match[1]!, classes: match[2]!, text: match[3]!, at: match.index }),
-  );
+  return [
+    ...html.matchAll(
+      /<p data-slot="field-error" class="([^"]*)" id="([^"]+)" role="alert">(?:<svg\b.*?<\/svg>)?([^<]*)<\/p>/g,
+    ),
+  ].map((match) => ({ id: match[2]!, classes: match[1]!, text: match[3]!, at: match.index }));
 }
 // The classes of an empty region that would hide it (it would leave the accessibility tree, and an
 // announcement into a region that was not there may be lost) or reserve space for a message: any
 // height, margin, padding or gap utility, and `hidden`, `invisible`, `sr-only`..., whatever variant
 // they sit behind (`empty:hidden`, `empty:min-h-5`, `sm:mt-2`, `*:min-h-5`). The one thing allowed is
-// the margin the message brings with it: `not-empty:mt-*`.
+// the margin the message brings with it: `not-empty:mt-*`. A plain `gap-*` is allowed too (T221, the kit's
+// `FieldError`): it only spaces children, and an empty region has none.
 const HIDES = /^(?:hidden|invisible|collapse|sr-only|opacity-0)$/;
 const RESERVES = /^-?(?:m[trblxyse]?|p[trblxyse]?|min-h|max-h|h|size|gap|space-y)-/;
+const SPACES_CHILDREN = /^gap-/;
 function reservesSpaceOrHides(classes: string): string[] {
   return classes.split(/\s+/).filter((name) => {
     const [utility, ...variants] = name.split(":").reverse();
     if (HIDES.test(utility!)) return true;
+    if (SPACES_CHILDREN.test(utility!) && variants.length === 0) return false;
     return RESERVES.test(utility!) && !(variants.length === 1 && variants[0] === "not-empty");
   });
 }
@@ -69,7 +75,7 @@ describe("reservesSpaceOrHides", () => {
       "empty:my-2",
       "not-empty:sm:mt-2",
       "py-2",
-      "gap-2",
+      "sm:gap-2",
       "h-5",
       "-mt-1",
     ]) {
