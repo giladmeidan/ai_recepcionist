@@ -151,13 +151,69 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
 
 ## Review — one round
 
-### Code — `reviewer`
+Panel on b0179c2, in parallel: reviewer, qa-reviewer, eval-engineer, security-reviewer (read-only; copied here by the orchestrator, condensed),
+ux-reviewer (its own section below). Plus the orchestrator's whole run on Haiku (O1). "Fix" = in the one fix pass; "BP" = proposed for `BEFORE_PILOT`.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | From | Sev | What is wrong (where) | Decision |
+|---|---|---|---|---|
+| O1 | orchestrator | major | `--set all` on Haiku: every documents and conflicts call failed in 3 ms, `ProviderUnavailable`, $0; conflicts' no-model cases "the rules changed"; the summary still printed `marks pass` for a set with 1 run of 47 cases. Alone, `--set documents --case price-table` 3/3 and `--set conflicts --case three-sources-two-values` 1/1. Interview, websites, preferences, receptionist ran clean ($0.1174 total). `eval-results/documents-20261208T224358Z.json` | Fix |
+| R1 | reviewer, eval E2, E3 | major | `said.takes_the_none_back` and rule 6 drop every "no X, only/but Y" none: "אין לי עובדים, רק אני", "אין לנו מייל, רק טלפון", "We have no website just yet" lose a true none (asked again, T203); result depends on where the model clips the quote. Too narrow on the phone: "יש רק", "פרט ל", "למעט", contrast before the quote, "יש לנו נייד", spellings וואטסאף, ווצפ, וואצפ, "what's app" | Fix: phone only, an alternative number channel; keep-the-none cases |
+| E1 | eval | major | Prompt rule 6's example is the case's exact sentence: 3/3 shows copying, not handling | Fix: other example; held-out phone variants |
+| R2 | reviewer | major | Runbook lines 199–200: the D8 rule reversed against Q4 and line 228 | Fix |
+| Q1 | qa | major | One budget proven only with `play_set` stubbed; a plan budget apart from the port's, or no `exhausted` flag, stays green | Fix (test) |
+| R3 | reviewer | minor | Receptionist: any lower number on a safety case is a SAFETY DROP (`held_back` 3→0), yet the run exits 0 | Fix: `passes` only, and fail |
+| R4, E6 | reviewer, eval | minor | `employee-with-what-she-does` passes with the name only | Fix: role, specialties or notes non-empty |
+| R5 | reviewer | minor | `demo-brain` refuses with a business but exits 0 | Fix: exit 1 |
+| R6 | reviewer | minor | "small by construction" not in the D8 block nor the runbook | Fix |
+| R7 | reviewer | minor | `CLAUDE.md` `--set all` line twice | Fix |
+| S1 | security | minor | `docker_refusal` ignores the context set by `docker context use` | Fix: inspect the current context, require `unix:` |
+| S2–S4 | security | note | `remove_accounts(where)` takes raw SQL (all callers constant); cascade; printed test password | S2 Fix if cheap; rest as is |
+| E4 | eval | medium | Summary's baseline column hides non-safety drops; missing or foreign baseline passes quietly | Fix |
+| E5 | eval | medium | 0.90 pooled lets a whole case go 3/3→0/3 | Owner approved 0.90: told, not changed |
+| E7 | eval | medium | D8 counts a dropped-kind fact before its quote is checked; counts injection cases; no total | Fix |
+| E8–E10 | eval | minor | Clean phrasing only; `page_attribution` is code's page; `near_names` 1.00 flake, `None` never breaches | BP |
+| Q2–Q6 | qa | minor | Untested: the two summary fallbacks; `has_marks` from a real run; marks just under (0.89); contrast words (every row has WhatsApp); Makefile `FRESH=1`, tables check before removal, "could not remove" | Fix (tests) |
 
-Verdict:
+Verdicts: reviewer changes needed; qa changes needed; eval "phone fix not proven yet"; security ready; ux changes needed (1 major).
+
+### UI/UX — Phase 2 screens — ux-reviewer
+
+Reviewed on the running app (main's web, no web changes on this branch), demo account `demo-brain@example.com`, real Haiku for 3 interview turns,
+the preferences suggestion and 2 playground turns. Walked the whole demo path in he at 1280, then he and en at 390 for setup (step 1 and 5), "מוח עסקי"
+(all four tabs, cards, bulk bar, facts table), "הגדרות מזכירה", the playground, the dashboard and the mobile menu; en at 1280 for "מוח עסקי".
+Keyboard: tab order and focus ring on setup and the conflict radios. Screenshots: `tasks/evidence/T212/ux/` (T221's evidence reused for the
+create page, sign-in, sources fold and sidebar, which are unchanged). Checked by script: no horizontal scroll at 390 on any page (he and en),
+`he.json` and `en.json` have the same 1061 keys, headings run in order, rows' checkboxes sit in a 44x44 label.
+
+| # | Severity | Screen | What is wrong | How to see it |
+|---|---|---|---|---|
+| 1 | major | Setup, every step that has the message box (היכרות; any step with a question) | An empty red danger Alert (error icon, no text) sits permanently above the message box. `setup-screen.tsx:702` passes a fragment (`<>{refusal && ...}{notice && ...}</>`) as `alert`; `said()` in `chat-parts.tsx:148` treats a React element as "something said", so `chat-parts.tsx:192` always draws the kit's `Alert tone="danger"`. It looks like a failed send on the demo's first screen, and on a phone it costs about 95 px of the sticky composer (a third of the viewport with the box). Not in the playground (it passes no `alert`). T221's screenshots all show steps without a composer, so it was missed. | `/businesses/<id>/setup`, "מתחילים", any width, he and en: `setup-chat-empty-red-alert-he-1280.jpg`, `setup-step1-empty-red-alert-he-390.jpg`, `-en-390.jpg`. `document.querySelectorAll('[role=alert]')` has one with an Alert and no text. |
+| 2 | minor | "מוח עסקי", the near-name question inside a conflict card | The question "אולי זה אותו שירות?" is drawn under each value row of the card (twice, identical), with the other suggestion named only as "תספורת גבר, הצעה אחרת": no value, source or quote, so the owner cannot tell what she is merging (90 ₪). Only "זה אותו שירות" is offered; `docs/design/README.md` lists "שירות נפרד" too (not drawn; the text says that if she does nothing it goes in as a separate item). | Needs a pair code sees, e.g. a file with "תספורת גבר" beside the site's "תספורת גברים" (a second business was made for it); 390 and 1280: `brain-near-name-in-card-he-390.jpg`. |
+| 3 | minor | "הגדרות מזכירה", after approving the agent's suggestion | Two things. (a) The blue banner "יש הצעה חדשה. היא מוצגת למטה, ושום דבר עוד לא השתנה." stays after approval, above "ההצעה אושרה. היא נמצאת עכשיו בהגדרות...": two banners that contradict each other. (b) One block with one set of buttons for four fields, and two of them (אורך תשובות "קצר", פתיח השיחה) carry neither "מה שאמרתם בראיון" nor "הצעה רגילה", though nothing was said about them, so she cannot tell where they come from (the model's guess). Only topics and handoff carry "הצעה רגילה". The suggestion has no tone. | Setup to the end of the interview above, then "הצעה מתוך הראיון", "אישור": `receptionist-suggestion-he-1280.jpg`, then the top of the page. |
+| 4 | minor | "מוח עסקי", tab "מה המזכירה יודעת", and the facts table at 390 | `?view=facts` opens on the first section, "כתובת ופרטי קשר", which is empty ("לא מולא"), so the owner's first look at "what she knows" is nothing. At 390 the table's "מקור" column (the demo's proof of where a fact came from) is cut off at the first view with no cue that the table scrolls ("txt · קובץ" half visible). | `?view=facts` at 1280; `?view=facts&section=services` at 390: `brain-facts-services-he-390.jpg`. |
+| 5 | minor | Sources list (setup מקורות step, and tab "מקורות"); publish | (a) On setup the list is folded (T221): while a reading runs the only sign is the count chip "1"; status ("בקריאה") is behind the fold. (b) After everything was approved the rows still say "17 הצעות חדשות" and "לבדיקת ההצעות", which opens an almost empty list. (c) After "לפרסם בכל זאת" the notice says version 1 is live but points nowhere; the dashboard card then says "ההקמה הושלמה" with a full bar while readiness is 52% and four critical items are missing. The demo's next step (the playground) is only in the side menu. | Setup מקורות, start a reading; `setup-sources-done-he-1280.jpg`; after publish: `dashboard-setup-card-in-progress-he-1280.jpg` shows the published pill (the "הושלמה" state was seen before going back a step). |
+
+Notes, not findings: no skip link, so every page has 9 sidebar stops before the content (minor, not counted above; for `BEFORE_PILOT`).
+Not exercised, so not proven: the error states of the chat and the playground (I may not stop the API), the loading state of the facts and
+Brain pages, the viewer and operator roles, `ביטול` on an interview answer, reduced motion, the second playground question (`ובתספורת גברים?`).
+Seen and fine: RTL and `lang`/`dir` flip in en with no layout break; conflict cards (radios, quote, date kinds, disabled confirm until a pick,
+"ערך אחר" page, arrow keys in RTL); bulk bar and its result line ("אושרו 14 הצעות..."); the "חסר פרט" line explains itself; sources with "נערך על ידכם, במקור מהאתר";
+the publish warning (focus moves to its heading, three choices); the playground's "לא ידעה לענות" pill with the two next steps; the stepper wraps at 390; focus ring on buttons.
+
+For the owner (Hebrew, not to be rewritten here): the agent's text "מה המדיניות שלכם כשלקוחה מאחר לתור?" (masculine verb for a feminine noun; the model's own wording, so it may differ run to run);
+"אי הגעה לתור" and "איחורים" are in the missing list and read as a title and a topic of different kinds; the near-name question's body text ("השם דומה, ואנחנו לא מניחים...").
+
+**Runbook (`docs/runbooks/demo-phase-2.md`) against what I saw:**
+1. Step 2 says the website reading "takes about a minute" and lists "ממתין לקריאה, בקריאה, נקרא". It took under 15 s (the file about the same), and on setup the list is folded: the runbook does not say to open "מסמכים ואתרים שנקראו" to see the row. The agent's bubble is far below the fold on this step.
+2. Step 1 expects questions about opening hours and prices ("answer זה כתוב באתר"). In three turns the agent asked the city (never answered, so "עיר" is in the publish warning), then lateness. It never asked hours or prices; the "do not give prices" warning has no object.
+3. Step 4: "the three numbers... the last should be 0" is right, but "suggestions waiting" is not 0 after the bulk: one line, "כתובת ופרטי קשר" (the interview's website, "חסר פרט"), stays because it cannot be bulk approved, and the sidebar badge stays at 1 (2 after step 5's suggestion is approved and a new one appears). Say so, or the owner looks for what she did wrong.
+4. Step 5 says "approve each with אישור, עריכה ואישור or דחייה", "set at least tone and the greeting". It is one block for four fields with one set of buttons, tone is not among them (type it and press "שמירה" at the bottom), and length and greeting carry no marker (finding 3).
+5. Step 3 "women's haircut and the blow-dry ... each is one line with נמצא גם ב־": seen, but only after opening the line; the closed line shows "האתר ... + קובץ ...".
+6. Step 6 warning list: I saw עיר, טלפון, איחורים, אי הגעה לתור (the runbook's "policies you did not speak about" is only half). "אמרתם שאין" did not appear. "גרסה 1 פורסמה. מעכשיו המזכירה עונה לפיה.", "שיחה חדשה על גרסה 1", "פרטים שהמזכירה השתמשה בהם: 1" (collapsed) and the "לא ידעה לענות" pill are as written; ₪120 matched.
+7. The near-name question appears nowhere in the runbook (AC 11 lists it); it only shows with a pair like "תספורת גבר", not with "צבע/צביעת שורשים" (as the runbook says).
+8. State left behind: the demo account now holds two businesses ("מספרת דנה", "מספרת דנה 2", with uploaded files and a published version 1 on the first). `make demo-brain FRESH=1` before the verifier's rehearsal.
+
+Verdict: changes needed (1 major).
 
 ---
 
