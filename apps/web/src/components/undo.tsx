@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Card, cn } from "@aibos/ui";
+import { Alert, Card, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import type { SavedNote } from "../business/saved-change";
 import { SAVED_COOKIE } from "../business/saved-cookie";
@@ -142,12 +142,13 @@ export function SavedNotice({
     box.current?.focus();
   }, [change]);
   if (shown === null) return null;
+  // The kit's success alert, with its check mark: the save went through. It is said by getting the focus.
   return (
-    <div ref={box} tabIndex={-1} className={cn(BOX, "max-w-2xl")}>
+    <Alert ref={box} tabIndex={-1} tone="success" className="max-w-2xl">
       <UndoOffer key={shown.change} businessId={businessId} section={section} change={shown.change}>
         <p>{shown.what === "saved" ? t("DetailsForm.saved") : t("Undo.deleted")}</p>
       </UndoOffer>
-    </div>
+    </Alert>
   );
 }
 
@@ -169,8 +170,8 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
   // The card is its tab's whole content (T213): with no change it says so, under what came of the last undo.
   return (
     <Card className="p-0">
-      <div className="px-5 pt-4.5 pb-3">
-        <h2 id={CHANGES_ID} tabIndex={-1} className="scroll-mt-4 text-lg font-medium">
+      <div className="px-5 pt-4.5 pb-3.5">
+        <h2 id={CHANGES_ID} tabIndex={-1} className="scroll-mt-4 text-h3">
           {t("title")}
         </h2>
         {changes.some((change) => change.undo !== "none") && (
@@ -179,13 +180,13 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
         <UndoMessage state={state} className={cn("mt-3", state.status === "undone" && BOX)} />
       </div>
       {changes.length === 0 && (
-        <p className="border-t px-5 py-3.5 text-sm text-muted-foreground">{t("empty")}</p>
+        <p className="border-t px-5 py-6 text-center text-sm text-muted-foreground">{t("empty")}</p>
       )}
       <ul>
         {changes.map((change) => (
           <li
             key={change.id}
-            className="flex flex-col gap-x-6 gap-y-3 border-t px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-x-6 gap-y-3 border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0 wrap-anywhere">{change.content}</div>
             {change.undo === "changedAgain" && (

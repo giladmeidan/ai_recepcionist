@@ -244,7 +244,7 @@ describe("after a refused save", () => {
     const city = control(out, "city");
     expect(city).toContain('aria-invalid="true"');
     const region = /aria-describedby="([^"]*)"/.exec(city)![1]!;
-    expect(out).toContain(`<p id="${region}" role="alert"`);
+    expect(out).toMatch(new RegExp(`<p [^>]*id="${region}" role="alert"`));
     expect(out).toContain(`>${problems.required}</p>`);
     expect(control(out, "street")).toContain('value="רחוב חדש"');
     expect(control(out, "phone")).toContain('value=""');
