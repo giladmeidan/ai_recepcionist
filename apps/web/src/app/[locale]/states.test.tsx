@@ -92,6 +92,9 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     const html = render(locale, <Loading />);
     expect(html).toContain(messages.Loading.label);
     expect(html).toContain('role="status"');
+    // T221 (ux minor i): the panel's shape in skeletons, like the other loading pages; the words for screen readers.
+    expect(html).toContain(`<p role="status" class="sr-only">${messages.Loading.label}</p>`);
+    expect(html.match(/data-slot="skeleton"/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it("renders the not-found view with the text it is given and a link home", () => {

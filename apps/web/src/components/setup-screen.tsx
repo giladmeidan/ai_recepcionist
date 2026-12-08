@@ -560,8 +560,8 @@ export function SetupScreen(props: SetupScreenProps) {
         publishes={publishes}
         readiness={readiness}
       />
-      {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a narrower
-          window and on a phone. */}
+      {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
+          narrower window and on a phone. */}
       <div className="grid items-start gap-4 lg:grid-cols-5">
         <section
           aria-labelledby={`${ids}-chat`}
