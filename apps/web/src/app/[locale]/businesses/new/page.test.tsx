@@ -149,7 +149,7 @@ describe("the create-business page: metadata", () => {
     vi.mocked(getTranslations).mockImplementation(
       (async ({ locale }: { locale: "he" | "en" }) =>
         (key: string) =>
-          (catalogues[locale].CreateBusiness as Record<string, string>)[key]) as never,
+          (catalogues[locale].CreateBusiness as Record<string, unknown>)[key]) as never,
     );
     const { generateMetadata } = await import("./page");
     for (const locale of ["he", "en"] as const) {

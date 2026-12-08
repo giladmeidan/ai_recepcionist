@@ -351,8 +351,9 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
 
   it("has the design's page title: 24 px, weight 500", () => {
     const html = render(locale, <AccountDetails me={{ id: ID, email: "a@b.c" }} />);
-    expect(html).toMatch(/<h1 class="text-h1">/);
-    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(/<h1 class="text-h1">/);
+    // T218: the kit's PageHeader also sets the foreground colour.
+    expect(html).toMatch(/<h1 class="text-h1[ "]/);
+    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(/<h1 class="text-h1[ "]/);
   });
 
   it("shows the id in the mono font and the retry link as a secondary button", () => {
