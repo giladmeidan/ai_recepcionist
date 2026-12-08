@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, buttonVariants, cn } from "@aibos/ui";
+import { Alert, Button, buttonVariants, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { publishAction, type PublishState } from "../business/publish-action";
 import { detailsPath } from "../business/sections";
@@ -17,7 +17,7 @@ const START: PublishState = { status: "idle" };
 const publish = orUnavailable<PublishState>(publishAction, () => ({ status: "unavailable" }));
 // Where each refusal is put right. Too much text has no one place.
 const FIX = { no_services: "services", no_weekly_hours: "hours" } as const;
-const LINK = "font-medium text-primary underline underline-offset-4 hover:text-primary-hover";
+const LINK = "font-medium text-brand underline underline-offset-4 hover:text-brand-hover";
 
 function Problem({ state, businessId }: { state: PublishState; businessId: string }) {
   const t = useTranslations("Publish");
@@ -64,7 +64,8 @@ export type PublishWarning = { missing: string[]; saidNone: string[] } | null;
 
 // The warning before a publish with critical facts missing: what is missing, by the catalog's names, then "publish
 // anyway" (the form's submit) or "go to setup". It takes the focus when it opens, and gives it back to the button
-// when it is closed.
+// when it is closed. The kit's warning `Alert` inside the form, under the button (not a dialog: the heading takes the
+// focus and the box stays part of the form); no role, since the focus says it.
 function Warning({
   warning,
   businessId,
@@ -98,43 +99,50 @@ function Warning({
     window.location.assign(setup);
   }
   return (
-    <div className="mt-4 flex flex-col gap-3 rounded-lg border border-warning bg-warning-soft p-4 text-sm">
-      <h2 ref={heading} tabIndex={-1} className="font-medium text-warning">
-        {t("warning.title")}
-      </h2>
-      <div>
-        <p>{t("warning.missing")}</p>
-        <ul className="mt-1 list-disc ps-5">
-          {names(warning.missing).map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      </div>
-      {warning.saidNone.length > 0 && (
+    <Alert
+      tone="warning"
+      className="mt-4"
+      title={
+        <h2 ref={heading} tabIndex={-1}>
+          {t("warning.title")}
+        </h2>
+      }
+    >
+      <div className="flex flex-col gap-3">
         <div>
-          <p>{t("warning.saidNone")}</p>
+          <p>{t("warning.missing")}</p>
           <ul className="mt-1 list-disc ps-5">
-            {names(warning.saidNone).map((name) => (
+            {names(warning.missing).map((name) => (
               <li key={name}>{name}</li>
             ))}
           </ul>
         </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <SubmitButton label={t("warning.anyway")} pendingLabel={t("pending")} />
-        <a
-          href={setup}
-          aria-disabled={going || undefined}
-          onClick={complete}
-          className={buttonVariants({ variant: "secondary" })}
-        >
-          {t("warning.toSetup")}
-        </a>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t("warning.cancel")}
-        </Button>
+        {warning.saidNone.length > 0 && (
+          <div>
+            <p>{t("warning.saidNone")}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {names(warning.saidNone).map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 pt-1">
+          <SubmitButton label={t("warning.anyway")} pendingLabel={t("pending")} />
+          <a
+            href={setup}
+            aria-disabled={going || undefined}
+            onClick={complete}
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            {t("warning.toSetup")}
+          </a>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            {t("warning.cancel")}
+          </Button>
+        </div>
       </div>
-    </div>
+    </Alert>
   );
 }
 

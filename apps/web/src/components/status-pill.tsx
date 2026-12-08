@@ -1,11 +1,13 @@
-import { cn } from "@aibos/ui";
+import { Badge } from "@aibos/ui";
 
-// The design's status pill: 22 px, a text colour on its own soft fill.
+// The screens' status pill, by the names they use for its tones: a thin wrapper over the kit's `Badge`
+// (docs/design-system.md, "Badge / StatusPill"). An approved state is the kit's success, the cobalt pair with a check
+// mark, so it is not told from a cobalt `brand` badge by colour alone (ADR-029: no green).
 const TONES = {
-  approved: "bg-accent text-accent-foreground",
-  neutral: "bg-muted text-muted-foreground",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-destructive-soft text-destructive",
+  approved: "success",
+  neutral: "neutral",
+  warning: "warning",
+  danger: "danger",
 } as const;
 
 export function StatusPill({
@@ -16,13 +18,8 @@ export function StatusPill({
   children: React.ReactNode;
 }) {
   return (
-    <span
-      className={cn(
-        "inline-flex h-5.5 shrink-0 items-center rounded-sm px-2 text-xs font-normal whitespace-nowrap",
-        TONES[tone],
-      )}
-    >
+    <Badge tone={TONES[tone]} check={tone === "approved"}>
       {children}
-    </span>
+    </Badge>
   );
 }

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { cn, Input, Label, Select, Textarea } from "@aibos/ui";
+import { cn, FieldError, FieldHint, Input, Label, Select, Textarea } from "@aibos/ui";
 import { known, type FieldProblem, type FormValues } from "../business/details-forms";
 
 // The fields of the details forms. A field knows only its name: its value, its error and whether the form is
@@ -59,14 +59,15 @@ export function useChoice(name: string) {
   };
 }
 
-// The message of a field in error. It is always in the page, empty until there is one: a live region that
-// already exists is announced reliably.
+// The message of a field in error: the kit's `FieldError` (with its icon, so it is not told by colour alone). It is
+// always in the page, empty until there is one: a live region that already exists is announced reliably, and an empty
+// one takes no room.
 export function FieldProblemText({ id, problem }: { id: string; problem?: FieldProblem }) {
   const t = useTranslations("DetailsForm.problems");
   return (
-    <p id={id} role="alert" className={PROBLEM}>
+    <FieldError id={id} role="alert">
       {problem && t(problem)}
-    </p>
+    </FieldError>
   );
 }
 
@@ -139,11 +140,7 @@ export function TextField({
             className={cn(ltr && "rtl:text-end")}
           />
         )}
-        {hint && (
-          <p id={hintId} className="text-small text-muted-foreground">
-            {hint}
-          </p>
-        )}
+        {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       </div>
       <FieldProblemText id={errorId} problem={problem} />
     </div>

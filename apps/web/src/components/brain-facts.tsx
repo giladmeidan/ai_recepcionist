@@ -8,13 +8,15 @@ import { detailsPath, filledIn, SECTIONS, type Section } from "../business/secti
 import { getPathname } from "../i18n/navigation";
 import { EntryValue, useEntryName } from "./entry-value";
 import { FactSearch, type SearchSection } from "./fact-search";
-import { CELL, FactsTable } from "./facts-table";
+import { CELL, FactsTable, STICKY } from "./facts-table";
 import { FACTS_ID, LINK } from "./overview-parts";
 import { ScrollRow } from "./scroll-row";
 import { FactSource } from "./source-line";
 import { StatusPill } from "./status-pill";
 
-// What the receptionist knows: a menu of the sections and one section at a time, as the design's table (Knowledge:
+// What the receptionist knows: a menu of the sections (beside the table from 1280 px; above it, as a row of chips that
+// scrolls, below that, where the sidebar leaves too little room for both) and one section at a time, as the design's
+// table (Knowledge:
 // fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so; the
 // source is said only when it is not the owner's own word.
 
@@ -48,13 +50,20 @@ function Fact({
   const named = fact.id !== null;
   const ownWord = origin === null && fact.source === "owner";
   return (
-    <tr className="border-t max-sm:block max-sm:py-2">
+    <tr className="border-t group/fact transition-[background-color] hover:bg-background">
       {named && (
-        <th scope="row" className={cn(CELL, "font-medium wrap-anywhere sm:w-[28%]")}>
+        <th
+          scope="row"
+          className={cn(
+            CELL,
+            STICKY,
+            "bg-card font-medium wrap-anywhere transition-[background-color] group-hover/fact:bg-background",
+          )}
+        >
           {href ? (
             <a
               href={href}
-              className="-my-3 inline-block min-w-11 py-3 underline decoration-muted-foreground underline-offset-4 hover:text-primary-hover"
+              className="-my-3 inline-block min-w-11 py-3 text-brand underline decoration-accent-border underline-offset-4 hover:text-brand-hover hover:decoration-current"
             >
               <bdi>{name}</bdi>
             </a>
@@ -66,7 +75,7 @@ function Fact({
       <td colSpan={named ? 1 : 2} className={cn(CELL, "min-w-0 wrap-anywhere")}>
         <EntryValue {...fact} />
       </td>
-      <td className={cn(CELL, "sm:w-[24%]", ownWord && "max-sm:hidden")}>
+      <td className={CELL}>
         {!ownWord && <FactSource source={fact.source} origin={origin} name={name} />}
       </td>
     </tr>
@@ -87,8 +96,8 @@ function SectionMenu({
 }) {
   const t = useTranslations("Details");
   return (
-    <nav aria-label={t("sectionsLabel")} className="min-w-0 md:sticky md:top-4">
-      <ScrollRow className="flex gap-1.5 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
+    <nav aria-label={t("sectionsLabel")} className="min-w-0 xl:sticky xl:top-4">
+      <ScrollRow className="flex gap-1.5 overflow-x-auto xl:flex-col xl:gap-0.5 xl:overflow-visible">
         {SECTIONS.map((section) => {
           const count = shownFacts(section, brain).length;
           const here = section === current;
@@ -98,10 +107,10 @@ function SectionMenu({
                 href={viewHref(page, "facts", section)}
                 aria-current={here ? "page" : undefined}
                 className={cn(
-                  "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap max-md:border",
+                  "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap transition-[color,background-color,border-color] max-xl:border",
                   here
-                    ? "bg-accent text-accent-foreground max-md:border-accent-border"
-                    : "text-muted-foreground hover:bg-card hover:text-foreground",
+                    ? "bg-accent font-medium text-primary max-xl:border-accent-border"
+                    : "text-muted-foreground hover:bg-secondary hover:text-foreground max-xl:bg-card",
                 )}
               >
                 {t(`sections.${section}.title`)}
@@ -110,7 +119,9 @@ function SectionMenu({
                     <span className="sr-only">{t("waitingHere")}</span>
                   </span>
                 )}
-                {count > 0 && <span className="ms-auto text-xs">{count}</span>}
+                {count > 0 && (
+                  <span className="ms-auto text-caption text-muted-foreground">{count}</span>
+                )}
               </a>
             </li>
           );
@@ -184,12 +195,14 @@ export function BrainFacts({
       <h2 id={FACTS_ID} tabIndex={-1} className="sr-only">
         {t("sectionsTitle")}
       </h2>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start">
         <SectionMenu page={page} brain={brain} current={current} waiting={waiting} />
         <FactSearch sections={all}>
           <Card className="p-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-1.5">
-              <h3 className="text-base font-medium">{title}</h3>
+              <h3 id={`${FACTS_ID}-${current}`} className="text-h3">
+                {title}
+              </h3>
               <Summary section={current} brain={brain} />
               <a
                 href={getPathname({ href: detailsPath(businessId, current), locale })}
@@ -199,7 +212,11 @@ export function BrainFacts({
                 {action}
               </a>
             </div>
-            {rows.length > 0 && <FactsTable>{rows.map((row) => row.row)}</FactsTable>}
+            {rows.length > 0 && (
+              <FactsTable labelledBy={`${FACTS_ID}-${current}`}>
+                {rows.map((row) => row.row)}
+              </FactsTable>
+            )}
           </Card>
         </FactSearch>
       </div>

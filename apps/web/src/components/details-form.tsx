@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Card, cn } from "@aibos/ui";
+import { Alert, buttonVariants, Card, cn } from "@aibos/ui";
 import {
   deleteEntryAction,
   saveDetailsAction,
@@ -19,7 +19,6 @@ import {
 import { orUnavailable } from "../business/or-unavailable";
 import { FIELDS } from "./details-fields";
 import { FormContext, PROBLEM } from "./form-fields";
-import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 import { UndoOffer } from "./undo";
 import { useAnswerFocus } from "./use-answer-focus";
@@ -59,10 +58,11 @@ function Target({
   );
 }
 
-// The shell of every form of the details pages: its fields in a card, the button, and what came of it. The
+// The shell of every form of the details pages: its fields on the page ground (a page's single form is not in a card,
+// docs/design-system.md "Usage rules"), the button, and what came of it. The
 // fields start from `stored` and, after a refused save, from what was typed. While the action runs the
 // whole form is disabled (its values were read when it was sent), which also loses the focus: an error gives
-// it to its first field, anything else to the button. A save that can be undone offers it under the card, in a
+// it to its first field, anything else to the button. A save that can be undone offers it under the form, in a
 // form of its own; after it the fields start again from what is stored then. The browser's own checks are off (`noValidate`): their
 // words are in the browser's language.
 export function DetailsForm({
@@ -111,20 +111,24 @@ export function DetailsForm({
     <div className={cn(WIDTH, "flex flex-col gap-4")}>
       <form ref={element} action={formAction} noValidate>
         <Target form={form} businessId={businessId} entryId={entryId} />
-        <Card className="p-4 sm:p-5">
-          <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4.5">
-            {fields}
-            <div>
-              <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
-                {refused?.problem && t(`problems.${refused.problem}`)}
-              </p>
-              <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
-              <p role="status" className={cn(STATUS_CUE, "not-empty:mt-4")}>
-                {saved && !wasUndone && !pending && t("saved")}
-              </p>
+        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
+          {fields}
+          <div className="border-t pt-5">
+            <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
+              {refused?.problem && t(`problems.${refused.problem}`)}
+            </p>
+            <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
+            {/* Always in the page and empty until a save (a live region that exists is announced reliably); the news
+                in it is the kit's success alert, with its check, like the saved notice of a list. */}
+            <div role="status" className="not-empty:mt-4">
+              {saved && !wasUndone && !pending && (
+                <Alert tone="success">
+                  <p>{t("saved")}</p>
+                </Alert>
+              )}
             </div>
-          </fieldset>
-        </Card>
+          </div>
+        </fieldset>
       </form>
       {saved?.change && (
         <UndoOffer
@@ -158,10 +162,15 @@ export function DeleteEntry({
   }, [state]);
   return (
     <details>
-      <summary className="inline-flex h-11 w-fit cursor-pointer items-center rounded-lg border px-4.5 text-sm font-medium text-destructive transition-[background-color] hover:bg-destructive-soft">
+      <summary
+        className={cn(
+          buttonVariants({ variant: "destructive" }),
+          "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+        )}
+      >
         {t("delete.open")}
       </summary>
-      <form action={formAction} className="mt-4">
+      <form action={formAction} className="mt-4 max-w-2xl">
         <Target form={form} businessId={businessId} entryId={entryId} />
         <p className="mb-3 text-sm">{t("delete.question")}</p>
         <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
