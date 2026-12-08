@@ -25,8 +25,9 @@ WHAT CODE CHECKS (criterion 5):
   rest stand. `reply_length` is one of its three values; `languages` is exactly Hebrew
   and English (`["he", "en"]`), and only when the owner's words for it are found
   verbatim in an interview message; Hebrew alone says nothing and is dropped;
-- a digit run in any text field that the owner never wrote is dropped (a phone
-  number, a price, a percentage the model made up), whatever the spacing;
+- a digit run in any text field that neither the owner's messages nor the salon's
+  name hold is dropped (a phone number, a price, a percentage the model made up),
+  whatever the spacing; a name like "סלון 22" may be said back;
 - `topics_to_avoid` and `handoff_rules` only with an owner quote found verbatim. With
   none, and the field empty and uncovered, code adds a FIXED DEFAULT TEXT (owner Q3,
   2026-12-08): marked in the result as a default, never from the model. A field the
@@ -317,9 +318,15 @@ def _text(value: str | None) -> str | None:
     return value.strip() or None
 
 
-def plan(out: PreferencesOut, texts: Sequence[str], wanted: frozenset[str]) -> Plan:
+def plan(
+    out: PreferencesOut,
+    texts: Sequence[str],
+    wanted: frozenset[str],
+    salon_name: str = "",
+) -> Plan:
     """Decide, field by field (see the module docstring). `texts` are the owner's
-    interview messages."""
+    interview messages; the digits of `salon_name` are as known as theirs."""
+    known = [*texts, salon_name] if salon_name else list(texts)
     fields: dict[str, Any] = {}
     quotes: dict[str, str] = {}
     defaults: list[str] = []
@@ -348,7 +355,7 @@ def plan(out: PreferencesOut, texts: Sequence[str], wanted: frozenset[str]) -> P
         cleaned = _clean(name, value)
         if cleaned is None:
             continue
-        if isinstance(cleaned, str) and _invented_number(cleaned, texts):
+        if isinstance(cleaned, str) and _invented_number(cleaned, known):
             continue
         fields[name] = cleaned
         if words is not None:
@@ -542,7 +549,9 @@ async def prepare(
                 ErrorDetail(loc=["model"], msg="The model did not answer.", type=code)
             ],
         ) from None
-    return Prepared(plan=plan(out, found.texts, found.wanted))
+    return Prepared(
+        plan=plan(out, found.texts, found.wanted, salon_name=found.salon_name)
+    )
 
 
 async def write(

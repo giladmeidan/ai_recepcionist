@@ -124,6 +124,17 @@ def test_a_phone_number_the_owner_wrote_is_allowed_however_it_is_spaced() -> Non
     assert "greeting" not in again.fields
 
 
+def test_the_digits_of_the_salons_name_are_known_but_no_other_digits() -> None:
+    wanted = frozenset({"greeting"})
+    said = out(greeting="שלום, כאן המזכירה הדיגיטלית של סלון 22")
+    assert "greeting" not in plan(said, TEXTS, wanted).fields
+    assert plan(said, TEXTS, wanted, salon_name="סלון 22").fields == {
+        "greeting": "שלום, כאן המזכירה הדיגיטלית של סלון 22"
+    }
+    other = out(greeting="שלום, סלון 22, התקשרו 050-9999999")
+    assert "greeting" not in plan(other, TEXTS, wanted, salon_name="סלון 22").fields
+
+
 def test_a_field_the_brain_has_or_an_open_suggestion_covers_is_never_asked() -> None:
     made = plan(
         out(tone="חם", greeting="שלום", reply_length="short"),
