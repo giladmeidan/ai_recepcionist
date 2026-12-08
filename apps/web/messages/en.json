@@ -202,6 +202,7 @@
     "published": "Business Brain published",
     "notPublished": "Business Brain not published yet",
     "setupNotStarted": "Setup not started yet",
+    "setupDone": "Setup complete",
     "setupNext": "Next: {name}",
     "factsTitle": "Business details",
     "linksTitle": "Manage the business",

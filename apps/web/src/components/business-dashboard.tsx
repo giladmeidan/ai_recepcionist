@@ -56,6 +56,8 @@ export function BusinessDashboard({
   const linksId = useId();
   const card = setup === null ? null : setupCard(setup, published, canEdit(business.role));
   const progress = setup === null ? null : setupProgress(setup);
+  // At READY with a version published, the setup is done: no "step 5 of 5: ready to publish".
+  const done = setup === "ready" && published === true;
   const words = {
     start: { title: "setupTitle", text: "setupText", link: "setupStart" },
     continue: { title: "setupTitle", text: "setupText", link: "setupLink" },
@@ -91,13 +93,15 @@ export function BusinessDashboard({
               )}
               <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-small">
                 <span className="font-medium text-foreground">
-                  {progress.step === 0
-                    ? t("setupNotStarted")
-                    : steps("announce.step", {
-                        step: progress.step,
-                        total: progress.total,
-                        name: steps(`steps.${setup as Step}`),
-                      })}
+                  {done
+                    ? t("setupDone")
+                    : progress.step === 0
+                      ? t("setupNotStarted")
+                      : steps("announce.step", {
+                          step: progress.step,
+                          total: progress.total,
+                          name: steps(`steps.${setup as Step}`),
+                        })}
                 </span>
                 {progress.next !== null && (
                   <span className="text-muted-foreground">

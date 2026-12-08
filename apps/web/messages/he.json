@@ -202,6 +202,7 @@
     "published": "המוח העסקי פורסם",
     "notPublished": "המוח העסקי עוד לא פורסם",
     "setupNotStarted": "ההקמה עוד לא התחילה",
+    "setupDone": "ההקמה הושלמה",
     "setupNext": "השלב הבא: {name}",
     "factsTitle": "פרטי העסק",
     "linksTitle": "ניהול העסק",

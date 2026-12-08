@@ -50,6 +50,24 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     },
   );
 
+  // T218 review (code #5, UX #6): published at READY is a finished setup, not "ready to publish".
+  it("ready and published: the setup is complete, with a full bar and no step line", () => {
+    const out = draw({ setup: "ready", published: true });
+    expect(out).toContain(`>${esc(m.Dashboard.setupDone)}</span>`);
+    expect(bar(out)).toBe("100%");
+    expect(out).not.toContain(esc(stepOf(5, m.Setup.steps.ready)));
+    expect(out).not.toContain(esc(m.Dashboard.setupNext.split("{")[0]!));
+  });
+
+  it.each([false, null] as const)(
+    "ready, published %s: still step 5 of 5, not complete",
+    (published) => {
+      const out = draw({ setup: "ready", published });
+      expect(out).toContain(esc(stepOf(5, m.Setup.steps.ready)));
+      expect(out).not.toContain(esc(m.Dashboard.setupDone));
+    },
+  );
+
   it("created: not started, an empty bar, the first step next", () => {
     const out = draw({ setup: "created" });
     expect(out).toContain(esc(m.Dashboard.setupNotStarted));
