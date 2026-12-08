@@ -62,6 +62,7 @@ const tags = (html: string, name: string) =>
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const input = (html: string, name: string) =>
   tags(html, "input").find((tag) => attr(tag, "name") === name)!;
+const hintId = (html: string) => /<p data-slot="field-hint"[^>]* id="([^"]+)"/.exec(html)![1]!;
 const radios = (html: string) => tags(html, "input").filter((tag) => attr(tag, "type") === "radio");
 // T218: the regions are the kit's `FieldError` (its own attributes come first, and once it has text an icon
 // starts it), so a region is found by its slot and its text is read without the icon.
@@ -227,7 +228,10 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(found).toHaveLength(4);
     for (const region of found) expect(region.text).toBe("");
     expect(html).not.toMatch(/\saria-invalid=/);
-    expect(html).not.toMatch(/\saria-describedby=/);
+    // T218: the one description on a fresh form is the name's hint.
+    const described = [...html.matchAll(/\saria-describedby="([^"]*)"/g)].map((d) => d[1]);
+    expect(described).toEqual([hintId(html)]);
+    expect(attr(input(html, "name"), "aria-describedby")).toBe(hintId(html));
   });
 
   it("shows the values of the state again: name, zone and category", () => {
@@ -253,7 +257,8 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(nameRegion!.text).toBe(esc(m.CreateBusiness.errorNameRequired));
     const tag = input(html, "name");
     expect(attr(tag, "aria-invalid")).toBe("true");
-    expect(attr(tag, "aria-describedby")).toBe(nameRegion!.id);
+    // T218: the hint first, then the error.
+    expect(attr(tag, "aria-describedby")).toBe(`${hintId(html)} ${nameRegion!.id}`);
     expect(html).not.toContain(esc(m.CreateBusiness.errorTimeZone));
   });
 

@@ -80,9 +80,9 @@ function Fields({
           disabled={pending}
           defaultValue={state.name}
           aria-invalid={errors.name ? true : undefined}
-          aria-describedby={errors.name ? ids.name : undefined}
+          aria-describedby={errors.name ? `${ids.hint} ${ids.name}` : ids.hint}
         />
-        {/* What to type (T218). Not in the name's `aria-describedby`: the tests pin that to the error alone. */}
+        {/* What to type (T218): always in the name's description, before its error when there is one. */}
         <FieldHint id={ids.hint}>{t("nameHint")}</FieldHint>
       </div>
       <FieldError id={ids.name} role="alert">
