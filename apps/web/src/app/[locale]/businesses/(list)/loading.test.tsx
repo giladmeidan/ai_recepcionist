@@ -9,7 +9,7 @@ describe.each(["he", "en"] as const)("businesses loading state in %s", (locale) 
     expect(out).toContain(
       `<p role="status" class="sr-only">${catalogues[locale].Loading.label}</p>`,
     );
-    expect(out).toMatch(/^<main aria-busy="true">/);
+    expect(out).toMatch(/^<main>/);
   });
 
   // T218: the shape of the page, hidden from assistive technology: the header and three rows.

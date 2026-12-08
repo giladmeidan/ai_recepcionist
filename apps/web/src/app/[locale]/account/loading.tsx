@@ -8,7 +8,7 @@ export default function Loading() {
   const t = useTranslations("Loading");
 
   return (
-    <main aria-busy="true">
+    <main>
       <p role="status" className="sr-only">
         {t("label")}
       </p>

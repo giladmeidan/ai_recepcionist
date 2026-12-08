@@ -55,7 +55,7 @@ describe.each(["he", "en"] as const)("the account page's states in %s", (locale)
   it("loading: a hidden-from-sight status line and skeletons only", () => {
     const out = html(locale, <Loading />);
     expect(out).toContain(`<p role="status" class="sr-only">${m.Loading.label}</p>`);
-    expect(out).toMatch(/^<main aria-busy="true">/);
+    expect(out).toMatch(/^<main>/);
     expect(out).toContain('data-slot="skeleton"');
     expect(out).not.toMatch(/<(a|button|dl)\b/);
   });
