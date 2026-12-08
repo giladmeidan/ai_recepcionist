@@ -80,7 +80,7 @@ CASSETTE_NAMES = (PRICE_LIST, TWO_CHUNKS)
 # T209 step 3: `document-extract-v3` changed the system block, so both are to be
 # recorded again (`make record-documents` refuses over an existing cassette, so they
 # were deleted).
-PENDING_RECORDING: frozenset[str] = frozenset({PRICE_LIST, TWO_CHUNKS})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 STORY = (
