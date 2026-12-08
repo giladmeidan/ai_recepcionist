@@ -77,15 +77,35 @@ Not needed (fast, `ui`, no scope change).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | minor | `tasks/evidence/T219/` (`shots.mjs`, `checks.json`) | The playground's restyled chat has no screenshot: no customer or receptionist bubble, no `ChatAction` with the kit `Badge`, no folded `font-mono` details, no composer. Criterion 2 ("look the same on both screens") is checked only by unit tests on the playground side. Criterion 4 is also covered only in part: never-published has no 768 shot, and setup steps 0, 3, 4 and 5 are `he` only. The e2e fakes (`support/chat_api.py`) already produce a transcript with an action, so a shot needs no model call. | List `tasks/evidence/T219/`: there is no `playground-chat-*` file and no `playground-never-published-*-768`. | |
 
-Verdict:
+Verdict: ready. No blocker or major. I checked: every changed handler, state, ref, live region (`role="status"`/`role="alert"` are still in the page while empty, and the same element owns each), `aria-*`, focus ref (`inputRef` → `composer`), the Enter/Shift+Enter/IME handling and the hint's keyboard-only class carry over unchanged into `ChatComposer`. `SourcesPanel` props are unchanged. `SourceRow` is still the direct `> li` of the named list, and `p[role="alert"]` count is unchanged, so the documents/websites spec selectors are unaffected. The failing counts ("17 הצעות חדשות") come from `suggested_count` written by whichever worker claimed the job on the shared queue; nothing in this diff touches them. No file is outside the brief. No hex, green, physical class, `transition-all`, weight above 600, focus-ring removal, `text-primary` link or leftover `text-xs` (`max-w-11/12`, `sm:max-w-4/5` and `mt-0.75` compile, as seen in `.next` CSS). No new message or hard-coded string. Test edits keep or strengthen their assertions (the `data-chat="problem"` negative check is stricter). `chat-parts`/`setup-screen`/`playground-parts`/`sources-panel` tests: 158 passed. The kit `Badge` on the action line is fine: it is the kit's `StatusPill`, success is the cobalt pair with a check (no green), and the brief itself asks for the kit `Badge` for "חשוב". The app's `status-pill.tsx` has no check and is out of scope.
 
 ### UX — `ux-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | major | Playground transcript, `playground-parts.tsx:189` (compact "facts used" row) | The folded fact rows (`summary` `py-2.5 text-small`) are 40 px tall on a phone, under AC4's 44 px. The builder's tap-target check ran only on the empty playground, so it missed them. A `min-h-11`/`py-3` on the summary fixes it. | Demo salon, open an existing chat with facts (`/businesses/<demo>/playground?chat=06407f45-…`) at 390 px, he or en: open "פרטים שהמזכירה השתמשה בהם: 7" and each "שעות פעילות · יום …" row measures 40 px (`tasks/evidence/T219/review/playground-chat-he-390.png`). The same at 768 and 1440 px. | |
+| 2 | minor | Setup header, `setup-screen.tsx:472-476` with the composer's send (`chat-parts.tsx:217`) | Two navy primaries in one view on every step that asks something (היכרות, העדפות): "לשלב הבא" and "שליחה". The brief calls send "the one primary", and design system §12/§14 say one primary per view. Answering is what the owner should do there, so "לשלב הבא" could be `secondary` while the composer is shown. The playground has the same issue: when a chat is closed, the "new chat" button in the alert region (`playground.tsx:109`, default variant, older code) is a second navy button next to "שיחה חדשה על גרסה N". | `setup-1-discovery-he-1440.png` and `setup-4-preferences-he-390.png`: type a word and both buttons are solid navy. | |
+| 3 | minor | Shared composer and problem line, `setup-screen.tsx:694` vs `playground.tsx` `ChatComposer` (no `hintWhere`); `setup-screen.tsx:614` vs `playground-parts.tsx:255` | AC2 says the two screens look the same, but they differ in two small ways. (a) The playground shows "Enter שולח, Shift+Enter יורד שורה." on a phone, where Shift+Enter cannot be typed; setup hides it on touch. The build log notes this as kept, but the shared component now makes it a one-prop change. (b) "לנסות שוב" in a failed turn is `min-h-11 sm:min-h-8` in setup and a plain `size="sm"` in the playground, so the visible button size differs. | Compare `setup-1-discovery-he-390.png` (no hint) with `review/playground-chat-he-390.png` (hint under the box). For (b), compare a failed turn on both screens at 390 px; the e2e fakes produce one. | |
+| 4 | note (owner) | Playground empty state, `playground.tsx:372` | The empty state puts the whole two-sentence instruction ("עוד לא התחלתם שיחה. בחרו גרסה ופתחו שיחה חדשה.") in the semibold title. `EmptyState` is meant to have a short title and a muted line under it. Splitting the text into a title and a line is the owner's wording call, so this is not a requirement. | `playground-empty-he-1440.png`. | |
+| 5 | note | Setup's מקורות step (layout from T206, not changed here) | The whole sources panel (upload, "קריאת אתר", the list) sits above the chat and the readiness panel. On a phone the chat starts about 1,600 px down the page, so the "guided chat" is far from the top on this step. This is not T219's to change; it is noted for the owner's redesign pass. | `demo-setup-he-390.png`. | |
 
-Verdict:
+Checked and fine:
+- RTL and English at 390, 768 and 1440 px: no horizontal scroll, including the transcript with 23 replies and an action line. Bubbles are on the correct sides in both directions.
+- Stepper: done is cobalt with a check, current is a navy ring with a number and a heavier name, upcoming is a hairline with a number.
+- Readiness bars are cobalt when complete and amber otherwise, filling from the start side, with the count beside each. No green anywhere.
+- "חשוב" uses `Badge` danger. The action line uses a success `Badge` with a check, or warning for a handover.
+- Focus: a 2 px cobalt outline on buttons, summaries and the select. Keyboard order is header, step note, chat, then panel.
+- Headings run h1 → h2. The typing state has no motion, and nothing new animates.
+- Never-published state: an `EmptyState` with one primary.
+- Sources list: one card with hairlines between rows. Its empty state is an `EmptyState`, and its errors are `Alert`s.
+- Screenshots of my own are in `tasks/evidence/T219/review/`: a transcript from an existing demo chat, with no model call.
+
+Not seen:
+- Read-only role, the refusal and "lost" notices, and the recorded-changes list with "ביטול". I judged these from code only; they are unchanged apart from the shared classes.
+
+Verdict: changes needed. Fix #1 (AC4, 44 px on a phone). #2 and #3 are minors worth taking in the same pass.
 
 ---
 
