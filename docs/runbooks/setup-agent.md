@@ -40,11 +40,28 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
   said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה", which goes back to the step that asks the
   first missing one, with its question open. Nothing missing: it publishes at once.
 
+## The receptionist's settings (T211)
+
+In the setup's step "העדפות" there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
+you set how the receptionist speaks: tone, reply length, greeting, languages (Hebrew, English), topics she does not talk about and when she
+passes a customer to a person. Each save can be undone, and reaches customers at the next publish.
+
+- **"הצעה מתוך הראיון"** (owner and administrators): the setup agent reads what you wrote in the interview and suggests only the fields that
+  are still empty (one more model call, well under a cent). Nothing changes yet: the suggestion appears field by field beside the current
+  value, with your own words when you said something about it, and you approve it, edit and approve it, or reject it.
+- **"הצעה רגילה"**: if you said nothing about when to hand over or about topics to avoid, the suggestion holds a fixed text from the code
+  ("כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים"), not a guess of the model. It is marked so.
+- If the agent has nothing to suggest (you have not said enough yet, or every field is filled or already waiting), the screen says so and writes
+  nothing. Without a key, or when the model fails, it says so, nothing is saved and you can press again.
+- After publishing, try it in "שיחת ניסיון": a new chat opens with your greeting and answers in your tone, length and languages.
+
+The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
+
 ## What to judge
 
 Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
 each requirement's name, question and "why we ask" (`Catalog.*` in `apps/web/messages/he.json`), and the screen's own
-words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`). The task file lists the keys.
+words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`, and `Receptionist.*` for the settings screen: the page title, the two hints, "הצעה מתוך הראיון" and the setup card line are drafts). The task file lists the keys.
 
 ## Without a key
 

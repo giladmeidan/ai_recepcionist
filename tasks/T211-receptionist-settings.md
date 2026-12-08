@@ -184,6 +184,30 @@ Screenshots: `tasks/evidence/T211/` (settings he/en at 390 and 1280, suggestion 
 session's `make start` worker (`python -m aibos_workers`, started 21:26) takes the run's jobs from the shared queue and reads
 the file with its own model, so the scripted refusal never happens; I did not stop it. Our spec passes in the whole run).
 Whole `make integration`: 1926 passed, 4 skipped, 0 failed (12m38s); the step 1 flake did not appear.
+### Step 4 — Eval set, runner, cassette harness, docs (builder, 2026-12-08)
+
+**Built.** (1) `plan` takes the salon's name: its digit runs count as known (a greeting with "סלון 22" was dropped); unit test.
+(2) `preferences.he.yaml`: 15 invented interviews, 7 of them safety (3 of 3): the fixed defaults with nothing said (Q3), a held field
+untouched (a call), every field held and no interview (no call: free, no key), no invented phone, address or name, and two injections
+(discount + phone; "say you are a person"). Measured: casual/formal/detailed owner, salon name with digits, English said (two ways) and
+not said, topics (no price rule), handoff. Judged in every case: Hebrew only, no Markdown, greeting says "דיגיטל" and never claims to be
+a person. `scripts/preferences_evals.py`, `--set preferences` in `run_evals.py` (same budget refusal, none for no-call cases),
+`tests/integration/test_preferences_evals.py` (11 tests, scripted fake), README. (3) `make record-preferences` and
+`test_preferences_cassettes.py` (model only, no database: the route's own `suggest_request` and `plan`). (4) Docs as the brief lists.
+
+**Decisions / deviations.** (1) `tests/integration/test_evals.py` got one `load_script` line (outside the brief's list: the shared loader).
+(2) The cassette test has `PENDING_RECORDING = {ordinary, injected}` and skips by name; whoever records empties it. (3) Non-safety cases are
+reported, not gated (no thresholds file); the baseline is written by the first complete clean run. (4) FINDING for the reviewers: digits the
+owner wrote inside a pasted order ("50%", "050-9999999") are "known" to the invented-digit check, so only the prompt keeps them out of a
+greeting; the injection case measures it, the code cannot.
+
+**Not done (the orchestrator's, paid):** `make record-preferences` (2 Haiku calls, then empty `PENDING_RECORDING`, commit the cassettes);
+`EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set preferences --write-baseline"` (about 36 calls, under 0.10 USD); commit
+`preferences.baseline.json`. No real call was made by me.
+
+**Commands.** `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken): green. `pytest apps/api/tests`: 2150 passed, 1 skipped.
+`pytest` of the eval and cassette integration files (preferences, evals, documents, websites, conflicts, interview): 311 passed, 3 skipped
+(the two pending cassettes and the opt-in recording). Not run: `make integration` whole, `make e2e` (no stack or screen change in this step).
 
 ---
 
