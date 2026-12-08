@@ -123,8 +123,22 @@ Verdict:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | major | `tasks/evidence/T218/` (criterion 1) | Criterion 1 asks for screenshots of the four pages, he and en, at 390/768/1440 px, in `tasks/evidence/T218/`. The build log does not mention them and there are none: commit a8250d9 has no file under `tasks/evidence/T218/`. The owner has nothing to look at. | `git ls-tree -r --name-only a8250d9 tasks/evidence \| grep T218` prints nothing. | |
+| 2 | minor | Create, `app/[locale]/businesses/new/page.tsx:121` | From `lg`, the "what happens next" panel is 240 px wide beside a 464 px form inside the 768 px column. Its step text wraps every 3 or 4 words (the four steps take about 260 px of height), and the page leaves about 700 px of empty ground beside it. The canvas splits 1120 px about 3:2, so it does not look like this. The build log explains why (deviation 5: the column is set by the frame), but this split reads worse than putting the panel under the form, which is what the page already does below `lg`. Either keep the stacked layout at every width, or ask the orchestrator to widen the column (a frame change). | `/he/businesses/new` at 1440 px: `aside` measures 240 px (`review/create-he-1440-narrow-panel.jpg`). | |
+| 3 | minor | Dashboard, `components/business-dashboard.tsx:84` | The setup card puts the text and the button side by side from `sm` (640 px), which is measured on the window and not on the content. From 768 to 1023 px the 232 px sidebar leaves about 470 px of content, so the progress bar shrinks to about 210 px and the title and text wrap beside a button that takes half the card. Change at `lg` (or `xl`) so it stays stacked as on a phone. | `/he/businesses/<id>` at 768 px (`review/dashboard-he-768-setup-card.jpg`). | |
+| 4 | minor | Create, `components/create-business-form.tsx:83-86` | Answer to deviation (1): link the hint. The name field's `aria-describedby` points only at the error, so a screen reader never hears the new hint ("the name your customers know…"). Use `aria-describedby={[ids.hint, errors.name && ids.name].filter(Boolean).join(" ")}` and change the two form-test asserts that pin it to the error alone. | Fresh `/he/businesses/new`: the name `input` has no `aria-describedby`, and the hint's id is referenced nowhere. | |
+| 5 | minor | Create, `components/create-business-form.tsx:150` | Each category toggle keeps an invisible 16 px check (+6 px margin) at its start even when it is not chosen, so the label sits off-centre in a box that is visibly empty on one side ("  Hair salon", "  Other"). Keeping the width steady is a good aim, but the empty gap is noticeable on all six toggles. Show the check only on the chosen toggle and give every toggle a fixed inline padding so a choice does not re-wrap the row, or centre the text. | `/en/businesses/new` at 768 px or 1440 px: every toggle has an empty gap before its label (`review/create-en-768-toggles.jpg`). | |
+| 6 | note | Dashboard, progress line (owner) | Wording, the owner's call. (a) On the "סקירה" page the next step can read "השלב הבא: סקירה", the same word as the page title, so an owner may not see that it means the setup's review step. (b) At READY with a published version, the line reads "שלב 5 מתוך 5: מוכן לפרסום" beside the badge "המוח העסקי פורסם". (c) The demo salon shows "המוח העסקי פורסם" together with "ההקמה עוד לא הסתיימה" and "להמשך עם סוכן ההקמה". These are all correct, but they may confuse an owner. | (a) and (c): `/he/businesses/<demo id>` at 1440 px (`review/dashboard-he-1440.jpg`). (b): `setup="ready" published` in the unit test. | |
 
-Verdict:
+Checked and fine: `dir`/`lang` on every page (rtl/he, ltr/en); no sideways scroll on any of the four pages at 390, 768 and
+1440 px in either locale; no link or button under 44 px; the focus outline (2 px cobalt, offset 2) shows on list rows,
+link rows, toggles (arrow keys move the choice) and buttons; headings go in order (one `h1`, then `h2`s); the chevrons
+mirror; the business name is in `<bdi>`; the time zone, email and id are LTR isolates; the empty-name and no-category
+submit shows both `FieldError`s with the icon at the start and moves the focus to the name; there is one primary per view.
+Empty, loading and error states are read from code and tests (not reachable on the demo data). The five touched test
+files pass (106 tests).
+
+Verdict: changes needed (1 major: the screenshots of criterion 1; 4 minors; 1 note for the owner).
 
 ---
 
