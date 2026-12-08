@@ -1,4 +1,5 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
 import {
@@ -253,7 +254,8 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
         : { status: "ok", session: { state, started_at: null, has_sources: null, skipped: [] } },
     );
     const out = html(locale, await page(locale, ID));
-    const link = `href="${prefix}/businesses/${ID}/setup"`;
+    // T218: the setup agent also has a link row for everyone, so the action is the setup link that is a button.
+    const link = `href="${prefix}/businesses/${ID}/setup" class="${esc(buttonVariants())}"`;
     expect(out.includes(link)).toBe(words !== null);
     if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
   });
