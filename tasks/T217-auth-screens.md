@@ -134,6 +134,26 @@ Verdict: ready. No blocker or major. Checked:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | minor | sign-in, sign-up, reset; `password-field.tsx:12,45-46` | In Hebrew the eye is at the field's right, the start, under the label, and the lock is at the left. The mockup puts the eye at the field's left, the end in RTL, where a trailing action goes. Cause: the whole field box is `dir="ltr"`, so its slots do not mirror. | he, any width: sign-in, password field (`review/he-1440-password-eye-start.png` beside `T216/reference-sign-in.webp`). | |
+| 2 | minor | sign-in frame, xl; `auth-frame.tsx:67-127` | The floor plates read as loose ribs, not floors. They run past the glass onto the white facade and stop in mid-air with round caps. In the mockup the plates are the facade's own curved edges. The brief asked to improve the drawing. | en or he, 1440: the end edge (`review/en-1440-drawing-floor-plates.png`). | |
+| 3 | minor | every full-width submit; `submit-button.tsx:55-73` | The label and chevron are off-centre, with a wide gap before the chevron, because the invisible busy label keeps its width. This is the most visible control on each page. The builder listed it as open. | en 1440, "Sign in": the space between "Sign in" and the chevron is wider than the 8 px gap. The busy state looks right (`review/en-1440-busy-chevron.png`). | |
+| 4 | minor | sign-in frame, xl at about 1280; `auth-frame.tsx:33,38` | The `1.4fr` start track is narrow at common laptop widths. The Hebrew headline breaks into three lines ("מונע בבינה / מלאכותית.") and the lead into two, while the drawing keeps a wide column. The mockup's headline is two lines. The same happens at `lg` (1024). | he, 1280×800, `/sign-in` (`review/he-1280-headline-wrap.png`). At 1440 it is two lines. | |
+| 5 | minor (owner) | `messages/he.json:84` | Wording note for the owner, not a requirement: without vowels, "מונע בבינה מלאכותית." can be read as מונֵעַ ("prevents"), not מוּנָע ("powered"). | he, any page in the frame, the cobalt line. | |
+
+Verdict: ready. No blocker or major. Checked in a production build (`next start`) against the local stack, he and en at
+390, 768, 1024, 1280 and 1440:
+- Pages: sign-in (Google on, and off through a settings stub), the code way's request and code steps, sign-up, forgot,
+  reset in its Auth-down branch (`review/he-390-reset-auth-down.png`), home, `[locale]` 404 and `global-not-found`.
+  The reset form needs a recovery session and was not drawn. On every page: no horizontal scroll, one `main`, one `h1`,
+  and `dir` and `lang` correct.
+- States: empty submit, bad email, wrong password, wrong code, a short sign-up password, `?error=google`,
+  `?error=link`, forgot sent, busy (fields and buttons disabled, `aria-busy`). The password re-hides on submit.
+- Keyboard: Tab order is the switch, Google, the radio group (arrows move the choice, and the email is kept), email,
+  password, eye, submit, then the links. The focus ring is visible on each. Targets are 44 px; links get theirs from
+  `::after`.
+- Contrast on sign-in is at least 5.2:1: muted text 5.88, the unchosen segment 5.24, links 5.84.
+- Mirroring: the chevron, the drawing and the arc mirror; the logo does not.
+- Seen before T217 and left alone: at 390 the code step's address breaks mid-word.
 
 ---
 
