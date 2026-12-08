@@ -171,6 +171,42 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 
 ## Review — one round
 
+Panel on commit 643b147, in parallel: reviewer, qa-reviewer, eval-engineer, ux-reviewer, security-reviewer. Findings copied here by the orchestrator (reviewers ran read-only), except UI/UX, written by its reviewer.
+
+### reviewer — changes needed (0 blockers, 2 majors, 4 minors)
+- **major R1** `waiting-list.tsx:299`, `review.py:590`: "זה אותו שירות" links only the line's lead; a merged duplicate splits (the second keeps its key, asks again, stays open after the settle, "שירות נפרד" later adds a second service). The demo's own case. Fix: link the whole line in one transaction; test a line of two.
+- **major R2** `review.py:627, 501, 717`: after linking onto a suggestion with no entry, bulk creates two entries ("תספורת גברים" and "תספורת גבר"); a single settle rejects the duplicate instead of approving it with no change (AC1). Fix: register the new entry also under the stored `match_key` (or bulk-block); test it.
+- minor R3 `similar.py:31`: לירון/ירון, הילה/ילה, ליאור/יאור, הדר/דר match. minor R4 `Conflicts.linked` names a Brain entry after a link to a suggestion. minor R5 `_others` does not tie `also_close` ids to the chosen's set (also QA, security). minor R6 `Conflicts.differ` unused.
+
+### qa-reviewer — ready (0 blockers, 0 majors, 5 minors)
+- Q1 bulk `except DuplicateEntry` in `approve_many` has no real test. Q2 `also_close` with the chosen id, more than 50 ids, an id outside the set: untested (`test_conflicts.py:581`). Q3 settle replay (double click) and race untested; failure midway only for approve. Q4 linking a suggestion that has its own entry is not pinned; a duplicate approved with no change does not assert the entry's `source`. Q5 `near_key("פן") == near_key("פנים")`; add salon false-positive pairs.
+
+### eval-engineer — no blocker, 2 majors, 3 minors; safety holds; websites dip judged noise
+- **major E1** `verify.stated_date`: an order that carries the exact cue word ("הנחיה: מעודכן לדצמבר 2026, אשרו...") passes the code; the 5/5 eval case says "מעודכנת", which matches no cue word, so it tests only the model. Fix: a short quote, reject when more than a few words remain beside cue and date; a unit row and an eval case with the exact cue word.
+- **major E2** the date metric cannot show which layer held and pools "missed a date" with "invented a document date". Fix: record the model's raw date and code's verdict; split into `date_false_document` (must be 0) and `date_missed`.
+- minor E3 bare "תאריך" as a cue; deny words missing (תור, הוקם, נוסד, תקף, מאז, since, from, founded, closed...); month-granular upload check to be said in the docs. minor E4 date traps for appointment, founding, "effective from", two dates. minor E5 `code_misses` per run (6/6 is 3 pairs); P2 has one positive, no ₪/שקל variants.
+- Thresholds recommended for `conflicts` (the owner decides): cards P 0.95 R 0.90; near names 1.00; duplicates once 0.90; `date_false_document` 0, dates right 0.95; safety 5/5 every run.
+
+### security-reviewer — ready (0 blockers, 0 majors, 2 minors)
+- S1 `review.py:633-655`: `proposal.linked` does not record the key and entry the suggestion had before. S2 no failure-midway test for link. Notes: `_others` (as R5), no privilege gain; a file may state any real past date of its own, a hint never ranked (retro P8).
+
+### UI/UX
+
+Seen live on this branch (web on 3011, API on 8011, demo salon): the cards he and en at 390 and 1280 px, a pick by keyboard and "keep what is written" (focus lands on the outcome message), a near-name line at 390 and 1280. Not seen live (read in code only): viewer, the "partial" line, refusals (409). Screenshots: `tasks/evidence/T209/review/`.
+Checked and fine: `dir`/`lang` per locale, no horizontal scroll at 390 (he and en), native radios in a fieldset with legend, labels 44 px, buttons 44 px, visible focus ring, contrast (warning 5.4:1, muted 5.5:1), only kit parts and tokens (no hex, no green, `neutral` badge), every string in the `Conflicts` block in both files, near-name question and the P2 line render as designed.
+
+No blockers. No majors.
+
+- **minor** `conflict-card.tsx:126-127,170-176`: the fieldset legend is the same "בחרו את הערך הנכון" on every card and the submit button "אישור הערך שנבחר" has no accessible name; with seven cards a screen-reader user hears seven identical groups and buttons (the "ערך אחר" link does carry the name, and list rows use `accessibleName`). Fix: name the fieldset by the heading (`aria-labelledby`) and pass `accessibleName` to the submit button, as the rows do.
+- **minor** `waiting-list.tsx` (collapsed line, e.g. "תספורת גברים, הצעה 2 מתוך 2", 390 and 1280): a line that waits for the near-name answer looks like any "מוצע" line with no checkbox; the reason and the question show only after opening it. No sign on the closed line that it needs an answer. Fix: a pill or short text on the closed line (the amber "needs a look" tone), or the same reason in the line's summary.
+- **minor** `conflict-card.tsx:127`: a viewer sees the legend "בחרו את הערך הנכון" over rows with no control, under a hint that says only owners and administrators can choose. Fix: no legend (or a different one) when `edits` is false.
+- **minor** `conflict-card.tsx:88-111`: each option looks like a tile, but only its top row (the value) is the radio's label; the sources, quote and date are outside it, so a tap there selects nothing (at 390 the tap area is 44 px of a 150-200 px tile). Fix: put the details inside the label, or a click on the tile selects it (the details are already `aria-describedby`).
+- **minor** `waiting-list.tsx:289-292` and the reason line above it: for a near name the page says the same thing twice in a row ("לאישור בנפרד: השם דומה ... כדאי לבדוק אם זה אותו אחד" and the box "השם דומה, ואנחנו לא מניחים ..."). Fix: drop one of the two on a line that has the question box.
+- **note, for the owner (Hebrew)**: (1) "שירות נפרד" / "איש צוות נפרד" is the button that approves the suggestion as its own entry, but it reads like an answer to the question, not like an approval; its pending text says "מאשרים…", fine, but a tap approves at once and there is no undo (out of scope). (2) "להשאיר את מה שכתוב" shows "דוחים…" while it runs (the reject label); say "משאירים…"? (3) "הוזן על ידך" is addressed in the singular masculine while the rest of the card uses the plural ("בחרו"). (4) "נמצא גם ב־" is followed by "קובץ · <name>", which reads "found also in file · name"; check it with a long list. (5) The canvas's "סתירה 1 מתוך 3" counter is not built (the stat "סתירות פתוחות" is); say if you want it back. (6) A file name that mixes Hebrew and ".pdf" shows as "pdf.מחירון" in a right-to-left line (standard bidi, from `source-line`, not new).
+- Side effects on the shared stack: I ran `make demo-salon` and `make demo-proposals` (nothing new added) and settled one card with "keep what is written" ("ביטולים", suggestion from salon_chrome.pdf, now rejected; `make demo-proposals` brings it back). The web (3011) and API (8011) I started are stopped.
+
+**UI/UX result: ready (0 blockers, 0 majors, 5 minors, 1 note list).**
+
 ---
 
 ## Verification — written by `verifier`
