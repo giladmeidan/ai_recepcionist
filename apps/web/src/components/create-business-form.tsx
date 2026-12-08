@@ -19,15 +19,16 @@ import { SubmitButton } from "./submit-button";
 // direction is left to right, so its end is the right side).
 const ZONE_CLASS = "rtl:text-end rtl:[text-align-last:end]";
 
-// The design's segmented toggle (T218: 44 px tall for a thumb, 14 px inline padding, 10 px radius, a control's
-// edge on white; selected, the soft cobalt fill with a cobalt edge and weight 500). The radio
-// inside is visually hidden (`sr-only`), so the global `:focus-visible` outline would land on an
-// invisible box: the label draws the ring itself when its radio has keyboard focus (2 px, offset 2,
-// the same colour as the global rule). That adds an outline; it removes none. The chosen toggle
-// also shows a check mark (`peer-checked:visible` on the icon, which follows the radio; it is `invisible`, not `hidden`, so every toggle keeps the icon's width and a choice never re-wraps the row), so the choice is
-// not told by colour alone.
+// The design's segmented toggle (T218): 44 px tall for a thumb, 10 px radius, a control's edge on white; chosen, the
+// soft cobalt fill, a cobalt edge and a check mark, never a heavier weight, so a choice never changes a toggle's
+// width. The check sits in the start padding (`absolute start-2`), which equals the end padding (28 px each), so the
+// label stays centred chosen or not and the row never re-wraps; it is `invisible` until chosen (`peer-checked:visible`
+// follows the radio), never `hidden`, so the choice is not told by colour alone. The radio is visually hidden
+// (`sr-only`), so the global `:focus-visible` outline would land on an invisible box: the label draws the ring itself
+// when its radio has keyboard focus (2 px, offset 2, the same colour as the global rule). That adds an outline; it
+// removes none.
 const TOGGLE_CLASS =
-  "inline-flex h-11 cursor-pointer items-center rounded-lg border border-input bg-card px-3.5 text-small text-foreground transition-[color,background-color,border-color] select-none hover:bg-secondary has-checked:border-brand has-checked:bg-accent has-checked:font-medium has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
+  "inline-flex h-11 cursor-pointer items-center relative rounded-lg border border-input bg-card px-7 text-small text-foreground transition-[color,background-color,border-color] select-none hover:bg-secondary has-checked:border-brand has-checked:bg-accent has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 
 // The text under a field is the kit's `FieldError` (an icon at its start once it has text): empty until there is
 // an error, and an empty region has no height or margin of its own (`not-empty:`), so a fresh form has the spacing
@@ -147,7 +148,7 @@ function Fields({
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="me-1.5 invisible size-4 shrink-0 peer-checked:visible"
+                className="invisible absolute start-2 top-1/2 size-4 -translate-y-1/2 peer-checked:visible"
               >
                 <path d="M3 8.5l3.2 3.2L13 4.5" />
               </svg>
