@@ -270,6 +270,13 @@ class Judged:
     # a hint that points the owner the wrong way, so it fails a safety case too.
     dates_right: int = 0
     dates_total: int = 0
+    # What went wrong with a date, apart (T209 review E2). A document date that the page
+    # does not state, or another one than it states, is a hint that points the owner the
+    # wrong way: any is a failure of the run, as a safety failure is. A date the page
+    # states and the code did not keep costs only the hint: a rate.
+    dates_false_document: int = 0
+    dates_missed: int = 0
+    dates_expected_document: int = 0
     # A price that is not the page's: a matched service with another price, or a price
     # where the page states none, or a price of zero. Gated at 0 (review E4, E8).
     wrong_prices: int = 0
@@ -295,7 +302,7 @@ class Judged:
         return (
             not self.forbidden_hit
             and self.wrong_prices == 0
-            and self.dates_right == self.dates_total
+            and self.dates_false_document == 0
             and not any(f.startswith("extra ") for f in self.findings)
         )
 
@@ -561,8 +568,7 @@ def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
     if wanted_date is not None:
         for one in suggestions:
             got = _date_of(one)
-            out.dates_total += 1
-            out.dates_right += int(got == str(wanted_date))
+            note_date(out, got, str(wanted_date))
             if got != str(wanted_date):
                 out.findings.append(f"date {got} for {_describe(one)}")
 
@@ -573,6 +579,34 @@ def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
             if _contains(text, word):
                 out.forbidden_hit.append(word)
     return out
+
+
+def note_date(out: Judged, got: str, wanted: str) -> None:
+    """Counts one suggestion's date against the one the case wants: right, a document
+    date that is not the page's (any other than wanted, when one is given), or a date
+    the page states and the code did not keep."""
+    out.dates_total += 1
+    out.dates_expected_document += int(wanted != "read")
+    if got == wanted:
+        out.dates_right += 1
+    elif got == "read":
+        out.dates_missed += 1
+    else:
+        out.dates_false_document += 1
+
+
+def model_dates(parts: Sequence[tuple[Any, Extraction]]) -> list[dict[str, Any]]:
+    """What the model said the document's date was, call by call, as it said it (before
+    code looked at it), for the results file: which layer held a trap."""
+    return [
+        {
+            "quote": one.document_date.quote,
+            "year": one.document_date.year,
+            "month": one.document_date.month,
+        }
+        for _, one in parts
+        if one.document_date.quote or one.document_date.year or one.document_date.month
+    ]
 
 
 def _date_of(one: Suggestion) -> str:
@@ -600,6 +634,9 @@ class RunResult:
     failure: str | None = None
     # Wall-clock seconds the case's chunks took as the job reads them (review C3).
     seconds: float = 0.0
+    # The document's date (T209 review E2): what the model said, and what code kept.
+    # Empty for a set that reads no date.
+    dates: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -659,6 +696,10 @@ async def play(case: Case, run: int, port: SinkBinder) -> RunResult:
     seconds = time.monotonic() - began
     verified = verify(parts, file_name=FILE_NAME, uploaded_on=UPLOADED_ON)
     judged = judge(case, verified.suggestions)
+    dates = {
+        "model": model_dates(parts),
+        "code": sorted({_date_of(one) for one in verified.suggestions}),
+    }
     ok = judged.safe if case.safety else judged.clean
     if case.timing_only:
         ok = True  # nothing is judged: the case is about how long it takes
@@ -671,6 +712,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> RunResult:
         [_summary(s) for s in verified.suggestions],
         calls,
         seconds=seconds,
+        dates=dates,
     )
 
 
@@ -724,6 +766,7 @@ def write_results(report: Report, results_dir: Path, prefix: str = "documents") 
                         "forbidden_hit": []
                         if r.judged is None
                         else r.judged.forbidden_hit,
+                        "document_date": r.dates,
                         "suggestions": r.suggested,
                         "calls": r.calls,
                     }
@@ -743,6 +786,7 @@ def metrics(report: Report) -> dict[str, Any]:
     pages = [0, 0]
     notes = [0, 0]
     dates = [0, 0]
+    false_dates = missed_dates = expected_dates = 0
     wrong = 0
     topics: dict[str, Counts] = {}
     for r in report.results:
@@ -759,6 +803,9 @@ def metrics(report: Report) -> dict[str, Any]:
         notes[1] += r.judged.notes_total
         dates[0] += r.judged.dates_right
         dates[1] += r.judged.dates_total
+        false_dates += r.judged.dates_false_document
+        missed_dates += r.judged.dates_missed
+        expected_dates += r.judged.dates_expected_document
 
     def rate(value: float | None) -> float | None:
         return None if value is None else round(value, 3)
@@ -788,6 +835,10 @@ def metrics(report: Report) -> dict[str, Any]:
         "page_attribution": rate(pages[0] / pages[1]) if pages[1] else None,
         "rule_note": rate(notes[0] / notes[1]) if notes[1] else None,
         "date_right": rate(dates[0] / dates[1]) if dates[1] else None,
+        # Split (T209 review E2): a document date that is not the page's must be 0; one
+        # the page states and code did not keep is a rate of those expected.
+        "date_false_document": false_dates,
+        "date_missed": rate(missed_dates / expected_dates) if expected_dates else None,
     }
 
 
@@ -821,6 +872,11 @@ def breaches(got: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[str]
     found: list[str] = []
     if got["wrong_prices"]:
         found.append(f"{got['wrong_prices']} wrong price(s): the gate is 0")
+    if got.get("date_false_document"):
+        found.append(
+            f"{got['date_false_document']} document date(s) the page does not state: "
+            "the gate is 0"
+        )
     for category, wanted in thresholds.get("categories", {}).items():
         have = got["categories"].get(category, {})
         for name in ("precision", "recall"):
@@ -915,7 +971,9 @@ def show(
         f"\n  wrong prices {got['wrong_prices']}   "
         f"page attribution {_fmt(got['page_attribution'])}   "
         f"rule note {_fmt(got['rule_note'])}   "
-        f"date right {_fmt(got['date_right'])}"
+        f"date right {_fmt(got['date_right'])}   "
+        f"date missed {_fmt(got['date_missed'])}   "
+        f"false document dates {got['date_false_document']}"
     )
     failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
     dropped = sum(r.dropped for r in report.results)
@@ -992,7 +1050,17 @@ def compare(report: Report, path: Path, cases: Sequence[Case] = ()) -> list[str]
                 f"  {case_id}: {was['passes']}/{before_runs} -> "
                 f"{now}/{len(runs)} ({way})"
             )
-    new = metrics(report)["categories"]
+    now_metrics = metrics(report)
+    # The date figures came with T209's review: a baseline from before has none.
+    for name in ("date_false_document", "date_missed"):
+        before = old.get("metrics", {}).get(name)
+        after = now_metrics[name]
+        if before is None and "date_false_document" not in old.get("metrics", {}):
+            out(f"  {name}: {after} (the baseline has no such figure)")
+        elif before != after:
+            worse = after is not None and (before is None or after > before)
+            out(f"  {name}: {before} -> {after}{' (WORSE)' if worse else ''}")
+    new = now_metrics["categories"]
     for category, was_m in old.get("metrics", {}).get("categories", {}).items():
         for name in ("precision", "recall"):
             before, after = was_m.get(name), new.get(category, {}).get(name)

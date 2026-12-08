@@ -451,6 +451,7 @@ def test_only_services_and_employees_have_near_names() -> None:
         # No warning: the amounts agree, or there is no price to disagree with.
         ("מחיר 80 ש״ח", "fixed", 80, None),
         ("₪80.00", "fixed", 80, None),
+        ("250.00 ש״ח כולל הכל", "fixed", 250, None),
         ("1,200 ₪", "fixed", 1200, None),
         ("בתוספת 50 ש״ח", None, None, None),
         ("בתוספת 50 ש״ח", "on_consultation", None, None),

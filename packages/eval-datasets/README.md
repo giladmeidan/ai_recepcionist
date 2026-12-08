@@ -220,7 +220,8 @@ of the file lists what a case may expect: `cards` (each distinct value once, as 
 a failure), `price_warnings`, and a `date` per read source.
 
 **What it reports.** Conflict detection precision and recall over cards, near names asked precision and recall, price warnings
-precision and recall, duplicates shown once, dates right, and how many listed near pairs the code misses. A run is clean only when
+precision and recall, duplicates shown once, dates right (split: `date_false_document`, a document date the source does not state, any of which fails the
+run, and `date_missed`, a rate), and how many distinct listed near pairs the code misses. A run is clean only when
 what the code computes is exactly what the case lists. A safety case must be clean in every run, and so must a case with no
 model (it is code and does not vary: a miss there is a changed rule). The pass marks are the owner's: with
 `conflicts.thresholds.json` (`{"categories": {"conflicts": {"precision": 0.95, "recall": 0.9}}, "duplicates_once": 1.0,

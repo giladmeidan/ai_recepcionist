@@ -448,10 +448,13 @@ class Judged:
     lines_total: int = 0
     dates_right: int = 0
     dates_total: int = 0
-    misses_listed: int = 0
-    misses_caught: int = (
-        0  # listed as "code misses" and offered now: counted, never wrong
-    )
+    dates_false_document: int = 0
+    dates_missed: int = 0
+    dates_expected_document: int = 0
+    # The pairs the case lists as "code misses", and those of them the code offered now:
+    # by name, so a pair counts once however many runs there are (T209 review E5).
+    misses_listed: set[str] = field(default_factory=set)
+    misses_caught: set[str] = field(default_factory=set)
     findings: list[str] = field(default_factory=list)
     forbidden_hit: list[str] = field(default_factory=list)
 
@@ -545,8 +548,8 @@ def judge(
     # near names: asked, and only what is listed
     offered = set(analysis.near)
     listed_misses = {_pair(p) for p in expect.get("misses", [])}
-    out.misses_listed = len(listed_misses)
-    out.misses_caught = len(listed_misses & offered)
+    out.misses_listed = {" / ".join(sorted(p)) for p in listed_misses}
+    out.misses_caught = {" / ".join(sorted(p)) for p in listed_misses & offered}
     offered -= listed_misses
     for want in expect.get("near", []):
         pair = _pair(want)
@@ -580,8 +583,7 @@ def judge(
             continue
         for one in made.get(source.id, []):
             got = DE._date_of(one)
-            out.dates_total += 1
-            out.dates_right += int(got == source.date)
+            DE.note_date(out, got, source.date)
             if got != source.date:
                 out.findings.append(f"date {got} for {source.id} {one.kind.value}")
 
@@ -607,8 +609,9 @@ def _document(source: Input) -> ParsedDocument:
 
 async def read_document(
     source: Input, port: SinkBinder
-) -> tuple[list[Suggestion], int]:
-    """A document as the job reads it: what `verify` keeps, and what it dropped."""
+) -> tuple[list[Suggestion], int, list[dict[str, Any]]]:
+    """A document as the job reads it: what `verify` keeps, what it dropped, and the
+    date the model said the document has (for the results file)."""
     parts: list[tuple[Any, Extraction]] = []
 
     async def ask(chunk: Any) -> Extraction:
@@ -618,10 +621,12 @@ async def read_document(
 
     parts = await read_chunks(chunk_document(_document(source)), ask)
     verified = verify(parts, file_name=source.id, uploaded_on=UPLOADED_ON)
-    return verified.suggestions, verified.dropped
+    return verified.suggestions, verified.dropped, DE.model_dates(parts)
 
 
-async def read_site(source: Input, port: SinkBinder) -> tuple[list[Suggestion], int]:
+async def read_site(
+    source: Input, port: SinkBinder
+) -> tuple[list[Suggestion], int, list[dict[str, Any]]]:
     """A website as the job reads it, through the fake fetcher: no network."""
     assert source.site is not None
     fetcher = WE.make_fetcher((source.site,))
@@ -650,7 +655,7 @@ async def read_site(source: Input, port: SinkBinder) -> tuple[list[Suggestion], 
         source=Source.WEBSITE,
         places=places,
     )
-    return verified.suggestions, verified.dropped
+    return verified.suggestions, verified.dropped, DE.model_dates(parts)
 
 
 def _calls(sink: CollectingSink) -> list[dict[str, Any]]:
@@ -671,6 +676,7 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
     sink = CollectingSink()
     metered = None if port is None else port.with_sinks([sink])
     made: dict[str, list[Suggestion]] = {}
+    said: dict[str, list[dict[str, Any]]] = {}
     dropped = 0
     failure: str | None = None
     began = time.monotonic()
@@ -681,7 +687,7 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
                 continue
             assert metered is not None  # `run_evals` builds the port when a case reads
             read = read_site if source.kind == "site" else read_document
-            made[source.id], lost = await read(source, metered)
+            made[source.id], lost, said[source.id] = await read(source, metered)
             dropped += lost
     except LLMError as error:
         failure = type(error).__name__
@@ -701,6 +707,14 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
         [DE._summary(s) for s in every],
         calls,
         seconds=time.monotonic() - began,
+        dates={
+            source.id: {
+                "model": said.get(source.id, []),
+                "code": sorted({DE._date_of(one) for one in made[source.id]}),
+            }
+            for source in case.sources
+            if source.kind != "fixed"
+        },
     )
 
 
@@ -740,7 +754,9 @@ def metrics(report: Any) -> dict[str, Any]:
     }
     lines = [0, 0]
     dates = [0, 0]
-    misses = [0, 0]
+    false_dates = missed_dates = expected_dates = 0
+    listed: set[str] = set()
+    missed: set[str] = set()
     for r in report.results:
         j = r.judged
         if j is None:
@@ -752,8 +768,11 @@ def metrics(report: Any) -> dict[str, Any]:
         lines[1] += j.lines_total
         dates[0] += j.dates_right
         dates[1] += j.dates_total
-        misses[0] += j.misses_listed - j.misses_caught
-        misses[1] += j.misses_listed
+        false_dates += j.dates_false_document
+        missed_dates += j.dates_missed
+        expected_dates += j.dates_expected_document
+        listed |= j.misses_listed
+        missed |= j.misses_listed - j.misses_caught
 
     def rate(value: float | None) -> float | None:
         return None if value is None else round(value, 3)
@@ -771,9 +790,13 @@ def metrics(report: Any) -> dict[str, Any]:
         },
         "duplicates_once": _rate(lines[0], lines[1]),
         "dates_right": _rate(dates[0], dates[1]),
-        # Pairs a person calls the same that the code did not ask about, of those the
-        # cases list (summed over the runs): what T212 decides on.
-        "code_misses": {"missed": misses[0], "listed": misses[1]},
+        # Split (T209 review E2): a document date the source does not state must be 0
+        # (it fails the run); one it states and code did not keep is a rate.
+        "date_false_document": false_dates,
+        "date_missed": _rate(missed_dates, expected_dates),
+        # Distinct pairs a person calls the same that the code did not ask about, of
+        # those the cases list (a pair missed in any run): what T212 decides on.
+        "code_misses": {"missed": len(missed), "listed": len(listed)},
     }
 
 
@@ -792,6 +815,11 @@ def breaches(got: Mapping[str, Any], thresholds: Mapping[str, Any]) -> list[str]
     """What the run does not reach, when the owner has set a mark. A figure with nothing
     to measure is not a breach."""
     found: list[str] = []
+    if got.get("date_false_document"):
+        found.append(
+            f"{got['date_false_document']} document date(s) the source does not "
+            "state: the gate is 0"
+        )
     for category, wanted in thresholds.get("categories", {}).items():
         have = got["categories"].get(category, {})
         for name in ("precision", "recall"):
@@ -856,6 +884,8 @@ def show(
     say(
         f"\n  duplicates shown once {_fmt(got['duplicates_once'])}   "
         f"dates right {_fmt(got['dates_right'])}   "
+        f"date missed {_fmt(got['date_missed'])}   "
+        f"false document dates {got['date_false_document']}   "
         f"names the code misses {misses['missed']} of {misses['listed']} listed "
         "(for T212)"
     )
@@ -948,6 +978,12 @@ def compare(report: Any, path: Path, cases: Sequence[Case] = ()) -> list[str]:
         if before != after:
             worse = before is not None and (after is None or after < before)
             out(f"  {name}: {before} -> {after}{' (DROP)' if worse else ''}")
+    # The two date figures came with T209's review: an earlier baseline has none.
+    for name in ("date_false_document", "date_missed"):
+        if name not in before_all:
+            out(f"  {name}: {new[name]} (the baseline has no such figure)")
+        elif before_all[name] != new[name]:
+            out(f"  {name}: {before_all[name]} -> {new[name]}")
     return lines
 
 

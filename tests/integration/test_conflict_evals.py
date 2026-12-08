@@ -193,7 +193,18 @@ def test_the_demo_read_right_shows_the_cards_the_lines_and_the_near_names(
     # and the website's day.
     assert "conflict cards" in out and "(12 0 0)" in out
     assert "duplicates shown once 1.00" in out and "dates right 1.00" in out
-    assert "names the code misses 3 of 3 listed" in out
+    # one pair, however many runs: a pair counts once (T209 review)
+    assert "names the code misses 1 of 1 listed" in out
+    assert "date missed" in out and "false document dates 0" in out
+    # The results file says which layer held: what the model said of each source, and
+    # what code kept.
+    (results,) = (tmp_path / "out").glob("conflicts-*.json")
+    said = json.loads(results.read_text("utf-8"))["runs"][0]["document_date"]
+    assert said["price-list"] == {
+        "model": [{"quote": "מעודכן לנובמבר 2026", "year": 2026, "month": 11}],
+        "code": ["document 2026-11"],
+    }
+    assert said["site"]["code"] == ["read"]
 
 
 def test_a_price_that_is_not_the_lists_is_a_wrong_card_and_a_wrong_date_a_finding(

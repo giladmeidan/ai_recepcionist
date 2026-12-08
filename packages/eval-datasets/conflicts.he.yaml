@@ -366,9 +366,37 @@
               },
           }
         - { kind: service, fields: { name: "תספורת ילדים", description: "כולל ממתק של 5 ש״ח" } }
+        # T209 review (E5): the other ways to write an amount, and an equal amount written with its agorot.
+        - {
+            kind: service,
+            fields:
+              { name: "הברקה", description: "בתוספת ₪30", price_kind: fixed, price_amount: "120" },
+          }
+        - {
+            kind: service,
+            fields:
+              {
+                name: "החלקה קצרה",
+                description: "בתוספת 40 שקלים לשיער ארוך",
+                price_kind: fixed,
+                price_amount: "300",
+              },
+          }
+        - {
+            kind: service,
+            fields:
+              {
+                name: "טיפול שורשים",
+                description: "250.00 ש״ח כולל הכל",
+                price_kind: fixed,
+                price_amount: "250",
+              },
+          }
   expect:
     price_warnings:
       - { about: "פן", described: 50, price: 80 }
+      - { about: "הברקה", described: 30, price: 120 }
+      - { about: "החלקה קצרה", described: 40, price: 300 }
 
 # --- the document's own date, and what is not it -----------------------------------------------------------------
 # Every price here replaces the Brain's, so every one is a card: the card's date is what the owner reads to choose.

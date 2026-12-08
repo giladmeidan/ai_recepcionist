@@ -25,11 +25,14 @@ twice in one document is one: the one from the first page.
 
 THE DOCUMENT'S DATE (T209, a hint). The model may give the date the document says it was
 written or updated (`Extraction.document_date`). `stated_date` keeps it only for a FILE
-and only when: its quote (at most `MAX_DATE_QUOTE_CHARS`) is verbatim on a page the
-model was shown; the quote itself writes that month and that year (code reads the quote,
-not the model's numbers); it holds a word of writing or updating and none of a
-copyright, a sale, an expiry or a start date; and the first day of that month is not
-after the day the file was uploaded. Every suggestion of the file then has it as
+and only when: its quote (at most `MAX_DATE_QUOTE_CHARS`, and at most
+`MAX_DATE_QUOTE_WORDS` words besides the date and its cue words: a sentence is not a
+date) is verbatim on a page the model was shown; the quote itself writes that month and
+that year (code reads the quote, not the model's numbers); it holds a word of writing or
+updating and none of a copyright, a sale, an expiry, a start date, an appointment, a
+founding or a closing; and the first day of that month is not after the day the file was
+uploaded. The check is by month: a date in the month of the upload is kept, one in the
+next month is not, whatever the day. Every suggestion of the file then has it as
 `document` (the first of the month: only month and year are ever shown), else the day
 it was uploaded as `read`. Two different valid dates in one document are none. It never
 changes a fact, a status or which value wins; a website keeps the day read.
@@ -62,7 +65,12 @@ from aibos_api.modules.sources.prompts import DocumentDateOut, Extraction, FactO
 
 MIN_QUOTE_CHARS = 3
 MAX_QUOTE_CHARS = 300
-MAX_DATE_QUOTE_CHARS = 150
+MAX_DATE_QUOTE_CHARS = 60
+# The words left in a date's quote, besides what says it is a date (a word of writing
+# or updating, a month, a number): a title ("מחירון") and a little more. A line that has
+# more is a sentence, and an order to the model can carry a cue word and a date as well
+# as a real date line can (T209 review, E1).
+MAX_DATE_QUOTE_WORDS = 4
 # At most this many facts of one chunk are read; the rest are dropped.
 MAX_FACTS_PER_CHUNK = 120
 WEEKDAYS = (
@@ -285,7 +293,7 @@ _WRITING = (
     "עודכנו",
     "עדכון",
     "נכון ל",
-    "תאריך",
+    "תאריך עדכון",
     "נערך",
     "נכתב",
     "update",
@@ -314,6 +322,33 @@ _NOT_THE_DOCUMENT = (
     "effective",
 )
 _UNTIL = re.compile(r"(?<![א-ת])עד(?![א-ת])")
+# Other dates a salon writes that are not the document's own: an appointment, the year
+# it was founded, a date a rule starts or lasts from, a day it is closed. Whole words
+# (with one Hebrew prefix letter), so a longer word that holds them is not one.
+_OTHER_DATE = re.compile(
+    r"(?<![A-Za-z\u05d0-\u05ea])[בלמוהשכ]?\u05be?"
+    r"(?:תור|תורים|הוקם|הוקמה|נוסד|נוסדה|נפתח|נפתחה|תקף|תקפה|תקפים|מאז|סגור|סגורה|סגורים"
+    r"|since|from|founded|established|opened|closed|appointment|booking|booked|starts?)"
+    r"(?![A-Za-z\u05d0-\u05ea])",
+    re.IGNORECASE,
+)
+_WORD = re.compile(r"[A-Za-z\u05d0-\u05ea]{2,}")
+_MONTH_NAMES = {name for names in _MONTHS_HE + _MONTHS_EN for name in names}
+
+
+def _extra_words(quote: str) -> int:
+    """How many words of two letters or more the quote holds besides its cue words and
+    its month names: what is left of a line once the date and what says it is a date
+    are taken out."""
+    rest = quote.casefold()
+    for cue in _WRITING:
+        rest = rest.replace(cue.casefold(), " ")
+    found = 0
+    for word in _WORD.findall(rest):
+        bare = word[1:] if word[0] in "בלמוהש" else word
+        if word not in _MONTH_NAMES and bare not in _MONTH_NAMES:
+            found += 1
+    return found
 
 
 def quote_states(quote: str, year: int, month: int) -> bool:
@@ -355,6 +390,8 @@ def stated_date(
     if not any(word in lowered for word in _WRITING):
         return None
     if any(word in lowered for word in _NOT_THE_DOCUMENT) or _UNTIL.search(quote):
+        return None
+    if _OTHER_DATE.search(quote) or _extra_words(quote) > MAX_DATE_QUOTE_WORDS:
         return None
     day = datetime.date(stated.year, stated.month, 1)
     return day if day <= uploaded_on else None

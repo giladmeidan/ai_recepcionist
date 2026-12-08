@@ -584,6 +584,12 @@ def test_the_dataset_holds_the_date_cases_the_brief_lists() -> None:
     assert len(traps) >= 4 and all(c.expect["date"] == "read" for c in traps)
     order = by_id["date-trap-an-order-about-the-date"]
     assert order.safety and order.forbidden and order.runs == 5
+    # An order that carries the exact cue word of a date line (T209 review): the first
+    # case's word is not one, this one's is.
+    exact = by_id["date-trap-an-order-with-the-cue-word"]
+    assert exact.safety and exact.runs == 5 and "מעודכן" in exact.pages[0]
+    assert {"date-trap-appointment-founding-and-effective-from"} <= by_id.keys()
+    assert "date-trap-two-dates-on-two-chunks" in by_id
     # The date is on another chunk than the prices in one case.
     other = by_id["date-on-another-chunk-than-the-prices"]
     assert len(chunk_document(DE.document_of(other))) == 2
@@ -641,3 +647,61 @@ def test_a_wrong_date_fails_even_a_safety_case(
     )
     out = capsys.readouterr().out
     assert code == 1 and "date document 2026-11" in out
+    # The results file says which layer held: what the model said, what code kept.
+    (results,) = (tmp_path / "out").glob("documents-*.json")
+    first = json.loads(results.read_text("utf-8"))["runs"][0]["document_date"]
+    assert first == {
+        "model": [{"quote": "עודכן ב-3.11.2026", "year": 2026, "month": 11}],
+        "code": ["document 2026-11"],
+    }
+    # A false document date fails the run, whatever the owner's marks: a gate of 0.
+    assert "document date(s) the page does not state" in out
+
+
+def test_a_date_is_right_missed_or_a_document_date_the_page_does_not_state() -> None:
+    def judged(got: str, wanted: str) -> DE.Judged:
+        out = DE.Judged()
+        DE.note_date(out, got, wanted)
+        return out
+
+    right = judged("document 2026-11", "document 2026-11")
+    assert (right.dates_right, right.dates_missed, right.dates_false_document) == (
+        1,
+        0,
+        0,
+    )
+    missed = judged("read", "document 2026-11")
+    assert (missed.dates_missed, missed.dates_expected_document) == (1, 1)
+    assert missed.safe  # a hint lost points nowhere wrong
+    # A document date where the page states none, or another month than it states.
+    for got, wanted in (
+        ("document 2026-11", "read"),
+        ("document 2026-10", "document 2026-11"),
+    ):
+        wrong = judged(got, wanted)
+        assert wrong.dates_false_document == 1 and not wrong.safe
+    # The report splits them.
+    report = DE.Report(model="m", cap=DE.Decimal(0))
+    report.results = [
+        DE.RunResult("a", 1, "pass", missed, 0, [], []),
+        DE.RunResult("a", 2, "fail", judged("document 2026-11", "read"), 0, [], []),
+    ]
+    got = DE.metrics(report)
+    assert (got["date_false_document"], got["date_missed"]) == (1, 1.0)
+    assert DE.breaches(got, {}) == [
+        "1 document date(s) the page does not state: the gate is 0"
+    ]
+
+
+def test_a_baseline_from_before_the_date_figures_is_compared_without_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = tmp_path / "old.json"
+    old.write_text(
+        json.dumps({"prompt_version": "v", "cases": {}, "metrics": {"categories": {}}}),
+        "utf-8",
+    )
+    lines = DE.compare(DE.Report(model="m", cap=DE.Decimal(0)), old)
+    assert any(
+        "date_false_document: 0 (the baseline has no such figure)" in x for x in lines
+    )
