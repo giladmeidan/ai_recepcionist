@@ -444,9 +444,15 @@ describe("the last changes", () => {
     );
   };
 
-  it("none: the tab says so", async () => {
+  it("none: the tab says so, in the kit's empty state (T221, ux minor e)", async () => {
     shows("owner", BRAIN);
-    expect(await draw("he", { view: "changes" })).toContain(catalogues.he.Changes.empty);
+    const out = await draw("he", { view: "changes" });
+    expect(out).toMatch(
+      new RegExp(
+        `<div data-slot="empty-state"[^>]*>.*?<p[^>]*>${esc(catalogues.he.Changes.empty)}</p>`,
+        "s",
+      ),
+    );
   });
 
   it("each says what, when in the business's time zone and who, with an undo of its own name", async () => {
