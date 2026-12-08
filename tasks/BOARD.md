@@ -47,7 +47,7 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | planned |
+| T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | building |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
 

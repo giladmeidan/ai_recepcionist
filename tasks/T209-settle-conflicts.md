@@ -92,7 +92,7 @@ U unit · I integration · T tenant isolation · C component (vitest) · R repla
 See "Owner questions" at the top. Also: approve the `conflicts` thresholds the build log proposes from the first baseline (as T206).
 
 ### Owner approval
-Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema`, `security` or `paid`, no scope change. Given on: —
+Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema`, `security` or `paid`, no scope change. Given on: 2026-12-08 — Q1 yes (files only, month and year), Q2 rejected, Q3 left out.
 
 ---
 
