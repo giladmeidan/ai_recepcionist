@@ -63,10 +63,15 @@ const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).e
 const input = (html: string, name: string) =>
   tags(html, "input").find((tag) => attr(tag, "name") === name)!;
 const radios = (html: string) => tags(html, "input").filter((tag) => attr(tag, "type") === "radio");
+// T218: the regions are the kit's `FieldError` (its own attributes come first, and once it has text an icon
+// starts it), so a region is found by its slot and its text is read without the icon.
 const alerts = (html: string) =>
-  [...html.matchAll(/<p id="([^"]+)" role="alert"[^>]*>(.*?)<\/p>/g)].map((m) => ({
+  [
+    ...html.matchAll(/<p data-slot="field-error"[^>]* id="([^"]+)" role="alert"[^>]*>(.*?)<\/p>/g),
+  ].map((m) => ({
     id: m[1]!,
-    text: m[2]!,
+    text: m[2]!.replace(/^<svg\b.*?<\/svg>/, ""),
+    icon: m[2]!.startsWith('<svg aria-hidden="true"'),
   }));
 
 beforeEach(() => {
@@ -250,6 +255,19 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(attr(tag, "aria-invalid")).toBe("true");
     expect(attr(tag, "aria-describedby")).toBe(nameRegion!.id);
     expect(html).not.toContain(esc(m.CreateBusiness.errorTimeZone));
+  });
+
+  // T218: the kit's look: an icon at the start of a message, so it is not told by colour alone.
+  it("a message starts with a hidden icon, and an empty region has none", () => {
+    const found = alerts(view(withErrors({ name: "errorName" })));
+    expect(found.map((region) => region.icon)).toEqual([true, false, false, false]);
+  });
+
+  it("has the hint under the name, before its error region", () => {
+    const html = view();
+    const hint = html.indexOf(`>${esc(m.CreateBusiness.nameHint)}</p>`);
+    expect(hint).toBeGreaterThan(html.indexOf('name="name"'));
+    expect(hint).toBeLessThan(html.indexOf(alerts(html)[0]!.id));
   });
 
   it("the name message takes {max} as 120", () => {

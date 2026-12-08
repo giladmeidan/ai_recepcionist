@@ -91,10 +91,22 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     },
   );
 
-  it("shows the title and one card holding the form, with the server's zone list", async () => {
+  // T218: two cards, the form's and, after it, the panel of what happens next.
+  it("shows the title, the form on a card, the panel after it, with the server's zone list", async () => {
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
-    expect(out.match(/data-slot="card"/g)).toHaveLength(1);
+    expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
+    expect(out.match(/data-slot="card"/g)).toHaveLength(2);
+    const cards = out.split('data-slot="card"');
+    expect(cards[1]).toContain("<form");
+    expect(cards[1]).toContain('type="submit"');
+    expect(cards[2]).not.toContain("<form");
+    expect(cards[2]).toContain(esc(m.CreateBusiness.nextTitle));
+    const steps = [...cards[2]!.matchAll(/<li\b/g)];
+    expect(steps).toHaveLength(4);
+    for (const key of ["interview", "sources", "publish", "try"] as const) {
+      expect(cards[2]).toContain(esc(m.CreateBusiness.next[key].title));
+      expect(cards[2]).toContain(esc(m.CreateBusiness.next[key].text));
+    }
     // Two forms: sign-out in the header, and the create form in the card. Only the create form is
     // inside `<main>`.
     expect(out.match(/<form\b/g)).toHaveLength(2);
@@ -110,8 +122,10 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
   it("Auth unavailable: the error state, with no create form, no redirect and no other check", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await page(locale));
-    expect(out).toContain(`<h1 class="text-h1">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
     expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.CreateBusiness.loadError)}</p>`));
+    // T218: the list's error look: the message in a danger alert, after the title.
+    expect(out).toContain('data-slot="alert" data-tone="danger"');
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),
     );

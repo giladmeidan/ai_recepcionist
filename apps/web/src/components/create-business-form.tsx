@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Input, Label, Select } from "@aibos/ui";
+import { FieldError, FieldHint, Input, Label, Select } from "@aibos/ui";
 import { createBusinessAction, type CreateBusinessState } from "../business/actions";
 import {
   draftFromForm,
@@ -19,19 +19,19 @@ import { SubmitButton } from "./submit-button";
 // direction is left to right, so its end is the right side).
 const ZONE_CLASS = "rtl:text-end rtl:[text-align-last:end]";
 
-// The design's segmented toggle (docs/design/README.md): 36 px tall, 14 px inline padding, 8 px
-// radius, an outline of `border` and no fill; selected, the accent soft fill and border. The radio
+// The design's segmented toggle (T218: 44 px tall for a thumb, 14 px inline padding, 10 px radius, a control's
+// edge on white; selected, the soft cobalt fill with a cobalt edge and weight 500). The radio
 // inside is visually hidden (`sr-only`), so the global `:focus-visible` outline would land on an
 // invisible box: the label draws the ring itself when its radio has keyboard focus (2 px, offset 2,
 // the same colour as the global rule). That adds an outline; it removes none. The chosen toggle
 // also shows a check mark (`peer-checked:visible` on the icon, which follows the radio; it is `invisible`, not `hidden`, so every toggle keeps the icon's width and a choice never re-wraps the row), so the choice is
 // not told by colour alone.
 const TOGGLE_CLASS =
-  "inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3.5 text-small text-foreground transition-[color,background-color,border-color] select-none has-checked:border-accent-border has-checked:bg-accent has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
+  "inline-flex h-11 cursor-pointer items-center rounded-lg border border-input bg-card px-3.5 text-small text-foreground transition-[color,background-color,border-color] select-none hover:bg-secondary has-checked:border-brand has-checked:bg-accent has-checked:font-medium has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 
-// The text under a field is empty until there is an error, and an empty region has no height or
-// margin of its own (`not-empty:`), so a fresh form has the spacing of a form with no error slot.
-const REGION_CLASS = "text-small font-medium text-destructive not-empty:mt-1.5";
+// The text under a field is the kit's `FieldError` (an icon at its start once it has text): empty until there is
+// an error, and an empty region has no height or margin of its own (`not-empty:`), so a fresh form has the spacing
+// of a form with no error slot.
 
 // The fields, the four error regions and the status line. They are a child of the form so that
 // `useFormStatus` can read the form's pending state: while the action runs the fields are disabled
@@ -55,7 +55,7 @@ function Fields({
   zoneRef: React.Ref<HTMLSelectElement>;
   categoryRef: React.Ref<HTMLInputElement>;
   formRef: React.Ref<HTMLParagraphElement>;
-  ids: { name: string; timeZone: string; category: string; form: string };
+  ids: { name: string; hint: string; timeZone: string; category: string; form: string };
 }) {
   const t = useTranslations("CreateBusiness");
   const categories = useTranslations("Categories");
@@ -82,10 +82,12 @@ function Fields({
           aria-invalid={errors.name ? true : undefined}
           aria-describedby={errors.name ? ids.name : undefined}
         />
+        {/* What to type (T218). Not in the name's `aria-describedby`: the tests pin that to the error alone. */}
+        <FieldHint id={ids.hint}>{t("nameHint")}</FieldHint>
       </div>
-      <p id={ids.name} role="alert" className={REGION_CLASS}>
+      <FieldError id={ids.name} role="alert">
         {message(errors.name)}
-      </p>
+      </FieldError>
 
       <div className="mt-4.5 flex flex-col gap-1.5">
         <Label htmlFor="business-time-zone">{t("timeZoneLabel")}</Label>
@@ -108,9 +110,9 @@ function Fields({
           ))}
         </Select>
       </div>
-      <p id={ids.timeZone} role="alert" className={REGION_CLASS}>
+      <FieldError id={ids.timeZone} role="alert">
         {message(errors.timeZone)}
-      </p>
+      </FieldError>
 
       {/* `min-w-0`: a fieldset's default minimum width is its content, which would stop the toggles
           from wrapping on a phone. The group is a radio group: one stop for Tab, arrow keys inside. */}
@@ -118,7 +120,7 @@ function Fields({
         className="mt-4.5 min-w-0"
         aria-describedby={errors.category ? ids.category : undefined}
       >
-        <legend className="mb-2 text-small font-normal text-muted-foreground">
+        <legend className="mb-2 text-small font-medium text-foreground">
           {t("categoryLabel")}
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -154,15 +156,15 @@ function Fields({
           ))}
         </div>
       </fieldset>
-      <p id={ids.category} role="alert" className={REGION_CLASS}>
+      <FieldError id={ids.category} role="alert">
         {message(errors.category)}
-      </p>
+      </FieldError>
 
       {/* An error that is about no field (the service is unavailable, or something else went wrong),
           just above the button. */}
-      <p ref={formRef} id={ids.form} role="alert" className={`${REGION_CLASS} not-empty:mt-4.5`}>
+      <FieldError ref={formRef} id={ids.form} role="alert" className="not-empty:mt-4.5">
         {message(errors.form)}
-      </p>
+      </FieldError>
 
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
@@ -191,7 +193,13 @@ export function CreateBusinessForm({
   // Lazy and read-only: React may render twice before it commits, and the effect below clears it.
   const [first] = useState(() => startState(peekDraft(), timeZones));
   const [state, formAction] = useActionState(createBusinessAction, first);
-  const ids = { name: useId(), timeZone: useId(), category: useId(), form: useId() };
+  const ids = {
+    name: useId(),
+    hint: useId(),
+    timeZone: useId(),
+    category: useId(),
+    form: useId(),
+  };
   // The order of these four `useRef` calls is relied on by `create-business-focus.test.tsx`.
   const nameRef = useRef<HTMLInputElement>(null);
   const zoneRef = useRef<HTMLSelectElement>(null);
@@ -248,8 +256,12 @@ export function CreateBusinessForm({
         formRef={formRegionRef}
         ids={ids}
       />
-      <div className="mt-5">
-        <SubmitButton label={t("submit")} pendingLabel={t("pending")} />
+      <div className="mt-6">
+        <SubmitButton
+          label={t("submit")}
+          pendingLabel={t("pending")}
+          className="w-full sm:w-auto"
+        />
       </div>
     </form>
   );
