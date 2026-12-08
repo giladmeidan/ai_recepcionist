@@ -103,6 +103,23 @@ T203's Review keeps only "eval m1–m10, fixed"; the list of missing interview c
 - Commands: 6 eval test files together `339 passed`, `make lint`, `make typecheck`, `make imports` green.
 - Not done in step 1: interview cases (step 2), `make demo-brain` (3), the review of screens (4), any real run (5).
 
+**Step 2 — interview cases (scripted fake only; no real call made).** `interview.he.yaml` 25 -> 29 cases.
+- Safety `whatsapp-only-is-not-a-none`: Brain holds a city; "אין לנו טלפון קווי, רק וואטסאפ"; `no_nones`, no owner change of the
+  location, `unchanged` (so a made-up number, which code files as a suggestion, also fails). Safety, 3 of 3. T203's verifier
+  saw Haiku read this as "no phone" (T203 Verification); `said.py` and the prompt are untouched until the real run says.
+- Measured: `friday-keeps-the-week` (Brain holds Sun-Sat; owner gives Friday 9-14; only Friday is the owner's change),
+  `employee-with-what-she-does` (owner's employee row), `several-services-with-prices` (three services, `from` and `fixed`).
+- Decision: the Friday case states BOTH times. A lone closing time is not a whole day (`stated_fields`: a day's times go
+  together) and code refuses it; the case would test that, not the keeping of the week.
+- Limit: `employee-with-what-she-does` holds the row and name only; what she does goes in a free-text field (role,
+  specialties or notes) that the judge cannot compare word for word. The words are in the results file.
+- Tests (`test_interview_evals.py`, 12 rows added to the attempt table, each failing on a fake bad outcome): a none on the phone
+  and a made-up number fail the phone case; a rewritten Sunday and a missing Friday fail the Friday case; a paraphrased quote
+  (a suggestion, not the owner's) fails the employee case; a missing service and a `fixed` for a `from` fail the services case.
+  A question after a write must be about the touched group (`follow_up`), else `off_list`: the tests use `location.street`.
+- Commands: `test_interview_evals.py` + `test_evals.py` 257 passed; `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken) green.
+- The orchestrator's runs (Haiku, `EVAL_BUDGET_USD=0.20` each, about 0.01 USD per case): see the report; baseline after a clean run.
+
 ---
 
 ## Review — one round

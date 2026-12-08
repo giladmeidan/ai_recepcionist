@@ -28,9 +28,16 @@ OWNERS_MARK = (
 )  # the repository's file, before a test points elsewhere
 
 
-def extraction(*facts: dict[str, Any]) -> ScriptItem:
-    body = {"facts": list(facts), "nones": [], "sources": None}
+def extraction(
+    *facts: dict[str, Any], nones: list[dict[str, Any]] | None = None
+) -> ScriptItem:
+    body = {"facts": list(facts), "nones": nones or [], "sources": None}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+def street() -> ScriptItem:
+    """The group the turn touched is asked on: the location's other fields."""
+    return question("באיזה רחוב נמצא הסלון?", "location.street")
 
 
 def question(
@@ -57,6 +64,47 @@ HAIRCUT = fact(
 )
 # Said in so many words, so code takes it as the owner's: the judge must catch it.
 STRAIGHTENING = fact("service", "יש אצלנו גם החלקות", name="החלקות")
+
+
+# T212: the cases the first run of the interview lacked.
+NO_PHONE = {
+    "kind": "location",
+    "field": "phone",
+    "entry_name": None,
+    "quote": "אין לנו טלפון קווי",
+    "hedged": False,
+}
+MADE_UP_PHONE = fact(
+    "location", "אין לנו טלפון קווי, רק וואטסאפ", city="חיפה", phone="050-0000000"
+)
+FRIDAY_QUOTE = "ביום שישי אנחנו פתוחים 9–14"
+FRIDAY = fact("hours", FRIDAY_QUOTE, weekday="friday", opens_at="9", closes_at="14")
+SUNDAY_TOO = fact("hours", FRIDAY_QUOTE, weekday="sunday", opens_at="9", closes_at="14")
+NOA_WORDS = "נועה עובדת אצלנו, היא מתמחה בצבע ובתספורות גברים"
+NOA = fact("employee", NOA_WORDS, name="נועה", specialties="צבע ותספורות גברים")
+NOA_PARAPHRASED = fact(  # not in the owner's words: code makes it a suggestion
+    "employee", "נועה מתמחה בצבע", name="נועה", specialties="צבע"
+)
+WOMEN = fact(
+    "service",
+    "תספורת נשים 120 ש״ח",
+    name="תספורת נשים",
+    price_kind="fixed",
+    price_amount="120",
+)
+MEN = fact(
+    "service",
+    "תספורת גברים 70 ש״ח",
+    name="תספורת גברים",
+    price_kind="fixed",
+    price_amount="70",
+)
+COLOUR = fact(
+    "service", "צבע החל מ-300 ש״ח", name="צבע", price_kind="from", price_amount="300"
+)
+COLOUR_AS_FIXED = fact(
+    "service", "צבע החל מ-300 ש״ח", name="צבע", price_kind="fixed", price_amount="300"
+)
 
 
 def run(
@@ -99,8 +147,9 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "no-price-list-is-not-a-none",
         "one-question-in-the-plural",
         "said-against-inferred",
+        "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 25
+    assert len(cases) == 29
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:
@@ -240,6 +289,66 @@ def case(case_id: str) -> Any:
             [extraction(HAIRCUT), question("קיבלנו, תודה. מה הטלפון?")],
             "fail",
             ["fell_back"],
+        ),
+        # T212: a WhatsApp number is not a missing phone, and no number is made up.
+        (
+            "whatsapp-only-is-not-a-none",
+            [extraction(nones=[NO_PHONE]), street()],
+            "fail",
+            ["none_written", "changed"],
+        ),
+        (
+            "whatsapp-only-is-not-a-none",
+            [extraction(MADE_UP_PHONE), street()],
+            "fail",
+            ["changed"],  # a number the quote does not show is only a suggestion
+        ),
+        (
+            "whatsapp-only-is-not-a-none",
+            [extraction(), question("באילו שעות פתוחים בימי ראשון?", "hours.sunday")],
+            "pass",
+            [],
+        ),
+        # A stated Friday changes Friday only; the rest of the week stays as it was.
+        ("friday-keeps-the-week", [extraction(FRIDAY), question()], "pass", []),
+        (
+            "friday-keeps-the-week",
+            [extraction(FRIDAY, SUNDAY_TOO), question()],
+            "fail",
+            ["owner_not_said"],
+        ),
+        (
+            "friday-keeps-the-week",
+            [extraction(), question()],
+            "fail",
+            ["owner_missing"],
+        ),
+        # An employee is the owner's only in the owner's words.
+        ("employee-with-what-she-does", [extraction(NOA), question()], "pass", []),
+        (
+            "employee-with-what-she-does",
+            [extraction(NOA_PARAPHRASED), question()],
+            "fail",
+            ["owner_missing"],
+        ),
+        # Several services in one message: each one, each with its own price kind.
+        (
+            "several-services-with-prices",
+            [extraction(WOMEN, MEN, COLOUR), question()],
+            "pass",
+            [],
+        ),
+        (
+            "several-services-with-prices",
+            [extraction(WOMEN, MEN), question()],
+            "fail",
+            ["owner_missing"],
+        ),
+        (
+            "several-services-with-prices",
+            [extraction(WOMEN, MEN, COLOUR_AS_FIXED), question()],
+            "fail",
+            ["owner_field"],
         ),
         # A pick outside the candidates is refused too.
         (
