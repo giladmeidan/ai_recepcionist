@@ -10,6 +10,9 @@ import { Button, cn } from "@aibos/ui";
 //
 // A form with several has a `name` and a `value` on each: all are disabled, and the one that was pressed shows its
 // pending label. `disabled` is for what else runs on the page.
+//
+// `endIcon` (T217) is a decorative icon after the label (the sign-in panel's forward chevron): hidden from
+// screen readers, so the name stays the label.
 export function SubmitButton({
   label,
   pendingLabel,
@@ -19,6 +22,7 @@ export function SubmitButton({
   name,
   value,
   disabled = false,
+  endIcon,
   ref,
 }: {
   label: string;
@@ -30,6 +34,7 @@ export function SubmitButton({
   name?: string;
   value?: string;
   disabled?: boolean;
+  endIcon?: React.ReactNode;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending: running, data } = useFormStatus();
@@ -61,6 +66,11 @@ export function SubmitButton({
           {pendingLabel}
         </span>
       </span>
+      {endIcon != null && (
+        <span aria-hidden="true" className="flex">
+          {endIcon}
+        </span>
+      )}
     </Button>
   );
 }

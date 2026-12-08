@@ -75,6 +75,24 @@ describe("SubmitButton", () => {
       expect(html).toContain("inline-grid");
     }
   });
+
+  // T217: an optional decorative icon after the label; without it the button is what it was.
+  it("draws an end icon after the label, hidden from screen readers, only when given one", () => {
+    const plain = render("en", <SubmitButton label="Send" pendingLabel="Sending…" />);
+    expect(plain).not.toContain("ICON");
+    expect(plain).toMatch(/<\/span><\/span><\/button>$/);
+    for (const pending of [false, true]) {
+      form.pending = pending;
+      const html = render(
+        "en",
+        <SubmitButton label="Send" pendingLabel="Sending…" endIcon={<svg>ICON</svg>} />,
+      );
+      expect(html).toMatch(
+        /<span class="inline-grid">.*<\/span><span aria-hidden="true" class="flex"><svg>ICON<\/svg><\/span><\/button>$/,
+      );
+      expect(html).not.toContain("aria-label");
+    }
+  });
 });
 
 describe.each(["he", "en"] as const)("the sign-in form in %s", (locale) => {
