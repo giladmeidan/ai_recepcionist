@@ -297,7 +297,10 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
   it("gives every bubble its speaker: the customer's for a screen reader, the receptionist's in sight", () => {
     const out = draw(locale, [turn()]);
     expect(out).toContain(`<span class="sr-only">${m.customer}: </span>`);
-    expect(out).toContain(`text-xs font-medium text-primary">${m.receptionist}</span>`);
+    // The one chat look (T219): her name above her bubble, in cobalt, as on the setup screen.
+    expect(out).toContain(
+      `<span class="text-caption font-medium text-brand">${m.receptionist}</span>`,
+    );
   });
 
   it("makes what is tapped on a phone big enough: the technical summary, the facts, the choices", () => {

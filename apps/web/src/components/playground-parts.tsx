@@ -1,16 +1,18 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
-import { Button, cn } from "@aibos/ui";
+import { Badge, Button, cn } from "@aibos/ui";
 import { actionWords } from "../chat/action-words";
 import { describeFact, type FactDescription, type FactValue } from "../chat/facts";
 import { failureWords, type FailureCode } from "../chat/failure";
 import type { Chat, Pending } from "../chat/state";
 import type { ActionRecord, TurnView } from "../chat/sse";
+import { AgentBubble, ChatAction, ChatBar, ChatProblem, OwnerBubble } from "./chat-parts";
 
 // The pieces of the playground's transcript, in the design's pattern (Simulation.dc.html: a chat with the
-// receptionist's actions between the bubbles, and "technical details" folded away) and its tokens: the
-// customer's bubble is the accent's faint fill with its border, the receptionist's the raised surface.
+// receptionist's actions between the bubbles, and "technical details" folded away) and the setup screen's chat
+// look (`chat-parts.tsx`, T219): the customer's bubble on the soft cobalt fill, the receptionist's on the neutral one
+// with her name above it.
 // Everything the customer or the model wrote is rendered as TEXT (never as markup), with `dir="auto"` so a
 // Latin name inside Hebrew, or the other way round, starts at the right edge.
 const TEXT = "whitespace-pre-line wrap-anywhere";
@@ -48,24 +50,15 @@ export function Bubble({
   className?: string;
 }) {
   const t = useTranslations("Playground");
-  return (
-    <div
-      className={cn(
-        "max-w-[90%] rounded-xl px-3.5 py-2.5 text-sm leading-[1.6] sm:max-w-[78%]",
-        who === "customer"
-          ? "self-end border border-accent-border bg-accent-faint"
-          : "self-start bg-secondary",
-        className,
-      )}
-    >
-      {who === "customer" ? (
-        <span className="sr-only">{t(who)}: </span>
-      ) : (
-        // The design's label above the receptionist's bubble ("Simulation": the agent's name in the accent).
-        <span className="mb-1 block text-xs font-medium text-primary">{t(who)}</span>
-      )}
+  return who === "customer" ? (
+    <OwnerBubble who={t(who)} className={className}>
       {children}
-    </div>
+    </OwnerBubble>
+  ) : (
+    // The design's label above the receptionist's bubble ("Simulation": the agent's name in the accent).
+    <AgentBubble name={t(who)} className={className}>
+      {children}
+    </AgentBubble>
   );
 }
 
@@ -76,7 +69,7 @@ const ICON = {
   strokeWidth: 1.5,
   strokeLinecap: "round",
   strokeLinejoin: "round",
-  className: "mt-0.5 shrink-0 fill-none stroke-current",
+  className: "fill-none stroke-current",
   "aria-hidden": true,
 } as const;
 
@@ -89,36 +82,35 @@ export function ActionLine({ action }: { action: ActionRecord }) {
   const handoff = action.result === "handed_off";
   const technical = `${action.tool}.v${action.version} → ${action.result}${action.repeat ? " repeat" : ""}`;
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-1.5 rounded-lg px-3 py-2.5 text-small sm:ms-0",
-        handoff ? "bg-warning-soft text-warning" : "bg-info-soft text-info",
-      )}
-    >
-      <span className="flex items-start gap-2 text-foreground">
-        <svg {...ICON} className={cn(ICON.className, handoff ? "stroke-warning" : "stroke-info")}>
+    <ChatAction
+      icon={
+        <svg {...ICON} className={cn(ICON.className, handoff ? "text-warning" : "text-brand")}>
           <path d="M9 2L4 9h4l-1 5 5-7H8z" />
         </svg>
-        <span className="min-w-0 flex-1">
-          {t(`actions.${words}`)}
-          {action.repeat && <> {t("actions.repeat")}</>}
-        </span>
-        {words !== "other" && (
-          <span className="inline-flex h-5.5 shrink-0 items-center rounded-sm bg-background px-2 text-xs font-medium">
+      }
+      status={
+        words !== "other" && (
+          // Done is the cobalt pair with a check (no green); handed over is amber. The words say it too.
+          <Badge tone={handoff ? "warning" : "success"} check={!handoff}>
             {t(`actions.status.${words}`)}
-          </span>
-        )}
-      </span>
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer py-3.5">{t("actions.technical")}</summary>
-        <div
-          dir="ltr"
-          className="mt-1.5 rounded-md bg-background px-2.5 py-2 text-start font-mono text-xs wrap-anywhere"
-        >
-          {technical}
-        </div>
-      </details>
-    </div>
+          </Badge>
+        )
+      }
+      details={
+        <details className="text-caption text-muted-foreground">
+          <summary className="cursor-pointer py-3.5">{t("actions.technical")}</summary>
+          <div
+            dir="ltr"
+            className="mt-1.5 rounded-md border bg-card px-2.5 py-2 text-start font-mono text-caption wrap-anywhere text-foreground"
+          >
+            {technical}
+          </div>
+        </details>
+      }
+    >
+      {t(`actions.${words}`)}
+      {action.repeat && <> {t("actions.repeat")}</>}
+    </ChatAction>
   );
 }
 
@@ -192,7 +184,7 @@ function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean 
   const first = fact.rows[0];
   if (compact) {
     return (
-      <li className="rounded-md bg-background px-3">
+      <li className="rounded-md border bg-card px-3">
         <details>
           <summary className="cursor-pointer py-2.5 text-small">
             <span className="font-medium text-foreground">{t(`sections.${fact.section}`)}</span>
@@ -211,8 +203,10 @@ function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean 
     );
   }
   return (
-    <li className="rounded-md bg-background px-3 py-2">
-      <div className="text-xs font-medium text-foreground">{t(`sections.${fact.section}`)}</div>
+    <li className="rounded-md border bg-card px-3 py-2">
+      <div className="text-caption font-medium text-foreground">
+        {t(`sections.${fact.section}`)}
+      </div>
       <FactRows fact={fact} />
     </li>
   );
@@ -255,14 +249,17 @@ export function FailureNotice({
 }) {
   const t = useTranslations("Playground");
   return (
-    <div className="flex flex-col items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2.5 text-small text-destructive">
+    <ChatProblem
+      action={
+        onTryAgain !== null && (
+          <Button type="button" variant="secondary" size="sm" onClick={onTryAgain}>
+            {t("tryAgain")}
+          </Button>
+        )
+      }
+    >
       <p>{t(`failure.${failureWords(code)}`)}</p>
-      {onTryAgain !== null && (
-        <Button type="button" variant="outline" size="sm" onClick={onTryAgain}>
-          {t("tryAgain")}
-        </Button>
-      )}
-    </div>
+    </ChatProblem>
   );
 }
 
@@ -314,9 +311,9 @@ function ReplyBlock({
         ))}
       </Bubble>
       {turn.reply?.outcome === "unknown" && (
-        <span className="inline-flex h-5.5 items-center self-start rounded-sm bg-warning-soft px-2 text-xs text-warning">
+        <Badge tone="warning" className="self-start">
           {t("outcomeUnknown")}
-        </span>
+        </Badge>
       )}
       <FactsUsed turn={turn} />
       {onChoose !== null && options.length > 0 && <Choices options={options} onChoose={onChoose} />}
@@ -404,11 +401,13 @@ export function Transcript({
   // text shown so far stays on screen until the stored reply replaces it, and the turn is not drawn twice.
   const shown = pending === null ? turns : turns.filter((turn) => turn.state !== "running");
   return (
-    <section aria-label={t("transcript")} className="flex flex-col gap-3">
-      <p className="text-small font-medium text-foreground">
-        {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
-      </p>
-      <ol className="flex list-none flex-col gap-4 p-0">
+    <section aria-label={t("transcript")} className="flex flex-col">
+      <ChatBar>
+        <p className="text-sm font-medium text-foreground">
+          {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
+        </p>
+      </ChatBar>
+      <ol className="flex list-none flex-col gap-3.5 p-4.5">
         <li className="flex flex-col gap-2">
           <Bubble who="receptionist">
             <Said text={chat.greeting} />

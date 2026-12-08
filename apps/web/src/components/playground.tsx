@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useReducer, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, Card, cn, Label, Select, Textarea } from "@aibos/ui";
+import { Alert, Button, buttonVariants, Card, cn, EmptyState, Label, Select } from "@aibos/ui";
 import type { VersionChoice } from "../api/chat";
 import { readChatAction, startChatAction, type StartState } from "../chat/actions";
 import { actionWords } from "../chat/action-words";
@@ -23,6 +23,7 @@ import {
 import type { TurnView } from "../chat/sse";
 import { newKey } from "../chat/uuid";
 import { getPathname } from "../i18n/navigation";
+import { ChatComposer, ChatIcon } from "./chat-parts";
 import { Transcript } from "./playground-parts";
 
 // The playground (T105): a version picker and "new chat", then the transcript of one chat and its composer.
@@ -75,7 +76,7 @@ function NoticeText({
     return (
       <div className="flex flex-col items-start gap-2">
         <p>{t(`notice.${notice.kind}`)}</p>
-        <Button type="button" variant="outline" size="sm" onClick={onCheckAgain}>
+        <Button type="button" variant="secondary" size="sm" onClick={onCheckAgain}>
           {t("notice.checkAgain")}
         </Button>
       </div>
@@ -93,7 +94,7 @@ function NoticeText({
                   href={signInHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-medium underline underline-offset-4 hover:text-primary-hover"
+                  className="font-medium underline underline-offset-4"
                 >
                   {text}
                 </a>
@@ -110,7 +111,7 @@ function NoticeText({
         </Button>
       )}
       {retryable && notice.text !== "" && (
-        <Button type="button" variant="outline" size="sm" onClick={() => onRetry(notice)}>
+        <Button type="button" variant="secondary" size="sm" onClick={() => onRetry(notice)}>
           {t("tryAgain")}
         </Button>
       )}
@@ -286,7 +287,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
     <main className="flex flex-col gap-5">
       <header>
         <h1 className="text-h1">{t("title")}</h1>
-        <p className={cn("mt-1 text-sm text-muted-foreground", compact && "max-sm:hidden")}>
+        <p className={cn("mt-1.5 max-w-prose text-muted-foreground", compact && "max-sm:hidden")}>
           {t("intro")}
         </p>
       </header>
@@ -344,30 +345,35 @@ export function Playground({ businessId, versions, truncated, initial, problem }
       </Card>
 
       {problem !== null && state.chat === null && (
-        <div role="alert" className="text-sm text-muted-foreground">
-          {problem.kind === "gone" ? (
-            t("chatGone")
-          ) : (
-            <>
-              <p>{t("chatLoadError")}</p>
+        <Alert
+          role="alert"
+          tone={problem.kind === "gone" ? "warning" : "danger"}
+          actions={
+            problem.kind === "unreadable" && (
               <a
                 href={getPathname({
                   href: { pathname: playgroundPath(businessId), query: { chat: problem.chat } },
                   locale,
                 })}
-                className="mt-2 inline-block font-medium text-primary underline underline-offset-4 hover:text-primary-hover"
+                className={cn(buttonVariants({ variant: "secondary" }))}
               >
                 {t("tryAgain")}
               </a>
-            </>
-          )}
-        </div>
+            )
+          }
+        >
+          {problem.kind === "gone" ? t("chatGone") : <p>{t("chatLoadError")}</p>}
+        </Alert>
       )}
 
       {state.chat === null ? (
-        problem === null && <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        problem === null && (
+          <Card className="p-0">
+            <EmptyState icon={<ChatIcon />} title={t("empty")} titleAs="p" />
+          </Card>
+        )
       ) : (
-        <>
+        <div className="flex flex-col rounded-xl border bg-card shadow-xs">
           <Transcript
             chat={state.chat}
             live={live}
@@ -379,20 +385,21 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           />
           {/* The scroll margin keeps the end of the chat above the composer, which sticks to the window's bottom. */}
           <div ref={end} className="scroll-mb-40" />
-          <div className="sticky bottom-0 border-t bg-background py-3">
-            {/* Both are in the page from the start and empty until there is something to say, so what comes is
-                announced. The calm one is for what repairs itself; the red one is for what needs the person. */}
-            <div
-              role="status"
-              className="text-small text-info not-empty:mb-2 not-empty:rounded-lg not-empty:bg-info-soft not-empty:px-3 not-empty:py-2.5"
-            >
-              {state.notice?.kind === "lost" && t("notice.lost")}
-            </div>
-            <div
-              role="alert"
-              className="text-small text-destructive not-empty:mb-2 not-empty:rounded-lg not-empty:bg-destructive-soft not-empty:px-3 not-empty:py-2.5"
-            >
-              {refusalOrCheck !== null && (
+          <ChatComposer
+            id={`${ids}-text`}
+            hintId={hint}
+            label={t("composerLabel")}
+            hint={t("composerHint")}
+            value={state.draft}
+            maxLength={MAX_CHARS}
+            inputRef={composer}
+            onValueChange={(text) => dispatch({ type: "type", text })}
+            onSubmit={submit}
+            sendLabel={running ? t("sending") : t("send")}
+            sendDisabled={busy || closed || state.draft.trim() === ""}
+            status={state.notice?.kind === "lost" && t("notice.lost")}
+            alert={
+              refusalOrCheck !== null && (
                 <NoticeText
                   notice={refusalOrCheck}
                   signInHref={signInHref}
@@ -401,50 +408,10 @@ export function Playground({ businessId, versions, truncated, initial, problem }
                   onRetry={(message) => send(message.text)}
                   onCheckAgain={checkAgain}
                 />
-              )}
-            </div>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-              }}
-              className="flex flex-col gap-1.5"
-            >
-              <Label htmlFor={`${ids}-text`} className="sr-only">
-                {t("composerLabel")}
-              </Label>
-              <div className="flex items-end gap-2">
-                <Textarea
-                  ref={composer}
-                  id={`${ids}-text`}
-                  rows={1}
-                  maxLength={MAX_CHARS}
-                  value={state.draft}
-                  aria-describedby={hint}
-                  className="min-h-11 max-h-40 resize-none"
-                  dir="auto"
-                  onChange={(event) => dispatch({ type: "type", text: event.target.value })}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      submit();
-                    }
-                  }}
-                />
-                <Button type="submit" disabled={busy || closed || state.draft.trim() === ""}>
-                  {running ? t("sending") : t("send")}
-                </Button>
-              </div>
-              <p id={hint} className="text-small text-muted-foreground">
-                {t("composerHint")}
-              </p>
-            </form>
-          </div>
-        </>
+              )
+            }
+          />
+        </div>
       )}
 
       {/* The finished reply is read out once, in the one of two regions whose turn it is, so two equal

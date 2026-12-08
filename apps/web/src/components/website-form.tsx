@@ -115,7 +115,7 @@ export function WebsiteForm({
 
   return (
     <Card className="flex flex-col gap-3">
-      <h2 id={`${id}-title`} className="text-base font-medium">
+      <h2 id={`${id}-title`} className="text-h3">
         {t("title")}
       </h2>
       <p className="text-sm text-muted-foreground">{t("hint", { pages: MAX_PAGES })}</p>
@@ -144,7 +144,12 @@ export function WebsiteForm({
               aria-describedby={refused ? `${id}-problem` : `${id}-help`}
               className="min-w-0 flex-[1_1_16rem] text-start"
             />
-            <Button type="submit" aria-disabled={busy} className={cn(busy && "opacity-50")}>
+            <Button
+              type="submit"
+              variant="secondary"
+              aria-disabled={busy}
+              className={cn(busy && "opacity-50")}
+            >
               {busy ? t("sending") : t("submit")}
             </Button>
           </div>

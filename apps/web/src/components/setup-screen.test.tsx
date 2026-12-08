@@ -194,7 +194,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   it("a reply whose words were not kept shows the catalog's hint, and nothing that says error", () => {
     const out = draw(locale, { turns: [turn({ reply: null, fallback: "claims_a_record" })] });
     expect(out).toContain(esc(m.Catalog.location.phone.hint));
-    expect(out).not.toContain('bg-destructive-soft px-3 py-2.5 text-small text-destructive"><p>');
+    expect(out).not.toContain('data-chat="problem"');
   });
 
   it("a failed turn says what to do, keeps the owner's words, offers to try again, and the question stays", () => {
@@ -234,6 +234,48 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(m.Catalog.location.phone.label));
     expect(out).toContain(esc(m.Catalog.location.phone.why));
     expect(out).toContain(esc(s.panel.waiting));
+  });
+
+  it("a group's bar is cobalt when the group is complete and amber otherwise, on a muted track (T219)", () => {
+    const out = draw(locale, {
+      readiness: readiness({
+        groups: [
+          { group: "business", done: 2, total: 6 },
+          { group: "hours", done: 7, total: 7 },
+          { group: "services", done: 0, total: 3 },
+        ],
+      }),
+    });
+    const bars = [...out.matchAll(/<div data-tone="([a-z]+)" class="([^"]*)"/g)].map(
+      ([, tone, classes]) => [tone, classes!.split(" ").filter((c) => c.startsWith("bg-"))],
+    );
+    expect(bars).toEqual([
+      ["partial", ["bg-warning"]],
+      ["done", ["bg-brand"]],
+      ["empty", ["bg-warning"]],
+    ]);
+    expect(out.match(/aria-hidden="true" class="h-1\.5 rounded-sm bg-muted"/g)).toHaveLength(3);
+  });
+
+  it("the stepper tells done, current and upcoming apart by more than colour (T219)", () => {
+    const out = draw(locale, { session: session({ state: "review" }) });
+    const steps = /<ol aria-label="[^"]*"[^>]*>(.*?)<\/ol>/s.exec(out)![1]!;
+    const marks = [...steps.matchAll(/<li[^>]*>.*?<\/li>/gs)].map(([li]) => li);
+    // Done: cobalt with a check, no number. Current: navy ring, its number and its name heavier. Upcoming: a number.
+    for (const done of marks.slice(0, 2)) {
+      expect(done).toContain("bg-brand");
+      expect(done).toContain("<svg");
+      expect(done).not.toMatch(/>\d</);
+    }
+    expect(marks[2]).toContain('aria-current="step"');
+    expect(marks[2]).toContain("border-2 border-primary font-semibold text-primary");
+    expect(marks[2]).toContain("font-medium text-foreground");
+    expect(marks[2]).toContain(">3<");
+    for (const upcoming of marks.slice(3)) {
+      expect(upcoming).not.toContain("<svg");
+      expect(upcoming).not.toContain("bg-brand");
+      expect(upcoming).toContain("text-muted-foreground");
+    }
   });
 
   it("READY offers the owner publish, which warns first when critical facts are missing", () => {
