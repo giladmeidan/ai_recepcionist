@@ -1,7 +1,8 @@
 import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FORMS, type FormName } from "../../../../../../business/details-forms";
-import { SECTIONS } from "../../../../../../business/sections";
+import { redirectTarget } from "../../../../../../auth/test-support";
+import { SECTIONS, type Section } from "../../../../../../business/sections";
 import { BRAIN, EMPTY_BRAIN, ENTRY } from "../../../../../../test-support/brain";
 import { CHANGE } from "../../../../../../test-support/proposals";
 import {
@@ -69,6 +70,10 @@ const control = (out: string, name: string) =>
   ).exec(out)?.[0] ?? "";
 const he = catalogues.he;
 const path = `/businesses/${ID}/details`;
+// The preferences have a screen of their own (T211, `receptionist/page.test.tsx`): their section is a redirect.
+const SHOWN = SECTIONS.filter(
+  (section): section is Exclude<Section, "preferences"> => section !== "preferences",
+);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,7 +84,13 @@ beforeEach(() => {
 });
 
 describe("a section", () => {
-  it.each(SECTIONS)("%s: its name, the banner, the way back, its title", async (section) => {
+  it("the preferences are the receptionist's settings: their old address is a redirect there", async () => {
+    expect(await redirectTarget(() => draw(SectionPage, "preferences"))).toBe(
+      `/businesses/${ID}/receptionist`,
+    );
+  });
+
+  it.each(SHOWN)("%s: its name, the banner, the way back, its title", async (section) => {
     const out = await draw(SectionPage, section);
     expect(/<h1[^>]*>(.*?)<\/h1>/.exec(out)![1]).toBe(he.Details.sections[section].title);
     expect(out).toContain(esc(he.Details.draftNever));
@@ -92,7 +103,6 @@ describe("a section", () => {
   it.each([
     ["contact", "contact", { city: "חולון", phone: "03-5550000", email: "" }],
     ["hours", "week", { "0.opens_at": "09:00", "1.opens_at": "" }],
-    ["preferences", "preferences", { tone: "חם", greeting: "" }],
   ])("%s starts with what is stored", async (section, name, values) => {
     const out = await draw(SectionPage, section);
     expect(out).toContain(`name="form" value="${name}"`);
@@ -106,13 +116,17 @@ describe("a section", () => {
       ["contact", await draw(SectionPage, "contact")],
       ["week", await draw(SectionPage, "hours")],
       ["policies", await draw(SectionPage, "policies")],
-      ["preferences", await draw(SectionPage, "preferences")],
       ["services", await draw(NewEntryPage, "services")],
       ["staff", await draw(NewEntryPage, "staff")],
       ["faqs", await draw(NewEntryPage, "faqs")],
       ["dates", await draw(NewEntryPage, "hours")],
     ];
-    expect(drawn.map(([name]) => name).sort()).toEqual(Object.keys(FORMS).sort());
+    // The preferences' form is drawn by the receptionist's settings, and checked there.
+    expect(drawn.map(([name]) => name).sort()).toEqual(
+      Object.keys(FORMS)
+        .filter((name) => name !== "preferences")
+        .sort(),
+    );
     for (const [name, out] of drawn) {
       for (const field of FORMS[name].fields) expect(control(out, field), field).not.toBe("");
     }
@@ -199,7 +213,7 @@ describe("an entry", () => {
 // Criterion 19.
 describe("who sees what", () => {
   const all = async () => [
-    ...(await Promise.all(SECTIONS.map((section) => draw(SectionPage, section)))),
+    ...(await Promise.all(SHOWN.map((section) => draw(SectionPage, section)))),
     await draw(EntryPage, "services", ENTRY.services),
     await draw(EntryPage, "hours", ENTRY.dates),
     await draw(NewEntryPage, "services"),

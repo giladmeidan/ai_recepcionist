@@ -107,6 +107,29 @@ describe("decideAction on one", () => {
   });
 });
 
+// T211 (review C6): on the receptionist's settings the sign-in comes back to that screen, not to the Business Brain.
+describe("decideAction on the receptionist's settings", () => {
+  const settings = `/businesses/${ID}/receptionist`;
+
+  it.each(["approve", "reject"])(
+    "a session that ended on %s comes back to the settings after sign-in",
+    async (decision) => {
+      api.approveProposal.mockResolvedValue({ status: "unauthenticated" });
+      api.rejectProposal.mockResolvedValue({ status: "unauthenticated" });
+      expect(await redirectTarget(() => decide(decision, { return: "receptionist" }))).toBe(
+        `/en/sign-in?next=${encodeURIComponent(settings)}`,
+      );
+    },
+  );
+
+  it("asks for the session at the settings, and at the Business Brain when nothing says otherwise", async () => {
+    await decide("reject", { return: "receptionist" });
+    expect(session.requireUser).toHaveBeenLastCalledWith("en", settings);
+    await decide("reject", { return: "elsewhere" });
+    expect(session.requireUser).toHaveBeenLastCalledWith("en", details.slice(3));
+  });
+});
+
 // T209: the others of a set go along, and the person is told it was settled.
 describe("decideAction on a set", () => {
   it("approving with the others of its set closes them in the same call, and says it was settled", async () => {
@@ -255,6 +278,19 @@ describe("approveEditedAction", () => {
     expect(next.refresh).toHaveBeenCalledTimes(1);
     expect(jar.set.mock.calls).toEqual([
       ["approved-suggestion", "1", expect.objectContaining({ path: details })],
+    ]);
+  });
+
+  // T211: the preferences have a screen of their own, which the approval of one returns to.
+  it("ends on the receptionist's settings after the preferences, which say so", async () => {
+    const stored = { greeting: "שלום", tone: "חם", reply_length: "short", languages: "he_en" };
+    const to = `/en/businesses/${ID}/receptionist`;
+    const preferences = formData({ form: "preferences", proposal: ONE, seen: SEEN, ...stored });
+    expect(await redirectTarget(() => approveEditedAction({ status: "idle" }, preferences))).toBe(
+      to,
+    );
+    expect(jar.set.mock.calls).toEqual([
+      ["approved-suggestion", "1", expect.objectContaining({ path: to })],
     ]);
   });
 

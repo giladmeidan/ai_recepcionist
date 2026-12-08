@@ -133,3 +133,33 @@ export function addMember(
     businessDatabase(),
   );
 }
+
+// The owner's side of a setup interview, as if they had answered `texts` (there is no route to write one without a
+// model turn): each message, answered. Only for a business a test made, on the business database.
+export function addInterview(businessId: string, texts: string[]): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  const rows = texts.map((body, n) => {
+    const quoted = body.replaceAll("'", "''");
+    return `insert into public.onboarding_messages (business_id, seq, turn, kind, message_key, body)
+        values ('${businessId}', ${2 * n + 1}, ${n + 1}, 'owner_message', gen_random_uuid(), '${quoted}');
+      insert into public.onboarding_messages (business_id, seq, turn, kind, body, fallback)
+        values ('${businessId}', ${2 * n + 2}, ${n + 1}, 'reply', null, 'empty');`;
+  });
+  runAdminSql(
+    `insert into public.onboarding_sessions (business_id) values ('${businessId}') on conflict do nothing;
+     ${rows.join("\n")}`,
+    businessDatabase(),
+  );
+}
+
+// What the Brain's preferences row says about where it came from, and when a change was made (for a test to tell the
+// owner's save from an approved suggestion). Empty when there is no row.
+export function preferencesSource(businessId: string): string {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  return (
+    runAdminSql(
+      `select source from public.preferences where business_id = '${businessId}'`,
+      businessDatabase(),
+    )[0] ?? ""
+  );
+}

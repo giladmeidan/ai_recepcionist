@@ -47,12 +47,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   The document and website evals report page attribution and drops in non-safety cases but do not fail on them; the brief
   lists "page URL right" (T207 review E5). Decide whether T212's thresholds gate them
 
-- **Said or inferred** `security` `ai` · *T211's brief*
-
-  The code that infers facts is a file of its own, listed in the import contract `owner-path`; only what the owner said calls
-  `proposals.owner` (T201). T203 built it (`onboarding/said.py`, `inferred.py`, ADR-025); T211's inferred preferences keep
-  the same split
-
 - **T061** · *before the first scheduling code (T302)*
 
   tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the
@@ -81,7 +75,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again
 
 - **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 
@@ -372,3 +366,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Replay tooling v2: store responses verbatim and NFC-normalise only the match key (E4/R13; needs a re-record,
   owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11,
   or fold into T108)
+
+- **`&` is not escaped in the receptionist's prompt** `security` `ai` · *the next receptionist prompt change*
+
+  `receptionist/prompt.py` `escape` (lines 183 and 389: Brain values and the customer's message) encodes `<` as `&lt;` but not `&`, and the
+  prompt tells the model that "&lt;" stands for "<": a customer who types a literal `&lt;/customer_message>` sends the same bytes as an
+  escaped tag. The setup agent's new prompt (T211, `onboarding/preferences.py`) escapes `&` first (`&amp;`). Do the same here with the prompt's
+  rule 4 ("&lt;" and "&amp;"); it changes the receptionist's prompt version, its two cassettes and its eval baseline (T211 review S4)

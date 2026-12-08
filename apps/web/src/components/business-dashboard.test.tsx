@@ -134,7 +134,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(card?.[3]).toBe(esc(m.Dashboard.factsTitle));
   });
 
-  it("links to the setup agent, the Business Brain and the playground, each with its line", () => {
+  it("links to the setup agent, the Business Brain, the receptionist's settings and the playground, each with its line", () => {
     const out = draw();
     const links = [...out.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map((a) => ({
       href: a[1],
@@ -143,6 +143,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     const rows = [
       ["/setup", m.Sidebar.setup, m.Dashboard.links.setup],
       ["/details", m.Sidebar.details, m.Dashboard.links.details],
+      ["/receptionist", m.Sidebar.receptionist, m.Dashboard.links.receptionist],
       ["/playground", m.Sidebar.playground, m.Dashboard.links.playground],
     ];
     for (const [path, name, line] of rows) {

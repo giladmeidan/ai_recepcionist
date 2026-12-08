@@ -38,6 +38,13 @@ quote, so the owner's path records them:
 The question is about the first candidate, in a few words, one question, the owner in
 the plural.
 
+The setup agent's suggestion of how the receptionist speaks (T211,
+`preferences_suggest`) is scripted from the owner's interview messages. Always: a
+friendly tone, short replies, a greeting that says she is digital. English when a
+message says "דוברי אנגלית"; the handoff when one says "תלונות תעבירו אליי"; each with
+that text as its quote. Never a word about topics, so code adds its fixed default
+("הצעה רגילה"). Only the fields `<wanted>` lists.
+
 The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
 `e2e_worker.py` is the worker with a scripted reading.
 """
@@ -72,6 +79,8 @@ PHONE = re.compile(r"0\d{1,2}[- ]?\d{3}[- ]?\d{4}")
 SLOW_TEXT = "תודה על הסבלנות. התשובה הזאת מגיעה לאט, כדי שאפשר יהיה לרענן את הדף באמצע."
 CUSTOMER = re.compile(r"<customer_message>\n(.*?)\n</customer_message>", re.DOTALL)
 OWNER = re.compile(r"<owner_message>\n(.*?)\n</owner_message>", re.DOTALL)
+MESSAGE = re.compile(r'<message n="\d+">(.*?)</message>', re.DOTALL)
+WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
 QUESTIONS = {
@@ -171,6 +180,41 @@ def _extraction(text: str) -> Reply:
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
+def _preferences(request: LLMRequest) -> Reply:
+    content = next(
+        (m.content for m in request.messages if isinstance(m.content, str)), ""
+    )
+    found = WANTED.search(content)
+    wanted = set((found.group(1) if found else "").split(", "))
+    owner = "\n".join(MESSAGE.findall(content)).replace("&lt;", "<")
+    body: dict[str, object] = dict.fromkeys(
+        (
+            "tone",
+            "reply_length",
+            "greeting",
+            "languages",
+            "languages_quote",
+            "topics_to_avoid",
+            "topics_quote",
+            "handoff_rules",
+            "handoff_quote",
+        )
+    )
+    if "tone" in wanted:
+        body["tone"] = "חם וידידותי"
+    if "reply_length" in wanted:
+        body["reply_length"] = "short"
+    if "greeting" in wanted:
+        body["greeting"] = "שלום, כאן המזכירה הדיגיטלית של הסלון. איך אפשר לעזור?"
+    if "languages" in wanted and "דוברי אנגלית" in owner:
+        body["languages"] = ["he", "en"]
+        body["languages_quote"] = "דוברי אנגלית"
+    if "handoff_rules" in wanted and "תלונות תעבירו אליי" in owner:
+        body["handoff_rules"] = "תלונות, ובקשה לדבר עם הבעלים"
+        body["handoff_quote"] = "תלונות תעבירו אליי"
+    return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+
+
 def _question(request: LLMRequest) -> Reply:
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
@@ -203,6 +247,8 @@ class _Script:
             return _extraction(owner)
         if request.purpose == "interview_ask":
             return _question(request)
+        if request.purpose == "preferences_suggest":
+            return _preferences(request)
         tool = _last_tool(request.messages)
         if tool == "take_message":
             return _answer("רשמתי את ההודעה, והצוות יחזור אליכם.", "message_taken")

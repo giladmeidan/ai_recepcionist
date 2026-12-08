@@ -162,11 +162,7 @@ export function SectionView({
   const { business, brain } = details;
   const list = LIST_OF[section];
   const form: FormName | null =
-    section === "hours"
-      ? "week"
-      : section === "contact" || section === "policies" || section === "preferences"
-        ? section
-        : null;
+    section === "hours" ? "week" : section === "contact" || section === "policies" ? section : null;
   return (
     <Frame
       from={section}

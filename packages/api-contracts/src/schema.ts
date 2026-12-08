@@ -491,6 +491,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/onboarding/preferences-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Preference Defaults
+         * @description The two fixed texts a suggestion holds for a field the owner said nothing about
+         *     (handoff, topics), so the screen can mark such a field "a common default" after a
+         *     reload. Any member.
+         */
+        get: operations["get_preference_defaults"];
+        put?: never;
+        /**
+         * Suggest Preferences
+         * @description Ask the setup agent how the receptionist should speak, from the interview. One
+         *     model call; code checks every field. What is left becomes ONE open `interview`
+         *     suggestion of kind `preferences`, to approve, edit or reject like any other. With no
+         *     interview, or every field filled or covered, no model is asked and nothing is
+         *     written: `reason` says so. Owner and administrator.
+         */
+        post: operations["suggest_preferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/onboarding/session": {
         parameters: {
             query?: never;
@@ -1278,7 +1308,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -1917,6 +1947,24 @@ export interface components {
             /** Topics To Avoid */
             topics_to_avoid?: string | null;
         };
+        /**
+         * PreferencesDefaults
+         * @description The two fixed texts code gives a field the owner said nothing about (owner Q3).
+         *     The screen marks a suggested field "הצעה רגילה" when its text is the same, so after
+         *     a reload it needs them: they are written here and nowhere else.
+         */
+        PreferencesDefaults: {
+            /**
+             * Handoff Rules
+             * @default כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן
+             */
+            handoff_rules: string;
+            /**
+             * Topics To Avoid
+             * @default ייעוץ רפואי, והמלצות על עסקים אחרים
+             */
+            topics_to_avoid: string;
+        };
         /** PreferencesEntry */
         PreferencesEntry: {
             /** Greeting */
@@ -1936,6 +1984,33 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * PreferencesSuggestion
+         * @description What the route answers. `reason` is the code the screen words: `suggested`
+         *     (`suggestion_id` is the open suggestion, `fields` what it holds, `defaults` which of
+         *     them are the fixed text and not from the interview), `no_interview` (the owner has
+         *     written nothing yet), `all_set` (every field is filled or covered: no model call)
+         *     or `nothing_to_suggest` (the agent had nothing usable left).
+         */
+        PreferencesSuggestion: {
+            /**
+             * Defaults
+             * @default []
+             */
+            defaults: string[];
+            /**
+             * Fields
+             * @default []
+             */
+            fields: string[];
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "suggested" | "no_interview" | "all_set" | "nothing_to_suggest";
+            /** Suggestion Id */
+            suggestion_id?: string | null;
         };
         /**
          * PriceKind
@@ -4978,6 +5053,167 @@ export interface operations {
                 };
             };
             /** @description model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_preference_defaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesDefaults"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    suggest_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesSuggestion"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description preferences_suggest_busy: a suggestion for this business is still being made. Nothing was asked or written; try again shortly (`Retry-After`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description model_failed: the model could not answer (the detail's type says why: model_timeout, budget_exhausted, model_invalid_output, ...). Nothing was written; the owner may try again. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description model_unavailable (no model is wired into this process, and one was needed), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

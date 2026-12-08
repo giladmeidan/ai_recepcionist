@@ -37,7 +37,13 @@ from aibos_api.modules.brain.service import WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
 from aibos_api.modules.llm import SinkBinder
-from aibos_api.modules.onboarding import interview, messages, sessions, status
+from aibos_api.modules.onboarding import (
+    interview,
+    messages,
+    preferences,
+    sessions,
+    status,
+)
 from aibos_api.modules.onboarding.events import (
     InterviewDone,
     InterviewEvent,
@@ -47,6 +53,11 @@ from aibos_api.modules.onboarding.events import (
     failed,
 )
 from aibos_api.modules.onboarding.messages import BegunTurn, InterviewView, OwnerText
+from aibos_api.modules.onboarding.preferences import (
+    PreferencesDefaults,
+    PreferencesSuggestion,
+    Prepared,
+)
 from aibos_api.modules.onboarding.sessions import OnboardingSession, Skip, StateMove
 from aibos_api.modules.onboarding.status import OnboardingStatus
 
@@ -298,3 +309,72 @@ async def _body(channel: EventChannel) -> AsyncIterator[bytes]:
         )
     finally:
         channel.abandon()
+
+
+# --- the receptionist's settings, suggested (T211) -----------------------------------
+
+
+async def read_suggestion(
+    business_id: UUID, request: Request, scope: UserScopeDep
+) -> AsyncIterator[Prepared]:
+    """The suggestion's long phase, a dependency that runs BEFORE `UserSessionDep`
+    opens (as the upload's does, `sources.router`): the model works for seconds and the
+    user transaction ends at 4 s. The role is checked first in a short scope (a
+    stranger gets 404, a reader 403, before anything is asked), then the business's one
+    slot is taken (a second press gets 429, T211 review S3) and held until the route is
+    done; a model is needed only when there is something to ask."""
+    llm: SinkBinder | None = getattr(request.app.state, "llm", None)
+    async with preferences.pressing(scope, business_id):
+        yield await preferences.prepare(scope, llm, business_id)
+
+
+@router.get("/onboarding/preferences-suggestion", responses=BUSINESS_RESPONSES)
+async def get_preference_defaults(
+    business_id: UUID, session: UserSessionDep
+) -> PreferencesDefaults:
+    """The two fixed texts a suggestion holds for a field the owner said nothing about
+    (handoff, topics), so the screen can mark such a field "a common default" after a
+    reload. Any member."""
+    return await preferences.read_defaults(session, business_id)
+
+
+@router.post(
+    "/onboarding/preferences-suggestion",
+    responses={
+        **_WRITE,
+        429: {
+            "model": ErrorEnvelope,
+            "description": (
+                "preferences_suggest_busy: a suggestion for this business is still "
+                "being made. Nothing was asked or written; try again shortly "
+                "(`Retry-After`)."
+            ),
+        },
+        502: {
+            "model": ErrorEnvelope,
+            "description": (
+                "model_failed: the model could not answer (the detail's type says why: "
+                "model_timeout, budget_exhausted, model_invalid_output, ...). Nothing "
+                "was written; the owner may try again."
+            ),
+        },
+        503: {
+            "model": ErrorEnvelope,
+            "description": (
+                "model_unavailable (no model is wired into this process, and one was "
+                "needed), auth_unavailable or database_unavailable."
+            ),
+        },
+    },
+)
+async def suggest_preferences(
+    prepared: Annotated[Prepared, Depends(read_suggestion, scope="function")],
+    business_id: UUID,
+    session: UserSessionDep,
+) -> PreferencesSuggestion:
+    """Ask the setup agent how the receptionist should speak, from the interview. One
+    model call; code checks every field. What is left becomes ONE open `interview`
+    suggestion of kind `preferences`, to approve, edit or reject like any other. With no
+    interview, or every field filled or covered, no model is asked and nothing is
+    written: `reason` says so. Owner and administrator."""
+    return await preferences.write(session, business_id, prepared)

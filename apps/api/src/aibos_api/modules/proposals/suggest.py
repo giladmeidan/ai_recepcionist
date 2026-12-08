@@ -470,6 +470,19 @@ async def _open_ones(
     ]
 
 
+async def open_fields(
+    session: AsyncSession, business_id: uuid.UUID, kind: EntryKind
+) -> set[str]:
+    """The names of every field an open suggestion of `kind` states, from any source:
+    what is already covered, for a caller (the setup agent's preferences, T211) that
+    must not ask again. In the caller's session; the business's rows only."""
+    return {
+        name
+        for one in await _open_ones(session, business_id, [kind])
+        for name in one.suggested.fields
+    }
+
+
 async def _count_open(session: AsyncSession, business_id: uuid.UUID) -> int:
     count = await session.scalar(
         text(

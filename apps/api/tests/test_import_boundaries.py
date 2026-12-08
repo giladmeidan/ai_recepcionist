@@ -138,6 +138,7 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                 "aibos_workers",
                 f"{MODULES}.proposals.suggest",
                 f"{MODULES}.onboarding.inferred",
+                f"{MODULES}.onboarding.preferences",
             ],
             "forbidden_modules": [
                 f"{MODULES}.proposals.owner",
@@ -831,6 +832,26 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
         [
             ("aibos_api", "modules/onboarding/probe.py", OWNER),
             ("aibos_api", "modules/onboarding/inferred.py", ONBOARDING_PROBE),
+        ],
+        ("owner-path",),
+    ),
+    # T211: the file that infers the receptionist's preferences is such a file too.
+    "preferences imports owner": (
+        [("aibos_api", "modules/onboarding/preferences.py", OWNER)],
+        ("owner-path",),
+    ),
+    "preferences imports review": (
+        [("aibos_api", "modules/onboarding/preferences.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "preferences imports writes": (
+        [("aibos_api", "modules/onboarding/preferences.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+    "preferences reaches owner through another onboarding file": (
+        [
+            ("aibos_api", "modules/onboarding/probe.py", OWNER),
+            ("aibos_api", "modules/onboarding/preferences.py", ONBOARDING_PROBE),
         ],
         ("owner-path",),
     ),

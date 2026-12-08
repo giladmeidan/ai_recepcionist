@@ -377,6 +377,24 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
   });
 
+  // T211 (review Q5): the PREFERENCES step says what the receptionist's settings hold and links to them.
+  it("the preferences step has a card that leads to the receptionist's settings", () => {
+    const out = draw(locale, {
+      session: session({ state: "preferences" }),
+      question: { requirement: "preferences.handoff_rules", text: null },
+    });
+    expect(out).toContain(esc(m.Receptionist.setupCard.text));
+    expect(out).toMatch(
+      new RegExp(
+        `<a href="${prefix}/businesses/${ID}/receptionist"[^>]*>${esc(m.Receptionist.setupCard.link)}</a>`,
+      ),
+    );
+    // Only that step has it.
+    expect(draw(locale, { session: session({ state: "discovery" }) })).not.toContain(
+      esc(m.Receptionist.setupCard.text),
+    );
+  });
+
   it("headings go h1, h2, then the echo's h3; the chat is named by its own h2", () => {
     const out = draw(locale, { turns: [turn()] });
     const levels = [...out.matchAll(/<h([1-6])\b/g)].map((h) => Number(h[1]));

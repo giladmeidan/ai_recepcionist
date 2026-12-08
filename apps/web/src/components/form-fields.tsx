@@ -84,6 +84,14 @@ export function Fact({ label, children }: { label: string; children?: React.Reac
   );
 }
 
+// The text of a field is the owner's own and may be in either language, whatever the page's: it follows its first
+// letter. React leaves an attribute alone that it did not set, so this one is set by hand while the person types.
+function followText(event: React.InputEvent<HTMLInputElement | HTMLTextAreaElement>) {
+  const field = event.currentTarget;
+  if (field.value === "") field.removeAttribute("dir");
+  else field.dir = "auto";
+}
+
 // A line or (`block`) a paragraph of text. One that may stay empty says "not filled in" while it is: empty is
 // "not known", and never 0 or "none". No `maxLength`: the browser would cut a pasted text without a word.
 // Numbers are text too, because an `<input type="number">` sends nothing at all for what is not a number, and
@@ -117,8 +125,12 @@ export function TextField({
     );
   }
   const hintId = `${input.id}-hint`;
+  // An empty field with `dir="auto"` has no letter to follow and falls back to left to right, so its placeholder would sit
+  // on the wrong side of an RTL page. The direction follows the text only while there is some (`followText`).
   const props = {
     ...input,
+    dir: !ltr && value !== "" ? ("auto" as const) : undefined,
+    onInput: ltr ? undefined : followText,
     required,
     placeholder: required ? undefined : t("notFilled"),
     autoComplete: "off",
@@ -128,6 +140,7 @@ export function TextField({
     <div className={className}>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={input.id}>{label}</Label>
+        {/* The text is the owner's own and may be in either language, whatever the page's: it follows its first letter. */}
         {block ? (
           <Textarea {...props} />
         ) : (
@@ -136,7 +149,7 @@ export function TextField({
             inputMode={inputMode}
             // A phone starts a line with a capital letter, which is wrong in an address.
             autoCapitalize={inputMode === "email" || inputMode === "url" ? "none" : undefined}
-            dir={ltr ? "ltr" : undefined}
+            dir={ltr ? "ltr" : props.dir}
             className={cn(ltr && "rtl:text-end")}
           />
         )}

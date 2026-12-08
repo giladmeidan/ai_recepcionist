@@ -102,7 +102,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 1 | Create business | [Onboarding](screens/Onboarding.dc.html) | WS-2, create business | T046 |
 | 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206 the upload and list of documents in its מקורות step (no design: the chat's attachment button and file chip are not built); T207 the website |
 | 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms), T201, T213 (at `/businesses/<id>/details`, after the owner's mockup of 2026-12-05 in `tasks/evidence/T213/`: a small version bar with the publish button, three counters, and three tabs by `?view=`: what waits (conflicts first as cards, then the groups of ADR-010 folded, each suggestion a line that opens, one sticky bulk bar), the facts one section at a time (`&section=`) as a table with its source and quote and a search, the last five changes with an undo; no filters or source list) |
-| 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
+| 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | T211 builds the part that exists today at `/businesses/<id>/receptionist` (below, "The receptionist settings screen as built"); the rest is later |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
 | 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest |
 | 7 | Publish: gate checks, diff between versions, version history, rollback | [Publish](screens/Publish.dc.html) | snapshots | T307 (T101 builds the publish and rollback services and the version data it shows; T102 adds the plain publish button) |
@@ -153,6 +153,30 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
   moves the setup back to the step that asks the first critical item still missing (from מוכן לפרסום), and opens
   the setup screen there.
+
+## The receptionist settings screen as built (T211)
+
+"הגדרות מזכירה" (`/businesses/<id>/receptionist`, sidebar between "מוח עסקי" and "שיחת ניסיון") is the design's Config screen
+with only what the Brain holds built; what is not built is left out, not drawn disabled. It replaces T102's style form:
+`/details/preferences` redirects here and every link to the preferences section points here.
+
+- **Built:** the page header, the draft banner (the live version or none), card "קול וסגנון" (tone as one free-text line, reply
+  length as a `SegmentedControl` קצר / רגיל / מפורט, greeting), card "שפות" (Hebrew always, "שפה ראשית"; English as a `Switch`; any other
+  stored code is kept on save), card "מתי להעביר לאדם" (one text field) and a card "נושאים שהמזכירה לא מדברת עליהם" (one text field; the
+  canvas has none). Each field has a hint saying what it means: topics are subjects the owner does not want discussed, not rules about
+  prices or data; handoff is when to pass a customer to a person, and who is told comes later (T301). One Save for the form is one change
+  of the Brain with an undo (the existing `PUT /brain/preferences`).
+- **The agent's suggestion:** the button "הצעה מתוך הראיון" (owner, administrator) asks the setup agent for the empty fields. What it
+  suggests, and any open `preferences` suggestion of the interview, appear field by field beside the current value with the owner's
+  quote, and the three actions of T201: approve, edit and approve (T201's suggestion page, back here), reject. A text that is code's
+  fixed default (owner Q3: nothing said about handoff or topics) is marked "הצעה רגילה", so the owner knows it is not from the interview.
+  Two suggestions that disagree are shown with a link to "מוח עסקי" and settled there.
+- **Left out** (not drawn disabled): voice (קול), "מה המזכירה רשאית לעשות", "מה המזכירה יודעת לטפל בו", Arabic, "מחוץ לשעות
+  הפעילות", typed handoff rules with "הוספת כלל" and "מעבירים אל" with its contact (T301), "הרצת סימולציה", the header's "בטל שינויים" /
+  "שמירה" draft model and "4 שינויים" (we save at once, with an undo), the sidebar's status and version line, the tone's three segments
+  and the greeting's "הלקוח תמיד שומע שמדובר במזכירה דיגיטלית" line (owner Q1, Q2: tone is free text; the agent's greeting always says
+  so, and an owner's own greeting is not checked).
+- **Roles:** an operator and a viewer see the values and what waits, with no button, field, switch or action.
 
 ## Recurring patterns
 

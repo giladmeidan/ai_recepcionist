@@ -7,7 +7,7 @@ import { streamEvents } from "../chat/client";
 import { failureWords, type FailureCode, type RefusalKind } from "../chat/failure";
 import { browserClock, followChat, sendMessage, type FlowDeps } from "../chat/flow";
 import { newKey } from "../chat/uuid";
-import { detailsPath } from "../business/sections";
+import { detailsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import {
   moveStepAction,
@@ -829,7 +829,9 @@ function StepNote({
   readiness: OnboardingStatus;
 }) {
   const t = useTranslations("Setup.stepText");
+  const card = useTranslations("Receptionist.setupCard");
   const publish = useTranslations("Publish");
+  const locale = useLocale();
   switch (state) {
     case "sources":
       return (
@@ -857,7 +859,20 @@ function StepNote({
         </Card>
       );
     case "preferences":
-      return <p className="text-sm text-muted-foreground">{t("preferences")}</p>;
+      return (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">{t("preferences")}</p>
+          <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <p className="min-w-0 flex-1 basis-80">{card("text")}</p>
+            <a
+              href={getPathname({ href: receptionistPath(businessId), locale })}
+              className={cn(buttonVariants({ variant: "secondary" }))}
+            >
+              {card("link")}
+            </a>
+          </Card>
+        </div>
+      );
     case "ready":
       return (
         <Card className="text-sm">

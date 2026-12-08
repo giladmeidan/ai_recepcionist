@@ -152,7 +152,12 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     shows("owner");
     for (const section of SECTIONS) {
       const row = await cardOf(section, locale);
-      expect(row.href).toBe(`${details}/${section}`);
+      // The preferences have a screen of their own (T211).
+      expect(row.href).toBe(
+        section === "preferences"
+          ? details.replace("/details", "/receptionist")
+          : `${details}/${section}`,
+      );
       expect(row.text).toContain(m.Details.sections[section].title);
       expect(row.text).toContain(`|${m.Details.notFilled}|`);
       expect(row.name).toContain(m.Details.fill);

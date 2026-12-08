@@ -81,6 +81,12 @@ class ErrorCode(StrEnum):
     # (409; the other business's, never).
     ADDRESS_INVALID = "address_invalid"
     WEBSITE_IN_PROGRESS = "website_in_progress"
+    # T211: the setup agent's suggestion of how the receptionist speaks could not be
+    # made (502, nothing written; the detail's `type` is the code: model_timeout,
+    # budget_exhausted, ...). The owner may press the button again.
+    MODEL_FAILED = "model_failed"
+    # T211 review S3: one suggestion at a time per business (429, nothing was asked).
+    PREFERENCES_SUGGEST_BUSY = "preferences_suggest_busy"
 
 
 class ErrorDetail(BaseModel):

@@ -18,8 +18,14 @@ export type Section = (typeof SECTIONS)[number];
 export const parseSection = (value: string): Section | null =>
   SECTIONS.find((section) => section === value) ?? null;
 
-// The details page of a business, or one section of it, with no locale. `businessId` is a checked id.
+// The receptionist's settings (T211), with no locale: where the preferences section lives now.
+export const receptionistPath = (businessId: string) => `/businesses/${businessId}/receptionist`;
+
+// The details page of a business, or one section of it, with no locale. `businessId` is a checked id. The
+// preferences section has a screen of its own (T211): every link to it, and every page that returns to it, goes
+// there, and `/details/preferences` is only a redirect.
 export function detailsPath(businessId: string, section?: Section): string {
+  if (section === "preferences") return receptionistPath(businessId);
   const path = `/businesses/${businessId}/details`;
   return section ? `${path}/${section}` : path;
 }
