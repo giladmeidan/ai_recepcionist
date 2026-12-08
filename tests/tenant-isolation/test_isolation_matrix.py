@@ -1518,9 +1518,9 @@ async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id
         assert the_not_found_answer(got) == the_not_found_answer(miss)
     # The rest of a line is named the same way: A's suggestion, or A's entry.
     for name in ("a1", "a_entry"):
-        body = {"proposal_id": ids["b2"], "also_link": [ids[name]]}
-        random = {**body, "also_link": [str(uuid.uuid4())]}
-        got = await http.post(f"{url}/link", json=body, headers=bearer(user_b))
+        rest: dict[str, Any] = {"proposal_id": ids["b2"], "also_link": [ids[name]]}
+        random = {**rest, "also_link": [str(uuid.uuid4())]}
+        got = await http.post(f"{url}/link", json=rest, headers=bearer(user_b))
         miss = await http.post(f"{url}/link", json=random, headers=bearer(user_b))
         assert the_not_found_answer(got) == the_not_found_answer(miss)
     assert (

@@ -795,7 +795,7 @@ async def test_a_second_pick_of_the_same_set_at_once_is_refused_and_nothing_is_t
     a, b, dup = ids["a"], ids["b"], ids["dup"]
     (service,) = [s for s in (await salon.brain())["services"] if s["name"] == "תספורת"]
 
-    def pick(chosen: Any, also: list[Any]) -> tuple[str, str, None]:
+    def pick(chosen: Any, also: list[Any]) -> tuple[str, str, Any]:
         query = httpx.QueryParams(
             [
                 ("seen_updated_at", service["updated_at"]),
@@ -904,7 +904,7 @@ async def test_a_bulk_save_that_finds_the_name_taken_leaves_that_one_as_it_is(
 
     async def refuse_one(
         session: Any, business_id: Any, entry: Any, data: Any, *a: Any
-    ):  # type: ignore[no-untyped-def]
+    ) -> Any:
         if data.name == "פן":
             raise DuplicateEntry(EntryKind.SERVICE, "name")
         return await once(session, business_id, entry, data, *a)
