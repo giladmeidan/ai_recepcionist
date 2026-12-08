@@ -189,6 +189,8 @@ export function BrainFacts({
 
   const title = t(`sections.${current}.title`);
   const rows = all.find((one) => one.section === current)!.rows;
+  const shown = shownFacts(current, brain);
+  const oneEntry = shown.length === 1 && shown[0]!.id === null;
   const action = t(!edits ? "view" : rows.length > 0 ? "edit" : "fill");
   return (
     <section aria-labelledby={FACTS_ID} className="flex flex-col gap-3">
@@ -213,7 +215,7 @@ export function BrainFacts({
               </a>
             </div>
             {rows.length > 0 && (
-              <FactsTable labelledBy={`${FACTS_ID}-${current}`}>
+              <FactsTable labelledBy={`${FACTS_ID}-${current}`} head={!oneEntry}>
                 {rows.map((row) => row.row)}
               </FactsTable>
             )}
