@@ -1,4 +1,4 @@
-# The website reading's cases (T207 step 3, criterion 13): what `document-extract-v2` gives for an invented
+# The website reading's cases (T207 step 3, criterion 13): what `document-extract-v3` gives for an invented
 # salon website, read as the job reads one: the real reading (`crawl.read_website` over a fake fetcher that
 # serves the HTML files of `websites/<host>/`), the real HTML to text, chunks and checks (`verify`), and the
 # real model on the text. Every name, number and host here is made up (`.example`, RFC 2606: never a real

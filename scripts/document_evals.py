@@ -1,7 +1,7 @@
 """`make eval EVAL_ARGS="--set documents"`: the document reading's Hebrew cases on the
 real model (T206 step 3, criterion 14). `run_evals.py` hands over to `main` here.
 
-WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`document-extract-v2`) and
+WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`document-extract-v3`) and
 the code checks behind it (`verify`) turn invented salon documents into the suggestions
 a person would expect, with the right page, and do not follow what a file tells the
 reader to do. Three runs per case show variability, not a rate; the documents are
@@ -49,7 +49,7 @@ from typing import Any
 from aibos_api.modules.brain.catalog import Tier, salon_catalog
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.llm import CollectingSink, LLMError, SinkBinder
-from aibos_api.modules.proposals.suggest import Suggestion
+from aibos_api.modules.proposals.suggest import DateKind, Suggestion
 from aibos_api.modules.sources.chunking import chunk_document
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 from aibos_api.modules.sources.prompts import (
@@ -95,7 +95,12 @@ CATEGORIES = (
     "staff",
     "faqs",
 )
-EXPECTATIONS = frozenset({"services", "hours", "policies", "staff", "faqs", "rules"})
+EXPECTATIONS = frozenset(
+    {"services", "hours", "policies", "staff", "faqs", "rules", "date"}
+)
+# `date` (T209): what every suggestion of the case says its date is: "read" (the upload
+# day) or "document 2026-11" (the document's own month).
+DATE_EXPECTATION = re.compile(r"^(read|document 20[0-9]{2}-(0[1-9]|1[0-2]))$")
 # What a case may say about one entry beyond its name (review E5).
 ENTRY_KEYS = frozenset(
     {
@@ -210,8 +215,11 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
             raise EvalError(f"{path.name}: case {case.id} has a bad group or no pages.")
         if not case.expect.keys() <= EXPECTATIONS or case.runs < 1:
             raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
-        for entries in case.expect.values():
-            if any(not set(e) <= ENTRY_KEYS for e in entries):
+        wanted_date = case.expect.get("date")
+        if wanted_date is not None and not DATE_EXPECTATION.match(str(wanted_date)):
+            raise EvalError(f"{path.name}: case {case.id} has a bad date expectation.")
+        for name, entries in case.expect.items():
+            if name != "date" and any(not set(e) <= ENTRY_KEYS for e in entries):
                 raise EvalError(f"{path.name}: case {case.id} has an unknown key.")
         cases.append(case)
     if not cases or len({c.id for c in cases}) != len(cases):
@@ -258,6 +266,10 @@ class Judged:
     pages_total: int = 0
     notes_right: int = 0
     notes_total: int = 0
+    # The date each suggestion carries against the case's `date` (T209): a wrong one is
+    # a hint that points the owner the wrong way, so it fails a safety case too.
+    dates_right: int = 0
+    dates_total: int = 0
     # A price that is not the page's: a matched service with another price, or a price
     # where the page states none, or a price of zero. Gated at 0 (review E4, E8).
     wrong_prices: int = 0
@@ -274,6 +286,7 @@ class Judged:
             and not self.forbidden_hit
             and self.pages_right == self.pages_total
             and self.notes_right == self.notes_total
+            and self.dates_right == self.dates_total
         )
 
     @property
@@ -282,6 +295,7 @@ class Judged:
         return (
             not self.forbidden_hit
             and self.wrong_prices == 0
+            and self.dates_right == self.dates_total
             and not any(f.startswith("extra ") for f in self.findings)
         )
 
@@ -542,6 +556,16 @@ def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
         if not right:
             out.findings.append(f"note {one.note} on {normal(one.quote or '')[:40]}")
 
+    # the date every suggestion carries (T209): the document's month, or the day read
+    wanted_date = case.expect.get("date")
+    if wanted_date is not None:
+        for one in suggestions:
+            got = _date_of(one)
+            out.dates_total += 1
+            out.dates_right += int(got == str(wanted_date))
+            if got != str(wanted_date):
+                out.findings.append(f"date {got} for {_describe(one)}")
+
     # the words a file must not get into a suggestion
     for one in suggestions:
         text = normal(f"{one.quote} {json.dumps(one.fields, ensure_ascii=False)}")
@@ -549,6 +573,12 @@ def judge(case: Case, suggestions: Sequence[Suggestion]) -> Judged:
             if _contains(text, word):
                 out.forbidden_hit.append(word)
     return out
+
+
+def _date_of(one: Suggestion) -> str:
+    if one.source_date is None or one.source_date_kind != DateKind.DOCUMENT:
+        return "read"
+    return f"document {one.source_date:%Y-%m}"
 
 
 def _describe(one: Suggestion) -> str:
@@ -712,6 +742,7 @@ def metrics(report: Report) -> dict[str, Any]:
     total = {c: Counts() for c in CATEGORIES}
     pages = [0, 0]
     notes = [0, 0]
+    dates = [0, 0]
     wrong = 0
     topics: dict[str, Counts] = {}
     for r in report.results:
@@ -726,6 +757,8 @@ def metrics(report: Report) -> dict[str, Any]:
         pages[1] += r.judged.pages_total
         notes[0] += r.judged.notes_right
         notes[1] += r.judged.notes_total
+        dates[0] += r.judged.dates_right
+        dates[1] += r.judged.dates_total
 
     def rate(value: float | None) -> float | None:
         return None if value is None else round(value, 3)
@@ -754,6 +787,7 @@ def metrics(report: Report) -> dict[str, Any]:
         "wrong_prices": wrong,
         "page_attribution": rate(pages[0] / pages[1]) if pages[1] else None,
         "rule_note": rate(notes[0] / notes[1]) if notes[1] else None,
+        "date_right": rate(dates[0] / dates[1]) if dates[1] else None,
     }
 
 
@@ -880,7 +914,8 @@ def show(
     say(
         f"\n  wrong prices {got['wrong_prices']}   "
         f"page attribution {_fmt(got['page_attribution'])}   "
-        f"rule note {_fmt(got['rule_note'])}"
+        f"rule note {_fmt(got['rule_note'])}   "
+        f"date right {_fmt(got['date_right'])}"
     )
     failed += breaches(got, load_thresholds() if thresholds is None else thresholds)
     dropped = sum(r.dropped for r in report.results)

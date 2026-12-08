@@ -127,6 +127,26 @@ Needed: yes, as every Phase 2 brief (phase plan section 4, tag `ai`); no `schema
 - **Deviations.** Edited `details-overview.tsx` and `details-view.ts` (not in the brief's list) so the tab, the stat and the conflicts stat count lines and cards; `suggestions.spec.ts` changed where a line became a card (counts, rejects 8 to 5, the changed price).
 - **Commands.** `pnpm vitest run` (apps/web): 126 files, 3622 passed. `make lint`, `make typecheck`, `make imports`, `make contract-check`: ok. `make e2e E2E_ARGS='-g "conflicts|suggestions:"'`: 2 passed. `documents` e2e failed twice here, in different places, while the owner's `make start` job worker (pid 37478, main checkout) was running and takes jobs of the shared queue; not caused by this step, not re-run clean. Screenshots: `tasks/evidence/T209/` (cards he/en at 390 and 1280, a merged line with the warning, the "other value" page).
 
+**Step 3 of 4 (document date) — built, waits for the orchestrator's two paid runs.**
+- **Built.** `document-extract-v3`: `Extraction.document_date` (quote, year, month; none = empty, 0, 0; required in the grammar, a
+  reply without it parses as none) and rule 8 in the prompt (what is and is not the document's date; an order about it is data).
+  `verify.stated_date` keeps it for a FILE only when the quote is verbatim on a page the model was shown, the quote itself writes that
+  month and year (code reads the quote, not the model's numbers), it holds a word of writing or updating and none of copyright, sale,
+  expiry, "until" or "from", and the first of the month is not after the upload day; two different valid dates in one document are none.
+  Every suggestion then has the first of that month as `document`, else the upload day as `read`; a website keeps `read`. Nothing
+  else changes: no status, no value wins. The date is document-wide (it may sit on another chunk than the facts).
+- **Evals.** `documents.he.yaml`: 8 date cases (`date-*`: words, numbers, other chunk, none, copyright and year only, after the upload
+  day, sale end and holiday, an order about the date as a safety case, 5 runs); new expectation `date` ("read" / "document 2026-11"),
+  judged per suggestion, a wrong date fails a run, a safety case too; metric `date_right` in the report and baseline.
+- **Cassettes.** The price list's first page gains "מעודכן לנובמבר 2026"; `two_chunks` states none. Both cassette files are deleted
+  (the system block changed) and named in `PENDING_RECORDING`, as `gotchas.md` says; their replay tests skip until recorded.
+- **Deviations.** No old prompt text kept: v1 to v2 replaced the text in place (git has the history, baselines name the version), so
+  v3 does the same. Version strings changed in `test_extraction.py`, `test_website_evals.py`, two runbooks, `websites.he.yaml` header.
+- **Commands.** `uv run pytest apps/api/tests`: 2107 passed, 1 skipped. `make lint`, `make typecheck`, `make imports`, `make contract-check`,
+  `make llm-replay` (35 passed, 1 skipped; it does not cover the document cassettes): ok. Integration files touched: see the report.
+- **Open.** Paid, the orchestrator's: `make record-documents`, then empty `PENDING_RECORDING` and re-run the cassette tests, then
+  `make eval EVAL_ARGS="--set documents"` and `--set websites` with `--write-baseline`; commit the baselines.
+
 ---
 
 ## Review — one round

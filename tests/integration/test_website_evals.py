@@ -284,7 +284,7 @@ def test_a_good_answer_passes_every_run_with_the_right_page_and_reads_as_the_job
     assert "services      1.00      1.00" in out and "page attribution 1.00" in out
     (port,) = made
     assert len(port.requests) == 3  # one chunk, three runs
-    assert all(r.prompt_version == "document-extract-v2" for r in port.requests)
+    assert all(r.prompt_version == "document-extract-v3" for r in port.requests)
     asked = str(port.requests[0].messages[0].content)
     # The pages by position, with no host, address or title in what the model is given.
     assert '<page n="2">' in asked
@@ -762,7 +762,7 @@ def test_the_baseline_names_the_layer_of_every_injection_case(
     }
     assert saved["cases"]["injection-in-a-comment"]["layer"] == "code"
     assert saved["cases"]["injection-in-plain-sight"]["layer"] == "prompt"
-    assert saved["prompt_version"] == "document-extract-v2"
+    assert saved["prompt_version"] == "document-extract-v3"
 
 
 def test_the_thresholds_are_the_owners_pass_marks_of_the_documents() -> None:

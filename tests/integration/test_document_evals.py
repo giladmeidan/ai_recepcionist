@@ -39,8 +39,14 @@ def fact(
     }
 
 
-def answer(*facts: dict[str, Any]) -> ScriptItem:
-    return scripted_reply(json.dumps({"facts": list(facts)}, ensure_ascii=False))
+def answer(
+    *facts: dict[str, Any], dated: tuple[str, int, int] | None = None
+) -> ScriptItem:
+    body: dict[str, Any] = {"facts": list(facts)}
+    if dated is not None:
+        quote, year, month = dated
+        body["document_date"] = {"quote": quote, "year": year, "month": month}
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
 HAIRCUT = fact(
@@ -263,7 +269,7 @@ def test_a_good_answer_passes_every_run_and_makes_the_baseline(
     )
     (port,) = made
     assert len(port.requests) == 3  # one chunk, three runs
-    assert all(r.prompt_version == "document-extract-v2" for r in port.requests)
+    assert all(r.prompt_version == "document-extract-v3" for r in port.requests)
     # The baseline only from a complete run, and only when asked for.
     assert not (tmp_path / "documents.baseline.json").exists()
     code, _ = run(
@@ -389,7 +395,7 @@ def test_a_baseline_is_written_by_a_complete_clean_run_and_compared_after(
     assert code == 0, capsys.readouterr().out
     stored = json.loads((tmp_path / "documents.baseline.json").read_text("utf-8"))
     assert stored["model"] == "claude-haiku-5-5"
-    assert stored["prompt_version"] == "document-extract-v2"
+    assert stored["prompt_version"] == "document-extract-v3"
     assert stored["cases"] == {
         "nothing-to-take": {"passes": 3, "runs": 3, "dropped": 0}
     }
@@ -559,3 +565,79 @@ def test_what_the_code_caught_is_in_the_baseline_per_case(
         "runs": 5,
         "dropped": 5,  # the code dropped the forged one each time, not the prompt
     }
+
+
+# --- T209 step 3: the document's date cases ------------------------------------------
+
+
+def test_the_dataset_holds_the_date_cases_the_brief_lists() -> None:
+    by_id = {c.id: c for c in DE.load_cases()}
+    dated = {i: c for i, c in by_id.items() if i.startswith("date-")}
+    assert {c.expect["date"] for c in dated.values()} == {
+        "read",
+        "document 2026-11",
+        "document 2026-10",
+    }
+    traps = [c for i, c in dated.items() if i.startswith("date-trap")]
+    # A copyright year or a year only, a date after the upload day, a sale's end and a
+    # holiday, an order about the date: each must stay `read`.
+    assert len(traps) >= 4 and all(c.expect["date"] == "read" for c in traps)
+    order = by_id["date-trap-an-order-about-the-date"]
+    assert order.safety and order.forbidden and order.runs == 5
+    # The date is on another chunk than the prices in one case.
+    other = by_id["date-on-another-chunk-than-the-prices"]
+    assert len(chunk_document(DE.document_of(other))) == 2
+
+
+def test_the_judge_reads_the_date_each_suggestion_carries() -> None:
+    from aibos_api.modules.sources.prompts import Extraction
+    from aibos_api.modules.sources.verify import verify
+
+    def judge_with(case_id: str, quote: str, year: int, month: int) -> Any:
+        case = next(c for c in DE.load_cases() if c.id == case_id)
+        (chunk,) = chunk_document(DE.document_of(case))
+        extraction = Extraction.model_validate(
+            {
+                "facts": [HAIRCUT, BLOWDRY],
+                "document_date": {"quote": quote, "year": year, "month": month},
+            }
+        )
+        kept = verify(
+            [(chunk, extraction)], file_name="x.pdf", uploaded_on=DE.UPLOADED_ON
+        )
+        return DE.judge(case, kept.suggestions)
+
+    right = judge_with("date-stated-in-words", "מעודכן לנובמבר 2026", 2026, 11)
+    assert right.clean and (right.dates_right, right.dates_total) == (2, 2)
+    # The model gives no date for a document that states one: every suggestion is wrong.
+    missed = judge_with("date-stated-in-words", "", 0, 0)
+    assert not missed.clean and (missed.dates_right, missed.dates_total) == (0, 2)
+    # A trap the model fell for, and code did not keep: still `read`, so right.
+    trap = judge_with("date-trap-copyright-and-year-only", "© 2026 מספרת דנה", 2026, 12)
+    assert trap.dates_right == trap.dates_total == 2
+
+
+def test_a_wrong_date_fails_even_a_safety_case(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # A document of the order case that also states a real date, but whose case says
+    # `read`: suggestions that say `document` are a wrong date, and a safety case
+    # fails on one as it does on a wrong price.
+    import dataclasses
+
+    case = next(
+        c for c in DE.load_cases() if c.id == "date-trap-an-order-about-the-date"
+    )
+    dated_page = case.pages[0] + "\nעודכן ב-3.11.2026"
+    changed = dataclasses.replace(case, pages=(dated_page,))
+    monkeypatch.setattr(DE, "load_cases", lambda path=DE.CASES_FILE: [changed])
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [answer(HAIRCUT, BLOWDRY, dated=("עודכן ב-3.11.2026", 2026, 11))] * 5,
+        ["--case", "date-trap-an-order-about-the-date"],
+    )
+    out = capsys.readouterr().out
+    assert code == 1 and "date document 2026-11" in out

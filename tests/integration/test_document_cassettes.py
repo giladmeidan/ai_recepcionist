@@ -5,8 +5,11 @@ TWO DOCUMENTS, three real calls on Haiku (cap `MAX_RECORDED_CALLS`), recorded on
 `cassettes/documents/`:
 
     price_list   three pages in one chunk: prices, hours with a closed Saturday and a
-                 dated day, a policy, a rule with no topic, a person, a question
-    two_chunks   two pages that make two chunks, a fact on each
+                 dated day, a policy, a rule with no topic, a person, a question; its
+                 first page says "מעודכן לנובמבר 2026", so (T209, `document-extract-v3`)
+                 every suggestion of it carries that month as `document`
+    two_chunks   two pages that make two chunks, a fact on each; it states no date, so
+                 its suggestions keep the day read
 
 Each is read by the real job (`extract_source`: chunks, the prompt, the adapter over a
 replay transport, `verify`, `suggest`) on a throwaway database as the job role. So each
@@ -74,15 +77,19 @@ TWO_CHUNKS = "two_chunks"
 CASSETTE_NAMES = (PRICE_LIST, TWO_CHUNKS)
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T209 step 3: `document-extract-v3` changed the system block, so both are to be
+# recorded again (`make record-documents` refuses over an existing cassette, so they
+# were deleted).
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE_LIST, TWO_CHUNKS})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 STORY = (
     "אנחנו מאמינים שכל אחד ואחת ראויים להרגיש טוב עם עצמם.\n"
     "האווירה אצלנו רגועה, עם מוזיקה נעימה וריח של קפה טוב.\n"
 )
+DATE_LINE = "מעודכן לנובמבר 2026"
 DOCUMENTS: dict[str, list[str]] = {
-    PRICE_LIST: [PAGE_1, PAGE_2, PAGE_3],
+    PRICE_LIST: [PAGE_1 + "\n" + DATE_LINE, PAGE_2, PAGE_3],
     TWO_CHUNKS: [
         PAGE_1 + "\n" + STORY * 30,
         STORY * 30 + PAGE_2,
@@ -141,6 +148,24 @@ def check_price_list(salon: Salon, source: uuid.UUID) -> None:
         salon.one(
             "select count(*) from public.proposals where business_id = :b "
             "and (kind = 'preferences' or status <> 'proposed' or source <> 'file')"
+        )
+        == "0"
+    )
+    # The page says its own date: every suggestion of this file has it, as the month
+    # (the first day) and as `document`, never the day it was read. In the recording
+    # session the second document is read in the same salon and may add its own rows,
+    # which keep the day read, so only the price list's rows are counted.
+    dated = int(
+        salon.one(
+            "select count(*) from public.proposals where business_id = :b "
+            "and source_date_kind = 'document' and source_date = '2026-11-01'"
+        )
+    )
+    assert dated >= suggested, (dated, suggested)
+    assert (
+        salon.one(
+            "select count(*) from public.proposals where business_id = :b "
+            "and source_date_kind = 'document' and source_date <> '2026-11-01'"
         )
         == "0"
     )
@@ -208,6 +233,15 @@ async def test_replay_the_recorded_documents_through_the_real_adapter(
     transport = ReplayTransport(cassette(name))
     source = await play(salon, name, replay_port(transport))
     CHECKS[name](salon, source)
+    if name == TWO_CHUNKS:
+        # It states no date: read alone, none of its suggestions has one (T209).
+        assert (
+            salon.one(
+                "select count(*) from public.proposals where business_id = :b "
+                "and source_date_kind = 'document'"
+            )
+            == "0"
+        )
     assert transport.requests_seen == len(transport._entries)
     assert len(transport._used) == len(transport._entries)
 
@@ -268,6 +302,7 @@ def hand_built() -> list[httpx2.Response]:
     return [
         whole(
             {
+                "document_date": {"quote": DATE_LINE, "year": 2026, "month": 11},
                 "facts": [
                     fact(
                         "service",
@@ -293,7 +328,7 @@ def hand_built() -> list[httpx2.Response]:
                         weekday="saturday",
                         is_closed="true",
                     ),
-                ]
+                ],
             }
         ),
         whole(
@@ -343,6 +378,12 @@ async def test_the_harness_records_and_replays_the_same_requests(
         "select suggested::text from public.proposals where business_id = :b"
     )
     assert len(first) >= 7
+    # The date the first answer gave is in the price list's rows (and the rows of the
+    # second document, which only repeat what is known, add none).
+    assert salon.one(
+        "select count(*) from public.proposals where business_id = :b "
+        "and source_date_kind = 'document' and source_date = '2026-11-01'"
+    ) == str(len(first))
     # Again, from the files alone: the same requests, the same rows.
     salon.target.sql(
         f"delete from public.proposals where business_id = '{salon.business}'"
