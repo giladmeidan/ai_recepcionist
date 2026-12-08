@@ -91,26 +91,27 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     },
   );
 
-  // T218: two cards, the form's and, after it, the panel of what happens next.
-  it("shows the title, the form on a card, the panel after it, with the server's zone list", async () => {
+  // T218 (review UX #2): the form on the one card, then, under it at every width, what happens next as a quiet
+  // section on the page ground: no card, no link, no button.
+  it("shows the title, the form on a card, what happens next under it, with the server's zone list", async () => {
     const out = html(locale, await page(locale));
     expect(out).toMatch(new RegExp(`<h1 class="text-h1[^"]*">${esc(m.CreateBusiness.title)}</h1>`));
-    expect(out.match(/data-slot="card"/g)).toHaveLength(2);
-    const cards = out.split('data-slot="card"');
-    expect(cards[1]).toContain("<form");
-    expect(cards[1]).toContain('type="submit"');
-    expect(cards[2]).not.toContain("<form");
-    expect(cards[2]).toContain(esc(m.CreateBusiness.nextTitle));
-    const steps = [...cards[2]!.matchAll(/<li\b/g)];
-    expect(steps).toHaveLength(4);
+    expect(out.match(/data-slot="card"/g)).toHaveLength(1);
+    const main = /<main\b.*<\/main>/s.exec(out)![0];
+    const panel = /<aside aria-labelledby="[^"]+"[^>]*>.*<\/aside>/s.exec(main)![0];
+    expect(main.indexOf("</form>")).toBeLessThan(main.indexOf("<aside"));
+    expect(panel).not.toMatch(/<(a|button|form)\b|data-slot="card"/);
+    expect(main).not.toMatch(/\b(sm|md|lg|xl):grid-cols-\[/);
+    expect(panel).toContain(esc(m.CreateBusiness.nextTitle));
+    expect(panel).toContain(esc(m.CreateBusiness.nextNote));
+    expect([...panel.matchAll(/<li\b/g)]).toHaveLength(4);
     for (const key of ["interview", "sources", "publish", "try"] as const) {
-      expect(cards[2]).toContain(esc(m.CreateBusiness.next[key].title));
-      expect(cards[2]).toContain(esc(m.CreateBusiness.next[key].text));
+      expect(panel).toContain(esc(m.CreateBusiness.next[key].title));
+      expect(panel).toContain(esc(m.CreateBusiness.next[key].text));
     }
     // Two forms: sign-out in the header, and the create form in the card. Only the create form is
     // inside `<main>`.
     expect(out.match(/<form\b/g)).toHaveLength(2);
-    const main = /<main\b.*<\/main>/s.exec(out)![0];
     expect(main.match(/<form\b/g)).toHaveLength(1);
     expect(main).toContain(`name="locale" value="${locale}"`);
     const offered = [...out.matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);

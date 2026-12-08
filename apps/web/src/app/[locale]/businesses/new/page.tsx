@@ -72,45 +72,42 @@ function WhatHappensNext() {
   const t = useTranslations("CreateBusiness");
   const id = useId();
   return (
-    <aside aria-labelledby={id}>
-      <Card>
-        <h2 id={id} className="text-h3">
-          {t("nextTitle")}
-        </h2>
-        <ol className="mt-4 flex flex-col gap-4">
-          {NEXT_STEPS.map((step) => (
-            <li key={step.key} className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-accent text-brand"
+    <aside aria-labelledby={id} className="mt-10 border-t pt-8">
+      <h2 id={id} className="text-h3">
+        {t("nextTitle")}
+      </h2>
+      <ol className="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+        {NEXT_STEPS.map((step) => (
+          <li key={step.key} className="flex items-start gap-3">
+            <span
+              aria-hidden="true"
+              className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-accent text-brand"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-4 fill-none stroke-current"
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-4 fill-none stroke-current"
-                >
-                  {step.icon}
-                </svg>
-              </span>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-medium">{t(`next.${step.key}.title`)}</span>
-                <span className="text-small text-muted-foreground">
-                  {t(`next.${step.key}.text`)}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-5 border-t pt-4 text-small text-muted-foreground">{t("nextNote")}</p>
-      </Card>
+                {step.icon}
+              </svg>
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm font-medium">{t(`next.${step.key}.title`)}</span>
+              <span className="text-small text-muted-foreground">{t(`next.${step.key}.text`)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-6 text-small text-muted-foreground">{t("nextNote")}</p>
     </aside>
   );
 }
 
-// T218: the design's onboarding layout: the page header, the form on a card and, beside it from `lg` (under it on
-// a phone), what happens next. The column is the header frame's (768 px), so the panel is narrow beside the form.
+// T218: the design's onboarding layout: the page header, the form on a card, and under it at every width (the header
+// frame's column is 768 px, too narrow for a side column) what happens next, as a quiet section on the page ground:
+// no card, no action, so the form stays the one thing to do.
 function CreateBusinessPage({ locale }: { locale: AppLocale }) {
   const t = useTranslations("CreateBusiness");
   const formTitle = useId();
@@ -118,20 +115,18 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
     <main>
       <AllBusinessesLink />
       <PageHeader title={t("title")} description={t("lead")} />
-      <div className="mt-8 grid gap-5 lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start">
-        <section aria-labelledby={formTitle}>
-          <Card className="sm:p-8">
-            <h2 id={formTitle} className="text-h3">
-              {t("formTitle")}
-            </h2>
-            <p className="mt-1 mb-6 text-sm text-muted-foreground">{t("formLead")}</p>
-            {/* The zone list is computed here, on the server, and passed down: the browser's own list
+      <section aria-labelledby={formTitle} className="mt-8">
+        <Card className="sm:p-8">
+          <h2 id={formTitle} className="text-h3">
+            {t("formTitle")}
+          </h2>
+          <p className="mt-1 mb-6 text-sm text-muted-foreground">{t("formLead")}</p>
+          {/* The zone list is computed here, on the server, and passed down: the browser's own list
                 can differ, and the action checks against this one. */}
-            <CreateBusinessForm locale={locale} timeZones={timeZoneOptions()} />
-          </Card>
-        </section>
-        <WhatHappensNext />
-      </div>
+          <CreateBusinessForm locale={locale} timeZones={timeZoneOptions()} />
+        </Card>
+      </section>
+      <WhatHappensNext />
     </main>
   );
 }
