@@ -102,7 +102,8 @@ export type CommitProblem =
 export type CommitState =
   | { status: "idle" }
   | { status: "approved" | "partly" | "rejected" | "decided" }
-  | { status: "kept"; problem: CommitProblem };
+  // `fields` and `proposal` come with "unchosen": which fields still have no choice, in which suggestion.
+  | { status: "kept"; problem: CommitProblem; fields?: PreferenceField[]; proposal?: string };
 
 type Prefs = components["schemas"]["PreferencesData"];
 const LENGTHS = ["short", "balanced", "detailed"] as const;
@@ -217,8 +218,11 @@ export async function decideFieldsAction(
     const fields = formData.getAll("field").map(text);
     if (fields.length === 0 || !fields.every(isField)) return kept("generic");
     const choices = fields.map((field) => text(formData.get(`choice.${field}`)));
-    if (choices.some((choice) => !["approve", "edit", "reject"].includes(choice))) {
-      return kept("unchosen");
+    const open = fields.filter(
+      (_field, i) => !["approve", "edit", "reject"].includes(choices[i] as string),
+    );
+    if (open.length > 0) {
+      return { status: "kept", problem: "unchosen", fields: open, proposal };
     }
     if (choices.every((choice) => choice === "reject")) {
       result = await rejectProposal(accessToken, businessId, proposal, { alsoClose: also });

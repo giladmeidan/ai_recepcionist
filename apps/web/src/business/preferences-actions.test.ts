@@ -257,7 +257,13 @@ describe("decideFieldsAction", () => {
     [{ tone: "approve", handoff_rules: "approve" }, "unchosen"],
     [{ tone: "approve", reply_length: "maybe", handoff_rules: "approve" }, "unchosen"],
   ])("asks nothing of the API when a field has no choice: %j (%s)", async (choices, problem) => {
-    expect(await commit(decision(choices))).toEqual({ status: "kept", problem });
+    // It names the fields that have none, and the suggestion, so the screen can mark the rows.
+    expect(await commit(decision(choices))).toEqual({
+      status: "kept",
+      problem,
+      fields: ["reply_length"],
+      proposal: PROPOSAL,
+    });
     expect(proposals.approveProposal).not.toHaveBeenCalled();
     expect(proposals.rejectProposal).not.toHaveBeenCalled();
   });

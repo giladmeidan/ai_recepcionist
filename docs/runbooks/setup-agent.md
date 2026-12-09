@@ -55,7 +55,9 @@ passes a customer to a person. Each save can be undone, and reaches customers at
 - **Reviewing a suggestion:** each row shows the field, where it came from ("מהתיאור שלכם" or "שיחת ההקמה"), what is written now (when
   something is) beside what is proposed, and why. Choose אישור, עריכה (a control of that field opens, started from the suggestion) or
   דחייה for each, then "שמירת ההחלטות". "אישור הכול" approves everything as suggested in one press; it is not offered when a field
-  would replace what is written now. A description can ask to replace a value (it needs your own words about that field): such a row
+  would replace what is written now, nor once you change a choice on the screen (it would override it). A field the agent guessed (no
+  words of yours behind it) says "ניחוש של הסוכן" and never "מהתיאור שלכם". Saving with a field still unchosen names it, marks its
+  row and moves the focus there; what you typed in an inline edit stays if a save fails. A description can ask to replace a value (it needs your own words about that field): such a row
   says so and has no choice until you make one. The model's own words are never shown, only your quote. What you reject is not
   pushed at you again by a later press, unless you ask for it in new words. Approving a suggestion cannot be undone with "ביטול" (that
   undoes only your own saves); change the field and save, or reject next time.

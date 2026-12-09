@@ -612,6 +612,12 @@ async def test_a_description_makes_one_open_suggestion_marked_as_from_it(
             f"select source_name from public.proposals where id = '{row['id']}'"
         )
         assert code == preferences.DESCRIPTION_SOURCE
+        # The greeting had no quote of hers (the model made it up): the row says so,
+        # in a fixed code the screen words as "the agent's guess" (review U3).
+        (place,) = salon.target.sql(
+            f"select source_place from public.proposals where id = '{row['id']}'"
+        )
+        assert place == "inferred:greeting"
         # Nothing else changed: the preferences row (none), no Brain change row.
         assert tables(salon)[0] == before[0]
         assert salon.target.sql(

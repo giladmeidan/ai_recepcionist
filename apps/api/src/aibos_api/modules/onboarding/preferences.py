@@ -144,6 +144,12 @@ MAX_DESCRIPTION_CHARS = 2000
 # The `source_name` of a suggestion made from a description: a fixed code, never owner
 # text. The web words it ("מהתיאור שלכם").
 DESCRIPTION_SOURCE = "owner_description"
+# What a suggestion's `source_place` says of the fields the agent GUESSED (no verified
+# quote of the owner's, only tone, reply_length and greeting may be): "inferred:" and
+# their names, comma apart, in field order. A fixed code, never owner text. The screen
+# words those rows "the agent's guess", not "from your description" (T227 review U3).
+INFERRED_PLACE = "inferred:"
+INFERABLE = ("tone", "reply_length", "greeting")
 
 FIELDS = (
     "tone",
@@ -1147,12 +1153,14 @@ async def write(
     )
     if not left.fields:
         return PreferencesSuggestion(reason="nothing_to_suggest")
+    guessed = [n for n in INFERABLE if n in left.fields and n not in left.quotes]
     made = await suggest_inferred(
         session,
         business_id,
         [InferredFact(EntryKind.PREFERENCES, left.fields)],
         left.quote,
         source_name=DESCRIPTION_SOURCE if prepared.described else None,
+        source_place=INFERRED_PLACE + ",".join(guessed) if guessed else None,
     )
     if not made.added:
         return PreferencesSuggestion(reason="nothing_to_suggest")

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
   buttonVariants,
@@ -21,6 +21,7 @@ import {
   type CommitState,
   type SuggestState,
 } from "../business/preferences-actions";
+import { choicesChanged, startingChoices, type Choice } from "../business/receptionist-choices";
 import type { FieldValue, OpenSuggestion, SuggestedField } from "../business/receptionist-view";
 import { detailsPath } from "../business/sections";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
@@ -61,14 +62,17 @@ function Outcome({
   said,
   answer,
   className,
+  focus = true,
 }: {
   said: Said | null;
   answer: unknown;
   className?: string;
+  // False when the answer sends the focus elsewhere (to the row that needs a choice): the message is still said.
+  focus?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (said !== null) box.current?.focus();
+    if (said !== null && focus) box.current?.focus();
     // Only a new answer is news: the words alone are the same for the same kind of answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer]);
@@ -102,31 +106,51 @@ function Value({ field, value }: { field: SuggestedField["field"]; value: FieldV
 }
 
 // The control of an edit, in the kind of the field: the screen's own controls (`receptionist-fields.tsx`), started from
-// what was suggested. Its value is read from the form when it is sent (it is rendered only while the field is being
-// edited), under the name of the field.
-function Editor({ row }: { row: SuggestedField }) {
+// what was typed so far, else from what was suggested. Their value is read from the form when it is sent (it is rendered
+// only while the field is being edited), under the name of the field. React empties a form's uncontrolled fields after
+// every action, so a save that failed would give the owner's edit back as the suggestion: what is typed is kept in the
+// card (`value`, `onValue`) and is the control's starting value, which a reset restores.
+function Editor({
+  row,
+  value,
+  onValue,
+}: {
+  row: SuggestedField;
+  value?: string;
+  onValue: (value: string) => void;
+}) {
   const t = useTranslations("Receptionist");
   const id = useId();
   const { field, suggested } = row;
-  const initial = Array.isArray(suggested) ? suggested.join("_") : suggested;
+  const initial = value ?? (Array.isArray(suggested) ? suggested.join("_") : suggested);
   return (
-    <FormContext value={{ id, values: { [field]: initial }, problems: {}, readOnly: false }}>
-      {field === "reply_length" ? (
-        <ReplyLength />
-      ) : field === "languages" ? (
-        <Languages />
-      ) : (
-        <TextField
-          name={field}
-          label={t("suggestion.editLabel", { field: t(`fields.${field}`) })}
-          block={field !== "tone"}
-        />
-      )}
-    </FormContext>
+    <div
+      onChange={(event) => {
+        const target = event.target;
+        if (
+          (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+          target.name === field
+        ) {
+          onValue(target.value);
+        }
+      }}
+    >
+      <FormContext value={{ id, values: { [field]: initial }, problems: {}, readOnly: false }}>
+        {field === "reply_length" ? (
+          <ReplyLength />
+        ) : field === "languages" ? (
+          <Languages />
+        ) : (
+          <TextField
+            name={field}
+            label={t("suggestion.editLabel", { field: t(`fields.${field}`) })}
+            block={field !== "tone"}
+          />
+        )}
+      </FormContext>
+    </div>
   );
 }
-
-type Choice = "approve" | "edit" | "reject" | "";
 
 // One field of a suggestion: its name and source, what is written now (when something is), what is proposed, why, and
 // (for who may decide) the three choices. A field that is empty now needs no "written now": the row says what it
@@ -136,27 +160,43 @@ function Field({
   one,
   choice,
   onChoice,
+  typed,
+  onTyped,
+  invalid,
+  rowRef,
 }: {
   row: SuggestedField;
   one: OpenSuggestion;
   // Undefined for a role that may not decide.
   choice?: Choice;
   onChoice?: (choice: Choice) => void;
+  // What was typed in the inline edit so far.
+  typed?: string;
+  onTyped?: (value: string) => void;
+  // The save came back saying this field still has no choice.
+  invalid?: boolean;
+  rowRef?: (element: HTMLLIElement | null) => void;
 }) {
   const t = useTranslations("Receptionist");
   const name = t(`fields.${row.field}`);
   const heading = useId();
   const { current } = row;
-  const reason = row.isDefault ? "default" : one.described ? "description" : "interview";
+  // The source label says where it came from; the line under the values only says what the label does not: that the
+  // text is the standard one, that it is the agent's guess, or that it replaces what is written now.
+  const reason = row.isDefault ? "default" : row.guessed ? "guessed" : null;
   return (
-    <li className="flex flex-col gap-3 border-t py-4 first:border-t-0 first:pt-0 last:pb-0">
+    <li
+      ref={rowRef}
+      data-field={row.field}
+      className="flex flex-col gap-3 border-t py-4 first:border-t-0 first:pt-0 last:pb-0"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h3 id={heading} className="text-small font-medium">
           {name}
         </h3>
         <p className="text-caption text-muted-foreground">
-          {row.isDefault ? (
-            <StatusPill tone="neutral">{t("suggestion.default")}</StatusPill>
+          {reason !== null ? (
+            <StatusPill tone="neutral">{t(`suggestion.${reason}`)}</StatusPill>
           ) : (
             <SourceName source="interview" source_name={one.sourceName} />
           )}
@@ -178,23 +218,26 @@ function Field({
           </dd>
         </div>
       </dl>
-      <p className="text-small text-muted-foreground">
-        {t(`suggestion.reason.${reason}`)}
-        {row.replaces && (
-          <>
-            {" "}
-            <strong className="font-medium text-foreground">
-              {t("suggestion.reason.replaces")}
-            </strong>
-          </>
-        )}
-      </p>
+      {(reason !== null || row.replaces) && (
+        <p className="text-small text-muted-foreground">
+          {reason !== null && t(`suggestion.reason.${reason}`)}
+          {row.replaces && (
+            <>
+              {reason !== null && " "}
+              <strong className="font-medium text-foreground">
+                {t("suggestion.reason.replaces")}
+              </strong>
+            </>
+          )}
+        </p>
+      )}
       {choice !== undefined && onChoice && (
         <>
           <SegmentedControl
             name={`choice.${row.field}`}
             aria-label={t("suggestion.choiceLabel", { field: name })}
-            className="w-fit max-w-full"
+            aria-invalid={invalid || undefined}
+            className={cn("w-fit max-w-full", invalid && "border-destructive")}
             value={choice}
             onValueChange={(next) => onChoice(next as Choice)}
             options={(["approve", "edit", "reject"] as const).map((value) => ({
@@ -202,7 +245,12 @@ function Field({
               label: t(`suggestion.choice.${value}`),
             }))}
           />
-          {choice === "edit" && <Editor row={row} />}
+          {invalid && (
+            <p className="text-small font-medium text-destructive">{t("suggestion.rowUnchosen")}</p>
+          )}
+          {choice === "edit" && (
+            <Editor row={row} value={typed} onValue={(next) => onTyped?.(next)} />
+          )}
         </>
       )}
     </li>
@@ -237,18 +285,34 @@ function SuggestionCard({
   one,
   edits,
   action,
+  answer,
+  open,
 }: {
   businessId: string;
   one: OpenSuggestion;
   edits: boolean;
   action: (formData: FormData) => void;
+  // The state of the save, and the fields it said still have no choice (when it was this suggestion's).
+  answer: CommitState;
+  open: readonly string[];
 }) {
   const t = useTranslations("Receptionist");
   const locale = useLocale();
   // What was chosen for each field. A field that replaces a held value has no choice until the owner makes one.
-  const [choices, setChoices] = useState<Record<string, Choice>>(() =>
-    Object.fromEntries(one.fields.map((row) => [row.field, row.replaces ? "" : "approve"])),
-  );
+  const [choices, setChoices] = useState<Record<string, Choice>>(() => startingChoices(one.fields));
+  // What was typed in each inline edit: it outlives a save that failed (see `Editor`).
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  // A save that named the fields with no choice sends the focus to the first of those rows.
+  useEffect(() => {
+    const first = open.find((name) => (choices[name] ?? "") === "");
+    rows.current
+      .get(first ?? "")
+      ?.querySelector<HTMLInputElement>('input[type="radio"]')
+      ?.focus();
+    // Only a new answer moves the focus, not the owner's next choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answer]);
   const list = (
     <ul aria-label={t("suggestion.fieldsLabel")}>
       {one.fields.map((row) => (
@@ -258,6 +322,13 @@ function SuggestionCard({
           one={one}
           choice={edits && !one.settle ? (choices[row.field] ?? "") : undefined}
           onChoice={(next) => setChoices((now) => ({ ...now, [row.field]: next }))}
+          typed={typed[row.field]}
+          onTyped={(next) => setTyped((now) => ({ ...now, [row.field]: next }))}
+          invalid={open.includes(row.field) && (choices[row.field] ?? "") === ""}
+          rowRef={(element) => {
+            if (element) rows.current.set(row.field, element);
+            else rows.current.delete(row.field);
+          }}
         />
       ))}
     </ul>
@@ -316,7 +387,8 @@ function SuggestionCard({
             label={t("suggestion.save")}
             pendingLabel={t("suggestion.saving")}
           />
-          {one.whole && !one.replaces && (
+          {/* Once a choice differs from where it started, "approve all" would override it: it is not offered. */}
+          {one.whole && !one.replaces && !choicesChanged(one.fields, choices) && (
             <SubmitButton
               name="decision"
               value="all"
@@ -425,6 +497,8 @@ const OWN_PROBLEMS: readonly CommitProblem[] = ["unchosen", "editEmpty", "invali
 function useDecided(state: CommitState, approved: boolean): Said | null {
   const t = useTranslations("Receptionist.suggestion");
   const problems = useTranslations("Suggestions.problems");
+  const names = useTranslations("Receptionist.fields");
+  const format = useFormatter();
   switch (state.status) {
     case "approved":
       return { text: t("approved"), tone: "success" };
@@ -435,6 +509,11 @@ function useDecided(state: CommitState, approved: boolean): Said | null {
     case "decided":
       return { text: t("decided"), tone: "info" };
     case "kept":
+      // A field with no choice is named (and its row marked, and has the focus), so that no one scrolls to find it.
+      if (state.problem === "unchosen") {
+        const list = format.list((state.fields ?? []).map((field) => names(field)));
+        return { text: t("problems.unchosen", { fields: list }), tone: "danger" };
+      }
       return {
         text: OWN_PROBLEMS.includes(state.problem)
           ? t(`problems.${state.problem as "unchosen"}`)
@@ -480,6 +559,7 @@ export function ReceptionistSuggestions({
     if (["approved", "partly", "rejected", "decided"].includes(decided.status)) setSpent(asked);
   }
   const askedWords = useAsked(asked, businessId);
+
   const decidedWords = useDecided(decided, approved);
   const made = asked.status === "done" && asked.reason === "suggested" ? asked : null;
   const aboutDescription = asked.status === "failed" && ABOUT_DESCRIPTION.includes(asked.problem);
@@ -537,7 +617,13 @@ export function ReceptionistSuggestions({
         </div>
       )}
       {/* A direct child of the stack: empty, it takes no room of its own, not even the stack's gap. */}
-      <Outcome said={decidedWords} answer={decided} className="empty:-mb-4 not-empty:mt-0" />
+      <Outcome
+        said={decidedWords}
+        answer={decided}
+        // The row that needs a choice gets the focus; the message is still said (it is a live region).
+        focus={!(decided.status === "kept" && decided.fields?.length)}
+        className="empty:-mb-4 not-empty:mt-0"
+      />
       {open.map((one) => (
         <SuggestionCard
           key={one.id}
@@ -545,6 +631,10 @@ export function ReceptionistSuggestions({
           one={one}
           edits={edits}
           action={decideOne}
+          answer={decided}
+          open={
+            decided.status === "kept" && decided.proposal === one.id ? (decided.fields ?? []) : []
+          }
         />
       ))}
     </section>

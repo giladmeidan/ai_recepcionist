@@ -1435,9 +1435,10 @@
       "current": "Written now",
       "proposed": "Suggested",
       "default": "Standard suggestion",
+      "guessed": "The agent's guess",
+      "rowUnchosen": "Not chosen yet",
       "reason": {
-        "description": "Based on the description you wrote.",
-        "interview": "Based on what you said in the interview.",
+        "guessed": "This is the agent's guess, not something you wrote. Check it before you approve.",
         "default": "A standard text, because you didn't write about this.",
         "replaces": "Replaces what is written now, only if you approve."
       },
@@ -1463,7 +1464,7 @@
       "rejected": "The suggestion was rejected. Nothing changed in the settings.",
       "decided": "This suggestion was already handled, so there is nothing to do with it.",
       "problems": {
-        "unchosen": "For each field choose approve, edit or reject, then save.",
+        "unchosen": "Choose approve, edit or reject for {fields}, then save.",
         "editEmpty": "A field you chose to edit was left empty. Write a value in it, or choose reject.",
         "invalid": "One of the values isn't valid, maybe because it is too long. Fix it and try again."
       }

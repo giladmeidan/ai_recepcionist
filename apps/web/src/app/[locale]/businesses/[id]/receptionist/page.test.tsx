@@ -277,9 +277,11 @@ describe("the setup agent's suggestion", () => {
     expect(out.match(/<h3 id="[^"]*" class="text-small font-medium">/g)).toHaveLength(3);
     expect(out.match(/תלונות תעבירו אליי/g)).toHaveLength(1);
     expect(out).toContain(esc(m.suggestion.quote.interview));
-    // Each row: the interview is where it came from, and says so by code, not by the model's words.
-    expect(times(out, esc(m.suggestion.reason.interview))).toBe(2);
+    // Each row says where it came from once, in its source label (by code, not by the model's words); the line under
+    // the values is only for what the label does not say, here the standard text.
+    expect(times(out, esc(catalogues.he.Sources.interview))).toBe(2);
     expect(times(out, esc(m.suggestion.reason.default))).toBe(1);
+    expect(out).not.toContain(esc(m.suggestion.reason.guessed));
     // Three radios for each of the three, approved at the start, as the quiet default for an empty field.
     for (const field of ["greeting", "topics_to_avoid", "handoff_rules"]) {
       const radios = [
@@ -339,10 +341,49 @@ describe("the setup agent's suggestion", () => {
     shows("owner", BRAIN, { waiting: [ask({ source_name: "owner_description" })] });
     const out = await draw();
     expect(times(out, esc(catalogues.he.Sources.description))).toBe(2);
-    expect(out).toContain(esc(m.suggestion.reason.description));
     expect(out).toContain(esc(m.suggestion.quote.description));
     expect(out).not.toContain("owner_description");
-    expect(out).not.toContain(esc(m.suggestion.reason.interview));
+    // The origin is said once per row, by the label: no second line says it again.
+    expect(out).not.toContain(esc(m.suggestion.reason.guessed));
+  });
+
+  // Review U2: the message names the fields with no choice, and their rows are marked.
+  it("a save that found a field with no choice names it and marks its row, and no other", async () => {
+    // The tone is written now, so a suggestion for it starts with no choice; the greeting starts approved.
+    const held = ask({ suggested: { tone: "רשמי", greeting: "שלום" } });
+    shows("owner", BRAIN, { waiting: [held] });
+    actions.states.set(actions.decide, {
+      status: "kept",
+      problem: "unchosen",
+      fields: ["tone"],
+      proposal: proposalId(1),
+    });
+    const out = await draw();
+    expect(out).toContain(esc(m.suggestion.problems.unchosen.replace("{fields}", m.fields.tone)));
+    expect(times(out, 'aria-invalid="true"')).toBe(1);
+    expect(times(out, esc(m.suggestion.rowUnchosen))).toBe(1);
+    // Another suggestion's answer marks nothing here.
+    actions.states.set(actions.decide, {
+      status: "kept",
+      problem: "unchosen",
+      fields: ["tone"],
+      proposal: proposalId(9),
+    });
+    expect(await draw()).not.toContain('aria-invalid="true"');
+  });
+
+  // Review U3, E2: a field the agent guessed (no words of the owner's behind it) never says "from your description".
+  it("a field the agent guessed says so, and not that it is from the owner's description", async () => {
+    shows("owner", BRAIN, {
+      waiting: [ask({ source_name: "owner_description", source_place: "inferred:greeting" })],
+    });
+    const out = await draw();
+    expect(times(out, `>${esc(m.suggestion.guessed)}</`)).toBe(1);
+    expect(times(out, esc(m.suggestion.reason.guessed))).toBe(1);
+    // The greeting's label is the guess; the handoff keeps "from your description"; the topics are the standard text.
+    expect(times(out, esc(catalogues.he.Sources.description))).toBe(1);
+    // The fixed code is never shown.
+    expect(out).not.toContain("inferred:");
   });
 
   it("marks the fixed text as a standard suggestion, and only that", async () => {
@@ -477,7 +518,6 @@ describe("the setup agent's suggestion", () => {
     [{ status: "decided" }, m.suggestion.decided],
     [{ status: "kept", problem: "changed" }, catalogues.he.Suggestions.problems.changed],
     [{ status: "kept", problem: "unavailable" }, catalogues.he.Suggestions.problems.unavailable],
-    [{ status: "kept", problem: "unchosen" }, m.suggestion.problems.unchosen],
     [{ status: "kept", problem: "editEmpty" }, m.suggestion.problems.editEmpty],
     [{ status: "kept", problem: "invalid" }, m.suggestion.problems.invalid],
   ])("a decision's answer %j is said in words", async (state, words) => {

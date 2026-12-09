@@ -169,15 +169,17 @@ with only what the Brain holds built; what is not built is left out, not drawn d
 - **The agent's suggestion (T211, changed by T227):** a card "הצעה מהסוכן" holds the box "תארו את המזכירה שאתם רוצים" with
   the primary button "הצעה מהתיאור" (no design exists for it: the kit's label, textarea and hint), and below a line, "הצעה מתוך
   הראיון" as the secondary button (owner, administrator). One press makes one open `preferences` suggestion, in the card under it.
-  Each field of it is a row: its name and source label ("מהתיאור שלכם", "שיחת ההקמה", or "הצעה רגילה" for code's fixed text), what is
-  written now (only when something is) beside what is proposed, a one-line reason made by code ("לפי התיאור שכתבתם", "לפי מה
-  שסיפרתם בראיון", "טקסט רגיל, כי לא כתבתם על זה"), and three choices as a `SegmentedControl`: אישור / עריכה / דחייה. "עריכה" opens
+  Each field of it is a row: its name and source label ("מהתיאור שלכם", "שיחת ההקמה", "הצעה רגילה" for code's fixed text, or "ניחוש של
+  הסוכן" for a field with none of the owner's words behind it: the API marks those in `source_place` as `inferred:<fields>`), what is
+  written now (only when something is) beside what is proposed, a one-line reason made by code only where the label does not say it
+  ("טקסט רגיל, כי לא כתבתם על זה", "זה ניחוש של הסוכן...", "מחליף את מה שכתוב עכשיו, רק אם תאשרו"), and three choices as a `SegmentedControl`: אישור / עריכה / דחייה. "עריכה" opens
   the screen's own control for that field (the text field, the length segments, the English switch) started from the suggestion.
   A field that would replace a value that is written now says "מחליף את מה שכתוב עכשיו, רק אם תאשרו" and starts with no choice;
   every other field starts approved. The owner's quote is shown once under the rows. "שמירת ההחלטות" commits the choices through
   T201's routes (all approved: the plain approval; all rejected: the rejection; mixed: one approval with the stored values and the
   chosen ones, as an edit, so it is the owner's save); "אישור הכול" is the plain approval and is offered only when no field replaces
-  a held value. Approving a suggestion is not undoable (T211 and T227: undo reads only the owner's own saves). The press' answer
+  a held value and no choice differs from where it started. A save with a field unchosen names it, marks its row (`aria-invalid`, "עוד לא
+  בחרתם") and moves the focus to the first such row; the inline edits keep what was typed through a failed save. Approving a suggestion is not undoable (T211 and T227: undo reads only the owner's own saves). The press' answer
   ("יש הצעה חדשה...") goes away once that suggestion is decided. States: while a press runs the box's button is busy, the other
   button waits and the rest of the page is usable; no model wired in is an information line (the form works by hand); a refused
   description, a failed model, a busy agent, no permission and a lost network each say so in words, keep the typed text and leave

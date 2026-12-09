@@ -85,10 +85,24 @@ describe("the focus lands on the outcome", () => {
     [{ status: "partly" }, he.Receptionist.suggestion.partly],
     [{ status: "rejected" }, he.Receptionist.suggestion.rejected],
     [{ status: "kept", problem: "unavailable" }, he.Suggestions.problems.unavailable],
-    [{ status: "kept", problem: "unchosen" }, he.Receptionist.suggestion.problems.unchosen],
   ])("a decision's answer %j is said in the message that gets it", (decided, words) => {
     const out = afterAnswer({}, decided);
     expect(out).toContain(words);
     expect(dom.focused).toEqual(["decided"]);
+  });
+});
+
+describe("a save that found fields with no choice", () => {
+  it("names them in the message, and leaves the focus to the first of those rows", () => {
+    const out = afterAnswer(
+      {},
+      { status: "kept", problem: "unchosen", fields: ["tone", "greeting"], proposal: ID },
+    );
+    const { tone, greeting } = he.Receptionist.fields;
+    expect(out).toContain(
+      he.Receptionist.suggestion.problems.unchosen.replace("{fields}", `${tone} ו${greeting}`),
+    );
+    // The message is a live region that still says it, but it does not take the focus from the row.
+    expect(dom.focused).toEqual([]);
   });
 });

@@ -24,6 +24,15 @@ const WITH_DEFAULT: readonly PreferenceField[] = ["handoff_rules", "topics_to_av
 // interview's has none. The screen says "from your description" for it, wherever a source is named.
 export const DESCRIPTION_SOURCE = "owner_description";
 
+// What the API writes in `source_place` of such a suggestion for the fields the agent GUESSED, with no words of the
+// owner's to back them: "inferred:" and their names, comma apart. Those rows say so (T227 review U3), and never "from
+// your description".
+export const INFERRED_PLACE = "inferred:";
+const guessedOf = (place: string | null): readonly string[] =>
+  place !== null && place.startsWith(INFERRED_PLACE)
+    ? place.slice(INFERRED_PLACE.length).split(",")
+    : [];
+
 // A text, or the language codes.
 export type FieldValue = string | string[];
 export type SuggestedField = {
@@ -33,6 +42,8 @@ export type SuggestedField = {
   suggested: FieldValue;
   // The suggested text is the fixed one ("הצעה רגילה"), not from the owner's words.
   isDefault: boolean;
+  // The agent guessed it: none of the owner's words stand behind it (`INFERRED_PLACE`).
+  guessed: boolean;
   // Approving it replaces a value the Brain holds (a description asked for it): never part of "approve all".
   replaces: boolean;
 };
@@ -85,6 +96,7 @@ export function openSuggestions(
   return linesOf(mine)
     .map((line) => {
       const [one, ...also] = line as [Waiting, ...Waiting[]];
+      const guessed = guessedOf(one.source_place);
       const fields = PREFERENCE_FIELDS.flatMap((field): SuggestedField[] => {
         const suggested = valueOf(one.suggested[field]);
         if (suggested === null) return [];
@@ -99,6 +111,7 @@ export function openSuggestions(
               WITH_DEFAULT.includes(field) &&
               defaults !== null &&
               suggested === defaults[field as keyof Defaults],
+            guessed: guessed.includes(field),
             replaces: current !== null,
           },
         ];
