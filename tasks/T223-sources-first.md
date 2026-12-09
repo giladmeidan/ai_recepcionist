@@ -165,13 +165,25 @@ baseline cost 3.1 cents), then `--write-baseline` and compare with 0.90.
 
 ## Review — one round
 
-### Code — `reviewer`
+All five on 1881970. Code `reviewer`: ready, audit INSERT in the migration **confirmed** (`record()`'s policy needs
+`auth.uid()`; same statement as the UPDATE; joins `RETURNING`; documented in three places). `security-reviewer`: ready
+(3 notes, none to fix). `qa-reviewer`, `eval-engineer`, `ux-reviewer`: changes needed.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
+| # | Sev | From | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| E1 | blocker | eval | `tests/tenant-isolation/test_isolation_matrix.py:1740` | `NOTHING_SAID` still scripts `"sources": None`; v6 forbids it, the turn fails, two isolation tests fail (CI) | |
+| Q1 | major | qa | `tests/e2e/setup.spec.ts` ~228; `setup-screen.tsx` | Failed action keeps `has_sources`: the stale test is vacuous (both sides `false`); no non-stale failure test | |
+| U1 | major | ux | `setup-screen.tsx` ~574 vs ~696 | Failure alert renders ~1,900 px above the sources buttons; a sighted owner sees nothing happen | |
+| R1 | minor | reviewer | `test_onboarding.py` race test | Two answers at once overlap only by timing; gate it like the `move_state` race | |
+| Q2 | minor | qa | `choose()` | `has = continue && list not empty` untested for empty list / "אין לי" with sources | |
+| Q4 | minor | qa | `test_onboarding.py` | Operator/viewer 403 only tested on a not-started session | |
+| E3 | minor | eval | `interview.he.yaml` `preferences-never-asked` | `not_contains` too narrow ("באיזה טון…" passes) | |
+| E4 | minor | eval | three rewritten cases | `has_sources` asserts are code guards now; say so in the build log | |
+| U3 | minor | ux | `hasSource` | A failed/stuck source alone makes "ממשיכים" primary and sends `true` | |
+| U4 | minor | ux | `setup-parts.tsx` `ReadyMissing` | Identical "להשלמה" buttons, no item in the accessible name | |
+| — | minor, not fixed | qa Q3, Q5, Q6; eval E2, E5, E6; ux U2, U5, U6 | | Weak asserts, two lists on the ready step (T224 shrinks the panel), going back to sources; owner notes U7, U8 on wording | — |
 
-Verdict:
+Verdict: one fix pass for E1, Q1, U1 and the minors R1, Q2, Q4, E3, E4, U3, U4.
 
 ---
 
