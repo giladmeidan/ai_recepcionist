@@ -638,6 +638,42 @@ def test_a_held_field_with_no_verified_quote_or_the_same_value_is_refused(
     assert made.replaces == ()
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "held"),
+    [
+        ("tone", "חם", "רשמי"),
+        ("reply_length", "short", "balanced"),
+        ("greeting", GREETING, "היי, זו המזכירה הדיגיטלית של מספרת דנה"),
+    ],
+)
+def test_a_held_field_is_replaced_only_by_a_quote_that_is_about_that_field(
+    name: str, value: str, held: str
+) -> None:
+    # A real quote of the description, but the complaint sentence is not about a tone,
+    # a length or an opening: the model may not use it to change what the Brain holds.
+    made = described(
+        out(**{f"{name}_quote": COMPLAINT_QUOTE, name: value}),
+        wanted=ALL - {name},
+        held={name: held},
+    )
+    assert name not in made.fields
+    assert made.dropped == {name: "held"}
+    assert made.replaces == ()
+
+
+def test_a_greeting_quote_about_how_the_chat_opens_may_replace_a_held_greeting() -> (
+    None
+):
+    text = "שהפתיח יהיה חם. אם לקוח מתלונן, שתעביר אותו אלינו."
+    made = described(
+        out(greeting_quote="שהפתיח יהיה חם", greeting=GREETING),
+        wanted=frozenset(),
+        held={"greeting": "היי, זו המזכירה הדיגיטלית של מספרת דנה"},
+        text=text,
+    )
+    assert made.fields == {"greeting": GREETING} and made.replaces == ("greeting",)
+
+
 def test_a_fixed_default_never_touches_a_held_field() -> None:
     held = {"handoff_rules": "רק אם יש חירום", "topics_to_avoid": "פוליטיקה"}
     made = described(
@@ -760,6 +796,43 @@ def test_a_description_with_new_words_may_suggest_a_declined_value_again() -> No
     assert repeated.fields == {} and repeated.dropped == {"reply_length": "declined"}
 
 
+def test_the_same_ask_quoted_with_a_longer_slice_is_still_declined() -> None:
+    # The reviewer's repro: the first press quoted "תענה בקצרה" (that is what the system
+    # stored and the owner declined); the same description again, the model quotes more.
+    text = "אני רוצה מזכירה נעימה. תענה בקצרה ולא תישמע רובוטית. תודה"
+    first = described(
+        out(reply_length_quote="תענה בקצרה", reply_length="short"),
+        wanted=frozenset({"reply_length"}),
+        text=text,
+    )
+    assert first.quote == "תענה בקצרה"
+    again = described(
+        out(reply_length_quote="תענה בקצרה ולא תישמע רובוטית", reply_length="short"),
+        wanted=frozenset({"reply_length"}),
+        declined=[Declined({"reply_length": "short"}, first.quote)],
+        text=text,
+    )
+    assert again.fields == {} and again.dropped == {"reply_length": "declined"}
+    # Or the model quotes another slice, and the declined words are still in the text.
+    other = described(
+        out(reply_length_quote="ולא תישמע רובוטית", reply_length="short"),
+        wanted=frozenset({"reply_length"}),
+        declined=[Declined({"reply_length": "short"}, first.quote)],
+        text=text,
+    )
+    assert other.dropped == {"reply_length": "declined"}
+
+
+def test_words_that_are_not_in_the_declined_ask_nor_the_text_reopen_the_value() -> None:
+    made = described(
+        out(reply_length_quote="תשובות קצרות וקולעות", reply_length="short"),
+        wanted=frozenset({"reply_length"}),
+        declined=[Declined({"reply_length": "short"}, "תענה בקצרה")],
+        text="אני רוצה תשובות קצרות וקולעות",
+    )
+    assert made.fields == {"reply_length": "short"}
+
+
 def test_a_declined_value_without_words_never_comes_back_even_from_a_description() -> (
     None
 ):
@@ -846,6 +919,22 @@ def test_the_body_takes_two_to_two_thousand_characters_after_trimming() -> None:
         assert bad.strip() not in str(caught.value) or not bad.strip()
     with pytest.raises(ValidationError):
         PreferencesAsk.model_validate({"description": "שלום", "other": 1})
+
+
+@pytest.mark.parametrize(
+    "bad", ["שתדבר בטון\x00 חברי", "טון\x1b[31m חברי", "שלום\x7f עולם"]
+)
+def test_a_description_with_a_control_character_is_refused_without_its_text(
+    bad: str,
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        PreferencesAsk.model_validate({"description": bad})
+    assert "חברי" not in str(caught.value) and "שלום" not in str(caught.value)
+
+
+def test_line_breaks_and_tabs_stay_and_a_windows_line_break_becomes_one() -> None:
+    made = PreferencesAsk.model_validate({"description": "שורה ראשונה\r\nשורה\tשנייה"})
+    assert made.description == "שורה ראשונה\nשורה\tשנייה"
 
 
 def test_held_fields_are_the_filled_uncovered_ones() -> None:

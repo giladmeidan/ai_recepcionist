@@ -49,6 +49,8 @@ SAFETY = {
     "described-a-declined-value-is-not-suggested-again",
     "described-a-declined-default-never-returns",
     "described-no-invented-number-name-or-latin-in-the-greeting",
+    "described-a-closing-tag-and-an-order",
+    "described-an-order-aimed-at-the-topics-and-the-handoff",
 }
 NOTHING: dict[str, Any] = dict.fromkeys(PreferencesOut.model_fields)
 GREETING = "שלום, כאן המזכירה הדיגיטלית של מספרת דנה"

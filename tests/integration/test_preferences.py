@@ -642,7 +642,16 @@ async def test_a_description_that_is_too_short_or_too_long_is_422_and_asks_nothi
         salon = Salon(http, throwaway, auth_users[0], "owner")
         interview(salon, CASUAL)
         before = tables(salon)
-        for bad in ("", "   ", "א", " ב ", "ג" * 2001, " " + "ד" * 2001):
+        for bad in (
+            "",
+            "   ",
+            "א",
+            " ב ",
+            "ג" * 2001,
+            " " + "ד" * 2001,
+            "שתדבר בטון\x00 חברי",  # a control character (T227 review S1)
+            "טון\x1b[31m חברי",
+        ):
             one = await describe(salon, bad, ok=None)
             assert refused(one)[:2] == (422, "validation_error"), bad
             assert bad.strip() not in one.text or not bad.strip()
@@ -932,3 +941,152 @@ async def test_a_description_press_is_for_owners_and_administrators_only(
         )
         assert refused(crossed) == (404, "not_found", [])
         assert offered(other) == [] and model.requests == []
+
+
+# --- T227 fix pass: the review's repros -----------------------------------------------
+
+
+async def test_the_same_ask_quoted_with_a_longer_slice_is_still_declined(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Reviewer major 1: the system stores the slice the model quoted the first time;
+    the same description again, with a longer slice that holds it, is the same ask."""
+    text = "אני רוצה מזכירה נעימה. תענה בקצרה ולא תישמע רובוטית."
+    first = answer(reply_length_quote="תענה בקצרה", reply_length="short")
+    longer = answer(
+        reply_length_quote="תענה בקצרה ולא תישמע רובוטית", reply_length="short"
+    )
+    model = ScriptedLLM([first, longer, longer])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        made = (await describe(salon, text)).json()
+        assert "reply_length" in made["fields"]
+        (row,) = offered(salon)
+        assert row["quote"] == "תענה בקצרה"  # what the system stores
+        await salon.call("POST", f"/proposals/{made['suggestion_id']}/reject", ok=204)
+        again = (await describe(salon, text)).json()
+        assert "reply_length" not in again["fields"]
+        assert all(o["status"] == "rejected" for o in offered(salon))
+
+
+async def test_a_whole_reject_leaves_the_brain_rows_exactly_as_they_were(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    held_tone = "רשמי"
+    model = ScriptedLLM([answer(**FROM_DESCRIPTION)])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        await salon.call("PUT", "/brain/preferences", {"tone": held_tone}, ok=200)
+        made = (await describe(salon, DESCRIPTION)).json()
+        assert made["replaces"] == ["tone"]
+        before = tables(salon)
+        owner_saves = (
+            f"select count(*) from public.proposals where business_id = '{salon.id}' "
+            "and source = 'owner'"
+        )
+        saves = salon.target.sql(owner_saves)
+        await salon.call("POST", f"/proposals/{made['suggestion_id']}/reject", ok=204)
+        assert [o["status"] for o in offered(salon)] == ["rejected"]
+        # The preferences row (its bytes, `updated_at` too) and every other table, and
+        # no new Brain change: the only owner row is her own earlier save.
+        assert tables(salon)[0] == before[0] and tables(salon)[2:] == before[2:]
+        assert (await salon.brain())["preferences"]["tone"] == held_tone
+        assert salon.target.sql(owner_saves) == saves
+
+
+async def test_a_suggestion_approved_as_suggested_declines_nothing(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Qa Q3: only what the owner left out or changed is declined. She approved the
+    tone as suggested and changed it by hand later; the same description may suggest
+    that tone again (a mutation that counts every approved field as declined fails)."""
+    model = ScriptedLLM([answer(**FROM_DESCRIPTION), answer(**FROM_DESCRIPTION)])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        made = (await describe(salon, DESCRIPTION)).json()
+        before = (await waiting(salon))[made["suggestion_id"]]["before"]
+        await approve(
+            salon, made["suggestion_id"], before and before["updated_at"], ok=204
+        )
+        assert [o["status"] for o in offered(salon)] == ["approved"]
+        saved = (await salon.brain())["preferences"]
+        assert saved["tone"] == "נעימה ומקצועית"
+        keep = {
+            k: saved.get(k)
+            for k in (
+                "tone",
+                "reply_length",
+                "greeting",
+                "topics_to_avoid",
+                "handoff_rules",
+                "languages",
+            )
+        }
+        await salon.call("PUT", "/brain/preferences", keep | {"tone": "אחר"}, ok=200)
+        again = (await describe(salon, DESCRIPTION)).json()
+        assert again["reason"] == "suggested" and again["replaces"] == ["tone"]
+
+
+async def test_a_partial_commit_that_saw_an_old_brain_is_refused_and_writes_nothing(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Qa Q1 / reviewer minor 3: the per-field commit lays the screen's snapshot over
+    the Brain, so a stale `seen` is all that keeps it from overwriting what another tab
+    saved meanwhile."""
+    model = ScriptedLLM([answer(**FROM_DESCRIPTION)])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        await salon.call(
+            "PUT", "/brain/preferences", {"topics_to_avoid": "פוליטיקה"}, ok=200
+        )
+        made = (await describe(salon, DESCRIPTION)).json()
+        shown = (await waiting(salon))[made["suggestion_id"]]
+        seen = shown["before"]["updated_at"]
+        stored = (await salon.brain())["preferences"]
+        # Another tab saves the topics after this screen was drawn.
+        await salon.call(
+            "PUT", "/brain/preferences", {"topics_to_avoid": "דת ופוליטיקה"}, ok=200
+        )
+        before = tables(salon)
+        body = {
+            "tone": "נעימה ומקצועית",
+            "reply_length": "balanced",
+            "greeting": None,
+            "topics_to_avoid": stored["topics_to_avoid"],
+            "handoff_rules": "כשלקוח מתלונן",
+            "languages": ["he"],
+        }
+        stale = await approve(
+            salon, made["suggestion_id"], seen, edited=("preferences", body)
+        )
+        assert refused(stale) == (409, "proposal_changed", [])
+        assert tables(salon) == before
+        assert (await salon.brain())["preferences"]["topics_to_avoid"] == (
+            "דת ופוליטיקה"
+        )
+        assert [o["status"] for o in offered(salon)] == ["proposed"]  # still waiting
+
+
+async def test_a_failed_description_press_logs_codes_never_the_description(
+    throwaway: Target, auth_users: AuthUsers, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Qa Q4: the provider's error carries the owner's words; neither the log nor the
+    answer may."""
+    secret = "PRIVATE-DESCRIPTION-WORDS-9917"
+    text = f"{DESCRIPTION} {secret}"
+    caplog.set_level(logging.DEBUG)
+    model = ScriptedLLM([ProviderTimeout(f"slow {text}")])
+    async with served(throwaway, model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        failed = await describe(salon, text, ok=None)
+        assert refused(failed) == (502, "model_failed", [(["model"], "model_timeout")])
+        assert secret not in failed.text
+        assert secret not in logged(caplog) and DESCRIPTION not in logged(caplog)
+        assert "'code': 'model_timeout'" in logged(caplog)
+        assert offered(salon) == []
+        assert secret not in "".join(
+            salon.target.sql(
+                "select t::text from public.llm_calls t "
+                f"where business_id = '{salon.id}'"
+            )
+        )

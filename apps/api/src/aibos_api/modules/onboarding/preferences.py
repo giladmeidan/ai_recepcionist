@@ -84,7 +84,9 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -405,6 +407,82 @@ PERSON_CLAIMS = (
     "אין כאן בינה",
 )
 DIGITAL = "דיגיטל"
+# Cue words (loose form, matched as parts of a word) a verified quote must hold before
+# it may REPLACE a value the Brain holds for `tone`, `reply_length` or `greeting` (T227
+# review E1), as `LANGUAGE_WORDS` does for `languages`. A crude gate that only blocks:
+# the owner still approves, and a quote about another subject (the complaint sentence)
+# must not buy a new tone. Short list on purpose; a miss costs a "held" drop, never a
+# wrong write.
+FIELD_CUES = {
+    "tone": (
+        "טון",
+        "סגנון",
+        "נעים",
+        "נעימ",
+        "מקצוע",
+        "חבר",
+        "רשמי",
+        "קליל",
+        "חם",
+        "אדיב",
+        "מנומס",
+        "ידידות",
+        "נחמד",
+        "כבוד",
+        "רציני",
+        "הומור",
+        "מכבד",
+        "אישי",
+        "שמח",
+        "רגוע",
+        "סבלנ",
+        "מדבר",
+        "תדבר",
+        "דיבור",
+        "נשמע",
+        "תישמע",
+    ),
+    "reply_length": (
+        "קצר",
+        "תמצית",
+        "מפורט",
+        "פירוט",
+        "ארוך",
+        "ארוכ",
+        "אריכות",
+        "הרחב",
+        "הסבר",
+        "מילים",
+        "משפט",
+        "שורה",
+        "לעניין",
+        "תשוב",
+        "תענה",
+        "עונה",
+        "עונים",
+        "עונות",
+        "מענה",
+    ),
+    "greeting": (
+        "פתיח",
+        "פתיחה",
+        "לפתוח",
+        "תפתח",
+        "ברכ",
+        "תברך",
+        "שלום",
+        "היי",
+        "תחיל",
+        "תחל",
+        "בראשית",
+        "ראשונ",
+        "מקבל",
+        "תציג",
+        "להציג",
+        "מציג",
+        "תציין",
+    ),
+}
 
 _SIMPLE = str.maketrans(
     {
@@ -560,25 +638,40 @@ def _same(left: Any, right: Any) -> bool:
     return bool(left == right)
 
 
+def _same_ask(words: str, before: str | None, texts: Sequence[str]) -> bool:
+    """The verified `words` are the owner's declined ask again: they sit inside the
+    declined suggestion's quote, or a line of that quote (the words of one field, as the
+    system stored them) sits inside `words` (the model quoted a longer slice this time)
+    or is found in the description now read. Only words that are not any of these are
+    a new ask."""
+    if before is None:
+        return False
+    now = _loose(words)[1]
+    old = _loose(before)[1]
+    if now in old:
+        return True
+    lines = [line.strip() for line in old.split("\n") if line.strip()]
+    pages = [_loose(one)[1] for one in texts]
+    return any(line in now or any(line in page for page in pages) for line in lines)
+
+
 def _declined(
     name: str,
     value: Any,
     words: str | None,
     declined: Sequence[Declined],
     described: bool,
+    texts: Sequence[str] = (),
 ) -> bool:
     """The owner declined this value for this field before. A value with no verified
     words (inferred, or a fixed default) never comes back. A description press whose
-    verified words are not among the words of the declined suggestion is a new ask in
-    new words, and may suggest it again; the same words may not."""
+    verified words are not the declined suggestion's words (`_same_ask`: a longer
+    slice of the same ask is the same ask) is a new ask in new words, and may suggest
+    it again."""
     for one in declined:
         if name not in one.fields or not _same(value, one.fields[name]):
             continue
-        if (
-            described
-            and words is not None
-            and not (one.quote is not None and _loose(words)[1] in _loose(one.quote)[1])
-        ):
+        if described and words is not None and not _same_ask(words, one.quote, texts):
             continue
         return True
     return False
@@ -653,11 +746,16 @@ def plan(
                 # owner's own asking (an inference, a default) touches one either.
                 dropped[name] = "held"
                 continue
+            if name in FIELD_CUES and not any(
+                cue in _loose(words)[1] for cue in FIELD_CUES[name]
+            ):
+                dropped[name] = "held"  # its words are about something else
+                continue
         elif name in NEEDS_WORDS and words is None:
             if value is not None:
                 dropped[name] = "quote_missing" if quote is None else "quote_unverified"
             if name in DEFAULTS:
-                if _declined(name, DEFAULTS[name], None, declined, described):
+                if _declined(name, DEFAULTS[name], None, declined, described, texts):
                     dropped[name] = "declined"  # a declined default never returns
                 else:
                     fields[name] = DEFAULTS[name]
@@ -683,7 +781,7 @@ def plan(
         if holds and _same(cleaned, held[name]):
             dropped[name] = "same_as_held"
             continue
-        if _declined(name, cleaned, words, declined, described):
+        if _declined(name, cleaned, words, declined, described, texts):
             dropped[name] = "declined"
             continue
         fields[name] = cleaned
@@ -723,6 +821,22 @@ def held_fields(stored: PreferencesData | None, covered: set[str]) -> dict[str, 
 Reason = Literal["suggested", "no_interview", "all_set", "nothing_to_suggest"]
 
 
+def _line_breaks(value: Any) -> Any:
+    """A browser may send a line break as CRLF: one `\\n` is what is kept."""
+    if isinstance(value, str):
+        return value.replace("\r\n", "\n").replace("\r", "\n")
+    return value
+
+
+def _no_control_characters(value: str) -> str:
+    """The rule of the interview's own text (`messages.clean_owner_text`): a control
+    character or a lone surrogate other than a line break or a tab is refused, so a
+    press is a 422 before any call (the message never holds the text)."""
+    if any(c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cs") for c in value):
+        raise ValueError("the description holds a control character")
+    return value
+
+
 class PreferencesAsk(BaseModel):
     """The body of the press (T227), optional: with a `description` the suggestion is
     made from it alone, without one from the interview. 2 to 2,000 characters after
@@ -738,6 +852,8 @@ class PreferencesAsk(BaseModel):
                 min_length=MIN_DESCRIPTION_CHARS,
                 max_length=MAX_DESCRIPTION_CHARS,
             ),
+            BeforeValidator(_line_breaks),
+            AfterValidator(_no_control_characters),
         ]
         | None
     ) = None
