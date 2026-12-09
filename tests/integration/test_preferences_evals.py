@@ -440,7 +440,7 @@ def test_the_mark_is_met_at_nine_in_ten_and_missed_just_under_it() -> None:
 
 PLAN_EXAMPLE = "described-the-plans-example"
 WORDS = "מזכירה נעימה ומקצועית"
-SHORT = "שעונה בקצרה"
+SHORT = "תענה בקצרה"
 COMPLAINT = "אם לקוח מתלונן, שתעביר אותו אלינו"
 
 
