@@ -487,7 +487,9 @@
       "saidNone": "אמרתם שאין:",
       "anyway": "לפרסם בכל זאת",
       "toSetup": "להשלמה עם סוכן ההקמה",
-      "cancel": "לא עכשיו"
+      "cancel": "לא עכשיו",
+      "settings": "את אלה מגדירים בהגדרות מזכירה:",
+      "toSettings": "להגדרות מזכירה"
     }
   },
   "DetailsForm": {
@@ -928,6 +930,17 @@
         "faq": "{count, plural, one {שאלה נפוצה אחת} other {# שאלות נפוצות}}",
         "preferences": "{count, plural, one {העדפה אחת} other {# העדפות}}"
       }
+    },
+    "sourcesStep": {
+      "intro": "נתחיל ממה שכבר כתוב: אתר העסק, מחירון או מסמך אחר. אקרא אותם, ואחר כך אשאל רק מה שחסר.",
+      "continue": "ממשיכים",
+      "none": "אין לי, נמשיך",
+      "moving": "ממשיכים…"
+    },
+    "readyStep": {
+      "missingTitle": "מה עוד חסר",
+      "nothingMissing": "לא חסר שום דבר.",
+      "toSettings": "אפשר להגדיר בהגדרות מזכירה"
     }
   },
   "Catalog": {

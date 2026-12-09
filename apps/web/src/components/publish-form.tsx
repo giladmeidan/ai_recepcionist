@@ -5,10 +5,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, Button, buttonVariants, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { publishAction, type PublishState } from "../business/publish-action";
-import { detailsPath } from "../business/sections";
+import { detailsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { completeSetupAction } from "../setup/actions";
 import { setupPath } from "../setup/paths";
+import { settingsAnchor, type PublishWarning as Warned } from "../setup/view";
 import { useCatalog } from "./setup-parts";
 import { CueIcon, STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
@@ -58,9 +59,10 @@ function Problem({ state, businessId }: { state: PublishState; businessId: strin
   }
 }
 
-// What the warning lists (T203 decision 10, D6): the critical requirements still missing, and apart, the ones the owner
-// said there is none of. Null: nothing critical is missing, or it could not be read, and the button publishes at once.
-export type PublishWarning = { missing: string[]; saidNone: string[] } | null;
+// What the warning lists (T203 decision 10, D6): the critical requirements still missing that the setup agent asks, apart
+// the ones set on the receptionist's screen (T223), and apart the ones the owner said there is none of. Null: nothing
+// critical is missing, or it could not be read, and the button publishes at once.
+export type PublishWarning = Warned | null;
 
 // The warning before a publish with critical facts missing: what is missing, by the catalog's names, then "publish
 // anyway" (the form's submit) or "go to setup". It takes the focus when it opens, and gives it back to the button
@@ -83,6 +85,10 @@ function Warning({
   useEffect(() => heading.current?.focus(), []);
   const names = (ids: string[]) => ids.flatMap((id) => catalog(id, "label") ?? []);
   const setup = getPathname({ href: setupPath(businessId), locale });
+  // The receptionist's settings, at the card of the first one missing (the page top when it has none).
+  const anchor = settingsAnchor(warning.settings[0] ?? "");
+  const settings =
+    getPathname({ href: receptionistPath(businessId), locale }) + (anchor ? `#${anchor}` : "");
   // The link works on its own; with the script it first moves the session back to the step that asks the first
   // missing critical item (from READY), so the setup screen opens on that question.
   async function complete(event: React.MouseEvent<HTMLAnchorElement>) {
@@ -109,14 +115,26 @@ function Warning({
       }
     >
       <div className="flex flex-col gap-3">
-        <div>
-          <p>{t("warning.missing")}</p>
-          <ul className="mt-1 list-disc ps-5">
-            {names(warning.missing).map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-        </div>
+        {warning.missing.length > 0 && (
+          <div>
+            <p>{t("warning.missing")}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {names(warning.missing).map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {warning.settings.length > 0 && (
+          <div>
+            <p>{t("warning.settings")}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {names(warning.settings).map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {warning.saidNone.length > 0 && (
           <div>
             <p>{t("warning.saidNone")}</p>
@@ -129,14 +147,21 @@ function Warning({
         )}
         <div className="flex flex-wrap gap-2 pt-1">
           <SubmitButton label={t("warning.anyway")} pendingLabel={t("pending")} />
-          <a
-            href={setup}
-            aria-disabled={going || undefined}
-            onClick={complete}
-            className={buttonVariants({ variant: "secondary" })}
-          >
-            {t("warning.toSetup")}
-          </a>
+          {warning.missing.length > 0 && (
+            <a
+              href={setup}
+              aria-disabled={going || undefined}
+              onClick={complete}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              {t("warning.toSetup")}
+            </a>
+          )}
+          {warning.settings.length > 0 && (
+            <a href={settings} className={buttonVariants({ variant: "secondary" })}>
+              {t("warning.toSettings")}
+            </a>
+          )}
           <Button type="button" variant="ghost" onClick={onCancel}>
             {t("warning.cancel")}
           </Button>

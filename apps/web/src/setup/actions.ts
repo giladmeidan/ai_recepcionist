@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  chooseSources,
   moveState,
   readInterview,
   readSession,
@@ -85,14 +86,7 @@ export async function startSetupAction(formData: FormData): Promise<SessionResul
   return result.status === "ok" ? result : { status: problemOf(result.status) };
 }
 
-const STATES: readonly OnboardingState[] = [
-  "created",
-  "discovery",
-  "sources",
-  "review",
-  "preferences",
-  "ready",
-];
+const STATES: readonly OnboardingState[] = ["created", "sources", "discovery", "review", "ready"];
 const stateOf = (value: FormDataEntryValue | null): OnboardingState | null =>
   STATES.find((state) => state === value) ?? null;
 
@@ -103,6 +97,19 @@ export async function moveStepAction(formData: FormData): Promise<MoveResult> {
   const context = await openAction(formData, setupPath);
   if (context.status !== "ok") return context;
   const result = await moveState(context.accessToken, context.businessId, from, to);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status === "ok" || result.status === "refused") return result;
+  return { status: problemOf(result.status) };
+}
+
+// "ממשיכים" and "אין לי, נמשיך" on the sources step (T223): says whether the owner gave a website or files, and moves the
+// setup to the interview. The form's `has` is "true" or "false"; anything else is refused here, nothing is sent.
+export async function chooseSourcesAction(formData: FormData): Promise<MoveResult> {
+  const has = formData.get("has");
+  if (has !== "true" && has !== "false") return { status: "error" };
+  const context = await openAction(formData, setupPath);
+  if (context.status !== "ok") return context;
+  const result = await chooseSources(context.accessToken, context.businessId, has === "true");
   if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   if (result.status === "ok" || result.status === "refused") return result;
   return { status: problemOf(result.status) };

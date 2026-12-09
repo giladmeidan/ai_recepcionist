@@ -7,16 +7,15 @@ import { BusinessDashboard, setupProgress } from "./business-dashboard";
 // T218: the dashboard in the new look. The page tests (`[id]/dashboard.test.tsx`) cover loading and which
 // action shows for which state and role; these cover what the component draws from what it is given.
 
-describe("setupProgress: the step of the five the session is at, and the one after it", () => {
+describe("setupProgress: the step of the four the session is at, and the one after it", () => {
   it.each([
-    ["created", 0, "discovery"],
-    ["discovery", 1, "sources"],
-    ["sources", 2, "review"],
-    ["review", 3, "preferences"],
-    ["preferences", 4, "ready"],
-    ["ready", 5, null],
-  ] as const)("%s: step %i of 5, next %s", (state, step, next) => {
-    expect(setupProgress(state as OnboardingState)).toEqual({ step, total: 5, next });
+    ["created", 0, "sources"],
+    ["sources", 1, "discovery"],
+    ["discovery", 2, "review"],
+    ["review", 3, "ready"],
+    ["ready", 4, null],
+  ] as const)("%s: step %i of 4, next %s", (state, step, next) => {
+    expect(setupProgress(state as OnboardingState)).toEqual({ step, total: 4, next });
   });
 });
 
@@ -28,15 +27,16 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   const stepOf = (step: number, name: string) =>
     m.Setup.announce.step
       .replace("{step}", String(step))
-      .replace("{total}", "5")
+      .replace("{total}", "4")
       .replace("{name}", name);
   const bar = (out: string) =>
     /<div class="[^"]*\bbg-brand\b[^"]*" style="width:([^"]*)"/.exec(out)?.[1];
 
   it.each([
-    ["discovery", 1, "20%", m.Setup.steps.discovery, m.Setup.steps.sources],
-    ["review", 3, "60%", m.Setup.steps.review, m.Setup.steps.preferences],
-    ["ready", 5, "100%", m.Setup.steps.ready, null],
+    ["sources", 1, "25%", m.Setup.steps.sources, m.Setup.steps.discovery],
+    ["discovery", 2, "50%", m.Setup.steps.discovery, m.Setup.steps.review],
+    ["review", 3, "75%", m.Setup.steps.review, m.Setup.steps.ready],
+    ["ready", 4, "100%", m.Setup.steps.ready, null],
   ] as const)(
     "%s: the step with its name, the bar and the next step",
     (state, step, width, name, next) => {
@@ -55,15 +55,15 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     const out = draw({ setup: "ready", published: true });
     expect(out).toContain(`>${esc(m.Dashboard.setupDone)}</span>`);
     expect(bar(out)).toBe("100%");
-    expect(out).not.toContain(esc(stepOf(5, m.Setup.steps.ready)));
+    expect(out).not.toContain(esc(stepOf(4, m.Setup.steps.ready)));
     expect(out).not.toContain(esc(m.Dashboard.setupNext.split("{")[0]!));
   });
 
   it.each([false, null] as const)(
-    "ready, published %s: still step 5 of 5, not complete",
+    "ready, published %s: still step 4 of 4, not complete",
     (published) => {
       const out = draw({ setup: "ready", published });
-      expect(out).toContain(esc(stepOf(5, m.Setup.steps.ready)));
+      expect(out).toContain(esc(stepOf(4, m.Setup.steps.ready)));
       expect(out).not.toContain(esc(m.Dashboard.setupDone));
     },
   );
@@ -72,7 +72,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     const out = draw({ setup: "created" });
     expect(out).toContain(esc(m.Dashboard.setupNotStarted));
     expect(bar(out)).toBe("0%");
-    expect(out).toContain(esc(m.Dashboard.setupNext.replace("{name}", m.Setup.steps.discovery)));
+    expect(out).toContain(esc(m.Dashboard.setupNext.replace("{name}", m.Setup.steps.sources)));
   });
 
   it("no session state: no progress and no setup action", () => {
@@ -105,7 +105,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
       locale,
       <BusinessDashboard business={view({ role })} setup="discovery" published={false} />,
     );
-    expect(out).toContain(esc(stepOf(1, m.Setup.steps.discovery)));
+    expect(out).toContain(esc(stepOf(2, m.Setup.steps.discovery)));
     expect(out).not.toContain(esc(m.Dashboard.setupLink));
     expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
   });

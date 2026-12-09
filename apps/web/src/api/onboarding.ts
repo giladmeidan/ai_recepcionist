@@ -16,10 +16,9 @@ export type InterviewView = Schemas["InterviewView"];
 
 const STATES: readonly OnboardingState[] = [
   "created",
-  "discovery",
   "sources",
+  "discovery",
   "review",
-  "preferences",
   "ready",
 ] satisfies OnboardingState[];
 
@@ -149,14 +148,37 @@ export async function moveState(
   from: OnboardingState,
   to: OnboardingState,
   options: Options = {},
-): Promise<
-  | { status: "ok"; session: OnboardingSession }
-  | { status: "refused"; reason: MoveRefusal }
-  | WriteFailure
-> {
+): Promise<MoveAnswer> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const route = `${base(businessId)}/onboarding/session/state`;
-  const body = { from_state: from, to_state: to };
+  return refusableWrite(route, accessToken, options, { from_state: from, to_state: to });
+}
+
+// The sources step's answer (T223): whether the owner gave a website or files. The API keeps it and moves the setup
+// to `discovery` in one step, only from `sources` (409 `stale` otherwise): the one writer of `has_sources`.
+export async function chooseSources(
+  accessToken: string,
+  businessId: string,
+  hasSources: boolean,
+  options: Options = {},
+): Promise<MoveAnswer> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const route = `${base(businessId)}/onboarding/session/sources`;
+  return refusableWrite(route, accessToken, options, { has_sources: hasSources });
+}
+
+export type MoveAnswer =
+  | { status: "ok"; session: OnboardingSession }
+  | { status: "refused"; reason: MoveRefusal }
+  | WriteFailure;
+
+// A write whose answer is the session and whose 409 is a `state_move_refused` with a reason.
+async function refusableWrite(
+  route: string,
+  accessToken: string,
+  options: Options,
+  body: unknown,
+): Promise<MoveAnswer> {
   // A 409 here has its own code, which the shared `send` does not read, so this one is looked at first.
   const answer = await apiRequest("POST", route, accessToken, options, body);
   if (answer.kind === "answer" && answer.status === 409) {
