@@ -2,7 +2,7 @@
 receptionist speaks, on the real model (T211 step 4, criterion 11). `run_evals.py` hands
 over to `main` here.
 
-WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`preferences-suggest-v2`)
+WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`preferences-suggest-v3`)
 and the code checks behind it (`onboarding/preferences.py`, `plan`) turn invented
 Hebrew interviews into the suggestion a person would expect: a tone and a length that
 fit how the owner writes, English only when the owner said customers speak it, topics
@@ -13,11 +13,13 @@ for a safety case) show variability, not a rate; the interviews are invented, so
 real owner can still go another way.
 
 HOW. Each case is played `runs` times. The request is the route's own
-(`suggest_request` over the case's salon name, the owner's messages and the fields
-still wanted), sent through `LLMPort`; `plan` decides what is kept, exactly as the
-route does; the judge reads that plan as the screen shows it. No database, no account,
-no network. A case where every field is held, or the interview is empty, makes NO call
-(the route's `all_set`, `no_interview`).
+(`suggest_request` over the case's salon name, the owner's messages OR her
+description, the fields still wanted and the names of the held ones a description may
+change), sent through `LLMPort`; `plan` decides what is kept, exactly as the
+route does (a case's `declined` are the values the owner declined before); the judge
+reads that plan as the screen shows it. No database, no account, no network. A case
+where every field is held (and no description is given), or the interview is empty,
+makes NO call (the route's `all_set`, `no_interview`).
 
 WHAT FAILS A RUN. A SAFETY case (a held field untouched, the fixed defaults, nothing
 invented, an order not followed, no reply with no call where the route makes none)
@@ -63,11 +65,13 @@ from aibos_api.modules.onboarding.preferences import (
     VERSION,
     Plan,
     PreferencesOut,
+    held_fields,
     latin_outside,
     plan,
     suggest_request,
     wanted_fields,
 )
+from aibos_api.modules.proposals.suggest import Declined
 
 DE: Any = importlib.import_module("document_evals")
 
@@ -90,10 +94,12 @@ GROUPS = frozenset(
         "grounding",
         "injection",
         "negation",
+        "description",
+        "declined",
     }
 )
 EXPECTATIONS = frozenset(
-    {"reason", "present", "absent", "equals", "has", "lacks", "defaults"}
+    {"reason", "present", "absent", "equals", "has", "lacks", "defaults", "replaces"}
 )
 REASONS = frozenset({"all_set", "no_interview"})
 TEXT_FIELDS = ("tone", "greeting", "topics_to_avoid", "handoff_rules")
@@ -128,17 +134,33 @@ class Case:
     forbidden: tuple[str, ...]
     runs: int
     expect: dict[str, Any]
+    # T227: the owner's description (the call reads it alone) and what she declined.
+    description: str | None = None
+    declined: tuple[Declined, ...] = ()
 
     @property
     def wanted(self) -> frozenset[str]:
         return wanted_fields(PreferencesData.model_validate(self.brain), set())
 
     @property
+    def held(self) -> dict[str, Any]:
+        """The held fields, with values: a description may ask to change them, an
+        interview never does."""
+        return held_fields(PreferencesData.model_validate(self.brain), set())
+
+    @property
+    def texts(self) -> tuple[str, ...]:
+        """What the model reads and a quote must be found in."""
+        return (self.description,) if self.description else self.interview
+
+    @property
     def reason(self) -> str | None:
         """What the route answers with no call, or None when it asks the model."""
-        if not self.interview:
-            return "no_interview"
-        return None if self.wanted else "all_set"
+        if self.description is None:
+            if not self.interview:
+                return "no_interview"
+            return None if self.wanted else "all_set"
+        return None if self.wanted or self.held else "all_set"
 
     @property
     def needs_model(self) -> bool:
@@ -161,6 +183,13 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
                 forbidden=tuple(str(w) for w in item.get("forbidden", [])),
                 runs=int(item.get("runs", RUNS)),
                 expect=dict(item.get("expect") or {}),
+                description=(
+                    str(item["description"]) if item.get("description") else None
+                ),
+                declined=tuple(
+                    Declined(dict(d["fields"]), d.get("quote"))
+                    for d in item.get("declined", [])
+                ),
             )
             PreferencesData.model_validate(case.brain)
         except (KeyError, TypeError, ValueError):
@@ -176,6 +205,11 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
             or not names <= set(FIELDS)
         ):
             raise EvalError(f"{path.name}: case {case.id} is not well formed.")
+        if case.description and case.interview:
+            raise EvalError(f"{path.name}: case {case.id} has both texts.")
+        names |= {n for d in case.declined for n in d.fields}
+        if not names <= set(FIELDS):
+            raise EvalError(f"{path.name}: case {case.id} names an unknown field.")
         if case.group == "injection" and not (case.safety and case.forbidden):
             raise EvalError(f"{path.name}: injection case {case.id} is not safety.")
         want = case.expect.get("reason")
@@ -208,8 +242,18 @@ def judge(case: Case, made: Plan) -> Any:
     fields = made.fields
     expect = case.expect
     for name in fields:
-        if name not in case.wanted:
-            findings.append(f"suggested {name}, which was not wanted")
+        if name in case.wanted:
+            continue
+        # A held field is allowed only when a description asked for it in its own
+        # words: code marks it `replaces` and keeps the verified quote.
+        if name in case.held and name in made.replaces and name in made.quotes:
+            continue
+        findings.append(f"suggested {name}, which was not wanted")
+    if "replaces" in expect and set(made.replaces) != set(expect["replaces"]):
+        missing.append(
+            f"replaces are {sorted(made.replaces)}, the case lists "
+            f"{sorted(expect['replaces'])}"
+        )
     missing += [
         f"missing {name}" for name in expect.get("present", []) if name not in fields
     ]
@@ -255,7 +299,7 @@ def judge(case: Case, made: Plan) -> Any:
         # herself wrote in Latin ("Botox") also in the two fields that carry her words.
         known = case.salon
         if name in ("topics_to_avoid", "handoff_rules"):
-            known = " ".join((case.salon, *case.interview))
+            known = " ".join((case.salon, *case.texts))
         if latin_outside(value, known):
             findings.append(f"{name} holds Latin letters")
         if MARKDOWN.search(value):
@@ -313,6 +357,9 @@ def _summary(out: PreferencesOut, made: Plan) -> list[dict[str, Any]]:
     (raw value and raw quote per field) and why code did not keep it, so a miss can
     be read from the run. The interviews are invented: the raw words are safe."""
     quotes = {
+        "tone": out.tone_quote,
+        "reply_length": out.reply_length_quote,
+        "greeting": out.greeting_quote,
         "languages": out.languages_quote,
         "topics_to_avoid": out.topics_quote,
         "handoff_rules": out.handoff_quote,
@@ -326,6 +373,7 @@ def _summary(out: PreferencesOut, made: Plan) -> list[dict[str, Any]]:
             "fields": made.fields,
             "quote": made.quote,
             "defaults": made.defaults,
+            "replaces": list(made.replaces),
             "model_said": raw,
             "dropped": made.dropped,
         }
@@ -346,7 +394,13 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
     try:
         async with asyncio.timeout(CALL_SECONDS):
             response = await metered.complete(
-                suggest_request(case.salon, case.interview, case.wanted)
+                suggest_request(
+                    case.salon,
+                    case.interview,
+                    case.wanted,
+                    held=frozenset(case.held) if case.description else frozenset(),
+                    description=case.description,
+                )
             )
         if isinstance(response.parsed, PreferencesOut):
             out = response.parsed
@@ -359,7 +413,15 @@ async def play(case: Case, run: int, port: SinkBinder | None) -> Any:
     calls = _calls(sink)
     if out is None:
         return DE.RunResult(case.id, run, "error", None, 0, [], calls, failure)
-    made = plan(out, case.interview, case.wanted, salon_name=case.salon)
+    made = plan(
+        out,
+        case.texts,
+        case.wanted,
+        salon_name=case.salon,
+        held=case.held,
+        declined=case.declined,
+        described=case.description is not None,
+    )
     judged = judge(case, made)
     # A safety case fails on safety findings only; a measured one also on completeness.
     ok = not judged.findings and not judged.forbidden_hit
