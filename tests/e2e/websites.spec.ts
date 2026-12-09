@@ -285,7 +285,10 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   );
   expect(stored).toMatchObject({ state: "discovery", has_sources: true });
   await expect(view.address).toHaveCount(0);
-  await expect(bubbles).toHaveCount(before + 1, { timeout: 90_000 });
+  // The chat shows the chapter the session is in: the earlier lines about this site belong to the sources chapter and
+  // are not in it any more; the reading that ends now is the one bubble of this chapter.
+  expect(before).toBeGreaterThan(0);
+  await expect(bubbles).toHaveCount(1, { timeout: 90_000 });
   await expect(
     page.getByRole("status").filter({ hasText: d("announce.done", { name: HOST }) }),
   ).toHaveCount(1);

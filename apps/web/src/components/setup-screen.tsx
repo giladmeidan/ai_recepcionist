@@ -408,18 +408,21 @@ export function SetupScreen(props: SetupScreenProps) {
     setMoving(true);
     setProblem(null);
     const result = await run().catch(() => ({ status: "unavailable" }) as const);
-    setMoving(false);
     setSkipped(false);
+    // The screen is read again as a whole before it can be moved again: the buttons stay off until then, so none of
+    // them goes out with the chapter of one read and the neighbours of another.
     if (result.status === "ok") {
-      setSession(result.session);
-      setStepFocus((n) => n + 1);
       const fresh = await refresh();
+      if (fresh === null) setSession(result.session);
+      setStepFocus((n) => n + 1);
+      setMoving(false);
       if (fresh !== null) say(bottomLine(fresh));
       return;
     }
     setProblem(result.status === "refused" ? result.reason : result.status);
     // Stale: another tab moved it. Show where it is now.
     if (result.status === "refused") await refresh();
+    setMoving(false);
   }
 
   async function skip(requirement: string) {

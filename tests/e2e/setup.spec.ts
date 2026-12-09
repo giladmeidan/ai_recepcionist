@@ -248,7 +248,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await page.getByRole("button", { name: s("chapters.back") }).click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
-    s("chapters.name.policies"),
+    s("chapters.name.policies"), // the bar marks "עוד כמה פרטים" with the last question chapter
   );
   await expect(view.stepLine).toBeFocused();
   await expect(view.stepLine).toHaveText(
