@@ -85,7 +85,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again From T227 (review S2): a description press needs no interview, so the preferences suggestion is reachable from day one, still with no per-business cap or daily budget.
 
 - **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 
@@ -144,6 +144,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
 
 ## Before the pilot
+
+- **Receptionist suggestions, decided limits** `ui` · *if the owner asks for undo after "שמירת ההחלטות", or for per-field rows*
+
+  T227: approving a preferences suggestion is not undoable (undo reads only `owner` saves); choices staged on the
+  screen are lost on reload; `source_place` = `inferred:<fields>` carries the guessed fields. Per-field rows (design A)
+  need `MAX_PER_KEY` raised for preferences, a `schema` change.
 
 - **Handoff and notes** `ai`
 
