@@ -63,7 +63,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T224 | Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat | full | schema, ai, ui | T223 | onboarding ranking and events, migration, setup screen | todo |
+| T224 | Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat | full | schema, ai, ui | T223 | onboarding ranking and events, migration, setup screen | planned |
 | T225 | Answer with a tap: choices, the week's hours and a services list | full | schema, ai, ui | T224 | ask prompt, catalog panels, migration, setup screen | todo |
 
 Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one

@@ -1,0 +1,130 @@
+# T224 — Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat
+
+| | |
+|---|---|
+| Phase | Outside the phases: Setup UX (owner, 2026-12-09), spec `docs/plan/setup-ux-plan.md` §2, §3.1–3.6, §3.7 delta |
+| Track | `full` |
+| Tags | `schema`, `ai`, `ui` |
+| Depends on | T223 (merged, #121). T225 depends on this |
+| Branch | `task/T224-chapters` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+### Goal
+The setup runs as short chapters (מקורות, פרטי העסק, שעות פתיחה, טיפולים, מדיניות, בדיקה, פרסום), each with a clean chat, a thinking bubble moved by real events, and the
+way forward inside the chat, so the owner gets through it easily (owner request, spec owner decision 3).
+### In scope
+Spec §2, §3.1–3.6, and what chapters change in §3.7, built as the Steps. Decisions this brief makes are **D1–D4** (Questions). Taken in from `BEFORE_PILOT.md`: T223's
+label-in-name of "להשלמה" (new keys); T216's Dialog check (Playwright: `showModal`, Escape calls `onClose`, focus back on the opener), the phone panel being the first
+`Dialog` user (ConfirmDialog's busy-Escape stays there).
+### Out of scope
+§5 answer panels (T225); §6; the review chapter's content; any prompt text; removing T223's unused keys (`messages` is add-only: entry stays). **Must not touch:**
+`components/receptionist-*.tsx`, `onboarding/preferences.py`, the `/receptionist` route, `receptionistPath()`, `Receptionist.*` keys (read-only use fine).
+`apps/web/messages/{he,en}.json`: add keys only.
+### Steps (each ends with its changed tests, `make lint`, `make typecheck`, `make contract-check` green; migration on throwaway databases only)
+1. **Thinking stages (no migration).** `TurnSink.recorded(counts)`, `InterviewRecorded {changes, nones, suggestions, refused}` in `events.py` (counts only; `changes` =
+   Brain rows, equal to the `done` event's `changes`), sent once after `_write_whole` commits and before `_asking`; `_ChannelSink` and every test sink. Web:
+   `parseInterviewEvent`, reducer (`Pending.recorded`), `deps.dispatch` treat it as mid-turn; the bubble's stages 1–3, "עובד על התשובה…" for a running turn after a
+   reload, a spinner with no motion under `prefers-reduced-motion`, one polite announcement at stage 2. `chat_api.py`: an owner text with "לאט" waits 3 s before the ask's
+   first piece.
+2. **Chapters and ranking.** Migration (`db-migration` skill; rule in Risks). `onboarding/chapters.py` (keys, groups, state, `order(has_sources)`: business → hours →
+   services → policies, with a source business → policies → hours → services; `chapter_of`, `next_chapter` (the next with something to ask; `later` only if a put-off one
+   is still missing; then review), `previous_chapter`) and its twin `setup/chapters.ts`. Session gains `chapter`, `passed`. `candidates_of` keeps to the chapter (in
+   `later`: the put-off ones in chapter order; passed never), ranked by today's rank minus the hold-back. `OnboardingStatus` gains `chapters` (session order, `to_ask`,
+   `to_ask_critical`), `next_chapter`, `previous_chapter`. **D1** the move: same route `.../onboarding/session/state`, body `{from_chapter, to_chapter, requirement?,
+   passing?}`, compare-and-set on `chapter`; allowed when the derived states pass `may_move`, or both are discovery chapters (the same one only with a `requirement`).
+   Audit `onboarding.state_moved {from, to, chapter, requirement?}`; `choose_sources` writes `chapter: business`. **D3** a chapter with no candidate makes no ask call
+   (`replied`, no text, `fallback: chapter_done`). `InterviewView.moves [{at, chapter}]` through a new read function in `audit` (member session, RLS; a legacy event: its
+   `to` state's chapter, discovery → null). Web: header replaces `Stepper`, `StepNote`, "לשלב הבא/הקודם"; clean chat by `chapterOfTurns` (Risks), intro line, recaps with
+   working undos, the "נרשמו N פרטים" pill, wait card. Cassette `PENDING_RECORDING`, its script moving to `policies` before "אין מקדמה"; eval harness gains `setup.chapter`,
+   each case the chapter its expectation needs (a build-log line each).
+3. **The way forward.** End card and "ממשיכים" (→ `next_chapter`); optional card: `passing` = the useful ones shown, appended to `passed`, out of `skipped`, in the move's
+   transaction, one `onboarding.passed {requirement}` each (new action); "לפרק הקודם"; "להשלמה" (chapter 7 item, publish warning) moves with `requirement`, taken out of
+   `skipped`/`passed`, ranked first while the chapter is that one (**D2**); "לא עכשיו" in the composer row; `later` per **D4**; chapter 7 marks passed items "דילגתם".
+4. **Panel and states.** Smaller panel, phone "N%" + `Dialog`, §3.6, e2e, docs. Then `make test`, `make tenant-isolation`, `make integration` once, e2e `uv run python
+   tests/e2e/support/throwaway_run.py "-g setup"`, then `"-g documents"`, `"-g websites"` (one per run). Stop: paid runs are the orchestrator's.
+### Acceptance criteria (test layer in brackets; e2e in he and en at 375 and 1280 px on a throwaway db; the builder makes no real model call)
+1. `recorded` comes exactly once, before the first `partial`; none when extraction fails. [integration `test_interview.py`; cassette replay per turn] The web keeps the
+   turn running and moves the stage: "קורא את התשובה" → "רשמתי N פרטים"/"לא מצאתי פרט לרשום" → "מכין את השאלה הבאה" → the question. [vitest, e2e "לאט"]
+2. A reload mid-turn shows "עובד על התשובה…" until it ends; a failed turn shows `ChatProblem` and retry, no stages. [e2e; vitest]
+3. Migration on a throwaway db, a session per state (with and without turns): backfill per rule; `chapter` not null, checked against `state`, default `sources`; `passed`
+   has `skipped`'s checks and never overlaps it. [new `tests/integration/test_onboarding_chapters.py`]
+4. `chapters.py` and `chapters.ts` each hold every catalog group but `preferences` once, in the same keys and order. [pytest, vitest]
+5. Every discovery candidate is from the session's chapter: 1 left gives 1; passed never; skipped only in `later`; `requirement` first; with `has_sources` the order is
+   business → policies → hours → services and services.any ranks before staff.any. [unit] A done chapter makes no ask call. [integration]
+6. Refused moves write nothing: operator/viewer 403, stranger 404, signed out 401, not started 409, wrong `from_chapter` 409 `stale`, a jump 409 `not_allowed`,
+   `requirement`/`passing` outside the chapter, critical or `settings` 422. A move writes `state_moved` with `chapter`, one `onboarding.passed` per id. [integration;
+   route case in `tests/tenant-isolation/test_isolation_matrix.py`]
+7. The chat shows the current chapter's turns only; earlier chapters are recap lines ("✓ 5 מתוך 6", "חסר 1") whose "פתיחה" unfolds turns with working undos and no
+   composer; a legacy session groups by `asked`. [vitest `chapterOfTurns`, setup-screen; e2e undo in a recap]
+8. A chapter's end card ("הבא: … · כ-…", "ממשיכים") replaces the next question and stays after a reload; "לפרק הקודם" shows the previous one. [e2e; vitest]
+9. Critical done and useful left: the optional card; "ממשיכים" passes them and moves; not asked in `later`; listed "דילגתם" in chapter 7; a failed move passes nothing. [e2e]
+10. "להשלמה" opens the requirement's chapter with it as the open question, out of `skipped`/`passed`. [integration, e2e]
+11. Hours or services with a reading running: the wait card instead of the question; "לענות בעצמכם" opens it; it goes when the reading ends. [vitest]
+12. At 375 px no panel under the chat; the header's "N%" opens it in the kit `Dialog`; Escape closes it and focus returns. At 1280 the panel shows the current chapter,
+    "חשוב" on critical, a small overall percent. [e2e he 375, en 1280]
+13. §3.6: operator/viewer get no "ממשיכים", "לפרק הקודם", pass or "לא עכשיו", unfold recaps, see the phone button; all disabled while a turn runs; a failed move shows the
+    alert, `stale` reads the session again; readers hear "פרק N מתוך 7: <name>" after a move. [vitest, e2e viewer]
+14. Paid, on the go: cassette re-recorded, replaying; `--set interview` eval ≥ 0.90 with new cases `one-left-in-chapter`, `volunteered-other-chapter`. [llm-replay, eval]
+### Files likely touched
+- API `apps/api/src/aibos_api/modules/`: `onboarding/{chapters (new),sessions,status,question,interview,events,messages,router}.py`, `audit/service.py`,
+  `brain/coverage.py`; `supabase/migrations/<new>.sql`; `packages/api-contracts/*`. Web `apps/web/src/`: `setup/{chapters (new),state,view,actions}.ts`
+  + tests, `api/onboarding.ts`, `components/{setup-screen,setup-parts,publish-form}.tsx` (new `setup-chapter*.tsx` past ~1,000 lines), `messages/{he,en}.json`.
+- Tests: `apps/api/tests/test_{onboarding_chapters (new),onboarding_candidates,onboarding_states,brain_coverage}.py`; `tests/integration/test_{onboarding,interview,
+  interview_cassettes,interview_evals,onboarding_chapters (new)}.py` + `cassettes/interview/`; `tests/tenant-isolation/test_isolation_matrix.py`; `tests/e2e/{setup,
+  documents,websites,journey}.spec.ts`, `support/chat_api.py`; `packages/eval-datasets/interview.he.yaml`, `scripts/interview_evals.py`.
+- Docs: `docs/design/README.md` (Setup as built), runbooks `setup-agent.md`, `demo-phase-2.md`, product plan §8.1, ADR-025 amendment (D2 is chapter order), spec §3.4.
+### Tests
+The layer in each criterion's brackets. Unit: `pytest apps/api/tests`, vitest; integration and isolation on throwaway databases; e2e as in Step 4.
+### Review panel
+`reviewer` (always; D1–D4, simplicity) · `qa-reviewer` (`schema`, `ai`: backfill per state, refusals, event order) · `eval-engineer` (`ai`: candidates, D3,
+new cases, cassette) · `ux-reviewer` (`ui`: stages, RTL, readers, motion, Dialog) · `security-reviewer` (changed write route, members read `audit_events`, payloads).
+### Risks, invariants and what to read first
+- **Backfill:** `sources→sources`, `discovery→business`, `review→review`, `ready→ready`. Rejected "first chapter with something to ask": coverage is Python, and a Python
+  backfill is a deploy step; the business chapter shows its question or its end card, and "ממשיכים" skips done chapters. No audit rows (no state moves). It writes every
+  existing row: the owner's yes. RLS unchanged: same table, per-row policies, table-level UPDATE grant, no job grant.
+- **`chapterOfTurns`:** the last move before the turn is to `later` → `later`; else the previous reply's `asked` (no move between) → its chapter; else that move's chapter
+  (legacy discovery → `business`). A source bubble: the chapter at its time.
+- Invariants: the model never moves the chapter or passes; mutations audited through `record`, payloads codes only; `UserSessionDep`; RTL, logical CSS, no hard-coded
+  strings; a candidates change gets its eval. Read: the spec; ADR-025; `tasks/T223-sources-first.md`; `docs/design/README.md` and `screens/Setup.dc.html` (no design for
+  the header, stages, cards or recaps: the owner reviews the look); `docs/process/testing.md` (e2e, throwaway).
+- **Session:** started by an orchestrator: stop after opening the PR; the BOARD Done row and `BEFORE_PILOT.md` entries go in the PR; proposed handoff line in the Outcome
+  draft; do not merge `main` in, merge or clean up; leave `HANDOFF.md` alone.
+### Strings (drafts for the owner, spec O2; keys under `Setup.chapters.`; ICU plural where a count; 55 strings; "·" separates the keys' values in order)
+| Key | he | en |
+|---|---|---|
+| `name.{sources,business,hours,services,policies,later,review,ready}`; `estimate.{sources,business,hours,services,policies,review,ready}` | מקורות · פרטי העסק · שעות פתיחה · טיפולים, מחירים וצוות · מדיניות · עוד כמה פרטים · בדיקה · פרסום; כ-2 דקות · כדקה · כדקה · כ-3 דקות · כ-3 דקות · כ-2 דקות · כדקה | Sources · Business details · Opening hours · Treatments, prices and staff · Policies · A few more details · Review · Publish; about 2 minutes · about a minute · about a minute · about 3 minutes · about 3 minutes · about 2 minutes · about a minute |
+| `position` (= "פרק {n} מתוך {total} · {estimate}"), `announce`, `barLabel`, `back`; `recap.{open,close,count,missing,sources}` | פרק {n} מתוך {total} · {estimate} · פרק {n} מתוך {total}: {name} · התקדמות בפרקים · לפרק הקודם; פתיחה · סגירה · ✓ {done} מתוך {total} · חסר {n} · {n} מקורות נקראו, {waiting} פרטים לאישור | Chapter {n} of {total} · {estimate} · Chapter {n} of {total}: {name} · Chapter progress · Previous chapter; Open · Close · ✓ {done} of {total} · {n} missing · {n} sources read, {waiting} details to review |
+| `intro.{business,hours,services,policies}` (each + " זה ייקח {estimate}." / " It takes {estimate}."), `intro.{later,review,ready}` | נתחיל בפרטים הבסיסיים: איפה העסק ואיך יוצרים איתכם קשר. · עכשיו שעות הפתיחה, יום אחרי יום. · עכשיו הטיפולים: מה עושים, כמה זה עולה, כמה זמן זה לוקח ומי עושה. · ועכשיו הכללים שלכם: ביטולים, איחורים, מקדמה ותשלום. · חוזרים למה שדחיתם ב״לא עכשיו״. אפשר לענות, או להמשיך. · כאן בודקים מה מצאתי במקורות, לפני שזה נכנס למוח העסקי. · כמעט סיימנו: מה עוד חסר, ואז פרסום. | Let's start with the basics: where the business is and how to reach you. · Now the opening hours, day by day. · Now the treatments: what you do, what it costs, how long it takes and who does it. · Now your rules: cancellations, lateness, deposits and payment. · Back to what you put off with "Not now". Answer, or go on. · Here you check what I found in your sources before it goes into the Business Brain. · Almost done: what's still missing, then publish. |
+| `pill`; `stage.{reading,recorded,nothing,preparing,working}` | נרשמו {n} פרטים; קורא את התשובה · רשמתי {n} פרטים · לא מצאתי פרט לרשום · מכין את השאלה הבאה · עובד על התשובה… | {n} details recorded; Reading your answer · Recorded {n} details · Found nothing to record · Preparing the next question · Working on your answer… |
+| `end.done.{business,hours,services,policies}` (each + ": {done} מתוך {total} נרשמו" / ": {done} of {total} recorded"), `end.done.later`; `end.{next,continue,continuing,optional,answer}` | פרטי העסק מוכנים · שעות הפתיחה מוכנות · הטיפולים מוכנים · המדיניות מוכנה · סיימנו עם מה שדחיתם; הבא: {name} · {estimate} · ממשיכים · ממשיכים… · עוד {n} שאלות קצרות (רשות) · לענות עליהן | Business details are ready · Opening hours are ready · Treatments are ready · Policies are ready · Done with what you put off; Next: {name} · {estimate} · Continue · Continuing… · {n} more short questions (optional) · Answer them |
+| `wait.{text,answer}`; `panel.{title,overall,open}`; `passed`, `complete`, `completeItem` | {source} עוד נקרא. אפשר לחכות (בדרך כלל דקה), או לענות בעצמכם. · לענות בעצמכם; בפרק הזה · {percent}% מכל ההקמה · מוכנות {percent}%, להצגת הפירוט; דילגתם · להשלמה עם סוכן ההקמה · להשלמה עם סוכן ההקמה: {item} | {source} is still being read. You can wait (usually a minute) or answer yourself. · Answer myself; In this chapter · {percent}% of the whole setup · {percent}% ready, show details; Skipped · Complete with the setup agent · Complete with the setup agent: {item} |
+### Questions for the owner (work starts on the defaults; none blocks)
+1. **D1** one move action for every chapter move, inside discovery too; passing rides on it, so a failed move passes nothing (§3.6).
+2. **D2** "להשלמה"'s requirement stays first by reading the last move's audit event; a `focus` column was rejected (a third column for one rank).
+3. **D3** no ask call when the chapter is done (no hidden model text; ask rule 4, which names "לשלב הבא", becomes unreachable; T225's v8 drops it).
+4. **D4** `later` always shows "ממשיכים" under its question and hides "לא עכשיו" (else a put-off item loops). Passed items reopen only by "להשלמה".
+5. "לענות עליהן" and "לענות בעצמכם" are kept on the page only: after a reload the card shows again. The estimates; the wait card names the first source still being read.
+### Owner approval
+Needed: `schema` (two columns) and the backfill writes every existing session's `chapter` · Given on: —. Paid runs (`make record-interview`, 8 Haiku calls, cap 0.25 USD;
+`make eval EVAL_ARGS="--set interview"`, `EVAL_BUDGET_USD` ≤ 1.00) wait for the orchestrator's go, after the fix pass.
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+---
+
+## Verification — written by `verifier`
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
