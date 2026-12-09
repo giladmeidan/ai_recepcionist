@@ -41,8 +41,9 @@ function screen(page: Page, locale: Locale = "he") {
     percent: panel.getByText(/^\d+%$/),
     missing: (id: string) => missingCard.locator("li", { hasText: label(id, locale) }),
     echoes: page.getByRole("region", { name: s("echo.title", undefined, locale) }),
-    stepper: page.getByRole("list", { name: s("stepsLabel", undefined, locale) }),
-    // The line under the title, "step N of 4: <name>" for a screen reader; it takes the focus after a move.
+    // The bar of the seven chapters, its current one marked (T224).
+    stepper: page.getByRole("list", { name: s("chapters.barLabel", undefined, locale) }),
+    // The line under the title, "chapter N of 7: <name>" for a screen reader; it takes the focus after a move.
     stepLine: page.locator("header p[tabindex='-1']"),
     // The two regions a screen reader is told things in, once each.
     said: page.locator('[role="status"].sr-only'),
@@ -87,9 +88,13 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   // no composer, "not now" or "to the next step". "אין לי, נמשיך" says there is none and starts the interview.
   await page.getByRole("button", { name: s("start.button") }).click();
   const view = screen(page);
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
-  await expect(view.stepper.locator("li")).toHaveCount(4);
-  await expect(view.stepLine).toHaveText(new RegExp(s("stepOf", { step: "1", total: "4" })));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.sources"),
+  );
+  await expect(view.stepper.locator("li")).toHaveCount(7);
+  await expect(view.stepLine).toHaveText(
+    new RegExp(s("chapters.announce", { n: "1", total: "7", name: s("chapters.name.sources") })),
+  );
   await expect(view.chat).toContainText(s("sourcesStep.intro"));
   await expect(view.chat.getByLabel(he("Website.label"), { exact: true })).toBeVisible();
   await expect(view.chat.getByRole("button", { name: he("Documents.upload") })).toBeVisible();
@@ -98,7 +103,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(continueButton).toBeVisible();
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: s("next") })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: s("chapters.back") })).toHaveCount(0);
   await expect(view.percent).toHaveText("0%");
   await shot(page, "setup-sources-he-1280");
   await page.setViewportSize({ width: 375, height: 812 });
@@ -106,7 +111,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await shot(page, "setup-sources-he-375");
   await page.setViewportSize({ width: 1280, height: 720 });
   await noneButton.click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.business"),
+  );
   await expect(view.stepLine).toBeFocused();
   await expect(view.composer).toBeVisible();
   const stored = await callApi<{ state: string; has_sources: boolean | null }>(
@@ -222,30 +229,37 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(down.composer).toHaveValue("תספורת נשים 150");
   await expect(down.composer).toBeFocused();
 
-  // The steps: next and back; a step moved in another tab is a 409 that says so and shows where it is. After a move
-  // the step's line has the focus, and what the agent says there is announced. REVIEW asks nothing: no question, no
-  // "not now", no composer; the agent says so.
+  // The chapters (T224): the owner moves on with "ממשיכים" and back with "לפרק הקודם"; a chapter moved in another tab is a 409
+  // that says so and shows where it is. After a move the chapter's line has the focus, and what is said there is
+  // announced. REVIEW asks nothing: no question, no "not now", no composer. The chapters between are the owner's to go
+  // through (their cards are tested below); here the API moves the session to the review, as a second tab would.
+  const moveTo = (from_chapter: string, to_chapter: string) =>
+    callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
+      from_chapter,
+      to_chapter,
+    });
+  await moveTo("business", "review");
   await page.goto(`/businesses/${id}/setup`);
-  await page.getByRole("button", { name: s("next") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.review"));
-  await expect(view.stepLine).toBeFocused();
-  await expect(view.stepLine).toHaveText(
-    new RegExp(s("announce.step", { step: "3", total: "4", name: s("steps.review") })),
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.review"),
   );
-  await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("nothingLeft")}`);
-  await expect(view.said.filter({ hasText: s("nothingLeft") })).toHaveCount(1);
+  await expect(view.chat).toContainText(s("chapters.intro.review"));
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
-  await page.getByRole("button", { name: s("back") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await page.getByRole("button", { name: s("chapters.back") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.policies"),
+  );
   await expect(view.stepLine).toBeFocused();
-  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
-    from_state: "discovery",
-    to_state: "review",
-  });
-  await page.getByRole("button", { name: s("next") }).click();
+  await expect(view.stepLine).toHaveText(
+    new RegExp(s("chapters.announce", { n: "5", total: "7", name: s("chapters.name.later") })),
+  );
+  await moveTo("later", "review");
+  await page.getByRole("button", { name: s("chapters.back") }).click();
   await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.review"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.review"),
+  );
 
   // Back to the sources, which a step back reaches (has_sources is still false). Another tab answers them first, with
   // "true"; this tab, which still shows the sources, answers "none" (false): refused as stale, it says so and shows
@@ -258,9 +272,11 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
         `/v1/businesses/${id}/onboarding/session`,
       )
     ).has_sources;
-  await page.getByRole("button", { name: s("back") }).click();
-  await page.getByRole("button", { name: s("back") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await moveTo("review", "sources");
+  await page.goto(`/businesses/${id}/setup`);
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.sources"),
+  );
   await expect(view.chat).toContainText(s("sourcesStep.intro"));
   expect(await hasSourcesOf()).toBe(false);
   await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/sources`, {
@@ -270,20 +286,24 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   const staleAlert = page.getByRole("alert").filter({ hasText: s("problems.stale") });
   await expect(staleAlert).toBeVisible();
   await expect(staleAlert).toBeInViewport();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.business"),
+  );
   expect(await hasSourcesOf()).toBe(true);
 
   // A failure that is not stale: the API is down (503) when the owner answers the sources again, on a phone. The one
   // alert is under the buttons they pressed, in view; the step stays the sources and has_sources stays true.
   await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
-    from_state: "discovery",
-    to_state: "sources",
+    from_chapter: "business",
+    to_chapter: "sources",
   });
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(`${webDownUrl}/businesses/${id}/setup`);
   const apiDown = screen(page);
-  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.sources"),
+  );
   await apiDown.chat.getByRole("button", { name: s("sourcesStep.none") }).click();
   const unavailable = page.getByRole("alert").filter({ hasText: s("problems.unavailable") });
   await expect(unavailable).toBeVisible();
@@ -291,7 +311,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(
     page.getByRole("alert").filter({ has: page.locator('[data-slot="alert"]') }),
   ).toHaveCount(1);
-  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.sources"),
+  );
   await expect(apiDown.chat.getByRole("button", { name: s("sourcesStep.none") })).toBeEnabled();
   expect(await hasSourcesOf()).toBe(true);
   await page.setViewportSize(desktop);
@@ -299,17 +321,23 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   // The API back: "ממשיכים" with no source says false, and the interview goes on.
   await page.goto(`/businesses/${id}/setup`);
   await view.chat.getByRole("button", { name: s("sourcesStep.continue") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.business"),
+  );
   expect(await hasSourcesOf()).toBe(false);
 
   // On to READY (spec 3.7): what is still missing, each with its fix. The city (undone above) is the agent's: its
   // button goes back to the interview, where that question is open. A setting goes to its card on the receptionist's
   // screen; neither is a step of the setup.
-  for (const step of ["review", "ready"]) {
-    await page.getByRole("button", { name: s("next") }).click();
-    await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s(`steps.${step}`));
-  }
-  await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("noQuestions")}`);
+  await moveTo("business", "review");
+  await page.goto(`/businesses/${id}/setup`);
+  await page.getByRole("button", { name: s("chapters.end.continue") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.ready"),
+  );
+  await expect(view.chat.locator("li").last()).toHaveText(
+    `${s("agent")}${s("chapters.intro.ready")}`,
+  );
   const missingCard = page
     .locator('[data-slot="card"]')
     .filter({ has: page.getByRole("heading", { name: s("readyStep.missingTitle") }) });
@@ -373,7 +401,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await row("location.city")
     .getByRole("button", { name: he("Publish.warning.toSetup") })
     .click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.business"),
+  );
   await expect(view.chat.locator(":scope > ol > li").nth(-2)).toContainText(
     he("Catalog.location.city.hint"),
   );
@@ -428,7 +458,7 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   // The setup opens on the sources, in the chat: the intro, the card, two buttons, no composer.
   await expect(view.chat).toContainText(s("sourcesStep.intro", undefined, "en"));
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
-    s("steps.sources", undefined, "en"),
+    s("chapters.name.sources", undefined, "en"),
   );
   await expect(view.composer).toHaveCount(0);
   await noSidewaysScroll(page);
@@ -437,15 +467,9 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await none.focus();
   await page.keyboard.press("Enter");
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
-    s("steps.discovery", undefined, "en"),
+    s("chapters.name.business", undefined, "en"),
   );
   await expect(view.composer).toBeVisible();
-  // The line between two steps only where the four fit in one row: none left hanging at the end of a row at 375.
-  const connectors = page.locator("[data-connector]");
-  await expect(connectors.first()).toBeHidden();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(connectors.first()).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 800 });
   // On a phone: no "Enter sends" hint; "why we ask" and "and N more" are 44 px to tap; the whole list opens.
   await expect(page.getByText(s("composerHint", undefined, "en"))).toBeHidden();
   const why = view.panel.locator("summary").first();
@@ -473,14 +497,17 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await page.keyboard.press("Enter");
   await expect(echo).toContainText(s("echo.undone", undefined, "en"));
 
-  // The steps by keyboard, to READY, which offers publish.
-  for (const step of ["review", "ready"]) {
-    await page.getByRole("button", { name: s("next", undefined, "en") }).focus();
-    await page.keyboard.press("Enter");
-    await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
-      s(`steps.${step}`, undefined, "en"),
-    );
-  }
+  // The chapters by keyboard, to READY, which offers publish: the review's "ממשיכים".
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
+    from_chapter: "business",
+    to_chapter: "review",
+  });
+  await page.goto(`/en/businesses/${id}/setup`);
+  await page.getByRole("button", { name: s("chapters.end.continue", undefined, "en") }).focus();
+  await page.keyboard.press("Enter");
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("chapters.name.ready", undefined, "en"),
+  );
   await noSidewaysScroll(page);
 
   // "Business Brain" with critical facts missing: the button warns first, lists them, and offers setup or anyway.
