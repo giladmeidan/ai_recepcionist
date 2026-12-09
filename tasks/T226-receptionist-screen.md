@@ -1,0 +1,83 @@
+# T226 — The receptionist's profile screen
+
+| | |
+|---|---|
+| Phase | 2 (Brain) — screen upgrade of T211 |
+| Track | `fast` (screen only; no API, route, migration, AI action or permission change) |
+| Tags | `ui` |
+| Depends on | T211 (#115) |
+| Branch | `task/T226-receptionist-screen` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by the orchestrator
+
+### Goal
+On `/businesses/<id>/receptionist` the owner sees at once what kind of receptionist they have, what is missing, and
+what customers hear today, then edits the same six settings in three clear groups. The screen half of the owner's
+plan `docs/plan/receptionist-settings-plan.md` (2A, 2C, 2D, the non-AI states of 4, 5, P1 missing-config detection).
+The AI half (2B, a description → per-field suggestions) is T227, in parallel; it later edits `receptionist-suggestions.tsx`,
+`business/preferences-actions.ts`, `api/preferences.ts`: do not touch them beyond placement.
+
+### In scope
+- **Profile summary on top** (`receptionist-profile.tsx`, logic in `business/receptionist-profile.ts`), from the stored preferences by code, no model call. Headline = the tone text, or an empty-state invitation to fill in the first profile. One short line from reply length, languages and handoff. Compact labels (`Badge`) for reply length, languages, handoff set/not set. An "incomplete" mark naming the empty fields, each a link to its group anchor. It describes what is **saved**, never "published".
+- **Missing-config hints by code**, at most three rules, each unit tested: English on and the greeting has no Latin letter → suggest an English line in the greeting; handoff empty → say when she cannot hand over; greeting empty → she opens with the standard line (only if that is what the runtime does; otherwise drop this rule).
+- **Three groups**, cards with ids `receptionist-speech` (אופן הדיבור: tone, reply length, languages), `receptionist-greeting` (פתיחת שיחה: greeting + a live preview bubble of what is typed), `receptionist-boundaries` (גבולות והתנהלות: topics to avoid, handoff). Short hints, an example where it helps. No setting removed or added (the plan's "additional instructions" has no field: not built). Validation unchanged.
+- **Saved vs published**, compact (replaces or folds in `DraftBanner` on this page only): which version customers hear (`live.version`, or "not published yet"); saves reach them at the next publish; the existing `DetailsForm` unsaved marker. "Saved after version N was published" only when `review.proposals.changes` holds a `preferences` change with `changed_at` > `live.created_at`; otherwise say nothing about it (absence proves nothing). No new API field.
+- States: empty, partial, full, read-only (viewer: profile + facts, no hints that ask to edit), unsaved, no live version, review unreadable.
+- Strings in `apps/web/messages/{he,en}.json`, `Receptionist.*` only; keep `Receptionist.setupCard.{text,link}`.
+
+### Out of scope
+API, routes, migrations, auto-publish, the setup screen, the playground, `ReceptionistSuggestions` behavior, T227's AI.
+
+### Acceptance criteria
+1. Full Brain: the profile headline is the tone, the line and labels match the stored values; no "incomplete" mark.
+2. Empty preferences: the invitation shows, the incomplete mark names all empty fields, links go to the anchors.
+3. Partial: only the empty fields are named. Each hint rule fires on its case and not otherwise (unit tests).
+4. The three cards carry the three ids; every one of the six fields is in its group; the greeting preview follows typing.
+5. Status: live version shown; "not published yet" when none; the "saved after publish" line appears only on the proven case.
+6. Viewer: read-only facts, no Save, no edit hints. Save, undo, unsaved marker and suggestions behave as before (existing tests green).
+7. `make e2e E2E_ARGS='-g receptionist'` green (needs `make up`); updated only where labels/layout moved.
+8. Hebrew RTL and English, 390 and 1280 px, no horizontal scroll; phone screenshots in `tasks/evidence/T226/`.
+
+### Files likely touched
+`apps/web/src/components/receptionist-{settings,fields,profile}.tsx` (+ tests), `apps/web/src/business/receptionist-profile.ts`
+(+ test), `apps/web/messages/{he,en}.json`, `tests/e2e/receptionist-settings.spec.ts`, the page test if needed.
+
+### Tests
+Unit: summary, missing fields, each hint rule, the "saved after publish" proof (true, false, no live, review null).
+Component: profile in empty/partial/full/viewer; cards' ids; status in live/none. Existing receptionist tests stay green.
+
+### Risks, invariants and what to read first
+`docs/design-system.md`, `packages/ui`; no nested cards; no hard-coded strings. Hebrew wording is a draft for the
+owner: list every new string in the build log. Session rules: stop after the PR; do not merge, do not bring `main` in,
+do not edit `tasks/BOARD.md` or `HANDOFF.md`. Subagents on Opus or Sonnet, medium or high effort. Do not run `make verify`.
+
+### Questions for the owner
+None blocking; the Hebrew strings are drafts for them.
+
+### Owner approval
+Not needed (fast, `ui`).
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
