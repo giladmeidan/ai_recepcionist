@@ -46,9 +46,19 @@ In the setup's step "העדפות" there is a card that links to "הגדרות �
 you set how the receptionist speaks: tone, reply length, greeting, languages (Hebrew, English), topics she does not talk about and when she
 passes a customer to a person. Each save can be undone, and reaches customers at the next publish.
 
-- **"הצעה מתוך הראיון"** (owner and administrators): the setup agent reads what you wrote in the interview and suggests only the fields that
-  are still empty (one more model call, well under a cent). Nothing changes yet: the suggestion appears field by field beside the current
-  value, with your own words when you said something about it, and you approve it, edit and approve it, or reject it.
+- **"הצעה מהתיאור"** (T227, owner and administrators): in the box "תארו את המזכירה שאתם רוצים" write a few sentences ("אני רוצה
+  מזכירה נעימה ומקצועית, שעונה בקצרה. אם לקוח מתלונן, שתעביר אותו אלינו."), 2 to 2,000 characters, and press the button. The agent
+  reads only that text (one model call, well under a cent), not the interview. Nothing changes yet: the suggestion appears under the
+  box, a row for each field.
+- **"הצעה מתוך הראיון"**: the secondary button; the agent reads what you wrote in the interview and suggests only the fields that are
+  still empty.
+- **Reviewing a suggestion:** each row shows the field, where it came from ("מהתיאור שלכם" or "שיחת ההקמה"), what is written now (when
+  something is) beside what is proposed, and why. Choose אישור, עריכה (a control of that field opens, started from the suggestion) or
+  דחייה for each, then "שמירת ההחלטות". "אישור הכול" approves everything as suggested in one press; it is not offered when a field
+  would replace what is written now. A description can ask to replace a value (it needs your own words about that field): such a row
+  says so and has no choice until you make one. The model's own words are never shown, only your quote. What you reject is not
+  pushed at you again by a later press, unless you ask for it in new words. Approving a suggestion cannot be undone with "ביטול" (that
+  undoes only your own saves); change the field and save, or reject next time.
 - **"הצעה רגילה"**: if you said nothing about when to hand over or about topics to avoid, the suggestion holds a fixed text from the code
   ("כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים"), not a guess of the model. It is marked so.
   The same text appears when you did speak but the agent could not match its words to yours (code accepts a quote only if it is at least two
@@ -57,7 +67,8 @@ passes a customer to a person. Each save can be undone, and reaches customers at
   greeting that does not say she is digital (or claims to be a person) is left out. One suggestion runs at a time per business; a second press
   right after answers "busy" and nothing is asked.
 - If the agent has nothing to suggest (you have not said enough yet, or every field is filled or already waiting), the screen says so and writes
-  nothing. Without a key, or when the model fails, it says so, nothing is saved and you can press again.
+  nothing. Without a key the agent says it is not available (information: fill the settings in by hand); when the model fails, or the description is
+  empty or too long, it says so, keeps what you typed, nothing is saved and you can press again.
 - After publishing, try it in "שיחת ניסיון": a new chat opens with your greeting and answers in your tone, length and languages.
 
 The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).

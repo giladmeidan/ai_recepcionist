@@ -92,7 +92,7 @@ Not needed for design B (no `schema`, `security`, `paid` or scope change; the or
 
 ## Build log — written by `builder`
 
-**Step 1 (API) built; step 2 (web) and 3 (docs, runbook, design README) not started.** Branch `task/T227-describe-receptionist`, three commits.
+**Step 1 (API) built; step 2 (web) and 3 (docs) built, see "Steps 2 and 3" below.** Branch `task/T227-describe-receptionist`, three commits.
 
 **What now works.** `POST …/onboarding/preferences-suggestion` takes an optional `{description}` (2 to 2,000 chars after trim; the body is a parameter of the `read_suggestion` dependency so a bad one is 422 `validation_error` BEFORE the model is asked, no echo of the text). With one: one call on prompt `preferences-suggest-v3` reads `<owner_description>` alone; the row's `source_name` is `owner_description` (`DESCRIPTION_SOURCE`); no interview needed. Without one: the interview, as T211. `PreferencesSuggestion` gained `replaces` (the held fields the suggestion would change). `PreferencesOut` has a quote before every field (tone, reply_length, greeting new). `<held>` lists NAMES only (test: a held value never reaches the prompt).
 - `plan`: held field on the interview path is always `dropped: held`; on the description path only with a verified quote and another value (`held`, `same_as_held`); a default or an inference never touches a held field. `restricted` re-checks at write time (a field that became held meanwhile, with no quote, is dropped).
@@ -106,6 +106,31 @@ Not needed for design B (no `schema`, `security`, `paid` or scope change; the or
 **Hebrew strings added:** none (API only; the source label "מהתיאור שלכם" and the reason lines are step 2).
 
 **Commands (this worktree, local stack up):** `make lint` pass; `make typecheck` pass (mypy 215 files, tsc); `make imports` 21 kept, 0 broken; `make contracts` then `make contract-check` in sync; `make test` 2503 passed 1 skipped (pytest) + vitest 5/277/3735 passed; `make tenant-isolation` 1028 passed, 1 failed (my new test was missing from `NOT_PER_TABLE`; fixed, that guard and the new test pass on rerun; the whole stage not repeated); `make llm-replay` 35 passed 1 skipped; integration (not the whole stage, which was not run): `test_preferences` 28, `_cassettes` 3 pass 5 skip (pending), `_evals` 22, `test_suggestions`, `test_interview`, `test_conflicts`, `test_interview_evals`: 221 passed 5 skipped in all; `mypy tests/integration tests/tenant-isolation` clean.
+
+**Steps 2 and 3 (web, docs).** The card "הצעה מהסוכן" holds the description box ("הצעה מהתיאור", primary) and "הצעה מתוך הראיון" (secondary).
+An open suggestion is a row per field (name, source label, current beside proposed when held, code-built reason, three choices; inline edit
+with T226's own controls). One "שמירת ההחלטות" -> `decideFieldsAction` (`preferences-actions.ts`): all approved and whole = plain approve; all
+rejected = reject; else approve with `edited` = the stored row (hidden JSON of what the screen showed) plus chosen values; "אישור הכול" = plain
+approve, only when no field replaces a held value. `seen` guards. Decisions: (1) a field that replaces a held value starts with no choice and
+Save says "unchosen" (nothing sent); other fields start approved. (2) The press' "suggested" outcome is dropped once its suggestion is decided
+(T212 ux 3). (3) The typed description is kept through a failed press (React clears a sent form) and cleared by a successful one. (4) 503 is an
+info alert; 502 (any detail), 429, 403, 404, 422 (also checked before the call: empty/too long) and a lost network each have a word. (5) A
+mixed commit is source `owner`; approving is not undoable and the screen does not promise it. (6) Next runs server actions one at a time, so a
+save made during a slow press is enabled and succeeds, and runs when the press ends (e2e, 4 s scripted pause).
+Changes to T226's files: `receptionist-fields.tsx` only exports `ReplyLength` and `Languages` (no other change); `receptionist-settings.tsx` untouched.
+`source-line.tsx`: `SourceName` words `owner_description` as "מהתיאור שלכם" (T201's page too). The old "עריכה ואישור" link to T201's page is gone from
+this card (inline edit replaces it); the page itself stays. e2e: the no-model state is the action's answer rewritten in the test (the run's API
+always has a model); the scripted model gained the description path.
+Hebrew drafts (en mirrors): Sources.description מהתיאור שלכם; suggest: title הצעה מהסוכן, text, textReadOnly, describe.{label תארו את המזכירה שאתם
+רוצים, placeholder, hint, button הצעה מהתיאור, pending הסוכן קורא את התיאור…}, interviewText או הציעו לפי מה שסיפרתם בראיון, לשדות שעוד ריקים., done.*
+(no_interview and nothing_to_suggest reworded), problems.{model_failed, model_unavailable (manual editing works), descriptionEmpty, descriptionLong,
+invalid}; suggestion: hint, hintReadOnly, reason.{description לפי התיאור שכתבתם., interview, default טקסט רגיל, כי לא כתבתם על זה., replaces מחליף את מה
+שכתוב עכשיו, רק אם תאשרו.}, choiceLabel, choice.{אישור, עריכה, דחייה}, editLabel הערך שלכם: {field}, quote.{description מה שכתבתם בתיאור, interview},
+save שמירת ההחלטות, saving, approveAll אישור הכול, approvingAll, partly (ההחלטות נשמרו...), problems.{unchosen, editEmpty, invalid}. Removed: suggestion.{approve,
+edit,reject,approving,rejecting,partial,defaultHint,field}.
+Commands: `make lint`, `make typecheck`, `make build` pass; vitest (apps/web) 134 files, 3814 passed; `make e2e E2E_ARGS='-g receptionist'` 7 passed
+(Docker up). Not run: `make test`/`integration`/`tenant-isolation` (no API change in this step), no model call. Screenshots: `tasks/evidence/T227/`
+(described he 390/1280, en 1280, no-model he 390/1280, suggestion he 390/1280).
 
 ---
 
