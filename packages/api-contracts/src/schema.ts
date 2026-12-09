@@ -508,11 +508,15 @@ export interface paths {
         put?: never;
         /**
          * Suggest Preferences
-         * @description Ask the setup agent how the receptionist should speak, from the interview. One
-         *     model call; code checks every field. What is left becomes ONE open `interview`
-         *     suggestion of kind `preferences`, to approve, edit or reject like any other. With no
-         *     interview, or every field filled or covered, no model is asked and nothing is
-         *     written: `reason` says so. Owner and administrator.
+         * @description Ask the setup agent how the receptionist should speak: from the interview, or,
+         *     with a body `{"description": ...}` (2 to 2,000 characters), from the owner's own
+         *     description alone. One model call; code checks every field. What is left becomes ONE
+         *     open `interview` suggestion of kind `preferences`, to approve, edit or reject like
+         *     any other (from a description its `source_name` is `owner_description`, and a field
+         *     the Brain already holds may be in it only when the description asks for it in its
+         *     own words: `replaces`). With no interview and no description, or every field filled
+         *     or covered, no model is asked and nothing is written: `reason` says so. Owner and
+         *     administrator.
          */
         post: operations["suggest_preferences"];
         delete?: never;
@@ -1931,6 +1935,16 @@ export interface components {
             topics_to_avoid?: string | null;
         };
         /**
+         * PreferencesAsk
+         * @description The body of the press (T227), optional: with a `description` the suggestion is
+         *     made from it alone, without one from the interview. 2 to 2,000 characters after
+         *     trimming; a refusal names the field and never echoes the text.
+         */
+        PreferencesAsk: {
+            /** Description */
+            description?: string | null;
+        };
+        /**
          * PreferencesData
          * @description How the receptionist speaks and when it hands over. Nothing about a channel.
          */
@@ -2009,6 +2023,11 @@ export interface components {
              * @enum {string}
              */
             reason: "suggested" | "no_interview" | "all_set" | "nothing_to_suggest";
+            /**
+             * Replaces
+             * @default []
+             */
+            replaces: string[];
             /** Suggestion Id */
             suggestion_id?: string | null;
         };
@@ -5148,7 +5167,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PreferencesAsk"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
