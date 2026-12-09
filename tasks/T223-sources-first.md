@@ -116,6 +116,26 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
 
 ## Build log — written by `builder`
 
+**Step 1 (API, catalog, migration), builder, 2026-12-09.**
+- Built: `OnboardingState` = created, sources, discovery, review, ready (`FIRST = SOURCES`); `AskedIn` = discovery, settings; the
+  three `preferences.*` are `state: settings` (template and regenerated schema); `candidates_of` lost its `has_sources`
+  parameter and the `setup.sources` insertion and skips `settings`; coverage still counts 34. `setup.sources` is gone from
+  `prompts` (`SOURCES_QUESTION`, `TOPICS`) and `question.py` (a not-started business has no open question: `FIRST` asks nothing).
+- New `POST .../onboarding/session/sources` (`sessions.choose_sources`): `SELECT ... FOR UPDATE` where `state = 'sources'`
+  (refusal `not_started` / `stale`, as a move), `say_sources`, then the move, one transaction; body `StrictBool`, extra forbidden.
+  `say_sources` stays as the helper it calls (also seeded by `scripts/interview_evals.py`). `said.Plan.has_sources` and the write in
+  `interview._write` are gone; `Extraction.sources` is still parsed and ignored (prompts are step 3).
+- Migration `20261209120000_onboarding_sources_first.sql`: rewrite first (one CTE: update + audit insert), then check and default.
+  Audit rows by its own INSERT (actor null, `{from,to,migration:true}`), commented as the one exception to `record()`.
+  `updated_by` is cleared and `updated_at` moves on a moved session (my choice; the brief is silent).
+- Cassette: `interview_first.json` deleted and `PENDING_RECORDING = {FIRST}` (the gotcha's way: a file that exists while pending
+  fails). Its test's `Salon.play` now starts the session and answers the sources step first. No real call was made.
+- Tests: unit `test_onboarding_states`, new `test_onboarding_candidates`, `test_interview_said`; integration `test_onboarding`
+  (the action, its refusals, roles), `test_interview` (a `Rig.begin()` helper starts in discovery through the action; new check
+  that a turn never sets `has_sources`), new `test_onboarding_sources_first` (migration on a throwaway db, 7 old-state cases).
+- Not done in step 1, by design: web (its `tsc` fails on the contract types until step 2), prompts v7/v6, `scripts/interview_evals.py`
+  harness (still seeds through `start_session`, so it starts in `sources` until step 3), docs.
+
 ---
 
 ## Review — one round

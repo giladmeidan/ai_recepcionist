@@ -22,11 +22,11 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.brain.catalog import Tier, salon_catalog
+from aibos_api.modules.brain.catalog import AskedIn, Tier, salon_catalog
 from aibos_api.modules.brain.coverage import Coverage, Status, coverage
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import read_brain
-from aibos_api.modules.onboarding.prompts import SOURCES_QUESTION, Candidate
+from aibos_api.modules.onboarding.prompts import Candidate
 from aibos_api.modules.onboarding.sessions import OnboardingSession, get_session
 from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.proposals.review import open_suggestions
@@ -65,26 +65,24 @@ MAX_CANDIDATES = 3
 def candidates_of(
     ranked: Sequence[str],
     state: OnboardingState,
-    has_sources: bool | None,
     limit: int | None = MAX_CANDIDATES,
 ) -> list[Candidate]:
     """What the question may be about: the coverage's candidates that the session's
-    state asks (decision 7), at most `limit`. In discovery, until the owner says
-    whether they have a website or business documents, that question comes first
-    (decision 5)."""
+    state asks (decision 7), at most `limit`. Only `discovery` asks. A `settings`
+    requirement (how the receptionist speaks) is filled on its own screen and is never
+    a candidate, and neither is the question about sources: the owner answers that on
+    the sources step, through its own action (T223)."""
     catalog = salon_catalog()
-    found = [
+    return [
         Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)
         for rid in ranked
-        if catalog.requirement(rid).state.value == state.value
-    ]
-    if state == OnboardingState.DISCOVERY and has_sources is None:
-        found.insert(0, Candidate(SOURCES_QUESTION, False))
-    return found[:limit]
+        if catalog.requirement(rid).state != AskedIn.SETTINGS
+        and catalog.requirement(rid).state.value == state.value
+    ][:limit]
 
 
 def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
-    picks = candidates_of(found.candidates, setup.state, setup.has_sources, None)
+    picks = candidates_of(found.candidates, setup.state, None)
     return OnboardingStatus(
         percent=found.percent,
         done=found.done,

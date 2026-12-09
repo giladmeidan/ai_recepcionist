@@ -541,7 +541,7 @@ export interface paths {
         put?: never;
         /**
          * Start Onboarding
-         * @description Start the setup in `discovery`, or return the session that is already there.
+         * @description Start the setup in `sources`, or return the session that is already there.
          *     Safe to repeat.
          */
         post: operations["start_onboarding"];
@@ -566,6 +566,28 @@ export interface paths {
          *     the setup if it had not started. Safe to repeat.
          */
         post: operations["skip_requirement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/session/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Onboarding Sources
+         * @description The sources step's answer: whether the owner gave a website or files. Keeps it
+         *     and moves the setup to `discovery` in one step, only from `sources`. The one place
+         *     that writes `has_sources`. Owner and administrator.
+         */
+        post: operations["choose_onboarding_sources"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1755,7 +1777,7 @@ export interface components {
          * OnboardingState
          * @enum {string}
          */
-        OnboardingState: "created" | "discovery" | "sources" | "review" | "preferences" | "ready";
+        OnboardingState: "created" | "sources" | "discovery" | "review" | "ready";
         /**
          * OnboardingStatus
          * @description `percent` is rounded down: 100 means every requirement that applies is done.
@@ -1780,7 +1802,7 @@ export interface components {
         };
         /**
          * OpenQuestion
-         * @description `requirement`: a catalog id, or `setup.sources`. `text`: the reply's words when
+         * @description `requirement`: a catalog id. `text`: the reply's words when
          *     the question is the model's; null when the screen shows the catalog's hint.
          */
         OpenQuestion: {
@@ -2351,6 +2373,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * SourcesAnswer
+         * @description The owner's answer on the sources step: whether they gave a website or files
+         *     ("ממשיכים" with a source: true; "אין לי, נמשיך": false).
+         */
+        SourcesAnswer: {
+            /** Has Sources */
+            has_sources: boolean;
         };
         /**
          * StartConversationRequest
@@ -5443,6 +5474,95 @@ export interface operations {
             };
             /** @description Not there, or not the caller's (the same answer). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    choose_onboarding_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourcesAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description state_move_refused, and nothing was written; the detail's type says why: not_started, or stale (the setup is not in `sources`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

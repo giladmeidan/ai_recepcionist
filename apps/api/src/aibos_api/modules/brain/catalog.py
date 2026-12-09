@@ -10,7 +10,8 @@ ONE REQUIREMENT is one thing the receptionist should know:
 - `tier`: `critical` (the owner's decision 2: publishing warns while one is missing) or
   `useful`.
 - `group`: a category of the readiness meter, one of the template's `groups`.
-- `state`: the onboarding step that asks it (product plan 8.1).
+- `state`: where it is filled: the onboarding step that asks it (product plan 8.1), or
+  `settings`, the receptionist's settings screen, which the setup agent never asks.
 - `depends_on`: requirements that must be answered, or said to be none, before this one
   is asked. A dependency that does not apply makes this one not apply either.
 - `applies_if`: a named predicate (`Predicate`) or `field == value` on a one-row entry.
@@ -68,11 +69,13 @@ class Tier(StrEnum):
 
 
 class AskedIn(StrEnum):
-    """The onboarding states that ask questions, as `onboarding_sessions.state` names
-    them (product plan 8.1, lower case)."""
+    """Where a requirement is filled. `discovery` is the one onboarding state that asks
+    questions (`onboarding_sessions.state`, product plan 8.1, lower case). `settings` is
+    not a state: the requirement is filled on the receptionist's settings screen and the
+    setup agent never asks it (T223); coverage still counts it."""
 
     DISCOVERY = "discovery"
-    PREFERENCES = "preferences"
+    SETTINGS = "settings"
 
 
 class Check(StrEnum):

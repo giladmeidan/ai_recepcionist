@@ -10,10 +10,10 @@ A turn is short transactions with NO model call inside one (decision 8):
 (d) ONE write transaction, never cut by the deadline (it is checked before the write
     starts, and a cancel waits for the commit): what the owner said through the
     owner's path (`proposals.owner.say_facts`, `say_none`), what was inferred as
-    `interview` suggestions (`inferred.py`), whether they have a website or a price
-    list. Under the interview lock and only while the turn is still open. All of it
-    or nothing: a refused fact is counted and left out (decision 3); a failure of the
-    transaction itself writes nothing;
+    `interview` suggestions (`inferred.py`). Never `has_sources`: the sources step's
+    action writes it (T223). Under the interview lock and only while the turn is still
+    open. All of it or nothing: a refused fact is counted and left out (decision 3); a
+    failure of the transaction itself writes nothing;
 (e) coverage again, and the top three candidates of the session's state;
 (f) `interview-ask`, streamed: one question about one of them;
 (g) the ending (`messages.append_ending`): the reply, or a failure code, with what (d)
@@ -103,7 +103,7 @@ from aibos_api.modules.onboarding.said import (
     plan,
     shown_text,
 )
-from aibos_api.modules.onboarding.sessions import get_session, say_sources
+from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.onboarding.status import candidates_of, read_coverage
 from aibos_api.modules.proposals import owner
@@ -325,8 +325,6 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
-        if said.has_sources is not None:
-            await say_sources(session, turn.business_id, said.has_sources)
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
 
@@ -378,7 +376,7 @@ async def _next(
         setup = await get_session(session, turn.business_id)
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
-    picks = candidates_of(found.candidates, setup.state, setup.has_sources)
+    picks = candidates_of(found.candidates, setup.state)
     return brain, nones, setup.state, picks
 
 

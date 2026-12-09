@@ -25,10 +25,12 @@ at once, with an undo). A fact is said only when:
 
 Any other fact the model gives (no quote, a quote the message does not hold, a value
 the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
-in "מוח עסקי" (`inferred.py`), never an owner's row. A none or the answer about sources
-that is not said is dropped: there is no suggestion of a none. A phone none the message
-takes back ("אין לנו טלפון קווי, רק וואטסאפ": WhatsApp, a mobile or a cell named and not
-denied) is refused and counted (`takes_the_none_back`); every other none stands.
+in "מוח עסקי" (`inferred.py`), never an owner's row. A none that is not said is dropped:
+there is no suggestion of a none. The model's answer about sources
+(`extraction.sources`) is ignored: the owner's button on the sources step is the one
+writer of `has_sources`. A phone none the message takes back ("אין לנו טלפון קווי, רק
+וואטסאפ": WhatsApp, a mobile or a cell named and not denied) is refused and counted
+(`takes_the_none_back`); every other none stands.
 
 ONE ENTRY, ONE FACT (decision 2). The model may give a day or an entry in pieces; the
 said facts about one entry (its kind and match key) are merged, later fields over
@@ -351,7 +353,6 @@ class Plan:
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
     nones: list[SaidNoneFact] = field(default_factory=list)
-    has_sources: bool | None = None
     refused: int = 0
     hedged: int = 0
 
@@ -410,13 +411,8 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
                 out.refused += 1
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
-    sources = extraction.sources
-    if (
-        sources is not None
-        and is_verbatim(sources.quote, owner_text)
-        and not is_hedged(sources.quote, owner_text)
-    ):
-        out.has_sources = sources.has_sources
+    # `extraction.sources` is ignored: `has_sources` has one writer, the owner's press
+    # of a button on the sources step (`sessions.choose_sources`, T223).
     return out
 
 

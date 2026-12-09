@@ -50,10 +50,6 @@ ASK_PURPOSE = "interview_ask"
 EXTRACT_MAX_TOKENS = 6000
 ASK_MAX_TOKENS = 3000
 NOT_KNOWN = "not known"
-# The question before the owner says whether they have a website or business documents
-# (decision 5; T206 widened "a price list" to documents the owner can upload). Not a
-# catalog requirement: it fills `has_sources`, not the Brain.
-SOURCES_QUESTION = "setup.sources"
 NO_CANDIDATE = "none"
 WEEKDAYS = (
     "sunday",
@@ -337,11 +333,6 @@ TOPICS: dict[str, str] = {
     "faqs.any": "questions customers often ask, with their answers",
     "staff.any": "who works at the salon and what they do",
     "staff.specialties": "what each person on the team specialises in",
-    SOURCES_QUESTION: (
-        "whether the salon has a website or business documents (a price list, "
-        "policies, hours, as a PDF, Word or text file) that could be read "
-        "later, so that the questions they answer come last"
-    ),
 }
 
 # --- the data part --------------------------------------------------------------------

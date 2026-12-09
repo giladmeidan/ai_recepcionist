@@ -1,10 +1,10 @@
 {
   "$defs": {
     "AskedIn": {
-      "description": "The onboarding states that ask questions, as `onboarding_sessions.state` names\nthem (product plan 8.1, lower case).",
+      "description": "Where a requirement is filled. `discovery` is the one onboarding state that asks\nquestions (`onboarding_sessions.state`, product plan 8.1, lower case). `settings` is\nnot a state: the requirement is filled on the receptionist's settings screen and the\nsetup agent never asks it (T223); coverage still counts it.",
       "enum": [
         "discovery",
-        "preferences"
+        "settings"
       ],
       "title": "AskedIn",
       "type": "string"

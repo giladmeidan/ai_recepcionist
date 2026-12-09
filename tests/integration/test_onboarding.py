@@ -38,6 +38,7 @@ DB_PREFIX = "t203s_"
 SESSION = "/onboarding/session"
 MOVE = "/onboarding/session/state"
 SKIP = "/onboarding/session/skip"
+SOURCES = "/onboarding/session/sources"
 STATUS = "/onboarding-status"
 STORED = [s for s in OnboardingState if s != OnboardingState.CREATED]
 
@@ -84,8 +85,8 @@ async def test_before_the_start_the_session_is_created_and_starting_twice_gives_
     first = (await salon.call("POST", SESSION, ok=200)).json()
     second = (await salon.call("POST", SESSION, ok=200)).json()
     assert first == second == (await salon.call("GET", SESSION, ok=200)).json()
-    assert first["state"] == "discovery" and first["started_at"] is not None
-    assert salon.events() == [("onboarding.started", {"state": "discovery"})]
+    assert first["state"] == "sources" and first["started_at"] is not None
+    assert salon.events() == [("onboarding.started", {"state": "sources"})]
 
 
 async def test_two_starts_at_once_make_one_session_and_one_event(salon: Salon) -> None:
@@ -95,7 +96,7 @@ async def test_two_starts_at_once_make_one_session_and_one_event(salon: Salon) -
     assert [a.status_code for a in answers] == [200, 200]
     assert answers[0].json() == answers[1].json()
     assert len(salon.rows("onboarding_sessions")) == 1
-    assert salon.events() == [("onboarding.started", {"state": "discovery"})]
+    assert salon.events() == [("onboarding.started", {"state": "sources"})]
 
 
 @pytest.mark.parametrize(
@@ -128,11 +129,11 @@ async def test_a_move_from_a_state_it_is_not_in_or_before_the_start_is_refused(
     salon: Salon,
 ) -> None:
     D, S, R = (OnboardingState(s) for s in ("discovery", "sources", "review"))
-    nothing = await salon.call("POST", MOVE, move(D, S))
+    nothing = await salon.call("POST", MOVE, move(S, D))
     assert refused(nothing) == (409, "state_move_refused", [([], "not_started")])
     at(salon, R)
     before = written(salon)
-    stale = await salon.call("POST", MOVE, move(D, S))
+    stale = await salon.call("POST", MOVE, move(S, D))
     assert refused(stale) == (409, "state_move_refused", [([], "stale")])
     assert written(salon) == before
 
@@ -143,6 +144,9 @@ async def test_a_body_with_an_unknown_state_or_field_is_a_422(salon: Salon) -> N
         {"from_state": "discovery", "to_state": "launch"},
         {"from_state": "discovery", "to_state": "sources", "by": "model"},
         {"to_state": "sources"},
+        # T223: `preferences` is no state any more, as a source or a target.
+        {"from_state": "review", "to_state": "preferences"},
+        {"from_state": "preferences", "to_state": "ready"},
     ):
         answer = await salon.call("POST", MOVE, body)
         assert answer.status_code == 422, body
@@ -164,7 +168,7 @@ async def wait_for_a_row_waiter(target: Target) -> None:
 
 
 @pytest.mark.parametrize(
-    "second", [OnboardingState.PREFERENCES, OnboardingState.DISCOVERY], ids=str
+    "second", [OnboardingState.SOURCES, OnboardingState.DISCOVERY], ids=str
 )
 async def test_two_moves_at_once_from_one_state_one_applies(
     salon: Salon, monkeypatch: pytest.MonkeyPatch, second: OnboardingState
@@ -184,7 +188,7 @@ async def test_two_moves_at_once_from_one_state_one_applies(
 
     monkeypatch.setattr(onboarding_sessions, "record", gated)
     one = asyncio.create_task(
-        salon.call("POST", MOVE, move(review, OnboardingState.PREFERENCES))
+        salon.call("POST", MOVE, move(review, OnboardingState.READY))
     )
     await asyncio.wait_for(entered.wait(), 5)
     two = asyncio.create_task(salon.call("POST", MOVE, move(review, second)))
@@ -193,10 +197,100 @@ async def test_two_moves_at_once_from_one_state_one_applies(
     first, other = await asyncio.wait_for(asyncio.gather(one, two), 10)
     assert first.status_code == 200, first.text
     assert refused(other) == (409, "state_move_refused", [([], "stale")])
-    assert (await salon.call("GET", SESSION, ok=200)).json()["state"] == "preferences"
+    assert (await salon.call("GET", SESSION, ok=200)).json()["state"] == "ready"
     assert salon.events() == [
-        ("onboarding.state_moved", {"from": "review", "to": "preferences"})
+        ("onboarding.state_moved", {"from": "review", "to": "ready"})
     ]
+
+
+# --- T223: the sources step's one action ---------------------------------------------
+
+SOURCES_TO_DISCOVERY = (
+    "onboarding.state_moved",
+    {"from": "sources", "to": "discovery"},
+)
+
+
+@pytest.mark.parametrize("answer", [False, True], ids=["none", "has"])
+async def test_the_sources_action_sets_has_sources_and_moves_to_discovery_once(
+    salon: Salon, answer: bool
+) -> None:
+    await salon.call("POST", SESSION, ok=200)
+    done = (await salon.call("POST", SOURCES, {"has_sources": answer}, ok=200)).json()
+    assert (done["state"], done["has_sources"]) == ("discovery", answer)
+    assert (await salon.call("GET", SESSION, ok=200)).json() == done
+    assert salon.events() == [
+        ("onboarding.started", {"state": "sources"}),
+        ("onboarding.sources_said", {"has_sources": answer}),
+        SOURCES_TO_DISCOVERY,
+    ]
+    status = (await salon.call("GET", STATUS, ok=200)).json()
+    assert (
+        status["candidates"][0:1] != [] and "setup.sources" not in status["candidates"]
+    )
+    assert not [c for c in status["candidates"] if c.startswith("preferences.")]
+
+
+async def test_an_answer_the_session_already_holds_writes_only_the_move(
+    salon: Salon,
+) -> None:
+    at(salon, OnboardingState.SOURCES)
+    salon.target.sql(
+        "update public.onboarding_sessions set has_sources = true "
+        f"where business_id = '{salon.id}'"
+    )
+    await salon.call("POST", SOURCES, {"has_sources": True}, ok=200)
+    assert salon.events() == [SOURCES_TO_DISCOVERY]
+
+
+@pytest.mark.parametrize(
+    "state", [OnboardingState.DISCOVERY, OnboardingState.REVIEW, OnboardingState.READY]
+)
+async def test_the_sources_action_outside_sources_is_stale_and_writes_nothing(
+    salon: Salon, state: OnboardingState
+) -> None:
+    at(salon, state)
+    before = written(salon)
+    answer = await salon.call("POST", SOURCES, {"has_sources": False})
+    assert refused(answer) == (409, "state_move_refused", [([], "stale")])
+    assert written(salon) == before
+
+
+async def test_the_sources_action_before_the_start_is_not_started(
+    salon: Salon,
+) -> None:
+    answer = await salon.call("POST", SOURCES, {"has_sources": False})
+    assert refused(answer) == (409, "state_move_refused", [([], "not_started")])
+    assert written(salon) == ([], [])
+
+
+async def test_a_bad_sources_body_is_a_422_and_writes_nothing(salon: Salon) -> None:
+    at(salon, OnboardingState.SOURCES)
+    before = written(salon)
+    for body in (
+        {},
+        {"has_sources": None},
+        {"has_sources": "true"},
+        {"has_sources": 1},
+        {"has_sources": True, "to_state": "review"},
+    ):
+        answer = await salon.call("POST", SOURCES, body)
+        assert answer.status_code == 422, body
+    assert written(salon) == before
+
+
+async def test_two_sources_answers_at_once_one_applies(salon: Salon) -> None:
+    at(salon, OnboardingState.SOURCES)
+    one, two = await asyncio.gather(
+        salon.call("POST", SOURCES, {"has_sources": True}),
+        salon.call("POST", SOURCES, {"has_sources": False}),
+    )
+    codes = sorted([one.status_code, two.status_code])
+    assert codes == [200, 409]
+    loser = one if one.status_code == 409 else two
+    assert refused(loser) == (409, "state_move_refused", [([], "stale")])
+    moved = [e for e in salon.events() if e[0] == "onboarding.state_moved"]
+    assert moved == [SOURCES_TO_DISCOVERY]
 
 
 # --- step 4: "לא עכשיו" ------------------------------------------------------------
@@ -207,7 +301,7 @@ async def test_a_skip_is_kept_once_with_one_event_and_starts_the_setup(
 ) -> None:
     street = {"requirement": "location.street"}
     first = (await salon.call("POST", SKIP, street, ok=200)).json()
-    assert first["state"] == "discovery" and first["skipped"] == ["location.street"]
+    assert first["state"] == "sources" and first["skipped"] == ["location.street"]
     again = (await salon.call("POST", SKIP, street, ok=200)).json()
     assert again == first
     city = (
@@ -215,7 +309,7 @@ async def test_a_skip_is_kept_once_with_one_event_and_starts_the_setup(
     ).json()
     assert city["skipped"] == ["location.street", "location.city"]
     assert salon.events() == [
-        ("onboarding.started", {"state": "discovery"}),
+        ("onboarding.started", {"state": "sources"}),
         ("onboarding.skipped", {"requirement": "location.street"}),
         ("onboarding.skipped", {"requirement": "location.city"}),
     ]
@@ -242,9 +336,9 @@ async def test_a_skip_of_what_is_not_a_requirement_is_a_422_and_writes_nothing(
 async def test_the_status_names_what_the_agent_may_ask_in_the_step(
     salon: Salon,
 ) -> None:
-    """Nothing before the start; the website question first in discovery; then all
-    the step's candidates, ranked, a skipped one last; nothing in review, which asks
-    nothing."""
+    """Nothing before the start or on the sources step; in discovery all the step's
+    candidates, ranked, a skipped one last, never `setup.sources` nor a `preferences.*`
+    (T223); nothing in review, which asks nothing."""
 
     async def candidates() -> list[str]:
         found: list[str] = (await salon.call("GET", STATUS, ok=200)).json()[
@@ -253,21 +347,22 @@ async def test_the_status_names_what_the_agent_may_ask_in_the_step(
         return found
 
     assert await candidates() == []
-    at(salon, OnboardingState.DISCOVERY)
-    assert (await candidates())[0] == "setup.sources"
-    salon.target.sql(
-        "update public.onboarding_sessions set has_sources = false "
-        f"where business_id = '{salon.id}'"
+    at(salon, OnboardingState.SOURCES)
+    assert await candidates() == []
+    await salon.call(
+        "POST", MOVE, move(OnboardingState.SOURCES, OnboardingState.DISCOVERY), ok=200
     )
     first = await candidates()
     assert first[0] == "location.city" and len(first) > 3
-    assert "preferences.greeting" not in first  # another step's
+    assert "setup.sources" not in first
+    assert not [
+        c for c in first if c.startswith("preferences.")
+    ]  # the settings screen's
     await salon.call("POST", SKIP, {"requirement": "location.city"}, ok=200)
     later = await candidates()
     assert later[0] != "location.city" and later[-1] == "location.city"
-    for one, two in (("discovery", "sources"), ("sources", "review")):
-        step = move(OnboardingState(one), OnboardingState(two))
-        await salon.call("POST", MOVE, step, ok=200)
+    step = move(OnboardingState.DISCOVERY, OnboardingState.REVIEW)
+    await salon.call("POST", MOVE, step, ok=200)
     assert await candidates() == []
 
 
@@ -528,14 +623,16 @@ async def test_every_member_reads_and_only_owner_and_administrator_start_or_move
     assert status["percent"] == 0 and status["done"] == 0
     writes = role in ("owner", "administrator")
     start = await member.call("POST", SESSION)
+    chose = await member.call("POST", SOURCES, {"has_sources": True})
     step = await member.call(
-        "POST", MOVE, move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)
+        "POST", MOVE, move(OnboardingState.DISCOVERY, OnboardingState.REVIEW)
     )
     put_off = await member.call("POST", SKIP, {"requirement": "location.street"})
     if writes:
-        assert (start.status_code, step.status_code, put_off.status_code) == (200,) * 3
+        answers = (start, chose, step, put_off)
+        assert [a.status_code for a in answers] == [200] * 4
         return
-    for answer in (start, step, put_off):
+    for answer in (start, chose, step, put_off):
         assert refused(answer) == (403, "forbidden", [])
     assert written(member) == ([], [])
 
@@ -548,7 +645,8 @@ async def test_a_stranger_gets_404_and_a_caller_signed_out_401(
     calls = [
         ("GET", SESSION, None),
         ("POST", SESSION, None),
-        ("POST", MOVE, move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)),
+        ("POST", MOVE, move(OnboardingState.SOURCES, OnboardingState.DISCOVERY)),
+        ("POST", SOURCES, {"has_sources": True}),
         ("POST", SKIP, {"requirement": "location.street"}),
         ("GET", STATUS, None),
     ]

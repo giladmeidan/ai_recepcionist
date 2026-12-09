@@ -5,16 +5,16 @@ the extraction (`<last_question>`), so the model is told the question the owner 
 The rules, in order:
 
 - no candidate in the session's step: there is no open question (None);
-- the setup has not started: the step it will start in (`discovery`);
+- the setup has not started: the step it will start in (`FIRST`, `sources`, which asks
+  nothing, so there is no question);
 - the last REPLY's requirement, with its text, while that requirement is still a
   candidate of the step and the session has not changed since the reply (a "לא עכשיו",
-  a move of step, the answer about sources): the owner answers that. A reply that fell
+  a move of step): the owner answers that. A reply that fell
   back has no text: the screen shows the catalog's hint for its requirement, and the
   model is told its topic (`prompt_line`);
 - a failed turn changes nothing: the question is the one that turn was answering;
 - else (no reply yet, a skip or a move since, the asked requirement answered or gone
-  from the step): the step's FIRST candidate, with no text. Before the first answer that
-  is `setup.sources` (decision 5).
+  from the step): the step's FIRST candidate, with no text.
 """
 
 import datetime
@@ -27,12 +27,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.onboarding.prompts import TOPICS
 from aibos_api.modules.onboarding.sessions import changed_at, get_session
-from aibos_api.modules.onboarding.states import OnboardingState
+from aibos_api.modules.onboarding.states import FIRST, OnboardingState
 from aibos_api.modules.onboarding.status import candidates_of, read_coverage
 
 
 class OpenQuestion(BaseModel):
-    """`requirement`: a catalog id, or `setup.sources`. `text`: the reply's words when
+    """`requirement`: a catalog id. `text`: the reply's words when
     the question is the model's; null when the screen shows the catalog's hint."""
 
     model_config = ConfigDict(frozen=True)
@@ -74,8 +74,8 @@ async def read_open_question(
     setup = await get_session(session, business_id)
     state = setup.state
     if state == OnboardingState.CREATED:
-        state = OnboardingState.DISCOVERY
-    picks = candidates_of(found.candidates, state, setup.has_sources, None)
+        state = FIRST
+    picks = candidates_of(found.candidates, state, None)
     return open_question(
         last, [p.id for p in picks], await changed_at(session, business_id)
     )

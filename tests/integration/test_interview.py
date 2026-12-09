@@ -44,7 +44,6 @@ from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
     ASK_VERSION,
     EXTRACT_VERSION,
-    SOURCES_QUESTION,
     TOPICS,
 )
 from aibos_api.modules.proposals import owner
@@ -141,11 +140,26 @@ class Rig:
         who = user or self.salon.user.id
         return lambda: scope(self.sessions, who)
 
+    async def begin(self) -> None:
+        """The setup, in `discovery`: started, and the sources step answered (nothing
+        to read) as the owner's button does (T223). The interview asks nothing in
+        `sources`, and its turn never writes `has_sources`."""
+        state = self.salon.target.sql(
+            "select state from public.onboarding_sessions "
+            f"where business_id = '{self.salon.id}'"
+        )
+        if not state:
+            await self.salon.call("POST", "/onboarding/session", ok=200)
+        if state in ([], ["sources"]):
+            body = {"has_sources": False}
+            await self.salon.call("POST", "/onboarding/session/sources", body, ok=200)
+
     async def turn(
         self, text: str, *script: Any, key: uuid.UUID | None = None, **kw: Any
     ) -> InterviewTurn:
         for item in script:
             self.model.add(item)
+        await self.begin()
         return await run_turn(
             self.scope(), self.model, self.salon.id, key or uuid.uuid4(), text, **kw
         )
@@ -191,9 +205,7 @@ async def test_what_the_owner_said_is_theirs_with_the_quote_and_each_undo_restor
         ("אין מקדמה", extracted([DEPOSIT_FACT])),
         (
             "אין לנו אתר",
-            extracted(
-                nones=[NO_SITE], sources={"has_sources": False, "quote": "אין לנו אתר"}
-            ),
+            extracted(nones=[NO_SITE]),
         ),
     ):
         bytes_before.append(await compiled(salon, rig.sessions))
@@ -230,7 +242,10 @@ async def test_what_the_owner_said_is_theirs_with_the_quote_and_each_undo_restor
     assert price.reply == "באיזו עיר נמצא הסלון?"
     events = [e[0] for e in salon.events()]
     assert events.count("brain_entry.created") == 8
-    assert "brain_none.recorded" in events and "onboarding.sources_said" in events
+    # `has_sources` is the sources step's: the turn that says "no site" never writes it.
+    assert (
+        "brain_none.recorded" in events and events.count("onboarding.sources_said") == 1
+    )
     assert salon.target.sql(
         f"select has_sources from public.onboarding_sessions "
         f"where business_id = '{salon.id}'"
@@ -398,7 +413,8 @@ async def test_a_refused_question_falls_back_and_keeps_the_answer(
     heard = Heard()
     turn = await rig.turn(PRICE, extracted([PRICE_FACT]), question, sink=heard)
     assert (turn.state, turn.reply, turn.fallback) == ("replied", None, code)
-    assert turn.asked == SOURCES_QUESTION  # the first candidate
+    # The first candidate: the follow-up of the price just said (its duration).
+    assert turn.asked == "services.durations"
     assert turn.failure_code is None and len(turn.changes) == 1
     assert rig.salon.rows("services") != []
     assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
@@ -456,7 +472,11 @@ async def test_a_write_that_fails_half_way_writes_nothing(
     assert (turn.state, turn.failure_code) == ("failed", "internal_error")
     assert (turn.changes, turn.nones) == ([], [])
     assert (rig.brain_rows(), rig.proposals()) == before[:2]
-    assert [e[0] for e in rig.salon.events()] == ["onboarding.started"]
+    assert [e[0] for e in rig.salon.events()] == [
+        "onboarding.started",
+        "onboarding.sources_said",
+        "onboarding.state_moved",
+    ]
 
 
 async def test_a_refused_fact_is_counted_and_the_turn_still_replies(rig: Rig) -> None:
@@ -474,11 +494,11 @@ async def test_a_pick_outside_the_candidates_falls_back_to_the_first(rig: Rig) -
         "היי", extracted(), asked(asks="policies.pets", text="יש חיות?"), sink=heard
     )
     assert (turn.reply, turn.fallback) == (None, "off_list")
-    assert turn.asked == SOURCES_QUESTION  # has_sources is not known yet
+    assert turn.asked == "location.city"
     assert heard.texts == []
     asked_request = rig.model.requests[-1]
     body = asked_request.messages[0].content
-    assert isinstance(body, str) and f"- {SOURCES_QUESTION}:" in body
+    assert isinstance(body, str) and "- location.city:" in body
 
 
 async def test_a_repeated_key_returns_the_stored_turn_and_asks_no_model(
@@ -530,11 +550,9 @@ async def test_sources_and_skipped_requirements_change_the_candidates(
 ) -> None:
     salon = rig.salon
     await rig.turn("היי", extracted(), asked())
-    assert candidates_sent(rig)[0] == SOURCES_QUESTION
-    said = {"has_sources": False, "quote": "אין לנו אתר"}
-    await rig.turn("אין לנו אתר", extracted(sources=said), asked())
     no_sources = candidates_sent(rig)
-    assert SOURCES_QUESTION not in no_sources and no_sources[0] == "location.city"
+    assert "setup.sources" not in no_sources and no_sources[0] == "location.city"
+    assert not [c for c in no_sources if c.startswith("preferences.")]
     # With a source, what a source usually answers comes last; skipped, last of all.
     salon.target.sql(
         "update public.onboarding_sessions set has_sources = true, "
@@ -549,8 +567,7 @@ async def test_sources_and_skipped_requirements_change_the_candidates(
 async def test_a_service_just_named_is_followed_up_with_its_price(rig: Rig) -> None:
     """The first eval run asked Sunday's hours after an add-on was named without a
     price: the group the answer touched now comes first."""
-    said = {"has_sources": False, "quote": "אין לנו אתר"}
-    await rig.turn("אין לנו אתר", extracted(sources=said), asked())
+    await rig.turn("היי", extracted(), asked())
     assert candidates_sent(rig)[0] == "location.city"
     mask = fact("service", "תוספת של מסכה לשיער", name="מסכה לשיער")
     turn = await rig.turn(
@@ -600,6 +617,9 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
             mine = Salon(http, throwaway, auth_users[0], "owner")
+            await mine.call("POST", "/onboarding/session", ok=200)
+            sources = {"has_sources": False}
+            await mine.call("POST", "/onboarding/session/sources", sources, ok=200)
             body = {"message_key": str(uuid.uuid4()), "text": PRICE}
             answer = await mine.call("POST", MESSAGES, body, ok=200)
             events = parse(answer.text)
@@ -622,7 +642,7 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
                 assert (await reader.call("GET", MESSAGES, ok=200)).json() == {
                     "turns": [],
                     "running": False,
-                    "open_question": {"requirement": SOURCES_QUESTION, "text": None},
+                    "open_question": None,  # not started: the sources step asks nothing
                 }
             url = f"/v1/businesses/{mine.id}{MESSAGES}"
             stranger = await http.post(url, json=body, headers=bearer(auth_users[1]))
@@ -692,26 +712,29 @@ async def open_question(rig: Rig) -> Any:
     return (await rig.salon.call("GET", MESSAGES, ok=200)).json()["open_question"]
 
 
-NO_SOURCES = {"has_sources": False, "quote": "אין לנו אתר"}
-
-
-async def test_a_bare_answer_is_read_against_the_sources_question(rig: Rig) -> None:
-    assert await open_question(rig) == {"requirement": SOURCES_QUESTION, "text": None}
+async def test_a_bare_answer_is_read_against_the_first_candidate_and_never_sets_sources(
+    rig: Rig,
+) -> None:
+    await rig.begin()
+    assert await open_question(rig) == {"requirement": "location.city", "text": None}
     said = {"has_sources": True, "quote": "כן"}
     turn = await rig.turn("כן", extracted(sources=said), asked())
     assert turn.state == "replied"
-    assert TOPICS[SOURCES_QUESTION] in last_question_sent(rig)
+    assert TOPICS["location.city"] in last_question_sent(rig)
+    # T223: the model's reading of "yes, we have a website" is ignored; the sources
+    # step's answer ("אין לי", false) stands and writes nothing again.
     assert rig.salon.target.sql(
         "select has_sources from public.onboarding_sessions "
         f"where business_id = '{rig.salon.id}'"
-    ) == ["t"]
+    ) == ["f"]
+    assert [e[0] for e in rig.salon.events()].count("onboarding.sources_said") == 1
 
 
 async def test_after_a_fallback_the_answer_is_read_against_its_requirement(
     rig: Rig,
 ) -> None:
     two = asked(text="באיזו עיר? ומה הטלפון?")
-    first = await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), two)
+    first = await rig.turn("אין לנו אתר", extracted(), two)
     assert (first.fallback, first.asked) == ("two_questions", "location.city")
     assert await open_question(rig) == {"requirement": "location.city", "text": None}
     await rig.turn("חיפה", extracted(), asked())
@@ -721,7 +744,7 @@ async def test_after_a_fallback_the_answer_is_read_against_its_requirement(
 async def test_after_not_now_the_next_answer_is_read_against_the_first_candidate(
     rig: Rig,
 ) -> None:
-    await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), asked())
+    await rig.turn("אין לנו אתר", extracted(), asked())
     city = {"requirement": "location.city", "text": "באיזו עיר נמצא הסלון?"}
     assert await open_question(rig) == city
     await rig.turn("רגע", extracted(), asked())
@@ -734,7 +757,7 @@ async def test_after_not_now_the_next_answer_is_read_against_the_first_candidate
 
 
 async def test_after_a_step_move_the_question_is_the_step_s_first(rig: Rig) -> None:
-    await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), asked())
+    await rig.turn("אין לנו אתר", extracted(), asked())
     state = "/onboarding/session/state"
     forward = {"from_state": "discovery", "to_state": "sources"}
     await rig.salon.call("POST", state, forward, ok=200)
