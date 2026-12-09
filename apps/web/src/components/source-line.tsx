@@ -2,6 +2,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
 import type { Origin } from "../api/proposals";
 import type { Source } from "../business/entries";
+import { DESCRIPTION_SOURCE } from "../business/receptionist-view";
 import { placeOf } from "../sources/view";
 import { QUOTE_SUMMARY } from "./overview-parts";
 
@@ -17,9 +18,12 @@ export type Found = Pick<
 
 const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-// "The website · salon.example".
+// "The website · salon.example". A suggestion the agent made from the owner's own description of the receptionist
+// (T227) carries a fixed code in `source_name`; it is worded here, so every screen that names a source says it the same
+// way: "from your description".
 export function SourceName({ source, source_name }: Pick<Found, "source" | "source_name">) {
   const t = useTranslations("Sources");
+  if (source === "interview" && source_name === DESCRIPTION_SOURCE) return <>{t("description")}</>;
   return (
     <>
       {t(source)}

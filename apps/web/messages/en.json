@@ -421,6 +421,7 @@
     "you": "You",
     "website": "The website",
     "file": "A file",
+    "description": "From your description",
     "interview": "The setup chat",
     "edited": {
       "website": "Edited by you, originally from the website",
@@ -1392,51 +1393,80 @@
       "hint": "Subjects you don't want the receptionist to discuss, for example medical advice or recommending other businesses. This isn't the place for rules about prices or the business's data: those are in the Business Brain."
     },
     "suggest": {
-      "title": "Suggestion from the interview",
-      "text": "The agent reads what you told it in the interview and suggests values for the fields that are still empty. Nothing changes until you approve.",
-      "textReadOnly": "The agent can suggest values from the interview. Only owners and administrators can ask for a suggestion and approve it.",
+      "title": "Suggestion from the agent",
+      "text": "Tell the agent how you want the receptionist to be, and it suggests values for the fields. Nothing changes until you approve.",
+      "textReadOnly": "The agent can suggest values from a description or from the interview. Only owners and administrators can ask for a suggestion and approve it.",
+      "describe": {
+        "label": "Describe the receptionist you want",
+        "placeholder": "For example: I want a pleasant, professional receptionist who answers briefly. If a customer complains, she should pass them to us.",
+        "hint": "A few sentences, up to 2,000 characters. The agent reads only what you write here, and nothing changes without your approval.",
+        "button": "Suggest from the description",
+        "pending": "The agent is reading the description…"
+      },
+      "interviewText": "Or suggest from what you told the agent in the interview, for the fields that are still empty.",
       "button": "Suggest from the interview",
       "pending": "The agent is reading the interview…",
       "done": {
         "suggested": "There is a new suggestion. It's shown below, and nothing has changed yet.",
-        "no_interview": "You haven't told the agent enough in the interview yet. Talk to the setup agent and try again.",
+        "no_interview": "You haven't told the agent enough in the interview yet. Talk to the setup agent and try again, or describe the receptionist in the box above.",
         "no_interview_link": "Go to the setup agent",
         "all_set": "Every field is already filled in, or has a suggestion waiting. There is nothing to suggest.",
-        "nothing_to_suggest": "The agent found nothing in the interview to suggest."
+        "nothing_to_suggest": "The agent found nothing to suggest."
       },
       "problems": {
-        "model_failed": "The agent couldn't read the interview just now. Nothing was saved, and you can try again.",
-        "model_unavailable": "The agent isn't available right now. Nothing was saved.",
+        "model_failed": "The agent couldn't read it just now. Nothing was saved, and you can try again.",
+        "model_unavailable": "The agent isn't available right now, so a suggestion can't be made. You can fill in the settings yourself below, and saving works as usual.",
         "busy": "The agent is already preparing a suggestion for this business. Wait a moment and try again.",
         "forbidden": "You don't have permission to ask for a suggestion. Only owners and administrators can.",
         "gone": "We couldn't find the business, so nothing was saved.",
         "unavailable": "The service isn't available right now. Try again in a moment.",
-        "generic": "That didn't work. Try again."
+        "generic": "That didn't work. Try again.",
+        "descriptionEmpty": "Write a few words about the receptionist you want, then ask for a suggestion.",
+        "descriptionLong": "The description is too long. Up to 2,000 characters.",
+        "invalid": "The description wasn't accepted. Write between 2 and 2,000 characters and try again."
       }
     },
     "suggestion": {
       "title": "The agent's suggestion",
-      "hint": "What the agent suggested for the fields that are still empty. Approve it, edit and approve, or reject it.",
-      "hintReadOnly": "What the agent suggested. Only owners and administrators can approve or reject.",
+      "hint": "For each field choose approve, edit or reject, then save your decisions. Nothing changes until you save.",
+      "hintReadOnly": "What the agent suggested. Only owners and administrators can decide on it.",
       "count": "{count, plural, one {# suggestion waiting} other {# suggestions waiting}}",
       "fieldsLabel": "The fields in the suggestion",
-      "field": "Field",
       "current": "Written now",
       "proposed": "Suggested",
       "default": "Standard suggestion",
-      "defaultHint": "A standard text, added because you didn't speak of this in the interview. You can edit it before approving.",
-      "quote": "What you said in the interview",
+      "reason": {
+        "description": "Based on the description you wrote.",
+        "interview": "Based on what you said in the interview.",
+        "default": "A standard text, because you didn't write about this.",
+        "replaces": "Replaces what is written now, only if you approve."
+      },
+      "choiceLabel": "What to do with the suggestion for {field}",
+      "choice": {
+        "approve": "Approve",
+        "edit": "Edit",
+        "reject": "Reject"
+      },
+      "editLabel": "Your value: {field}",
+      "quote": {
+        "description": "What you wrote in the description",
+        "interview": "What you said in the interview"
+      },
+      "save": "Save decisions",
+      "saving": "Saving…",
+      "approveAll": "Approve all",
+      "approvingAll": "Approving…",
       "settle": "This suggestion differs from another one. The two are settled in the Business Brain.",
       "settleLink": "Settle it in the Business Brain",
-      "approve": "Approve",
-      "edit": "Edit and approve",
-      "reject": "Reject",
-      "approving": "Approving…",
-      "rejecting": "Rejecting…",
-      "partial": "The suggestion is missing a detail, so you can only edit and approve it, or reject it.",
       "approved": "The suggestion was approved. It is in the settings now, and reaches customers at the next publish.",
+      "partly": "Your decisions were saved. What you approved is in the settings now and reaches customers at the next publish; what you rejected did not change.",
       "rejected": "The suggestion was rejected. Nothing changed in the settings.",
-      "decided": "This suggestion was already handled, so there is nothing to do with it."
+      "decided": "This suggestion was already handled, so there is nothing to do with it.",
+      "problems": {
+        "unchosen": "For each field choose approve, edit or reject, then save.",
+        "editEmpty": "A field you chose to edit was left empty. Write a value in it, or choose reject.",
+        "invalid": "One of the values isn't valid, maybe because it is too long. Fix it and try again."
+      }
     },
     "fields": {
       "tone": "Tone",

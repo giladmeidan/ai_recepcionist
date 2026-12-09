@@ -28,8 +28,10 @@ vi.mock("react", async (original) => ({
   // The component asks for the button's state first and the decision's second.
   useActionState: () => [dom.calls++ % 2 === 0 ? dom.asked : dom.decided, "ACTION"],
 }));
-vi.mock("../business/preferences-actions", () => ({ suggestPreferencesAction: vi.fn() }));
-vi.mock("../business/suggestion-actions", () => ({ decideAction: vi.fn() }));
+vi.mock("../business/preferences-actions", () => ({
+  suggestPreferencesAction: vi.fn(),
+  decideFieldsAction: vi.fn(),
+}));
 
 import { ReceptionistSuggestions } from "./receptionist-suggestions";
 
@@ -67,6 +69,11 @@ describe("the focus lands on the outcome", () => {
     [{ status: "done", reason: "suggested" }, he.Receptionist.suggest.done.suggested],
     [{ status: "done", reason: "all_set" }, he.Receptionist.suggest.done.all_set],
     [{ status: "failed", problem: "model_failed" }, he.Receptionist.suggest.problems.model_failed],
+    [
+      { status: "failed", problem: "model_unavailable" },
+      he.Receptionist.suggest.problems.model_unavailable,
+    ],
+    [{ status: "failed", problem: "invalid" }, he.Receptionist.suggest.problems.invalid],
   ])("the button's answer %j is said in the message that gets it", (asked, words) => {
     const out = afterAnswer(asked, {});
     expect(out).toContain(words);
@@ -74,9 +81,11 @@ describe("the focus lands on the outcome", () => {
   });
 
   it.each([
-    [{ status: "approved", id: "", group: "", previous: "" }, he.Receptionist.suggestion.approved],
-    [{ status: "rejected", id: "", group: "", previous: "" }, he.Receptionist.suggestion.rejected],
-    [{ status: "manyKept", problem: "unavailable" }, he.Suggestions.problems.unavailable],
+    [{ status: "approved" }, he.Receptionist.suggestion.approved],
+    [{ status: "partly" }, he.Receptionist.suggestion.partly],
+    [{ status: "rejected" }, he.Receptionist.suggestion.rejected],
+    [{ status: "kept", problem: "unavailable" }, he.Suggestions.problems.unavailable],
+    [{ status: "kept", problem: "unchosen" }, he.Receptionist.suggestion.problems.unchosen],
   ])("a decision's answer %j is said in the message that gets it", (decided, words) => {
     const out = afterAnswer({}, decided);
     expect(out).toContain(words);

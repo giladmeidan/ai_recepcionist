@@ -47,7 +47,7 @@ describe("suggestPreferences", () => {
   it("posts with no body and gives what the API answered", async () => {
     const body = { reason: "suggested", suggestion_id: ID, fields: ["tone"], defaults: [] };
     const fetcher = answering(200, body);
-    expect(await suggestPreferences(TOKEN, ID, options(fetcher))).toEqual({
+    expect(await suggestPreferences(TOKEN, ID, null, options(fetcher))).toEqual({
       status: "ok",
       suggestion: body,
     });
@@ -57,16 +57,41 @@ describe("suggestPreferences", () => {
     expect(init.body).toBeUndefined();
   });
 
+  it("sends the owner's description as the body, and nothing else", async () => {
+    const body = { reason: "suggested", suggestion_id: ID, fields: ["tone"], defaults: [] };
+    const fetcher = answering(200, body);
+    await suggestPreferences(TOKEN, ID, "נעימה ומקצועית", options(fetcher));
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(JSON.parse(init.body as string)).toEqual({ description: "נעימה ומקצועית" });
+    expect((init.headers as Record<string, string>)["content-type"]).toBe("application/json");
+  });
+
+  it("says a description the API refused (422) without logging its text", async () => {
+    const fetcher = answering(422, error("validation_error", "string_too_long"));
+    const result = await suggestPreferences(TOKEN, ID, "SECRET-DESCRIPTION", options(fetcher));
+    expect(result).toEqual({ status: "invalid", fields: [] });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-DESCRIPTION");
+  });
+
   it("is an error for an answer with an unknown reason", async () => {
-    const result = await suggestPreferences(TOKEN, ID, options(answering(200, { reason: "x" })));
+    const result = await suggestPreferences(
+      TOKEN,
+      ID,
+      null,
+      options(answering(200, { reason: "x" })),
+    );
     expect(result).toEqual({ status: "error" });
   });
 
+  // Every detail the API gives a 502 (it says why the model did not answer) is the one word `model_failed`.
   it.each([
     [502, error("model_failed", "model_timeout"), "model_failed"],
+    [502, error("model_failed", "budget_exhausted"), "model_failed"],
+    [502, error("model_failed", "model_invalid_output"), "model_failed"],
+    [502, error("model_failed"), "model_failed"],
     [503, error("model_unavailable"), "model_unavailable"],
   ])("says why the model did not answer (%i)", async (status, body, code) => {
-    const result = await suggestPreferences(TOKEN, ID, options(answering(status, body)));
+    const result = await suggestPreferences(TOKEN, ID, null, options(answering(status, body)));
     expect(result).toEqual({ status: "model", code });
     // The log holds the code and the request id, never the text.
     expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-TEXT");
@@ -77,6 +102,7 @@ describe("suggestPreferences", () => {
     const result = await suggestPreferences(
       TOKEN,
       ID,
+      null,
       options(answering(429, error("preferences_suggest_busy"))),
     );
     expect(result).toEqual({ status: "busy" });
@@ -84,7 +110,7 @@ describe("suggestPreferences", () => {
   });
 
   it("any other 429 is an error, not a busy agent", async () => {
-    const result = await suggestPreferences(TOKEN, ID, options(answering(429, error("x"))));
+    const result = await suggestPreferences(TOKEN, ID, null, options(answering(429, error("x"))));
     expect(result).toEqual({ status: "error" });
   });
 
@@ -96,14 +122,16 @@ describe("suggestPreferences", () => {
     [503, { status: "unavailable" }],
   ])("ends %i as %j", async (status, expected) => {
     const body = status === 503 ? error("database_unavailable") : error("x");
-    expect(await suggestPreferences(TOKEN, ID, options(answering(status, body)))).toEqual(expected);
+    expect(await suggestPreferences(TOKEN, ID, null, options(answering(status, body)))).toEqual(
+      expected,
+    );
   });
 
   it("is unavailable when nothing answers", async () => {
     const fetcher = vi.fn(async () => {
       throw new Error("down");
     });
-    expect(await suggestPreferences(TOKEN, ID, options(fetcher))).toEqual({
+    expect(await suggestPreferences(TOKEN, ID, null, options(fetcher))).toEqual({
       status: "unavailable",
     });
   });

@@ -20,15 +20,21 @@ export type PreferenceField = (typeof PREFERENCE_FIELDS)[number];
 export type Defaults = PreferenceDefaults;
 const WITH_DEFAULT: readonly PreferenceField[] = ["handoff_rules", "topics_to_avoid"];
 
+// What the API writes in `source_name` of a suggestion the setup agent made from the owner's description (T227), where an
+// interview's has none. The screen says "from your description" for it, wherever a source is named.
+export const DESCRIPTION_SOURCE = "owner_description";
+
 // A text, or the language codes.
 export type FieldValue = string | string[];
 export type SuggestedField = {
   field: PreferenceField;
-  // What the Brain holds now; null is "not filled in".
+  // What the Brain holds now; null is "not filled in". Hebrew alone is what an empty row holds, so it is not "held".
   current: FieldValue | null;
   suggested: FieldValue;
-  // The suggested text is the fixed one ("הצעה רגילה"), not from the interview.
+  // The suggested text is the fixed one ("הצעה רגילה"), not from the owner's words.
   isDefault: boolean;
+  // Approving it replaces a value the Brain holds (a description asked for it): never part of "approve all".
+  replaces: boolean;
 };
 
 export type OpenSuggestion = {
@@ -39,12 +45,22 @@ export type OpenSuggestion = {
   also: string[];
   // The owner's words, once for the whole suggestion.
   quote: string | null;
+  // It came from the description the owner wrote (`DESCRIPTION_SOURCE`), not from the interview.
+  described: boolean;
+  // The row's `source_name`, as the API gave it: what `SourceName` words.
+  sourceName: string | null;
   fields: SuggestedField[];
+  // What the Brain holds now, whole: a part of the suggestion that is approved goes on top of it.
+  stored: Record<string, unknown> | null;
+  // At least one field replaces a held value: "approve all" is not offered.
+  replaces: boolean;
   // It says something different from another suggestion: that is settled on the Business Brain's card, not here.
   settle: boolean;
   // Approving it as it is makes a whole entry; otherwise only "edit and approve" does.
   whole: boolean;
 };
+
+const HEBREW_ONLY = ["he"];
 
 const valueOf = (value: unknown): FieldValue | null => {
   if (typeof value === "string") return value.trim() === "" ? null : value;
@@ -55,12 +71,16 @@ const valueOf = (value: unknown): FieldValue | null => {
   return null;
 };
 
+const sameCodes = (a: FieldValue | null, b: readonly string[]) =>
+  Array.isArray(a) && a.length === b.length && a.every((code, i) => code === b[i]);
+
 export function openSuggestions(
   waiting: readonly Waiting[],
   brain: Brain,
   defaults: Defaults | null,
 ): OpenSuggestion[] {
-  const stored = (brain.preferences ?? {}) as Record<string, unknown>;
+  const row = brain.preferences as Record<string, unknown> | null;
+  const stored = row ?? {};
   const mine = waiting.filter(({ kind }) => kind === "preferences");
   return linesOf(mine)
     .map((line) => {
@@ -68,15 +88,18 @@ export function openSuggestions(
       const fields = PREFERENCE_FIELDS.flatMap((field): SuggestedField[] => {
         const suggested = valueOf(one.suggested[field]);
         if (suggested === null) return [];
+        let current = valueOf(stored[field]);
+        if (field === "languages" && sameCodes(current, HEBREW_ONLY)) current = null;
         return [
           {
             field,
-            current: valueOf(stored[field]),
+            current,
             suggested,
             isDefault:
               WITH_DEFAULT.includes(field) &&
               defaults !== null &&
               suggested === defaults[field as keyof Defaults],
+            replaces: current !== null,
           },
         ];
       });
@@ -85,7 +108,11 @@ export function openSuggestions(
         seen: seenOf(one),
         also: also.map(({ id }) => id),
         quote: one.quote,
+        described: one.source_name === DESCRIPTION_SOURCE,
+        sourceName: one.source_name,
         fields,
+        stored: row,
+        replaces: fields.some(({ replaces }) => replaces),
         settle: one.disagrees_with.length > 0 || one.blocks.includes("suggestions_differ"),
         whole: one.after !== null && !one.blocks.includes("incomplete"),
       };
