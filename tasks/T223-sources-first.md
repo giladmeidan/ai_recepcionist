@@ -108,7 +108,9 @@ The layer named in each criterion; e2e in he and en at 375 and 1280 px.
 The Hebrew drafts above (O2); work starts on them. Nothing else blocks.
 
 ### Owner approval
-Needed: `schema`, and the migration rewrites session states · Given on: —
+Needed: `schema`, and the migration rewrites session states · Given on: 2026-12-09, by the owner through the
+orchestrator ("Yes, approve"), including the migration's rewrite of existing setup sessions. Paid runs (`make
+record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsal) are not yet approved: each waits for its go.
 
 ---
 
