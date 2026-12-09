@@ -31,7 +31,9 @@
 --    on target `onboarding_session` whose id is the business's. A session that is not
 --    moved gets no row. `created_at` is the server's.
 --
--- Nothing here is cluster-wide: no role, no membership, no database-level statement.
+-- No grant changes: `onboarding_sessions` stays as T203 made it, with nothing for
+-- `aibos_job` (no job reads or writes it). Nothing here is cluster-wide: no role, no
+-- membership, no database-level statement.
 
 with moved as (
   select

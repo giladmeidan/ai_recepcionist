@@ -70,10 +70,13 @@ from aibos_api.modules.onboarding.prompts import (
 )
 from aibos_api.modules.onboarding.said import claims_a_record
 from aibos_api.modules.onboarding.sessions import (
+    StateMove,
     get_session,
+    move_state,
     say_sources,
     start_session,
 )
+from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.proposals import owner
 from sqlalchemy import text
 
@@ -412,6 +415,15 @@ class Peek:
 
 async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> None:
     await start_session(session, business)
+    # T223: a setup starts on the sources step, which asks nothing; the interview's
+    # cases play in discovery, with `has_sources` as the case sets it (or unknown).
+    await move_state(
+        session,
+        business,
+        StateMove(
+            from_state=OnboardingState.SOURCES, to_state=OnboardingState.DISCOVERY
+        ),
+    )
     if setup.get("has_sources") is not None:
         await say_sources(session, business, bool(setup["has_sources"]))
     for kind_name, fields in setup.get("brain", []):
