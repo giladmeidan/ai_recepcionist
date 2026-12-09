@@ -58,7 +58,7 @@ November 2026).
 - A row for the website and one for the file in the list "מסמכים ואתרים שנקראו": "ממתין לקריאה", then "בקריאה", then "נקרא", with the host,
   "N עמודים", "נקרא היום" and how many new suggestions; for the file "עמ׳" and its count. The reading is short (in T212's rehearsal under
   15 seconds for the site and about as long for the file), and the list refreshes by itself.
-- After "ממשיכים" the setup is on "היכרות" (step 2 of 4), and the agent asks its first question. Each source's bubble ("קראתי N עמודים באתר ...",
+- After "ממשיכים" the setup is on "פרטי העסק" (chapter 2 of 7), and the agent asks its first question. Each source's bubble ("קראתי N עמודים באתר ...",
   "מצאתי ... הם ממתינים לאישור שלכם במוח העסקי", the link "לבדיקת ההצעות") comes in the chat, in whatever step is open when its reading ends.
   If a reading fails, the bubble and the row say why in words (codes: `docs/runbooks/read-website.md`); "קריאה חוזרת" starts it again.
 - With no source the other button, "אין לי, נמשיך", goes on the same way (not part of this demo).
@@ -77,20 +77,21 @@ each (Enter sends); suggested answers:
   about prices, answer `זה כתוב באתר`. **Do not give the prices of men's haircut, root colouring or Japanese straightening here**: step 3
   wants the two sources to disagree with each other. (If you do, the cards compare a source with what you said instead; that works too, but
   the screens will differ from this guide.)
-- After three or four answers, press "לשלב הבא" (to "סקירה").
+- Answer a few questions, then go on to "בדיקה": each chapter ends with a card and "ממשיכים" (the chapters between may have nothing to ask; "ממשיכים" skips them), or
+  use the API to jump (not needed for the demo). Press "ממשיכים" until the header says "בדיקה".
 
 **See.**
 - Under each answer: "נרשם במוח העסקי", each recorded detail in "במילים שלכם" (your words) with "ביטול". A detail the agent
   understood but you did not say in so many words waits for you in "מוח עסקי": the line says how many, with "לאישור".
 - Under each question: "למה אני שואל" and "לא עכשיו".
-- Beside the chat (below it on a phone): "המוח העסקי", "מוכנות לפרסום" by topic and "עדיין חסר", the critical ones first, tagged
-  "חשוב". Tone, greeting and handoff are in the list too, since they count; the agent does not ask them.
-- The steps bar: מקורות, היכרות, סקירה, מוכן לפרסום.
+- Beside the chat (on a laptop): the current chapter's count, bar and missing items, the critical ones tagged "חשוב", and one line for
+  the whole setup. On a phone the header's "N%" opens it. Tone, greeting and handoff are listed in פרסום (they count; the agent does not ask them).
+- The chapters bar: מקורות, פרטי העסק, שעות פתיחה, טיפולים, מדיניות, בדיקה, פרסום.
 - Close the tab and come back: the chat is where you left it (the pause).
 
 Try "ביטול" on one answer, to see it undone ("בוטל"), then write it again.
 
-סקירה counts the suggestions waiting, with "לבדיקת ההצעות". **In T212's rehearsal it said "הצעה אחת ממתינה" while "מוח עסקי" held 18**
+בדיקה counts the suggestions waiting, with "לבדיקת ההצעות". **In T212's rehearsal it said "הצעה אחת ממתינה" while "מוח עסקי" held 18**
 (the reading had just finished; the count on this step is the interview's own and was not refreshed). Ignore it: press
 "לבדיקת ההצעות", which shows all of them.
 
@@ -151,7 +152,7 @@ staff and the rest of what the site said are in there.
 
 ### Step 5 — Say how she speaks (product plan 3.2, step 5)
 
-**Do.** Open "הגדרות מזכירה" (in the side menu; the setup's last step, "מוכן לפרסום", has a card that links to it, and its "מה עוד חסר" list links
+**Do.** Open "הגדרות מזכירה" (in the side menu; the setup's last chapter, "פרסום", has a card that links to it, and its "מה עוד חסר" list links
 tone, greeting and handoff to their cards on that page). The setup agent never asks these three: you set them here. Press "הצעה מתוך הראיון".
 Wait a few seconds.
 
@@ -173,7 +174,7 @@ Nothing here reaches customers until step 6's publish.
 ### Step 6 — Publish, and ask her (exit criterion 5)
 
 **Do.**
-1. In the setup, go to מוכן לפרסום ("לשלב הבא" from סקירה; it lists "מה עוד חסר" first), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
+1. In the setup, go to פרסום ("ממשיכים" from בדיקה; it lists "מה עוד חסר" first), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
 2. **The warning.** Some critical details are probably still missing. The screen shows "חסרים פרטים חשובים", "המזכירה לא תדע
    לענות על אלה:" with the list. In the screen review it listed the city (asked, never answered), the phone, lateness and
    no-shows ("איחורים", "אי הגעה לתור"); yours depends on what you answered. If tone, greeting or handoff are still empty, they are listed apart ("את אלה מגדירים בהגדרות מזכירה:") with a link to that page. "אמרתם שאין:" appears apart, **only if you said at some

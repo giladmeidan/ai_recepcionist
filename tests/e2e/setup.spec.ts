@@ -171,7 +171,10 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await page.getByRole("button", { name: s("skip") }).click();
   await expect(view.chat).toContainText(s("skipped"));
   await expect(view.missing("location.phone")).toContainText(s("panel.later"));
-  const nextQuestion = await view.chat.locator("li").last().textContent();
+  const nextQuestion = (await view.chat.locator("li").last().textContent())!.replace(
+    s("skipped"),
+    "",
+  );
 
   // Another browser, later: the same interview, and the next missing item.
   const other = await browser.newContext({ baseURL: webUrl });
@@ -182,7 +185,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(second).toHaveURL(`${webUrl}/businesses/${id}`);
   await second.goto(`/businesses/${id}/setup`);
   await expect(screen(second).echoes.first()).toContainText(s("echo.undone"));
-  await expect(screen(second).chat.locator("li").last()).toHaveText(nextQuestion!);
+  await expect(screen(second).chat.locator("li").last()).toHaveText(nextQuestion);
   await other.close();
 
   // A failed turn: the words say what to do, the owner's message stays, and "try again" sends it.

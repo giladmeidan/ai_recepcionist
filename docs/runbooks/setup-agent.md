@@ -18,30 +18,36 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 
 ## What you see
 
-- **The steps** at the top, in this order: מקורות, היכרות, סקירה, מוכן לפרסום (four since T223; the design has nine).
-  "לשלב הבא" and "לשלב הקודם" move one step; nothing moves on its own.
+- **The chapters** at the top (T224): מקורות, פרטי העסק, שעות פתיחה, טיפולים מחירים וצוות, מדיניות, בדיקה, פרסום, as a bar of seven with
+  "פרק N מתוך 7" and how long it takes. With a website or files the order is business, policies, hours, services (what a source usually answers comes last).
+  "עוד כמה פרטים" (what you put off with "לא עכשיו") comes after the policies, only when something was put off, and is not a numbered chapter.
+  Each chapter has its own chat; the ones you finished are a line each ("✓ 5 מתוך 6") with "פתיחה" to read them again.
+  When a chapter has nothing left to ask, a card says so and "ממשיכים" goes on; "לפרק הקודם" in the header goes back. Nothing moves on its own.
+  When only optional questions are left in a chapter, the card says "עוד N שאלות קצרות (רשות)": "לענות עליהן" keeps asking, "ממשיכים" lets them go
+  (they are listed "דילגתם" in פרסום, each with "להשלמה עם סוכן ההקמה").
 - **מקורות, first (T223).** The chat opens with a line that says to start from what is already written, and under it one card: the
   address of the website ("קריאת אתר") and the upload of documents (a price list, a policy sheet, hours, in a PDF, Word, TXT or CSV
   file; a photo does not count). They are read in the background. "ממשיכים" is the main button once the list holds a website or a file;
   "אין לי, נמשיך" is for a business with neither. Either one records your answer and opens the interview. There is no message box
   on this step, and the interview never asks again whether you have a website.
-- **The interview (היכרות).** The agent asks only what the sources did not answer, and what is still missing. Answer freely, in Hebrew, a few
+- **The interview (the four question chapters).** The agent asks only what the sources did not answer, and what is still missing, one chapter at a time. While the agent works on an answer the chat shows where it is: "קורא את התשובה", "רשמתי N פרטים", "מכין את השאלה הבאה". Answer freely, in Hebrew, a few
   details at a time ("א׳–ה׳ 9–19, ו׳ 9–13", "תספורת נשים 120 ש״ח", "אין מקדמה", "אין לנו אתר").
 - **Under each answer**, "נרשם במוח העסקי": what the answer recorded, each with your own words and a "ביטול". This
   list comes from what was written to the Brain, never from the model's words. A detail the agent understood but you
   did not say in so many words waits for you in "מוח עסקי" (a count and a link); a detail that could not be recorded
   is counted, and you can write it again.
-- **Under each question**, "למה אני שואל" and "לא עכשיו". "לא עכשיו" puts the question off: it stays missing and is
-  asked at the end.
-- **Beside the chat** (below it on a phone): how ready the Brain is to publish, per topic, and "עדיין חסר", each with
-  why it is asked: the critical ones first, tagged "חשוב", then the rest; "ועוד N פרטים" opens the whole list.
+- **Under each question**, "למה אני שואל"; and "לא עכשיו" beside "שליחה". "לא עכשיו" puts the question off: it stays missing and is
+  asked at the end, in "עוד כמה פרטים" (where "ממשיכים" is under the question instead).
+- **Beside the chat** (on a laptop): the current chapter only, with its count and bar and what is still missing in it, each with
+  why it is asked: the critical ones first, tagged "חשוב"; and one small line for the whole setup. On a phone the header's "N%" opens the same panel.
+  The full "עדיין חסר" list is in פרסום.
 - **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
   are where you left them.
-- **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
+- **In בדיקה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
   read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)).
-  **In מוכן לפרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות מזכירה"), the card that
-  links to the receptionist's settings, and the publish button. סקירה and מוכן לפרסום ask nothing:
-  the agent says "אין לי עוד שאלות בשלב הזה" and there is no message box.
+  **In פרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות מזכירה"), the card that
+  links to the receptionist's settings, and the publish button. בדיקה and פרסום ask nothing:
+  the agent only says what each is for, and there is no message box.
 - **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
   the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you
   said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה", which goes back to the step that asks the
@@ -50,7 +56,7 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 
 ## The receptionist's settings (T211)
 
-In the setup's last step, "מוכן לפרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
+In the setup's last step, "פרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
 you set how the receptionist speaks: tone, reply length, greeting, languages (Hebrew, English), topics she does not talk about and when she
 passes a customer to a person. Each save can be undone, and reaches customers at the next publish.
 

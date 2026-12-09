@@ -6,8 +6,8 @@ Accepted, 5 December 2026 (approved with the T203 brief, decisions 1 to 10; Phas
 option C). Builds on ADR-004 and ADR-010 (what the owner says is trusted on entry), ADR-022 (the Brain tables, keys that
 start with `business_id`) and ADR-024 (the owner's path, `interview` suggestions, the `owner-path` contract). Makes the
 one exception to overview invariant 5 (decision 4). Dated notes in ADR-010 and ADR-024 point here.
-Amended 9 December 2026 (T223, owner decision 4 of the setup UX plan): the "Amendment" below; decisions 1 and 2
-are not edited.
+Amended 9 December 2026 (T223, owner decision 4 of the setup UX plan) and 10 December 2026 (T224): the two
+"Amendment" sections below; decisions 1 and 2 are not edited.
 
 ## Context
 
@@ -89,6 +89,24 @@ decisions above stand.
 
 Consequence: an old session that was in `preferences` lands in `review`; one in `discovery` with turns, or in the old
 `sources`, keeps its `has_sources` (possibly unknown) and its state.
+
+## Amendment, 10 December 2026 (T224)
+
+The setup runs in chapters (`business`, `hours`, `services`, `policies`, then `later`, `review`, `ready`), stored on the
+session (`chapter`, and `passed`, the useful questions the owner let go with "ממשיכים"). One rule of decision 2 changes
+shape; its content stands.
+
+1. **The rank of a candidate is the chapter's order.** `candidates_of` keeps only the requirements of the session's
+   chapter (in `later`: the put-off ones, in chapter order; never a passed one) and ranks them by today's rule inside it:
+   the group just talked about, then critical first, then catalog order. A requirement the owner asked to complete
+   ("להשלמה") is first while the chapter is that one: the last `onboarding.state_moved` event says which (an audit
+   read, no column). What a source usually answers is no longer a rank: with a website or files the chapters
+   themselves go in the order business → policies → hours → services, which is the same "held back while a source is
+   read" the decision meant, now visible to the owner as the order of the chapters.
+2. **A chapter with nothing left makes no ask call** (the reply is stored with `fallback: chapter_done`, no text); the
+   screen shows its end card from the stored chapter.
+
+The model still never moves the chapter and never passes a requirement: both are the owner's action, audited.
 
 ## Consequences
 

@@ -121,22 +121,34 @@ in the look of `docs/design-system.md` (T219): the agent's on the neutral fill (
 cobalt, the owner's on the soft cobalt fill (`accent`) with its hairline; the playground draws the same chat from the
 same component (`apps/web/src/components/chat-parts.tsx`). Differences, each decided by the brief:
 
-- **D4, the stepper:** four steps, in this order: מקורות, היכרות, סקירה, מוכן לפרסום (T223; the plan had five, the design
-  nine). The setup opens on מקורות; there is no העדפות step, since how the receptionist speaks is set on "הגדרות מזכירה"
-  (below). "לשלב הבא" and "לשלב הקודם" move it, except on מקורות, whose own two buttons ("ממשיכים", "אין לי, נמשיך") move on; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
-  The line between two steps is drawn only where the four fit in one row; a narrow window wraps the steps without it.
-  After a move the focus goes to "שלב N מתוך 4" under the title, which a screen reader reads with the step's name.
+- **The chapters (T224, replace the stepper; no design draws them, the owner reviews the look):** the header names the
+  chapter and "פרק N מתוך 7 · כדקה" (a fixed estimate per chapter), with a bar of seven segments (done: cobalt; current:
+  navy; next: muted). The seven are מקורות, פרטי העסק, שעות פתיחה, טיפולים מחירים וצוות, מדיניות, בדיקה, פרסום;
+  "עוד כמה פרטים" (what was put off) is not one of them: no segment, no number, its header says its name only. "לפרק הקודם" is in the header;
+  there is no "לשלב הבא", the way forward is "ממשיכים" inside the chat. After a move the focus goes to the line under the
+  title, which a screen reader reads as "פרק N מתוך 7: <name>". The chat shows the current chapter only, opened by one line
+  from the locale files; the chapters the owner is out of are one recap line each ("✓ 5 מתוך 6", "חסר 1") whose "פתיחה"
+  unfolds their turns read-only, the undos still working. A chapter with nothing left to ask shows an end card ("הטיפולים
+  מוכנים", "הבא: …", "ממשיכים") in place of the next question, which is still there after a reload; when only useful
+  questions are left, an optional card ("עוד N שאלות קצרות (רשות)") offers "לענות עליהן" or "ממשיכים", which lets them go (they
+  are listed "דילגתם" in the last chapter, where "להשלמה" opens one again). While a document or site that may answer hours or
+  services is being read, the chapter shows a wait card ("לענות בעצמכם" opens the question). A running turn shows its
+  stages (קורא את התשובה → רשמתי N פרטים → מכין את השאלה הבאה), each moved by a real event. Operator and viewer see all of
+  it read-only: no "ממשיכים", "לפרק הקודם", pass or "לא עכשיו".
+  The sources chapter's own two buttons ("ממשיכים", "אין לי, נמשיך") are unchanged.
 - **D3, what an answer recorded:** under the owner's bubble, "נרשם במוח העסקי", each change and each "there is none"
   with the owner's words and its own "ביטול". The design's "הצעות חדשות לאישור" cards are not built: what the owner
   said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
-- **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" under the last one. A step
-  that asks nothing (סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
-  no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
-- **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
-  facts, not a percent), each group's count with its bar (cobalt when the group is complete, amber otherwise), and "עדיין חסר" as
-  a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
-  critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
-  then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
+- **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" as a quiet button in the message row
+  beside "שליחה" (disabled while a turn runs; not in "עוד כמה פרטים", where "ממשיכים" shows under the question instead). A step
+  that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question, no "לא עכשיו" and no message box.
+- **The panel (T224, smaller):** from 1024 px it stands beside the chat and shows the current chapter only: "בפרק הזה" with
+  its count and bar (cobalt when the chapter is complete, amber otherwise), its missing items (critical first, each with
+  "חשוב" in the danger colours; a folded "למה שואלים"; a waiting one links to "מוח עסקי"; the first eight show and "ועוד N
+  פרטים" opens the rest) and one small line, "N% מכל ההקמה" (owner decision 4: no threshold). The whole "עדיין חסר" list
+  is the last chapter's. Under 1024 px there is no panel under the chat: the header shows "N%" as a button (named "מוכנות
+  N%, להצגת הפירוט") that opens the same panel in the kit's `Dialog` (Escape or "סגירה" closes it, the focus goes back to the button;
+  every role has it).
 - **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T207,
   T209), the sidebar's version status. T206 has the upload and the list of documents in the מקורות step (a button
   "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews

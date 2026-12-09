@@ -589,7 +589,7 @@ export function SetupScreen(props: SetupScreenProps) {
   const canSkip =
     writes &&
     skippable(asked, session) &&
-    state.turns.length + (open ? 1 : 0) > 0 &&
+    (state.turns.length > 0 || question !== null) &&
     lastTurn?.state !== "failed" &&
     chapter !== "later";
   const refusal = state.notice?.kind === "refusal" ? state.notice : null;

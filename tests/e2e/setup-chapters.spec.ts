@@ -178,12 +178,12 @@ test("setup chapters: the optional questions, the end card, the way back, a skip
   // `later`: what was put off is asked there, in the order of the chapters; what was passed is not. "ממשיכים" shows under
   // its question, "לא עכשיו" and the optional card do not.
   await callApi(page, "POST", `${api(id)}/onboarding/session/skip`, {
-    requirement: "services.durations",
+    requirement: "services.any",
   });
   await moveTo(page, id, "services", "later");
   await page.reload();
   await expect(current(page)).toHaveCount(0);
-  await expect(view.chat).toContainText(msg("he", "Catalog.services.durations.hint"));
+  await expect(view.chat).toContainText(msg("he", "Catalog.services.any.hint"));
   await expect(button(page, s("chapters.end.continue"))).toBeVisible();
   await expect(button(page, s("skip"))).toHaveCount(0);
   await expect(view.optional).toHaveCount(0);
@@ -196,7 +196,7 @@ test("setup chapters: the optional questions, the end card, the way back, a skip
     "GET",
     `${api(id)}/onboarding/messages`,
   );
-  expect(asked.open_question?.requirement).toBe("services.durations");
+  expect(asked.open_question?.requirement).toBe("services.any");
 
   // Chapter 7 lists what was passed as "דילגתם"; "להשלמה" opens its chapter with it as the question, and it is neither
   // skipped nor passed any more (criterion 10).
@@ -208,24 +208,24 @@ test("setup chapters: the optional questions, the end card, the way back, a skip
     .filter({ has: page.getByRole("heading", { name: s("readyStep.missingTitle") }) });
   const fold = missingCard.getByRole("button", { expanded: false });
   if ((await fold.count()) > 0) await fold.click();
-  const street = missingCard.locator("li").filter({ hasText: label("location.street") });
-  await expect(street).toContainText(s("chapters.passed"));
+  const email = missingCard.locator("li").filter({ hasText: label("location.email") });
+  await expect(email).toContainText(s("chapters.passed"));
   await shot(page, "chapters-ready-passed-he-1280");
-  await street
+  await email
     .getByRole("button", {
-      name: s("chapters.completeItem", { item: label("location.street") }),
+      name: s("chapters.completeItem", { item: label("location.email") }),
     })
     .click();
   await expect(current(page)).toContainText(name("business"));
   await expect(view.chat.locator(":scope > ol > li").last()).toContainText(
-    msg("he", "Catalog.location.street.hint"),
+    msg("he", "Catalog.location.email.hint"),
   );
   await expect(view.composer).toBeVisible();
   await expect(view.optional).toHaveCount(0);
   const reopened = await sessionOf(page, id);
   expect(reopened.chapter).toBe("business");
-  expect(reopened.passed).not.toContain("location.street");
-  expect(reopened.skipped).not.toContain("location.street");
+  expect(reopened.passed).not.toContain("location.email");
+  expect(reopened.skipped).not.toContain("location.email");
   expect(reopened.passed.length).toBe(useful.length - 1);
 });
 
@@ -252,10 +252,10 @@ test("setup chapters: the panel is the chapter's on a laptop, the phone's N% ope
   await open.click();
   const dialog = page.getByRole("dialog", { name: s("panel.title") });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(label("location.city"), { exact: true })).toBeVisible();
+  await expect(dialog.locator("li", { hasText: label("location.city") })).toBeVisible();
   await expect(dialog.getByText(s("panel.critical"), { exact: true })).toHaveCount(2);
   await expect(dialog.getByText(s("chapters.panel.overall", { percent: "0" }))).toBeVisible();
-  await expect(dialog.getByText(label("hours.sunday"), { exact: true })).toHaveCount(0);
+  await expect(dialog.locator("li", { hasText: label("hours.sunday") })).toHaveCount(0);
   await noSidewaysScroll(page);
   await shot(page, "chapters-phone-dialog-he-375");
   await page.keyboard.press("Escape");
@@ -275,19 +275,19 @@ test("setup chapters: the panel is the chapter's on a laptop, the phone's N% ope
   await expect(button(page, s("chapters.panel.open", { percent: "0" }, "en"))).toBeHidden();
   const en = screen(page, "en");
   await expect(en.panel).toBeVisible();
-  await expect(en.panel.getByText(label("location.city", "en"), { exact: true })).toBeVisible();
+  await expect(en.panel.locator("li", { hasText: label("location.city", "en") })).toBeVisible();
   await expect(
     en.panel.getByText(s("panel.critical", undefined, "en"), { exact: true }),
   ).toHaveCount(2);
   await expect(
     en.panel.getByText(s("chapters.panel.overall", { percent: "0" }, "en")),
   ).toBeVisible();
-  await expect(en.panel.getByText(label("hours.sunday", "en"), { exact: true })).toHaveCount(0);
+  await expect(en.panel.locator("li", { hasText: label("hours.sunday", "en") })).toHaveCount(0);
   await shot(page, "chapters-panel-en-1280");
   await moveTo(page, id, "business", "hours");
   await page.reload();
-  await expect(en.panel.getByText(label("hours.sunday", "en"), { exact: true })).toBeVisible();
-  await expect(en.panel.getByText(label("location.city", "en"), { exact: true })).toHaveCount(0);
+  await expect(en.panel.locator("li", { hasText: label("hours.sunday", "en") })).toBeVisible();
+  await expect(en.panel.locator("li", { hasText: label("location.city", "en") })).toHaveCount(0);
   await noSidewaysScroll(page);
 });
 
@@ -295,7 +295,7 @@ test("setup chapters: a viewer reads the chapters, unfolds a recap and opens the
   page,
   browser,
 }) => {
-  const id = await newOwner(page, "chaptersown2", randomPassword());
+  const id = await newOwner(page, "chaptersviewown", randomPassword());
   await begin(page, id);
   // One answered turn in the business chapter, then the session goes on to hours, which is done: an end card.
   addInterview(id, ["אנחנו בחולון"]);
