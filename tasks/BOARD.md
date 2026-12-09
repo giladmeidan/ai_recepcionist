@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing; every Phase 2 task is done, the phase closes at the owner's demo. The migration slot is free (T207's migration is merged and on the shared stack).
+**In progress:** T222 (building). Every Phase 2 task is done; the phase closes at the owner's demo. The migration slot is free (T207's migration is merged and on the shared stack).
 
 ## Waiting on the owner
 
@@ -28,7 +28,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Redesign (T216–T221): the Hebrew and English of the new pages, marked in each task's build log: the sign-in headline ("מונע בבינה מלאכותית" can read as "prevents"), the playground's empty title, the Brain's empty lines and the hours form's two "הערה"; and whether a signed-in owner on `/` goes to the businesses list (today: "המערכת בבנייה" with sign-in buttons), the raw time zone and user ID; keep or drop the lock icon in the password field (the mockup has none) | Wording and one redirect; nothing waits for it | open |
 | T209: the Hebrew of the conflict cards (the `Conflicts` block, and the notes under Review, UI/UX); try uploading `packages/eval-datasets/samples/dana-price-list.txt` on the demo salon after `make start` | Wording only (thresholds approved 2026-12-08, T212) | open |
 | T211: the Hebrew drafts of "הגדרות מזכירה" (Build log: page title, hints, button, setup card, the two fixed defaults "כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים", the unsaved and busy lines); the sidebar says "הגדרות מזכירה", the title "הגדרות המזכירה": pick one (Q5 decided 2026-12-08: the demo salon's `topics_to_avoid` stays) | Wording only | open |
-| **Phase 2 demo (T212):** `make demo-brain FRESH=1`, `make start`, then `docs/runbooks/demo-phase-2.md`; write your time and verdict in its sheet; Q4: does `knowledge_facts` (BB-3) stay in Later (the D8 count: 7 FAQs from documents, 2 from websites, 0 dropped; `tasks/evidence/T212/eval-report.txt`); the facts tab shows no source for your own words (T213's choice): is that enough for exit criterion 4, or should it say "אתם"? | Closing Phase 2 | open |
+| **Phase 2 demo (T212):** `make demo-brain FRESH=1`, `make start`, then `docs/runbooks/demo-phase-2.md`; write your time and verdict in its sheet; Q4: does `knowledge_facts` (BB-3) stay in Later (the D8 count: 7 FAQs from documents, 2 from websites, 0 dropped; `tasks/evidence/T212/eval-report.txt`); the facts tab's source for your own words: decided 2026-12-09, it says "אתם" (T222) | Closing Phase 2 | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -62,6 +62,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
+| T222 | A fact the owner typed or said shows "אתם" as its source on the facts tab (owner, 2026-12-09; Phase 2 exit criterion 4) | fast | `ui` | T213 | `brain-facts.tsx`, its page test, `tests/e2e/details.spec.ts` | building |
 
 Redesign (owner, 2026-12-08): done; T216 to T221 merged. No migration, no API change.
 

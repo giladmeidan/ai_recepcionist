@@ -301,7 +301,7 @@ describe("what a section counts", () => {
   });
 });
 
-// T201 criterion 15, and T213: one section at a time, no "approved" on every row, the owner's own word unsaid.
+// T201 criterion 15, T213 and T222: one section at a time, no "approved" on every row, the owner's own word says "אתם".
 describe("the facts", () => {
   const all = async () => {
     const cards = [];
@@ -327,7 +327,8 @@ describe("the facts", () => {
       [6, 0, ["חם", "קצר", "עברית ואנגלית"]],
     ] as [number, number, string[]][]) {
       for (const part of parts) expect(texts[section]![fact]).toContain(part);
-      for (const not of ["|אתם|", "מאושר"]) expect(texts[section]![fact]).not.toContain(not);
+      expect(texts[section]![fact]).toContain("|אתם|");
+      expect(texts[section]![fact]).not.toContain("מאושר");
     }
     const links = cards.flatMap((card) =>
       card.facts.flatMap((fact) => [...fact.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])),
@@ -385,9 +386,10 @@ describe("the facts", () => {
     expect(fact).toContain("תאריך המסמך: דצמבר 2026");
   });
 
-  it("an origin of another entry is not this one's: the owner's own word says no source", async () => {
+  it("an origin of another entry is not this one's: the owner's own word says אתם", async () => {
     const fact = await source({ origins: [origin({ entry_id: ENTRY.staff })] });
-    expect(plain(fact)).not.toContain("|אתם|");
+    expect(plain(fact)).toContain("|אתם|");
+    expect(plain(fact)).not.toContain("האתר");
     expect(fact).not.toContain("<details");
   });
 
