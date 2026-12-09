@@ -101,9 +101,9 @@ Not done: `make integration`/`tenant-isolation` not run (no API or DB change); `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| 1 | major | `apps/web/src/components/receptionist-profile.tsx:59`; test `page.test.tsx:498` | The empty-state heading `profile.emptyTitle` ("בואו נבנה את הפרופיל הראשון של המזכירה") is shown to every role. Only the paragraph under it switches on `edits`. So a viewer still gets an invitation to build the profile. That breaks criterion 6 ("no edit hints") and the brief's viewer state. The viewer test is titled "no invitation to fill in" but only checks that `emptyText` is absent, never `emptyTitle`, so it passes with the bug. | Render with `shows("viewer", EMPTY_BRAIN)`: the output contains `m.profile.emptyTitle`. Fix: a read-only title, or the tone/noTone heading, for `!edits`, plus `expect(out).not.toContain(esc(m.profile.emptyTitle))` in that test. | open |
-| 2 | minor | `receptionist-profile.tsx:133`; `messages/{he,en}.json` `Receptionist.status.live` | A viewer is told "מה ששומרים כאן מגיע אליהם רק בפרסום הבא" ("what you save here…"), but a viewer cannot save. This is the same kind of edit hint as #1. | Viewer, with a live version: the line is in the output (the viewer screenshot shows the `never` variant). Fix: give the read-only role only the version sentence. | open |
-| 3 | minor | `apps/web/src/components/receptionist-fields.tsx:67` | The greeting preview is a hand-built bubble (`bg-muted`, its own classes). The shared chat look of the playground and setup agent (`chat-parts.tsx` `AgentBubble`: `bg-secondary`, `leading-[1.6]`, the name above it) is not used. A preview headed "כך הלקוח יראה את הפתיח" ("how the customer will see the opening line") therefore does not match the chat the customer actually sees. `web.md` says to reuse existing components before writing new ones. | Compare the preview in `receptionist-settings-he-390.png` with the receptionist's bubble in `receptionist-playground-he-1280.png`. Fix: reuse `AgentBubble`, or at least `BUBBLE` plus `bg-secondary`. | open |
+| 1 | major | `apps/web/src/components/receptionist-profile.tsx:59`; test `page.test.tsx:498` | The empty-state heading `profile.emptyTitle` ("בואו נבנה את הפרופיל הראשון של המזכירה") is shown to every role. Only the paragraph under it switches on `edits`. So a viewer still gets an invitation to build the profile. That breaks criterion 6 ("no edit hints") and the brief's viewer state. The viewer test is titled "no invitation to fill in" but only checks that `emptyText` is absent, never `emptyTitle`, so it passes with the bug. | Render with `shows("viewer", EMPTY_BRAIN)`: the output contains `m.profile.emptyTitle`. Fix: a read-only title, or the tone/noTone heading, for `!edits`, plus `expect(out).not.toContain(esc(m.profile.emptyTitle))` in that test. | fixed in 0a47f13 |
+| 2 | minor | `receptionist-profile.tsx:133`; `messages/{he,en}.json` `Receptionist.status.live` | A viewer is told "מה ששומרים כאן מגיע אליהם רק בפרסום הבא" ("what you save here…"), but a viewer cannot save. This is the same kind of edit hint as #1. | Viewer, with a live version: the line is in the output (the viewer screenshot shows the `never` variant). Fix: give the read-only role only the version sentence. | fixed in 0a47f13 |
+| 3 | minor | `apps/web/src/components/receptionist-fields.tsx:67` | The greeting preview is a hand-built bubble (`bg-muted`, its own classes). The shared chat look of the playground and setup agent (`chat-parts.tsx` `AgentBubble`: `bg-secondary`, `leading-[1.6]`, the name above it) is not used. A preview headed "כך הלקוח יראה את הפתיח" ("how the customer will see the opening line") therefore does not match the chat the customer actually sees. `web.md` says to reuse existing components before writing new ones. | Compare the preview in `receptionist-settings-he-390.png` with the receptionist's bubble in `receptionist-playground-he-1280.png`. Fix: reuse `AgentBubble`, or at least `BUBBLE` plus `bg-secondary`. | fixed in 0a47f13 |
 
 Checked, no finding:
 - **Hint rules match the runtime.** `conversations.greeting_of` falls back to `DEFAULT_GREETING_HE`. `prompt.py:132-133` makes `handoff_to_human` run on a request for a person, a complaint or anger, with no rule needed. The handoff hint says exactly that.
@@ -125,6 +125,12 @@ Verdict: changes needed (1 major, 2 minors; no blocker).
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #120 (draft → ready; not merged: this session stops at the PR).
+- What works: the receptionist screen opens on a profile built by code from the saved settings (tone headline, one line,
+  labels, incomplete mark linking to the empty fields, up to three hints), then three groups with stable anchors and a
+  live greeting preview, and one status line (live version / not published / "saved after version N" only when proven).
+- Proposed board row (Done): `| T226 | The receptionist's profile screen | fast | ui | #120 |`.
+- Proposed `BEFORE_PILOT.md`: none. Note for the orchestrator: "unpublished changes exist" is shown only when a
+  `preferences` owner save after `live.created_at` is in the recent changes; a certain answer needs an API field.
+- Proposed handoff line: T226 open as #120; T227 can build its web step on `receptionist-profile.tsx` after it merges.
+- Docs: `docs/plan/receptionist-settings-plan.md` (the owner's plan) added.
