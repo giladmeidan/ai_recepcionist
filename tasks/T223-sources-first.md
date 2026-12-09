@@ -103,6 +103,7 @@ The layer named in each criterion; e2e in he and en at 375 and 1280 px.
 - `Setup.sourcesStep.{continue,none,moving}`: "ממשיכים" "אין לי, נמשיך" "ממשיכים…" / "Continue" "I don't have any, go on" "Continuing…"
 - `Setup.readyStep.{missingTitle,nothingMissing,toSettings}`: "מה עוד חסר" "לא חסר שום דבר." "אפשר להגדיר בהגדרות מזכירה" / "What's still missing" "Nothing is missing." "You can set it in Receptionist settings"
 - `Publish.warning.{settings,toSettings}`: "את אלה מגדירים בהגדרות מזכירה:" "להגדרות מזכירה" / "You set these in Receptionist settings:" "Go to Receptionist settings". Reused: `Publish.warning.toSetup`, `Setup.panel.*`, `Setup.stepText.sourcesReadOnly`.
+- `Setup.readyStep.completeItem` (review fix U4, the accessible name of each "להשלמה" button): "להשלמה עם סוכן ההקמה: {item}" / "Complete with the setup agent: {item}"
 
 ### Questions for the owner
 The Hebrew drafts above (O2); work starts on them. Nothing else blocks.
@@ -157,6 +158,8 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
 1 and 2 are reordered and not rehearsed yet); `docs/design/README.md` (four steps, sources and ready step); `.claude/rules/database.md`;
 `overview.md`. CLAUDE.md had no false line. Left alone: `mvp_dev_plan.md` T203 row (history) and the canvas files in `docs/design/screens/`.
 
+**Fix pass after the review, 2026-12-09 (1112b1b). No paid call.** E1 isolation matrix scripts no `sources` key; Q1 e2e: other tab writes `true`, this tab's "אין לי" is `stale`, `has_sources` stays `true`; a 503 (the stub web server, 375 px) keeps the step and `true`; U1 the one alert is drawn under the sources buttons (elsewhere at the top) and scrolled into view, e2e `toBeInViewport`; R1 gated race, winner's value, one `sources_said`; Q2+U3 `sourcesAnswer` in `setup/view.ts` (failed/stalled do not count; unread list: buttons disabled), unit tested; Q4 reader 403 on a started `sources` session (put there by `postgres`); E3 wider `not_contains`; U4 `Setup.readyStep.completeItem` as `aria-label`. **E4:** the three rewritten cases' `has_sources` and held-back `asked_not` checks are code guards now (the turn cannot write them); their live check is `not_contains`. Results: `make lint`, `make typecheck`, `make test` (2488 py, 3774 web), `test_onboarding.py -k sources` 19, `test_interview_evals.py` 66, e2e `-g setup` (throwaway db) 6 passed; `make tenant-isolation` 1029 passed.
+
 **Paid, waiting for the orchestrator's go:** `make record-interview` (8 Haiku calls, cap 0.25 USD, about 1 cent; then empty `PENDING_RECORDING`);
 `EVAL_BUDGET_USD=0.25 make eval EVAL_ARGS="--set interview"` (32 cases x 3 runs, about 2 calls a turn, about 3 to 4 cents; the last
 baseline cost 3.1 cents), then `--write-baseline` and compare with 0.90.
@@ -171,16 +174,16 @@ All five on 1881970. Code `reviewer`: ready, audit INSERT in the migration **con
 
 | # | Sev | From | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| E1 | blocker | eval | `tests/tenant-isolation/test_isolation_matrix.py:1740` | `NOTHING_SAID` still scripts `"sources": None`; v6 forbids it, the turn fails, two isolation tests fail (CI) | |
-| Q1 | major | qa | `tests/e2e/setup.spec.ts` ~228; `setup-screen.tsx` | Failed action keeps `has_sources`: the stale test is vacuous (both sides `false`); no non-stale failure test | |
-| U1 | major | ux | `setup-screen.tsx` ~574 vs ~696 | Failure alert renders ~1,900 px above the sources buttons; a sighted owner sees nothing happen | |
-| R1 | minor | reviewer | `test_onboarding.py` race test | Two answers at once overlap only by timing; gate it like the `move_state` race | |
-| Q2 | minor | qa | `choose()` | `has = continue && list not empty` untested for empty list / "אין לי" with sources | |
-| Q4 | minor | qa | `test_onboarding.py` | Operator/viewer 403 only tested on a not-started session | |
-| E3 | minor | eval | `interview.he.yaml` `preferences-never-asked` | `not_contains` too narrow ("באיזה טון…" passes) | |
-| E4 | minor | eval | three rewritten cases | `has_sources` asserts are code guards now; say so in the build log | |
-| U3 | minor | ux | `hasSource` | A failed/stuck source alone makes "ממשיכים" primary and sends `true` | |
-| U4 | minor | ux | `setup-parts.tsx` `ReadyMissing` | Identical "להשלמה" buttons, no item in the accessible name | |
+| E1 | blocker | eval | `tests/tenant-isolation/test_isolation_matrix.py:1740` | `NOTHING_SAID` still scripts `"sources": None`; v6 forbids it, the turn fails, two isolation tests fail (CI) | fixed in 1112b1b |
+| Q1 | major | qa | `tests/e2e/setup.spec.ts` ~228; `setup-screen.tsx` | Failed action keeps `has_sources`: the stale test is vacuous (both sides `false`); no non-stale failure test | fixed in 1112b1b |
+| U1 | major | ux | `setup-screen.tsx` ~574 vs ~696 | Failure alert renders ~1,900 px above the sources buttons; a sighted owner sees nothing happen | fixed in 1112b1b |
+| R1 | minor | reviewer | `test_onboarding.py` race test | Two answers at once overlap only by timing; gate it like the `move_state` race | fixed in 1112b1b |
+| Q2 | minor | qa | `choose()` | `has = continue && list not empty` untested for empty list / "אין לי" with sources | fixed in 1112b1b |
+| Q4 | minor | qa | `test_onboarding.py` | Operator/viewer 403 only tested on a not-started session | fixed in 1112b1b |
+| E3 | minor | eval | `interview.he.yaml` `preferences-never-asked` | `not_contains` too narrow ("באיזה טון…" passes) | fixed in 1112b1b |
+| E4 | minor | eval | three rewritten cases | `has_sources` asserts are code guards now; say so in the build log | fixed in the build log (fix-pass line) |
+| U3 | minor | ux | `hasSource` | A failed/stuck source alone makes "ממשיכים" primary and sends `true` | fixed in 1112b1b |
+| U4 | minor | ux | `setup-parts.tsx` `ReadyMissing` | Identical "להשלמה" buttons, no item in the accessible name | fixed in 1112b1b |
 | — | minor, not fixed | qa Q3, Q5, Q6; eval E2, E5, E6; ux U2, U5, U6 | | Weak asserts, two lists on the ready step (T224 shrinks the panel), going back to sources; owner notes U7, U8 on wording | — |
 
 Verdict: one fix pass for E1, Q1, U1 and the minors R1, Q2, Q4, E3, E4, U3, U4.
