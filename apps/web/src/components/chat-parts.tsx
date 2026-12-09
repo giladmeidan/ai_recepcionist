@@ -175,6 +175,7 @@ export function ChatComposer({
   sendDisabled,
   status,
   alert,
+  secondary,
 }: {
   id: string;
   hintId: string;
@@ -191,7 +192,14 @@ export function ChatComposer({
   sendDisabled: boolean;
   status?: React.ReactNode;
   alert?: React.ReactNode;
+  // A quiet button beside the send button (the setup's "לא עכשיו", T224); stacked under it on a phone.
+  secondary?: React.ReactNode;
 }) {
+  const send = (
+    <Button type="submit" disabled={sendDisabled}>
+      {sendLabel}
+    </Button>
+  );
   return (
     <div className="sticky bottom-0 rounded-b-xl border-t bg-card p-3">
       <div role="status" className={REGION}>
@@ -229,9 +237,14 @@ export function ChatComposer({
               }
             }}
           />
-          <Button type="submit" disabled={sendDisabled}>
-            {sendLabel}
-          </Button>
+          {secondary ? (
+            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center sm:gap-2">
+              {send}
+              {secondary}
+            </div>
+          ) : (
+            send
+          )}
         </div>
         <p
           id={hintId}

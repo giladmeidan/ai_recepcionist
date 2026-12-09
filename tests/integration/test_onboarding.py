@@ -857,6 +857,37 @@ async def test_a_move_passes_the_optional_questions_in_one_transaction(
     assert ask == ["location.city"]
 
 
+async def test_a_move_that_is_refused_passes_nothing_even_with_ids_that_could_be_passed(
+    salon: Salon,
+) -> None:
+    """T224 criterion 9: passing rides on the move, so a move the API refuses (a tab
+    that is behind: `stale`; a jump: `not_allowed`) takes nothing out of `skipped` and
+    passes nothing."""
+    in_chapter(salon, Chapter.POLICIES)
+    salon.target.sql(
+        "update public.onboarding_sessions set skipped = array['policies.pets'] "
+        f"where business_id = '{salon.id}'"
+    )
+    before = written(salon)
+    stale = await salon.call(
+        "POST",
+        MOVE,
+        move(Chapter.BUSINESS, Chapter.REVIEW, passing=["location.street"]),
+    )
+    assert refused(stale) == (409, "state_move_refused", [([], "stale")])
+    jump = await salon.call(
+        "POST",
+        MOVE,
+        move(
+            Chapter.POLICIES,
+            Chapter.READY,
+            passing=["policies.pets", "policies.walk_ins"],
+        ),
+    )
+    assert refused(jump) == (409, "state_move_refused", [([], "not_allowed")])
+    assert written(salon) == before
+
+
 @pytest.mark.parametrize(
     "passing",
     [

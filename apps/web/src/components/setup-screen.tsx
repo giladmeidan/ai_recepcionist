@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useReducer, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Button, Card } from "@aibos/ui";
+import { Alert, Button, Card, Dialog } from "@aibos/ui";
 import { streamEvents } from "../chat/client";
 import { failureWords, type FailureCode } from "../chat/failure";
 import { browserClock, followChat, sendMessage, type FlowDeps } from "../chat/flow";
@@ -63,6 +63,7 @@ import {
   WaitCard,
 } from "./setup-chapter";
 import { ChapterNote, RefusalText, UndoButton } from "./setup-chapter-parts";
+import { ChapterPanel } from "./setup-panel";
 import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
 import {
@@ -70,7 +71,6 @@ import {
   CatalogQuestion,
   Echo,
   OwnerBubble,
-  ReadinessPanel,
   ThinkingStages,
   useCatalog,
   WorkingLine,
@@ -141,6 +141,8 @@ export function SetupScreen(props: SetupScreenProps) {
     null,
   );
   const [moving, setMoving] = useState(false);
+  // The readiness panel in its dialog (a phone, T224).
+  const [panelOpen, setPanelOpen] = useState(false);
   // Which button of the sources step is going out.
   const [picked, setPicked] = useState<"continue" | "none" | null>(null);
   const [skipping, setSkipping] = useState(false);
@@ -377,18 +379,24 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // One move between chapters (T224 D1): from the chapter this screen is in, which the API compares with the stored one
   // (a move from a stale tab is refused). `requirement` opens that question first; `passing` is what "ממשיכים" lets go.
-  async function move(to: Chapter, riders: { requirement?: string; passing?: string[] } = {}) {
+  async function move(
+    to: Chapter,
+    riders: { requirement?: string; passing?: string[] } = {},
+  ): Promise<boolean> {
     const fields: Record<string, string> = { from: session.chapter, to };
     if (riders.requirement) fields.requirement = riders.requirement;
     if (riders.passing && riders.passing.length > 0) fields.passing = riders.passing.join(",");
-    await advance(() => moveChapterAction(form(locale, businessId, fields)));
+    return advance(() => moveChapterAction(form(locale, businessId, fields)));
   }
 
   // "להשלמה עם סוכן ההקמה" on the last chapter: the chapter that asks that requirement, with it as the question.
   async function complete(requirement: string) {
     const target = completeMove(session, requirement);
     if (target === null) return;
-    await move(target.to_chapter, { requirement });
+    // The owner asked for this very question: the optional card of that chapter would hide it, so it stays folded.
+    if (await move(target.to_chapter, { requirement })) {
+      setDismissed((before) => [...before, `optional:${target.to_chapter}`]);
+    }
   }
 
   // "ממשיכים" and "אין לי, נמשיך" (T223): says whether the owner gave a website or files, and moves on to the
@@ -404,7 +412,9 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // A move of the step: what came of it is said in the alert region; a refusal (the session is not where this tab
   // thought: stale) shows where it is now.
-  async function advance(run: () => Promise<Awaited<ReturnType<typeof moveChapterAction>>>) {
+  async function advance(
+    run: () => Promise<Awaited<ReturnType<typeof moveChapterAction>>>,
+  ): Promise<boolean> {
     setMoving(true);
     setProblem(null);
     const result = await run().catch(() => ({ status: "unavailable" }) as const);
@@ -417,12 +427,13 @@ export function SetupScreen(props: SetupScreenProps) {
       setStepFocus((n) => n + 1);
       setMoving(false);
       if (fresh !== null) say(bottomLine(fresh));
-      return;
+      return true;
     }
     setProblem(result.status === "refused" ? result.reason : result.status);
     // Stale: another tab moved it. Show where it is now.
     if (result.status === "refused") await refresh();
     setMoving(false);
+    return false;
   }
 
   async function skip(requirement: string) {
@@ -498,16 +509,30 @@ export function SetupScreen(props: SetupScreenProps) {
       focusKey={stepFocus}
       title={t("title")}
     >
-      {writes && started && readiness.previous_chapter !== null && (
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="secondary"
-          disabled={moving || running}
-          onClick={() => move(readiness.previous_chapter!)}
+          className="min-h-11 tabular-nums lg:hidden"
+          aria-label={chapterWords("panel.open", { percent: readiness.percent })}
+          aria-haspopup="dialog"
+          onClick={() => setPanelOpen(true)}
         >
-          {chapterWords("back")}
+          <bdi dir="ltr" aria-hidden="true">
+            {readiness.percent}%
+          </bdi>
         </Button>
-      )}
+        {writes && started && readiness.previous_chapter !== null && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={moving || running}
+            onClick={() => move(readiness.previous_chapter!)}
+          >
+            {chapterWords("back")}
+          </Button>
+        )}
+      </div>
     </ChapterHeader>
   );
 
@@ -558,9 +583,15 @@ export function SetupScreen(props: SetupScreenProps) {
   const alertBySources = alertWhere === "sources";
   const open = state.pending === null ? openBubble(state.turns, question) : null;
   const asked = question?.requirement ?? null;
-  const canSkip =
-    writes && idle && skippable(asked, session) && state.turns.length + (open ? 1 : 0) > 0;
   const lastTurn = shown.at(-1);
+  // "לא עכשיו" sits in the composer row (spec 3.4): not in `later` (D4: it would loop what was put off), not after a
+  // failed turn (its retry is the way on), and off while a turn runs, where the owner sees it held.
+  const canSkip =
+    writes &&
+    skippable(asked, session) &&
+    state.turns.length + (open ? 1 : 0) > 0 &&
+    lastTurn?.state !== "failed" &&
+    chapter !== "later";
   const refusal = state.notice?.kind === "refusal" ? state.notice : null;
   const readNotice =
     state.notice?.kind === "readFailed" || state.notice?.kind === "stillRunning"
@@ -843,24 +874,6 @@ export function SetupScreen(props: SetupScreenProps) {
                 </Button>
               </li>
             )}
-            {canSkip &&
-              lastTurn?.state !== "failed" &&
-              chapter !== "later" &&
-              !waiting &&
-              !optionalCard && (
-                <li className="flex">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="min-h-11"
-                    disabled={skipping}
-                    onClick={() => skip(asked!)}
-                  >
-                    {skipping ? t("skipping") : t("skip")}
-                  </Button>
-                </li>
-              )}
           </ol>
           <div ref={end} className="scroll-mb-40" />
           {composing && (
@@ -879,6 +892,19 @@ export function SetupScreen(props: SetupScreenProps) {
               sendLabel={running ? t("sending") : t("send")}
               sendDisabled={running || state.draft.trim() === ""}
               status={state.notice?.kind === "lost" && t("notice.lost")}
+              secondary={
+                canSkip && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="min-h-11 sm:min-h-9"
+                    disabled={skipping || running}
+                    onClick={() => skip(asked!)}
+                  >
+                    {skipping ? t("skipping") : t("skip")}
+                  </Button>
+                )
+              }
               alert={
                 refusal !== null || readNotice !== null ? (
                   <>
@@ -917,14 +943,38 @@ export function SetupScreen(props: SetupScreenProps) {
             />
           )}
         </section>
-        <aside aria-label={t("panel.title")} className="min-w-0 lg:col-span-2">
-          <ReadinessPanel
+        {/* Beside the chat from lg; on a phone it is not under it: the header's "N%" opens it in a dialog. */}
+        <aside aria-label={t("panel.title")} className="hidden min-w-0 lg:col-span-2 lg:block">
+          <ChapterPanel
             readiness={readiness}
             session={session}
+            chapter={chapter}
             suggestionsHref={suggestionsHref}
           />
         </aside>
       </div>
+      <Dialog
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        title={t("panel.title")}
+        actions={
+          panelOpen ? (
+            <Button type="button" variant="secondary" onClick={() => setPanelOpen(false)}>
+              {chapterWords("panel.close")}
+            </Button>
+          ) : undefined
+        }
+      >
+        {panelOpen && (
+          <ChapterPanel
+            readiness={readiness}
+            session={session}
+            chapter={chapter}
+            suggestionsHref={suggestionsHref}
+            level={3}
+          />
+        )}
+      </Dialog>
       {/* Each announcement is read out once, in the one of two regions whose turn it is; the growing text never. */}
       <div role="status" className="sr-only">
         {announce(0)}

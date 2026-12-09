@@ -906,7 +906,8 @@
       "panel": {
         "title": "In this chapter",
         "overall": "{percent}% of the whole setup",
-        "open": "{percent}% ready, show details"
+        "open": "{percent}% ready, show details",
+        "close": "Close"
       },
       "passed": "Skipped",
       "complete": "Complete with the setup agent",

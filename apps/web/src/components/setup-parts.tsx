@@ -2,16 +2,14 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Button, buttonVariants, Card, cn } from "@aibos/ui";
+import { Badge, Button, buttonVariants, cn } from "@aibos/ui";
 import type { AnyEntry } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import {
   changesOf,
-  groupTone,
   isSettings,
   missingInOrder,
   type ChangeEcho,
-  type OnboardingSession,
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
@@ -353,129 +351,8 @@ export function Echo({
 
 // A group's bar: cobalt when the group is complete, amber otherwise (the count beside it says the same in numbers).
 export const BAR_TONE = { done: "bg-brand", partial: "bg-warning", empty: "bg-warning" } as const;
-// How many missing items the panel lists before "and N more", which opens the whole list.
-const MISSING_SHOWN = 8;
-
-// The Brain beside the chat: the readiness percent (no threshold, owner decision 4), per group, and "עדיין חסר" with
-// "why we ask": the critical ones first, each marked in the danger colour and in words, then the useful ones. A
-// waiting one links to "מוח עסקי" (decision 6); a skipped one says it comes last.
-export function ReadinessPanel({
-  readiness,
-  session,
-  suggestionsHref,
-}: {
-  readiness: OnboardingStatus;
-  session: OnboardingSession;
-  suggestionsHref: string;
-}) {
-  const t = useTranslations("Setup.panel");
-  const groups = useTranslations("Catalog.groups");
-  const catalog = useCatalog();
-  const [all, setAll] = useState(false);
-  const listId = useId();
-  const missing = missingInOrder(
-    readiness.missing.filter((item) => catalog(item.id, "label") !== null),
-  );
-  const shown = all ? missing : missing.slice(0, MISSING_SHOWN);
-  return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-h3">{t("title")}</h2>
-          <span className="text-caption text-muted-foreground">{t("live")}</span>
-        </div>
-        <p className="flex items-baseline gap-2">
-          <bdi dir="ltr" className="text-h1 tabular-nums">
-            {readiness.percent}%
-          </bdi>
-          <span className="text-small text-muted-foreground">{t("readiness")}</span>
-        </p>
-        <ul aria-label={t("groupsLabel")} className="flex list-none flex-col p-0">
-          {readiness.groups.map((group) => {
-            const tone = groupTone(group.done, group.total);
-            const width = group.total === 0 ? 0 : Math.round((group.done / group.total) * 100);
-            return (
-              <li key={group.group} className="flex flex-col gap-1.5 border-t py-2.5">
-                <div className="flex justify-between gap-2 text-sm">
-                  <span>
-                    {groups.has(group.group as never) ? groups(group.group as never) : ""}
-                  </span>
-                  <bdi dir="ltr" className="text-caption text-muted-foreground tabular-nums">
-                    {group.done}/{group.total}
-                  </bdi>
-                </div>
-                <div aria-hidden="true" className="h-1.5 rounded-sm bg-muted">
-                  <div
-                    data-tone={tone}
-                    className={cn("h-1.5 rounded-sm", BAR_TONE[tone])}
-                    style={{ width: `${width}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-      <Card className="flex flex-col gap-3">
-        <h2 className="text-h3">{t("missing")}</h2>
-        {missing.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("nothingMissing")}</p>
-        ) : (
-          <ul id={listId} className="flex list-none flex-col gap-2 p-0">
-            {shown.map((item) => {
-              const label = catalog(item.id, "label")!;
-              const why = catalog(item.id, "why");
-              return (
-                <li
-                  key={item.id}
-                  className="flex flex-col gap-1 border-t pt-2 first:border-t-0 first:pt-0"
-                >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                    {label}
-                    {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
-                    {item.status === "waiting" && (
-                      <a
-                        href={suggestionsHref}
-                        className="inline-flex min-h-11 items-center text-caption text-brand underline underline-offset-4 hover:text-brand-hover sm:min-h-0"
-                      >
-                        {t("waiting")}
-                      </a>
-                    )}
-                    {item.status === "missing" && session.skipped.includes(item.id) && (
-                      <span className="text-caption text-muted-foreground">{t("later")}</span>
-                    )}
-                  </span>
-                  {why !== null && (
-                    <details className="text-small text-muted-foreground">
-                      <summary className="min-h-11 cursor-pointer py-3 sm:min-h-0 sm:py-1">
-                        <span aria-hidden="true">{t("whyLabel")}</span>
-                        <span className="sr-only">{t("whyAbout", { label })}</span>
-                      </summary>
-                      <p className="pt-1">{why}</p>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {missing.length > MISSING_SHOWN && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={all}
-            aria-controls={listId}
-            className="min-h-11 self-start sm:min-h-8"
-            onClick={() => setAll(!all)}
-          >
-            {all ? t("less") : t("more", { count: missing.length - MISSING_SHOWN })}
-          </Button>
-        )}
-      </Card>
-    </div>
-  );
-}
+// How many missing items a list shows before "and N more", which opens the whole list.
+export const MISSING_SHOWN = 8;
 
 // "מה עוד חסר" on the READY step (spec 3.7): the critical items first, each with where it is put right. One the agent
 // asks goes back to the interview (a button, for who writes); one waiting for approval goes to "מוח עסקי"; one of the

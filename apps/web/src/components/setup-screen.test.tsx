@@ -117,8 +117,10 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       {...over}
     />,
   );
-const buttons = (out: string) =>
+// Every button's words, but the header's "N%" (the phone's way to the panel, which every role has): `phoneButton` has it.
+const allButtons = (out: string) =>
   [...out.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map((b) => b[1]!.replace(/<[^>]*>/g, ""));
+const buttons = (out: string) => allButtons(out).filter((words) => !/^\d+%$/.test(words));
 
 describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   const m = catalogues[locale];
@@ -145,7 +147,8 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     const out = draw(locale, { turns: [turn()], question: PHONE });
     expect(out).toMatch(/<div class="grid items-start gap-4 lg:grid-cols-5">/);
     expect(out).toMatch(/<section aria-labelledby="[^"]+" class="[^"]*\blg:col-span-3\b/);
-    expect(out).toMatch(/<aside [^>]*class="min-w-0 lg:col-span-2"/);
+    // Not under the chat on a phone (T224): hidden there, shown from lg.
+    expect(out).toMatch(/<aside [^>]*class="hidden min-w-0 lg:col-span-2 lg:block"/);
     expect(out).not.toMatch(/\bxl:(?:grid-cols|col-span)-/);
   });
 
@@ -203,6 +206,34 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).not.toContain(esc(s.stepsLabel));
     expect(buttons(out)).not.toContain(s.next);
     expect(buttons(out)).not.toContain(s.back);
+  });
+
+  // Spec 3.1: "עוד כמה פרטים" is not a numbered segment. Its header says its name only (no "פרק N מתוך 7", read or
+  // seen), and the bar shows every question chapter done and no segment current.
+  it("`later` has no number and no segment of its own: every question chapter is done, none is current", () => {
+    const out = draw(locale, { session: session({ state: "discovery", chapter: "later" }) });
+    const ch = s.chapters;
+    expect(out).not.toContain(
+      esc(ch.announce.replace("{n}", "5").replace("{total}", "7").replace("{name}", ch.name.later)),
+    );
+    expect(out).toMatch(
+      new RegExp(
+        `<p tabindex="-1"[^>]*><span aria-hidden="true">${esc(ch.name.later)}</span><span class="sr-only">${esc(ch.name.later)}</span>`,
+      ),
+    );
+    const bar = /<ol aria-label="[^"]*"[^>]*data-testid="chapter-bar">(.*?)<\/ol>/s.exec(out)!;
+    const items = [...bar[1]!.matchAll(/<li[^>]*>.*?<\/li>/gs)].map((li) => li[0]);
+    expect(items).toHaveLength(7);
+    expect(items.some((li) => li.includes('aria-current="step"'))).toBe(false);
+    expect(items.map((li) => li.includes("bg-brand"))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 
   it("the way back is the previous chapter, for who writes, and only when there is one", () => {
@@ -310,14 +341,57 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(s.readOnly));
   });
 
-  it("the panel: the percent, each group's count, and what is still missing with why", () => {
+  it("the panel beside the chat shows the current chapter only: its count, its missing items with why, and one small overall line", () => {
     const out = draw(locale);
-    expect(out).toContain(">41%<");
-    expect(out).toContain(">2/6<");
-    expect(out).toContain(esc(m.Catalog.groups.hours));
-    expect(out).toContain(esc(m.Catalog.location.phone.label));
-    expect(out).toContain(esc(m.Catalog.location.phone.why));
-    expect(out).toContain(esc(s.panel.waiting));
+    const aside = /<aside .*?<\/aside>/s.exec(out)![0];
+    expect(aside).toContain(esc(s.chapters.panel.title));
+    expect(aside).toContain(esc(s.chapters.name.business));
+    expect(aside).toContain(">2/6<");
+    expect(aside).toContain(esc(m.Catalog.location.phone.label));
+    expect(aside).toContain(esc(m.Catalog.location.phone.why));
+    expect(aside).toContain(esc(s.panel.waiting));
+    expect(aside).toContain(esc(s.chapters.panel.overall.replace("{percent}", "41")));
+    // The other chapters' groups and the full "עדיין חסר" list are not here (chapter 7 has them).
+    expect(aside).not.toContain(esc(m.Catalog.groups.hours));
+    expect(aside).not.toContain(esc(s.panel.missing));
+    const hours = draw(locale, {
+      session: session({ chapter: "hours" }),
+      readiness: readiness({
+        missing: [
+          ...readiness().missing,
+          {
+            id: "hours.sunday",
+            tier: "critical",
+            group: "hours",
+            status: "missing",
+            blocked_by: [],
+          },
+        ],
+      }),
+    });
+    const hoursAside = /<aside .*?<\/aside>/s.exec(hours)![0];
+    expect(hoursAside).toContain(esc(m.Catalog.hours.sunday.label));
+    expect(hoursAside).not.toContain(esc(m.Catalog.location.phone.label));
+    expect(hoursAside).toContain(">7/7<");
+  });
+
+  // T224 (spec 3.5): on a phone the header's "N%" is a button named by `panel.open`, for every role; it opens the same
+  // panel in the kit's Dialog, which holds nothing while closed.
+  it("the header's N% button opens the panel in a dialog, for every role; the dialog is empty while closed", () => {
+    for (const roles of [{}, { writes: false, publishes: false }]) {
+      const out = draw(locale, roles);
+      const phone =
+        /<button[^>]*aria-label="([^"]*)"[^>]*aria-haspopup="dialog"[^>]*>(.*?)<\/button>/s.exec(
+          out,
+        )!;
+      expect(phone[1]).toBe(esc(s.chapters.panel.open.replace("{percent}", "41")));
+      expect(phone[2]).toContain("41%");
+      expect(out).toMatch(/<button[^>]*class="[^"]*\blg:hidden\b/);
+      const dialog = /<dialog[^>]*>(.*?)<\/dialog>/s.exec(out)!;
+      expect(dialog[1]).toContain(esc(s.panel.title));
+      expect(dialog[1]).not.toContain(esc(s.chapters.panel.overall.replace("{percent}", "41")));
+      expect(dialog[1]).not.toContain(esc(s.chapters.panel.close));
+    }
   });
 
   it("one primary per view: send while the chapter asks, 'ממשיכים' when it has nothing left (T219)", () => {
@@ -333,25 +407,25 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(variantOf(review, s.chapters.end.continue)).toBe("default");
   });
 
-  it("a group's bar is cobalt when the group is complete and amber otherwise, on a muted track (T219)", () => {
-    const out = draw(locale, {
-      readiness: readiness({
-        groups: [
-          { group: "business", done: 2, total: 6 },
-          { group: "hours", done: 7, total: 7 },
-          { group: "services", done: 0, total: 3 },
-        ],
-      }),
-    });
-    const bars = [...out.matchAll(/<div data-tone="([a-z]+)" class="([^"]*)"/g)].map(
-      ([, tone, classes]) => [tone, classes!.split(" ").filter((c) => c.startsWith("bg-"))],
-    );
-    expect(bars).toEqual([
-      ["partial", ["bg-warning"]],
-      ["done", ["bg-brand"]],
-      ["empty", ["bg-warning"]],
-    ]);
-    expect(out.match(/aria-hidden="true" class="h-1\.5 rounded-sm bg-muted"/g)).toHaveLength(3);
+  it("the chapter's bar is cobalt when the chapter is complete and amber otherwise, on a muted track (T219)", () => {
+    const bar = (out: string) => {
+      const aside = /<aside .*?<\/aside>/s.exec(out)![0];
+      const found = [...aside.matchAll(/<div data-tone="([a-z]+)" class="([^"]*)"/g)].map(
+        ([, tone, classes]) => [tone, classes!.split(" ").filter((c) => c.startsWith("bg-"))],
+      );
+      expect(aside.match(/aria-hidden="true" class="h-1\.5 rounded-sm bg-muted"/g)).toHaveLength(1);
+      return found;
+    };
+    const groups = [
+      { group: "business", done: 2, total: 6 },
+      { group: "hours", done: 7, total: 7 },
+      { group: "services", done: 0, total: 3 },
+    ];
+    const at = (chapter: "business" | "hours" | "services") =>
+      bar(draw(locale, { session: session({ chapter }), readiness: readiness({ groups }) }));
+    expect(at("business")).toEqual([["partial", ["bg-warning"]]]);
+    expect(at("hours")).toEqual([["done", ["bg-brand"]]]);
+    expect(at("services")).toEqual([["empty", ["bg-warning"]]]);
   });
 
   it("READY offers the owner publish, which warns first when critical facts are missing", () => {
@@ -834,7 +908,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   });
 
   // M4: the critical ones first, marked in words and in the danger colour; the rest behind a control.
-  it("still missing: critical first and marked, why named per item, and the whole list behind a button", () => {
+  it("the chapter's missing list: critical first and marked, why named per item, and the whole list behind a button", () => {
     const useful = (id: string) => ({
       id,
       tier: "useful" as const,
@@ -850,28 +924,37 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       "policies.gift_vouchers",
       "policies.product_returns",
       "policies.sensitivity_test",
-      "location.street",
     ];
+    const critical = [
+      "policies.cancellation",
+      "policies.deposit",
+      "policies.no_show",
+      "policies.late_arrival",
+    ].map((id) => ({
+      ...useful(id),
+      tier: "critical" as const,
+    }));
     const out = draw(locale, {
-      readiness: readiness({ missing: [...many.map(useful), ...readiness().missing] }),
+      session: session({ chapter: "policies" }),
+      readiness: readiness({ missing: [...many.map(useful), ...critical] }),
     });
-    const card = out.slice(out.indexOf(esc(s.panel.missing)));
+    const card = /<aside .*?<\/aside>/s.exec(out)![0];
     const labels = [...card.matchAll(/<li[^>]*><span[^>]*>([^<]*)/g)].map((li) => li[1]);
     expect(labels.slice(0, 2)).toEqual([
-      esc(m.Catalog.location.phone.label),
-      esc(m.Catalog.location.city.label),
+      esc(m.Catalog.policies.cancellation.label),
+      esc(m.Catalog.policies.deposit.label),
     ]);
     expect(labels).toHaveLength(8);
     expect(card).toContain(`text-destructive">${esc(s.panel.critical)}</span>`);
-    expect(card.split(esc(s.panel.critical)).length - 1).toBe(2);
+    expect(card.split(esc(s.panel.critical)).length - 1).toBe(4);
     expect(card).toContain(
-      `<span class="sr-only">${esc(s.panel.whyAbout.replace("{label}", m.Catalog.location.phone.label))}</span>`,
+      `<span class="sr-only">${esc(s.panel.whyAbout.replace("{label}", m.Catalog.policies.cancellation.label))}</span>`,
     );
     const more =
       /<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>([^<]*)<\/button>/.exec(
         card,
       )!;
-    expect(more[1]).toContain("2");
+    expect(more[1]).toContain("3");
   });
 });
 

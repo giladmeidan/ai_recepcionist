@@ -30,16 +30,14 @@ async function newOwner(page: Page, user: string, password: string): Promise<str
 }
 
 function screen(page: Page, locale: Locale = "he") {
+  // The panel beside the chat (from 1024 px): the current chapter's own list and one small line for the whole (T224).
   const panel = page.getByRole("complementary", { name: s("panel.title", undefined, locale) });
-  const missingCard = panel
-    .locator('[data-slot="card"]')
-    .filter({ has: page.getByRole("heading", { name: s("panel.missing", undefined, locale) }) });
   return {
     chat: page.getByRole("region", { name: s("chatLabel", undefined, locale) }),
     composer: page.getByLabel(s("composerLabel", undefined, locale)),
     panel,
-    percent: panel.getByText(/^\d+%$/),
-    missing: (id: string) => missingCard.locator("li", { hasText: label(id, locale) }),
+    percent: panel.getByTestId("overall-percent"),
+    missing: (id: string) => panel.locator("li", { hasText: label(id, locale) }),
     echoes: page.getByRole("region", { name: s("echo.title", undefined, locale) }),
     // The bar of the seven chapters, its current one marked (T224).
     stepper: page.getByRole("list", { name: s("chapters.barLabel", undefined, locale) }),
@@ -51,7 +49,7 @@ function screen(page: Page, locale: Locale = "he") {
 }
 
 const percentOf = async (page: Page) =>
-  Number((await screen(page).percent.textContent())!.replace("%", ""));
+  Number(/(\d+)%/.exec((await screen(page).percent.textContent())!)![1]);
 
 // Sends an answer and waits for its turn to end: the composer is free again.
 async function answer(page: Page, text: string, locale: Locale = "he") {
@@ -104,7 +102,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("chapters.back") })).toHaveCount(0);
-  await expect(view.percent).toHaveText("0%");
+  await expect(view.percent).toHaveText(s("chapters.panel.overall", { percent: "0" }));
   await shot(page, "setup-sources-he-1280");
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(continueButton).toBeVisible();
@@ -247,12 +245,12 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await page.getByRole("button", { name: s("chapters.back") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
-    s("chapters.name.policies"), // the bar marks "עוד כמה פרטים" with the last question chapter
-  );
+  // "עוד כמה פרטים" is not one of the seven: no segment is current, and its line is its name, with no "chapter N of 7".
+  await expect(view.stepper.locator('[aria-current="step"]')).toHaveCount(0);
   await expect(view.stepLine).toBeFocused();
-  await expect(view.stepLine).toHaveText(
-    new RegExp(s("chapters.announce", { n: "5", total: "7", name: s("chapters.name.later") })),
+  await expect(view.stepLine).toContainText(s("chapters.name.later"));
+  await expect(view.stepLine).not.toContainText(
+    s("chapters.announce", { n: "5", total: "7", name: "" }),
   );
   await moveTo("later", "review");
   await page.getByRole("button", { name: s("chapters.back") }).click();
@@ -404,7 +402,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
     s("chapters.name.business"),
   );
-  await expect(view.chat.locator(":scope > ol > li").nth(-2)).toContainText(
+  await expect(view.chat.locator(":scope > ol > li").last()).toContainText(
     he("Catalog.location.city.hint"),
   );
   await expect(view.composer).toBeVisible();
@@ -470,19 +468,36 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
     s("chapters.name.business", undefined, "en"),
   );
   await expect(view.composer).toBeVisible();
-  // On a phone: no "Enter sends" hint; "why we ask" and "and N more" are 44 px to tap; the whole list opens.
+  // On a phone: no "Enter sends" hint; no panel under the chat, the header's "N%" opens it in a dialog, where "why we ask"
+  // and "and N more" are 44 px to tap and the whole list opens (the policies chapter has the longest list).
   await expect(page.getByText(s("composerHint", undefined, "en"))).toBeHidden();
-  const why = view.panel.locator("summary").first();
+  await expect(view.panel).toBeHidden();
+  const moveChapter = (from_chapter: string, to_chapter: string) =>
+    callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
+      from_chapter,
+      to_chapter,
+    });
+  await moveChapter("business", "policies");
+  await page.reload();
+  await page
+    .getByRole("button", { name: s("chapters.panel.open", { percent: "0" }, "en") })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const why = dialog.locator("summary").first();
   expect((await why.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  const items = view.panel.locator("details");
+  const items = dialog.locator("details");
   const before = await items.count();
-  const more = view.panel.getByRole("button", { expanded: false });
+  const more = dialog.getByRole("button", { expanded: false });
   expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await more.click();
-  await expect(view.panel.getByRole("button", { expanded: true })).toHaveText(
+  await expect(dialog.getByRole("button", { expanded: true })).toHaveText(
     s("panel.less", undefined, "en"),
   );
   expect(await items.count()).toBeGreaterThan(before);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await moveChapter("policies", "business");
+  await page.reload();
   await view.composer.focus();
   await page.keyboard.type("תספורת נשים 120 ש״ח");
   await page.keyboard.press("Enter");

@@ -75,8 +75,9 @@ export function chapterOf(requirement: string): Chapter | null {
   return null;
 }
 
-// The 1-based number of a chapter among the seven ("פרק 3 מתוך 7"), `later` counted with policies: it is the tail of the
-// questions, and the seven are the owner's picture of the whole.
+// The 1-based number of a chapter among the seven ("פרק 3 מתוך 7"). `later` is not one of the seven: the header names it
+// with no number and the bar has no segment for it; this keeps its place after the last question chapter for callers
+// that need an order.
 export const TOTAL = 7;
 export function numberOf(chapter: Chapter, hasSources: boolean | null): number {
   const chapters = sequence(hasSources, false);

@@ -41,7 +41,12 @@ export function ChapterHeader({
   const n = numberOf(chapter, hasSources);
   const own = estimate(chapter);
   const bar = sequence(hasSources, false);
-  const at = bar.indexOf(chapter === "later" ? (bar.at(-3) ?? "policies") : chapter);
+  // "עוד כמה פרטים" is not one of the seven (spec 3.1): it has no segment and no number. The bar shows every question
+  // chapter done and none current, and the line says its name alone (a draft for the owner).
+  const later = chapter === "later";
+  const at = later ? -1 : bar.indexOf(chapter);
+  const done = later ? bar.indexOf("review") : at;
+  const name = t(`name.${chapter}`);
   return (
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
@@ -50,11 +55,11 @@ export function ChapterHeader({
           <p ref={line} tabIndex={-1} className="mt-1 rounded-sm text-sm text-muted-foreground">
             <span aria-hidden="true">
               {own === null
-                ? t(`name.${chapter}`)
-                : `${t(`name.${chapter}`)} · ${t("position", { n, total: TOTAL, estimate: own })}`}
+                ? name
+                : `${name} · ${t("position", { n, total: TOTAL, estimate: own })}`}
             </span>
             <span className="sr-only">
-              {t("announce", { n, total: TOTAL, name: t(`name.${chapter}`) })}
+              {later ? name : t("announce", { n, total: TOTAL, name })}
             </span>
           </p>
         </div>
@@ -75,7 +80,7 @@ export function ChapterHeader({
               aria-hidden="true"
               className={cn(
                 "h-1.5 rounded-sm",
-                index < at ? "bg-brand" : index === at ? "bg-primary" : "bg-border",
+                index < done ? "bg-brand" : index === at ? "bg-primary" : "bg-border",
               )}
             />
             <span className="sr-only">{t(`name.${one}`)}</span>
