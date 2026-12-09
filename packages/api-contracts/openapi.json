@@ -338,6 +338,106 @@
         "title": "ChangedEntry",
         "type": "object"
       },
+      "Chapter": {
+        "enum": [
+          "sources",
+          "business",
+          "hours",
+          "services",
+          "policies",
+          "later",
+          "review",
+          "ready"
+        ],
+        "title": "Chapter",
+        "type": "string"
+      },
+      "ChapterMove": {
+        "additionalProperties": false,
+        "description": "`from_chapter` is the chapter the caller saw; the move applies only from there.\n`requirement`: open this requirement first in `to_chapter` (the chapter that asks\nit; \"להשלמה\"). `passing`: the optional requirements of `from_chapter` the owner goes\npast (\"ממשיכים\"); each must be `useful` and asked by `from_chapter`.",
+        "properties": {
+          "from_chapter": {
+            "$ref": "#/components/schemas/Chapter"
+          },
+          "passing": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Passing",
+            "type": "array"
+          },
+          "requirement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirement"
+          },
+          "to_chapter": {
+            "$ref": "#/components/schemas/Chapter"
+          }
+        },
+        "required": [
+          "from_chapter",
+          "to_chapter"
+        ],
+        "title": "ChapterMove",
+        "type": "object"
+      },
+      "ChapterMoveView": {
+        "description": "One move of the setup's chapter, as the chat groups its turns (T224): when it\nwas made and the chapter it went to. `chapter` is null for a move written before\nchapters existed that went into `discovery` (it does not say which chapter); one\ninto `sources`, `review` or `ready` names that chapter.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "chapter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "chapter"
+        ],
+        "title": "ChapterMoveView",
+        "type": "object"
+      },
+      "ChapterStatus": {
+        "description": "One chapter of the session: the questions it still has to ask (`to_ask`: missing,\nnot blocked, not put off or passed; in `later`, the put-off ones) and the critical\nones among them.",
+        "properties": {
+          "chapter": {
+            "$ref": "#/components/schemas/Chapter"
+          },
+          "to_ask": {
+            "title": "To Ask",
+            "type": "integer"
+          },
+          "to_ask_critical": {
+            "title": "To Ask Critical",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chapter",
+          "to_ask",
+          "to_ask_critical"
+        ],
+        "title": "ChapterStatus",
+        "type": "object"
+      },
       "ChatEvent": {
         "description": "The schema of every event of the stream (what the OpenAPI document declares as\nthe body of `text/event-stream`).",
         "discriminator": {
@@ -1643,8 +1743,15 @@
         "type": "object"
       },
       "InterviewView": {
-        "description": "`open_question`: what the owner is asked now, the one the next answer is read\nagainst (`question.py`); null when the step has nothing left to ask.",
+        "description": "`open_question`: what the owner is asked now, the one the next answer is read\nagainst (`question.py`); null when the chapter has nothing left to ask. `moves`:\nthe chapter moves, oldest first, from the audit events (codes only).",
         "properties": {
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterMoveView"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
           "open_question": {
             "anyOf": [
               {
@@ -1670,7 +1777,8 @@
         "required": [
           "turns",
           "running",
-          "open_question"
+          "open_question",
+          "moves"
         ],
         "title": "InterviewView",
         "type": "object"
@@ -2060,6 +2168,9 @@
       "OnboardingSession": {
         "description": "The session as the screen reads it. A business with no session is `created`,\nwith no start time.",
         "properties": {
+          "chapter": {
+            "$ref": "#/components/schemas/Chapter"
+          },
           "has_sources": {
             "anyOf": [
               {
@@ -2070,6 +2181,13 @@
               }
             ],
             "title": "Has Sources"
+          },
+          "passed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Passed",
+            "type": "array"
           },
           "skipped": {
             "items": {
@@ -2096,9 +2214,11 @@
         },
         "required": [
           "state",
+          "chapter",
           "started_at",
           "has_sources",
-          "skipped"
+          "skipped",
+          "passed"
         ],
         "title": "OnboardingSession",
         "type": "object"
@@ -2122,6 +2242,13 @@
               "type": "string"
             },
             "title": "Candidates",
+            "type": "array"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterStatus"
+            },
+            "title": "Chapters",
             "type": "array"
           },
           "critical_by_none": {
@@ -2156,9 +2283,29 @@
             "title": "Missing Critical",
             "type": "array"
           },
+          "next_chapter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "percent": {
             "title": "Percent",
             "type": "integer"
+          },
+          "previous_chapter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chapter"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total": {
             "title": "Total",
@@ -2173,7 +2320,10 @@
           "missing",
           "missing_critical",
           "critical_by_none",
-          "candidates"
+          "candidates",
+          "chapters",
+          "next_chapter",
+          "previous_chapter"
         ],
         "title": "OnboardingStatus",
         "type": "object"
@@ -3719,24 +3869,6 @@
           }
         },
         "title": "StartConversationRequest",
-        "type": "object"
-      },
-      "StateMove": {
-        "additionalProperties": false,
-        "description": "`from_state` is the state the caller saw; the move applies only from there.",
-        "properties": {
-          "from_state": {
-            "$ref": "#/components/schemas/OnboardingState"
-          },
-          "to_state": {
-            "$ref": "#/components/schemas/OnboardingState"
-          }
-        },
-        "required": [
-          "from_state",
-          "to_state"
-        ],
-        "title": "StateMove",
         "type": "object"
       },
       "StoredReply": {
@@ -8667,7 +8799,7 @@
     },
     "/v1/businesses/{business_id}/onboarding/session": {
       "get": {
-        "description": "The setup's session: its state (`created` before it starts), whether the owner\nhas a website or business documents, and what they put off.",
+        "description": "The setup's session: its state and chapter (`created` before it starts),\nwhether the owner has a website or business documents, what they put off and what\nthey passed.",
         "operationId": "get_onboarding_session",
         "parameters": [
           {
@@ -9081,7 +9213,7 @@
     },
     "/v1/businesses/{business_id}/onboarding/session/state": {
       "post": {
-        "description": "Move the setup one step forward or any step back, from the state the caller\nsaw.",
+        "description": "Move the setup from the chapter the caller saw to another. A `requirement`\n(asked by the chapter moved to) opens first there and leaves `skipped` and\n`passed`; `passing` (optional requirements of the chapter moved from) are passed in\nthe same transaction. A requirement outside its chapter, a critical or a settings\none in `passing`: 422, nothing written.",
         "operationId": "move_onboarding_state",
         "parameters": [
           {
@@ -9099,7 +9231,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StateMove"
+                "$ref": "#/components/schemas/ChapterMove"
               }
             }
           },
@@ -9154,7 +9286,7 @@
                 }
               }
             },
-            "description": "state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the state is not from_state any more) or not_allowed (only one step forward or a step back)."
+            "description": "state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the chapter is not from_chapter any more) or not_allowed (a jump: the states must be one step apart or a step back, or both chapters asking)."
           },
           "422": {
             "content": {

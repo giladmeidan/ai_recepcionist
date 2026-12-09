@@ -964,7 +964,7 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/onboarding/session": RouteCase(tables=ONBOARDING),
     f"POST {BUSINESS}/onboarding/session/state": RouteCase(
         200,
-        {"from_state": "sources", "to_state": "discovery"},
+        {"from_chapter": "sources", "to_chapter": "business"},
         tables=ONBOARDING,
         first=START_ONBOARDING,
     ),

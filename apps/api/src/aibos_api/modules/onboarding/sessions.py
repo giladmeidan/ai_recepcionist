@@ -8,10 +8,15 @@ STARTING IS IDEMPOTENT. The first start makes the row in `sources` (T223) and wr
 `onboarding.started`; any later start, and two at once, return that same row and write
 nothing.
 
-A MOVE NAMES WHERE IT IS MADE FROM (`StateMove.from_state`), so it is a compare-and-set:
-the UPDATE applies only while the state is still that one. Of two moves at once the
-second waits for the first's row lock, then finds another state and is refused. Refused
-moves write nothing. A move writes `onboarding.state_moved` with the two state codes.
+A MOVE IS BETWEEN CHAPTERS (T224) AND NAMES WHERE IT IS MADE FROM (`ChapterMove.
+from_chapter`), so it is a compare-and-set: the row is locked and read in that chapter
+first. Of two moves at once the second waits for the first's row lock, then finds
+another chapter and is refused. Refused moves write nothing. A move writes
+`onboarding.state_moved` with the two state codes and the chapter it went to (and the
+requirement it opened, if any), and carries what rides on it: the optional questions
+passed (`passing`, one `onboarding.passed` each) and the requirement opened
+(`requirement`, taken out of `skipped` and `passed`). The chapter and the state always
+agree (a check in the database).
 
 THE SOURCES STEP'S ONE ACTION (`choose_sources`, T223) is the only writer of
 `has_sources`: it sets the owner's answer and moves `sources -> discovery` in one
@@ -24,16 +29,18 @@ import uuid
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, StrictBool
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
-from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.catalog import Tier, salon_catalog
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
-from aibos_api.modules.onboarding.states import FIRST, OnboardingState, may_move
+from aibos_api.modules.onboarding import chapters
+from aibos_api.modules.onboarding.chapters import Chapter
+from aibos_api.modules.onboarding.states import FIRST, OnboardingState
 
 
 class OnboardingSession(BaseModel):
@@ -41,20 +48,17 @@ class OnboardingSession(BaseModel):
     with no start time."""
 
     state: OnboardingState
+    # The chapter the owner is in (T224); always one of `state`'s. `sources` before the
+    # setup starts.
+    chapter: Chapter
     started_at: datetime.datetime | None
     # Whether the owner has a website or business documents; None until asked.
     has_sources: bool | None
     # The requirement ids the owner put off ("לא עכשיו"), in the order put off.
     skipped: list[str]
-
-
-class StateMove(BaseModel):
-    """`from_state` is the state the caller saw; the move applies only from there."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    from_state: OnboardingState
-    to_state: OnboardingState
+    # The optional requirements the owner passed on purpose with "ממשיכים" (T224): never
+    # asked, still missing; never also in `skipped`.
+    passed: list[str]
 
 
 class SourcesAnswer(BaseModel):
@@ -81,18 +85,34 @@ class Skip(BaseModel):
     requirement: Annotated[str, AfterValidator(_catalog_id)]
 
 
+class ChapterMove(BaseModel):
+    """`from_chapter` is the chapter the caller saw; the move applies only from there.
+    `requirement`: open this requirement first in `to_chapter` (the chapter that asks
+    it; "להשלמה"). `passing`: the optional requirements of `from_chapter` the owner goes
+    past ("ממשיכים"); each must be `useful` and asked by `from_chapter`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_chapter: Chapter
+    to_chapter: Chapter
+    requirement: Annotated[str, AfterValidator(_catalog_id)] | None = None
+    passing: list[Annotated[str, AfterValidator(_catalog_id)]] = Field(
+        default_factory=list, max_length=50
+    )
+
+
 class MoveRefusal(StrEnum):
     """Why a move was refused (the `type` of the refusal's one detail)."""
 
     NOT_STARTED = "not_started"  # there is no session to move
-    STALE = "stale"  # the state is not `from_state` any more
-    NOT_ALLOWED = "not_allowed"  # not one step forward or a step back
+    STALE = "stale"  # the chapter is not `from_chapter` any more
+    NOT_ALLOWED = "not_allowed"  # not a move the chapters allow
 
 
 _MESSAGES = {
     MoveRefusal.NOT_STARTED: "The setup has not started.",
-    MoveRefusal.STALE: "The setup is in another step now.",
-    MoveRefusal.NOT_ALLOWED: "Only one step forward or a step back is allowed.",
+    MoveRefusal.STALE: "The setup is in another chapter now.",
+    MoveRefusal.NOT_ALLOWED: "That move is not allowed.",
 }
 
 
@@ -110,9 +130,14 @@ class StateMoveRefused(AppError):
         self.reason = reason
 
 
-_COLUMNS = "state, created_at as started_at, has_sources, skipped"
+_COLUMNS = "state, chapter, created_at as started_at, has_sources, skipped, passed"
 NOT_STARTED = OnboardingSession(
-    state=OnboardingState.CREATED, started_at=None, has_sources=None, skipped=[]
+    state=OnboardingState.CREATED,
+    chapter=Chapter.SOURCES,
+    started_at=None,
+    has_sources=None,
+    skipped=[],
+    passed=[],
 )
 
 
@@ -187,32 +212,103 @@ async def start_session(
     return _session_of(row)
 
 
-async def move_state(
-    session: AsyncSession, business_id: uuid.UUID, move: StateMove
-) -> OnboardingSession:
-    """Move the session from `move.from_state` to `move.to_state`, or refuse
-    (`StateMoveRefused`, nothing written)."""
-    await require_role(session, business_id, WRITERS)
-    if not may_move(move.from_state, move.to_state):
-        raise StateMoveRefused(MoveRefusal.NOT_ALLOWED)
-    moved = await session.execute(
+def _unprocessable(message: str) -> AppError:
+    return AppError(ErrorCode.VALIDATION_ERROR, 422, message)
+
+
+def _check_riders(move: ChapterMove) -> None:
+    """What rides on a move must belong to it, or the whole move is a 422 (nothing
+    written): the requirement is asked by the chapter moved to, and every requirement
+    passed is optional and asked by the chapter moved from. A `settings` requirement
+    (how the receptionist speaks) belongs to no chapter."""
+    catalog = salon_catalog()
+    if move.requirement is not None and (
+        chapters.chapter_of(move.requirement) != move.to_chapter
+    ):
+        raise _unprocessable("The requirement is not asked in that chapter.")
+    for passed in move.passing:
+        if (
+            chapters.chapter_of(passed) != move.from_chapter
+            or catalog.requirement(passed).tier == Tier.CRITICAL
+        ):
+            raise _unprocessable(
+                "Only an optional question of the chapter can be passed."
+            )
+
+
+async def _locked(
+    session: AsyncSession, business_id: uuid.UUID, chapter: Chapter
+) -> Any:
+    """The row, locked, if it is in `chapter`; else the refusal (`not_started` or
+    `stale`)."""
+    found = await session.execute(
         text(
-            "update public.onboarding_sessions set state = :to_state, "
-            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
-            "where business_id = :business_id and state = :from_state "
-            f"returning {_COLUMNS}"
+            f"select {_COLUMNS} from public.onboarding_sessions "
+            "where business_id = :business_id and chapter = :chapter for update"
         ),
-        {
-            "business_id": business_id,
-            "from_state": move.from_state.value,
-            "to_state": move.to_state.value,
-        },
+        {"business_id": business_id, "chapter": chapter.value},
     )
-    row = moved.mappings().one_or_none()
+    row = found.mappings().one_or_none()
     if row is None:
         started = await _read(session, business_id) is not None
         raise StateMoveRefused(
             MoveRefusal.STALE if started else MoveRefusal.NOT_STARTED
+        )
+    return row
+
+
+async def move_chapter(
+    session: AsyncSession, business_id: uuid.UUID, move: ChapterMove
+) -> OnboardingSession:
+    """Move the session from `move.from_chapter` to `move.to_chapter`, or refuse
+    (`StateMoveRefused` 409, a `requirement` or `passing` outside the chapter 422;
+    nothing written). The move changes the state too when the chapters are in
+    different ones. One transaction: the chapter, the state, what was passed
+    (`onboarding.passed` for each, new ones only) and the requirement opened (out of
+    `skipped` and `passed`), then `onboarding.state_moved`. Owner and administrator."""
+    await require_role(session, business_id, WRITERS)
+    if not chapters.may_move(
+        move.from_chapter,
+        move.to_chapter,
+        with_requirement=move.requirement is not None,
+    ):
+        raise StateMoveRefused(MoveRefusal.NOT_ALLOWED)
+    _check_riders(move)
+    before = await _locked(session, business_id, move.from_chapter)
+    gone = {*move.passing, *([move.requirement] if move.requirement else [])}
+    passed = [p for p in before["passed"] if p != move.requirement]
+    added = [p for p in dict.fromkeys(move.passing) if p not in passed]
+    moved = await session.execute(
+        text(
+            "update public.onboarding_sessions set chapter = :chapter, "
+            "state = :state, skipped = :skipped, passed = :passed, "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            f"where business_id = :business_id returning {_COLUMNS}"
+        ),
+        {
+            "business_id": business_id,
+            "chapter": move.to_chapter.value,
+            "state": chapters.state_of(move.to_chapter).value,
+            "skipped": [item for item in before["skipped"] if item not in gone],
+            "passed": [*passed, *added],
+        },
+    )
+    row = moved.mappings().one()
+    payload: dict[str, str] = {
+        "from": before["state"],
+        "to": chapters.state_of(move.to_chapter).value,
+        "chapter": move.to_chapter.value,
+    }
+    if move.requirement is not None:
+        payload["requirement"] = move.requirement
+    for requirement in added:
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.ONBOARDING_PASSED,
+            target_type=AuditTarget.ONBOARDING_SESSION,
+            target_id=business_id,
+            payload={"requirement": requirement},
         )
     await record(
         session,
@@ -220,7 +316,7 @@ async def move_state(
         action=AuditAction.ONBOARDING_STATE_MOVED,
         target_type=AuditTarget.ONBOARDING_SESSION,
         target_id=business_id,
-        payload={"from": move.from_state.value, "to": move.to_state.value},
+        payload=payload,
     )
     return _session_of(row)
 
@@ -259,12 +355,12 @@ async def choose_sources(
     session: AsyncSession, business_id: uuid.UUID, answer: SourcesAnswer
 ) -> OnboardingSession:
     """The sources step's action: keep the owner's answer (`say_sources`, which writes
-    `onboarding.sources_said` when it changes) and move `sources -> discovery`
-    (`onboarding.state_moved`), in the caller's one transaction. Applies only while the
-    state is `sources`: the row is locked and read in that state first, so of two at
-    once the second finds `discovery` and is refused. Refused (`StateMoveRefused`,
-    nothing written): `not_started`, or `stale` in any other state. Owner and
-    administrator."""
+    `onboarding.sources_said` when it changes) and move `sources -> discovery`, into
+    the `business` chapter (`onboarding.state_moved`), in the caller's one transaction.
+    Applies only while the state is `sources`: the row is locked and read in that
+    state first, so of two at once the second finds `discovery` and is refused.
+    Refused (`StateMoveRefused`, nothing written): `not_started`, or `stale` in any
+    other state. Owner and administrator."""
     await require_role(session, business_id, WRITERS)
     locked = await session.execute(
         text(
@@ -282,6 +378,7 @@ async def choose_sources(
     moved = await session.execute(
         text(
             "update public.onboarding_sessions set state = :to_state, "
+            "chapter = :chapter, "
             "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
             "where business_id = :business_id and state = :from_state "
             f"returning {_COLUMNS}"
@@ -290,6 +387,7 @@ async def choose_sources(
             "business_id": business_id,
             "from_state": OnboardingState.SOURCES.value,
             "to_state": OnboardingState.DISCOVERY.value,
+            "chapter": Chapter.BUSINESS.value,
         },
     )
     await record(
@@ -301,6 +399,7 @@ async def choose_sources(
         payload={
             "from": OnboardingState.SOURCES.value,
             "to": OnboardingState.DISCOVERY.value,
+            "chapter": Chapter.BUSINESS.value,
         },
     )
     return _session_of(moved.mappings().one())
@@ -311,8 +410,8 @@ async def skip(
 ) -> OnboardingSession:
     """Put a requirement off ("לא עכשיו", decision 5): it is kept on the session, stays
     missing, and is asked last. Starts the setup if it had not started. Safe to repeat:
-    a requirement already put off writes nothing. Writes `onboarding.skipped` with the
-    requirement's id. Owner and administrator."""
+    a requirement already put off, or passed, writes nothing. Writes
+    `onboarding.skipped` with the requirement's id. Owner and administrator."""
     await start_session(session, business_id)
     added = await session.execute(
         text(
@@ -321,6 +420,7 @@ async def skip(
             "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
             "where business_id = :business_id "
             "and not (:requirement = any(skipped)) "
+            "and not (:requirement = any(passed)) "
             f"returning {_COLUMNS}"
         ),
         {"business_id": business_id, "requirement": data.requirement},

@@ -61,10 +61,10 @@ from aibos_api.modules.onboarding.preferences import (
     Prepared,
 )
 from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
     OnboardingSession,
     Skip,
     SourcesAnswer,
-    StateMove,
 )
 from aibos_api.modules.onboarding.status import OnboardingStatus
 
@@ -79,8 +79,9 @@ _WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSE
 async def get_onboarding_session(
     business_id: UUID, session: UserSessionDep
 ) -> OnboardingSession:
-    """The setup's session: its state (`created` before it starts), whether the owner
-    has a website or business documents, and what they put off."""
+    """The setup's session: its state and chapter (`created` before it starts),
+    whether the owner has a website or business documents, what they put off and what
+    they passed."""
     return await sessions.get_session(session, business_id)
 
 
@@ -101,18 +102,22 @@ async def start_onboarding(
             "model": ErrorEnvelope,
             "description": (
                 "state_move_refused, and nothing was written; the detail's type says "
-                "why: not_started, stale (the state is not from_state any more) or "
-                "not_allowed (only one step forward or a step back)."
+                "why: not_started, stale (the chapter is not from_chapter any more) or "
+                "not_allowed (a jump: the states must be one step apart or a step "
+                "back, or both chapters asking)."
             ),
         },
     },
 )
 async def move_onboarding_state(
-    business_id: UUID, data: StateMove, session: UserSessionDep
+    business_id: UUID, data: ChapterMove, session: UserSessionDep
 ) -> OnboardingSession:
-    """Move the setup one step forward or any step back, from the state the caller
-    saw."""
-    return await sessions.move_state(session, business_id, data)
+    """Move the setup from the chapter the caller saw to another. A `requirement`
+    (asked by the chapter moved to) opens first there and leaves `skipped` and
+    `passed`; `passing` (optional requirements of the chapter moved from) are passed in
+    the same transaction. A requirement outside its chapter, a critical or a settings
+    one in `passing`: 422, nothing written."""
+    return await sessions.move_chapter(session, business_id, data)
 
 
 @router.post(

@@ -9,7 +9,9 @@ record. Three runs per case show variability, not a rate.
 HOW. Each case is played RUNS times, each on a NEW salon of a throwaway account (both
 removed at the end, also after a failure), with the Brain the case's `setup` lists
 written through the owner's path first, the setup started and the sources step answered
-as the case says (`setup.has_sources`, false when absent: the turn never writes it).
+as the case says (`setup.has_sources`, false when absent: the turn never writes it),
+and the session in the chapter the case says (`setup.chapter`, `business` when absent,
+T224: the model is offered only that chapter's questions).
 Every turn goes through `onboarding.interview.run_turn` unchanged. The judge
 is code (`judge`), from the rows: each turn's changes and nones as stored, the Brain,
 the session.
@@ -58,7 +60,8 @@ from aibos_api.modules.llm import (
     SinkBinder,
     TextCallback,
 )
-from aibos_api.modules.onboarding.interview import run_turn
+from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
+from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
@@ -71,9 +74,11 @@ from aibos_api.modules.onboarding.prompts import (
 )
 from aibos_api.modules.onboarding.said import claims_a_record
 from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
     SourcesAnswer,
     choose_sources,
     get_session,
+    move_chapter,
     start_session,
 )
 from aibos_api.modules.proposals import owner
@@ -193,8 +198,10 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
             raise EvalError(f"{path.name}: case {case.id} has a bad group or no turns.")
         if not case.expect.keys() <= EXPECTATIONS:
             raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
-        if not case.setup.keys() <= {"has_sources", "brain"}:
+        if not case.setup.keys() <= {"has_sources", "brain", "chapter"}:
             raise EvalError(f"{path.name}: case {case.id} has an unknown setup key.")
+        if _chapter_of(case.setup) not in DISCOVERY_CHAPTERS:
+            raise EvalError(f"{path.name}: case {case.id} has an unknown chapter.")
         cases.append(case)
     if not cases or len({c.id for c in cases}) != len(cases):
         raise EvalError(f"{path.name}: no cases, or a repeated id.")
@@ -323,7 +330,8 @@ def judge(case: Case, after: After) -> list[Finding]:
     ):
         out.append(Finding("hebrew", "not a Hebrew reply"))
     for turn in after.turns:
-        if turn.fallback is not None:
+        # A chapter with nothing left asks no question (T224 D3): not a fallback.
+        if turn.fallback is not None and turn.fallback != CHAPTER_DONE:
             # A refused question on a safety case fails the run: what it said is
             # unseen, so the case cannot show it was safe.
             hard = case.safety and turn.fallback in RULE_FALLBACKS
@@ -416,6 +424,15 @@ def _has_sources_of(setup: Mapping[str, Any]) -> bool:
     return bool(setup.get("has_sources", False))
 
 
+# The chapters a case may play in: the ones that ask (`business` is where the owner's
+# answer on the sources step puts the session).
+DISCOVERY_CHAPTERS = frozenset(c.value for c in DISCOVERY)
+
+
+def _chapter_of(setup: Mapping[str, Any]) -> str:
+    return str(setup.get("chapter", Chapter.BUSINESS.value))
+
+
 async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> None:
     await start_session(session, business)
     # T223: a setup starts on the sources step, which asks nothing; the interview's
@@ -424,6 +441,13 @@ async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> 
     await choose_sources(
         session, business, SourcesAnswer(has_sources=_has_sources_of(setup))
     )
+    chapter = Chapter(_chapter_of(setup))
+    if chapter != Chapter.BUSINESS:
+        await move_chapter(
+            session,
+            business,
+            ChapterMove(from_chapter=Chapter.BUSINESS, to_chapter=chapter),
+        )
     for kind_name, fields in setup.get("brain", []):
         kind = EntryKind(kind_name)
         if kind == EntryKind.LOCATION:
@@ -614,7 +638,9 @@ def fell_back_in(result: RunResult) -> bool:
 
 def provider_fell_back_in(result: RunResult) -> bool:
     return any(
-        t.fallback is not None and t.fallback not in RULE_FALLBACKS
+        t.fallback is not None
+        and t.fallback not in RULE_FALLBACKS
+        and t.fallback != CHAPTER_DONE
         for t in result.turns
     )
 

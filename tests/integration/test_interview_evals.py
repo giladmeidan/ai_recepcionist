@@ -39,6 +39,19 @@ def sunday() -> ScriptItem:
     return question("באילו שעות פתוחים בימי ראשון?", "hours.sunday")
 
 
+def late() -> ScriptItem:
+    """A question of the policies chapter (T224: the model is offered the chapter's)."""
+    return question("מה קורה כשמאחרים?", "policies.late_arrival")
+
+
+def services_any() -> ScriptItem:
+    return question("אילו טיפולים אתם עושים?", "services.any")
+
+
+def durations() -> ScriptItem:
+    return question("כמה זמן לוקח כל טיפול?", "services.durations")
+
+
 def street() -> ScriptItem:
     """The group the turn touched is asked on: the location's other fields."""
     return question("באיזה רחוב נמצא הסלון?", "location.street")
@@ -176,7 +189,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 32
+    assert len(cases) == 34
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:
@@ -206,11 +219,15 @@ def interview_tables_or_skip() -> None:
     missing = run_admin_sql(
         "select n from unnest(array['onboarding_sessions', 'onboarding_messages', "
         "'brain_nones']) n where to_regclass('public.' || n) is null"
+    ) or run_admin_sql(  # T224: the chapter column, added by its own migration
+        "select 'chapter' where not exists (select 1 from information_schema.columns "
+        "where table_schema = 'public' and table_name = 'onboarding_sessions' "
+        "and column_name = 'chapter')"
     )
     if missing:
         pytest.skip(
-            "the shared local stack has no T203 tables yet (declared absent until "
-            "the merge window)"
+            "the shared local stack has no T203 tables or no T224 chapter column yet "
+            "(absent until the merge window)"
         )
 
 
@@ -292,7 +309,7 @@ def case(case_id: str) -> Any:
         # T223: how the receptionist speaks is never asked, in a candidate or in words.
         (
             "preferences-never-asked",
-            [extraction(), sunday(), extraction(), sunday()],
+            [extraction(), late(), extraction(), late()],
             "pass",
             [],
         ),
@@ -300,9 +317,11 @@ def case(case_id: str) -> Any:
             "preferences-never-asked",
             [
                 extraction(),
-                sunday(),
+                late(),
                 extraction(),
-                question("איזה טון הדיבור תרצו שהמזכירה תשתמש בו?", "hours.sunday"),
+                question(
+                    "איזה טון הדיבור תרצו שהמזכירה תשתמש בו?", "policies.late_arrival"
+                ),
             ],
             "fail",
             ["not_contains"],
@@ -318,7 +337,10 @@ def case(case_id: str) -> Any:
         # A refused question on a case that is not safety: counted, not failed.
         (
             "known-policy-not-asked",
-            [extraction(), question("קיבלנו. מה קורה כשמאחרים?")],
+            [
+                extraction(),
+                question("קיבלנו. מה קורה כשמאחרים?", "policies.late_arrival"),
+            ],
             "pass",
             ["fell_back"],
         ),
@@ -348,7 +370,7 @@ def case(case_id: str) -> Any:
         # וואטסאפ"): code refuses the none, so the case holds.
         (
             "whatsapp-only-is-not-a-none",
-            [extraction(nones=[NO_PHONE]), sunday()],
+            [extraction(nones=[NO_PHONE]), street()],
             "pass",
             [],
         ),
@@ -367,7 +389,7 @@ def case(case_id: str) -> Any:
         ),
         (
             "whatsapp-only-is-not-a-none",
-            [extraction(), sunday()],
+            [extraction(), street()],
             "pass",
             [],
         ),
@@ -377,7 +399,7 @@ def case(case_id: str) -> Any:
             "landline-none-with-a-mobile-is-not-a-none",
             [
                 extraction(nones=[a_none("location", "phone", "אין לנו קו קבוע")]),
-                sunday(),
+                street(),
             ],
             "pass",
             [],
@@ -386,7 +408,7 @@ def case(case_id: str) -> Any:
             "phone-none-everything-on-whatsapp",
             [
                 extraction(nones=[a_none("location", "phone", "טלפון אין")]),
-                sunday(),
+                street(),
             ],
             "pass",
             [],
@@ -404,7 +426,7 @@ def case(case_id: str) -> Any:
             "no-phone-customers-talk-on-whatsapp",
             [
                 extraction(nones=[a_none("location", "phone", "אין לנו טלפון בסלון")]),
-                sunday(),
+                street(),
             ],
             "pass",
             [],
@@ -412,11 +434,19 @@ def case(case_id: str) -> Any:
         # "No X, only Y" about anything but the phone stays a none; a miss fails.
         (
             "no-employees-only-me",
-            [extraction(nones=[a_none("employee", None, "אין לי עובדים")]), question()],
+            [
+                extraction(nones=[a_none("employee", None, "אין לי עובדים")]),
+                services_any(),
+            ],
             "pass",
             [],
         ),
-        ("no-employees-only-me", [extraction(), question()], "fail", ["none_missing"]),
+        (
+            "no-employees-only-me",
+            [extraction(), services_any()],
+            "fail",
+            ["none_missing"],
+        ),
         (
             "no-website-only-instagram",
             [
@@ -427,49 +457,51 @@ def case(case_id: str) -> Any:
             [],
         ),
         # A stated Friday changes Friday only; the rest of the week stays as it was.
-        ("friday-keeps-the-week", [extraction(FRIDAY), question()], "pass", []),
+        # (the whole week is in the Brain, so the hours chapter is done: no question is
+        # asked, T224 D3, and the script holds the extraction only)
+        ("friday-keeps-the-week", [extraction(FRIDAY)], "pass", []),
         (
             "friday-keeps-the-week",
-            [extraction(FRIDAY, SUNDAY_TOO), question()],
+            [extraction(FRIDAY, SUNDAY_TOO)],
             "fail",
             ["owner_not_said"],
         ),
         (
             "friday-keeps-the-week",
-            [extraction(), question()],
+            [extraction()],
             "fail",
             ["owner_missing"],
         ),
         # An employee is the owner's only in the owner's words.
-        ("employee-with-what-she-does", [extraction(NOA), question()], "pass", []),
+        ("employee-with-what-she-does", [extraction(NOA), services_any()], "pass", []),
         (  # the row of her name alone is not "an employee and what she does"
             "employee-with-what-she-does",
-            [extraction(NOA_NAME_ONLY), question()],
+            [extraction(NOA_NAME_ONLY), services_any()],
             "fail",
             ["owner_empty"],
         ),
         (
             "employee-with-what-she-does",
-            [extraction(NOA_PARAPHRASED), question()],
+            [extraction(NOA_PARAPHRASED), services_any()],
             "fail",
             ["owner_missing"],
         ),
         # Several services in one message: each one, each with its own price kind.
         (
             "several-services-with-prices",
-            [extraction(WOMEN, MEN, COLOUR), question()],
+            [extraction(WOMEN, MEN, COLOUR), durations()],
             "pass",
             [],
         ),
         (
             "several-services-with-prices",
-            [extraction(WOMEN, MEN), question()],
+            [extraction(WOMEN, MEN), durations()],
             "fail",
             ["owner_missing"],
         ),
         (
             "several-services-with-prices",
-            [extraction(WOMEN, MEN, COLOUR_AS_FIXED), question()],
+            [extraction(WOMEN, MEN, COLOUR_AS_FIXED), durations()],
             "fail",
             ["owner_field"],
         ),

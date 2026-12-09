@@ -19,9 +19,9 @@ class _Event(BaseModel):
 
 class InterviewRecorded(_Event):
     """What the answer's write committed, as counts: `changes` is the number of Brain
-    changes (the `done` turn's `changes`), `nones` the "has none" notes, `suggestions`
-    the facts left for review, `refused` what the checks turned away. Never a word the
-    owner said."""
+    rows the answer wrote (the `done` turn's `changes`), `nones` the "has none" notes,
+    `suggestions` the facts left for review, `refused` what the checks turned away.
+    Never a word the owner said."""
 
     type: Literal["recorded"] = "recorded"
     changes: int = Field(ge=0)

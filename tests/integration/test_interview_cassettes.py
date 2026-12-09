@@ -7,6 +7,7 @@ ONE CONVERSATION, four turns of two calls each (eight real calls on Haiku, cap
     1. no website and no price list (a none; `has_sources` is the sources step's, false)
     2. the city and the phone (one location, said)
     3. two prices and the week, Saturday closed (services and one change of six days)
+    -  the owner moves on to the policies chapter ("ממשיכים", T224)
     4. "אין מקדמה" (a deposit policy, never a none)
 
 A fresh salon with an empty Brain on a throwaway database; the owner's scope; the real
@@ -50,13 +51,16 @@ from aibos_api.modules.llm import (
     load_llm_settings,
 )
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
+from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.said import claims_a_record
 from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
     SourcesAnswer,
     choose_sources,
+    move_chapter,
     start_session,
 )
 from pydantic import SecretStr
@@ -88,8 +92,11 @@ TURNS: dict[str, tuple[str, ...]] = {
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change. T223 re-recorded the interview (sources first, `interview-ask-v7`,
-# `interview-extract-v6`): 8 real Haiku calls, $0.0019, 2026-12-09.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# `interview-extract-v6`): 8 real Haiku calls, $0.0019, 2026-12-09. T224 changed the
+# candidates the question is asked from (the session's chapter, and the script moves to
+# `policies` before "אין מקדמה"): the cassette is deleted and pending until it is
+# recorded again (`make record-interview`, the orchestrator's go).
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -109,7 +116,7 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
 class Heard:
     def __init__(self) -> None:
         self.texts: list[str] = []
-        self.recorded: list[InterviewRecorded] = []
+        self.counts: list[InterviewRecorded] = []
         self.order: list[str] = []
 
     async def partial(self, text: str) -> None:
@@ -117,7 +124,7 @@ class Heard:
         self.order.append("partial")
 
     async def recorded(self, counts: InterviewRecorded) -> None:
-        self.recorded.append(counts)
+        self.counts.append(counts)
         self.order.append("recorded")
 
 
@@ -141,7 +148,17 @@ class Salon:
                 session, self.business, SourcesAnswer(has_sources=False)
             )
         turns = []
-        for text in TURNS[name]:
+        for position, text in enumerate(TURNS[name]):
+            if position == len(TURNS[name]) - 1:
+                # The deposit is the policies chapter's: the owner moves on to it.
+                async with scope(self.sessions, self.user) as session:
+                    await move_chapter(
+                        session,
+                        self.business,
+                        ChapterMove(
+                            from_chapter=Chapter.BUSINESS, to_chapter=Chapter.POLICIES
+                        ),
+                    )
             heard = Heard()
             self.heard.append(heard)
             turns.append(
@@ -185,7 +202,7 @@ def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
         assert heard.texts and heard.texts[-1] == turn.reply
         # T224: told once, first, with the ending's own count of Brain rows.
         assert heard.order[0] == "recorded" and heard.order.count("recorded") == 1
-        assert heard.recorded[0].changes == len(turn.changes)
+        assert heard.counts[0].changes == len(turn.changes)
     nothing, place, prices, deposit = turns
     assert salon.rows(
         "select kind || '.' || field from public.brain_nones where business_id = :b"
@@ -367,7 +384,7 @@ def hand_built_answers() -> list[httpx2.Response]:
                 ],
             }
         ),
-        question("policies.cancellation", "מה המדיניות שלכם לגבי ביטול תור?"),
+        question("location.email", "מה כתובת האימייל של הסלון?"),
         whole(
             {
                 **nothing,
