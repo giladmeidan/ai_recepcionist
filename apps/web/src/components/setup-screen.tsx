@@ -11,7 +11,7 @@ import { detailsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import {
   chooseSourcesAction,
-  moveStepAction,
+  moveChapterAction,
   readSetupAction,
   skipAction,
   startSetupAction,
@@ -32,29 +32,40 @@ import {
   type InterviewTurn,
   type Refused,
 } from "../setup/state";
+import { isAsking, sequence, type Chapter } from "../setup/chapters";
 import {
+  chapterItems,
+  chapterProgress,
+  chapterToAsk,
   changesOf,
-  chatItems,
-  nextStep,
+  completeMove,
   openBubble,
-  previousStep,
+  optionalOf,
   publishWarning,
   questionAfter,
   questionOf,
   settingsAnchor,
   skippable,
   sourcesAnswer,
-  STEPS,
-  isStep,
+  type ChapterItem,
+  type ChapterMoveView,
   type OnboardingSession,
-  type OnboardingState,
   type OnboardingStatus,
   type OpenQuestion,
 } from "../setup/view";
+import { countsAsSource } from "../setup/view";
 import { heardOf, isActive, type SourceView } from "../sources/view";
 import { watchSources } from "../sources/watch";
 import { ChatBar, ChatComposer, ChatNote, ChatProblem } from "./chat-parts";
 import { PublishForm } from "./publish-form";
+import {
+  ChapterHeader,
+  EndCard,
+  OptionalCard,
+  RecapLine,
+  useEstimate,
+  WaitCard,
+} from "./setup-chapter";
 import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
 import {
@@ -64,7 +75,6 @@ import {
   OwnerBubble,
   ReadinessPanel,
   ReadyMissing,
-  Stepper,
   ThinkingStages,
   useCatalog,
   WorkingLine,
@@ -99,6 +109,8 @@ export type SetupScreenProps = {
   // What the owner is asked now: the server's (`InterviewView.open_question`), the one the next answer is read
   // against. Null: this step asks nothing, or nothing is left.
   question: OpenQuestion | null;
+  // Where the owner moved the setup and when (`InterviewView.moves`): which chapter each turn and each source belongs to.
+  moves: ChapterMoveView[];
   // How many suggestions wait in "מוח עסקי", for the REVIEW step. Null: not known.
   waiting: number | null;
   // The uploaded documents, for the sources step (T206). Null: they could not be read.
@@ -173,6 +185,11 @@ export function SetupScreen(props: SetupScreenProps) {
   const [session, setSession] = useState(props.session);
   const [readiness, setReadiness] = useState(props.readiness);
   const [question, setQuestion] = useState(props.question);
+  const [moves, setMoves] = useState(props.moves);
+  // Chapters whose recap is unfolded, and the cards the owner dismissed ("לענות בעצמכם", "לענות עליהן"): on this page
+  // only, after a reload the card shows again.
+  const [unfolded, setUnfolded] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   // The documents and websites, for the sources step and for the chat's bubbles about what each reading found (T207).
   // The step's list keeps this one up to date; on another step it is asked again here while one is being read.
   const [sources, setSources] = useState(props.sources);
@@ -195,8 +212,9 @@ export function SetupScreen(props: SetupScreenProps) {
   };
   // After an undo, the "בוטל" that replaced its button takes the focus.
   const [undoneFocus, setUndoneFocus] = useState<string | null>(null);
-  const stepLine = useRef<HTMLParagraphElement>(null);
   const [stepFocus, setStepFocus] = useState(0);
+  const estimate = useEstimate();
+  const chapterWords = useTranslations("Setup.chapters");
   const catalog = useCatalog();
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -213,14 +231,25 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // Reads the session, the readiness and the interview again; the turns go to the reducer, which keeps a send that
   // is on its way (it decides on its current state, never on this render's). Null: not read.
-  async function refresh(): Promise<Fresh | null> {
-    const result = await readSetupAction(form(locale, businessId)).catch(() => null);
-    if (result?.status !== "ok") return null;
+  function apply(result: Fresh) {
     setSession(result.session);
     setReadiness(result.readiness);
     setQuestion(result.question);
+    setMoves(result.moves);
+  }
+
+  async function refresh(): Promise<Fresh | null> {
+    const result = await readSetupAction(form(locale, businessId)).catch(() => null);
+    if (result?.status !== "ok") return null;
+    apply(result);
     dispatch({ type: "refreshed", turns: result.turns });
     return result;
+  }
+
+  // The line a chapter opens with: what it is about and how long it takes.
+  function introOf(chapter: Chapter): string {
+    const length = estimate(chapter);
+    return chapterWords(`intro.${chapter}` as "intro.later", { estimate: length ?? "" });
   }
 
   function turnText(turn: InterviewTurn): string {
@@ -242,7 +271,10 @@ export function SetupScreen(props: SetupScreenProps) {
   function bottomLine(fresh: Fresh): string {
     if (fresh.session.state === "sources") return t("sourcesStep.intro");
     if (fresh.question === null) {
-      return t(nextStep(fresh.session.state) === null ? "noQuestions" : "nothingLeft");
+      const chapter = fresh.session.chapter;
+      if (!isAsking(chapter)) return introOf(chapter);
+      const { done, total } = chapterProgress(fresh.readiness, chapter);
+      return chapterWords(`end.done.${chapter}` as "end.done.business", { done, total });
     }
     const open = openBubble(fresh.turns, fresh.question);
     if (open === null) return "";
@@ -263,10 +295,7 @@ export function SetupScreen(props: SetupScreenProps) {
         setQuestion((before) => questionAfter(ended, before));
         void readSetupAction(form(locale, businessId))
           .then((result) => {
-            if (result.status !== "ok") return;
-            setSession(result.session);
-            setReadiness(result.readiness);
-            setQuestion(result.question);
+            if (result.status === "ok") apply(result);
           })
           .catch(() => undefined);
       }
@@ -274,9 +303,7 @@ export function SetupScreen(props: SetupScreenProps) {
     read: async () => {
       const result = await readSetupAction(form(locale, businessId));
       if (result.status !== "ok") return result;
-      setSession(result.session);
-      setReadiness(result.readiness);
-      setQuestion(result.question);
+      apply(result);
       return { status: "ok", turns: result.turns, running: result.running };
     },
     stream: (options) => streamEvents(options, parseInterviewEvent),
@@ -356,11 +383,6 @@ export function SetupScreen(props: SetupScreenProps) {
     document.querySelector<HTMLElement>(`[data-undone="${undoneFocus}"]`)?.focus();
   }, [undoneFocus]);
 
-  // After a move the focus goes to the step's line, which reads "שלב N מתוך 5: <name>" (the move buttons change or go).
-  useEffect(() => {
-    if (stepFocus > 0) stepLine.current?.focus();
-  }, [stepFocus]);
-
   // A step's refusal is shown where the owner can see it: next to the sources buttons, or at the top when the session
   // moved (stale). The region is drawn again where it now belongs, so the effect follows `where` too (U1).
   const alertEl = useRef<HTMLDivElement>(null);
@@ -412,8 +434,20 @@ export function SetupScreen(props: SetupScreenProps) {
     } else setProblem(result.status);
   }
 
-  async function move(to: OnboardingState) {
-    await advance(() => moveStepAction(form(locale, businessId, { from: session.state, to })));
+  // One move between chapters (T224 D1): from the chapter this screen is in, which the API compares with the stored one
+  // (a move from a stale tab is refused). `requirement` opens that question first; `passing` is what "ממשיכים" lets go.
+  async function move(to: Chapter, riders: { requirement?: string; passing?: string[] } = {}) {
+    const fields: Record<string, string> = { from: session.chapter, to };
+    if (riders.requirement) fields.requirement = riders.requirement;
+    if (riders.passing && riders.passing.length > 0) fields.passing = riders.passing.join(",");
+    await advance(() => moveChapterAction(form(locale, businessId, fields)));
+  }
+
+  // "להשלמה עם סוכן ההקמה" on the last chapter: the chapter that asks that requirement, with it as the question.
+  async function complete(requirement: string) {
+    const target = completeMove(session, requirement);
+    if (target === null) return;
+    await move(target.to_chapter, { requirement });
   }
 
   // "ממשיכים" and "אין לי, נמשיך" (T223): says whether the owner gave a website or files, and moves on to the
@@ -429,7 +463,7 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // A move of the step: what came of it is said in the alert region; a refusal (the session is not where this tab
   // thought: stale) shows where it is now.
-  async function advance(run: () => Promise<Awaited<ReturnType<typeof moveStepAction>>>) {
+  async function advance(run: () => Promise<Awaited<ReturnType<typeof moveChapterAction>>>) {
     setMoving(true);
     setProblem(null);
     const result = await run().catch(() => ({ status: "unavailable" }) as const);
@@ -486,54 +520,51 @@ export function SetupScreen(props: SetupScreenProps) {
     locale,
   });
 
-  // The composer is there while the step asks something (or a turn or a notice is on): then sending is the view's one
-  // primary action and "לשלב הבא" is secondary; on a step that asks nothing, moving on is the primary.
-  const composing = writes && started && (question !== null || running || state.notice !== null);
+  // What this chapter asks, and what stands in its place (T224). The chapter is the stored one.
+  const chapter = session.chapter;
+  const asking = isAsking(chapter);
+  // A document or a website being read while the owner is on hours or services: what it finds may answer them.
+  const readingNow = (sources ?? []).find(isActive);
+  const waiting =
+    asking &&
+    question !== null &&
+    (chapter === "hours" || chapter === "services") &&
+    readingNow !== undefined &&
+    !dismissed.includes(`wait:${chapter}`);
+  // The critical questions are answered and some useful ones are left: the optional card, until "לענות עליהן".
+  const optional = optionalOf(readiness, session, chapter);
+  const optionalCard =
+    asking &&
+    question !== null &&
+    optional.length > 0 &&
+    !dismissed.includes(`optional:${chapter}`);
+  // The composer is there while the chapter asks something (or a turn or a notice is on) and no card stands in the way.
+  const composing =
+    writes &&
+    started &&
+    asking &&
+    !waiting &&
+    !optionalCard &&
+    (question !== null || running || state.notice !== null);
 
   const header = (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0">
-        <h1 className="text-h1">{t("title")}</h1>
-        {isStep(session.state) && (
-          <p ref={stepLine} tabIndex={-1} className="mt-1 rounded-sm text-sm text-muted-foreground">
-            <span aria-hidden="true">
-              {t("stepOf", { step: STEPS.indexOf(session.state) + 1, total: STEPS.length })}
-            </span>
-            <span className="sr-only">
-              {t("announce.step", {
-                step: STEPS.indexOf(session.state) + 1,
-                total: STEPS.length,
-                name: t(`steps.${session.state}`),
-              })}
-            </span>
-          </p>
-        )}
-      </div>
-      {writes && started && (
-        <div className="flex flex-wrap gap-2">
-          {previousStep(session.state) !== null && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={moving || running}
-              onClick={() => move(previousStep(session.state)!)}
-            >
-              {t("back")}
-            </Button>
-          )}
-          {nextStep(session.state) !== null && session.state !== "sources" && (
-            <Button
-              type="button"
-              variant={composing ? "secondary" : "default"}
-              disabled={moving || running}
-              onClick={() => move(nextStep(session.state)!)}
-            >
-              {moving ? t("moving") : t("next")}
-            </Button>
-          )}
-        </div>
+    <ChapterHeader
+      chapter={chapter}
+      hasSources={session.has_sources}
+      focusKey={stepFocus}
+      title={t("title")}
+    >
+      {writes && started && readiness.previous_chapter !== null && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={moving || running}
+          onClick={() => move(readiness.previous_chapter!)}
+        >
+          {chapterWords("back")}
+        </Button>
       )}
-    </header>
+    </ChapterHeader>
   );
 
   // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
@@ -553,7 +584,9 @@ export function SetupScreen(props: SetupScreenProps) {
   if (!started) {
     return (
       <main className="flex flex-col gap-5">
-        {header}
+        <header>
+          <h1 className="text-h1">{t("title")}</h1>
+        </header>
         <Card className="flex max-w-2xl flex-col items-start gap-3">
           <h2 className="text-h3">{t("start.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("start.text")}</p>
@@ -573,10 +606,9 @@ export function SetupScreen(props: SetupScreenProps) {
   const shown =
     state.pending === null ? state.turns : state.turns.filter((turn) => turn.state !== "running");
   const idle = !running;
-  // The open question is the server's. None (SOURCES, REVIEW and READY, or a step with nothing left, decision 7): no
-  // "לא עכשיו", no composer; the agent says so, and the step's own action is above the chat. After a failed turn it
-  // is drawn again under it, so what is being answered stays in view.
-  const asking = question !== null;
+  // The open question is the server's. None (SOURCES, REVIEW and READY, or a chapter with nothing left, decision 7): no
+  // "לא עכשיו", no composer; the chapter's end card says so. After a failed turn it is drawn again under it, so what
+  // is being answered stays in view.
   const onSources = session.state === "sources";
   const hasSource = sourcesAnswer("continue", sources) === true;
   const alertBySources = alertWhere === "sources";
@@ -585,8 +617,6 @@ export function SetupScreen(props: SetupScreenProps) {
   const canSkip =
     writes && idle && skippable(asked, session) && state.turns.length + (open ? 1 : 0) > 0;
   const lastTurn = shown.at(-1);
-  const lastSaysNothingLeft =
-    lastTurn !== undefined && questionOf(lastTurn)?.kind === "nothingLeft";
   const refusal = state.notice?.kind === "refusal" ? state.notice : null;
   const readNotice =
     state.notice?.kind === "readFailed" || state.notice?.kind === "stillRunning"
@@ -594,26 +624,132 @@ export function SetupScreen(props: SetupScreenProps) {
       : null;
   const announce = (slot: 0 | 1) => (said !== null && said.n % 2 === slot ? said.text : "");
 
+  // The chat of the current chapter is its own: what was said in the others is a recap line each, which unfolds
+  // read-only (no composer, no retry), the undo in it still working.
+  const items = chapterItems(shown, sources, moves);
+  const inChapter = (one: Chapter) => items.filter((item) => item.chapter === one);
+  const recapChapters = sequence(session.has_sources, true).filter(
+    (one) => one !== chapter && one !== "review" && one !== "ready",
+  );
+  const position = sequence(session.has_sources, true);
+
+  function renderItem(item: ChapterItem, live: boolean) {
+    if (item.kind === "source") {
+      return (
+        <li key={`source-${item.source.id}`} className="flex flex-col">
+          <SourceBubble source={item.source} reviewHref={suggestionsHref} />
+        </li>
+      );
+    }
+    const { turn } = item;
+    const question = questionOf(turn);
+    const last = live && turn === shown.at(-1) && state.pending === null;
+    return (
+      <li key={turn.turn} className="flex flex-col gap-2">
+        <OwnerBubble text={turn.owner_text} />
+        <Echo turn={turn} undo={undoSlot} suggestionsHref={suggestionsHref} />
+        {question !== null && (
+          <AgentBubble>
+            {question.kind === "text" && (
+              <>
+                <p dir="auto" className="whitespace-pre-line wrap-anywhere">
+                  {question.text}
+                </p>
+                <Why requirement={turn.asked} />
+              </>
+            )}
+            {question.kind === "hint" && <CatalogQuestion requirement={question.requirement} />}
+            {question.kind === "nothingLeft" && <p>{t("nothingLeft")}</p>}
+          </AgentBubble>
+        )}
+        {turn.state === "failed" && (
+          <ChatProblem
+            retry={
+              last && idle && writes
+                ? { label: t("tryAgain"), onClick: () => send(turn.owner_text) }
+                : null
+            }
+          >
+            <p>{t(`failure.${failureWords(turn.failure_code as FailureCode)}`)}</p>
+          </ChatProblem>
+        )}
+        {turn.state === "running" && (
+          <AgentBubble>
+            <WorkingLine />
+          </AgentBubble>
+        )}
+      </li>
+    );
+  }
+
+  // What a chapter the owner is out of says in one line: how much it holds and how much is missing; for the sources, how
+  // many were read and how many details wait for approval.
+  function recapSummary(one: Chapter): React.ReactNode {
+    if (one === "sources") {
+      const read = (sources ?? []).filter(countsAsSource).length;
+      return read === 0
+        ? null
+        : chapterWords("recap.sources", { n: read, waiting: props.waiting ?? 0 });
+    }
+    const { done, total } = chapterProgress(readiness, one);
+    if (total === 0) return null;
+    const left = chapterToAsk(readiness, one).all;
+    return [
+      chapterWords("recap.count", { done, total }),
+      left > 0 && chapterWords("recap.missing", { n: left }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  const recaps = recapChapters.flatMap((one) => {
+    const mine = inChapter(one);
+    const summary = recapSummary(one);
+    const passedOver = position.indexOf(one) < position.indexOf(chapter);
+    if (mine.length === 0 && (summary === null || !passedOver)) return [];
+    if (mine.length === 0 && one === "later") return [];
+    return [
+      <RecapLine
+        key={one}
+        chapter={one}
+        summary={summary}
+        canOpen={mine.length > 0}
+        open={unfolded.includes(one)}
+        onToggle={() =>
+          setUnfolded((before) =>
+            before.includes(one) ? before.filter((name) => name !== one) : [...before, one],
+          )
+        }
+      >
+        {mine.map((item) => renderItem(item, false))}
+      </RecapLine>,
+    ];
+  });
+
+  const next = readiness.next_chapter;
+
   return (
     <main className="flex flex-col gap-5">
       {header}
-      <Stepper state={session.state} />
       {!writes && (
         <Alert tone="info">
           <p>{t("readOnly")}</p>
         </Alert>
       )}
       {!alertBySources && problemRegion}
-      <StepNote
-        state={session.state}
+      <ChapterNote
+        chapter={chapter}
         waiting={props.waiting}
         suggestionsHref={suggestionsHref}
         businessId={businessId}
         writes={writes}
         publishes={publishes}
         readiness={readiness}
-        onComplete={() => void move("discovery")}
+        session={session}
+        onComplete={(requirement) => void complete(requirement)}
+        onContinue={next === null ? null : () => void move(next)}
         busy={moving || running}
+        moving={moving}
       />
       {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
           narrower window and on a phone. */}
@@ -629,9 +765,10 @@ export function SetupScreen(props: SetupScreenProps) {
             <span className="text-sm font-medium">{t("agent")}</span>
           </ChatBar>
           <ol className="flex list-none flex-col gap-3.5 p-4.5">
+            {recaps}
             <li className="flex flex-col">
               <AgentBubble>
-                <p>{t("opening")}</p>
+                {chapter === "sources" ? <p>{t("opening")}</p> : <p>{introOf(chapter)}</p>}
               </AgentBubble>
             </li>
             {onSources && (
@@ -646,56 +783,7 @@ export function SetupScreen(props: SetupScreenProps) {
                 </AgentBubble>
               </li>
             )}
-            {chatItems(shown, sources).map((item) => {
-              if (item.kind === "source") {
-                return (
-                  <li key={`source-${item.source.id}`} className="flex flex-col">
-                    <SourceBubble source={item.source} reviewHref={suggestionsHref} />
-                  </li>
-                );
-              }
-              const { turn } = item;
-              const question = questionOf(turn);
-              const last = turn === shown.at(-1) && state.pending === null;
-              return (
-                <li key={turn.turn} className="flex flex-col gap-2">
-                  <OwnerBubble text={turn.owner_text} />
-                  <Echo turn={turn} undo={undoSlot} suggestionsHref={suggestionsHref} />
-                  {question !== null && (
-                    <AgentBubble>
-                      {question.kind === "text" && (
-                        <>
-                          <p dir="auto" className="whitespace-pre-line wrap-anywhere">
-                            {question.text}
-                          </p>
-                          <Why requirement={turn.asked} />
-                        </>
-                      )}
-                      {question.kind === "hint" && (
-                        <CatalogQuestion requirement={question.requirement} />
-                      )}
-                      {question.kind === "nothingLeft" && <p>{t("nothingLeft")}</p>}
-                    </AgentBubble>
-                  )}
-                  {turn.state === "failed" && (
-                    <ChatProblem
-                      retry={
-                        last && idle && writes
-                          ? { label: t("tryAgain"), onClick: () => send(turn.owner_text) }
-                          : null
-                      }
-                    >
-                      <p>{t(`failure.${failureWords(turn.failure_code as FailureCode)}`)}</p>
-                    </ChatProblem>
-                  )}
-                  {turn.state === "running" && (
-                    <AgentBubble>
-                      <WorkingLine />
-                    </AgentBubble>
-                  )}
-                </li>
-              );
-            })}
+            {inChapter(chapter).map((item) => renderItem(item, true))}
             {state.pending !== null && (
               <li className="flex flex-col gap-2" aria-busy="true">
                 <OwnerBubble text={state.pending.text} />
@@ -710,7 +798,7 @@ export function SetupScreen(props: SetupScreenProps) {
                 </AgentBubble>
               </li>
             )}
-            {open !== null && (
+            {open !== null && !waiting && !optionalCard && (
               <li className="flex flex-col gap-2">
                 {skipped && <ChatNote>{t("skipped")}</ChatNote>}
                 <AgentBubble>
@@ -764,27 +852,71 @@ export function SetupScreen(props: SetupScreenProps) {
                 {alertBySources && alertRegion("empty:-mt-4")}
               </li>
             )}
-            {!onSources && !asking && idle && !lastSaysNothingLeft && (
-              <li className="flex flex-col gap-2">
-                <AgentBubble>
-                  <p>{t(nextStep(session.state) === null ? "noQuestions" : "nothingLeft")}</p>
-                </AgentBubble>
+            {waiting && readingNow !== undefined && (
+              <li className="flex flex-col">
+                <WaitCard
+                  source={readingNow.name}
+                  writes={writes}
+                  onAnswer={() => setDismissed((before) => [...before, `wait:${chapter}`])}
+                />
               </li>
             )}
-            {canSkip && lastTurn?.state !== "failed" && (
+            {optionalCard && (
+              <li className="flex flex-col">
+                <OptionalCard
+                  count={optional.length}
+                  next={next}
+                  writes={writes}
+                  busy={moving || running}
+                  moving={moving}
+                  onAnswer={() => setDismissed((before) => [...before, `optional:${chapter}`])}
+                  onContinue={() => next !== null && void move(next, { passing: optional })}
+                />
+              </li>
+            )}
+            {asking && question === null && idle && (
+              <li className="flex flex-col">
+                <EndCard
+                  chapter={chapter}
+                  {...chapterProgress(readiness, chapter)}
+                  next={next}
+                  writes={writes}
+                  busy={moving || running}
+                  moving={moving}
+                  onContinue={() => next !== null && void move(next)}
+                />
+              </li>
+            )}
+            {chapter === "later" && question !== null && writes && idle && next !== null && (
               <li className="flex">
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="min-h-11"
-                  disabled={skipping}
-                  onClick={() => skip(asked!)}
+                  variant="secondary"
+                  disabled={moving}
+                  onClick={() => void move(next)}
                 >
-                  {skipping ? t("skipping") : t("skip")}
+                  {moving ? chapterWords("end.continuing") : chapterWords("end.continue")}
                 </Button>
               </li>
             )}
+            {canSkip &&
+              lastTurn?.state !== "failed" &&
+              chapter !== "later" &&
+              !waiting &&
+              !optionalCard && (
+                <li className="flex">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={skipping}
+                    onClick={() => skip(asked!)}
+                  >
+                    {skipping ? t("skipping") : t("skip")}
+                  </Button>
+                </li>
+              )}
           </ol>
           <div ref={end} className="scroll-mb-40" />
           {composing && (
@@ -906,33 +1038,41 @@ function RefusalText({
   );
 }
 
-// What a step that asks nothing offers (REVIEW, READY). The sources step has its card in the chat itself (T223).
-// READY (spec 3.7): what is still missing with the fix of each, the receptionist's settings card, then publish.
-function StepNote({
-  state,
+// What the last two chapters offer (REVIEW, READY); the questions' chapters have their cards in the chat.
+// The sources chapter has its card in the chat itself (T223). READY (spec 3.7): what is still missing with the fix of
+// each, the receptionist's settings card, then publish.
+function ChapterNote({
+  chapter,
   waiting,
   suggestionsHref,
   businessId,
   writes,
   publishes,
   readiness,
+  session,
   onComplete,
+  onContinue,
   busy,
+  moving,
 }: {
-  state: OnboardingState;
+  chapter: Chapter;
   waiting: number | null;
   suggestionsHref: string;
   businessId: string;
   writes: boolean;
   publishes: boolean;
   readiness: OnboardingStatus;
-  onComplete: () => void;
+  session: OnboardingSession;
+  onComplete: (requirement: string) => void;
+  onContinue: (() => void) | null;
   busy: boolean;
+  moving: boolean;
 }) {
   const t = useTranslations("Setup.stepText");
   const ready = useTranslations("Setup.readyStep");
   const card = useTranslations("Receptionist.setupCard");
   const publish = useTranslations("Publish");
+  const chapters = useTranslations("Setup.chapters.end");
   const locale = useLocale();
   const settingsHref = (requirement: string | null) => {
     const anchor = requirement === null ? null : settingsAnchor(requirement);
@@ -940,14 +1080,21 @@ function StepNote({
       getPathname({ href: receptionistPath(businessId), locale }) + (anchor ? `#${anchor}` : "")
     );
   };
-  switch (state) {
+  switch (chapter) {
     case "review":
       return (
         <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p>{waiting === null ? null : t("review", { count: waiting })}</p>
-          <a href={suggestionsHref} className={cn(buttonVariants({ variant: "secondary" }))}>
-            {t("reviewLink")}
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href={suggestionsHref} className={cn(buttonVariants({ variant: "secondary" }))}>
+              {t("reviewLink")}
+            </a>
+            {writes && onContinue !== null && (
+              <Button type="button" disabled={busy} onClick={onContinue}>
+                {moving ? chapters("continuing") : chapters("continue")}
+              </Button>
+            )}
+          </div>
         </Card>
       );
     case "ready":
@@ -960,6 +1107,7 @@ function StepNote({
               suggestionsHref={suggestionsHref}
               settingsHref={settingsHref}
               onComplete={writes ? onComplete : null}
+              passed={session.passed}
               busy={busy}
             />
           </Card>

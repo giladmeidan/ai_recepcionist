@@ -7,7 +7,7 @@ import type { SourceView } from "../sources/view";
 vi.mock("../setup/actions", () => ({
   readSetupAction: vi.fn(),
   startSetupAction: vi.fn(),
-  moveStepAction: vi.fn(),
+  moveChapterAction: vi.fn(),
   chooseSourcesAction: vi.fn(),
   skipAction: vi.fn(),
   undoRecordedAction: vi.fn(),
@@ -20,11 +20,21 @@ import { ThinkingStages } from "./setup-parts";
 
 const CHANGE = "22222222-2222-4222-8222-222222222222";
 const NONE = "33333333-3333-4333-8333-333333333333";
+// The chapter a state implies, unless a test says one (the five asking chapters are all `discovery`).
+const CHAPTER_OF_STATE = {
+  created: "sources",
+  sources: "sources",
+  discovery: "business",
+  review: "review",
+  ready: "ready",
+} as const;
 const session = (over: Partial<OnboardingSession> = {}): OnboardingSession => ({
   state: "discovery",
+  chapter: CHAPTER_OF_STATE[over.state ?? "discovery"],
   started_at: "2026-12-06T10:00:00Z",
   has_sources: false,
   skipped: [],
+  passed: [],
   ...over,
 });
 const readiness = (over: Partial<OnboardingStatus> = {}): OnboardingStatus => ({
@@ -48,6 +58,12 @@ const readiness = (over: Partial<OnboardingStatus> = {}): OnboardingStatus => ({
   missing_critical: ["location.phone", "location.city"],
   critical_by_none: [],
   candidates: ["location.phone", "location.street"],
+  chapters: [
+    { chapter: "business", to_ask: 2, to_ask_critical: 2 },
+    { chapter: "hours", to_ask: 0, to_ask_critical: 0 },
+  ],
+  next_chapter: "hours",
+  previous_chapter: "sources",
   ...over,
 });
 const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
@@ -93,6 +109,7 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       readiness={readiness()}
       turns={[]}
       question={null}
+      moves={[]}
       waiting={3}
       sources={[]}
       timeZone="Asia/Jerusalem"
@@ -144,33 +161,80 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).not.toContain('data-slot="alert"');
   });
 
-  it("the stepper has the plan's four steps, sources first, the current one marked; a step back from the second, next from it", () => {
-    const out = draw(locale, { session: session({ state: "sources" }) });
-    const steps = /<ol aria-label="([^"]*)"[^>]*>(.*?)<\/ol>/s.exec(out)!;
-    expect(steps[1]).toBe(s.stepsLabel);
-    const items = [...steps[2]!.matchAll(/<li[^>]*>/g)].map((li) => li[0]);
-    expect(items).toHaveLength(4);
+  // T224: the header says which chapter, of seven, and how long it takes; the bar marks the current one by more than
+  // colour; "לפרק הקודם" goes one chapter back and is the owner's only.
+  it("the header names the chapter and its place among the seven, with its time; the bar marks the current one", () => {
+    const out = draw(locale);
+    const ch = s.chapters;
+    const position = ch.position
+      .replace("{n}", "2")
+      .replace("{total}", "7")
+      .replace("{estimate}", ch.estimate.business);
+    expect(out).toContain(esc(`${ch.name.business} · ${position}`));
+    const named = ch.announce
+      .replace("{n}", "2")
+      .replace("{total}", "7")
+      .replace("{name}", ch.name.business);
+    expect(out).toContain(`<span class="sr-only">${esc(named)}</span>`);
+    expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
+    const bar = /<ol aria-label="([^"]*)"[^>]*data-testid="chapter-bar">(.*?)<\/ol>/s.exec(out)!;
+    expect(bar[1]).toBe(ch.barLabel);
+    const items = [...bar[2]!.matchAll(/<li[^>]*>.*?<\/li>/gs)].map((li) => li[0]);
+    expect(items).toHaveLength(7);
     expect(items.map((li) => li.includes('aria-current="step"'))).toEqual([
+      false,
       true,
       false,
       false,
       false,
+      false,
+      false,
     ]);
-    expect(steps[2]).not.toContain(s.steps.preferences);
-    expect(out).toContain(esc(s.stepOf.replace("{step}", "1").replace("{total}", "4")));
-    // No way forward or back from the header on the first step: its two buttons are the card's.
+    // Each segment is named for a screen reader; `later` is not one of the seven.
+    expect(items.map((li) => /sr-only">([^<]*)</.exec(li)![1])).toEqual(
+      ["sources", "business", "hours", "services", "policies", "review", "ready"].map((key) =>
+        esc(ch.name[key as "sources"]),
+      ),
+    );
+    expect(items[0]).toContain("bg-brand");
+    expect(items[1]).toContain("bg-primary");
+    expect(items[2]).toContain("bg-border");
+    // The old stepper and its buttons are gone.
+    expect(out).not.toContain(esc(s.stepsLabel));
     expect(buttons(out)).not.toContain(s.next);
     expect(buttons(out)).not.toContain(s.back);
-    const discovery = draw(locale);
-    expect(/<li[^>]*aria-current="step"[^>]*>.*?<\/li>/s.exec(discovery)![0]).toContain(
-      s.steps.discovery,
+  });
+
+  it("the way back is the previous chapter, for who writes, and only when there is one", () => {
+    expect(buttons(draw(locale))).toContain(s.chapters.back);
+    expect(buttons(draw(locale, { writes: false, publishes: false }))).not.toContain(
+      s.chapters.back,
     );
-    expect(buttons(discovery)).toEqual(expect.arrayContaining([s.back, s.next]));
-    const review = draw(locale, { session: session({ state: "review" }) });
-    expect(/<li[^>]*aria-current="step"[^>]*>.*?<\/li>/s.exec(review)![0]).toContain(
-      s.steps.review,
+    const first = draw(locale, {
+      session: session({ state: "sources", has_sources: null }),
+      readiness: readiness({ previous_chapter: null, next_chapter: "business" }),
+    });
+    expect(buttons(first)).not.toContain(s.chapters.back);
+    // The first chapter is the sources: "פרק 1 מתוך 7".
+    expect(first).toContain(
+      esc(
+        s.chapters.announce
+          .replace("{n}", "1")
+          .replace("{total}", "7")
+          .replace("{name}", s.chapters.name.sources),
+      ),
     );
-    expect(buttons(review)).toEqual(expect.arrayContaining([s.back, s.next]));
+  });
+
+  it("a session with a website or files orders the chapters business, policies, hours, services", () => {
+    const out = draw(locale, {
+      session: session({ state: "discovery", chapter: "hours", has_sources: true }),
+    });
+    const n = s.chapters.announce
+      .replace("{n}", "4")
+      .replace("{total}", "7")
+      .replace("{name}", s.chapters.name.hours);
+    expect(out).toContain(esc(n));
   });
 
   it("under an answer: what the rows say was recorded, each with its undo; the quote is text; the counts", () => {
@@ -256,15 +320,17 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(s.panel.waiting));
   });
 
-  it("one primary per view: send while the step asks, the next step when it asks nothing (T219)", () => {
+  it("one primary per view: send while the chapter asks, 'ממשיכים' when it has nothing left (T219)", () => {
     const variantOf = (out: string, label: string) =>
       new RegExp(`<button[^>]*data-variant="([a-z]+)"[^>]*>${esc(label)}</button>`).exec(out)![1];
     const asking = draw(locale, { question: PHONE });
-    expect(variantOf(asking, s.next)).toBe("secondary");
     expect(variantOf(asking, s.send)).toBe("default");
-    const quiet = draw(locale, { session: session({ state: "review" }), question: null });
+    expect(buttons(asking)).not.toContain(s.chapters.end.continue);
+    const quiet = draw(locale, { question: null });
     expect(quiet).not.toContain("<textarea");
-    expect(variantOf(quiet, s.next)).toBe("default");
+    expect(variantOf(quiet, s.chapters.end.continue)).toBe("default");
+    const review = draw(locale, { session: session({ state: "review" }) });
+    expect(variantOf(review, s.chapters.end.continue)).toBe("default");
   });
 
   it("a group's bar is cobalt when the group is complete and amber otherwise, on a muted track (T219)", () => {
@@ -288,33 +354,12 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out.match(/aria-hidden="true" class="h-1\.5 rounded-sm bg-muted"/g)).toHaveLength(3);
   });
 
-  it("the stepper tells done, current and upcoming apart by more than colour (T219)", () => {
-    const out = draw(locale, { session: session({ state: "review" }) });
-    const steps = /<ol aria-label="[^"]*"[^>]*>(.*?)<\/ol>/s.exec(out)![1]!;
-    const marks = [...steps.matchAll(/<li[^>]*>.*?<\/li>/gs)].map(([li]) => li);
-    // Done: cobalt with a check, no number. Current: navy ring, its number and its name heavier. Upcoming: a number.
-    for (const done of marks.slice(0, 2)) {
-      expect(done).toContain("bg-brand");
-      expect(done).toContain("<svg");
-      expect(done).not.toMatch(/>\d</);
-    }
-    expect(marks[2]).toContain('aria-current="step"');
-    expect(marks[2]).toContain("border-2 border-primary font-semibold text-primary");
-    expect(marks[2]).toContain("font-medium text-foreground");
-    expect(marks[2]).toContain(">3<");
-    for (const upcoming of marks.slice(3)) {
-      expect(upcoming).not.toContain("<svg");
-      expect(upcoming).not.toContain("bg-brand");
-      expect(upcoming).toContain("text-muted-foreground");
-    }
-  });
-
   it("READY offers the owner publish, which warns first when critical facts are missing", () => {
     const out = draw(locale, { session: session({ state: "ready" }) });
     expect(out).toContain(esc(s.stepText.ready));
     const publish = /<button[^>]*aria-expanded="false"[^>]*>([^<]*)<\/button>/.exec(out)!;
     expect(publish[1]).toBe(m.Publish.submit);
-    expect(buttons(out)).not.toContain(s.next);
+    expect(buttons(out)).not.toContain(s.chapters.end.continue);
   });
 
   // T223 (spec 3.7): what is still missing, each with its fix; then the settings card, then publish.
@@ -407,7 +452,10 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
 
   // T223 (spec 4.2): the chat opens on the sources: the intro, the website and files, and two buttons.
   it("SOURCES is in the chat: the intro, the card, no composer, 'not now' or header 'next'; the owner has two buttons", () => {
-    const out = draw(locale, { session: session({ state: "sources", has_sources: null }) });
+    const out = draw(locale, {
+      session: session({ state: "sources", has_sources: null }),
+      readiness: readiness({ previous_chapter: null, next_chapter: "business" }),
+    });
     expect(out).toContain(esc(s.sourcesStep.intro));
     expect(out).toContain(esc(m.Documents.empty));
     expect(out).toContain(esc(m.Website.title));
@@ -418,7 +466,8 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       expect.arrayContaining([m.Documents.upload, s.sourcesStep.continue, esc(s.sourcesStep.none)]),
     );
     expect(buttons(out)).not.toEqual(expect.arrayContaining([s.skip]));
-    expect(buttons(out)).not.toContain(s.next);
+    expect(buttons(out)).not.toContain(s.chapters.back);
+    expect(out).not.toContain('data-card="end"');
     expect(out).not.toContain(esc(s.nothingLeft));
     // The intro and the card are in the chat, which ends with them.
     const opening = out.indexOf(esc(s.opening));
@@ -476,23 +525,251 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(viewer).filter((label) => label !== m.Documents.listTitle)).toEqual([]);
   });
 
-  // M2: a step that asks nothing (the server has no open question) has no "not now" and no composer; the agent says
-  // so, with the step's own words.
-  it.each([
-    ["review", "nothingLeft"],
-    ["ready", "noQuestions"],
-    ["discovery", "nothingLeft"],
-  ] as const)("%s with no open question: the agent says %s", (state, line) => {
+  // M2 (T224): a chapter that asks nothing (the server has no open question) has no "not now" and no composer; its end
+  // card says what it recorded and where the way goes on, and the last two chapters open with their own line.
+  it("a chapter with nothing left: its end card with what was recorded and 'ממשיכים', no composer", () => {
     const out = draw(locale, {
-      session: session({ state }),
-      turns: [turn({ reply: "ומה הכתובת?", asked: "location.street" })],
+      turns: [turn({ reply: null, asked: null, fallback: "chapter_done" })],
       question: null,
     });
-    // The chat ends with the agent's line: no question of the catalog after the stored one.
-    expect(out).toContain(`<p>${esc(s[line])}</p></div></div></li></ol>`);
-    expect(out).not.toContain(esc(m.Catalog.location.phone.hint));
+    const done = s.chapters.end.done.business.replace("{done}", "2").replace("{total}", "6");
+    expect(out).toContain(`>${esc(done)}<`);
+    const next = s.chapters.end.next
+      .replace("{name}", s.chapters.name.hours)
+      .replace("{estimate}", s.chapters.estimate.hours);
+    expect(out).toContain(`>${esc(next)}<`);
+    expect(buttons(out)).toContain(s.chapters.end.continue);
     expect(buttons(out)).not.toContain(s.skip);
     expect(out).not.toContain("<textarea");
+    // The turn that ended it asked nothing in words: no empty bubble, and no "nothing left" line of the old step.
+    expect(out).not.toContain(esc(s.nothingLeft));
+  });
+
+  it("the end card names no next chapter after the last, and a reader gets no button", () => {
+    const viewer = draw(locale, { writes: false, publishes: false, question: null });
+    expect(viewer).toContain('data-card="end"');
+    expect(buttons(viewer)).toEqual([]);
+    const last = draw(locale, {
+      session: session({ state: "discovery", chapter: "later" }),
+      readiness: readiness({ next_chapter: "review", previous_chapter: "policies" }),
+    });
+    expect(last).toContain(`>${esc(s.chapters.end.done.later)}<`);
+    expect(last).toContain(
+      esc(s.chapters.end.nextNoEstimate.replace("{name}", s.chapters.name.review)),
+    );
+  });
+
+  it.each([
+    ["review", "review"],
+    ["ready", "ready"],
+  ] as const)("%s opens with its own line and has no composer", (state, chapter) => {
+    const out = draw(locale, { session: session({ state }), question: null });
+    const line = s.chapters.intro[chapter];
+    expect(out).toContain(`<p>${esc(line)}</p>`);
+    expect(buttons(out)).not.toContain(s.skip);
+    expect(out).not.toContain("<textarea");
+  });
+
+  it("the review chapter goes on to publishing with 'ממשיכים', for who writes", () => {
+    const review = (writes: boolean) =>
+      draw(locale, {
+        writes,
+        publishes: writes,
+        session: session({ state: "review" }),
+        readiness: readiness({ previous_chapter: "policies", next_chapter: "ready" }),
+      });
+    expect(buttons(review(true))).toContain(s.chapters.end.continue);
+    expect(buttons(review(false))).not.toContain(s.chapters.end.continue);
+  });
+
+  // T224: the first useful questions are optional once the critical ones are done: the card, not the question.
+  it("critical done and useful left: the optional card instead of the question and the composer", () => {
+    const useful = (id: string) => ({
+      id,
+      tier: "useful" as const,
+      group: "business",
+      status: "missing" as const,
+      blocked_by: [],
+    });
+    const out = draw(locale, {
+      question: { requirement: "location.street", text: null },
+      readiness: readiness({
+        missing: [useful("location.street"), useful("location.website")],
+        missing_critical: [],
+        chapters: [{ chapter: "business", to_ask: 2, to_ask_critical: 0 }],
+      }),
+    });
+    expect(out).toContain('data-card="optional"');
+    const count =
+      locale === "he" ? "עוד 2 שאלות קצרות (רשות)" : "2 more short questions (optional)";
+    expect(out).toContain(esc(count));
+    expect(buttons(out)).toEqual(
+      expect.arrayContaining([s.chapters.end.answer, s.chapters.end.continue]),
+    );
+    expect(out).not.toContain("<textarea");
+    expect(out).not.toContain(esc(m.Catalog.location.street.hint));
+    expect(buttons(out)).not.toContain(s.skip);
+    // A critical question left: no card.
+    const critical = draw(locale, { question: PHONE });
+    expect(critical).not.toContain('data-card="optional"');
+    // `later` never shows it (D4: it shows "ממשיכים" under its question instead).
+    const later = draw(locale, {
+      session: session({ chapter: "later", skipped: ["location.street"] }),
+      question: { requirement: "location.street", text: null },
+      readiness: readiness({
+        missing: [useful("location.street")],
+        chapters: [{ chapter: "later", to_ask: 1, to_ask_critical: 0 }],
+      }),
+    });
+    expect(later).not.toContain('data-card="optional"');
+    expect(buttons(later)).toContain(s.chapters.end.continue);
+    expect(buttons(later)).not.toContain(s.skip);
+    expect(later).toContain("<textarea");
+  });
+
+  // T224 criterion 11: while a document or a website is being read, hours and services wait for what it finds.
+  it("hours or services with a reading running: the wait card instead of the question; it goes when the reading ends", () => {
+    const reading = source({ status: "reading", finished_at: null, name: "dana-salon.example" });
+    const hours = (sources: SourceView[], chapter: "hours" | "business" = "hours") =>
+      draw(locale, {
+        session: session({ chapter }),
+        question: { requirement: "hours.sunday", text: null },
+        sources,
+      });
+    const waiting = hours([reading]);
+    expect(waiting).toContain('data-card="wait"');
+    expect(waiting).toContain("dana-salon.example");
+    expect(buttons(waiting)).toContain(s.chapters.wait.answer);
+    expect(waiting).not.toContain("<textarea");
+    expect(waiting).not.toContain(esc(m.Catalog.hours.sunday.hint));
+    expect(buttons(waiting)).not.toContain(s.skip);
+    // The reading is over, or nothing is read: the question and the composer.
+    for (const sources of [[], [source()]]) {
+      const answered = hours(sources);
+      expect(answered).not.toContain('data-card="wait"');
+      expect(answered).toContain("<textarea");
+      expect(answered).toContain(esc(m.Catalog.hours.sunday.hint));
+    }
+    // Only hours and services wait.
+    expect(hours([reading], "business")).not.toContain('data-card="wait"');
+    // A reader is told, and has no button.
+    const viewer = draw(locale, {
+      writes: false,
+      publishes: false,
+      session: session({ chapter: "services" }),
+      question: { requirement: "services.any", text: null },
+      sources: [reading],
+    });
+    expect(viewer).toContain('data-card="wait"');
+    expect(buttons(viewer)).not.toContain(s.chapters.wait.answer);
+  });
+
+  // T224 criterion 7: the chat shows the current chapter's turns only; the others are recap lines.
+  it("shows the current chapter's turns only; the earlier ones are a recap line each, folded, with what they hold", () => {
+    const moves = [
+      { at: "2026-12-06T10:00:00Z", chapter: "business" as const },
+      { at: "2026-12-06T10:30:00Z", chapter: "hours" as const },
+    ];
+    const old = turnAt(1, "2026-12-06T10:10:00Z");
+    const fresh = {
+      ...turnAt(2, "2026-12-06T10:40:00Z"),
+      owner_text: "ביום שישי פתוחים עד 13:00",
+      asked: "hours.sunday",
+    };
+    const out = draw(locale, {
+      session: session({ chapter: "hours" }),
+      readiness: readiness({
+        groups: [
+          { group: "business", done: 5, total: 6 },
+          { group: "hours", done: 1, total: 7 },
+        ],
+        chapters: [
+          { chapter: "business", to_ask: 1, to_ask_critical: 0 },
+          { chapter: "hours", to_ask: 6, to_ask_critical: 6 },
+        ],
+        previous_chapter: "business",
+        next_chapter: "services",
+      }),
+      turns: [old, fresh],
+      moves,
+      question: { requirement: "hours.monday", text: null },
+    });
+    expect(out).toContain(esc(fresh.owner_text));
+    expect(out).not.toContain(esc(old.owner_text));
+    const recap = /<li class="flex flex-col gap-2" data-recap="business">(.*?)<\/li>/s.exec(
+      out,
+    )![1]!;
+    expect(recap).toContain(esc(s.chapters.name.business));
+    const five = s.chapters.recap.count.replace("{done}", "5").replace("{total}", "6");
+    expect(recap).toContain(esc(five));
+    expect(recap).toContain(esc(locale === "he" ? "חסר פרט אחד" : "1 missing"));
+    expect(recap).toMatch(/aria-expanded="false"/);
+    expect(recap).toContain(esc(s.chapters.recap.open));
+    // The chapter being asked has no recap of its own.
+    expect(out).not.toContain('data-recap="hours"');
+    // Its intro, not the sources' opening, and the first chapter's intro with its time.
+    const intro = s.chapters.intro.hours.replace("{estimate}", s.chapters.estimate.hours);
+    expect(out).toContain(`<p>${esc(intro)}</p>`);
+  });
+
+  it("a chapter the owner passed with nothing said still has its recap line, with what it holds; one not reached does not", () => {
+    const out = draw(locale, {
+      session: session({ chapter: "services" }),
+      readiness: readiness({
+        groups: [
+          { group: "business", done: 6, total: 6 },
+          { group: "hours", done: 7, total: 7 },
+          { group: "services", done: 0, total: 3 },
+          { group: "policies", done: 0, total: 12 },
+        ],
+        chapters: [
+          { chapter: "business", to_ask: 0, to_ask_critical: 0 },
+          { chapter: "hours", to_ask: 0, to_ask_critical: 0 },
+        ],
+      }),
+      question: { requirement: "services.any", text: null },
+    });
+    expect(out).toContain('data-recap="business"');
+    expect(out).toContain('data-recap="hours"');
+    expect(out).not.toContain('data-recap="policies"');
+    expect(out).not.toContain('data-recap="services"');
+    // Nothing was said in them: no "open" to press.
+    expect(out).not.toContain("aria-expanded");
+  });
+
+  it("a source read while the owner was in the sources chapter is in its recap; one read since is in the chat", () => {
+    const moves = [{ at: "2026-12-06T10:00:00Z", chapter: "business" as const }];
+    const early = source({
+      id: "66666666-6666-4666-8666-666666666666",
+      name: "early.example",
+      finished_at: "2026-12-06T09:00:00Z",
+      updated_at: "2026-12-06T09:00:00Z",
+    });
+    const out = draw(locale, { sources: [early, source()], moves });
+    const chat = out.slice(out.indexOf("</header>"));
+    // The recap holds the one that ended in the sources chapter (folded), the chat the later one.
+    expect(chat).not.toContain("early.example");
+    expect(chat).toContain("dana-salon.example");
+    expect(out).toContain('data-recap="sources"');
+    const sources = locale === "he" ? "2 מקורות נקראו" : "2 sources read";
+    expect(out).toContain(esc(sources));
+  });
+
+  it("the passed ones are marked on the last chapter, and each fix opens the chapter with its question", () => {
+    const item = {
+      id: "location.email",
+      tier: "useful" as const,
+      group: "business",
+      status: "missing" as const,
+      blocked_by: [],
+    };
+    const out = draw(locale, {
+      session: session({ state: "ready", passed: ["location.email"] }),
+      readiness: readiness({ missing: [item], missing_critical: [] }),
+    });
+    const row = /<li class="flex flex-wrap items-center[^>]*>(.*?)<\/li>/s.exec(out)![1]!;
+    expect(row).toContain(`>${esc(s.chapters.passed)}<`);
+    expect(row).toContain(`>${esc(m.Publish.warning.toSetup)}</button>`);
   });
 
   it("after 'not now' or a move the server's question is asked in the catalog's words, under the stored one", () => {
@@ -505,15 +782,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain("<textarea");
   });
 
-  it("a step that asks has the composer, and a step heading for the screen reader with its name", () => {
+  it("a chapter that asks has the composer", () => {
     const out = draw(locale, { question: PHONE });
     expect(out).toContain("<textarea");
-    const named = s.announce.step
-      .replace("{step}", "2")
-      .replace("{total}", "4")
-      .replace("{name}", s.steps.discovery);
-    expect(out).toContain(`<span class="sr-only">${esc(named)}</span>`);
-    expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
   });
 
   // T223: the receptionist's settings are not a step; their card is on the READY step, and only there.
@@ -638,8 +909,10 @@ const bubbles = (out: string) =>
 describe.each(["he", "en"] as const)("the agent's bubbles for what was read, in %s", (locale) => {
   const b = catalogues[locale].Setup.source;
   const prefix = locale === "he" ? "" : "/en";
+  // The owner moved on to the business chapter before the reading ended: its bubble is in that chapter's chat.
+  const moves = [{ at: "2026-12-06T10:00:00Z", chapter: "business" as const }];
   const said = (over: Partial<SourceView>, props: Partial<SetupScreenProps> = {}) =>
-    draw(locale, { sources: [source(over)], ...props });
+    draw(locale, { sources: [source(over)], moves, ...props });
 
   it("a website read: the host, the pages, the kinds with their counts, and the link to what waits", () => {
     const out = said({});

@@ -9,12 +9,9 @@ import {
   changesOf,
   groupTone,
   isSettings,
-  isStep,
   missingInOrder,
-  STEPS,
   type ChangeEcho,
   type OnboardingSession,
-  type OnboardingState,
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
@@ -27,7 +24,7 @@ import {
 import { EntryValue, useEntryName } from "./entry-value";
 
 // The pieces of the setup screen (T203), in the design's pattern (Setup.dc.html) and the design system's look (T219):
-// the stepper, the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
+// the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
 // it, and the Brain's panel beside the chat. Everything the owner or
 // the model wrote is TEXT (never markup), with `dir="auto"`. What was recorded is read from the turn's rows, never
 // from the model's words (decision 3).
@@ -41,81 +38,6 @@ export function useCatalog() {
     const key = `${id}.${part}` as Parameters<typeof t>[0];
     return /^[a-z][a-z_]*\.[a-z][a-z_]*$/.test(id) && t.has(key) ? t(key) : null;
   };
-}
-
-const CHECK = (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 16 16"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className="fill-none stroke-brand-foreground"
-  >
-    <path d="M3 8.5l3 3 7-7" />
-  </svg>
-);
-
-// The plan's four steps (D4: not the design's nine; T223: sources first, the settings on their own screen), the current one marked. Done ones are cobalt with a check, the
-// current one navy with a ring and its name in the heavier weight, the upcoming ones muted with their number: never
-// told by colour alone. The line
-// between two steps is drawn only where the four fit in one row (the list's own width, a container query): a narrow
-// window wraps the steps with no line left hanging at the end of a row.
-export function Stepper({ state }: { state: OnboardingState }) {
-  const t = useTranslations("Setup");
-  const at = isStep(state) ? STEPS.indexOf(state) : -1;
-  return (
-    <div className="@container rounded-xl border bg-card px-4.5 py-3.5 shadow-xs">
-      <ol
-        aria-label={t("stepsLabel")}
-        className="flex list-none flex-wrap items-center gap-x-4 gap-y-2.5 @2xl:flex-nowrap @2xl:gap-x-2"
-      >
-        {STEPS.map((step, index) => {
-          const done = index < at;
-          const current = index === at;
-          return (
-            <li
-              key={step}
-              aria-current={current ? "step" : undefined}
-              className="flex min-w-0 items-center gap-2 @2xl:flex-1 @2xl:basis-auto"
-            >
-              <span
-                className={cn(
-                  "flex items-center gap-2 text-small whitespace-nowrap",
-                  current ? "font-medium text-foreground" : "text-muted-foreground",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "flex size-5.5 shrink-0 items-center justify-center rounded-full text-caption",
-                    done && "bg-brand",
-                    current && "border-2 border-primary font-semibold text-primary",
-                    !done && !current && "border",
-                  )}
-                >
-                  {done ? CHECK : index + 1}
-                </span>
-                {t(`steps.${step}`)}
-              </span>
-              {index < STEPS.length - 1 && (
-                <span
-                  aria-hidden="true"
-                  data-connector=""
-                  className={cn(
-                    "hidden h-px min-w-3 flex-1 @2xl:block",
-                    done ? "bg-brand" : "bg-border",
-                  )}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
 }
 
 export function AgentBubble({ children }: { children: React.ReactNode }) {
@@ -378,6 +300,7 @@ export function Echo({
   suggestionsHref: string;
 }) {
   const t = useTranslations("Setup.echo");
+  const chapters = useTranslations("Setup.chapters");
   const changes = changesOf(turn);
   if (
     changes.length === 0 &&
@@ -394,7 +317,12 @@ export function Echo({
     >
       {(changes.length > 0 || turn.nones.length > 0) && (
         <>
-          <h3 className="text-caption font-medium text-brand">{t("title")}</h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-caption font-medium text-brand">{t("title")}</h3>
+            <Badge tone="brand">
+              {chapters("pill", { n: changes.length + turn.nones.length })}
+            </Badge>
+          </div>
           <ul className="flex list-none flex-col gap-1.5 p-0">
             {changes.map((change) => (
               <ChangeItem key={change.changeId} change={change} undo={undo} />
@@ -557,17 +485,21 @@ export function ReadyMissing({
   suggestionsHref,
   settingsHref,
   onComplete,
+  passed,
   busy,
 }: {
   readiness: OnboardingStatus;
   suggestionsHref: string;
   settingsHref: (requirement: string) => string;
-  // Null: a reader, who cannot move the setup.
-  onComplete: (() => void) | null;
+  // Opens the chapter of this requirement with it as the question (T224 D2). Null: a reader, who cannot move the setup.
+  onComplete: ((requirement: string) => void) | null;
+  // What the owner passed with "ממשיכים": marked, so it is not a surprise that it is missing.
+  passed: readonly string[];
   busy: boolean;
 }) {
   const t = useTranslations("Setup.panel");
   const ready = useTranslations("Setup.readyStep");
+  const chapters = useTranslations("Setup.chapters");
   // T227's own name for the settings screen's main way to fill them, so both screens say the same words.
   const describe = useTranslations("Receptionist.suggest.describe");
   const publish = useTranslations("Publish.warning");
@@ -594,6 +526,7 @@ export function ReadyMissing({
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {catalog(item.id, "label")}
               {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
+              {passed.includes(item.id) && <Badge>{chapters("passed")}</Badge>}
             </span>
             {isSettings(item.id) ? (
               <a href={settingsHref(item.id)} className={LINK}>
@@ -612,7 +545,7 @@ export function ReadyMissing({
                   className="min-h-11 sm:min-h-8"
                   disabled={busy}
                   aria-label={ready("completeItem", { item: catalog(item.id, "label") ?? "" })}
-                  onClick={onComplete}
+                  onClick={() => onComplete(item.id)}
                 >
                   {publish("toSetup")}
                 </Button>

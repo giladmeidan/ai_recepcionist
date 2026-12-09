@@ -13,6 +13,19 @@ export type OnboardingState = Schemas["OnboardingState"];
 export type OnboardingStatus = Schemas["OnboardingStatus"];
 export type InterviewTurn = Schemas["InterviewTurn"];
 export type InterviewView = Schemas["InterviewView"];
+export type Chapter = Schemas["Chapter"];
+export type ChapterMove = Schemas["ChapterMove"];
+
+const CHAPTERS: readonly Chapter[] = [
+  "sources",
+  "business",
+  "hours",
+  "services",
+  "policies",
+  "later",
+  "review",
+  "ready",
+] satisfies Chapter[];
 
 const STATES: readonly OnboardingState[] = [
   "created",
@@ -26,7 +39,8 @@ const base = (businessId: string) => `/v1/businesses/${businessId}`;
 
 function toSession(value: unknown): OnboardingSession | null {
   if (!isRecord(value) || !STATES.includes(value.state as OnboardingState)) return null;
-  if (!Array.isArray(value.skipped) || !value.skipped.every((id) => typeof id === "string")) {
+  const ids = (list: unknown) => Array.isArray(list) && list.every((id) => typeof id === "string");
+  if (!ids(value.skipped) || !ids(value.passed) || !CHAPTERS.includes(value.chapter as Chapter)) {
     return null;
   }
   return value as OnboardingSession;
@@ -34,7 +48,13 @@ function toSession(value: unknown): OnboardingSession | null {
 
 function toStatus(value: unknown): OnboardingStatus | null {
   if (!isRecord(value) || !Number.isInteger(value.percent)) return null;
-  const lists = [value.groups, value.missing, value.missing_critical, value.critical_by_none];
+  const lists = [
+    value.groups,
+    value.missing,
+    value.missing_critical,
+    value.critical_by_none,
+    value.chapters,
+  ];
   return lists.every(Array.isArray) ? (value as OnboardingStatus) : null;
 }
 
@@ -51,7 +71,7 @@ function toInterview(value: unknown): InterviewView | null {
     (isRecord(question) &&
       typeof question.requirement === "string" &&
       (question.text === null || typeof question.text === "string"));
-  return turns && asks ? (value as InterviewView) : null;
+  return turns && asks && Array.isArray(value.moves) ? (value as InterviewView) : null;
 }
 
 export async function readSession(
@@ -142,16 +162,17 @@ export async function skipRequirement(
 export type MoveRefusal = "not_started" | "stale" | "not_allowed";
 const MOVE_REFUSALS: readonly MoveRefusal[] = ["not_started", "stale", "not_allowed"];
 
-export async function moveState(
+// Moves the setup from one chapter to another (T224 D1): the body names the chapter the screen was in (compare-and-set),
+// and may carry the question to open first (`requirement`) and the useful ones the owner passes (`passing`).
+export async function moveChapter(
   accessToken: string,
   businessId: string,
-  from: OnboardingState,
-  to: OnboardingState,
+  move: ChapterMove,
   options: Options = {},
 ): Promise<MoveAnswer> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const route = `${base(businessId)}/onboarding/session/state`;
-  return refusableWrite(route, accessToken, options, { from_state: from, to_state: to });
+  return refusableWrite(route, accessToken, options, move);
 }
 
 // The sources step's answer (T223): whether the owner gave a website or files. The API keeps it and moves the setup

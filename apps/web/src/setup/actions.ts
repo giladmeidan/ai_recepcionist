@@ -2,7 +2,7 @@
 
 import {
   chooseSources,
-  moveState,
+  moveChapter,
   readInterview,
   readSession,
   readStatus,
@@ -10,8 +10,8 @@ import {
   startSession,
   undoNone,
   type MoveRefusal,
+  type ChapterMove,
   type OnboardingSession,
-  type OnboardingState,
   type OnboardingStatus,
 } from "../api/onboarding";
 import { undoChange } from "../api/proposals";
@@ -19,9 +19,10 @@ import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
 import { parseBusinessId } from "../business/id";
 import type { UndoProblem } from "../business/undo-action";
+import { CHAPTERS, type Chapter } from "./chapters";
 import { setupPath } from "./paths";
 import type { InterviewTurn } from "./state";
-import { stepToComplete, toComplete, type OpenQuestion } from "./view";
+import { completeMove, toComplete, type ChapterMoveView, type OpenQuestion } from "./view";
 
 // The setup screen's calls from the browser besides the send (which streams, `chat/relay.ts`): reading it all again,
 // starting, the moves between steps, "לא עכשיו" and the two undos. Server actions in the style of the playground's:
@@ -38,6 +39,8 @@ export type SetupRead =
       running: boolean;
       // What the owner is asked now, the server's (`InterviewView.open_question`).
       question: OpenQuestion | null;
+      // Where the owner moved the setup and when (`InterviewView.moves`): which chapter each turn belongs to.
+      moves: ChapterMoveView[];
     }
   | { status: "not_found" | "unavailable" | "error" };
 
@@ -75,6 +78,7 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
     turns: interview.interview.turns,
     running: interview.interview.running,
     question: interview.interview.open_question,
+    moves: interview.interview.moves,
   };
 }
 
@@ -86,17 +90,38 @@ export async function startSetupAction(formData: FormData): Promise<SessionResul
   return result.status === "ok" ? result : { status: problemOf(result.status) };
 }
 
-const STATES: readonly OnboardingState[] = ["created", "sources", "discovery", "review", "ready"];
-const stateOf = (value: FormDataEntryValue | null): OnboardingState | null =>
-  STATES.find((state) => state === value) ?? null;
+const chapterOfField = (value: FormDataEntryValue | null): Chapter | null =>
+  CHAPTERS.find((chapter) => chapter === value) ?? null;
 
-export async function moveStepAction(formData: FormData): Promise<MoveResult> {
-  const from = stateOf(formData.get("from"));
-  const to = stateOf(formData.get("to"));
+// The id is the catalog's (`location.city`): the API checks it is one.
+const REQUIREMENT = /^[a-z][a-z_]*\.[a-z][a-z_]*$/;
+
+// Moves the setup from one chapter to another (T224): the form has the chapter the screen is in (`from`), the one to go
+// to (`to`), and, for a move that opens a question or passes the optional ones, `requirement` and `passing` (ids
+// separated by commas). Anything that is not a chapter or a catalog id is refused here, nothing is sent.
+export async function moveChapterAction(formData: FormData): Promise<MoveResult> {
+  const from = chapterOfField(formData.get("from"));
+  const to = chapterOfField(formData.get("to"));
   if (from === null || to === null) return { status: "error" };
+  const move: ChapterMove = { from_chapter: from, to_chapter: to };
+  const requirement = formData.get("requirement");
+  if (requirement !== null) {
+    if (typeof requirement !== "string" || !REQUIREMENT.test(requirement)) {
+      return { status: "error" };
+    }
+    move.requirement = requirement;
+  }
+  const passing = formData.get("passing");
+  if (passing !== null) {
+    const ids = typeof passing === "string" ? passing.split(",").filter(Boolean) : [];
+    if (typeof passing !== "string" || !ids.every((id) => REQUIREMENT.test(id))) {
+      return { status: "error" };
+    }
+    if (ids.length > 0) move.passing = ids;
+  }
   const context = await openAction(formData, setupPath);
   if (context.status !== "ok") return context;
-  const result = await moveState(context.accessToken, context.businessId, from, to);
+  const result = await moveChapter(context.accessToken, context.businessId, move);
   if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   if (result.status === "ok" || result.status === "refused") return result;
   return { status: problemOf(result.status) };
@@ -114,9 +139,6 @@ export async function chooseSourcesAction(formData: FormData): Promise<MoveResul
   if (result.status === "ok" || result.status === "refused") return result;
   return { status: problemOf(result.status) };
 }
-
-// The id is the catalog's (`location.city`): the API checks it is one.
-const REQUIREMENT = /^[a-z][a-z_]*\.[a-z][a-z_]*$/;
 
 export async function skipAction(formData: FormData): Promise<SessionResult> {
   const requirement = formData.get("requirement");
@@ -166,8 +188,8 @@ export async function undoRecordedAction(formData: FormData): Promise<UndoResult
   }
 }
 
-// "להשלמה עם סוכן ההקמה" (the publish warning, M3): moves the session back to the step that asks the first critical
-// requirement still missing, so the setup screen opens on that question. Nothing to move (it is asked here, or later,
+// "להשלמה עם סוכן ההקמה" (the publish warning, M3, and chapter 7): moves the session to the chapter that asks the first
+// critical requirement still missing, with that requirement, so the setup screen opens on that question (T224 D2). Nothing to move (it is asked here, or later,
 // or the session cannot be read): nothing written, and the browser goes to the setup screen all the same. The API
 // allows any step back and decides who may move.
 export async function completeSetupAction(formData: FormData): Promise<{ status: "ok" | Problem }> {
@@ -179,12 +201,9 @@ export async function completeSetupAction(formData: FormData): Promise<{ status:
     readStatus(accessToken, businessId),
   ]);
   if (session.status !== "ok" || readiness.status !== "ok") return { status: "error" };
-  const target = stepToComplete(
-    session.session.state,
-    toComplete(readiness.readiness, session.session),
-  );
+  const target = completeMove(session.session, toComplete(readiness.readiness, session.session));
   if (target === null) return { status: "ok" };
-  const result = await moveState(accessToken, businessId, session.session.state, target);
+  const result = await moveChapter(accessToken, businessId, target);
   if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   return result.status === "ok" ? result : { status: problemOf(result.status) };
 }
