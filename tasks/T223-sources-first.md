@@ -116,49 +116,48 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
 
 ## Build log — written by `builder`
 
-**Step 1 (API, catalog, migration), builder, 2026-12-09.**
-- Built: `OnboardingState` = created, sources, discovery, review, ready (`FIRST = SOURCES`); `AskedIn` = discovery, settings; the
-  three `preferences.*` are `state: settings` (template and regenerated schema); `candidates_of` lost its `has_sources`
-  parameter and the `setup.sources` insertion and skips `settings`; coverage still counts 34. `setup.sources` is gone from
-  `prompts` (`SOURCES_QUESTION`, `TOPICS`) and `question.py` (a not-started business has no open question: `FIRST` asks nothing).
-- New `POST .../onboarding/session/sources` (`sessions.choose_sources`): `SELECT ... FOR UPDATE` where `state = 'sources'`
-  (refusal `not_started` / `stale`, as a move), `say_sources`, then the move, one transaction; body `StrictBool`, extra forbidden.
-  `say_sources` stays as the helper it calls (also seeded by `scripts/interview_evals.py`). `said.Plan.has_sources` and the write in
-  `interview._write` are gone; `Extraction.sources` is still parsed and ignored (prompts are step 3).
-- Migration `20261209120000_onboarding_sources_first.sql`: rewrite first (one CTE: update + audit insert), then check and default.
-  Audit rows by its own INSERT (actor null, `{from,to,migration:true}`), commented as the one exception to `record()`.
-  `updated_by` is cleared and `updated_at` moves on a moved session (my choice; the brief is silent).
-- Cassette: `interview_first.json` deleted and `PENDING_RECORDING = {FIRST}` (the gotcha's way: a file that exists while pending
-  fails). Its test's `Salon.play` now starts the session and answers the sources step first. No real call was made.
-- Tests: unit `test_onboarding_states`, new `test_onboarding_candidates`, `test_interview_said`; integration `test_onboarding`
-  (the action, its refusals, roles), `test_interview` (a `Rig.begin()` helper starts in discovery through the action; new check
-  that a turn never sets `has_sources`), new `test_onboarding_sources_first` (migration on a throwaway db, 7 old-state cases).
-- Beyond the brief's file list (needed to keep stages green): `tests/tenant-isolation/test_isolation_matrix.py` (a route case for
-  the new action; the move case now runs sources to discovery) and `scripts/interview_evals.py` (`_seed` moves to discovery after
-  `start_session`; the rest of the harness is still step 3). The migration's header names `aibos_job` so `test_job_role.py`'s
-  planted builds skip it (they skip every file that does, as T203's, which it depends on).
-- Commands: unit `pytest apps/api/tests apps/workers/tests packages/api-contracts/tests` 2488 passed 1 skipped; `make lint`,
-  `make imports`, `make contract-check` ok; mypy (src, tests, tests/integration, tests/tenant-isolation) clean; `make integration`
-  ran once (2027 passed, 9 failed: the 7 harness cases and 2 `test_job_role`, both fixed, re-run 55 + 112 passed);
-  `make tenant-isolation` 1029 passed after the route case. `make typecheck` fails in `apps/web` only (step 2).
-- Not done in step 1, by design: web, prompts v7/v6, the rest of the harness, docs, the cassette recording.
+**Step 1 (API, catalog, migration), 2026-12-09.**
+- Four states (`FIRST = SOURCES`); `preferences.*` are `state: settings` (never candidates, coverage counts 34); `setup.sources` is gone.
+  `POST .../onboarding/session/sources` (`sessions.choose_sources`, row locked, `not_started`/`stale`) is the one writer of `has_sources`.
+- Migration `20261209120000_onboarding_sources_first.sql` (rewrite, then check and default); its own audit INSERT is the one exception to
+  `record()`; `updated_by` cleared, `updated_at` moved (my choice); header names `aibos_job` so `test_job_role.py` skips it.
+- Cassette deleted, `PENDING_RECORDING = {FIRST}`. New tests: `onboarding_candidates`, `onboarding_sources_first` (throwaway db, 7 cases);
+  a route case in `tests/tenant-isolation` (beyond the brief's list, to stay green).
+- Results: unit 2488 passed; `make integration` 2027 passed 9 failed (7 harness, 2 `test_job_role`; fixed, re-run green); tenant-isolation 1029.
 
-**Step 2 (web, e2e), builder, 2026-12-09.**
-- Built: four steps (`STEPS`); the sources card in the chat (intro, `SourcesPanel`, "ממשיכים" primary once the list is not empty, "אין לי, נמשיך")
-  calling `chooseSources` -> `POST .../onboarding/session/sources` (`chooseSourcesAction`; `moveState` and it share `refusableWrite`); no composer, "לא עכשיו"
-  or header "next" there; `StepNote` keeps review and ready only. Readers: intro, `sourcesReadOnly`, the list, no form, upload or button. A failed action
-  uses today's alert; `stale` refreshes. `view.ts`: `askingStep` null for `preferences.*`, `toComplete` skips them, `publishWarning` gives `settings` apart,
-  `settingsAnchor`; `SOURCES_QUESTION` removed. READY: "מה עוד חסר" (`ReadyMissing`, critical first, folds after 8), then the settings card, then publish.
-- T226 anchors: ON `origin/main` (f36d875, `receptionist-profile.ts` `groupId`: `receptionist-{speech,greeting,boundaries}`); linked per requirement
-  (`handoff_rules` boundaries, `greeting`, `tone` speech). This branch does not hold T226's page, so the anchors resolve only after the merge.
-- Decisions: the publish warning's one "הגדרות מזכירה" link goes to the card of the first setting missing. `business-dashboard` needed only its step count
-  (four). `journey.spec.ts` needed no change (a new business lands on the "מתחילים" card, no session). No screenshots taken. `chat_api.py` untouched
-  (still scripts `Extraction.sources`, ignored until step 3). Unused keys (`Setup.steps.preferences`, `stepText.{sources,preferences}`) kept by the brief.
-- Tests: vitest `view` (steps, `settings`, anchors, `toComplete`), `setup-screen` (stepper, sources card both roles, ready list), new `api/onboarding` and
-  `setup/actions`; e2e `setup` (stale sources answer, ready fixes, warning with settings only), `documents`, `websites` updated.
-- Commands (all in this worktree): `make lint`, `make typecheck`, `make contract-check`, `make imports` ok; `make test` 2488 py + 3767 web passed. `make e2e`
-  could not run on the shared stack (the migration is not on it): `uv run python tests/e2e/support/throwaway_run.py ""` ran the whole suite on a
-  throwaway database, 60 passed (2.7m). CI runs `make e2e` as is.
+**Step 2 (web, e2e), 2026-12-09.**
+- Four steps; the sources card in the chat calls `chooseSourcesAction`; readers see the intro and the list only; `view.ts` keeps
+  `preferences.*` out of `askingStep` and `toComplete`, `publishWarning` gives them apart; READY has "מה עוד חסר", the settings card, publish.
+- T226 anchors exist on `origin/main` (f36d875) and are linked; they resolve only after that merge. The warning's one settings link goes to
+  the first missing setting's card. Unused keys kept by the brief; `journey.spec.ts` unchanged.
+- Results: lint, typecheck, contract-check, imports ok; `make test` 2488 py + 3767 web passed; e2e on a throwaway db
+  (`throwaway_run.py ""`, the shared stack lacks the migration) 60 passed.
+
+**Step 3 (prompts, evals), 2026-12-09. No paid call was made.**
+- `interview-extract-v6`: rule 7 and `Extraction.sources` / `SourcesOut` removed (the schema now forbids a `sources` key; rule 8 is rule 7).
+  `interview-ask-v7`: `_STEPS` has no `preferences`; the sources line says the owner gives the website and files (no "not available yet").
+- Cases (34 -> 32), the six `sources-*` ones:
+  `sources-old-website-asked-last` -> `website-said-later-keeps-has-sources` (setup `has_sources: true`; a turn about the site leaves it and
+  still asks hours/services last); `sources-only-a-photo-of-the-price-list` -> `photo-of-the-price-list-keeps-has-sources` (invites no photo,
+  `has_sources` stays false); `sources-a-photo-after-a-document` -> `photo-after-a-document-keeps-has-sources` (same, true);
+  `sources-price-list-in-word`, `-in-pdf-and-a-website`, `-in-excel` removed: they only tested the model reading `has_sources`, which is gone
+  (the invite ban stays in the two photo cases). New `preferences-never-asked` (two turns about what is left; no `preferences.*` asked, no
+  words about tone, greeting or handoff).
+- Harness: `_seed` starts and answers the sources step through `choose_sources` (the one caller of `say_sources`; grep confirms), `has_sources`
+  defaults to false, `unchanged` compares against it. `chat_api.py` no longer scripts `sources` or the `setup.sources` question.
+- Offline proof (no model): `test_interview_evals.py` plays the new cases on a throwaway database with a scripted model (pass and fail paths).
+  `interview.baseline.json` is NOT updated: it is written by a real run (it still names v5/v6 and the six removed cases; `compare` will say so).
+- Results: `make llm-replay` 35 passed 1 skipped; unit `test_interview_said` 227 passed; `test_interview`, `test_interview_evals`,
+  `test_interview_cassettes` 112 passed 2 skipped (the cassette test skips by name while `PENDING_RECORDING`).
+
+**Step 4 (docs), 2026-12-09.** Product plan v1.6 (8.1, SA-5, 3.2 step 5, route table, change log); ADR-025 "Amendment, 9 December 2026"
+(`settings`, one writer, the migration's audit INSERT); runbooks `setup-agent.md` and `demo-phase-2.md` (sources first; the demo guide's steps
+1 and 2 are reordered and not rehearsed yet); `docs/design/README.md` (four steps, sources and ready step); `.claude/rules/database.md`;
+`overview.md`. CLAUDE.md had no false line. Left alone: `mvp_dev_plan.md` T203 row (history) and the canvas files in `docs/design/screens/`.
+
+**Paid, waiting for the orchestrator's go:** `make record-interview` (8 Haiku calls, cap 0.25 USD, about 1 cent; then empty `PENDING_RECORDING`);
+`EVAL_BUDGET_USD=0.25 make eval EVAL_ARGS="--set interview"` (32 cases x 3 runs, about 2 calls a turn, about 3 to 4 cents; the last
+baseline cost 3.1 cents), then `--write-baseline` and compare with 0.90.
 
 ---
 

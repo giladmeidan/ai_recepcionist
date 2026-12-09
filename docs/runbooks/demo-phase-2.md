@@ -1,13 +1,15 @@
 # The Brain demo (Phase 2)
 
-For the owner. You set up a new salon from nothing: the setup agent interviews you, reads a website and a price list, you settle
-a disagreement between them, approve the rest, say how the receptionist should speak, publish, and ask her questions as a
-customer would. The clock runs from "create the business" to her first answer. The target is under 30 minutes of your time.
+For the owner. You set up a new salon from nothing: you give a website and a price list, the setup agent reads them and then
+interviews you about what is missing, you settle a disagreement between the two sources, approve the rest, say how the
+receptionist should speak, publish, and ask her questions as a customer would. The clock runs from "create the business" to her first answer. The target is under 30 minutes of your time.
 
 It follows the dev plan's seven exit criteria for Phase 2 (`docs/plan/mvp_dev_plan.md`) and the product plan's 3.2, with its step 5
-(how she speaks) before publishing. Everything on the screen is invented: the salon "מספרת דנה", its website and its price list.
+(how she speaks, on "הגדרות מזכירה") before publishing. Everything on the screen is invented: the salon "מספרת דנה", its website and its price list.
 
-**Status of this guide.** It was written from the screens' code, their tests and the other runbooks. The model's own words (the
+**Status of this guide.** Since T223 the setup opens on the sources (website and files) and the interview comes second; steps 1 and 2
+below were reordered for that and **have not been rehearsed yet** (the rehearsal numbers below, and the timing sheet, are from T212's
+earlier order: interview first). It was written from the screens' code, their tests and the other runbooks. The model's own words (the
 agent's questions, what it finds on the site) differ from run to run, so where this guide says "about" or "for example" that is
 what it means. The verifier's rehearsal (T212, 2026-12-09, he, 1280 px, in the built-in browser, on the real model) walked it
 and corrected it; screenshots and the model's cost are in `tasks/evidence/T212/rehearsal/`. The rehearsal took 4 minutes 48
@@ -38,7 +40,7 @@ November 2026).
 
 ## The steps
 
-### Step 1 — Create the business and be interviewed (exit criterion 1)
+### Step 1 — Create the business and give the sources (exit criterion 2)
 
 **Start the clock when you press "יצירת עסק חדש".**
 
@@ -46,59 +48,60 @@ November 2026).
 1. On "העסקים שלי" press "יצירת עסק חדש". Fill "שם העסק": `מספרת דנה`; "אזור זמן" is already Asia/Jerusalem; "תחום העסק": "סלון שיער".
    Press "יצירת העסק".
 2. You land on "הקמת העסק" (`/businesses/<id>/setup`, "סוכן הקמה" in the side menu). Press "מתחילים".
-3. Answer the agent in the chat. It asks first whether you have a website or documents. Suggested answers, one message each, in
-   your own words if you like (Enter sends):
-   - `יש לנו אתר, dana-salon.example, ויש לי גם מחירון בקובץ`
-   - `אפשר לבטל תור עד 24 שעות מראש, אחרי זה גובים חצי ממחיר הטיפול`
-   - `אין מקדמה. משלמים במזומן, באשראי או בביט`
-   - The agent asks what is still missing, and the model chooses the order, so it differs from run to run. It may ask for the city,
-     the phone, a policy such as lateness or no-shows, and it may or may not ask about opening hours or prices. Answer what you
-     like in your own words, or press "לא עכשיו" under a question you want to leave. A question you leave or never answer (the
-     city, say) comes back at step 6, in the warning's list. The agent may ask a question again that you did not answer (in the
-     rehearsal it asked about a customer who is late twice, because the answer in between was about cancelling). If it does ask about prices, answer `זה כתוב באתר`. **Do not give
-     the prices of men's haircut, root colouring or Japanese straightening here**: step 3 wants the two sources to disagree with
-     each other. (If you do, the cards compare a source with what you said instead; that works too, but the screens will differ
-     from this guide.)
-4. After three or four answers, press "לשלב הבא".
+3. You are on "מקורות" (step 1 of 4). In the chat, under the agent's line ("נתחיל ממה שכבר כתוב ..."), one card holds the website field and
+   the upload. In "כתובת האתר" type `dana-salon.example` (no `https://` needed) and press "קריאת האתר". Then press "העלאת מסמך" and choose the
+   file whose path `make demo-brain` printed (`packages/eval-datasets/samples/dana-price-list.txt`): the file is what step 3 compares with the site.
+4. Press "ממשיכים" (it is the main button once the list holds a source). There is no message box on this step. The reading goes on in the
+   background.
+
+**See.**
+- A row for the website and one for the file in the list "מסמכים ואתרים שנקראו": "ממתין לקריאה", then "בקריאה", then "נקרא", with the host,
+  "N עמודים", "נקרא היום" and how many new suggestions; for the file "עמ׳" and its count. The reading is short (in T212's rehearsal under
+  15 seconds for the site and about as long for the file), and the list refreshes by itself.
+- After "ממשיכים" the setup is on "היכרות" (step 2 of 4), and the agent asks its first question. Each source's bubble ("קראתי N עמודים באתר ...",
+  "מצאתי ... הם ממתינים לאישור שלכם במוח העסקי", the link "לבדיקת ההצעות") comes in the chat, in whatever step is open when its reading ends.
+  If a reading fails, the bubble and the row say why in words (codes: `docs/runbooks/read-website.md`); "קריאה חוזרת" starts it again.
+- With no source the other button, "אין לי, נמשיך", goes on the same way (not part of this demo).
+
+### Step 2 — Be interviewed about what is missing (exit criterion 1)
+
+**Do.** The agent asks only what the sources did not answer. It never asks whether you have a website. Answer in your own words, one message
+each (Enter sends); suggested answers:
+- `אפשר לבטל תור עד 24 שעות מראש, אחרי זה גובים חצי ממחיר הטיפול`
+- `אין מקדמה. משלמים במזומן, באשראי או בביט`
+- The agent asks what is still missing, and the model chooses the order, so it differs from run to run. It may ask for the city, the phone, a
+  policy such as lateness or no-shows. With a website or a file given, it asks about hours, services and prices **last**, since a source
+  usually answers them. Answer what you like in your own words, or press "לא עכשיו" under a question you want to leave. A question you
+  leave or never answer (the city, say) comes back at step 6, in the warning's list. The agent may ask a question again that you did not
+  answer (in T212's rehearsal it asked about a customer who is late twice, because the answer in between was about cancelling). If it asks
+  about prices, answer `זה כתוב באתר`. **Do not give the prices of men's haircut, root colouring or Japanese straightening here**: step 3
+  wants the two sources to disagree with each other. (If you do, the cards compare a source with what you said instead; that works too, but
+  the screens will differ from this guide.)
+- After three or four answers, press "לשלב הבא" (to "סקירה").
 
 **See.**
 - Under each answer: "נרשם במוח העסקי", each recorded detail in "במילים שלכם" (your words) with "ביטול". A detail the agent
   understood but you did not say in so many words waits for you in "מוח עסקי": the line says how many, with "לאישור".
 - Under each question: "למה אני שואל" and "לא עכשיו".
 - Beside the chat (below it on a phone): "המוח העסקי", "מוכנות לפרסום" by topic and "עדיין חסר", the critical ones first, tagged
-  "חשוב".
-- The steps bar: היכרות, מקורות, סקירה, העדפות, מוכן לפרסום. After "לשלב הבא" you are on מקורות.
+  "חשוב". Tone, greeting and handoff are in the list too, since they count; the agent does not ask them.
+- The steps bar: מקורות, היכרות, סקירה, מוכן לפרסום.
 - Close the tab and come back: the chat is where you left it (the pause).
 
 Try "ביטול" on one answer, to see it undone ("בוטל"), then write it again.
 
-### Step 2 — Give the website (exit criterion 2)
+סקירה counts the suggestions waiting, with "לבדיקת ההצעות". **In T212's rehearsal it said "הצעה אחת ממתינה" while "מוח עסקי" held 18**
+(the reading had just finished; the count on this step is the interview's own and was not refreshed). Ignore it: press
+"לבדיקת ההצעות", which shows all of them.
 
-**Do.** On מקורות, in "קריאת אתר", the field "כתובת האתר" (it may already hold `dana-salon.example` if the interview recorded it;
-if not, type it, no `https://` needed). Press "קריאת האתר".
+### Step 3 — Settle the price list that disagrees (exit criterion 3)
 
-**See.**
-- A row in the list "מסמכים ואתרים שנקראו": "ממתין לקריאה", then "בקריאה", then "נקרא", with the host, "N עמודים", "נקרא היום" and
-  how many new suggestions. **On the setup screen this list is folded**: while the reading runs the only sign is a small count
-  on its title. Open "מסמכים ואתרים שנקראו" to see the row and its status (on "מוח עסקי", tab "מקורות", it is open). The
-  reading is short, in the screen review under 15 seconds, and the list refreshes by itself. The agent's bubble comes in the chat,
-  which is far above or below the sources on this step: scroll to it.
-- A bubble from the agent in the chat when it finishes: "קראתי N עמודים באתר ...", "מצאתי ... הם ממתינים לאישור שלכם במוח
-  העסקי" and the link "לבדיקת ההצעות". If the reading fails, the bubble and the row say why in words (the codes are in
-  `docs/runbooks/read-website.md`); "קריאה חוזרת" starts it again.
-
-Press "לשלב הבא" to סקירה, which counts the suggestions waiting, with "לבדיקת ההצעות". **In the rehearsal it said "הצעה אחת ממתינה"
-while "מוח עסקי" held 18** (the reading had just finished; the count on this step is the interview's own and was not refreshed).
-Ignore it: press "לבדיקת ההצעות", which shows all of them. The same step counted 1 again after step 4, which was then right.
-
-### Step 3 — Upload the price list that disagrees (exit criterion 3)
-
-**Do.** Go back to מקורות ("לשלב הקודם"), or open "מוח עסקי" and its tab "מקורות" (`?view=sources`). Press "העלאת מסמך" and choose the
-file whose path `make demo-brain` printed (`packages/eval-datasets/samples/dana-price-list.txt`).
+**Do.** Open "מוח עסקי" (the side menu; its tab "מקורות", `?view=sources`, lists both sources, read since step 1). The file from step 1 is the price
+list that disagrees: nothing to upload again.
 
 **See.**
-- A row for the file: "ממתין לקריאה", "בקריאה", "נקרא", with "עמ׳" and the number of new suggestions. A wait of well under a minute (the file read in about as long as the site).
-- Then open "מוח עסקי", the first tab "ממתין לאישור" (also "לבדיקת ההצעות" in the chat). Two suggestions with the same name and
+- The list shows the website and the file as "נקרא", the file with "עמ׳" and the number of new suggestions.
+- Open "מוח עסקי", the first tab "ממתין לאישור" (also "לבדיקת ההצעות" in the chat). Two suggestions with the same name and
   different values come first, side by side, in a card marked "סתירה" ("שני מקורות נותנים ערכים שונים. בחרו את הנכון, והאחרים
   ייסגרו"), under "בחרו את הערך הנכון". The website says men's haircut ₪80, the
   list ₪85; root colour ₪250 against ₪270; Japanese straightening ₪600 against ₪650. Women's haircut (₪120) and the blow-dry
@@ -148,8 +151,9 @@ staff and the rest of what the site said are in there.
 
 ### Step 5 — Say how she speaks (product plan 3.2, step 5)
 
-**Do.** Go to the setup (`סוכן הקמה` in the side menu), step העדפות, where a card links to "הגדרות מזכירה" (also in the side menu).
-On that page press "הצעה מתוך הראיון". Wait a few seconds.
+**Do.** Open "הגדרות מזכירה" (in the side menu; the setup's last step, "מוכן לפרסום", has a card that links to it, and its "מה עוד חסר" list links
+tone, greeting and handoff to their cards on that page). The setup agent never asks these three: you set them here. Press "הצעה מתוך הראיון".
+Wait a few seconds.
 
 **See.**
 - The agent suggests only fields that are still empty. It is **one block for the fields it suggests** (in the rehearsal five: tone, length of
@@ -169,10 +173,10 @@ Nothing here reaches customers until step 6's publish.
 ### Step 6 — Publish, and ask her (exit criterion 5)
 
 **Do.**
-1. In the setup, go to מוכן לפרסום ("לשלב הבא" from העדפות), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
+1. In the setup, go to מוכן לפרסום ("לשלב הבא" from סקירה; it lists "מה עוד חסר" first), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
 2. **The warning.** Some critical details are probably still missing. The screen shows "חסרים פרטים חשובים", "המזכירה לא תדע
    לענות על אלה:" with the list. In the screen review it listed the city (asked, never answered), the phone, lateness and
-   no-shows ("איחורים", "אי הגעה לתור"); yours depends on what you answered. "אמרתם שאין:" appears apart, **only if you said at some
+   no-shows ("איחורים", "אי הגעה לתור"); yours depends on what you answered. If tone, greeting or handoff are still empty, they are listed apart ("את אלה מגדירים בהגדרות מזכירה:") with a link to that page. "אמרתם שאין:" appears apart, **only if you said at some
    point that there is none of something** and the agent recorded it; if you did not, there is no such list. Choices: "לפרסם בכל זאת", "להשלמה עם סוכן ההקמה" (goes back to the step that asks the first missing item) or "לא עכשיו".
    For the demo press "לפרסם בכל זאת". (If services or opening hours are missing altogether, the publish refuses with
    "אי אפשר לפרסם עדיין" and links to the page that fills them: approve the hours and services of step 4 first.)
@@ -203,9 +207,9 @@ measurements.
 
 | Step | What | Target (min) | Waits inside | Measured |
 |---|---|---|---|---|
-| 1 | Create the business, interview (3 to 4 answers) | 6 | a few seconds per answer | 1:13 (rehearsal, 4 answers) |
-| 2 | Website: type, read, look at the bubble | 3 | under 15 s of reading | 0:29 (reading 14 s) |
-| 3 | Price list: upload, read, open the cards | 4 | about 15 s of reading | 1:01 (reading 6 s; includes the "ערך אחר" card) |
+| 1 | Create the business, give the website and the price list (sources first, T223) | 4 | under 15 s of reading each | not rehearsed since T223 (T212's order: website step 0:29, reading 14 s) |
+| 2 | Interview (3 to 4 answers) | 5 | a few seconds per answer | 1:13 (T212's rehearsal, 4 answers, before the reorder) |
+| 3 | Open the cards of the price list that disagrees | 3 | | 1:01 (reading 6 s; includes the "ערך אחר" card and the upload, which is now step 1) |
 | 4 | Settle the three cards, bulk approve, look at the sources | 6 | | 0:45 |
 | 5 | How she speaks: suggestion, approve | 3 | a few seconds | 0:35 (suggestion 4 s) |
 | 6 | Publish, the warning, three questions | 4 | a few seconds per answer | 1:28 (first answer after 0:45) |

@@ -121,15 +121,16 @@ in the look of `docs/design-system.md` (T219): the agent's on the neutral fill (
 cobalt, the owner's on the soft cobalt fill (`accent`) with its hairline; the playground draws the same chat from the
 same component (`apps/web/src/components/chat-parts.tsx`). Differences, each decided by the brief:
 
-- **D4, the stepper:** the plan's five states (היכרות, מקורות, סקירה, העדפות, מוכן לפרסום), not the design's nine.
-  "לשלב הבא" and "לשלב הקודם" move it; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
-  The line between two steps is drawn only where the five fit in one row; a narrow window wraps the steps without it.
-  After a move the focus goes to "שלב N מתוך 5" under the title, which a screen reader reads with the step's name.
+- **D4, the stepper:** four steps, in this order: מקורות, היכרות, סקירה, מוכן לפרסום (T223; the plan had five, the design
+  nine). The setup opens on מקורות; there is no העדפות step, since how the receptionist speaks is set on "הגדרות מזכירה"
+  (below). "לשלב הבא" and "לשלב הקודם" move it, except on מקורות, whose own two buttons ("ממשיכים", "אין לי, נמשיך") move on; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
+  The line between two steps is drawn only where the four fit in one row; a narrow window wraps the steps without it.
+  After a move the focus goes to "שלב N מתוך 4" under the title, which a screen reader reads with the step's name.
 - **D3, what an answer recorded:** under the owner's bubble, "נרשם במוח העסקי", each change and each "there is none"
   with the owner's words and its own "ביטול". The design's "הצעות חדשות לאישור" cards are not built: what the owner
   said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
 - **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" under the last one. A step
-  that asks nothing (מקורות, סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
+  that asks nothing (סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
   no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
 - **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
   facts, not a percent), each group's count with its bar (cobalt when the group is complete, amber otherwise), and "עדיין חסר" as
@@ -148,8 +149,15 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   reason it failed); written by code from the row, never by the model, and still there after a reload. A website
   suggestion in "מוח עסקי" shows the host and the path of its page as plain text (no link) and the quote. No design
   draws any of it; the owner reviews the look.
+- **The sources step (T223):** the chat's first lines are the agent's intro ("נתחיל ממה שכבר כתוב ..."); under them the website
+  card and the upload (the same panel as on "מוח עסקי") sit in the chat as one card, then "ממשיכים" (primary once a website or a
+  file is in the list) and "אין לי, נמשיך". Both write `has_sources` and open the interview in one action; there is no
+  message box and no "לא עכשיו" on this step. A reader sees the intro and the list, no form, upload or buttons.
+- **The ready step (T223):** "מה עוד חסר" (the critical first), each item with its fix: "להשלמה עם סוכן ההקמה" for what the agent asks,
+  "מוח עסקי" for what waits there, "הגדרות מזכירה" (at the field's card) for tone, greeting and handoff; then the settings card
+  and the publish button. No design draws the list; the owner reviews the look.
 - **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
-  lists the critical requirements still missing, and apart what the owner said there is none of, with "לפרסם בכל זאת",
+  lists the critical requirements still missing, apart the three the receptionist's settings hold (with "להגדרות מזכירה"), and apart what the owner said there is none of, with "לפרסם בכל זאת",
   "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
   moves the setup back to the step that asks the first critical item still missing (from מוכן לפרסום), and opens
   the setup screen there.

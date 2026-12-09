@@ -54,6 +54,10 @@ Follow the `db-migration` skill for every change here.
 - `audit_events` is written only through `aibos_api.modules.audit.record`; no module writes it
   with its own SQL. A payload holds codes, ids, counts and flags only; `record`'s format check does
   not keep out phone numbers, names or tokens, so the caller's reviewer checks what goes in (T010).
+  One exception: a migration that rewrites rows no person changed inserts its audit rows itself
+  (`record` needs `auth.uid()` and a membership, which SQL as `postgres` lacks): `record`'s five
+  columns, actor null, a payload within its format, commented in the file as the exception
+  (T223, `20261209120000_onboarding_sources_first.sql`). Nothing else writes `audit_events` by hand.
 - A tenant-isolation `REGISTRY` entry with `absent_on` means the table must be absent on that
   target. Remove the tolerance in the same change that the merge window applies (T010).
 - Views, materialized views, partitioned tables and foreign tables in our schemas are findings of the tenant-isolation self-check (T009) until the harness is taught them. Rewrite rules on a tenant table are findings too.
