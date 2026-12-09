@@ -310,6 +310,20 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     `/businesses/${id}/receptionist#receptionist-speech`,
   );
   await shot(page, "ready-missing-1280");
+  // Each link lands on its own section of T226's settings screen (opened in a second tab, so this one stays).
+  for (const [requirement, anchor] of [
+    ["preferences.handoff_rules", "receptionist-boundaries"],
+    ["preferences.greeting", "receptionist-greeting"],
+    ["preferences.tone", "receptionist-speech"],
+  ] as const) {
+    const href = await row(requirement).getByRole("link").getAttribute("href");
+    const settings = await page.context().newPage();
+    await settings.goto(href ?? "");
+    await expect(settings.locator(`#${anchor}`)).toBeInViewport();
+    if (anchor === "receptionist-boundaries")
+      await shot(settings, "ready-link-lands-boundaries-1280", false);
+    await settings.close();
+  }
   // The settings card, from the old step, comes after the list.
   await expect(page.getByText(he("Receptionist.setupCard.text"))).toBeVisible();
   await expect(

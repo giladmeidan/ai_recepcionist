@@ -143,6 +143,16 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
   (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
 
+- **T223** `ui` · *T224 (it reworks the setup's copy and chapters)*
+
+  Remove the locale keys T223 left unused: `Setup.steps.preferences`, `Setup.stepText.{preferences,sources}` and
+  `Catalog.setup.sources.*` (kept because `messages/{he,en}.json` was shared with T226 and only took added keys).
+
+- **T223** `ui` · *T224 ("להשלמה" asks the clicked item)*
+
+  The ready step's "להשלמה" buttons name the item only in an `aria-label`; the English label ("Complete with the setup
+  agent: {item}") does not contain the visible "Complete them with the setup agent" (label in name, WCAG 2.5.3).
+
 ## Before the pilot
 
 - **Receptionist suggestions, decided limits** `ui` · *if the owner asks for undo after "שמירת ההחלטות", or for per-field rows*
@@ -308,6 +318,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   - Rate-limit `/health`, or keep its database check off the public edge.
   - A transaction-mode pooler (hosted Supavisor) would bypass the once-per-connection role guard (T044 review S3):
     record it in ADR-017's residuals when a hosted pooler is introduced.
+
+- **Storage refuses an upload** `security`
+
+  When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
+  500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
 ## Polish and tooling, when someone is in the area anyway
 
