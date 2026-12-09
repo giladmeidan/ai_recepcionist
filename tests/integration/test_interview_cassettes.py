@@ -86,11 +86,9 @@ TURNS: dict[str, tuple[str, ...]] = {
     )
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
-# change. T223 (step 1): the setup starts on the sources step and the turn no longer
-# writes `has_sources`, so the candidates sent change and the recording is stale (its
-# file is deleted); `make record-interview` (8 real Haiku calls, cap 0.25 USD, the
-# orchestrator's go) records it again, with the new prompt versions of step 3.
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+# change. T223 re-recorded the interview (sources first, `interview-ask-v7`,
+# `interview-extract-v6`): 8 real Haiku calls, $0.0019, 2026-12-09.
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
