@@ -964,9 +964,13 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/onboarding/session": RouteCase(tables=ONBOARDING),
     f"POST {BUSINESS}/onboarding/session/state": RouteCase(
         200,
-        {"from_state": "discovery", "to_state": "sources"},
+        {"from_state": "sources", "to_state": "discovery"},
         tables=ONBOARDING,
         first=START_ONBOARDING,
+    ),
+    # T223: the sources step's answer, from the state a start leaves the session in.
+    f"POST {BUSINESS}/onboarding/session/sources": RouteCase(
+        200, {"has_sources": False}, tables=ONBOARDING, first=START_ONBOARDING
     ),
     # T203 step 4: "לא עכשיו". It starts the session itself.
     f"POST {BUSINESS}/onboarding/session/skip": RouteCase(

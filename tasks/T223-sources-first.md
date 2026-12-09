@@ -133,8 +133,15 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
 - Tests: unit `test_onboarding_states`, new `test_onboarding_candidates`, `test_interview_said`; integration `test_onboarding`
   (the action, its refusals, roles), `test_interview` (a `Rig.begin()` helper starts in discovery through the action; new check
   that a turn never sets `has_sources`), new `test_onboarding_sources_first` (migration on a throwaway db, 7 old-state cases).
-- Not done in step 1, by design: web (its `tsc` fails on the contract types until step 2), prompts v7/v6, `scripts/interview_evals.py`
-  harness (still seeds through `start_session`, so it starts in `sources` until step 3), docs.
+- Beyond the brief's file list (needed to keep stages green): `tests/tenant-isolation/test_isolation_matrix.py` (a route case for
+  the new action; the move case now runs sources to discovery) and `scripts/interview_evals.py` (`_seed` moves to discovery after
+  `start_session`; the rest of the harness is still step 3). The migration's header names `aibos_job` so `test_job_role.py`'s
+  planted builds skip it (they skip every file that does, as T203's, which it depends on).
+- Commands: unit `pytest apps/api/tests apps/workers/tests packages/api-contracts/tests` 2488 passed 1 skipped; `make lint`,
+  `make imports`, `make contract-check` ok; mypy (src, tests, tests/integration, tests/tenant-isolation) clean; `make integration`
+  ran once (2027 passed, 9 failed: the 7 harness cases and 2 `test_job_role`, both fixed, re-run 55 + 112 passed);
+  `make tenant-isolation` 1029 passed after the route case. `make typecheck` fails in `apps/web` only (step 2).
+- Not done in step 1, by design: web, prompts v7/v6, the rest of the harness, docs, the cassette recording.
 
 ---
 
