@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FORMS } from "../../../../../business/details-forms";
 import { BRAIN, EMPTY_BRAIN } from "../../../../../test-support/brain";
 import { catalogues, esc, html, ID, view } from "../../../../../test-support/businesses";
-import { ME, proposalId, proposals, waiting } from "../../../../../test-support/proposals";
+import { change, ME, proposalId, proposals, waiting } from "../../../../../test-support/proposals";
 
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../../auth/session", async (original) => ({
@@ -138,10 +138,10 @@ beforeEach(() => {
 describe.each(["he", "en"] as const)("the receptionist's settings in %s", (locale) => {
   const m = catalogues[locale].Receptionist;
 
-  it("has its name, the banner naming no live version, and a hint for every field", async () => {
+  it("has its name, the status naming no live version, and a hint for every field", async () => {
     const out = await draw(locale);
     expect(/<h1[^>]*>(.*?)<\/h1>/.exec(out)![1]).toBe(m.title);
-    expect(out).toContain(esc(catalogues[locale].Details.draftNever));
+    expect(out).toContain(esc(m.status.never));
     for (const hint of [
       m.style.toneHint,
       m.style.replyLengthHint,
@@ -157,9 +157,9 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
 
   it("names the live version when there is one", async () => {
     shows("owner", BRAIN, { live: { version: 7, created_at: "2026-12-03T22:30:00Z" } });
-    expect(await draw(locale)).toContain(
-      esc(catalogues[locale].Details.draftLive.replace("{version}", "7")),
-    );
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.status.live.replace("{version}", "7")));
+    expect(out).not.toContain(esc(m.status.never));
   });
 
   it("starts with what is stored, in the form's own fields", async () => {
@@ -391,6 +391,160 @@ describe("the setup agent's suggestion", () => {
     shows("owner", BRAIN, { waiting: [ask()] });
     actions.states.set(actions.decide, state);
     expect(await draw()).toContain(esc(words));
+  });
+});
+
+// The profile on top (T226): what is saved, by code, and where the owner can go from it.
+describe("the profile of the saved settings", () => {
+  const m = catalogues.he.Receptionist;
+  const FULL = {
+    ...BRAIN,
+    preferences: {
+      ...BRAIN.preferences!,
+      greeting: "שלום, כאן המזכירה",
+      topics_to_avoid: "ייעוץ רפואי",
+      handoff_rules: "תלונות",
+      languages: ["he"],
+    },
+  };
+  const links = (out: string) => [
+    ...out.matchAll(/<a href="#(receptionist-[a-z]+)"[^>]*>(.*?)<\/a>/g),
+  ];
+  // The card with this id, up to the next one.
+  const group = (out: string, id: string) => {
+    const from = out.indexOf(`id="${id}"`);
+    expect(from, id).toBeGreaterThan(-1);
+    const next = ["receptionist-speech", "receptionist-greeting", "receptionist-boundaries"]
+      .map((other) => out.indexOf(`id="${other}"`))
+      .filter((at) => at > from);
+    return out.slice(from, Math.min(...next, out.length));
+  };
+
+  it("a full Brain: the tone is the headline, the line and labels are the stored values, nothing is missing", async () => {
+    shows("owner", FULL);
+    const out = await draw();
+    expect(out).toContain("<bdi>חם</bdi>");
+    expect(out).toContain(esc(m.profile.line.length.short));
+    expect(out).toContain(esc(m.profile.line.handoff));
+    expect(out).toContain(`>${m.lengths.short}</span>`);
+    expect(out).toContain(`>${m.profile.handoffSet}</span>`);
+    expect(out).not.toContain(m.profile.incomplete);
+    expect(out).not.toContain(m.profile.hintsTitle);
+    expect(links(out)).toHaveLength(0);
+  });
+
+  it("nothing saved: the invitation, and every empty field named with a link to its group", async () => {
+    shows("owner", EMPTY_BRAIN);
+    const out = await draw();
+    expect(out).toContain(esc(m.profile.emptyTitle));
+    expect(out).toContain(esc(m.profile.emptyText));
+    expect(out).toContain(m.profile.incomplete);
+    expect(
+      links(out)
+        .slice(0, 5)
+        .map(([, id, name]) => [id, name]),
+    ).toEqual([
+      ["receptionist-speech", m.fields.tone],
+      ["receptionist-speech", m.fields.reply_length],
+      ["receptionist-greeting", m.fields.greeting],
+      ["receptionist-boundaries", m.fields.topics_to_avoid],
+      ["receptionist-boundaries", m.fields.handoff_rules],
+    ]);
+  });
+
+  it("a partly filled Brain names only what is empty, and says what the values point at", async () => {
+    shows("owner", BRAIN);
+    const out = await draw();
+    const names = links(out)
+      .slice(0, 3)
+      .map(([, , name]) => name);
+    expect(names).toEqual([m.fields.greeting, m.fields.topics_to_avoid, m.fields.handoff_rules]);
+    expect(out).not.toContain(esc(m.profile.emptyTitle));
+    // English is on and there is no greeting: the empty greeting and handoff hints, not the English one.
+    expect(out).toContain(esc(m.profile.hints.handoff));
+    expect(out).toContain(esc(m.profile.hints.greeting));
+    expect(out).not.toContain(esc(m.profile.hints.englishGreeting));
+  });
+
+  it("English on and a greeting with no English asks for an English line", async () => {
+    shows("owner", { ...FULL, preferences: { ...FULL.preferences, languages: ["he", "en"] } });
+    expect(await draw()).toContain(esc(m.profile.hints.englishGreeting));
+  });
+
+  it("the three groups carry their ids, and every field is in its own", async () => {
+    const out = await draw();
+    const speech = group(out, "receptionist-speech");
+    const greeting = group(out, "receptionist-greeting");
+    const boundaries = group(out, "receptionist-boundaries");
+    for (const name of ["tone", "reply_length", "languages"]) {
+      expect(control(speech, name), name).not.toBe("");
+    }
+    expect(control(greeting, "greeting")).not.toBe("");
+    for (const name of ["topics_to_avoid", "handoff_rules"]) {
+      expect(control(boundaries, name), name).not.toBe("");
+    }
+    expect(boundaries).not.toContain('name="greeting"');
+  });
+
+  it("the greeting's preview shows what is stored, or says what she opens with", async () => {
+    expect(await draw()).toContain(esc(m.greetingPreview.empty));
+    shows("owner", FULL);
+    const out = await draw();
+    expect(out).toContain(esc(m.greetingPreview.label));
+    expect(out).toContain('<span dir="auto">שלום, כאן המזכירה</span>');
+    // It is the chat's own bubble, with the receptionist's name above it.
+    expect(out).toMatch(/data-chat="agent"[^]*?>מזכירה<\/span>/);
+    expect(out).not.toContain(esc(m.greetingPreview.empty));
+  });
+
+  it("a viewer sees the profile and its status, and no hint, no invitation to fill in and no preview", async () => {
+    shows("viewer", EMPTY_BRAIN, { live: { version: 2, created_at: "2026-12-03T22:30:00Z" } });
+    const out = await draw();
+    expect(out).toContain(esc(m.profile.emptyTitleReadOnly));
+    expect(out).not.toContain(esc(m.profile.emptyTitle));
+    expect(out).toContain(esc(m.profile.emptyTextReadOnly));
+    expect(out).not.toContain(esc(m.profile.emptyText));
+    expect(out).toContain(m.profile.incomplete);
+    // The version, and no word about saving here: a viewer cannot save.
+    expect(out).toContain(esc(m.status.liveReadOnly.replace("{version}", "2")));
+    expect(out).not.toContain(esc(m.status.live.replace("{version}", "2")));
+    expect(out).not.toContain(m.profile.hintsTitle);
+    expect(out).not.toContain(m.greetingPreview.label);
+    expect(out).not.toContain(esc(m.groups.speech.hint));
+    for (const id of ["speech", "greeting", "boundaries"]) {
+      expect(out).toContain(`id="receptionist-${id}"`);
+    }
+  });
+});
+
+describe("saved and published", () => {
+  const m = catalogues.he.Receptionist;
+  const live = { version: 4, created_at: "2026-12-04T08:00:00Z" };
+  const saved = (changed_at: string, kind = "preferences") =>
+    proposals({ changes: [change({ kind, changed_at })] });
+  const says = async () =>
+    (await draw()).includes(esc(m.status.savedAfter.replace("{version}", "4")));
+
+  it("says a save came after the version only when a preferences save is later than it", async () => {
+    shows("owner", BRAIN, { live, review: saved("2026-12-05T08:00:00Z") });
+    expect(await says()).toBe(true);
+    // Never published: there is no version for a save to come after.
+    shows("owner", BRAIN, { review: saved("2026-12-05T08:00:00Z") });
+    expect(await says()).toBe(false);
+  });
+
+  it("says nothing of it for an earlier save, another kind of save, no save, or a review that could not be read", async () => {
+    for (const review of [
+      saved("2026-12-03T08:00:00Z"),
+      saved("2026-12-05T08:00:00Z", "service"),
+      proposals(),
+      null,
+    ]) {
+      shows("owner", BRAIN, { live, review });
+      const out = await draw();
+      expect(await says()).toBe(false);
+      expect(out).toContain(esc(m.status.live.replace("{version}", "4")));
+    }
   });
 });
 

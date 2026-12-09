@@ -7,13 +7,13 @@ import { openSuggestions } from "../business/receptionist-view";
 import { storedValues } from "../business/details-forms";
 import { DetailsForm } from "./details-form";
 import type { Details } from "./details-section";
-import { DraftBanner } from "./draft-banner";
 import { ReceptionistFields } from "./receptionist-fields";
+import { ReceptionistProfile } from "./receptionist-profile";
 import { ReceptionistSuggestions } from "./receptionist-suggestions";
 
 // "הגדרות מזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
 // out. It replaces the style form of the Business Brain's preferences. A save is one change of the Brain with an
-// undo, like every details form, and reaches customers at the next publish: the draft banner says so. `review` is
+// undo, like every details form, and reaches customers at the next publish: the profile on top says so (T226). `review` is
 // null when what waits could not be read; `defaults` when the two fixed texts could not.
 export function ReceptionistSettings({
   details,
@@ -32,7 +32,12 @@ export function ReceptionistSettings({
   return (
     <main className="flex flex-col gap-5">
       <PageHeader title={t("title")} description={edits ? t("intro") : t("readOnly")} />
-      <DraftBanner live={live} />
+      <ReceptionistProfile
+        saved={brain.preferences}
+        live={live}
+        changes={review?.proposals.changes ?? null}
+        edits={edits}
+      />
       <ReceptionistSuggestions
         businessId={business.id}
         edits={edits}

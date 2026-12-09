@@ -1304,16 +1304,68 @@
     "title": "Receptionist settings",
     "intro": "How the receptionist talks to customers, in which languages, and when she hands over to a person. Every save can be undone.",
     "readOnly": "You can view the settings. Only owners and administrators can change them.",
+    "profile": {
+      "title": "The receptionist's profile",
+      "saved": "As saved",
+      "emptyTitle": "Let's build the receptionist's first profile",
+      "emptyTitleReadOnly": "No profile has been set yet",
+      "emptyText": "You haven't set how the receptionist speaks yet. Fill in the groups below, or ask the agent for a suggestion from the interview.",
+      "emptyTextReadOnly": "How the receptionist speaks hasn't been set yet.",
+      "noTone": "No tone has been set yet",
+      "line": {
+        "length": {
+          "short": "Answers briefly.",
+          "balanced": "Answers at a regular length.",
+          "detailed": "Answers in detail."
+        },
+        "languages": "Speaks {names}.",
+        "handoff": "Hands over to a person by the rules that were set.",
+        "noHandoff": "It isn't set yet when to hand over to a person."
+      },
+      "handoffSet": "Handover to a person: set",
+      "handoffNotSet": "Handover to a person: not set",
+      "incomplete": "The profile is incomplete",
+      "missing": "Still missing:",
+      "hintsTitle": "Worth improving",
+      "hints": {
+        "englishGreeting": "English is on, but the opening line has no English in it. Consider adding a line in English.",
+        "handoff": "It isn't set yet when to hand over to a person. She hands over when a customer asks for a person or complains, and you can add your own cases.",
+        "greeting": "There is no opening line, so she opens with the system's standard one. You can write your own."
+      }
+    },
+    "status": {
+      "live": "Version {version} is what customers hear now. What you save here reaches them only at the next publish.",
+      "liveReadOnly": "Version {version} is what customers hear now.",
+      "never": "The business isn't published yet, so customers don't hear these settings yet. They will at the first publish.",
+      "savedAfter": "Changes were saved after version {version} was published. They are not with customers yet."
+    },
+    "groups": {
+      "speech": {
+        "title": "How she speaks",
+        "hint": "How the receptionist sounds: her tone, how much she says, and which languages she answers in."
+      },
+      "greeting": {
+        "title": "Opening a chat",
+        "hint": "The first sentence the customer sees. Without your own opening line, she opens with the system's standard one."
+      },
+      "boundaries": {
+        "title": "Boundaries and conduct",
+        "hint": "What she does not talk about, and when she hands the chat over to a person."
+      }
+    },
+    "greetingPreview": {
+      "label": "How the customer will see the opening line",
+      "empty": "No opening line yet. She will open with the system's standard line."
+    },
     "loadError": "We couldn't load the settings. Try again in a moment.",
     "reviewError": "We couldn't load the suggestions, so there may be suggestions waiting for approval. The settings themselves are shown here as usual.",
     "style": {
-      "title": "Voice and style",
       "tone": "Tone",
       "toneHint": "How the receptionist addresses customers, in a short phrase. For example: warm and friendly, or formal and polite.",
       "replyLength": "Length of answers",
       "replyLengthHint": "How much she says in an answer.",
       "greeting": "Opening line",
-      "greetingHint": "The sentence she opens a chat with. It's best if it makes clear she is a digital receptionist."
+      "greetingHint": "The sentence she opens a chat with, for example: Hello, I'm the salon's digital receptionist. How can I help? It's best if it makes clear she is a digital receptionist."
     },
     "lengths": {
       "short": "Short",
@@ -1321,7 +1373,6 @@
       "detailed": "Detailed"
     },
     "languages": {
-      "title": "Languages",
       "hebrew": "Hebrew",
       "primary": "Main language",
       "hebrewHint": "The receptionist can always answer in Hebrew.",
@@ -1333,12 +1384,10 @@
       "off": "Off"
     },
     "handoff": {
-      "title": "When to hand over to a person",
       "label": "When to hand over",
       "hint": "In which situations the receptionist passes a customer to a person, for example a complaint, or a request to speak to a member of staff. Who receives the handover will come later."
     },
     "topics": {
-      "title": "Topics she doesn't talk about",
       "label": "Topics to avoid",
       "hint": "Subjects you don't want the receptionist to discuss, for example medical advice or recommending other businesses. This isn't the place for rules about prices or the business's data: those are in the Business Brain."
     },

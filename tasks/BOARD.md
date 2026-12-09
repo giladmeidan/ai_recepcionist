@@ -62,6 +62,13 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
+| T223 | Setup starts with your website and files; the receptionist's settings live on their own screen | full | schema, ai, ui | — | onboarding states, catalog, migration, setup screen, prompts | todo |
+| T224 | Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat | full | schema, ai, ui | T223 | onboarding ranking and events, migration, setup screen | todo |
+| T225 | Answer with a tap: choices, the week's hours and a services list | full | schema, ai, ui | T224 | ask prompt, catalog panels, migration, setup screen | todo |
+
+Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one
+after another (each writes a migration and builds on the screen before it). T226 is the receptionist-settings upgrade's
+(another session); it shares only `messages/{he,en}.json` and `Receptionist.setupCard` (spec O3).
 
 Redesign (owner, 2026-12-08): done; T216 to T221 merged. No migration, no API change.
 
@@ -153,3 +160,4 @@ How each task went is in its task file and pull request.
 | T211 | Set how the receptionist speaks: "הגדרות מזכירה" with tone, reply length, greeting, languages, topics to avoid and when to hand off, one Save with undo; "הצעה מתוך הראיון" suggests the empty ones from the interview (prompt `preferences-suggest-v2`, code checks every field, fixed defaults for handoff and topics); the published settings reach the playground; `make eval EVAL_ARGS="--set preferences"` | 2026-12-08, pull request #115 |
 | T212 | Judge Phase 2: `make eval EVAL_ARGS="--set all"` runs every set under one cap against pass marks (conflicts, interview and preferences 0.90, page attribution 0.95) with the D8 count; on Haiku every set passed; "no landline, only WhatsApp" no longer a none (`interview-extract-v5` and a phone-only check); the setup screen's empty red alert gone; `make demo-brain` and `docs/runbooks/demo-phase-2.md`, rehearsed | 2026-12-09, pull request #116 |
 | T222 | A fact the owner typed or said shows "אתם" ("You") as its source on the facts tab, so every fact shows its source (owner, 2026-12-09) | 2026-12-09, pull request #117 |
+| T226 | The receptionist's profile on "הגדרות מזכירה": a summary built by code from the saved settings, what is missing and what to improve, three groups with a greeting preview, saved vs published in one line (owner's plan `docs/plan/receptionist-settings-plan.md`) | 2026-12-09, pull request #120 |
