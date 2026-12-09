@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Badge, Card, cn, FieldHint, SegmentedControl, Switch } from "@aibos/ui";
 import { sentLanguages } from "../business/receptionist-draft";
 import { groupId, type Group } from "../business/receptionist-profile";
+import { AgentBubble } from "./chat-parts";
 import { Fact, FormContext, TextField } from "./form-fields";
 import { useLanguageNames } from "./language-names";
 
@@ -48,6 +49,8 @@ function Greeting() {
   const { values, readOnly } = useContext(FormContext);
   const [typed, setTyped] = useState(values.greeting ?? "");
   const text = typed.trim();
+  // The label above the bubble is the one of the playground's chat: the preview is that bubble.
+  const who = useTranslations("Playground")("receptionist");
   const field = (
     <TextField name="greeting" label={t("style.greeting")} hint={t("style.greetingHint")} block />
   );
@@ -64,13 +67,15 @@ function Greeting() {
       </div>
       <div className="flex flex-col gap-1.5">
         <p className="text-small font-medium">{t("greetingPreview.label")}</p>
-        <div className="max-w-md rounded-xl rounded-ss-sm bg-muted px-3.5 py-2.5 text-sm wrap-anywhere whitespace-pre-line">
-          {text === "" ? (
-            <span className="text-muted-foreground">{t("greetingPreview.empty")}</span>
-          ) : (
-            <span dir="auto">{typed}</span>
+        <AgentBubble
+          name={who}
+          className={cn(
+            "wrap-anywhere whitespace-pre-line",
+            text === "" && "text-muted-foreground",
           )}
-        </div>
+        >
+          {text === "" ? t("greetingPreview.empty") : <span dir="auto">{typed}</span>}
+        </AgentBubble>
       </div>
     </>
   );

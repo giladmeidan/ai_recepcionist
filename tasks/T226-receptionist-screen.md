@@ -87,6 +87,10 @@ hintsTitle: כדאי לשפר, hints.{englishGreeting,handoff,greeting}}`; `stat
 (now with an example). Not used on this page any more: `Details.draftLive/draftNever` (other pages still use them).
 
 Commands: `make lint`, `make typecheck`, `make imports` green; `make test`: api 2479 passed, 1 skipped; web 3756 passed (134 files); `make e2e E2E_ARGS='-g receptionist'` (after `make up`): 4 passed (21.4s). Screenshots (he/en, 390/1280, unsaved, viewer): `tasks/evidence/T226/`.
+Fix pass (review 1-3 and two more): a viewer gets `profile.emptyTitleReadOnly` (עוד לא הוגדר פרופיל) and `status.liveReadOnly`
+(גרסה {version} היא מה שהלקוחות שומעים עכשיו.), both drafts; the page test now asserts the invitation title and the
+save clause are absent for a viewer. The preview is the chat's `AgentBubble` (name from `Playground.receptionist`). The
+headline is `text-h2`. Screenshots added: `receptionist-empty-he-390`, `receptionist-viewer-he-390`. Re-run: e2e 4 passed.
 Not done: `make integration`/`tenant-isolation` not run (no API or DB change); `make verify` left to CI.
 
 ---
@@ -97,9 +101,25 @@ Not done: `make integration`/`tenant-isolation` not run (no API or DB change); `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `apps/web/src/components/receptionist-profile.tsx:59`; test `page.test.tsx:498` | The empty-state heading `profile.emptyTitle` ("בואו נבנה את הפרופיל הראשון של המזכירה") is shown to every role. Only the paragraph under it switches on `edits`. So a viewer still gets an invitation to build the profile. That breaks criterion 6 ("no edit hints") and the brief's viewer state. The viewer test is titled "no invitation to fill in" but only checks that `emptyText` is absent, never `emptyTitle`, so it passes with the bug. | Render with `shows("viewer", EMPTY_BRAIN)`: the output contains `m.profile.emptyTitle`. Fix: a read-only title, or the tone/noTone heading, for `!edits`, plus `expect(out).not.toContain(esc(m.profile.emptyTitle))` in that test. | open |
+| 2 | minor | `receptionist-profile.tsx:133`; `messages/{he,en}.json` `Receptionist.status.live` | A viewer is told "מה ששומרים כאן מגיע אליהם רק בפרסום הבא" ("what you save here…"), but a viewer cannot save. This is the same kind of edit hint as #1. | Viewer, with a live version: the line is in the output (the viewer screenshot shows the `never` variant). Fix: give the read-only role only the version sentence. | open |
+| 3 | minor | `apps/web/src/components/receptionist-fields.tsx:67` | The greeting preview is a hand-built bubble (`bg-muted`, its own classes). The shared chat look of the playground and setup agent (`chat-parts.tsx` `AgentBubble`: `bg-secondary`, `leading-[1.6]`, the name above it) is not used. A preview headed "כך הלקוח יראה את הפתיח" ("how the customer will see the opening line") therefore does not match the chat the customer actually sees. `web.md` says to reuse existing components before writing new ones. | Compare the preview in `receptionist-settings-he-390.png` with the receptionist's bubble in `receptionist-playground-he-1280.png`. Fix: reuse `AgentBubble`, or at least `BUBBLE` plus `bg-secondary`. | open |
 
-Verdict:
+Checked, no finding:
+- **Hint rules match the runtime.** `conversations.greeting_of` falls back to `DEFAULT_GREETING_HE`. `prompt.py:132-133` makes `handoff_to_human` run on a request for a person, a complaint or anger, with no rule needed. The handoff hint says exactly that.
+- **`savedAfterPublish` is a sound proof.**
+  - `_last_changes` lists only owner saves with `status='approved'`, and an undo sets `undone`, so an undone save drops out.
+  - `Date.parse` reads Postgres ISO timestamps with microseconds and `+00:00`/`Z` (checked in node). Truncating to milliseconds can only hide the line, never show it wrongly. NaN compares false.
+  - A rollback moves the pointer to the old snapshot's `created_at`, so the line then (correctly) names saves the rolled-back-to version lacks.
+  - `review == null`, no live version, another kind and an earlier save all give false, and each case is unit and page tested.
+- **The profile never says "published".** It carries the "לפי מה שנשמר" ("as saved") badge. The status names only `live.version` or "not published yet".
+- **The preview resets correctly.** The fields remount on a `stored` or undo change (`DetailsForm` key), so the preview's state starts again after a save, an undo or an approval.
+- **Fields, validation and save are unchanged.** All six fields are in their groups and the form still sends the same names. Save, undo, the unsaved marker and `ReceptionistSuggestions` are unchanged. `setupCard` is kept. The removed `*.title` keys have no remaining users.
+- **Brief rules.** No hard-coded strings; logical CSS only; no nested cards (custom fields are not wrapped in a Card). T227's three files are untouched.
+- **Tests.** `vitest run` of `receptionist-profile.test.ts` and the page test: 67 passed. The hint and proof tests would fail if a rule broke.
+- **Screenshots.** The Hebrew 390 px ones show no horizontal scroll.
+
+Verdict: changes needed (1 major, 2 minors; no blocker).
 
 ---
 

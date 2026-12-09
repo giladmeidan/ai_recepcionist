@@ -56,14 +56,16 @@ export function ReceptionistProfile({
         </p>
         {profile.empty ? (
           <>
-            <h2 className="text-h3">{t("profile.emptyTitle")}</h2>
+            <h2 className="text-h2">
+              {t(edits ? "profile.emptyTitle" : "profile.emptyTitleReadOnly")}
+            </h2>
             <p className="max-w-prose text-sm text-muted-foreground">
               {t(edits ? "profile.emptyText" : "profile.emptyTextReadOnly")}
             </p>
           </>
         ) : (
           <>
-            <h2 className="text-h3 wrap-anywhere">
+            <h2 className="text-h2 wrap-anywhere">
               {profile.tone === null ? (
                 <span className="text-muted-foreground">{t("profile.noTone")}</span>
               ) : (
@@ -130,7 +132,11 @@ export function ReceptionistProfile({
         </div>
       )}
       <div className="flex flex-col gap-2 border-t pt-4 text-sm">
-        <p>{live === null ? t("status.never") : t("status.live", { version: live.version })}</p>
+        <p>
+          {live === null
+            ? t("status.never")
+            : t(edits ? "status.live" : "status.liveReadOnly", { version: live.version })}
+        </p>
         {after && live !== null && (
           <p className="font-medium">{t("status.savedAfter", { version: live.version })}</p>
         )}

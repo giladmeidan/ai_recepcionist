@@ -86,6 +86,10 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   for (const group of ["speech", "greeting", "boundaries"]) {
     await expect(main.locator(`#receptionist-${group}`)).toBeVisible();
   }
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  await shot(page, "receptionist-empty-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
   await main
     .getByRole("link", { name: r("fields.greeting"), exact: true })
     .first()
@@ -468,5 +472,8 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
   await expect(main.getByRole("radio")).toHaveCount(0);
   await noSidewaysScroll(viewer);
   await shot(viewer, "receptionist-viewer-he-1280");
+  await viewer.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(viewer);
+  await shot(viewer, "receptionist-viewer-he-390");
   await other.close();
 });

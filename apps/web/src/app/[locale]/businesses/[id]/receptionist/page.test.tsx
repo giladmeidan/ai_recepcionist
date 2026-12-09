@@ -492,16 +492,22 @@ describe("the profile of the saved settings", () => {
     const out = await draw();
     expect(out).toContain(esc(m.greetingPreview.label));
     expect(out).toContain('<span dir="auto">שלום, כאן המזכירה</span>');
+    // It is the chat's own bubble, with the receptionist's name above it.
+    expect(out).toMatch(/data-chat="agent"[^]*?>מזכירה<\/span>/);
     expect(out).not.toContain(esc(m.greetingPreview.empty));
   });
 
   it("a viewer sees the profile and its status, and no hint, no invitation to fill in and no preview", async () => {
     shows("viewer", EMPTY_BRAIN, { live: { version: 2, created_at: "2026-12-03T22:30:00Z" } });
     const out = await draw();
+    expect(out).toContain(esc(m.profile.emptyTitleReadOnly));
+    expect(out).not.toContain(esc(m.profile.emptyTitle));
     expect(out).toContain(esc(m.profile.emptyTextReadOnly));
     expect(out).not.toContain(esc(m.profile.emptyText));
     expect(out).toContain(m.profile.incomplete);
-    expect(out).toContain(esc(m.status.live.replace("{version}", "2")));
+    // The version, and no word about saving here: a viewer cannot save.
+    expect(out).toContain(esc(m.status.liveReadOnly.replace("{version}", "2")));
+    expect(out).not.toContain(esc(m.status.live.replace("{version}", "2")));
     expect(out).not.toContain(m.profile.hintsTitle);
     expect(out).not.toContain(m.greetingPreview.label);
     expect(out).not.toContain(esc(m.groups.speech.hint));

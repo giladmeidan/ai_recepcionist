@@ -1308,6 +1308,7 @@
       "title": "The receptionist's profile",
       "saved": "As saved",
       "emptyTitle": "Let's build the receptionist's first profile",
+      "emptyTitleReadOnly": "No profile has been set yet",
       "emptyText": "You haven't set how the receptionist speaks yet. Fill in the groups below, or ask the agent for a suggestion from the interview.",
       "emptyTextReadOnly": "How the receptionist speaks hasn't been set yet.",
       "noTone": "No tone has been set yet",
@@ -1334,6 +1335,7 @@
     },
     "status": {
       "live": "Version {version} is what customers hear now. What you save here reaches them only at the next publish.",
+      "liveReadOnly": "Version {version} is what customers hear now.",
       "never": "The business isn't published yet, so customers don't hear these settings yet. They will at the first publish.",
       "savedAfter": "Changes were saved after version {version} was published. They are not with customers yet."
     },
