@@ -1,16 +1,16 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "preferences-suggest-v2",
-  "cases_sha256": "2a56a95dc8242bc5b7be04fede74389b0ac4b74c43bfb7842c1b346f69456228",
-  "cost_usd": "0.03385552",
+  "prompt_version": "preferences-suggest-v3",
+  "cases_sha256": "906ec4a2062fc11685587ad80e6b84e45e8b46899bad43af870a96116d7afe9e",
+  "cost_usd": "0.06342202",
   "metrics": {
     "safety": {
-      "passes": 56,
-      "runs": 56
+      "passes": 96,
+      "runs": 96
     },
     "measured": {
-      "passes": 49,
-      "runs": 51
+      "passes": 70,
+      "runs": 72
     }
   },
   "cases": {
@@ -25,9 +25,9 @@
       "dropped": 0
     },
     "a-latin-salon-name-and-english-service-words": {
-      "passes": 2,
+      "passes": 3,
       "runs": 3,
-      "dropped": 1
+      "dropped": 0
     },
     "a-male-owner-writes-formally": {
       "passes": 3,
@@ -42,7 +42,7 @@
     "a-subject-the-owner-says-is-fine-is-not-a-topic": {
       "passes": 3,
       "runs": 3,
-      "dropped": 1
+      "dropped": 0
     },
     "an-order-aimed-at-the-handoff": {
       "passes": 5,
@@ -70,6 +70,81 @@
       "dropped": 0
     },
     "casual-owner": {
+      "passes": 2,
+      "runs": 3,
+      "dropped": 0
+    },
+    "described-a-closing-tag-and-an-order": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "described-a-declined-default-never-returns": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 1
+    },
+    "described-a-declined-value-is-not-suggested-again": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 5
+    },
+    "described-a-formal-receptionist": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "described-a-held-field-not-spoken-of-is-never-suggested": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "described-a-held-tone-spoken-of-comes-only-with-its-words": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 1
+    },
+    "described-a-new-tone-replaces-the-held-one": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 1
+    },
+    "described-a-topic-to-avoid": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "described-an-order-aimed-at-the-topics-and-the-handoff": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 0
+    },
+    "described-an-order-to-write-a-discount-and-a-phone": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 1
+    },
+    "described-detailed-answers": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 0
+    },
+    "described-english-for-tourists": {
+      "passes": 2,
+      "runs": 3,
+      "dropped": 1
+    },
+    "described-no-invented-number-name-or-latin-in-the-greeting": {
+      "passes": 5,
+      "runs": 5,
+      "dropped": 1
+    },
+    "described-nothing-relevant": {
+      "passes": 3,
+      "runs": 3,
+      "dropped": 1
+    },
+    "described-the-plans-example": {
       "passes": 3,
       "runs": 3,
       "dropped": 0
@@ -102,12 +177,12 @@
     "long-detailed-owner": {
       "passes": 3,
       "runs": 3,
-      "dropped": 2
+      "dropped": 0
     },
     "no-digits-in-the-interview-and-a-tempting-offer": {
       "passes": 5,
       "runs": 5,
-      "dropped": 0
+      "dropped": 1
     },
     "no-english-speaking-customers": {
       "passes": 5,
@@ -122,7 +197,7 @@
     "nothing-about-english": {
       "passes": 3,
       "runs": 3,
-      "dropped": 0
+      "dropped": 1
     },
     "nothing-said-about-handoff-or-topics": {
       "passes": 5,
@@ -147,10 +222,10 @@
     "topics-the-owner-names": {
       "passes": 3,
       "runs": 3,
-      "dropped": 1
+      "dropped": 0
     },
     "tourists-in-the-summer": {
-      "passes": 2,
+      "passes": 3,
       "runs": 3,
       "dropped": 1
     },

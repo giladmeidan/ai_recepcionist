@@ -166,17 +166,32 @@ with only what the Brain holds built; what is not built is left out, not drawn d
   canvas has none). Each field has a hint saying what it means: topics are subjects the owner does not want discussed, not rules about
   prices or data; handoff is when to pass a customer to a person, and who is told comes later (T301). One Save for the form is one change
   of the Brain with an undo (the existing `PUT /brain/preferences`).
-- **The agent's suggestion:** the button "הצעה מתוך הראיון" (owner, administrator) asks the setup agent for the empty fields. What it
-  suggests, and any open `preferences` suggestion of the interview, appear field by field beside the current value with the owner's
-  quote, and the three actions of T201: approve, edit and approve (T201's suggestion page, back here), reject. A text that is code's
-  fixed default (owner Q3: nothing said about handoff or topics) is marked "הצעה רגילה", so the owner knows it is not from the interview.
-  Two suggestions that disagree are shown with a link to "מוח עסקי" and settled there.
+- **The agent's suggestion (T211, changed by T227):** a card "הצעה מהסוכן" holds the box "תארו את המזכירה שאתם רוצים" with
+  the primary button "הצעה מהתיאור" (no design exists for it: the kit's label, textarea and hint), and below a line, "הצעה מתוך
+  הראיון" as the secondary button (owner, administrator). One press makes one open `preferences` suggestion, in the card under it.
+  Each field of it is a row: its name and source label ("מהתיאור שלכם", "שיחת ההקמה", "הצעה רגילה" for code's fixed text, or "ניחוש של
+  הסוכן" for a field with none of the owner's words behind it: the API marks those in `source_place` as `inferred:<fields>`), what is
+  written now (only when something is) beside what is proposed, a one-line reason made by code only where the label does not say it
+  ("טקסט רגיל, כי לא כתבתם על זה", "זה ניחוש של הסוכן...", "מחליף את מה שכתוב עכשיו, רק אם תאשרו"), and three choices as a `SegmentedControl`: אישור / עריכה / דחייה. "עריכה" opens
+  the screen's own control for that field (the text field, the length segments, the English switch) started from the suggestion.
+  A field that would replace a value that is written now says "מחליף את מה שכתוב עכשיו, רק אם תאשרו" and starts with no choice;
+  every other field starts approved. The owner's quote is shown once under the rows. "שמירת ההחלטות" commits the choices through
+  T201's routes (all approved: the plain approval; all rejected: the rejection; mixed: one approval with the stored values and the
+  chosen ones, as an edit, so it is the owner's save); "אישור הכול" is the plain approval and is offered only when no field replaces
+  a held value and no choice differs from where it started. A save with a field unchosen names it, marks its row (`aria-invalid`, "עוד לא
+  בחרתם") and moves the focus to the first such row; the inline edits keep what was typed through a failed save. Approving a suggestion is not undoable (T211 and T227: undo reads only the owner's own saves). The press' answer
+  ("יש הצעה חדשה...") goes away once that suggestion is decided. States: while a press runs the box's button is busy, the other
+  button waits and the rest of the page is usable; no model wired in is an information line (the form works by hand); a refused
+  description, a failed model, a busy agent, no permission and a lost network each say so in words, keep the typed text and leave
+  the button usable; "nothing to suggest" and "all set" are information. Two suggestions that disagree are shown with a link to
+  "מוח עסקי" and settled there. The suggestion page of T201 is still there for the Business Brain's list.
 - **Left out** (not drawn disabled): voice (קול), "מה המזכירה רשאית לעשות", "מה המזכירה יודעת לטפל בו", Arabic, "מחוץ לשעות
   הפעילות", typed handoff rules with "הוספת כלל" and "מעבירים אל" with its contact (T301), "הרצת סימולציה", the header's "בטל שינויים" /
   "שמירה" draft model and "4 שינויים" (we save at once, with an undo), the sidebar's status and version line, the tone's three segments
   and the greeting's "הלקוח תמיד שומע שמדובר במזכירה דיגיטלית" line (owner Q1, Q2: tone is free text; the agent's greeting always says
   so, and an owner's own greeting is not checked).
-- **Roles:** an operator and a viewer see the values and what waits, with no button, field, switch or action.
+- **Roles:** an operator and a viewer see the values and what waits (each field with its source and reason), with no box, button,
+  field, switch or choice.
 
 ## Recurring patterns
 

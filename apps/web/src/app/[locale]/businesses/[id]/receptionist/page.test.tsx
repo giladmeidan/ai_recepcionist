@@ -36,8 +36,8 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("../../../../../business/preferences-actions", () => ({
   suggestPreferencesAction: actions.suggest,
+  decideFieldsAction: actions.decide,
 }));
-vi.mock("../../../../../business/suggestion-actions", () => ({ decideAction: actions.decide }));
 vi.mock("../../../../../business/details-actions", () => ({
   saveDetailsAction: actions.save,
   deleteEntryAction: vi.fn(),
@@ -125,6 +125,7 @@ const ask = (over: object = {}) =>
 const control = (out: string, name: string) =>
   new RegExp(`<(input|select|textarea)\\b[^>]*name="${name}"[^>]*>([^]*?</\\1>)?`).exec(out)?.[0] ??
   "";
+const times = (out: string, part: string) => out.split(part).length - 1;
 const text = (out: string) => out.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 
 beforeEach(() => {
@@ -229,7 +230,16 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).toContain(">חם</");
       // The suggestion is shown to read, with no decision to make.
       expect(out).toContain("תלונות תעבירו אליי");
-      expect(out).not.toContain(`>${m.suggestion.approve}</span>`);
+      // No box to describe the receptionist in, no choice, no save.
+      for (const control of [
+        m.suggest.describe.button,
+        m.suggest.button,
+        m.suggestion.save,
+        m.suggestion.approveAll,
+        m.suggestion.choice.approve,
+      ]) {
+        expect(out, control).not.toContain(esc(control));
+      }
       expect(out).toContain(esc(m.suggest.textReadOnly));
     },
   );
@@ -238,28 +248,58 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
 describe("the setup agent's suggestion", () => {
   const m = catalogues.he.Receptionist;
 
-  it("has the button for who may decide, and says what it does", async () => {
+  it("has the box to describe the receptionist in and the button for the interview, and says what they do", async () => {
     const out = await draw();
+    expect(out).toContain(`>${m.suggest.describe.button}</span>`);
     expect(out).toContain(`>${m.suggest.button}</span>`);
     expect(out).toContain(esc(m.suggest.text));
+    expect(out).toContain(esc(m.suggest.interviewText));
+    // The box is labelled, has its hint, and is sent under the name the action reads.
+    expect(out).toMatch(/<label[^>]*>[^<]*<\/label><textarea[^>]*name="description"/);
+    expect(out).toContain(esc(m.suggest.describe.hint));
+    expect(out).toContain(`placeholder="${esc(m.suggest.describe.placeholder)}"`);
+    // The interview's button sends no description, so the action asks the interview.
+    const interview = /<form[^>]*>(?:(?!<\/form>)[^])*?<\/form>/g;
+    const forms = [...out.matchAll(interview)].map(([form]) => form);
+    expect(forms.filter((form) => form.includes('name="description"'))).toHaveLength(1);
+    expect(forms.filter((form) => form.includes(`>${m.suggest.button}</span>`))).toHaveLength(1);
     expect(out).not.toContain(m.suggestion.title);
   });
 
-  it("shows each field beside what is written now, the owner's words once, and the three decisions", async () => {
+  it("shows each field with its source, why, the owner's words once, and the three choices; nothing is decided for it", async () => {
     shows("owner", BRAIN, { waiting: [ask()] });
     const out = await draw();
     const one = text(out);
     for (const part of [m.suggestion.title, "שלום מהמזכירה הדיגיטלית", "תספורות בלבד"]) {
       expect(one, part).toContain(part);
     }
-    // Greeting, topics, handoff: the form's order, three rows.
-    expect(out.match(/<dt class="text-small font-medium">/g)).toHaveLength(3);
+    // Greeting, topics, handoff: the form's order, three rows, one heading each.
+    expect(out.match(/<h3 id="[^"]*" class="text-small font-medium">/g)).toHaveLength(3);
     expect(out.match(/תלונות תעבירו אליי/g)).toHaveLength(1);
-    expect(out).toContain(`>${m.suggestion.approve}</span>`);
-    expect(out).toContain(`>${m.suggestion.reject}</span>`);
-    expect(out).toContain(`href="/businesses/${ID}/details/suggestions/${proposalId(1)}"`);
-    expect(out).toContain(`value="approve" name="decision"`);
+    expect(out).toContain(esc(m.suggestion.quote.interview));
+    // Each row says where it came from once, in its source label (by code, not by the model's words); the line under
+    // the values is only for what the label does not say, here the standard text.
+    expect(times(out, esc(catalogues.he.Sources.interview))).toBe(2);
+    expect(times(out, esc(m.suggestion.reason.default))).toBe(1);
+    expect(out).not.toContain(esc(m.suggestion.reason.guessed));
+    // Three radios for each of the three, approved at the start, as the quiet default for an empty field.
+    for (const field of ["greeting", "topics_to_avoid", "handoff_rules"]) {
+      const radios = [
+        ...out.matchAll(new RegExp(`<input[^>]*name="choice\\.${field}"[^>]*>`, "g")),
+      ];
+      expect(radios.map(([tag]) => /value="([a-z]+)"/.exec(tag)![1])).toEqual([
+        "approve",
+        "edit",
+        "reject",
+      ]);
+      expect(radios.filter(([tag]) => tag.includes("checked")).length, field).toBe(1);
+    }
+    expect(out).toContain(`>${m.suggestion.save}</span>`);
+    expect(out).toContain(`>${m.suggestion.approveAll}</span>`);
     expect(out).toContain(`name="proposal" value="${proposalId(1)}"`);
+    expect(out).toContain('name="whole" value="1"');
+    // The old per-suggestion buttons and the link to the suggestion's own page are gone.
+    expect(out).not.toContain(`/details/suggestions/${proposalId(1)}`);
   });
 
   // Review U5: a field that is empty now is its name and the suggestion, not "written now: not filled in" four times.
@@ -267,7 +307,6 @@ describe("the setup agent's suggestion", () => {
     shows("owner", BRAIN, { waiting: [ask()] });
     const empty = text(await draw());
     expect(empty).not.toContain(m.suggestion.current);
-    expect(empty).not.toContain(m.suggestion.proposed);
     expect(empty).not.toContain("לא מולא");
     // The tone is written, so a suggestion for it (a replacing one) shows both.
     shows("owner", BRAIN, { waiting: [ask({ suggested: { tone: "רשמי" } })] });
@@ -276,6 +315,75 @@ describe("the setup agent's suggestion", () => {
     expect(holds).toContain(m.suggestion.proposed);
     expect(holds).toContain("חם");
     expect(holds).toContain("רשמי");
+  });
+
+  it("a field that replaces what is written says so, starts with no choice, and keeps 'approve all' away", async () => {
+    shows("owner", BRAIN, {
+      waiting: [
+        ask({ source_name: "owner_description", suggested: { tone: "רשמי", greeting: "שלום" } }),
+      ],
+    });
+    const out = await draw();
+    expect(out).toContain(esc(m.suggestion.reason.replaces));
+    expect(times(out, esc(m.suggestion.reason.replaces))).toBe(1);
+    // Of the tone (replacing) none of its radios is chosen; of the greeting (empty now) approve is.
+    const checked = (field: string) =>
+      [...out.matchAll(new RegExp(`<input[^>]*name="choice\\.${field}"[^>]*>`, "g"))].filter(
+        ([tag]) => tag.includes("checked"),
+      ).length;
+    expect(checked("tone")).toBe(0);
+    expect(checked("greeting")).toBe(1);
+    expect(out).not.toContain(`>${m.suggestion.approveAll}</span>`);
+    expect(out).toContain(`>${m.suggestion.save}</span>`);
+  });
+
+  it("a suggestion from the description says so, in the label of each field and the quote", async () => {
+    shows("owner", BRAIN, { waiting: [ask({ source_name: "owner_description" })] });
+    const out = await draw();
+    expect(times(out, esc(catalogues.he.Sources.description))).toBe(2);
+    expect(out).toContain(esc(m.suggestion.quote.description));
+    expect(out).not.toContain("owner_description");
+    // The origin is said once per row, by the label: no second line says it again.
+    expect(out).not.toContain(esc(m.suggestion.reason.guessed));
+  });
+
+  // Review U2: the message names the fields with no choice, and their rows are marked.
+  it("a save that found a field with no choice names it and marks its row, and no other", async () => {
+    // The tone is written now, so a suggestion for it starts with no choice; the greeting starts approved.
+    const held = ask({ suggested: { tone: "רשמי", greeting: "שלום" } });
+    shows("owner", BRAIN, { waiting: [held] });
+    actions.states.set(actions.decide, {
+      status: "kept",
+      problem: "unchosen",
+      fields: ["tone"],
+      proposal: proposalId(1),
+    });
+    const out = await draw();
+    expect(out).toContain(esc(m.suggestion.problems.unchosen.replace("{fields}", m.fields.tone)));
+    expect(times(out, 'aria-invalid="true"')).toBe(1);
+    expect(times(out, esc(m.suggestion.rowUnchosen))).toBe(1);
+    // Another suggestion's answer marks nothing here.
+    actions.states.set(actions.decide, {
+      status: "kept",
+      problem: "unchosen",
+      fields: ["tone"],
+      proposal: proposalId(9),
+    });
+    expect(await draw()).not.toContain('aria-invalid="true"');
+  });
+
+  // Review U3, E2: a field the agent guessed (no words of the owner's behind it) never says "from your description".
+  it("a field the agent guessed says so, and not that it is from the owner's description", async () => {
+    shows("owner", BRAIN, {
+      waiting: [ask({ source_name: "owner_description", source_place: "inferred:greeting" })],
+    });
+    const out = await draw();
+    expect(times(out, `>${esc(m.suggestion.guessed)}</`)).toBe(1);
+    expect(times(out, esc(m.suggestion.reason.guessed))).toBe(1);
+    // The greeting's label is the guess; the handoff keeps "from your description"; the topics are the standard text.
+    expect(times(out, esc(catalogues.he.Sources.description))).toBe(1);
+    // The fixed code is never shown.
+    expect(out).not.toContain("inferred:");
   });
 
   it("marks the fixed text as a standard suggestion, and only that", async () => {
@@ -300,15 +408,16 @@ describe("the setup agent's suggestion", () => {
     const out = await draw();
     expect(out.match(new RegExp(m.suggestion.settleLink, "g"))).toHaveLength(2);
     expect(out).toContain(`href="/businesses/${ID}/details"`);
-    expect(out).not.toContain(`>${m.suggestion.approve}</span>`);
+    expect(out).not.toContain(`>${m.suggestion.save}</span>`);
+    expect(out).not.toContain('name="choice.');
   });
 
-  it("a suggestion that is not a whole entry can only be edited or rejected", async () => {
+  it("a suggestion that is not a whole entry has no 'approve all'; its decisions are saved as an entry of their own", async () => {
     shows("owner", BRAIN, { waiting: [ask({ after: null, blocks: ["incomplete"] })] });
     const out = await draw();
-    expect(out).toContain(m.suggestion.partial);
-    expect(out).not.toContain(`>${m.suggestion.approve}</span>`);
-    expect(out).toContain(`>${m.suggestion.edit}</a>`);
+    expect(out).not.toContain(`>${m.suggestion.approveAll}</span>`);
+    expect(out).toContain(`>${m.suggestion.save}</span>`);
+    expect(out).toContain('name="whole" value=""');
   });
 
   it("what waits that is not about the preferences is not here", async () => {
@@ -339,12 +448,39 @@ describe("the setup agent's suggestion", () => {
     [{ status: "failed", problem: "busy" }, m.suggest.problems.busy],
     [{ status: "failed", problem: "forbidden" }, m.suggest.problems.forbidden],
     [{ status: "failed", problem: "unavailable" }, m.suggest.problems.unavailable],
+    [{ status: "failed", problem: "descriptionEmpty" }, m.suggest.problems.descriptionEmpty],
+    [{ status: "failed", problem: "descriptionLong" }, m.suggest.problems.descriptionLong],
+    [{ status: "failed", problem: "invalid" }, m.suggest.problems.invalid],
   ])("the button's answer %j is said in words", async (state, words) => {
     actions.states.set(actions.suggest, state);
     const out = await draw();
     expect(out).toContain(esc(words));
-    // The button is there to press again.
+    // Both buttons are there to press again, and the form below is not held up.
     expect(out).toContain(`>${m.suggest.button}</span>`);
+    expect(out).toContain(`>${m.suggest.describe.button}</span>`);
+    expect(out).toContain(`>${catalogues.he.DetailsForm.save}</span>`);
+  });
+
+  it("a description that is the trouble marks its box, and no other answer does", async () => {
+    actions.states.set(actions.suggest, { status: "failed", problem: "descriptionLong" });
+    expect(await draw()).toMatch(
+      /<textarea[^>]*name="description"[^>]*aria-invalid="true"|<textarea[^>]*aria-invalid="true"[^>]*name="description"/,
+    );
+    actions.states.set(actions.suggest, { status: "failed", problem: "model_failed" });
+    expect(await draw()).not.toMatch(/<textarea[^>]*name="description"[^>]*aria-invalid/);
+  });
+
+  // No key, no model: it is said as information (the settings work without it), not as a fault.
+  it("says that no model is wired in as information, and as a fault when it failed", async () => {
+    actions.states.set(actions.suggest, { status: "failed", problem: "model_unavailable" });
+    const info = await draw();
+    expect(info).toContain(esc(m.suggest.problems.model_unavailable));
+    expect(info).toContain('data-tone="info"');
+    expect(info).not.toContain('data-tone="danger"');
+    actions.states.set(actions.suggest, { status: "failed", problem: "model_failed" });
+    expect(await draw()).toContain('data-tone="danger"');
+    // The same words say that filling the settings in by hand works.
+    expect(m.suggest.problems.model_unavailable).toContain("למטה");
   });
 
   // Review U4: the one answer whose next step is another screen has the way there.
@@ -376,17 +512,14 @@ describe("the setup agent's suggestion", () => {
   });
 
   it.each([
-    [{ status: "approved", id: "", group: "", previous: "" }, m.suggestion.approved],
-    [{ status: "rejected", id: "", group: "", previous: "" }, m.suggestion.rejected],
-    [{ status: "decided", id: "", group: "", previous: "" }, m.suggestion.decided],
-    [
-      { status: "kept", problem: "changed", id: "", group: "", previous: "" },
-      catalogues.he.Suggestions.problems.changed,
-    ],
-    [
-      { status: "manyKept", problem: "unavailable" },
-      catalogues.he.Suggestions.problems.unavailable,
-    ],
+    [{ status: "approved" }, m.suggestion.approved],
+    [{ status: "partly" }, m.suggestion.partly],
+    [{ status: "rejected" }, m.suggestion.rejected],
+    [{ status: "decided" }, m.suggestion.decided],
+    [{ status: "kept", problem: "changed" }, catalogues.he.Suggestions.problems.changed],
+    [{ status: "kept", problem: "unavailable" }, catalogues.he.Suggestions.problems.unavailable],
+    [{ status: "kept", problem: "editEmpty" }, m.suggestion.problems.editEmpty],
+    [{ status: "kept", problem: "invalid" }, m.suggestion.problems.invalid],
   ])("a decision's answer %j is said in words", async (state, words) => {
     shows("owner", BRAIN, { waiting: [ask()] });
     actions.states.set(actions.decide, state);

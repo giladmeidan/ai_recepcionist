@@ -63,6 +63,7 @@ from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
+from aibos_api.modules.onboarding.preferences import PreferencesOut
 from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
@@ -802,6 +803,7 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
     "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
+    "test_b_pressing_with_a_description_gets_a_random_ids_404",
     "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
@@ -1535,6 +1537,51 @@ async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id
         everything_of(target, registry_names, business_a),
         everything_of(target, registry_names, business_b),
     ) == before
+
+
+async def test_b_pressing_with_a_description_gets_a_random_ids_404(
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T227. The press takes a body (a description of the receptionist). B, with a
+    valid body, gets for A's business what a random id gets (404, no model asked,
+    nothing of A's written), and on B's own business the same body works. (The declined
+    read of one owner's two salons is `tests/integration/test_preferences.py`'s: RLS
+    alone already hides A's rows from B.)"""
+    tables_or_skip(target, registry_names, ("public.proposals",))
+    http = http_with_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    route = "onboarding/preferences-suggestion"
+    body = {"description": "אני רוצה מזכירה נעימה ומקצועית, שעונה בקצרה"}
+    before = everything_of(target, registry_names, business_a)
+    foreign = await http.post(
+        f"/v1/businesses/{business_a}/{route}", json=body, headers=bearer(user_b)
+    )
+    missing = await http.post(
+        f"/v1/businesses/{uuid.uuid4()}/{route}", json=body, headers=bearer(user_b)
+    )
+    assert the_not_found_answer(foreign) == the_not_found_answer(missing)
+    assert scripted.requests == []
+    assert everything_of(target, registry_names, business_a) == before
+    scripted.add(
+        scripted_reply(
+            json.dumps(
+                dict.fromkeys(PreferencesOut.model_fields) | {"reply_length": "short"},
+                ensure_ascii=False,
+            )
+        )
+    )
+    own = await http.post(
+        f"/v1/businesses/{business_b}/{route}", json=body, headers=bearer(user_b)
+    )
+    assert own.status_code == 200, own.text
+    assert "reply_length" in own.json()["fields"]
+    assert len(scripted.requests) == 1
 
 
 # --- the chat routes (T105) -------------------------------------------------------

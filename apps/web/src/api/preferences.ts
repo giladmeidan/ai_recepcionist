@@ -56,10 +56,13 @@ export async function readPreferenceDefaults(
 // `model_unavailable` (none is wired into the process).
 export type ModelCode = "model_failed" | "model_unavailable";
 
-// Asks the setup agent how the receptionist should speak. Owner and administrator. Nothing is written when it fails.
+// Asks the setup agent how the receptionist should speak: from the interview, or (T227) from `description`, the owner's
+// own words (2 to 2,000 characters after trimming; the API says 422 otherwise and never echoes the text). Owner and
+// administrator. Nothing is written when it fails.
 export async function suggestPreferences(
   accessToken: string,
   businessId: string,
+  description: string | null = null,
   options: Options = {},
 ): Promise<
   | { status: "ok"; suggestion: PreferencesSuggestion }
@@ -70,10 +73,14 @@ export async function suggestPreferences(
 > {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const path = route(businessId);
-  const answer = await apiRequest("POST", path, accessToken, {
-    timeoutMs: SUGGEST_TIMEOUT_MS,
-    ...options,
-  });
+  const body = description === null ? undefined : { description };
+  const answer = await apiRequest(
+    "POST",
+    path,
+    accessToken,
+    { timeoutMs: SUGGEST_TIMEOUT_MS, ...options },
+    body,
+  );
   if (answer.kind === "none") return { status: "unavailable" };
   if (answer.kind === "redirect") return { status: "error" };
   if (answer.status === 200) {
@@ -90,6 +97,9 @@ export async function suggestPreferences(
       return { status: "forbidden" };
     case 404:
       return { status: "not_found" };
+    // The description is empty or too long: the one field this body has.
+    case 422:
+      return { status: "invalid", fields: [] };
     case 429:
       return code === "preferences_suggest_busy" ? { status: "busy" } : { status: "error" };
     case 502:

@@ -26,6 +26,16 @@ type Stored = { preferences: { languages: string[]; tone?: string; reply_length?
 const brainOf = (page: Page, id: string) =>
   callApi<Stored>(page, "GET", `/v1/businesses/${id}/brain`);
 
+// One field's row of an open suggestion, and its choice.
+const row = (card: Locator, field: string) =>
+  card.getByRole("listitem").filter({
+    has: card.page().getByRole("heading", { level: 3, name: r(`fields.${field}`), exact: true }),
+  });
+const pick = (card: Locator, field: string, value: "approve" | "edit" | "reject") =>
+  row(card, field)
+    .getByRole("radio", { name: r(`suggestion.choice.${value}`), exact: true })
+    .check();
+
 async function noSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -73,7 +83,7 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
     main.getByRole("radio", { name: r(`lengths.${name}`) });
   const suggest = main.getByRole("button", { name: r("suggest.button") });
   const cards = main.locator('[data-slot="card"]').filter({
-    has: page.getByRole("link", { name: r("suggestion.edit") }),
+    has: page.getByRole("button", { name: r("suggestion.save") }),
   });
 
   // Nothing is stored: the profile invites the first one and names what is empty, each a link to its group; the status
@@ -117,19 +127,35 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await expect(said).toHaveText(r("suggest.done.suggested"));
   await expect(cards).toHaveCount(1);
   const card = cards.first();
-  await expect(card.locator("dt")).toHaveText(
-    ["tone", "reply_length", "greeting", "languages", "topics_to_avoid", "handoff_rules"].map(
-      (name) => r(`fields.${name}`),
-    ),
+  const fields = [
+    "tone",
+    "reply_length",
+    "greeting",
+    "languages",
+    "topics_to_avoid",
+    "handoff_rules",
+  ];
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText(
+    fields.map((name) => r(`fields.${name}`)),
   );
   await expect(card).toContainText("חם וידידותי");
   await expect(card).toContainText(r("lengths.short"));
   await expect(card.getByText(r("suggestion.default"), { exact: true })).toHaveCount(1);
-  const topics = card.locator("dd").filter({ hasText: "ייעוץ רפואי" });
-  await expect(topics.getByText(r("suggestion.default"), { exact: true })).toBeVisible();
-  const handoff = card.locator("dd").filter({ hasText: "ובקשה לדבר עם הבעלים" });
-  await expect(handoff.getByText(r("suggestion.default"), { exact: true })).toHaveCount(0);
-  await expect(card.getByText(r("suggestion.quote"))).toBeVisible();
+  await expect(
+    row(card, "topics_to_avoid").getByText(r("suggestion.default"), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    row(card, "handoff_rules").getByText(r("suggestion.default"), { exact: true }),
+  ).toHaveCount(0);
+  // Each field says where it came from once, in words of code (never the model's): the handoff has the owner's words
+  // behind it, so it says the interview; the tone had none, so it is the agent's guess and never "from what you said".
+  await expect(row(card, "handoff_rules")).toContainText(he("Sources.interview"));
+  await expect(row(card, "handoff_rules")).not.toContainText(r("suggestion.reason.guessed"));
+  await expect(row(card, "tone")).toContainText(r("suggestion.reason.guessed"));
+  await expect(row(card, "tone").getByText(r("suggestion.guessed"), { exact: true })).toBeVisible();
+  await expect(row(card, "tone")).not.toContainText(he("Sources.interview"));
+  await expect(row(card, "topics_to_avoid")).toContainText(r("suggestion.reason.default"));
+  await expect(card.getByText(r("suggestion.quote.interview"))).toBeVisible();
   await expect(card).toContainText("תלונות תעבירו אליי");
   await expect(card).toContainText("דוברי אנגלית");
   await expect(main).not.toContainText(r("suggest.problems.generic"));
@@ -146,10 +172,20 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await expect(said).toHaveText(r("suggest.done.all_set"));
   await expect(cards).toHaveCount(1);
 
-  // Approved as it is: the Brain has it, as the agent's (source interview), and the form shows it.
-  await card.getByRole("button", { name: r("suggestion.approve"), exact: true }).click();
+  // Approved all as it is: the Brain has it, as the agent's (source interview), and the form shows it. The press'
+  // "there is a new suggestion" is gone once the suggestion is decided: the page never says two things that disagree.
+  // "Approve all" would override a choice made on the screen, so it is not offered once one differs from the start.
+  const approveAll = card.getByRole("button", { name: r("suggestion.approveAll"), exact: true });
+  await expect(approveAll).toBeVisible();
+  await pick(card, "handoff_rules", "reject");
+  await expect(approveAll).toHaveCount(0);
+  await pick(card, "handoff_rules", "approve");
+  await expect(approveAll).toBeVisible();
+  await approveAll.click();
   await expect(said).toHaveText(r("suggestion.approved"));
   await expect(cards).toHaveCount(0);
+  await expect(main).not.toContainText(r("suggest.done.suggested"));
+  await expect(main).not.toContainText(r("suggest.done.all_set"));
   expect(preferencesSource(id)).toBe("interview");
   await expect(field("style.tone")).toHaveValue("חם וידידותי");
   await expect(length("short")).toBeChecked();
@@ -158,7 +194,8 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await expect(english).toBeChecked();
   expect((await brainOf(page, id)).preferences.languages, "Hebrew first").toEqual(["he", "en"]);
 
-  // Edited and approved, on its own page: it comes back here, and what is stored is the owner's.
+  // Edited on the spot (the control of its kind, started from the suggestion) and saved: it is the owner's. The
+  // suggestion's own page, which the Business Brain's list links to, still approves and comes back here.
   await suggestFacts(page, id, [
     {
       kind: "preferences",
@@ -170,21 +207,36 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await page.goto(screen);
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText("שלום מהסוכן");
+  await pick(cards.first(), "greeting", "edit");
+  const edit = row(cards.first(), "greeting").getByRole("textbox");
+  await expect(edit).toHaveValue("שלום מהסוכן");
+  await edit.fill(EDITED_GREETING);
   await cards
     .first()
-    .getByRole("link", { name: r("suggestion.edit") })
+    .getByRole("button", { name: r("suggestion.save") })
     .click();
-  await expect(page).toHaveURL(/\/details\/suggestions\//);
-  await page
-    .getByLabel(he("DetailsForm.preferences.greeting"), { exact: true })
-    .fill(EDITED_GREETING);
-  await main.getByRole("button", { name: he("Suggestions.save") }).click();
-  await expect(page).toHaveURL(screen);
   await expect(said).toHaveText(r("suggestion.approved"));
+  await expect(cards).toHaveCount(0);
   await expect(field("style.greeting")).toHaveValue(EDITED_GREETING);
   expect(preferencesSource(id), "edited and approved is the owner's").toBe("owner");
 
-  // Rejected: gone from the page, and the Brain is as it was.
+  await suggestFacts(page, id, [
+    {
+      kind: "preferences",
+      source: "interview",
+      fields: { handoff_rules: "תלונות ושאלות על מחירים" },
+      quote: INTERVIEW[1]!,
+    },
+  ]);
+  const own = (await callApi<{ waiting: { id: string }[] }>(page, "GET", `${api}/proposals`))
+    .waiting[0]!;
+  await page.goto(`/businesses/${id}/details/suggestions/${own.id}`);
+  await main.getByRole("button", { name: he("Suggestions.save") }).click();
+  await expect(page).toHaveURL(screen);
+  await expect(said).toHaveText(r("suggestion.approved"));
+  await expect(field("handoff.label")).toHaveValue("תלונות ושאלות על מחירים");
+
+  // Rejected: every field rejected is the suggestion rejected; gone from the page, and the Brain is as it was.
   await suggestFacts(page, id, [
     {
       kind: "preferences",
@@ -194,9 +246,10 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   ]);
   await page.goto(screen);
   await expect(cards).toHaveCount(1);
+  await pick(cards.first(), "topics_to_avoid", "reject");
   await cards
     .first()
-    .getByRole("button", { name: r("suggestion.reject"), exact: true })
+    .getByRole("button", { name: r("suggestion.save") })
     .click();
   await expect(said).toHaveText(r("suggestion.rejected"));
   await expect(cards).toHaveCount(0);
@@ -313,7 +366,7 @@ test("receptionist settings: unsaved changes survive an approval, and a refused 
   const save = main.getByRole("button", { name: he("DetailsForm.save") });
   const unsaved = main.getByText(he("DetailsForm.unsaved"));
   const english = main.getByRole("switch", { name: r("languages.english") });
-  const approve = main.getByRole("button", { name: r("suggestion.approve"), exact: true });
+  const approve = main.getByRole("button", { name: r("suggestion.approveAll"), exact: true });
 
   await expect(unsaved).toHaveCount(0);
 
@@ -407,7 +460,7 @@ test("receptionist settings: a save that was refused does not undo a suggestion 
   expect((await brainOf(page, id)).preferences, "nothing was saved").toBeNull();
 
   // The suggestion is approved: the tone and the handoff are the Brain's, and the form shows them.
-  await main.getByRole("button", { name: r("suggestion.approve"), exact: true }).click();
+  await main.getByRole("button", { name: r("suggestion.approveAll"), exact: true }).click();
   await expect(said).toHaveText(r("suggestion.approved"));
   await expect(field("style.tone")).toHaveValue("חם וידידותי");
   await expect(field("handoff.label")).toHaveValue("תלונות, ובקשה לדבר עם הבעלים");
@@ -463,10 +516,12 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
   // The profile is there to read, with no hint that asks to edit.
   await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
   await expect(main).not.toContainText(r("profile.hintsTitle"));
-  // The suggestion is shown, with no way to decide it, and no button to ask for one, no field, no save.
+  // The suggestion is shown with its source and reason, with no way to decide it, no box to describe the receptionist
+  // in, no button to ask for one, no field, no save.
   await expect(main).toContainText("רשמי ומנומס");
+  await expect(main).toContainText(he("Sources.interview"));
+  await expect(main).toContainText(r("suggestion.reason.replaces"));
   await expect(main.getByRole("button")).toHaveCount(0);
-  await expect(main.getByRole("link", { name: r("suggestion.edit") })).toHaveCount(0);
   await expect(main.getByRole("textbox")).toHaveCount(0);
   await expect(main.getByRole("switch")).toHaveCount(0);
   await expect(main.getByRole("radio")).toHaveCount(0);
@@ -476,4 +531,272 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
   await noSidewaysScroll(viewer);
   await shot(viewer, "receptionist-viewer-he-390");
   await other.close();
+});
+
+// T227: the owner describes the receptionist. The scripted model (`support/chat_api.py`) listens to the words of the
+// description: "נעימה ומקצועית" is a tone, "בקצרה" short replies, "אם לקוח מתלונן" the handoff, each with those words as
+// its quote; it says nothing of topics, so code adds the fixed default.
+const DESCRIBED = "אני רוצה מזכירה נעימה ומקצועית, שעונה בקצרה. אם לקוח מתלונן, שתעביר אותו אלינו.";
+
+const screenOf = (page: Page) => {
+  const main = page.locator("main");
+  return {
+    main,
+    said: page.locator(":focus"),
+    field: (key: string) => main.getByLabel(r(key), { exact: true }),
+    box: main.getByLabel(r("suggest.describe.label")),
+    describe: main.getByRole("button", { name: r("suggest.describe.button") }),
+    interview: main.getByRole("button", { name: r("suggest.button") }),
+    save: main.getByRole("button", { name: he("DetailsForm.save"), exact: true }),
+    cards: main.locator('[data-slot="card"]').filter({
+      has: page.getByRole("button", { name: r("suggestion.save") }),
+    }),
+  };
+};
+
+test("receptionist settings: describe it, review every field (one replaces a held value), decide, and the same words are not pushed again", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepdescribe");
+  const api = `/v1/businesses/${id}`;
+  await callApi(page, "PUT", `${api}/brain/preferences`, {
+    tone: "רשמי ומנומס",
+    reply_length: null,
+    greeting: null,
+    languages: ["he"],
+    topics_to_avoid: null,
+    handoff_rules: null,
+  });
+  const screen = `${webUrl}/businesses/${id}/receptionist`;
+  await page.goto(screen);
+  const { main, said, field, box, describe, cards } = screenOf(page);
+
+  // The box is the primary way, the interview's button is kept as the secondary one.
+  await expect(main.getByRole("button", { name: r("suggest.button") })).toBeVisible();
+  await box.fill(DESCRIBED);
+  await describe.click();
+  await expect(said).toHaveText(r("suggest.done.suggested"));
+  await expect(box).toHaveValue("");
+  await expect(cards).toHaveCount(1);
+  const card = cards.first();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText(
+    ["tone", "reply_length", "topics_to_avoid", "handoff_rules"].map((name) => r(`fields.${name}`)),
+  );
+  expect(preferencesSource(id), "the row is still the owner's own save").toBe("owner");
+
+  // The held tone: what is written now beside what is proposed, the replacement said, no choice made for the owner,
+  // and no "approve all" (it would replace something).
+  const tone = row(card, "tone");
+  await expect(tone).toContainText(r("suggestion.current"));
+  await expect(tone).toContainText("רשמי ומנומס");
+  await expect(tone).toContainText("נעימה ומקצועית");
+  await expect(tone).toContainText(r("suggestion.reason.replaces"));
+  await expect(tone).toContainText(he("Sources.description"));
+  for (const value of ["approve", "edit", "reject"] as const) {
+    await expect(
+      tone.getByRole("radio", { name: r(`suggestion.choice.${value}`) }),
+    ).not.toBeChecked();
+  }
+  await expect(card.getByRole("button", { name: r("suggestion.approveAll") })).toHaveCount(0);
+  // The others start approved; the fixed text is marked and says why; the quote is said once.
+  const length = row(card, "reply_length");
+  // The label says it is from the description, once, where her words stand behind the field (the handoff); the length
+  // has none, so it is the agent's guess and never "from your description" (review U3, E2).
+  await expect(row(card, "handoff_rules")).toContainText(he("Sources.description"));
+  await expect(row(card, "handoff_rules")).not.toContainText(r("suggestion.reason.guessed"));
+  await expect(length).toContainText(r("suggestion.reason.guessed"));
+  await expect(length).not.toContainText(he("Sources.description"));
+  await expect(length.getByRole("radio", { name: r("suggestion.choice.approve") })).toBeChecked();
+  await expect(row(card, "topics_to_avoid")).toContainText(r("suggestion.default"));
+  await expect(row(card, "topics_to_avoid")).toContainText(r("suggestion.reason.default"));
+  await expect(card.getByText(r("suggestion.quote.description"))).toBeVisible();
+  await expect(card).toContainText("אם לקוח מתלונן");
+  await expect(main).not.toContainText("owner_description");
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await noSidewaysScroll(page);
+    await shot(page, `receptionist-described-he-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${webUrl}/en/businesses/${id}/receptionist`);
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await noSidewaysScroll(page);
+  await shot(page, "receptionist-described-en-1280");
+  // Review U4: the owner's Hebrew words are laid out right to left inside the block of an English page, the bar on the
+  // side the text starts from (the right).
+  const quote = page.locator("blockquote").first();
+  await expect(quote).toContainText("אם לקוח מתלונן");
+  await expect(quote).toHaveCSS("border-right-width", "2px");
+  await expect(quote).toHaveCSS("border-left-width", "0px");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(screen);
+
+  // Saved with a field that has no choice: nothing is written; the message names the field, its row is marked and has
+  // the focus (review U2).
+  await card.getByRole("button", { name: r("suggestion.save") }).click();
+  await expect(main.getByRole("status").filter({ hasText: r("fields.tone") })).toHaveText(
+    r("suggestion.problems.unchosen", { fields: r("fields.tone") }),
+  );
+  await expect(tone.getByRole("radiogroup")).toHaveAttribute("aria-invalid", "true");
+  await expect(tone.getByText(r("suggestion.rowUnchosen"))).toBeVisible();
+  await expect(tone.getByRole("radio").first()).toBeFocused();
+  await expect(cards).toHaveCount(1);
+  expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "רשמי ומנומס" });
+
+  // The keyboard reaches every control of a row: the radios are one stop, arrow keys move between the three.
+  await tone.getByRole("radio", { name: r("suggestion.choice.approve") }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(tone.getByRole("radio", { name: r("suggestion.choice.approve") })).toBeFocused();
+
+  // The tone and the length edited with their own controls, the fixed topics text edited and left empty, the handoff
+  // approved. The save is refused (an edit left empty); what was typed is still in the controls, and the second save
+  // sends it (review minor 2: React empties the uncontrolled fields of a form after every action).
+  const typed = "חם ומקצועי, כמו שאני כותבת";
+  await pick(card, "tone", "edit");
+  await row(card, "tone")
+    .getByLabel(r("suggestion.editLabel", { field: r("fields.tone") }))
+    .fill(typed);
+  await pick(card, "reply_length", "edit");
+  await row(card, "reply_length")
+    .getByRole("radio", { name: r("lengths.detailed") })
+    .check();
+  await pick(card, "topics_to_avoid", "edit");
+  await row(card, "topics_to_avoid")
+    .getByLabel(r("suggestion.editLabel", { field: r("fields.topics_to_avoid") }))
+    .fill("");
+  await pick(card, "handoff_rules", "approve");
+  await card.getByRole("button", { name: r("suggestion.save") }).click();
+  await expect(said).toHaveText(r("suggestion.problems.editEmpty"));
+  expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "רשמי ומנומס" });
+  await expect(
+    row(card, "tone").getByLabel(r("suggestion.editLabel", { field: r("fields.tone") })),
+  ).toHaveValue(typed);
+  await expect(
+    row(card, "reply_length").getByRole("radio", { name: r("lengths.detailed") }),
+  ).toBeChecked();
+  await pick(card, "topics_to_avoid", "reject");
+  await card.getByRole("button", { name: r("suggestion.save") }).click();
+  await expect(said).toHaveText(r("suggestion.partly"));
+  await expect(cards).toHaveCount(0);
+  await expect(main).not.toContainText(r("suggest.done.suggested"));
+  await expect(field("style.tone")).toHaveValue(typed);
+  await expect(main.getByRole("radio", { name: r("lengths.detailed"), exact: true })).toBeChecked();
+  await expect(field("handoff.label")).toHaveValue("כשלקוח מתלונן");
+  await expect(field("topics.label")).toHaveValue("");
+  expect((await brainOf(page, id)).preferences).toMatchObject({
+    tone: typed,
+    reply_length: "detailed",
+    handoff_rules: "כשלקוח מתלונן",
+    topics_to_avoid: null,
+  });
+
+  // The same words again: what was decided is not pushed at the owner again, and that is information, not a fault.
+  await box.fill(DESCRIBED);
+  await describe.click();
+  await expect(said).toHaveText(r("suggest.done.nothing_to_suggest"));
+  await expect(said.locator('[data-slot="alert"]')).toHaveAttribute("data-tone", "info");
+  await expect(cards).toHaveCount(0);
+  await expect(box).toHaveValue(DESCRIBED);
+});
+
+test("receptionist settings: every way the box can fail says so, writes nothing and leaves it usable; a slow press holds nothing up", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepstates");
+  const screen = `${webUrl}/businesses/${id}/receptionist`;
+  await page.goto(screen);
+  const { main, said, field, box, describe, interview, save, cards } = screenOf(page);
+  const problem = (key: string) => r(`suggest.problems.${key}`);
+
+  // Too short and too long: nothing is asked, what was typed stays, the box is marked and the button works again.
+  await box.fill("א");
+  await describe.click();
+  await expect(said).toHaveText(problem("descriptionEmpty"));
+  await expect(said.locator('[data-slot="alert"]')).toHaveAttribute("data-tone", "danger");
+  await expect(box).toHaveValue("א");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await expect(describe).toBeEnabled();
+  await box.fill("ש".repeat(2001));
+  await describe.click();
+  await expect(said).toHaveText(problem("descriptionLong"));
+  await expect(box).toHaveValue("ש".repeat(2001));
+  // The interview has nothing yet: information with the way on, not a fault.
+  await interview.click();
+  await expect(said).toContainText(r("suggest.done.no_interview"));
+  await expect(said.locator('[data-slot="alert"]')).toHaveAttribute("data-tone", "info");
+  await expect(main.getByRole("link", { name: r("suggest.done.no_interview_link") })).toBeVisible();
+
+  // The model failed (502): its word, the text is kept, nothing is written, and pressing again works.
+  const text = "תקלה, אני רוצה מזכירה נעימה ומקצועית";
+  await box.fill(text);
+  await describe.click();
+  await expect(said).toHaveText(problem("model_failed"));
+  await expect(box).toHaveValue(text);
+  await expect(describe).toBeEnabled();
+  await expect(interview).toBeEnabled();
+  await expect(cards).toHaveCount(0);
+  expect(preferencesSource(id)).toBe("");
+  await describe.click();
+  await expect(said).toHaveText(r("suggest.done.suggested"));
+  await expect(cards).toHaveCount(1);
+
+  // A slow press: both buttons say it is working, and the rest of the page is still there to use. The decisions' save
+  // and the form's Save are enabled, and a save made meanwhile succeeds.
+  await box.fill("המתנה, ושעונה בקצרה");
+  await describe.click();
+  await expect(interview).toBeDisabled();
+  await expect(main.getByRole("button", { name: r("suggest.describe.pending") })).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(cards.first().getByRole("button", { name: r("suggestion.save") })).toBeEnabled();
+  await expect(save).toBeEnabled();
+  await field("style.greeting").fill("שלום מהסלון, כאן המזכירה הדיגיטלית");
+  await save.click();
+  await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible({
+    timeout: 20_000,
+  });
+  expect((await brainOf(page, id)).preferences).toMatchObject({
+    greeting: "שלום מהסלון, כאן המזכירה הדיגיטלית",
+  });
+  await expect(describe).toBeEnabled();
+});
+
+// No model wired in (503 `model_unavailable`): the API of this run always has one, so the answer is the action's own
+// "failed, model_unavailable" put in place of the one of the refused description (the page draws what the action says).
+test("receptionist settings: with no model the agent says so as information, and the settings can be filled in by hand", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepnomodel");
+  const screen = `${webUrl}/businesses/${id}/receptionist`;
+  await page.route(screen, async (route) => {
+    const sent = route.request();
+    if (sent.method() !== "POST" || sent.headers()["next-action"] === undefined) {
+      return route.continue();
+    }
+    const answer = await route.fetch();
+    const body = (await answer.text()).replace("descriptionEmpty", "model_unavailable");
+    return route.fulfill({ response: answer, body });
+  });
+  await page.goto(screen);
+  const { main, said, field, box, describe, save } = screenOf(page);
+  await box.fill("א");
+  await describe.click();
+  await expect(said).toHaveText(r("suggest.problems.model_unavailable"));
+  await expect(said.locator('[data-slot="alert"]')).toHaveAttribute("data-tone", "info");
+  await expect(describe).toBeEnabled();
+  await noSidewaysScroll(page);
+  await shot(page, "receptionist-no-model-he-1280");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  await shot(page, "receptionist-no-model-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // By hand it works as ever.
+  await field("style.tone").fill("חם וידידותי");
+  await save.click();
+  await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
+  expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "חם וידידותי" });
 });

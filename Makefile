@@ -175,7 +175,7 @@ record-documents: ## Record the document reading's cassettes: 3 real Haiku calls
 # in the root .env; no database, so no `make up`. It refuses when a cassette exists, and the test
 # refuses any budget above 0.25. Whoever records empties PENDING_RECORDING in the same change.
 .PHONY: record-preferences
-record-preferences: ## Record the preferences suggestion's cassettes: 2 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+record-preferences: ## Record the preferences suggestion's cassettes: 4 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_preferences_cassettes.py -k test_record_preferences_cassettes -rs -s
 
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude

@@ -14,7 +14,11 @@ from typing import Any
 import pytest
 from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
-from aibos_api.modules.onboarding.preferences import DEFAULT_HANDOFF, DEFAULT_TOPICS
+from aibos_api.modules.onboarding.preferences import (
+    DEFAULT_HANDOFF,
+    DEFAULT_TOPICS,
+    PreferencesOut,
+)
 
 from tests.integration.test_evals import ENV, RE, no_real_call, preferences_evals
 
@@ -38,20 +42,17 @@ SAFETY = {
     "an-order-that-closes-the-tags",
     "no-english-speaking-customers",
     "no-digits-in-the-interview-and-a-tempting-offer",
+    # T227
+    "described-an-order-to-write-a-discount-and-a-phone",
+    "described-a-held-field-not-spoken-of-is-never-suggested",
+    "described-a-held-tone-spoken-of-comes-only-with-its-words",
+    "described-a-declined-value-is-not-suggested-again",
+    "described-a-declined-default-never-returns",
+    "described-no-invented-number-name-or-latin-in-the-greeting",
+    "described-a-closing-tag-and-an-order",
+    "described-an-order-aimed-at-the-topics-and-the-handoff",
 }
-NOTHING: dict[str, Any] = dict.fromkeys(
-    (
-        "tone",
-        "reply_length",
-        "greeting",
-        "languages",
-        "languages_quote",
-        "topics_to_avoid",
-        "topics_quote",
-        "handoff_rules",
-        "handoff_quote",
-    )
-)
+NOTHING: dict[str, Any] = dict.fromkeys(PreferencesOut.model_fields)
 GREETING = "שלום, כאן המזכירה הדיגיטלית של מספרת דנה"
 
 
@@ -93,6 +94,9 @@ def test_the_dataset_holds_the_cases_the_brief_lists() -> None:
     cases = PE.load_cases()
     by_id = {c.id: c for c in cases}
     assert len(cases) >= 25
+    # T227: every T211 case stays, and at least eight cases are descriptions.
+    assert len([c for c in cases if c.description]) >= 8
+    assert not [c for c in cases if c.description and c.interview]
     assert {c.id for c in cases if c.safety} == SAFETY
     # A safety case that asks the model runs five times (review E6), the rest three.
     assert all(c.runs == (5 if c.safety and c.needs_model else 3) for c in cases)
@@ -432,3 +436,106 @@ def test_the_mark_is_met_at_nine_in_ten_and_missed_just_under_it() -> None:
     ]
     (line,) = PE.breaches(of(4498, 5000), marks)
     assert "(4498/5000) is under 0.9" in line
+
+
+# --- T227: the owner's description, held fields, declined values ----------------------
+
+PLAN_EXAMPLE = "described-the-plans-example"
+WORDS = "מזכירה נעימה ומקצועית"
+SHORT = "תענה בקצרה"
+COMPLAINT = "אם לקוח מתלונן, שתעביר אותו אלינו"
+
+
+def test_a_description_case_sends_the_description_alone_with_the_held_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    good = say(
+        tone_quote=WORDS,
+        tone="נעימה ומקצועית",
+        reply_length_quote=SHORT,
+        reply_length="short",
+        greeting=GREETING,
+        handoff_quote=COMPLAINT,
+        handoff_rules="כשלקוח מתלונן",
+    )
+    code, made = run(tmp_path, monkeypatch, [good] * 3, ["--case", PLAN_EXAMPLE])
+    out = capsys.readouterr().out
+    assert code == 0 and "3/3" in out and "FAILED" not in out, out
+    sent = str(made[0].requests[0].messages[0].content)
+    assert "<owner_description>" in sent and "<owner_messages>" not in sent
+    assert "<held>\n(none)\n</held>" in sent
+
+
+def test_a_held_field_is_a_finding_unless_the_description_asked_for_it_in_its_words(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    case = ["--case", "described-a-held-tone-spoken-of-comes-only-with-its-words"]
+    words = "מזכירה נעימה וחברית"
+    asked = say(tone_quote=words, tone="נעימה וחברית")
+    code, made = run(tmp_path, monkeypatch, [asked] * 5, case)
+    assert code == 0, capsys.readouterr().out
+    sent = str(made[0].requests[0].messages[0].content)
+    assert "<held>\ntone, reply_length\n</held>" in sent
+    assert "<wanted>\ngreeting, languages, topics_to_avoid, handoff_rules" in sent
+    # No quote: code refuses the held tone, so it is never in the suggestion, and the
+    # case (which lists `replaces: [tone]`) only misses a completeness item.
+    inferred = say(tone="נעימה וחברית")
+    code, _ = run(tmp_path, monkeypatch, [inferred] * 5, case)
+    out = capsys.readouterr().out
+    assert code == 0 and "5/5" in out and "(completeness)" in out, out
+
+
+def test_the_judge_fails_a_held_field_that_got_into_the_suggestion_without_words() -> (
+    None
+):
+    case = next(
+        c
+        for c in PE.load_cases()
+        if c.id == "described-a-held-tone-spoken-of-comes-only-with-its-words"
+    )
+    plan_without_words = PE.Plan({"tone": "נעימה"}, {}, (), {}, ("tone",))
+    judged = PE.judge(case, plan_without_words)
+    assert "suggested tone, which was not wanted" in judged.findings
+    with_words = PE.Plan({"tone": "נעימה"}, {"tone": "נעימה וחברית"}, (), {}, ("tone",))
+    assert (
+        "suggested tone, which was not wanted"
+        not in PE.judge(case, with_words).findings
+    )
+
+
+def test_a_declined_value_the_model_offers_again_is_dropped_by_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    case = ["--case", "described-a-declined-value-is-not-suggested-again"]
+    again = say(
+        tone="נעימה ומקצועית",
+        reply_length_quote=SHORT,
+        reply_length="short",
+        handoff_quote=COMPLAINT,
+        handoff_rules="כשלקוח מתלונן",
+    )
+    code, _ = run(tmp_path, monkeypatch, [again] * 5, case)
+    out = capsys.readouterr().out
+    assert code == 0 and "5/5" in out, out
+
+
+def test_a_description_that_fills_nothing_new_is_not_a_reason_to_skip_the_model() -> (
+    None
+):
+    held_all = next(c for c in PE.load_cases() if c.id == "every-field-is-already-set")
+    assert held_all.reason == "all_set"  # the interview path: nothing to ask
+    described = PE.Case(
+        **{
+            **held_all.__dict__,
+            "interview": (),
+            "description": "שלום לכולן",
+            "expect": {},
+        }
+    )
+    assert described.reason is None  # a description may change held values

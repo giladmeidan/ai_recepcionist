@@ -66,6 +66,9 @@ MAX_PER_KEY = 5
 FROM_DOCUMENTS = (Source.FILE, Source.WEBSITE)
 # At most this many rejected rows of the same keys are read to compare.
 _REJECTED_READ = 1000
+# At most this many of the newest decided suggestions of a kind are read by
+# `declined_fields`.
+DECLINED_READ = 100
 
 
 # What names an entry of each kind, and the key two suggestions are compared by: the
@@ -481,6 +484,51 @@ async def open_fields(
         for one in await _open_ones(session, business_id, [kind])
         for name in one.suggested.fields
     }
+
+
+@dataclass(frozen=True)
+class Declined:
+    """What one decided suggestion offered and the person did not keep: `fields` the
+    values (by field name, in their JSON form) she rejected or changed, `quote` the
+    words that suggestion showed (verified owner words; None when it had none)."""
+
+    fields: dict[str, Any]
+    quote: str | None
+
+
+async def declined_fields(
+    session: AsyncSession, business_id: uuid.UUID, kind: EntryKind
+) -> list[Declined]:
+    """What the owner declined, newest first, for a caller (the setup agent's
+    preferences, T227) that must not push the same value again: every field of a
+    REJECTED suggestion of `kind`, and every field of an APPROVED one whose entry
+    afterwards (`after`) holds another value (she edited it, or approved the rest and
+    left it out). A suggestion that left nothing declined is not in the list. Read only,
+    in the caller's session, the business's rows only, at most `DECLINED_READ` decided
+    suggestions."""
+    result = await session.execute(
+        text(
+            "select status, suggested, after, quote from public.proposals "
+            "where business_id = :business_id and kind = :kind "
+            "and source <> 'owner' and status in ('rejected', 'approved') "
+            "order by decided_at desc nulls last, id limit :limit"
+        ),
+        {"business_id": business_id, "kind": kind.value, "limit": DECLINED_READ},
+    )
+    found: list[Declined] = []
+    for row in result.mappings().all():
+        suggested: dict[str, Any] = row["suggested"] or {}
+        if row["status"] == "approved":
+            after = row["after"]
+            # No `after`: the approval changed nothing (the Brain already said it).
+            suggested = (
+                {}
+                if after is None
+                else {k: v for k, v in suggested.items() if after.get(k) != v}
+            )
+        if suggested:
+            found.append(Declined(suggested, row["quote"]))
+    return found
 
 
 async def _count_open(session: AsyncSession, business_id: uuid.UUID) -> int:

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BRAIN } from "../test-support/brain";
 import { proposalId, waiting } from "../test-support/proposals";
-import { openSuggestions, type Defaults } from "./receptionist-view";
+import { DESCRIPTION_SOURCE, openSuggestions, type Defaults } from "./receptionist-view";
 
 const DEFAULTS: Defaults = { handoff_rules: "תלונה או בקשה", topics_to_avoid: "רפואה" };
 const ask = (over: object = {}) =>
@@ -83,5 +83,49 @@ describe("openSuggestions", () => {
     const rows = openSuggestions([a, b], brain(null), DEFAULTS);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: proposalId(7), also: [proposalId(8)] });
+  });
+
+  it("says where it came from: a description by its code, an interview by none", () => {
+    const [asked] = openSuggestions([ask()], brain(null), DEFAULTS);
+    expect(asked).toMatchObject({ described: false, sourceName: null });
+    const [described] = openSuggestions(
+      [ask({ source_name: DESCRIPTION_SOURCE })],
+      brain(null),
+      DEFAULTS,
+    );
+    expect(described).toMatchObject({ described: true, sourceName: DESCRIPTION_SOURCE });
+  });
+
+  it("marks a field that replaces a held value, and the suggestion that has one", () => {
+    const [one] = openSuggestions(
+      [ask({ suggested: { tone: "חם", greeting: "שלום" } })],
+      brain({ ...BRAIN.preferences, tone: "רשמי", greeting: null }),
+      DEFAULTS,
+    );
+    expect(one!.fields.map(({ replaces }) => replaces)).toEqual([true, false]);
+    expect(one!.replaces).toBe(true);
+    const [fresh] = openSuggestions([ask()], brain(null), DEFAULTS);
+    expect(fresh!.replaces).toBe(false);
+  });
+
+  it("does not call Hebrew alone a held value: that is what an empty row holds", () => {
+    const stored = { ...BRAIN.preferences, tone: null, languages: ["he"] };
+    const [one] = openSuggestions([ask()], brain(stored), DEFAULTS);
+    const languages = one!.fields.find(({ field }) => field === "languages")!;
+    expect(languages).toMatchObject({ current: null, replaces: false });
+    expect(one!.replaces).toBe(false);
+    // More than Hebrew is held, and replacing it is a replacement.
+    const [held] = openSuggestions(
+      [ask({ suggested: { languages: ["he", "en"] } })],
+      brain({ ...stored, languages: ["he", "fr"] }),
+      DEFAULTS,
+    );
+    expect(held!.fields[0]).toMatchObject({ current: ["he", "fr"], replaces: true });
+  });
+
+  it("keeps what the Brain holds, whole, for a part that is approved to go on top of", () => {
+    const [one] = openSuggestions([ask()], brain({ ...BRAIN.preferences, tone: "רשמי" }), DEFAULTS);
+    expect(one!.stored).toMatchObject({ tone: "רשמי" });
+    expect(openSuggestions([ask()], brain(null), DEFAULTS)[0]!.stored).toBeNull();
   });
 });

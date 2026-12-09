@@ -45,6 +45,18 @@ message says "דוברי אנגלית"; the handoff when one says "תלונות 
 that text as its quote. Never a word about topics, so code adds its fixed default
 ("הצעה רגילה"). Only the fields `<wanted>` lists.
 
+With a description (T227: the text is inside `<owner_description>` and the interview is
+not read) it listens to the description instead, each with those words as the quote, and
+may answer for a field the Brain holds (`<held>` lists its name):
+
+    נעימה              the tone "נעימה ומקצועית"
+    בקצרה              short replies
+    מתלונן             the handoff "כשלקוח מתלונן" (quote "אם לקוח מתלונן")
+    דוברי אנגלית       English too
+    המתנה              the answer comes after four seconds (the screen stays usable)
+    תקלה               overloaded the first time the same description is sent (502)
+    anything else      nothing, but the greeting is never invented
+
 The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
 `e2e_worker.py` is the worker with a scripted reading.
 """
@@ -80,6 +92,9 @@ SLOW_TEXT = "תודה על הסבלנות. התשובה הזאת מגיעה לא
 CUSTOMER = re.compile(r"<customer_message>\n(.*?)\n</customer_message>", re.DOTALL)
 OWNER = re.compile(r"<owner_message>\n(.*?)\n</owner_message>", re.DOTALL)
 MESSAGE = re.compile(r'<message n="\d+">(.*?)</message>', re.DOTALL)
+DESCRIPTION = re.compile(r"<owner_description>\n(.*?)\n</owner_description>", re.DOTALL)
+HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
+PAUSE_SECONDS = 4
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
@@ -180,18 +195,32 @@ def _extraction(text: str) -> Reply:
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
+def _description_of(request: LLMRequest) -> str | None:
+    content = next(
+        (m.content for m in request.messages if isinstance(m.content, str)), ""
+    )
+    found = DESCRIPTION.search(content)
+    return found.group(1) if found else None
+
+
 def _preferences(request: LLMRequest) -> Reply:
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
     )
     found = WANTED.search(content)
     wanted = set((found.group(1) if found else "").split(", "))
+    kept = HELD.search(content)
+    held = set((kept.group(1) if kept else "").split(", "))
+    described = DESCRIPTION.search(content)
     owner = "\n".join(MESSAGE.findall(content)).replace("&lt;", "<")
     body: dict[str, object] = dict.fromkeys(
         (
             "tone",
+            "tone_quote",
             "reply_length",
+            "reply_length_quote",
             "greeting",
+            "greeting_quote",
             "languages",
             "languages_quote",
             "topics_to_avoid",
@@ -200,6 +229,21 @@ def _preferences(request: LLMRequest) -> Reply:
             "handoff_quote",
         )
     )
+    if described:
+        # Her description alone: a held field only for words of hers.
+        text = described.group(1).replace("&lt;", "<").replace("&amp;", "&")
+        allowed = wanted | held
+        if "tone" in allowed and "נעימה ומקצועית" in text:
+            body["tone"], body["tone_quote"] = "נעימה ומקצועית", "נעימה ומקצועית"
+        if "reply_length" in allowed and "בקצרה" in text:
+            body["reply_length"], body["reply_length_quote"] = "short", "בקצרה"
+        if "handoff_rules" in allowed and "אם לקוח מתלונן" in text:
+            body["handoff_rules"] = "כשלקוח מתלונן"
+            body["handoff_quote"] = "אם לקוח מתלונן"
+        if "languages" in allowed and "דוברי אנגלית" in text:
+            body["languages"] = ["he", "en"]
+            body["languages_quote"] = "דוברי אנגלית"
+        return scripted_reply(text=json.dumps(body, ensure_ascii=False))
     if "tone" in wanted:
         body["tone"] = "חם וידידותי"
     if "reply_length" in wanted:
@@ -248,6 +292,10 @@ class _Script:
         if request.purpose == "interview_ask":
             return _question(request)
         if request.purpose == "preferences_suggest":
+            described = _description_of(request)
+            if described and "תקלה" in described and described not in self._failed:
+                self._failed.add(described)
+                raise ProviderOverloaded("scripted: overloaded the first time")
             return _preferences(request)
         tool = _last_tool(request.messages)
         if tool == "take_message":
@@ -302,6 +350,11 @@ class _Script:
         )
 
     async def send(self, request: LLMRequest, model: str) -> Reply:
+        # A long press of "הצעה מהתיאור": the owner's screen is usable meanwhile.
+        if request.purpose == "preferences_suggest" and "המתנה" in (
+            _description_of(request) or ""
+        ):
+            await asyncio.sleep(PAUSE_SECONDS)
         return self._reply(request)
 
     async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:

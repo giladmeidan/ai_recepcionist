@@ -2562,6 +2562,27 @@
         "title": "PreferencesAfter",
         "type": "object"
       },
+      "PreferencesAsk": {
+        "additionalProperties": false,
+        "description": "The body of the press (T227), optional: with a `description` the suggestion is\nmade from it alone, without one from the interview. 2 to 2,000 characters after\ntrimming; a refusal names the field and never echoes the text.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "title": "PreferencesAsk",
+        "type": "object"
+      },
       "PreferencesData": {
         "additionalProperties": false,
         "description": "How the receptionist speaks and when it hands over. Nothing about a channel.",
@@ -2762,6 +2783,14 @@
             ],
             "title": "Reason",
             "type": "string"
+          },
+          "replaces": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Replaces",
+            "type": "array"
           },
           "suggestion_id": {
             "anyOf": [
@@ -8444,7 +8473,7 @@
         ]
       },
       "post": {
-        "description": "Ask the setup agent how the receptionist should speak, from the interview. One\nmodel call; code checks every field. What is left becomes ONE open `interview`\nsuggestion of kind `preferences`, to approve, edit or reject like any other. With no\ninterview, or every field filled or covered, no model is asked and nothing is\nwritten: `reason` says so. Owner and administrator.",
+        "description": "Ask the setup agent how the receptionist should speak: from the interview, or,\nwith a body `{\"description\": ...}` (2 to 2,000 characters), from the owner's own\ndescription alone. One model call; code checks every field. What is left becomes ONE\nopen `interview` suggestion of kind `preferences`, to approve, edit or reject like\nany other (from a description its `source_name` is `owner_description`, and a field\nthe Brain already holds may be in it only when the description asks for it in its\nown words: `replaces`). With no interview and no description, or every field filled\nor covered, no model is asked and nothing is written: `reason` says so. Owner and\nadministrator.",
         "operationId": "suggest_preferences",
         "parameters": [
           {
@@ -8458,6 +8487,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PreferencesAsk"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ask"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

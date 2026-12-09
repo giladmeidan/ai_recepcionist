@@ -74,3 +74,40 @@ describe.each([
     expect(draw("read")).toContain(read);
   });
 });
+
+// T227: a suggestion the agent made from the owner's description has a fixed code for a name. It is worded, never shown.
+describe.each(["he", "en"] as const)(
+  "a suggestion from the owner's description in %s",
+  (locale) => {
+    const draw = (source: "interview" | "website", name: string | null) =>
+      html(locale, <SourceName source={source} source_name={name} />);
+
+    it("says it came from the description, and never the code", () => {
+      const out = draw("interview", "owner_description");
+      expect(out).toBe(catalogues[locale].Sources.description);
+      expect(out).not.toContain("owner_description");
+    });
+
+    it("never shows the code of the fields the agent guessed as a place", () => {
+      const out = html(
+        locale,
+        <SourceDetails
+          found={found({
+            source: "interview",
+            source_name: "owner_description",
+            source_place: "inferred:tone,greeting",
+            source_date: null,
+            source_date_kind: null,
+          })}
+        />,
+      );
+      expect(out).toContain("תספורת נשים 120 ש״ח");
+      expect(out).not.toContain("inferred:");
+    });
+
+    it("is only an interview's: another source with that name is a name as before", () => {
+      expect(draw("website", "owner_description")).toContain("<bdi>owner_description</bdi>");
+      expect(draw("interview", null)).toBe(catalogues[locale].Sources.interview);
+    });
+  },
+);

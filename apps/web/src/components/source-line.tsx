@@ -2,6 +2,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
 import type { Origin } from "../api/proposals";
 import type { Source } from "../business/entries";
+import { DESCRIPTION_SOURCE, INFERRED_PLACE } from "../business/receptionist-view";
 import { placeOf } from "../sources/view";
 import { QUOTE_SUMMARY } from "./overview-parts";
 
@@ -17,9 +18,12 @@ export type Found = Pick<
 
 const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-// "The website · salon.example".
+// "The website · salon.example". A suggestion the agent made from the owner's own description of the receptionist
+// (T227) carries a fixed code in `source_name`; it is worded here, so every screen that names a source says it the same
+// way: "from your description".
 export function SourceName({ source, source_name }: Pick<Found, "source" | "source_name">) {
   const t = useTranslations("Sources");
+  if (source === "interview" && source_name === DESCRIPTION_SOURCE) return <>{t("description")}</>;
   return (
     <>
       {t(source)}
@@ -37,7 +41,13 @@ export function SourceName({ source, source_name }: Pick<Found, "source" | "sour
 export function SourceDetails({ found, className }: { found: Found; className?: string }) {
   const t = useTranslations("Sources");
   const format = useFormatter();
-  const { source, source_place: place, source_date: day, source_date_kind: kind, quote } = found;
+  const { source, source_date: day, source_date_kind: kind, quote } = found;
+  // A description's suggestion keeps the names of the fields the agent guessed in `source_place` (T227): a code for
+  // the receptionist's screen, never a place to show.
+  const place =
+    source === "interview" && found.source_place?.startsWith(INFERRED_PLACE)
+      ? null
+      : found.source_place;
   // A file's place is the number of its page (T206); a website's is a path or an address.
   const onPage = source === "file" && place !== null && /^[0-9]{1,4}$/.test(place);
   const address = source === "website" && place ? placeOf(place) : place;

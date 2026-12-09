@@ -81,9 +81,9 @@ function Greeting() {
   );
 }
 
-// How long her answers are: three exclusive choices. None is chosen while the Brain has none; a save sends what is
+// How long her answers are: three exclusive choices (exported for the suggestion's inline edit, T227). None is chosen while the Brain has none; a save sends what is
 // chosen, or nothing.
-function ReplyLength() {
+export function ReplyLength() {
   const t = useTranslations("Receptionist");
   const { id, values, readOnly } = useContext(FormContext);
   const value = values.reply_length ?? "";
@@ -115,7 +115,7 @@ function ReplyLength() {
 
 // Hebrew is always on and is the main language; English is a switch; any other code that is stored stays and is said
 // (T102 decision 8). The field the form sends is `languages`: the codes, with `_` between.
-function Languages() {
+export function Languages() {
   const t = useTranslations("Receptionist.languages");
   const names = useLanguageNames();
   const { id, values, readOnly } = useContext(FormContext);
