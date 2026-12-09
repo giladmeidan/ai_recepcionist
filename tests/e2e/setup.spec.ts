@@ -247,6 +247,17 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.chat).toContainText(s("chapters.intro.review"));
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+  // What was answered in the business chapter is a recap line now: "פתיחה" unfolds it, with no composer, and an undo in it
+  // still works.
+  const recap = page.locator('[data-recap="business"]');
+  await recap.getByRole("button", { name: new RegExp(s("chapters.recap.open")) }).click();
+  await expect(recap).toContainText("תספורת נשים");
+  await recap
+    .getByRole("button", { name: s("echo.undoOf", { name: "תספורת נשים" }) })
+    .first()
+    .click();
+  await expect(recap.locator("[data-undone]").first()).toContainText(s("echo.undone"));
+  await expect(view.composer).toHaveCount(0);
   await page.getByRole("button", { name: s("chapters.back") }).click();
   // "עוד כמה פרטים" is not one of the seven: no segment is current, and its line is its name, with no "chapter N of 7".
   await expect(view.stepper.locator('[aria-current="step"]')).toHaveCount(0);
