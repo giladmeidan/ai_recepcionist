@@ -41,7 +41,7 @@ function screen(page: Page, locale: Locale = "he") {
     missing: (id: string) => missingCard.locator("li", { hasText: label(id, locale) }),
     echoes: page.getByRole("region", { name: s("echo.title", undefined, locale) }),
     stepper: page.getByRole("list", { name: s("stepsLabel", undefined, locale) }),
-    // The line under the title, "step N of 5: <name>" for a screen reader; it takes the focus after a move.
+    // The line under the title, "step N of 4: <name>" for a screen reader; it takes the focus after a move.
     stepLine: page.locator("header p[tabindex='-1']"),
     // The two regions a screen reader is told things in, once each.
     said: page.locator('[role="status"].sr-only'),
@@ -82,15 +82,40 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
   await expect(sidebar.locator("[aria-current]")).toHaveText(he("Sidebar.setup"));
 
-  // Start. The agent asks first: whether there is a website or a price list, with why. It cannot be put off.
+  // Start. The setup opens on מקורות, in the chat (T223): the intro, the website field and the files, two buttons, and
+  // no composer, "not now" or "to the next step". "אין לי, נמשיך" says there is none and starts the interview.
   await page.getByRole("button", { name: s("start.button") }).click();
   const view = screen(page);
-  await expect(view.composer).toBeFocused();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
-  await expect(view.chat).toContainText(he("Catalog.setup.sources.hint"));
-  await expect(view.chat).toContainText(s("why", { why: he("Catalog.setup.sources.why") }));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.stepper.locator("li")).toHaveCount(4);
+  await expect(view.stepLine).toHaveText(new RegExp(s("stepOf", { step: "1", total: "4" })));
+  await expect(view.chat).toContainText(s("sourcesStep.intro"));
+  await expect(view.chat.getByLabel(he("Website.label"), { exact: true })).toBeVisible();
+  await expect(view.chat.getByRole("button", { name: he("Documents.upload") })).toBeVisible();
+  const continueButton = view.chat.getByRole("button", { name: s("sourcesStep.continue") });
+  const noneButton = view.chat.getByRole("button", { name: s("sourcesStep.none") });
+  await expect(continueButton).toBeVisible();
+  await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: s("next") })).toHaveCount(0);
   await expect(view.percent).toHaveText("0%");
+  await noneButton.click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepLine).toBeFocused();
+  await expect(view.composer).toBeVisible();
+  const stored = await callApi<{ state: string; has_sources: boolean | null }>(
+    page,
+    "GET",
+    `/v1/businesses/${id}/onboarding/session`,
+  );
+  expect(stored).toMatchObject({ state: "discovery", has_sources: false });
+  // The interview asks what the catalog has, in its words (the website is not a question any more).
+  const opened = await callApi<{ open_question: { requirement: string } }>(
+    page,
+    "GET",
+    `/v1/businesses/${id}/onboarding/messages`,
+  );
+  await expect(view.chat).toContainText(he(`Catalog.${opened.open_question.requirement}.hint`));
   await expect(view.missing("location.city")).toHaveCount(1);
 
   // Answer. What it recorded is under it, with the owner's words and an undo each; the readiness rises and the city
@@ -169,16 +194,15 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(down.composer).toBeFocused();
 
   // The steps: next and back; a step moved in another tab is a 409 that says so and shows where it is. After a move
-  // the step's line has the focus, and what the agent says there is announced. SOURCES asks nothing: no question,
-  // no "not now", no composer; the agent says so.
+  // the step's line has the focus, and what the agent says there is announced. REVIEW asks nothing: no question, no
+  // "not now", no composer; the agent says so.
   await page.goto(`/businesses/${id}/setup`);
   await page.getByRole("button", { name: s("next") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.review"));
   await expect(view.stepLine).toBeFocused();
   await expect(view.stepLine).toHaveText(
-    new RegExp(s("announce.step", { step: "2", total: "5", name: s("steps.sources") })),
+    new RegExp(s("announce.step", { step: "3", total: "4", name: s("steps.review") })),
   );
-  await expect(page.getByText(s("stepText.sources"))).toBeVisible();
   await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("nothingLeft")}`);
   await expect(view.said.filter({ hasText: s("nothingLeft") })).toHaveCount(1);
   await expect(view.composer).toHaveCount(0);
@@ -188,23 +212,87 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.stepLine).toBeFocused();
   await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
     from_state: "discovery",
-    to_state: "sources",
+    to_state: "review",
   });
   await page.getByRole("button", { name: s("next") }).click();
   await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.review"));
 
-  // On to READY, whose publish warns: "complete with the setup agent" goes back to the step that asks the first
-  // missing critical item (the city, undone above), and that question is open there.
-  for (const step of ["review", "preferences", "ready"]) {
+  // Back to the sources, which a step back reaches: another tab answers them first, so this tab's answer is stale,
+  // says so, and shows the interview where the session is. Nothing it sent is written.
+  await page.getByRole("button", { name: s("back") }).click();
+  await page.getByRole("button", { name: s("back") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.chat).toContainText(s("sourcesStep.intro"));
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/sources`, {
+    has_sources: false,
+  });
+  await view.chat.getByRole("button", { name: s("sourcesStep.continue") }).click();
+  await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  expect(
+    (
+      await callApi<{ has_sources: boolean | null }>(
+        page,
+        "GET",
+        `/v1/businesses/${id}/onboarding/session`,
+      )
+    ).has_sources,
+  ).toBe(false);
+
+  // On to READY (spec 3.7): what is still missing, each with its fix. The city (undone above) is the agent's: its
+  // button goes back to the interview, where that question is open. A setting goes to its card on the receptionist's
+  // screen; neither is a step of the setup.
+  for (const step of ["review", "ready"]) {
     await page.getByRole("button", { name: s("next") }).click();
     await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s(`steps.${step}`));
   }
   await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("noQuestions")}`);
+  const missingCard = page
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("heading", { name: s("readyStep.missingTitle") }) });
+  const row = (requirement: string) =>
+    missingCard.locator("li").filter({ hasText: label(requirement) });
+  // The list folds after eight (as the panel's does): the rest is behind "and N more".
+  await missingCard.getByRole("button", { expanded: false }).click();
+  await expect(row("preferences.handoff_rules").getByRole("link")).toHaveAttribute(
+    "href",
+    `/businesses/${id}/receptionist#receptionist-boundaries`,
+  );
+  await expect(row("preferences.handoff_rules").getByRole("link")).toHaveText(
+    s("readyStep.toSettings"),
+  );
+  await expect(row("preferences.greeting").getByRole("link")).toHaveAttribute(
+    "href",
+    `/businesses/${id}/receptionist#receptionist-greeting`,
+  );
+  await expect(row("preferences.tone").getByRole("link")).toHaveAttribute(
+    "href",
+    `/businesses/${id}/receptionist#receptionist-speech`,
+  );
+  // The settings card, from the old step, comes after the list.
+  await expect(page.getByText(he("Receptionist.setupCard.text"))).toBeVisible();
+  await expect(
+    page
+      .locator("main")
+      .getByRole("link", { name: he("Receptionist.setupCard.link"), exact: true }),
+  ).toHaveAttribute("href", `/businesses/${id}/receptionist`);
+  // The publish warning lists what the agent asks, and the settings apart, with their own link.
   await page.getByRole("button", { name: he("Publish.submit"), exact: true }).click();
-  await page.getByRole("link", { name: he("Publish.warning.toSetup") }).click();
+  const warned = page.locator("form").filter({
+    has: page.getByRole("heading", { name: he("Publish.warning.title") }),
+  });
+  await expect(warned.getByText(he("Publish.warning.settings"))).toBeVisible();
+  await expect(warned.getByText(label("preferences.handoff_rules"), { exact: true })).toBeVisible();
+  await expect(
+    warned.getByRole("link", { name: he("Publish.warning.toSettings") }),
+  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
+  await page.getByRole("button", { name: he("Publish.warning.cancel") }).click();
+  // The city's button goes to the step that asks it, and that question is open there.
+  await row("location.city")
+    .getByRole("button", { name: he("Publish.warning.toSetup") })
+    .click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
-  // The question, then "not now" under it.
   await expect(view.chat.locator(":scope > ol > li").nth(-2)).toContainText(
     he("Catalog.location.city.hint"),
   );
@@ -212,7 +300,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
 });
 
 // Fills every critical requirement through the API (decision 2's list): the publish warning then has nothing to say.
-async function fillCritical(page: Page, id: string) {
+async function fillCritical(page: Page, id: string, preferences = true) {
   const base = `/v1/businesses/${id}/brain`;
   await callApi(page, "PUT", `${base}/location`, { city: "חולון", phone: "03-5550000" });
   await callApi(page, "PUT", `${base}/weekly-hours`, {
@@ -232,7 +320,9 @@ async function fillCritical(page: Page, id: string) {
       (topic) => ({ topic, statement: "כתוב במדיניות" }),
     ),
   });
-  await callApi(page, "PUT", `${base}/preferences`, { handoff_rules: "כשלקוח מבקש אדם" });
+  if (preferences) {
+    await callApi(page, "PUT", `${base}/preferences`, { handoff_rules: "כשלקוח מבקש אדם" });
+  }
 }
 
 test("setup in English at 375 and 1280 px by keyboard, and the publish warning", async ({
@@ -248,14 +338,28 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
     await noSidewaysScroll(page);
   }
 
-  // Keyboard only: start, answer, undo.
+  // Keyboard only: start, the sources step, answer, undo.
   await page.setViewportSize({ width: 375, height: 800 });
   const start = page.getByRole("button", { name: s("start.button", undefined, "en") });
   await start.focus();
   await page.keyboard.press("Enter");
   const view = screen(page, "en");
-  await expect(view.composer).toBeFocused();
-  // The line between two steps only where the five fit in one row: none left hanging at the end of a row at 375.
+  // The setup opens on the sources, in the chat: the intro, the card, two buttons, no composer.
+  await expect(view.chat).toContainText(s("sourcesStep.intro", undefined, "en"));
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("steps.sources", undefined, "en"),
+  );
+  await expect(view.composer).toHaveCount(0);
+  await noSidewaysScroll(page);
+  const none = view.chat.getByRole("button", { name: s("sourcesStep.none", undefined, "en") });
+  expect((await none.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await none.focus();
+  await page.keyboard.press("Enter");
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
+    s("steps.discovery", undefined, "en"),
+  );
+  await expect(view.composer).toBeVisible();
+  // The line between two steps only where the four fit in one row: none left hanging at the end of a row at 375.
   const connectors = page.locator("[data-connector]");
   await expect(connectors.first()).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -289,7 +393,7 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await expect(echo).toContainText(s("echo.undone", undefined, "en"));
 
   // The steps by keyboard, to READY, which offers publish.
-  for (const step of ["sources", "review", "preferences", "ready"]) {
+  for (const step of ["review", "ready"]) {
     await page.getByRole("button", { name: s("next", undefined, "en") }).focus();
     await page.keyboard.press("Enter");
     await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
@@ -307,6 +411,15 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await expect(warning).toBeFocused();
   const listed = page.locator("form").filter({ has: warning });
   await expect(listed.getByText(en("Catalog.location.phone.label"), { exact: true })).toBeVisible();
+  // The receptionist's settings are listed apart, with their own link, at the card of the first one missing.
+  await expect(listed.getByText(en("Publish.warning.settings"))).toBeVisible();
+  await expect(
+    listed.getByText(en("Catalog.preferences.handoff_rules.label"), { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: en("Publish.warning.toSettings") })).toHaveAttribute(
+    "href",
+    `/en/businesses/${id}/receptionist#receptionist-boundaries`,
+  );
   await expect(page.getByRole("link", { name: en("Publish.warning.toSetup") })).toHaveAttribute(
     "href",
     setup,
@@ -316,8 +429,22 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   // Nothing to publish yet (no service, no hours): the publish's own refusal, as before T203.
   await expect(page.getByRole("alert").filter({ hasText: en("Publish.refused") })).toBeVisible();
 
+  // Only the receptionist's settings missing: the warning lists them apart and has no "complete with the setup agent",
+  // which would ask the agent for what it never asks.
+  await fillCritical(page, id, false);
+  await page.reload();
+  await publish.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: en("Publish.warning.title") })).toBeFocused();
+  await expect(page.getByText(en("Publish.warning.missing"))).toHaveCount(0);
+  await expect(page.getByText(en("Publish.warning.settings"))).toBeVisible();
+  await expect(page.getByRole("link", { name: en("Publish.warning.toSetup") })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: en("Publish.warning.toSettings") })).toBeVisible();
+
   // Nothing critical missing: no warning, it publishes at once.
-  await fillCritical(page, id);
+  await callApi(page, "PUT", `/v1/businesses/${id}/brain/preferences`, {
+    handoff_rules: "כשלקוח מבקש אדם",
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/businesses/${id}/details`);
   await expectHebrewRtl(page);

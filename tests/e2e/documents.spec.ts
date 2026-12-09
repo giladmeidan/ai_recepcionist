@@ -220,15 +220,21 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
   await expect(waiting).toContainText(he("Suggestions.notes.policy_without_topic"));
   await shot(page, "suggestion-from-a-file-1280");
 
-  // The setup's step has the same upload and list. The agent has not started: start, then go to מקורות.
+  // The setup's first step is the same upload and list, inside the chat (T223). The agent has not started: start,
+  // and the step is מקורות, with the intro, no composer and no header "to the next step".
   await page.goto(`${webUrl}/businesses/${businessId}/setup`);
   await page.getByRole("button", { name: he("Setup.start.button") }).click();
-  await expect(page.getByRole("button", { name: he("Setup.next") })).toBeVisible();
-  await page.getByRole("button", { name: he("Setup.next") }).click();
   await expect(
     page.getByRole("list", { name: he("Setup.stepsLabel") }).locator('[aria-current="step"]'),
   ).toContainText(he("Setup.steps.sources"));
-  await expect(page.getByText(he("Setup.stepText.sources"))).toBeVisible();
+  await expect(page.getByText(he("Setup.sourcesStep.intro"))).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: he("Setup.chatLabel") })
+      .getByRole("button", { name: he("Setup.sourcesStep.none") }),
+  ).toBeVisible();
+  await expect(page.getByLabel(he("Setup.composerLabel"))).toHaveCount(0);
+  await expect(page.getByRole("button", { name: he("Setup.next") })).toHaveCount(0);
   await unfold(page);
   await expect(view.row("salon_chrome.pdf")).toContainText(d("status.done"));
   await refused(
@@ -307,5 +313,14 @@ test("documents: a viewer sees the list and no upload, on the tab and in the set
     await expect(view.upload).toHaveCount(0);
     await expect(view.input).toHaveCount(0);
     await expect(page.getByText(d("hintReadOnly"))).toBeVisible();
+    if (where.endsWith("/setup")) {
+      // T223: a viewer sees the intro and the list, no website form, upload or button of the step.
+      await expect(page.getByText(he("Setup.sourcesStep.intro"))).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: he("Setup.sourcesStep.continue") }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: he("Setup.sourcesStep.none") })).toHaveCount(0);
+      await expect(page.getByLabel(he("Website.label"))).toHaveCount(0);
+    }
   }
 });

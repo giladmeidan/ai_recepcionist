@@ -143,6 +143,23 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
   `make tenant-isolation` 1029 passed after the route case. `make typecheck` fails in `apps/web` only (step 2).
 - Not done in step 1, by design: web, prompts v7/v6, the rest of the harness, docs, the cassette recording.
 
+**Step 2 (web, e2e), builder, 2026-12-09.**
+- Built: four steps (`STEPS`); the sources card in the chat (intro, `SourcesPanel`, "ממשיכים" primary once the list is not empty, "אין לי, נמשיך")
+  calling `chooseSources` -> `POST .../onboarding/session/sources` (`chooseSourcesAction`; `moveState` and it share `refusableWrite`); no composer, "לא עכשיו"
+  or header "next" there; `StepNote` keeps review and ready only. Readers: intro, `sourcesReadOnly`, the list, no form, upload or button. A failed action
+  uses today's alert; `stale` refreshes. `view.ts`: `askingStep` null for `preferences.*`, `toComplete` skips them, `publishWarning` gives `settings` apart,
+  `settingsAnchor`; `SOURCES_QUESTION` removed. READY: "מה עוד חסר" (`ReadyMissing`, critical first, folds after 8), then the settings card, then publish.
+- T226 anchors: ON `origin/main` (f36d875, `receptionist-profile.ts` `groupId`: `receptionist-{speech,greeting,boundaries}`); linked per requirement
+  (`handoff_rules` boundaries, `greeting`, `tone` speech). This branch does not hold T226's page, so the anchors resolve only after the merge.
+- Decisions: the publish warning's one "הגדרות מזכירה" link goes to the card of the first setting missing. `business-dashboard` needed only its step count
+  (four). `journey.spec.ts` needed no change (a new business lands on the "מתחילים" card, no session). No screenshots taken. `chat_api.py` untouched
+  (still scripts `Extraction.sources`, ignored until step 3). Unused keys (`Setup.steps.preferences`, `stepText.{sources,preferences}`) kept by the brief.
+- Tests: vitest `view` (steps, `settings`, anchors, `toComplete`), `setup-screen` (stepper, sources card both roles, ready list), new `api/onboarding` and
+  `setup/actions`; e2e `setup` (stale sources answer, ready fixes, warning with settings only), `documents`, `websites` updated.
+- Commands (all in this worktree): `make lint`, `make typecheck`, `make contract-check`, `make imports` ok; `make test` 2488 py + 3767 web passed. `make e2e`
+  could not run on the shared stack (the migration is not on it): `uv run python tests/e2e/support/throwaway_run.py ""` ran the whole suite on a
+  throwaway database, 60 passed (2.7m). CI runs `make e2e` as is.
+
 ---
 
 ## Review — one round
