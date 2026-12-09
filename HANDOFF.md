@@ -46,7 +46,7 @@ Measured (T108): `make eval`, 20 Hebrew cases, 3 runs each on Haiku (about $0.02
 
 ## In flight
 
-T227 (describe the receptionist in your words; full, `ai` `ui`) in its own session, screen on T226. T223–T225: `docs/plan/setup-ux-plan.md`, owner's yes pending. Redesign done (T216–T221, ADR-029): screens use only `packages/ui`, `docs/design-system.md`, `chat-parts`, `AuthFrame`.
+T227 (describe the receptionist in your words; full, `ai` `ui`) in its own session, screen on T226. T223–T225 on the board (todo); T223's brief waits for the owner. Redesign done (T216–T221, ADR-029): screens use only `packages/ui`, `docs/design-system.md`, `chat-parts`, `AuthFrame`.
 Process: workflow "Two tracks", testing "Running tests as an agent": one task is one thing to try; CI runs while review runs.
 
 ## Next
