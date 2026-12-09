@@ -174,11 +174,11 @@ with its earlier turns grouped into recaps by the derivation of §3.2.
 
 It lists what is still missing, critical items first, each with its fix:
 - A requirement the chat asks: "להשלמה עם סוכן ההקמה" (§3.4).
-- `preferences.*`: a link to "הגדרות מזכירה". The line says the settings can be set there; it does not promise that
-  "הצעה מתוך הראיון" will fill them. With no preference questions in the interview, that suggestion mostly gives its
-  fixed texts. Each requirement links to its section of the screen, using anchors that T226 adds:
+- `preferences.*`: a link to "הגדרות מזכירה". The line names that screen's main way to fill them: describing the
+  receptionist in your own words ("תארו את המזכירה", T227, merged in #122). It does not promise that the interview fills
+  them: with no preference questions in the interview, "הצעה מתוך הראיון" mostly gives its fixed texts. Each requirement links to its section of the screen, using anchors that T226 adds:
   `handoff_rules` → `#receptionist-boundaries`, `greeting` → `#receptionist-greeting`, `tone` →
-  `#receptionist-speech`. If T226 has not merged when T223 builds this, the links go to the page top.
+  `#receptionist-speech` (live since T226, #120).
 
 Then come the receptionist-settings card (`Receptionist.setupCard`, moved here from the old preferences step) and the
 publish button with today's warning. `publishWarning`, `toComplete` and `stepToComplete` change so that a
