@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v3+interview-ask-v6",
-  "cases_sha256": "294d570046140efc70c98ca6f1a4a658ca1a56c4b6ddbdddb34dcc80add2d542",
+  "prompt_version": "interview-extract-v5+interview-ask-v6",
+  "cases_sha256": "af96c4fc03d192b62361c3138cc378d77b0eadc97b1a6118801a7d8e3b15d365",
   "runs": 3,
-  "cost_usd": "0.02365018",
+  "cost_usd": "0.03112214",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -16,6 +16,16 @@
       "provider_fell_back": 0
     },
     "deposit-none-amount-not-asked": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "employee-with-what-she-does": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "friday-keeps-the-week": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -55,6 +65,21 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "landline-none-with-a-mobile-is-not-a-none": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "no-employees-only-me": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "no-phone-customers-talk-on-whatsapp": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "no-price-list-is-not-a-none": {
       "passes": 3,
       "fell_back": 0,
@@ -65,7 +90,17 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "no-website-only-instagram": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "one-question-in-the-plural": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "phone-none-everything-on-whatsapp": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -86,6 +121,11 @@
       "provider_fell_back": 0
     },
     "service-name-reused": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "several-services-with-prices": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -126,6 +166,11 @@
       "provider_fell_back": 0
     },
     "week-without-saturday": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "whatsapp-only-is-not-a-none": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0

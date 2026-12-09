@@ -26,7 +26,9 @@ at once, with an undo). A fact is said only when:
 Any other fact the model gives (no quote, a quote the message does not hold, a value
 the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
 in "מוח עסקי" (`inferred.py`), never an owner's row. A none or the answer about sources
-that is not said is dropped: there is no suggestion of a none.
+that is not said is dropped: there is no suggestion of a none. A phone none the message
+takes back ("אין לנו טלפון קווי, רק וואטסאפ": WhatsApp, a mobile or a cell named and not
+denied) is refused and counted (`takes_the_none_back`); every other none stands.
 
 ONE ENTRY, ONE FACT (decision 2). The model may give a day or an entry in pieces; the
 said facts about one entry (its kind and match key) are merged, later fields over
@@ -157,6 +159,24 @@ CLAIMS = re.compile(rf"{_PREFIX}(?:{_FIRST_PERSON})(?![א-ת])")
 _PASSIVE_CLAIM = re.compile(rf"{_PREFIX}(?:{_PASSIVE})(?![א-ת])")
 _CLAUSE_START = re.compile(r"(?:^|[.,!?:;\n–—-])\s*$")
 _SENTENCE_END = re.compile(r"[.!?\n]")
+# T212: another way to reach the salon by number, which a phone none must not deny:
+# "אין לנו קו קבוע, רק נייד", "טלפון אין, הכל בווצאפ". WhatsApp in the spellings owners
+# type (every one starts with a double vav or is English), a mobile, a cell.
+_NUMBER_CHANNEL = re.compile(
+    r"וו\s?א?(?:[טצ]ס?|סט)\s?[-־]?\s?א?[פף]"
+    r"|what[’']?s?\s?-?\s?app"
+    r"|(?<![א-ת])[ובלהכמש]{0,2}(?:נייד|סלולא?רי?ת?)(?![א-ת])"
+    r"|\b(?:mobile|cell(?:phone| phone)?)\b",
+    re.IGNORECASE,
+)
+# What stands in the way of a negation reaching the channel: "אין לנו טלפון ואין לנו
+# וואטסאפ" denies both, "אין קו, רק נייד" does not.
+_NEGATOR = re.compile(r"^ו?(?:אין|בלי|ללא|no|without|not)$", re.IGNORECASE)
+_CONTRAST_WORD = re.compile(
+    r"^ו?(?:רק|אבל|אלא|מלבד|חוץ|פרט|למעט|יש|only|just|but|except)$", re.IGNORECASE
+)
+_CLAUSE_END = re.compile(r"[,.;:!?\n،–—]")
+NEGATION_REACH = 3  # words back from the channel in which a negator still counts
 _KIND = {kind.value: kind for kind in EntryKind}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
@@ -386,7 +406,10 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
         elif none.hedged or is_hedged(none.quote, owner_text):
             out.hedged += 1
         elif is_verbatim(none.quote, owner_text):
-            out.nones.append(SaidNoneFact(target, none.quote.strip()))
+            if takes_the_none_back(none, owner_text):
+                out.refused += 1
+            else:
+                out.nones.append(SaidNoneFact(target, none.quote.strip()))
     sources = extraction.sources
     if (
         sources is not None
@@ -395,6 +418,33 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
     ):
         out.has_sources = sources.has_sources
     return out
+
+
+def takes_the_none_back(none: NoneOut, message: str) -> bool:
+    """T212. A phone none says the salon has no number at all. It is refused when the
+    owner's message, before or after the quote, names another way to reach them by
+    number (WhatsApp, a mobile, a cell) that it does not itself deny: "אין לנו קו
+    קבוע, רק נייד" says the salon has a number (the eval of 2026-12-08: Haiku clipped
+    the quote to its first half and wrote the none). Any other none stands, whatever
+    follows it: "אין לי עובדים, רק אני" is a true none and must not be asked again."""
+    if none.field != "phone":
+        return False
+    text = normal(message)
+    return any(not _denied(text, m.start()) for m in _NUMBER_CHANNEL.finditer(text))
+
+
+def _denied(text: str, at: int) -> bool:
+    """The channel named at `at` is itself denied ("ואין לנו וואטסאפ"): a negator within
+    `NEGATION_REACH` words before it, in the same clause, with no contrast word
+    between."""
+    clause = _CLAUSE_END.split(text[:at])[-1].split()
+    near = clause[-NEGATION_REACH:]
+    for i in range(len(near) - 1, -1, -1):
+        if _CONTRAST_WORD.match(near[i]):
+            return False
+        if _NEGATOR.match(near[i]):
+            return True
+    return False
 
 
 def _none_target(none: NoneOut, brain: Brain) -> NoneTarget | None:

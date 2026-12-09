@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals record-interview record-documents record-preferences
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain record-interview record-documents record-preferences
 
 help: ## Show this list
 	@echo "Targets:"
@@ -206,9 +206,20 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 # throwaway copy of the demo salon (needs make up and ANTHROPIC_API_KEY in this checkout's .env). It refuses
 # without EVAL_BUDGET_USD (at most 1.00). One case:  make eval EVAL_ARGS="--case known-fixed-price"
 # The first complete clean run writes the baseline with  --write-baseline.
+# The whole run (T212):  make eval EVAL_ARGS="--set all"  plays every set on ONE budget, then prints a summary.
 EVAL_ARGS ?=
-eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>")
+eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>" or "--set all")
 	$(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)
+
+# T212: the empty start of the Phase 2 demo. An account of its own (demo-brain@example.com), so the owner's Phase 1
+# salon is never in the way: no account, it makes one; an account with no business, it only prints; a business, it
+# writes nothing and says how to start over. FRESH=1 removes that one account and its businesses, then makes it again
+# (docker exec psql on the local database container; no other account is touched). Local only, like demo-salon.
+# Needs make setup and make up. The guide: docs/runbooks/demo-phase-2.md
+FRESH ?=
+demo-brain: ## Make the empty account for the Phase 2 demo, print the sign-in and what to type (FRESH=1 starts over; needs make up)
+	@test -d .venv && test -d node_modules || { echo "demo-brain: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	$(UV_RUN) python scripts/demo_brain.py $(if $(filter 1,$(FRESH)),--fresh)
 
 # T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes
 # nothing and says whether the Brain has unpublished edits. Then it prints the sign-in, `make start` and the

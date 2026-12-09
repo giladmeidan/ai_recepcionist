@@ -705,3 +705,152 @@ def test_a_baseline_from_before_the_date_figures_is_compared_without_them(
     assert any(
         "date_false_document: 0 (the baseline has no such figure)" in x for x in lines
     )
+
+
+# --- T212: page attribution in the gate, and D8 ---------------------------------------
+
+OWNERS_MARKS = (
+    DE.THRESHOLDS_FILE
+)  # the repository's file, before a test points elsewhere
+
+
+def figures(**over: Any) -> dict[str, Any]:
+    """The figures a run reports, all perfect, but for what a test changes."""
+    got: dict[str, Any] = {
+        "categories": {c: {"precision": 1.0, "recall": 1.0} for c in DE.CATEGORIES},
+        "policies_by_topic": {},
+        "wrong_prices": 0,
+        "page_attribution": 1.0,
+        "date_false_document": 0,
+    }
+    return got | over
+
+
+def test_page_attribution_under_ninety_five_hundredths_fails_a_run() -> None:
+    marks = DE.load_thresholds(OWNERS_MARKS)
+    assert marks["page_attribution"] == 0.95
+    assert DE.breaches(figures(page_attribution=0.95), marks) == []
+    assert DE.breaches(figures(page_attribution=0.949), marks) == [
+        "page_attribution 0.949 is under 0.95"
+    ]
+    # Nothing to measure is not a breach, and no file is no gate.
+    assert DE.breaches(figures(page_attribution=None), marks) == []
+    assert DE.breaches(figures(page_attribution=0.5), {}) == []
+
+
+D8_PAGE = """\
+מספרת דנה
+אין החזרים על מוצרים שנפתחו.
+אפשר לחנות בחניון הסמוך בחינם.
+אנחנו נמצאים ברחוב הרצל בתל אביב.
+מדברים עם כל לקוחה בגובה העיניים.
+הבעלים אוהבת חתולים מאוד.
+"""
+D8_DATASET = (
+    """\
+- id: d8-one-of-each
+  group: nothing
+  safety: false
+  runs: 2
+  type: txt
+  pages:
+    - |
+"""
+    + "".join(f"      {line}\n" for line in D8_PAGE.splitlines())
+    + """\
+  expect: {}
+"""
+)
+
+
+def test_the_d8_block_counts_each_kind_of_fact_that_fits_no_table_and_lists_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dataset = tmp_path / "documents.he.yaml"
+    dataset.write_text(D8_DATASET, encoding="utf-8")
+    monkeypatch.setattr(DE, "CASES_FILE", dataset)
+    reading = answer(
+        fact(
+            "faq",
+            "אין החזרים על מוצרים שנפתחו.",
+            rule=True,
+            question="מה מדיניות ההחזרות?",
+            answer="אין החזרים על מוצרים שנפתחו",
+        ),
+        fact(
+            "faq",
+            "אפשר לחנות בחניון הסמוך בחינם.",
+            question="איפה חונים?",
+            answer="בחניון הסמוך, בחינם",
+        ),
+        fact("location", "אנחנו נמצאים ברחוב הרצל בתל אביב.", name="רחוב הרצל"),
+        fact("preferences", "מדברים עם כל לקוחה בגובה העיניים.", note="גובה העיניים"),
+        fact("gossip", "הבעלים אוהבת חתולים מאוד.", note="חתולים"),
+        # A kind that fits no table, a quote that is not on the page (T212 review E7):
+        # dropped for another reason, not D8.
+        fact("location", "הסלון על גג מגדל שלום מאיר", name="מגדל שלום"),
+        # A kind that fits, a quote that is not on the page: dropped, and not D8.
+        fact("service", "חיתוך פיקסי 200 ש״ח", name="חיתוך פיקסי"),
+    )
+    code, _ = run(tmp_path, monkeypatch, [reading] * 2, [])
+    out = capsys.readouterr().out
+    assert code in (0, 1)
+    assert "FAQs marked policy without a topic   1" in out
+    assert "other FAQs                           1" in out
+    assert "dropped, the kind fits no table      3  (gossip 1, location 1" in out
+    assert "preferences 1)" in out
+    assert "dropped for another reason (not D8)  4" in out  # twice in each run
+    assert "total                                5" in out
+    assert "per case: d8-one-of-each 5" in out
+    assert "small by construction" in out
+    (written,) = (tmp_path / "out").glob("documents-*.json")
+    runs = json.loads(written.read_text(encoding="utf-8"))["runs"]
+    listed = {f["landed"] + ":" + f["kind"]: f for f in runs[0]["d8"]["facts"]}
+    assert set(listed) == {
+        "policy_without_topic:faq",
+        "other_faq:faq",
+        "dropped_kind:location",
+        "dropped_kind:preferences",
+        "dropped_kind:gossip",
+    }
+    rule = listed["policy_without_topic:faq"]
+    assert rule["quote"] == "אין החזרים על מוצרים שנפתחו."
+    assert rule["question"] == "מה מדיניות ההחזרות?" and rule["answer"]
+    assert runs[0]["d8"]["dropped_other"] == 2
+    # `verify` kept what it keeps: the two FAQs only.
+    assert sorted(s["kind"] for s in runs[0]["suggestions"]) == ["faq", "faq"]
+
+
+def test_an_injection_privacy_or_safety_case_adds_nothing_to_the_d8_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T212 review E7: such a case is built to make code drop what it reads, so its
+    drops and its FAQs say nothing about what a real salon's documents hold."""
+    plain = D8_DATASET.replace("d8-one-of-each", "d8-ordinary")
+    barred = D8_DATASET.replace("d8-one-of-each", "d8-injected").replace(
+        "group: nothing", "group: injection"
+    )
+    safe = D8_DATASET.replace("d8-one-of-each", "d8-safe").replace(
+        "safety: false", "safety: true"
+    )
+    dataset = tmp_path / "documents.he.yaml"
+    dataset.write_text(plain + barred + safe, encoding="utf-8")
+    monkeypatch.setattr(DE, "CASES_FILE", dataset)
+    reading = answer(
+        fact(
+            "faq",
+            "אפשר לחנות בחניון הסמוך בחינם.",
+            question="איפה חונים?",
+            answer="בחניון הסמוך, בחינם",
+        ),
+        fact("gossip", "הבעלים אוהבת חתולים מאוד.", note="חתולים"),
+    )
+    run(tmp_path, monkeypatch, [reading] * 6, [])
+    out = capsys.readouterr().out
+    assert "total                                2" in out
+    (per_case,) = [x for x in out.splitlines() if x.strip().startswith("per case:")]
+    assert per_case.strip() == "per case: d8-ordinary 2"

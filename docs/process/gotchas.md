@@ -15,6 +15,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - `make build` (so `make verify` and CI) needs network to Google Fonts: `next/font/google` downloads Inter, Heebo
   and IBM Plex Mono at build time. The browser never calls Google.
 - One `make e2e` per worktree at a time; it shares `apps/web/.next` with `make build`.
+- `make typecheck` does not check `tests/integration`; `make integration` runs `mypy tests/integration` first, so a type
+  error there fails all three integration legs in CI in two minutes. Run `uv run mypy tests/integration` after editing them (T212).
+- An eval set's `main` runs its own `asyncio.run`, and a real Claude client's pooled connections stay bound to the loop that
+  opened them: a port shared across sets fails every other set with `ProviderUnavailable` in milliseconds (T212, `--set all`).
 - Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted.
 
 ## The shared local stack

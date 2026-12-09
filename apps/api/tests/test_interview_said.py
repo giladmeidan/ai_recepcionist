@@ -230,6 +230,90 @@ def test_a_none_and_the_sources_answer_are_kept_only_when_said() -> None:
     assert unsaid.has_sources is None
 
 
+PHONE_BACK = [
+    # T212: Haiku clipped the quote before the owner's "only WhatsApp" (the eval of
+    # 2026-12-08). A phone none is refused when the message names another number: the
+    # spellings of WhatsApp, a mobile, a cell; before or after the quote.
+    "אין לנו טלפון קווי, רק וואטסאפ",
+    "אין לנו טלפון, הלקוחות כותבים בוואטסאפ",
+    "אין לנו טלפון - ורק ווטסאפ",
+    "אין לנו קו קבוע, רק נייד",
+    "טלפון אין, הכל בווצאפ",
+    "אין טלפון, הכל בוואטסאף",
+    "אין טלפון אבל יש ווצפ",
+    "אין טלפון, רק וואצפ",
+    "אין טלפון, רק וואסטאפ",
+    "אין טלפון, רק וואטס-אפ",
+    "אין קו, יש לנו סלולרי",
+    "בנייד שלי אפשר להשיג אותנו, אין טלפון קבוע",
+    "הכל דרך הוואטסאפ, אין לנו טלפון",
+    "We have no landline, only WhatsApp",
+    "We have no phone, customers use whatsapp",
+    "We have no phone, customers use whats app",
+    "We have no phone, customers use what's app",
+    "We have no landline, just a mobile",
+    "We have no landline, only a cell",
+]
+# One contrast word at a time, none of them with WhatsApp in the row: the mobile alone
+# must be enough, and the word must not matter.
+PHONE_CONTRAST = [
+    "אין לנו טלפון קווי רק נייד",
+    "אין לנו טלפון קווי, יש רק נייד",
+    "אין לנו טלפון קווי, אבל יש נייד",
+    "אין לנו טלפון קווי, אלא נייד",
+    "אין לנו טלפון קווי, מלבד הנייד",
+    "אין לנו טלפון קווי, חוץ מהנייד",
+    "אין לנו טלפון קווי, פרט לנייד",
+    "אין לנו טלפון קווי, למעט הנייד",
+    "We have no landline, only a mobile",
+    "We have no landline, just a mobile",
+    "We have no landline, but we have a mobile",
+    "We have no landline, except a mobile",
+]
+# Nones that stand: plain, a new sentence, a channel that is itself denied, and every
+# other field whatever follows it.
+KEPT = [
+    ("phone", "אין לנו טלפון", "אין לנו טלפון"),
+    ("phone", "אין לנו טלפון", "אין לנו טלפון בכלל"),
+    ("phone", "אין לנו טלפון", "אין לנו טלפון ואין לנו וואטסאפ"),
+    ("phone", "אין לנו טלפון", "אין לנו טלפון, וגם אין וואטסאפ"),
+    ("phone", "We have no phone", "We have no phone"),
+    ("phone", "We have no phone", "We have no phone and no WhatsApp"),
+    ("website", "אין לנו אתר", "אין לנו אתר, אבל יש עמוד פייסבוק"),
+    ("website", "אין לנו אתר", "אין לנו אתר חוץ מעמוד פייסבוק"),
+    ("website", "אין לנו אתר", "אין לנו אתר, רק אינסטגרם"),
+    ("website", "אין לנו אתר", "אין לנו אתר, ההזמנות בוואטסאפ"),
+    ("website", "אין לנו אתר", "אין לנו אתר. אבל יש לנו אינסטגרם"),
+    ("website", "no website", "We have no website just yet"),
+    ("website", "no website", "We have no website, but we are on Instagram"),
+    ("website", "no website", "We have no website. But we have Instagram"),
+    ("email", "אין לנו מייל", "אין לנו מייל, רק טלפון"),
+    ("employee", "אין לי עובדים", "אין לי עובדים, רק אני"),
+]
+
+
+@pytest.mark.parametrize("message", PHONE_BACK + PHONE_CONTRAST)
+def test_a_phone_none_beside_another_number_is_refused(message: str) -> None:
+    # The quote is only the none's own clause, as Haiku clips it.
+    clauses = [c.strip() for c in message.replace(" - ", ", ").split(",")]
+    quote = next(c for c in clauses if "אין" in c or "no " in c.lower())
+    quote = quote.split(" רק")[0]
+    result = plan(
+        extraction(nones=[none("location", "phone", quote)]), message, empty()
+    )
+    assert result.nones == [] and result.refused == 1
+
+
+@pytest.mark.parametrize(("field", "quote", "message"), KEPT)
+def test_every_other_none_and_a_denied_channel_stay_nones(
+    field: str, quote: str, message: str
+) -> None:
+    kind = {"employee": "employee"}.get(field, "location")
+    given = none(kind, None if kind == "employee" else field, quote)
+    result = plan(extraction(nones=[given]), message, empty())
+    assert len(result.nones) == 1 and result.refused == 0
+
+
 def test_a_none_that_names_nothing_a_none_can_be_is_refused() -> None:
     brain = Brain(business_id=BUSINESS, services=[service("פן")])
     result = plan(
@@ -620,7 +704,7 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
     )
 
     assert (EXTRACT_VERSION, ASK_VERSION) == (
-        "interview-extract-v3",
+        "interview-extract-v5",
         "interview-ask-v6",
     )
     assert "business documents" in TOPICS[SOURCES_QUESTION]

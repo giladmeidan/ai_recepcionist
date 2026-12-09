@@ -10,13 +10,14 @@ nothing else. The data file's own rules are the unit tests'.
 import asyncio
 import importlib.util
 import re
+import subprocess
 import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 import pytest
@@ -894,3 +895,322 @@ async def test_make_demo_proposals_skips_what_the_brain_has_and_what_was_rejecte
         "where source = 'website' or source = 'file' group by status order by status"
     )
     assert statuses == ["approved 1", "proposed 13", "rejected 1"]
+
+
+# --- make demo-brain ------------------------------------------------------------------
+# T212: the Phase 2 demo's own account. The start-over removes that one account and its
+# businesses through the evals' `run_evals.remove_accounts`; here its SQL runs on the
+# throwaway database (never the shared one: the shared stack may hold the owner's real
+# `demo-brain` account), whose stubbed `auth.users` gets an `email` column.
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+BRAIN_EMAIL = "demo-brain@example.com"
+PHASE_1_EMAIL = "demo-salon@example.com"
+
+
+def load_named_script(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+demo_brain: Any = load_named_script("demo_brain")
+
+
+@pytest.fixture
+def run_evals(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """`run_evals` as the script's removal imports it (by name, from `scripts/`)."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    return importlib.import_module("run_evals")
+
+
+def accounts_and_businesses(target: Target) -> tuple[int, int]:
+    return (
+        int(target.sql("select count(*) from auth.users")[0]),
+        int(target.sql("select count(*) from public.businesses")[0]),
+    )
+
+
+async def run_brain(
+    args: list[str],
+    target: Target,
+    auth: FakeAuth,
+    user_id: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    **hooks: Any,
+) -> tuple[int, str]:
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")
+    monkeypatch.setattr(
+        demo_salon, "create_token_verifier", lambda _: FakeVerifier(user_id)
+    )
+    code = await asyncio.to_thread(
+        demo_brain.main,
+        args,
+        settings=target.settings,
+        transport=httpx.MockTransport(auth),
+        **hooks,
+    )
+    return int(code), capsys.readouterr().out
+
+
+async def test_make_demo_brain_makes_reuses_refuses_and_starts_over(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    run_evals: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    brain_user, phase_1_user = user_of(auth_users, 0), user_of(auth_users, 1)
+    monkeypatch.setattr(demo_salon, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sentinel-key-value")
+    # The real removal SQL, on the throwaway database.
+    monkeypatch.setattr(run_evals, "admin_sql", throwaway.sql)
+    throwaway.sql("alter table auth.users add column if not exists email text")
+    throwaway.sql(
+        f"update auth.users set email = '{BRAIN_EMAIL}' "
+        f"where id = '{brain_user.user_id}';"
+        f"update auth.users set email = '{PHASE_1_EMAIL}' "
+        f"where id = '{phase_1_user.user_id}'"
+    )
+    try:
+        # The Phase 1 demo salon, which must come through every run below.
+        await demo_salon.seed_salon(sessions, phase_1_user, demo_salon.load_demo())
+        phase_1_before = (accounts_and_businesses(throwaway), brain_bytes(throwaway))
+        assert phase_1_before[0] == (2, 1)
+        auth = FakeAuth(exists=False)
+        outputs: list[str] = []
+
+        # 1. No account: it is made; the sign-in and what to type are printed.
+        code, out = await run_brain(
+            [], throwaway, auth, brain_user.user_id, monkeypatch, capsys
+        )
+        outputs.append(out)
+        assert code == 0, out
+        assert auth.paths == ["/auth/v1/token", "/auth/v1/token", "/auth/v1/signup"]
+        for line in (
+            demo_brain.DEMO_EMAIL,
+            demo_brain.DEMO_PASSWORD,
+            demo_salon.WEB_ADDRESS,
+            "make start",
+            "dana-salon.example",
+            str(SCRIPTS.parent / "packages/eval-datasets/samples/dana-price-list.txt"),
+            "docs/runbooks/demo-phase-2.md",
+            "ANTHROPIC_API_KEY is set",
+            "has no business yet",
+        ):
+            assert line in out
+        assert accounts_and_businesses(throwaway) == (2, 1)  # nothing written
+
+        # 2. An account with no business: it only prints.
+        again = FakeAuth(exists=True)
+        code, out = await run_brain(
+            [], throwaway, again, brain_user.user_id, monkeypatch, capsys
+        )
+        outputs.append(out)
+        assert code == 0 and again.paths == ["/auth/v1/token"]
+        assert "Nothing to do" in out and accounts_and_businesses(throwaway) == (2, 1)
+
+        # 3. With a business: nothing is written, and the way to start over is said.
+        async with user_session_scope(sessions, brain_user) as session:
+            await create_business(session, brain_user, demo_salon.load_demo().business)
+        assert accounts_and_businesses(throwaway) == (2, 2)
+        removed: list[str] = []
+        code, out = await run_brain(
+            [],
+            throwaway,
+            FakeAuth(exists=True),
+            brain_user.user_id,
+            monkeypatch,
+            capsys,
+            remove=lambda: removed.append("called"),
+        )
+        outputs.append(out)
+        # Exit 1: the demo cannot start from an empty list (a wrapper must see it).
+        assert code == 1 and removed == []
+        assert "already has 1 business" in out and "make demo-brain FRESH=1" in out
+        assert accounts_and_businesses(throwaway) == (2, 2)
+
+        # 4. FRESH=1: this one account and its business go, then the account is made
+        # again; the Phase 1 account, its salon and its Brain are the same.
+        fresh_auth = FakeAuth(exists=True)
+
+        def remove() -> None:
+            demo_brain.remove_account()
+            fresh_auth.exists = False  # Auth's side of the same removal
+
+        code, out = await run_brain(
+            ["--fresh"],
+            throwaway,
+            fresh_auth,
+            brain_user.user_id,
+            monkeypatch,
+            capsys,
+            remove=remove,
+            docker_check=lambda: None,
+        )
+        outputs.append(out)
+        assert code == 0, out
+        assert fresh_auth.paths == [
+            "/auth/v1/token",
+            "/auth/v1/token",
+            "/auth/v1/signup",
+        ]
+        assert "has no business yet" in out
+        assert accounts_and_businesses(throwaway) == (
+            1,
+            1,
+        )  # one account, one salon less
+        assert throwaway.sql("select email from auth.users") == [PHASE_1_EMAIL]
+        assert (accounts_and_businesses(throwaway)[1], brain_bytes(throwaway)) == (
+            phase_1_before[0][1],
+            phase_1_before[1],
+        )
+        # The key is a yes or a no, never a value, in every run.
+        assert all("sentinel-key-value" not in text for text in outputs)
+    finally:
+        # The throwaway database outlives this test: put its user rows back.
+        throwaway.sql(
+            f"insert into auth.users (id) values ('{brain_user.user_id}') "
+            "on conflict do nothing"
+        )
+        throwaway.sql("update auth.users set email = null")
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_make_demo_brain_refuses_a_stack_that_is_not_local_and_removes_nothing(
+    fresh: bool,
+    throwaway: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never(*_: Any, **__: Any) -> None:
+        raise AssertionError("something was reached after the refusal")
+
+    def refuse_to_answer(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("something was sent after the refusal")
+
+    monkeypatch.setattr(demo_brain, "create_engine", never)
+    monkeypatch.setattr(demo_salon, "publishable_key", never)
+    remote = throwaway.settings.model_copy(
+        update={"supabase_url": "https://abcd.supabase.co"}
+    )
+    code = demo_brain.main(
+        ["--fresh"] if fresh else [],
+        settings=remote,
+        transport=httpx.MockTransport(refuse_to_answer),
+        remove=never,
+        docker_check=never,
+    )
+    out = capsys.readouterr().out
+    assert code == 2 and "Nothing was done" in out
+    assert demo_brain.DEMO_PASSWORD not in out
+
+
+def test_make_demo_brain_fresh_refuses_a_docker_that_is_not_this_computers(
+    throwaway: Target,
+    run_evals: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never(*_: Any, **__: Any) -> NoReturn:
+        raise AssertionError("something was reached after the refusal")
+
+    monkeypatch.setenv("DOCKER_HOST", "tcp://10.0.0.5:2375")
+    monkeypatch.setattr(run_evals, "admin_sql", never)
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    code = demo_brain.main(
+        ["--fresh"],
+        settings=throwaway.settings,
+        transport=httpx.MockTransport(never),
+        remove=never,
+    )
+    out = capsys.readouterr().out
+    assert code == 2 and "DOCKER_HOST" in out and "Nothing was done" in out
+
+
+async def test_make_demo_brain_fresh_checks_the_tables_before_it_removes_anything(
+    throwaway: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T212 review Q6: the order is the tables check, then the removal."""
+
+    async def no_tables(_: Any) -> None:
+        raise demo_salon.DemoError("The Brain tables are not on this database.")
+
+    def never() -> None:
+        raise AssertionError("the account was removed before the tables were checked")
+
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(demo_salon, "check_database", no_tables)
+    code = await asyncio.to_thread(
+        demo_brain.main,
+        ["--fresh"],
+        settings=throwaway.settings,
+        transport=httpx.MockTransport(lambda r: httpx.Response(500)),
+        remove=never,
+        docker_check=lambda: None,
+    )
+    out = capsys.readouterr().out
+    assert code == 1 and "tables are not on this database" in out
+
+
+async def test_make_demo_brain_fresh_that_cannot_remove_stops_and_signs_nothing_up(
+    throwaway: Target,
+    run_evals: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def cannot(_: str) -> list[str]:
+        raise run_evals.EvalError("Could not remove the throwaway account.")
+
+    monkeypatch.setattr(run_evals, "admin_sql", cannot)
+    auth = FakeAuth(exists=True)
+    code, out = await run_brain(
+        ["--fresh"],
+        throwaway,
+        auth,
+        uuid.uuid4(),
+        monkeypatch,
+        capsys,
+        docker_check=lambda: None,
+    )
+    assert code == 1 and "Could not remove the demo-brain account" in out
+    assert "Nothing else was changed" in out
+    assert auth.paths == []  # no sign-in, no sign-up: it stopped at the removal
+
+
+@pytest.mark.parametrize(
+    ("args", "fresh"),
+    [
+        ("", False),
+        ("FRESH=1", True),
+        ("FRESH=", False),
+        ("FRESH=0", False),
+        ("FRESH=yes", False),
+    ],
+)
+def test_make_demo_brain_passes_fresh_only_for_fresh_one(
+    args: str, fresh: bool
+) -> None:
+    root = SCRIPTS.parent
+    done = subprocess.run(
+        ["make", "-n", "demo-brain", *args.split()],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    command = [x for x in done.stdout.splitlines() if "demo_brain.py" in x]
+    assert len(command) == 1
+    assert command[0].rstrip().endswith("--fresh") == fresh

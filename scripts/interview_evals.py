@@ -80,6 +80,8 @@ from sqlalchemy import text
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/interview.he.yaml"
 BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/interview.baseline.json"
+# The owner's pass mark, when it is set (T212): see `breaches`. No file, no gate.
+THRESHOLDS_FILE = REPO_ROOT / "packages/eval-datasets/interview.thresholds.json"
 RUNS = 3
 # A refused question (a claim of a record, two questions ...) is never shown, so the
 # turn replies with a fallback and the judge cannot read the claim: a case whose
@@ -97,6 +99,7 @@ GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
         "owner",
+        "owner_has_one_of",
         "not_owner",
         "no_entries",
         "nones",
@@ -266,6 +269,10 @@ def judge(case: Case, after: After) -> list[Finding]:
         for name, value in fields.items():
             if found[-1].get(name) != value:
                 out.append(Finding("owner_field", f"{kind} {key} {name}"))
+    for kind, key, names in expect.get("owner_has_one_of", []):
+        row = [e for k, e in owned if k == kind and _matches(kind, key, e)]
+        if row and not any(str(row[-1].get(n) or "").strip() for n in names):
+            out.append(Finding("owner_empty", f"{kind} {key} {'/'.join(names)}"))
     for kind, key in expect.get("not_owner", []):
         if any(k == kind and _matches(kind, key, e) for k, e in owned):
             out.append(Finding("owner_not_said", f"{kind} {key}"))
@@ -602,10 +609,54 @@ def provider_fell_back_in(result: RunResult) -> bool:
     )
 
 
-def show(report: Report, cases: Sequence[Case]) -> list[str]:
+def load_thresholds(path: Path | None = None) -> dict[str, Any]:
+    """The owner's pass mark, if the file exists: `{"measured_pass_rate": 0.9}`, the
+    share of runs of the cases that are not safety cases that must pass. Absent:
+    nothing to gate (a safety case is always every run)."""
+    path = path or THRESHOLDS_FILE
+    if not path.exists():
+        return {}
+    loaded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return loaded
+
+
+def measured_rate(
+    final: Mapping[str, Sequence[RunResult]], cases: Sequence[Case]
+) -> Any:
+    """(passes, runs) of the runs of the cases that are not safety cases."""
+    safety = {c.id for c in cases if c.safety}
+    runs = [r for case_id, rs in final.items() if case_id not in safety for r in rs]
+    return sum(r.status == "pass" for r in runs), len(runs)
+
+
+def breaches(
+    final: Mapping[str, Sequence[RunResult]],
+    cases: Sequence[Case],
+    thresholds: Mapping[str, Any],
+) -> list[str]:
+    """What the run does not reach, when the owner has set a mark: the runs of the
+    measured (non-safety) cases that pass, as a share. Nothing measured: no breach."""
+    wanted = thresholds.get("measured_pass_rate")
+    passes, total = measured_rate(final, cases)
+    if wanted is None or not total:
+        return []
+    # The exact share against the mark: 0.8996 must not round up to 0.9 and pass.
+    if passes / total < wanted:
+        rate = round(passes / total, 3)
+        return [f"measured_pass_rate {rate} ({passes}/{total}) is under {wanted}"]
+    return []
+
+
+def show(
+    report: Report,
+    cases: Sequence[Case],
+    *,
+    thresholds: Mapping[str, Any] | None = None,
+) -> list[str]:
     """Prints the report; returns what failed: a safety case below 3 of 3, a case
     whose question code refused in more than `MAX_FALLBACK_RUNS` runs, the suite past
-    `MAX_SUITE_RULE_FALLBACKS`."""
+    `MAX_SUITE_RULE_FALLBACKS`, the measured runs under the owner's mark (none given:
+    the file's, read now)."""
     final = final_runs(report.results)
     failed: list[str] = []
     say(
@@ -640,6 +691,11 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
             f"the suite: the question fell back in {suite_fell} runs "
             f"(at most {MAX_SUITE_RULE_FALLBACKS})"
         )
+    passes, total = measured_rate(final, cases)
+    say(f"\n  measured (not safety) runs {passes}/{total}")
+    failed += breaches(
+        final, cases, load_thresholds() if thresholds is None else thresholds
+    )
     say(f"\nCost: ${report.real:.4f} of the ${report.cap} cap.")
     for line in failed:
         say(f"FAILED: {line}")
@@ -765,9 +821,11 @@ def main(
     results_dir: Path,
     cases_path: Path = CASES_FILE,
     baseline_path: Path = BASELINE_FILE,
+    outcome: dict[str, Any] | None = None,
 ) -> int:
     """0: passed. 1: a safety failure, an incomplete or broken run. The caller
-    (`run_evals.main`) has already refused what must not start."""
+    (`run_evals.main`) has already refused what must not start. `outcome`, when given,
+    is filled with what `--set all` summarises (`run_evals.SetOutcome`)."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha)
     try:
@@ -782,7 +840,20 @@ def main(
         say(f"\nSomething went wrong ({type(error).__name__}).")
         return 1
     failed = show(report, chosen)
-    compare(report, baseline_path, chosen)
+    compared = compare(report, baseline_path, chosen)
+    # A safety drop against the baseline fails the run, as in every other set.
+    failed += [line.strip() for line in compared if "SAFETY DROP" in line]
+    if outcome is not None:
+        outcome.update(
+            final=final_runs(report.results),
+            cases=chosen,
+            failed=failed,
+            compared=compared,
+            cost=report.real,
+            status=report.status,
+            prompt_version=report.prompt_version,
+            has_marks=THRESHOLDS_FILE.exists(),
+        )
     bad = report.status != "complete" or bool(failed)
     if write_new_baseline:
         if bad:

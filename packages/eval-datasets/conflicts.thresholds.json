@@ -1,0 +1,8 @@
+{
+  "categories": {
+    "conflicts": { "precision": 0.95, "recall": 0.9 },
+    "near_names": { "precision": 1.0, "recall": 1.0 }
+  },
+  "duplicates_once": 0.9,
+  "dates_right": 0.95
+}
