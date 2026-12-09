@@ -50,6 +50,7 @@ from aibos_api.modules.llm import (
     load_llm_settings,
 )
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.said import claims_a_record
@@ -108,9 +109,16 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
 class Heard:
     def __init__(self) -> None:
         self.texts: list[str] = []
+        self.recorded: list[InterviewRecorded] = []
+        self.order: list[str] = []
 
     async def partial(self, text: str) -> None:
         self.texts.append(text)
+        self.order.append("partial")
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        self.recorded.append(counts)
+        self.order.append("recorded")
 
 
 class Salon:
@@ -175,6 +183,9 @@ def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
         assert turn.fallback is None, turn.fallback  # the question was shown
         assert turn.reply is not None and not claims_a_record(turn.reply), turn.reply
         assert heard.texts and heard.texts[-1] == turn.reply
+        # T224: told once, first, with the ending's own count of Brain rows.
+        assert heard.order[0] == "recorded" and heard.order.count("recorded") == 1
+        assert heard.recorded[0].changes == len(turn.changes)
     nothing, place, prices, deposit = turns
     assert salon.rows(
         "select kind || '.' || field from public.brain_nones where business_id = :b"

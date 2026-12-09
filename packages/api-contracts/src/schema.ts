@@ -1539,7 +1539,7 @@ export interface components {
          * InterviewEvent
          * @description The schema of every event of the stream.
          */
-        InterviewEvent: components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
+        InterviewEvent: components["schemas"]["InterviewRecorded"] | components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
         /** InterviewFailed */
         InterviewFailed: {
             turn: components["schemas"]["InterviewTurn"];
@@ -1573,6 +1573,28 @@ export interface components {
              * @enum {string}
              */
             type: "partial";
+        };
+        /**
+         * InterviewRecorded
+         * @description What the answer's write committed, as counts: `changes` is the number of Brain
+         *     changes (the `done` turn's `changes`), `nones` the "has none" notes, `suggestions`
+         *     the facts left for review, `refused` what the checks turned away. Never a word the
+         *     owner said.
+         */
+        InterviewRecorded: {
+            /** Changes */
+            changes: number;
+            /** Nones */
+            nones: number;
+            /** Refused */
+            refused: number;
+            /** Suggestions */
+            suggestions: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "recorded";
         };
         /**
          * InterviewTurn
@@ -5039,7 +5061,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn. */
+            /** @description A stream of server-sent events: `recorded` (counts of what the answer wrote, once), `partial` (the question so far), then one `done` or `failed` with the stored turn. */
             200: {
                 headers: {
                     [name: string]: unknown;

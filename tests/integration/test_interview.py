@@ -39,6 +39,7 @@ from aibos_api.modules.llm import (
     ScriptedLLM,
     scripted_reply,
 )
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
@@ -370,8 +371,10 @@ async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_tex
     rig: Rig, caplog: pytest.LogCaptureFixture, script: list[Any], code: str
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    turn = await rig.turn(PRICE, *script)
+    heard = Heard()
+    turn = await rig.turn(PRICE, *script, sink=heard)
     assert (turn.state, turn.failure_code, turn.reply) == ("failed", code, None)
+    assert heard.order == []  # nothing was recorded: no `recorded` event (T224)
     assert rig.messages() == [f"owner_message|{PRICE}|", f"turn_failed||{code}"]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged
@@ -384,9 +387,16 @@ async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_tex
 class Heard:
     def __init__(self) -> None:
         self.texts: list[str] = []
+        self.recorded: list[InterviewRecorded] = []
+        self.order: list[str] = []  # "recorded" and "partial", as they came
 
     async def partial(self, text: str) -> None:
         self.texts.append(text)
+        self.order.append("partial")
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        self.recorded.append(counts)
+        self.order.append("recorded")
 
 
 @pytest.mark.parametrize(
@@ -418,6 +428,8 @@ async def test_a_refused_question_falls_back_and_keeps_the_answer(
     assert rig.salon.rows("services") != []
     assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
     assert not any("קיבלנו" in t or t.count("?") > 1 for t in heard.texts)
+    # The answer is in, so it was told once, whatever became of the question.
+    assert [(r.changes, r.nones, r.suggestions) for r in heard.recorded] == [(1, 0, 0)]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged and "קיבלנו" not in logged
     view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
@@ -484,6 +496,38 @@ async def test_a_refused_fact_is_counted_and_the_turn_still_replies(rig: Rig) ->
     turn = await rig.turn("ביטול. בשני", extracted([bad, late, DEPOSIT_FACT]), asked())
     assert turn.state == "replied" and turn.refused >= 1
     assert turn.changes == [] and rig.salon.rows("policies") == []
+
+
+async def test_recorded_comes_once_after_the_write_and_before_the_first_partial(
+    rig: Rig,
+) -> None:
+    """T224: the counts the page shows as "רשמתי N פרטים", the same as the ending's."""
+    heard = Heard()
+    turn = await rig.turn(
+        PRICE + ". אין לנו אתר",
+        extracted([PRICE_FACT], [NO_SITE]),
+        asked(text="באיזו עיר נמצא הסלון?"),
+        sink=heard,
+    )
+    assert turn.state == "replied"
+    assert len(heard.recorded) == 1
+    (counts,) = heard.recorded
+    assert counts.changes == len(turn.changes) == 1
+    assert counts.nones == len(turn.nones) and counts.refused == turn.refused
+    assert counts.suggestions == turn.suggestions
+    assert heard.order[0] == "recorded" and "partial" in heard.order
+    assert heard.order.count("recorded") == 1
+    # Told after the commit: the rows are there when the page hears it.
+    assert rig.salon.rows("services") != []
+
+
+async def test_a_turn_that_records_nothing_still_says_so_once(rig: Rig) -> None:
+    heard = Heard()
+    await rig.turn("שלום", extracted(), asked(), sink=heard)
+    assert [(r.changes, r.nones, r.suggestions, r.refused) for r in heard.recorded] == [
+        (0, 0, 0, 0)
+    ]
+    assert heard.order[0] == "recorded"
 
 
 async def test_a_pick_outside_the_candidates_falls_back_to_the_first(rig: Rig) -> None:
@@ -624,9 +668,17 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
             events = parse(answer.text)
             assert events[-1][0] == "done"
             assert events[-1][1]["turn"]["changes"][0]["quote"] == "תספורת נשים 120"
-            assert [e for e, _ in events[:-1]] and all(
-                e == "partial" for e, _ in events[:-1]
-            )
+            kinds = [e for e, _ in events]
+            assert kinds[0] == "recorded" and kinds.count("recorded") == 1
+            assert events[0][1]["changes"] == 1
+            assert events[0][1] == {
+                "type": "recorded",
+                "changes": 1,
+                "nones": 0,
+                "suggestions": 0,
+                "refused": 0,
+            }
+            assert all(e == "partial" for e in kinds[1:-1]) and kinds[1:-1]
             assert events[-2][1]["text"] == "תודה! באיזו עיר נמצא הסלון?"
             view = (await mine.call("GET", MESSAGES, ok=200)).json()
             assert view["turns"][0]["reply"] == "תודה! באיזו עיר נמצא הסלון?"

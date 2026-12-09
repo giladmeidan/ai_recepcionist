@@ -75,6 +75,7 @@ from aibos_api.modules.llm import (
     persisting_sinks,
 )
 from aibos_api.modules.onboarding import messages
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.inferred import suggest_inferred
 from aibos_api.modules.onboarding.messages import (
     BegunTurn,
@@ -121,6 +122,10 @@ class TurnSink(Protocol):
     """Who hears the reply's text as it is written. The core never knows who."""
 
     async def partial(self, text: str) -> None: ...
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        """The answer is written and committed (T224): counts only, once, before the
+        question is asked; never called when the extraction failed."""
 
 
 class TurnClosed(Exception):
@@ -246,6 +251,14 @@ class _Done:
     none_ids: list[uuid.UUID] = field(default_factory=list)
     suggestion_ids: list[uuid.UUID] = field(default_factory=list)
     refused: int = 0
+
+    def counts(self) -> InterviewRecorded:
+        return InterviewRecorded(
+            changes=len(self.change_ids),
+            nones=len(self.none_ids),
+            suggestions=len(self.suggestion_ids),
+            refused=self.refused,
+        )
 
     def ending(
         self,
@@ -480,6 +493,8 @@ async def finish_turn(
         if loop.time() >= ends_at:
             raise TimeoutError
         await _write_whole(scope, turn, said, done)
+        if sink is not None:
+            await sink.recorded(done.counts())
         async with asyncio.timeout_at(ends_at):
             asking = await _asking(scope, turn, said, done)
     except asyncio.CancelledError:

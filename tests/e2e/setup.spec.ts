@@ -190,6 +190,29 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   // One question stands: the stored one, and no question of the catalog after it.
   await expect(view.chat.locator("li").last()).not.toContainText(he("Catalog.location.city.hint"));
 
+  // T224, the thinking stages: an answer that records nothing says so, then prepares the next question (the scripted
+  // model waits 3 s on "לאט" before its first words); one that records a detail says how many. A reload in the middle
+  // has one generic line until the turn ends, and then the question. A failed turn (above) showed none of them.
+  await expect(view.chat).not.toContainText(s("chapters.stage.preparing"));
+  await view.composer.fill("לאט");
+  await view.composer.press("Enter");
+  await expect(view.chat).toContainText(s("chapters.stage.nothing"));
+  await expect(view.chat).toContainText(s("chapters.stage.preparing"));
+  await expect(view.said.filter({ hasText: s("chapters.stage.nothing") })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: s("send") })).toBeVisible();
+  await expect(view.chat).not.toContainText(s("chapters.stage.preparing"));
+  await view.composer.fill("לאט, תספורת נשים 140");
+  await view.composer.press("Enter");
+  await expect(view.chat).toContainText(s("chapters.stage.recorded", { count: "1" }));
+  await expect(view.chat).toContainText(s("chapters.stage.preparing"));
+  await page.reload();
+  await expect(view.chat).toContainText(s("chapters.stage.working"));
+  await expect(view.chat).not.toContainText(s("chapters.stage.reading"));
+  await expect(view.chat).not.toContainText(s("chapters.stage.preparing"));
+  await expect(page.getByRole("button", { name: s("send") })).toBeVisible();
+  await expect(view.chat).not.toContainText(s("chapters.stage.working"));
+  await expect(view.echoes.last()).toContainText("תספורת נשים");
+
   // The API refusing a send (503): the message is not lost, it is back in the composer, which has the focus.
   await page.goto(`${webDownUrl}/businesses/${id}/setup`);
   const down = screen(page);

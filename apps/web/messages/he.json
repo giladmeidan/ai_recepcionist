@@ -836,6 +836,15 @@
     "sending": "שולחים…",
     "writing": "סוכן ההקמה כותב…",
     "waiting": "ממתינים לתשובה…",
+    "chapters": {
+      "stage": {
+        "reading": "קורא את התשובה",
+        "recorded": "{count, plural, one {רשמתי פרט אחד} other {רשמתי # פרטים}}",
+        "nothing": "לא מצאתי פרט לרשום",
+        "preparing": "מכין את השאלה הבאה",
+        "working": "עובד על התשובה…"
+      }
+    },
     "tryAgain": "נסו שוב",
     "echo": {
       "title": "נרשם במוח העסקי",

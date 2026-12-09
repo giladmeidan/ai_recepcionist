@@ -1410,11 +1410,15 @@
           "mapping": {
             "done": "#/components/schemas/InterviewDone",
             "failed": "#/components/schemas/InterviewFailed",
-            "partial": "#/components/schemas/InterviewPartial"
+            "partial": "#/components/schemas/InterviewPartial",
+            "recorded": "#/components/schemas/InterviewRecorded"
           },
           "propertyName": "type"
         },
         "oneOf": [
+          {
+            "$ref": "#/components/schemas/InterviewRecorded"
+          },
           {
             "$ref": "#/components/schemas/InterviewPartial"
           },
@@ -1485,6 +1489,46 @@
           "text"
         ],
         "title": "InterviewPartial",
+        "type": "object"
+      },
+      "InterviewRecorded": {
+        "additionalProperties": false,
+        "description": "What the answer's write committed, as counts: `changes` is the number of Brain\nchanges (the `done` turn's `changes`), `nones` the \"has none\" notes, `suggestions`\nthe facts left for review, `refused` what the checks turned away. Never a word the\nowner said.",
+        "properties": {
+          "changes": {
+            "minimum": 0.0,
+            "title": "Changes",
+            "type": "integer"
+          },
+          "nones": {
+            "minimum": 0.0,
+            "title": "Nones",
+            "type": "integer"
+          },
+          "refused": {
+            "minimum": 0.0,
+            "title": "Refused",
+            "type": "integer"
+          },
+          "suggestions": {
+            "minimum": 0.0,
+            "title": "Suggestions",
+            "type": "integer"
+          },
+          "type": {
+            "const": "recorded",
+            "default": "recorded",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changes",
+          "nones",
+          "suggestions",
+          "refused"
+        ],
+        "title": "InterviewRecorded",
         "type": "object"
       },
       "InterviewTurn": {
@@ -8304,7 +8348,7 @@
                 }
               }
             },
-            "description": "A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn."
+            "description": "A stream of server-sent events: `recorded` (counts of what the answer wrote, once), `partial` (the question so far), then one `done` or `failed` with the stored turn."
           },
           "401": {
             "content": {

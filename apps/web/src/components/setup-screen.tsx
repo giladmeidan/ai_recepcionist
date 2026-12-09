@@ -27,6 +27,7 @@ import {
   keyFor,
   parseInterviewEvent,
   reduce,
+  recordedCount,
   type InterviewEvent,
   type InterviewTurn,
   type Refused,
@@ -64,7 +65,9 @@ import {
   ReadinessPanel,
   ReadyMissing,
   Stepper,
+  ThinkingStages,
   useCatalog,
+  WorkingLine,
   Why,
   type UndoSlot,
 } from "./setup-parts";
@@ -251,7 +254,11 @@ export function SetupScreen(props: SetupScreenProps) {
       dispatch(action);
       // A turn that ended changed the Brain: the panel follows, and the open question is its own until the
       // server's is read.
-      if (action.type === "event" && action.event.type !== "partial") {
+      // (`partial` and `recorded` are stages of a running turn, never its end.)
+      if (
+        action.type === "event" &&
+        (action.event.type === "done" || action.event.type === "failed")
+      ) {
         const ended = action.event.turn;
         setQuestion((before) => questionAfter(ended, before));
         void readSetupAction(form(locale, businessId))
@@ -331,6 +338,17 @@ export function SetupScreen(props: SetupScreenProps) {
   if (heard !== state.announcement) {
     setHeard(state.announcement);
     if (state.announcement !== null) say(turnText(state.announcement.turn));
+  }
+
+  // The stage "recorded" of a running turn is read out once, politely (T224); the other stages only show.
+  const recordedNow = state.pending?.recorded ?? null;
+  const [heardRecorded, setHeardRecorded] = useState(recordedNow);
+  if (heardRecorded !== recordedNow) {
+    setHeardRecorded(recordedNow);
+    if (recordedNow !== null) {
+      const count = recordedCount(recordedNow);
+      say(count > 0 ? t("chapters.stage.recorded", { count }) : t("chapters.stage.nothing"));
+    }
   }
 
   useEffect(() => {
@@ -672,7 +690,7 @@ export function SetupScreen(props: SetupScreenProps) {
                   )}
                   {turn.state === "running" && (
                     <AgentBubble>
-                      <p className="text-muted-foreground">{t("waiting")}</p>
+                      <WorkingLine />
                     </AgentBubble>
                   )}
                 </li>
@@ -683,7 +701,7 @@ export function SetupScreen(props: SetupScreenProps) {
                 <OwnerBubble text={state.pending.text} />
                 <AgentBubble>
                   {state.pending.partial === "" ? (
-                    <p className="text-muted-foreground">{t("writing")}</p>
+                    <ThinkingStages recorded={state.pending.recorded} />
                   ) : (
                     <p dir="auto" className="whitespace-pre-line wrap-anywhere">
                       {state.pending.partial}

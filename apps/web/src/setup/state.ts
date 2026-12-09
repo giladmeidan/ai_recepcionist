@@ -10,7 +10,21 @@ type Schemas = components["schemas"];
 export type InterviewTurn = Schemas["InterviewTurn"];
 export type InterviewEvent = Schemas["InterviewEvent"];
 
-export type Pending = { key: string; text: string; partial: string; before: number };
+export type Recorded = Schemas["InterviewRecorded"];
+
+// `recorded`: what the answer wrote, once its write committed (T224); null until then. It moves the bubble's stage and
+// ends nothing.
+export type Pending = {
+  key: string;
+  text: string;
+  partial: string;
+  before: number;
+  recorded: Recorded | null;
+};
+
+// The details the screen says it wrote ("רשמתי N פרטים"): the changes and the "has none" notes, as the finished turn's
+// own announcement counts them.
+export const recordedCount = (recorded: Recorded): number => recorded.changes + recorded.nones;
 
 // A message that was not answered and not stored: its text and key stay ("try again" sends this text, with this
 // key when `reuse`), and its text goes back into an empty composer.
@@ -104,13 +118,22 @@ export function reduce(state: State, action: Action): State {
       if (state.chat !== action.chat) return state;
       return {
         ...state,
-        pending: { key: action.key, text: action.text, partial: "", before: state.turns.length },
+        pending: {
+          key: action.key,
+          text: action.text,
+          partial: "",
+          before: state.turns.length,
+          recorded: null,
+        },
         notice: null,
         draft: state.draft.trim() === action.text ? "" : state.draft,
       };
     case "event": {
       if (state.pending === null || !mine(state, action.chat, action.key)) return state;
       const { event } = action;
+      if (event.type === "recorded") {
+        return { ...state, pending: { ...state.pending, recorded: event } };
+      }
       if (event.type === "partial") {
         return { ...state, pending: { ...state.pending, partial: event.text } };
       }
@@ -156,6 +179,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isCount(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 function isTurn(value: unknown): value is InterviewTurn {
   return (
     isRecord(value) &&
@@ -178,6 +205,10 @@ export function parseInterviewEvent(event: string, data: string): InterviewEvent
   switch (event) {
     case "partial":
       return typeof value.text === "string" ? (value as InterviewEvent) : null;
+    case "recorded":
+      return ["changes", "nones", "suggestions", "refused"].every((name) => isCount(value[name]))
+        ? (value as InterviewEvent)
+        : null;
     case "done":
     case "failed":
       return isTurn(value.turn) ? (value as InterviewEvent) : null;

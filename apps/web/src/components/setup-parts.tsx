@@ -18,7 +18,7 @@ import {
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
-import type { InterviewTurn } from "../setup/state";
+import { recordedCount, type InterviewTurn, type Recorded } from "../setup/state";
 import {
   AgentBubble as ChatAgentBubble,
   OwnerBubble as ChatOwnerBubble,
@@ -121,6 +121,71 @@ export function Stepper({ state }: { state: OnboardingState }) {
 export function AgentBubble({ children }: { children: React.ReactNode }) {
   const t = useTranslations("Setup");
   return <ChatAgentBubble name={t("agent")}>{children}</ChatAgentBubble>;
+}
+
+// The thinking bubble's lines (T224). A stage that is going on has a spinner (still under prefers-reduced-motion); one
+// that is over has a tick. The words say it all, so both marks are for the eye only.
+function StageMark({ over }: { over: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={over ? "size-4 shrink-0 text-brand" : "size-4 shrink-0 motion-safe:animate-spin"}
+    >
+      {over ? (
+        <path d="M3 8.5l3.2 3.2L13 5" />
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6" className="opacity-25" />
+          <path d="M14 8a6 6 0 0 0-6-6" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function StageLine({ over, children }: { over: boolean; children: React.ReactNode }) {
+  return (
+    <li className={cn("flex items-center gap-2", over ? "text-muted-foreground" : "")}>
+      <StageMark over={over} />
+      <span>{children}</span>
+    </li>
+  );
+}
+
+// A turn this page sent: reading the answer, until the API says it recorded it; then what it recorded, and the next
+// question being prepared, until the question's first words come (and the bubble shows them instead).
+export function ThinkingStages({ recorded }: { recorded: Recorded | null }) {
+  const t = useTranslations("Setup.chapters.stage");
+  if (recorded === null) {
+    return (
+      <ul className="flex flex-col gap-1">
+        <StageLine over={false}>{t("reading")}</StageLine>
+      </ul>
+    );
+  }
+  const count = recordedCount(recorded);
+  return (
+    <ul className="flex flex-col gap-1">
+      <StageLine over>{count > 0 ? t("recorded", { count }) : t("nothing")}</StageLine>
+      <StageLine over={false}>{t("preparing")}</StageLine>
+    </ul>
+  );
+}
+
+// A turn running that this page did not send (a reload in the middle, another tab): the stage is not known.
+export function WorkingLine() {
+  const t = useTranslations("Setup.chapters.stage");
+  return (
+    <ul className="flex flex-col gap-1">
+      <StageLine over={false}>{t("working")}</StageLine>
+    </ul>
+  );
 }
 
 export function OwnerBubble({ text }: { text: string }) {

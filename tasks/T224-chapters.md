@@ -115,6 +115,14 @@ merges as drafts. D1–D4 and question 5 stand as defaults. The moves read uses 
 
 ## Build log — written by `builder`
 
+**Step 1 (thinking stages), built; two of its test layers not run (see below).**
+- API: `InterviewRecorded {changes, nones, suggestions, refused}` (counts only) in `events.py`; `TurnSink.recorded`; `finish_turn` sends it once, after `_write_whole` commits and before `_asking` (none when extraction or its write fails); `_ChannelSink` puts it on the stream. No request to the model changed, so the cassette replay is expected to stay byte-for-byte (not run, see below). Contracts regenerated.
+- Web: `parseInterviewEvent` + reducer (`Pending.recorded`), `deps.dispatch` ends a turn only on `done`/`failed`; the bubble shows "קורא את התשובה", then a ticked "רשמתי N פרטים"/"לא מצאתי פרט לרשום" over a spinning "מכין את השאלה הבאה", then the streamed question; a turn running after a reload shows "עובד על התשובה…". One polite announcement at the recorded stage. Spinner is `motion-safe:animate-spin`. Keys `Setup.chapters.stage.*` in he and en (`recorded` is an ICU plural: one/other).
+- Decisions: N in "רשמתי N פרטים" is `changes + nones`, as the finished turn's own announcement counts it. `Setup.writing`/`Setup.waiting` stay in the catalogues, now unused (add-only).
+- e2e support: `chat_api.py` waits 3 s before the ask's first piece on an owner text with "לאט"; `support/messages.ts` `msg()` now fills a one/other ICU plural (the e2e `s()` helper needs it). The e2e case is inside the existing setup test (the two sign-up limit): "לאט" alone (nothing recorded), then "לאט, תספורת נשים 140" with a reload mid-turn.
+- Ran: `pytest apps/api/tests` 2280 passed, 1 skipped; `pnpm vitest run` (all) 3869 passed; `make lint`, `make typecheck`, `make contract-check`, `make imports` green.
+- NOT RUN: `tests/integration/test_interview.py` and `test_interview_cassettes.py` (new event-order tests written), and the e2e case. The worktree has no `.env` and `make up` was refused by the permission classifier here, so no `DATABASE_URL`. They need `make up` in this worktree, then `env -u LLM_RECORD uv run pytest tests/integration/test_interview.py tests/integration/test_interview_cassettes.py` and `uv run python tests/e2e/support/throwaway_run.py "-g setup"`.
+
 ---
 
 ## Review — one round

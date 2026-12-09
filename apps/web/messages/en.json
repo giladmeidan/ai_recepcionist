@@ -836,6 +836,15 @@
     "sending": "Sending…",
     "writing": "The setup agent is writing…",
     "waiting": "Waiting for the answer…",
+    "chapters": {
+      "stage": {
+        "reading": "Reading your answer",
+        "recorded": "{count, plural, one {Recorded one detail} other {Recorded # details}}",
+        "nothing": "Found nothing to record",
+        "preparing": "Preparing the next question",
+        "working": "Working on your answer…"
+      }
+    },
     "tryAgain": "Try again",
     "echo": {
       "title": "Recorded in the Business Brain",

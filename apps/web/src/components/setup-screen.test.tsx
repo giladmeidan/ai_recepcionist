@@ -16,6 +16,7 @@ vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 vi.mock("../business/publish-action", () => ({ publishAction: vi.fn() }));
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
+import { ThinkingStages } from "./setup-parts";
 
 const CHANGE = "22222222-2222-4222-8222-222222222222";
 const NONE = "33333333-3333-4333-8333-333333333333";
@@ -736,3 +737,52 @@ function turnAt(n: number, at: string): InterviewTurn {
     at,
   };
 }
+
+// T224: the running turn's bubble moves by real events: reading, then what was recorded with the next question being
+// prepared, then the question itself (not a stage). A reload in the middle has one generic line.
+describe.each(["he", "en"] as const)("the thinking stages in %s", (locale) => {
+  const stages = catalogues[locale].Setup.chapters.stage;
+  const recorded = (changes: number, nones = 0) => ({
+    type: "recorded" as const,
+    changes,
+    nones,
+    suggestions: 0,
+    refused: 0,
+  });
+
+  it("starts at reading, with a spinner that stops under reduced motion and no other stage", () => {
+    const out = html(locale, <ThinkingStages recorded={null} />);
+    expect(out).toContain(esc(stages.reading));
+    expect(out).not.toContain(esc(stages.preparing));
+    expect(out).not.toContain(esc(stages.nothing));
+    expect(out).toMatch(/<svg aria-hidden="true"[^>]*class="[^"]*\bmotion-safe:animate-spin\b/);
+    expect(out).not.toMatch(/(^|[\s"])animate-spin/);
+  });
+
+  it("after recorded: the count, with the next question being prepared and the reading gone", () => {
+    const out = html(locale, <ThinkingStages recorded={recorded(2, 1)} />);
+    const words = locale === "he" ? "רשמתי 3 פרטים" : "Recorded 3 details";
+    expect(out).toContain(esc(words));
+    expect(out).toContain(esc(stages.preparing));
+    expect(out).not.toContain(esc(stages.reading));
+    expect(html(locale, <ThinkingStages recorded={recorded(1)} />)).toContain(
+      esc(locale === "he" ? "רשמתי פרט אחד" : "Recorded one detail"),
+    );
+  });
+
+  it("recorded with nothing says it found nothing, and still prepares the question", () => {
+    const out = html(locale, <ThinkingStages recorded={recorded(0)} />);
+    expect(out).toContain(esc(stages.nothing));
+    expect(out).toContain(esc(stages.preparing));
+    expect(out).not.toMatch(/Recorded 0|רשמתי 0/);
+  });
+
+  it("after a reload in the middle of a turn: one generic line, until the turn ends", () => {
+    const running = turn({ state: "running", reply: null, asked: null, changes: [], nones: [] });
+    const out = draw(locale, { turns: [running] });
+    expect(out).toContain(esc(stages.working));
+    expect(out).not.toContain(esc(stages.reading));
+    expect(out).not.toContain(esc(stages.preparing));
+    expect(draw(locale, { turns: [turn()], question: PHONE })).not.toContain(esc(stages.working));
+  });
+});

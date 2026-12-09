@@ -28,6 +28,7 @@ from aibos_api.modules.llm import (
     SpendLimitReached,
 )
 from aibos_api.modules.llm._claude import build_params
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import (
     AskStreamer,
     TurnClosed,
@@ -448,6 +449,9 @@ class Heard:
 
     async def partial(self, text: str) -> None:
         self.texts.append(text)
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        pass
 
 
 @pytest.mark.anyio

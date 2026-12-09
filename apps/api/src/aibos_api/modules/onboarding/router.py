@@ -49,6 +49,7 @@ from aibos_api.modules.onboarding.events import (
     InterviewEvent,
     InterviewFailed,
     InterviewPartial,
+    InterviewRecorded,
     closing,
     failed,
 )
@@ -224,7 +225,8 @@ async def get_interview(business_id: UUID, session: UserSessionDep) -> Interview
     responses={
         **event_stream_response(
             InterviewEvent,
-            "A stream of server-sent events: `partial` (the question so far), then "
+            "A stream of server-sent events: `recorded` (counts of what the answer "
+            "wrote, once), `partial` (the question so far), then "
             "one `done` or `failed` with the stored turn.",
         ),
         **_SEND,
@@ -293,6 +295,9 @@ class _ChannelSink:
 
     async def partial(self, text: str) -> None:
         self._channel.put(InterviewPartial(text=text))
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        self._channel.put(counts)
 
 
 async def _run(
