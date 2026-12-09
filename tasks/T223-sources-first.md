@@ -192,6 +192,50 @@ Verdict: one fix pass for E1, Q1, U1 and the minors R1, Q2, Q4, E3, E4, U3, U4.
 
 ## Verification — written by `verifier`
 
+Head b6d067a, 2026-12-09. The migration was never applied to the shared stack: every database check ran on a throwaway
+database (`throwaway_run.py`, or `tests/support/throwaway_db.py` with the API, worker and web app started by hand on ports
+8210/3210 because 8010/3000 belong to another session). Auth and Storage stayed the shared stack's.
+
+1. **Pass.** `E2E_SHOTS=tasks/evidence/T223 uv run python tests/e2e/support/throwaway_run.py "-g setup"`: 6 passed (setup, setup en, documents viewer, websites x2 ...;
+   the setup test asserts `aria-current` "מקורות", "שלב 1 מתוך 4", the intro, the website field and "העלאת מסמך" in the chat, no composer, no "לא עכשיו", no "לשלב הבא").
+   Also `-g documents` 2 passed, `-g websites` 2 passed. Live: a new business on the real app, after "מתחילים": audit `onboarding.started {"state": "sources"}`;
+   page shows step 1 of 4, the intro, card with website field and drop zone. Screenshots `setup-sources-he-375.png`, `setup-sources-he-1280.png`
+   (both show the two buttons; the files are overwritten by the websites spec's run of the same names, so they show its bubbles). Vitest `src/setup`, setup-screen, publish-form: 125 passed.
+2. **Pass.** Live, with a website in the list: "ממשיכים" gave `onboarding.sources_said {"has_sources": true}` then `onboarding.state_moved {from: sources, to: discovery}`
+   and the first question was the catalog's ("באיזו עיר נמצא העסק?"), not about a website. Two later answers (one saying "אין לנו אתר נוסף") left `has_sources = t`
+   (`demo-brain-llm-calls.txt`). "אין לי, נמשיך" with `false`: e2e `setup` (`hasSourcesOf()` is false) and `pytest tests/integration/test_onboarding.py -k sources`: 19 passed.
+3. **Pass (by test).** `test_onboarding.py -k sources`: 19 passed (operator/viewer 403, stranger 404, 401, 409 not_started, 409 stale, 422, move route refuses `preferences`). Not re-run live.
+4. **Pass.** `pytest apps/api/tests/test_onboarding_candidates.py apps/api/tests/test_onboarding_states.py`: 12 passed.
+5. **Pass.** `pytest tests/integration/test_onboarding_sources_first.py`: 4 passed (throwaway database). Note: the build log says 7 cases; I saw 4 tests collected.
+6. **Pass.** Live (rehearsal, JS read of the page): the ready step's links are `.../receptionist#receptionist-boundaries`, `#receptionist-greeting`, `#receptionist-speech`
+   (text "אפשר להגדיר בהגדרות מזכירה"); items the agent asks have "להשלמה עם סוכן ההקמה"; the settings card and "פרסום" follow. The warning (settings still empty) was
+   not seen live: in the rehearsal the settings were approved first, so the warning listed only the agent-asked items (איחורים, אי הגעה לתור, מקדמה, אמצעי תשלום) with one "להשלמה" button.
+   The apart-list and its link are asserted in e2e `setup` (passed). Screenshot `ready-missing-1280.png` (an e2e account, no settings approved).
+7. **Pass.** e2e `documents` viewer test and `websites` viewer test passed: intro and list, no website form, upload, "ממשיכים" or "אין לי". Screenshot `setup-sources-viewer-1280.png`.
+   Failed action: `setup-sources-failed-he-1280.png` (alert under the buttons), `setup-sources-address-refused-en-1280.png`; the `stale` and 503 paths are asserted in e2e `setup` (passed).
+8. **Pass, not re-run by me (runner's evidence).** Cassette re-recorded, commit 9b312d4 (8 Haiku calls, $0.0019); interview eval 57/57 measured, safety 3/3, $0.0273:
+   `tasks/evidence/T223/interview-eval.txt`, `interview-transcripts.md`.
+9. **Partly verified.** `make demo-brain` itself ran on the shared stack and exited 1: the account already had a business from an earlier rehearsal, and `FRESH=1`
+   would have deleted that data, so I did not run it. The runbook was then followed on a throwaway database (real Haiku `claude-haiku-5-5`, one run, no re-run):
+   create business, "מתחילים" (sources), website `dana-salon.example` read ("קראתי 4 עמודים", 5 services, 8 days of hours), "ממשיכים", interview (city+phone in one answer, then a policy),
+   approve all 18 suggestions in bulk, review, ready, "הצעה מתוך הראיון" approved, publish ("גרסה 1 פורסמה"), playground: "כמה עולה תספורת נשים?" gave "₪120 ... כ-45 דקות";
+   "אפשר להגיע עם כלב?" gave "אין לי מידע על הגעה עם כלב", marked "לא ידעה לענות", with "להשאיר הודעה" / "תודה, זה מספיק".
+   **Cost: 8 calls, $0.0053** (cap 0.25), all `claude-haiku-5-5` (`demo-brain-llm-calls.txt`).
+   **Not done:** the file upload (the price list) and so the conflict cards (runbook step 3 and the "men's haircut" question). The real Storage checks membership in the shared database, and the business exists only in the throwaway one:
+   the upload returned 500 (`StorageRefused`, shown to the user as "אי אפשר להעלות מסמכים כרגע"). A timing measurement was not taken (agent-driven browser).
+
+Not asked for, tried: (a) answered the interview with "no other website" after "ממשיכים": `has_sources` stayed true. (b) A first publish click through a script before the page was interactive did nothing (no request); the real click worked: a script artifact, not a defect I can reproduce.
+
+**Findings for the builder / owner (not blocking criteria):**
+- Model output: the receptionist wrote "בטלефון" (Cyrillic letters inside a Hebrew word) in the refusal turn; seen once. The runbook says no "פרטים ששימשו" panel on a not-known turn; the turn showed "פרטים שהמזכירה השתמשה בהם: 1".
+- On the sources step, an upload refused by Storage returns an unhandled 500 (`StorageRefused` in `sources/router.py` `_read`), only reachable if Storage and the database disagree.
+- The runbook's demo-brain step 3 ("run FRESH=1 before every rehearsal") deletes the business of whoever used the shared account last; fine for the owner, a trap for a second session.
+- The screenshot files `setup-sources-he-*.png` share names with the websites spec's shots; the later run overwrites.
+
+I added `shot()` calls in `tests/e2e/setup.spec.ts` and `documents.spec.ts` (no-op without `E2E_SHOTS`) to take these screenshots.
+
+**Definition of done:** criteria 1-8 met; criterion 9 partly (no file upload, no conflict cards); the owner's timing and judgment of the Hebrew are not mine to tick. No `.env` in `git status`; `grep -rc sk-ant tasks/evidence/T223` = 0 in every file.
+
 ---
 
 ## Outcome — written by the orchestrator

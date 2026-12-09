@@ -4,6 +4,7 @@ import { callApi } from "./support/api";
 import { expectHebrewRtl, randomPassword, signIn, signUp } from "./support/auth";
 import { en, he, msg, type Locale } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
+import { shot } from "./support/shots";
 
 // T203 step 4, the setup screen and the publish warning, in a real browser. The API behind it has a scripted
 // model (`support/chat_api.py`): the extraction records what these texts say ("אין לנו אתר", "בחולון", "תספורת
@@ -99,6 +100,11 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("next") })).toHaveCount(0);
   await expect(view.percent).toHaveText("0%");
+  await shot(page, "setup-sources-he-1280");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(continueButton).toBeVisible();
+  await shot(page, "setup-sources-he-375");
+  await page.setViewportSize({ width: 1280, height: 720 });
   await noneButton.click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
   await expect(view.stepLine).toBeFocused();
@@ -303,6 +309,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     "href",
     `/businesses/${id}/receptionist#receptionist-speech`,
   );
+  await shot(page, "ready-missing-1280");
   // The settings card, from the old step, comes after the list.
   await expect(page.getByText(he("Receptionist.setupCard.text"))).toBeVisible();
   await expect(

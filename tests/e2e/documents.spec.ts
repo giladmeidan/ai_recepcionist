@@ -321,6 +321,7 @@ test("documents: a viewer sees the list and no upload, on the tab and in the set
       ).toHaveCount(0);
       await expect(page.getByRole("button", { name: he("Setup.sourcesStep.none") })).toHaveCount(0);
       await expect(page.getByLabel(he("Website.label"))).toHaveCount(0);
+      await shot(page, "setup-sources-viewer-1280");
     }
   }
 });
