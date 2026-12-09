@@ -544,6 +544,7 @@ export function ReadyMissing({
                   size="sm"
                   className="min-h-11 sm:min-h-8"
                   disabled={busy}
+                  aria-label={ready("completeItem", { item: catalog(item.id, "label") ?? "" })}
                   onClick={onComplete}
                 >
                   {publish("toSetup")}

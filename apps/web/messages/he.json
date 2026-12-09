@@ -940,7 +940,8 @@
     "readyStep": {
       "missingTitle": "מה עוד חסר",
       "nothingMissing": "לא חסר שום דבר.",
-      "toSettings": "אפשר להגדיר בהגדרות מזכירה"
+      "toSettings": "אפשר להגדיר בהגדרות מזכירה",
+      "completeItem": "להשלמה עם סוכן ההקמה: {item}"
     }
   },
   "Catalog": {

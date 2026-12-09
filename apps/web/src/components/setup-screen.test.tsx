@@ -364,6 +364,12 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       ]);
       // Asked by the agent: a button back to the interview.
       expect(list[0]).toContain(`>${esc(m.Publish.warning.toSetup)}</button>`);
+      // Each button names its item, so two of them are not the same words to a screen reader (U4).
+      expect(list[0]).toContain(
+        `aria-label="${esc(
+          s.readyStep.completeItem.replace("{item}", m.Catalog.location.phone.label),
+        )}"`,
+      );
       // Waiting: to "מוח עסקי" (the suggestions).
       expect(list[1]).toContain(`href="${prefix}/businesses/${ID}/details?view=suggestions"`);
       expect(list[1]).toContain(esc(s.panel.waiting));
@@ -427,6 +433,27 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     const one = draw(locale, { session: session({ state: "sources" }), sources: [source()] });
     expect(variantOf(one, s.sourcesStep.continue)).toBe("default");
     expect(variantOf(one, s.sourcesStep.none)).toBe("secondary");
+  });
+
+  it("SOURCES: with the list not read, neither button can be pressed (an unread list never sends 'false')", () => {
+    const disabledOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*\\sdisabled=""[^>]*>${esc(label)}</button>`).test(out);
+    const unread = draw(locale, { session: session({ state: "sources" }), sources: null });
+    expect(disabledOf(unread, s.sourcesStep.continue)).toBe(true);
+    expect(disabledOf(unread, s.sourcesStep.none)).toBe(true);
+    const read = draw(locale, { session: session({ state: "sources" }), sources: [] });
+    expect(disabledOf(read, s.sourcesStep.continue)).toBe(false);
+    expect(disabledOf(read, s.sourcesStep.none)).toBe(false);
+  });
+
+  it("SOURCES: 'ממשיכים' is not primary for a list of only failed or stuck sources", () => {
+    const variantOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*data-variant="([a-z]+)"[^>]*>${esc(label)}</button>`).exec(out)![1];
+    const failed = draw(locale, {
+      session: session({ state: "sources" }),
+      sources: [source({ status: "failed" }), source({ status: "stalled" })],
+    });
+    expect(variantOf(failed, s.sourcesStep.continue)).toBe("secondary");
   });
 
   it("SOURCES: a reader sees the intro and the list, no website form, no upload, no button", () => {

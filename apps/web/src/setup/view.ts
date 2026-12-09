@@ -188,6 +188,20 @@ export function setupCard(
   return published === false ? "publish" : null;
 }
 
+// The sources step's two buttons (T223): what each tells the API about `has_sources`. A source counts once it was
+// read or is being read; one that failed or stalled gave the agent nothing, so it does not make the owner's "I gave
+// some" true. Null: the list was not read, so "ממשיכים" cannot be decided (the screen waits for the list).
+export const countsAsSource = (source: Pick<SourceView, "status">): boolean =>
+  source.status !== "failed" && source.status !== "stalled";
+
+export function sourcesAnswer(
+  button: "continue" | "none",
+  sources: readonly SourceView[] | null,
+): boolean | null {
+  if (button === "none") return false;
+  return sources === null ? null : sources.some(countsAsSource);
+}
+
 // What the publish warning lists (decision 10, D6): the critical requirements still missing that the agent asks, apart
 // the ones set on the receptionist's screen (`settings`, T223), and apart the critical ones done only because the
 // owner said there is none. No warning when nothing critical is missing.

@@ -279,18 +279,54 @@ async def test_a_bad_sources_body_is_a_422_and_writes_nothing(salon: Salon) -> N
     assert written(salon) == before
 
 
-async def test_two_sources_answers_at_once_one_applies(salon: Salon) -> None:
+async def test_two_sources_answers_at_once_one_applies(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gated like the move race: the first answer is stopped after its first audit
+    row (the row is locked, not committed); the second is let go only once it is seen
+    waiting for that row. The first wins whole; the second is `stale` and writes
+    nothing, so `has_sources` is the winner's and `sources_said` was written once."""
     at(salon, OnboardingState.SOURCES)
-    one, two = await asyncio.gather(
-        salon.call("POST", SOURCES, {"has_sources": True}),
-        salon.call("POST", SOURCES, {"has_sources": False}),
-    )
-    codes = sorted([one.status_code, two.status_code])
-    assert codes == [200, 409]
-    loser = one if one.status_code == 409 else two
-    assert refused(loser) == (409, "state_move_refused", [([], "stale")])
-    moved = [e for e in salon.events() if e[0] == "onboarding.state_moved"]
-    assert moved == [SOURCES_TO_DISCOVERY]
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def gated(*args: Any, **kwargs: Any) -> None:
+        await record(*args, **kwargs)
+        if not entered.is_set():
+            entered.set()
+            await release.wait()
+
+    monkeypatch.setattr(onboarding_sessions, "record", gated)
+    one = asyncio.create_task(salon.call("POST", SOURCES, {"has_sources": True}))
+    await asyncio.wait_for(entered.wait(), 5)
+    two = asyncio.create_task(salon.call("POST", SOURCES, {"has_sources": False}))
+    await wait_for_a_row_waiter(salon.target)
+    release.set()
+    first, other = await asyncio.wait_for(asyncio.gather(one, two), 10)
+    assert first.status_code == 200, first.text
+    assert refused(other) == (409, "state_move_refused", [([], "stale")])
+    assert (await salon.call("GET", SESSION, ok=200)).json()["has_sources"] is True
+    events = salon.events()
+    assert [e for e in events if e[0] == "onboarding.sources_said"] == [
+        ("onboarding.sources_said", {"has_sources": True})
+    ]
+    assert [e for e in events if e[0] == "onboarding.state_moved"] == [
+        SOURCES_TO_DISCOVERY
+    ]
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer"])
+async def test_a_reader_cannot_answer_a_started_sources_step(
+    http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers, role: str
+) -> None:
+    """The 403 on a session that exists and is in `sources` (put there as `postgres`,
+    as an owner's start leaves it): nothing moves, no row, no audit event."""
+    reader = Salon(http, throwaway, auth_users[0], role)
+    at(reader, OnboardingState.SOURCES)
+    before = written(reader)
+    answer = await reader.call("POST", SOURCES, {"has_sources": True})
+    assert refused(answer) == (403, "forbidden", [])
+    assert written(reader) == before
+    assert (await reader.call("GET", SESSION, ok=200)).json()["state"] == "sources"
 
 
 # --- step 4: "לא עכשיו" ------------------------------------------------------------

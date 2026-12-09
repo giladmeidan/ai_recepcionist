@@ -218,27 +218,60 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.review"));
 
-  // Back to the sources, which a step back reaches: another tab answers them first, so this tab's answer is stale,
-  // says so, and shows the interview where the session is. Nothing it sent is written.
-  await page.getByRole("button", { name: s("back") }).click();
-  await page.getByRole("button", { name: s("back") }).click();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
-  await expect(view.chat).toContainText(s("sourcesStep.intro"));
-  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/sources`, {
-    has_sources: false,
-  });
-  await view.chat.getByRole("button", { name: s("sourcesStep.continue") }).click();
-  await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
-  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
-  expect(
+  // Back to the sources, which a step back reaches (has_sources is still false). Another tab answers them first, with
+  // "true"; this tab, which still shows the sources, answers "none" (false): refused as stale, it says so and shows
+  // the interview where the session is, at the top, in view. Nothing it sent is written: has_sources stays true.
+  const hasSourcesOf = async () =>
     (
       await callApi<{ has_sources: boolean | null }>(
         page,
         "GET",
         `/v1/businesses/${id}/onboarding/session`,
       )
-    ).has_sources,
-  ).toBe(false);
+    ).has_sources;
+  await page.getByRole("button", { name: s("back") }).click();
+  await page.getByRole("button", { name: s("back") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.chat).toContainText(s("sourcesStep.intro"));
+  expect(await hasSourcesOf()).toBe(false);
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/sources`, {
+    has_sources: true,
+  });
+  await view.chat.getByRole("button", { name: s("sourcesStep.none") }).click();
+  const staleAlert = page.getByRole("alert").filter({ hasText: s("problems.stale") });
+  await expect(staleAlert).toBeVisible();
+  await expect(staleAlert).toBeInViewport();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  expect(await hasSourcesOf()).toBe(true);
+
+  // A failure that is not stale: the API is down (503) when the owner answers the sources again, on a phone. The one
+  // alert is under the buttons they pressed, in view; the step stays the sources and has_sources stays true.
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
+    from_state: "discovery",
+    to_state: "sources",
+  });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(`${webDownUrl}/businesses/${id}/setup`);
+  const apiDown = screen(page);
+  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await apiDown.chat.getByRole("button", { name: s("sourcesStep.none") }).click();
+  const unavailable = page.getByRole("alert").filter({ hasText: s("problems.unavailable") });
+  await expect(unavailable).toBeVisible();
+  await expect(unavailable).toBeInViewport();
+  await expect(
+    page.getByRole("alert").filter({ has: page.locator('[data-slot="alert"]') }),
+  ).toHaveCount(1);
+  await expect(apiDown.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(apiDown.chat.getByRole("button", { name: s("sourcesStep.none") })).toBeEnabled();
+  expect(await hasSourcesOf()).toBe(true);
+  await page.setViewportSize(desktop);
+
+  // The API back: "ממשיכים" with no source says false, and the interview goes on.
+  await page.goto(`/businesses/${id}/setup`);
+  await view.chat.getByRole("button", { name: s("sourcesStep.continue") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  expect(await hasSourcesOf()).toBe(false);
 
   // On to READY (spec 3.7): what is still missing, each with its fix. The city (undone above) is the agent's: its
   // button goes back to the interview, where that question is open. A setting goes to its card on the receptionist's

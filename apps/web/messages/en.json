@@ -940,7 +940,8 @@
     "readyStep": {
       "missingTitle": "What's still missing",
       "nothingMissing": "Nothing is missing.",
-      "toSettings": "You can set it in Receptionist settings"
+      "toSettings": "You can set it in Receptionist settings",
+      "completeItem": "Complete with the setup agent: {item}"
     }
   },
   "Catalog": {

@@ -18,6 +18,7 @@ import {
   publishWarning,
   questionOf,
   skippable,
+  sourcesAnswer,
   STEPS,
   type OnboardingSession,
 } from "./view";
@@ -345,5 +346,27 @@ describe("chatItems: a source that ended is a bubble where it ended among the tu
   it("with no list of sources (it could not be read) the chat is only the turns", () => {
     expect(shape(chatItems([at(1)], null))).toEqual(["turn1"]);
     expect(chatItems([], [src("1")]).length).toBe(1);
+  });
+});
+
+describe("sourcesAnswer: what each button of the sources step tells the API", () => {
+  it("continue with a source that counts is true; with an empty list, false", () => {
+    expect(sourcesAnswer("continue", [src("1")])).toBe(true);
+    expect(sourcesAnswer("continue", [src("1", { status: "reading" })])).toBe(true);
+    expect(sourcesAnswer("continue", [])).toBe(false);
+  });
+
+  it("continue with only a failed or stalled source is false; one good source among them is true", () => {
+    expect(sourcesAnswer("continue", [src("1", { status: "failed" })])).toBe(false);
+    expect(sourcesAnswer("continue", [src("1", { status: "stalled" })])).toBe(false);
+    expect(
+      sourcesAnswer("continue", [src("1", { status: "failed" }), src("2", { status: "done" })]),
+    ).toBe(true);
+  });
+
+  it("'none' is false even with sources; continue on an unread list is not decided", () => {
+    expect(sourcesAnswer("none", [src("1")])).toBe(false);
+    expect(sourcesAnswer("none", null)).toBe(false);
+    expect(sourcesAnswer("continue", null)).toBeNull();
   });
 });

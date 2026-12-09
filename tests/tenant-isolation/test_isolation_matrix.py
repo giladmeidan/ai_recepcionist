@@ -1784,7 +1784,7 @@ async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random
 # gets, writes nothing of A's and never reaches the model.
 
 INTERVIEW = "/onboarding/messages"
-NOTHING_SAID = json.dumps({"facts": [], "nones": [], "sources": None})
+NOTHING_SAID = json.dumps({"facts": [], "nones": []})
 QUESTION = json.dumps(
     {"asks": "none", "text": "באיזו עיר נמצא הסלון?"}, ensure_ascii=False
 )

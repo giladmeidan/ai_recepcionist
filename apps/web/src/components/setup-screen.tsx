@@ -42,6 +42,7 @@ import {
   questionOf,
   settingsAnchor,
   skippable,
+  sourcesAnswer,
   STEPS,
   isStep,
   type OnboardingSession,
@@ -342,6 +343,14 @@ export function SetupScreen(props: SetupScreenProps) {
     if (stepFocus > 0) stepLine.current?.focus();
   }, [stepFocus]);
 
+  // A step's refusal is shown where the owner can see it: next to the sources buttons, or at the top when the session
+  // moved (stale). The region is drawn again where it now belongs, so the effect follows `where` too (U1).
+  const alertEl = useRef<HTMLDivElement>(null);
+  const alertWhere = session.state === "sources" && writes ? "sources" : "top";
+  useEffect(() => {
+    if (problem !== null) alertEl.current?.scrollIntoView?.({ block: "nearest" });
+  }, [problem, alertWhere]);
+
   // A refused message is back in the composer: the cursor goes there, so it can be sent again.
   useEffect(() => {
     if (state.notice?.kind === "refusal") composer.current?.focus();
@@ -390,9 +399,11 @@ export function SetupScreen(props: SetupScreenProps) {
   }
 
   // "ממשיכים" and "אין לי, נמשיך" (T223): says whether the owner gave a website or files, and moves on to the
-  // interview, in one call. The list not being empty is what the owner gave.
+  // interview, in one call. A source that counts (not failed, not stuck) is what the owner gave; the buttons wait for
+  // the list, so an unread one never sends "false" by accident.
   async function choose(button: "continue" | "none") {
-    const has = button === "continue" && (sources ?? []).length > 0;
+    const has = sourcesAnswer(button, sources);
+    if (has === null) return;
     setPicked(button);
     await advance(() => chooseSourcesAction(form(locale, businessId, { has: String(has) })));
     setPicked(null);
@@ -509,8 +520,9 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
   // space under the stepper is one gap, not two (T221); filled, it holds the kit's danger Alert.
-  const problemRegion = (
-    <div role="alert" className="empty:-mt-5">
+  // On the sources step the one alert sits under its buttons (U1), where the owner just clicked; elsewhere above the step.
+  const alertRegion = (className: string) => (
+    <div role="alert" ref={alertEl} className={className}>
       {problem !== null && (
         <Alert tone="danger">
           <p>{t(`problems.${problem}`)}</p>
@@ -518,6 +530,7 @@ export function SetupScreen(props: SetupScreenProps) {
       )}
     </div>
   );
+  const problemRegion = alertRegion("empty:-mt-5");
 
   if (!started) {
     return (
@@ -547,7 +560,8 @@ export function SetupScreen(props: SetupScreenProps) {
   // is drawn again under it, so what is being answered stays in view.
   const asking = question !== null;
   const onSources = session.state === "sources";
-  const hasSource = (sources ?? []).length > 0;
+  const hasSource = sourcesAnswer("continue", sources) === true;
+  const alertBySources = alertWhere === "sources";
   const open = state.pending === null ? openBubble(state.turns, question) : null;
   const asked = question?.requirement ?? null;
   const canSkip =
@@ -571,7 +585,7 @@ export function SetupScreen(props: SetupScreenProps) {
           <p>{t("readOnly")}</p>
         </Alert>
       )}
-      {problemRegion}
+      {!alertBySources && problemRegion}
       <StepNote
         state={session.state}
         waiting={props.waiting}
@@ -713,7 +727,7 @@ export function SetupScreen(props: SetupScreenProps) {
                       type="button"
                       variant={hasSource ? "default" : "secondary"}
                       className="min-h-11 sm:min-h-9"
-                      disabled={moving}
+                      disabled={moving || sources === null}
                       onClick={() => choose("continue")}
                     >
                       {picked === "continue" ? t("sourcesStep.moving") : t("sourcesStep.continue")}
@@ -722,13 +736,14 @@ export function SetupScreen(props: SetupScreenProps) {
                       type="button"
                       variant="secondary"
                       className="min-h-11 sm:min-h-9"
-                      disabled={moving}
+                      disabled={moving || sources === null}
                       onClick={() => choose("none")}
                     >
                       {picked === "none" ? t("sourcesStep.moving") : t("sourcesStep.none")}
                     </Button>
                   </div>
                 )}
+                {alertBySources && alertRegion("empty:-mt-4")}
               </li>
             )}
             {!onSources && !asking && idle && !lastSaysNothingLeft && (
