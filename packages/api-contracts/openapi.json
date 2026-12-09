@@ -1593,7 +1593,7 @@
       },
       "InterviewRecorded": {
         "additionalProperties": false,
-        "description": "What the answer's write committed, as counts: `changes` is the number of Brain\nchanges (the `done` turn's `changes`), `nones` the \"has none\" notes, `suggestions`\nthe facts left for review, `refused` what the checks turned away. Never a word the\nowner said.",
+        "description": "What the answer's write committed, as counts: `changes` is the number of Brain\nrows the answer wrote (the `done` turn's `changes`), `nones` the \"has none\" notes,\n`suggestions` the facts left for review, `refused` what the checks turned away.\nNever a word the owner said.",
         "properties": {
           "changes": {
             "minimum": 0.0,
