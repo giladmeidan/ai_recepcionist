@@ -276,8 +276,11 @@ Commit 05dc995, local stack up, scripted model only (no real model call; the eva
 
 ## Outcome — written by the orchestrator
 
-Draft lines for the board, `BEFORE_PILOT.md` and the handoff go here (task-session rule): the session stops after the PR.
-
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+Draft lines for the board, `BEFORE_PILOT.md` and the handoff (task-session rule; the orchestrator applies them):
+- Pull request: #122. Design B: no migration and no change to the proposals rules. Paid: about 0.31 USD, Haiku only. Eval v3: safety 96/96, measured 70/72.
+- Board, Done: `| T227 | The owner describes the receptionist in their own words and gets per-field suggestions (current vs proposed, reason, source, verified quote); approve, edit or reject each, or approve all; a held value is replaced only by its own approval; a declined value is not suggested again | 2026-12-09, pull request #122 |`
+- BEFORE_PILOT (S2, security): a description press needs no interview, so it widens T211's paid suggestion path, which still has no per-business cap or daily budget. Trigger: before pilot (Phase 4), with the per-business model budget.
+- BEFORE_PILOT (decided limits): approving a suggestion is not undoable (undo reads only `owner` saves). Choices staged on screen are lost on reload. `source_place` = `inferred:<fields>` carries the guessed fields. Trigger: if the owner asks for undo after "שמירת ההחלטות", or per-field rows (design A, `schema`).
+- Owner wording (open row): the T227 Hebrew drafts in the build logs; U5's two near-identical headings ("הצעה מהסוכן" / "ההצעה של הסוכן"); U6's "כתוב עכשיו", "הצעה רגילה"/"טקסט רגיל", "ניחוש של הסוכן"; and "הסוכן" used for two things.
+- Handoff: on "הגדרות מזכירה" the owner can describe the receptionist (T227, #122). Guide: `docs/runbooks/setup-agent.md`. `make record-preferences` records 4 calls.
+- Docs changed: `docs/runbooks/setup-agent.md`, `docs/design/README.md` (as built), `docs/process/testing.md` and `CLAUDE.md` (four recordings).
