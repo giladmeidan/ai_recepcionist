@@ -141,7 +141,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Every fact is on the first page's facts tab, a section at a time, with its value (T201, T213): a service, six
-  // days, the address and two policies, all typed here, so none says a source. The search finds one in any section.
+  // days, the address and two policies, all typed here, so each says "אתם" (T222). The search finds one in any section.
   await page.goto(`${details}?view=facts&section=hours`);
   await expect(main).toContainText(he("Details.counts.weekdays", { count: "6" }));
   const facts = main.getByRole("row");
@@ -151,7 +151,10 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
     ["contact", /גבעתיים/],
   ] as const) {
     await menu.getByRole("link", { name: he(`Details.sections.${name}.title`) }).click();
-    await expect(facts.filter({ hasText: text })).not.toContainText(he("Sources.you"));
+    // The source is the row's last cell.
+    await expect(facts.filter({ hasText: text }).first().getByRole("cell").last()).toHaveText(
+      he("Sources.you"),
+    );
   }
   await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(0);
   await expect(stats.first()).toHaveText(/^10/);

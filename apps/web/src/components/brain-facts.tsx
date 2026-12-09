@@ -17,8 +17,8 @@ import { StatusPill } from "./status-pill";
 // What the receptionist knows: a menu of the sections (beside the table from 1280 px; above it, as a row of chips that
 // scrolls, below that, where the sidebar leaves too little room for both) and one section at a time, as the design's
 // table (Knowledge:
-// fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so; the
-// source is said only when it is not the owner's own word.
+// fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so. Every
+// row says its source; the owner's own word, typed or said in the interview, says "you" (T222).
 
 // How much is in a section, or that nothing is. The contact and the preferences are one entry, which is there to
 // read.
@@ -48,7 +48,6 @@ function Fact({
 }) {
   // The one entry of its section is called what the section is, just above it.
   const named = fact.id !== null;
-  const ownWord = origin === null && fact.source === "owner";
   return (
     <tr className="border-t group/fact transition-[background-color] hover:bg-background">
       {named && (
@@ -76,7 +75,7 @@ function Fact({
         <EntryValue {...fact} />
       </td>
       <td className={CELL}>
-        {!ownWord && <FactSource source={fact.source} origin={origin} name={name} />}
+        <FactSource source={fact.source} origin={origin} name={name} />
       </td>
     </tr>
   );
