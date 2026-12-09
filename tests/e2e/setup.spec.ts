@@ -299,7 +299,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     `/businesses/${id}/receptionist#receptionist-boundaries`,
   );
   await expect(row("preferences.handoff_rules").getByRole("link")).toHaveText(
-    s("readyStep.toSettings"),
+    s("readyStep.toSettings", { describe: he("Receptionist.suggest.describe.label") }),
   );
   await expect(row("preferences.greeting").getByRole("link")).toHaveAttribute(
     "href",
@@ -336,7 +336,11 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   const warned = page.locator("form").filter({
     has: page.getByRole("heading", { name: he("Publish.warning.title") }),
   });
-  await expect(warned.getByText(he("Publish.warning.settings"))).toBeVisible();
+  await expect(
+    warned.getByText(
+      he("Publish.warning.settings", { describe: he("Receptionist.suggest.describe.label") }),
+    ),
+  ).toBeVisible();
   await expect(warned.getByText(label("preferences.handoff_rules"), { exact: true })).toBeVisible();
   await expect(
     warned.getByRole("link", { name: he("Publish.warning.toSettings") }),
@@ -466,7 +470,11 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   const listed = page.locator("form").filter({ has: warning });
   await expect(listed.getByText(en("Catalog.location.phone.label"), { exact: true })).toBeVisible();
   // The receptionist's settings are listed apart, with their own link, at the card of the first one missing.
-  await expect(listed.getByText(en("Publish.warning.settings"))).toBeVisible();
+  await expect(
+    listed.getByText(
+      en("Publish.warning.settings", { describe: en("Receptionist.suggest.describe.label") }),
+    ),
+  ).toBeVisible();
   await expect(
     listed.getByText(en("Catalog.preferences.handoff_rules.label"), { exact: true }),
   ).toBeVisible();
@@ -491,7 +499,11 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: en("Publish.warning.title") })).toBeFocused();
   await expect(page.getByText(en("Publish.warning.missing"))).toHaveCount(0);
-  await expect(page.getByText(en("Publish.warning.settings"))).toBeVisible();
+  await expect(
+    page.getByText(
+      en("Publish.warning.settings", { describe: en("Receptionist.suggest.describe.label") }),
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: en("Publish.warning.toSetup") })).toHaveCount(0);
   await expect(page.getByRole("link", { name: en("Publish.warning.toSettings") })).toBeVisible();
 

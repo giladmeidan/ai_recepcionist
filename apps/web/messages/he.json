@@ -488,7 +488,7 @@
       "anyway": "לפרסם בכל זאת",
       "toSetup": "להשלמה עם סוכן ההקמה",
       "cancel": "לא עכשיו",
-      "settings": "את אלה מגדירים בהגדרות מזכירה:",
+      "settings": "את אלה ממלאים בהגדרות מזכירה, ב״{describe}״:",
       "toSettings": "להגדרות מזכירה"
     }
   },
@@ -940,7 +940,7 @@
     "readyStep": {
       "missingTitle": "מה עוד חסר",
       "nothingMissing": "לא חסר שום דבר.",
-      "toSettings": "אפשר להגדיר בהגדרות מזכירה",
+      "toSettings": "בהגדרות מזכירה: ״{describe}״",
       "completeItem": "להשלמה עם סוכן ההקמה: {item}"
     }
   },

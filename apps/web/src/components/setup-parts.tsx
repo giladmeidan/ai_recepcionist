@@ -503,6 +503,8 @@ export function ReadyMissing({
 }) {
   const t = useTranslations("Setup.panel");
   const ready = useTranslations("Setup.readyStep");
+  // T227's own name for the settings screen's main way to fill them, so both screens say the same words.
+  const describe = useTranslations("Receptionist.suggest.describe");
   const publish = useTranslations("Publish.warning");
   const catalog = useCatalog();
   const [all, setAll] = useState(false);
@@ -530,7 +532,7 @@ export function ReadyMissing({
             </span>
             {isSettings(item.id) ? (
               <a href={settingsHref(item.id)} className={LINK}>
-                {ready("toSettings")}
+                {ready("toSettings", { describe: describe("label") })}
               </a>
             ) : item.status === "waiting" ? (
               <a href={suggestionsHref} className={LINK}>

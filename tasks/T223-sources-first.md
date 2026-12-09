@@ -101,8 +101,9 @@ The layer named in each criterion; e2e in he and en at 375 and 1280 px.
 - `Setup.sourcesStep.intro`: "נתחיל ממה שכבר כתוב: אתר העסק, מחירון או מסמך אחר. אקרא אותם, ואחר כך אשאל רק מה שחסר." /
   "Let's start with what's already written: the website, a price list or another document. I'll read them, then ask only what's missing."
 - `Setup.sourcesStep.{continue,none,moving}`: "ממשיכים" "אין לי, נמשיך" "ממשיכים…" / "Continue" "I don't have any, go on" "Continuing…"
-- `Setup.readyStep.{missingTitle,nothingMissing,toSettings}`: "מה עוד חסר" "לא חסר שום דבר." "אפשר להגדיר בהגדרות מזכירה" / "What's still missing" "Nothing is missing." "You can set it in Receptionist settings"
-- `Publish.warning.{settings,toSettings}`: "את אלה מגדירים בהגדרות מזכירה:" "להגדרות מזכירה" / "You set these in Receptionist settings:" "Go to Receptionist settings". Reused: `Publish.warning.toSetup`, `Setup.panel.*`, `Setup.stepText.sourcesReadOnly`.
+- `Setup.readyStep.{missingTitle,nothingMissing}`: "מה עוד חסר" "לא חסר שום דבר." / "What's still missing" "Nothing is missing."
+- `Setup.readyStep.toSettings` (spec #123: names T227's way to fill them; `{describe}` is T227's own `Receptionist.suggest.describe.label`, "תארו את המזכירה שאתם רוצים"): "בהגדרות מזכירה: ״{describe}״" / "In Receptionist settings: “{describe}”"
+- `Publish.warning.settings` (spec #123, the same `{describe}`): "את אלה ממלאים בהגדרות מזכירה, ב״{describe}״:" / "You fill these in Receptionist settings, with “{describe}”:"; `Publish.warning.toSettings`: "להגדרות מזכירה" / "Go to Receptionist settings". Reused: `Publish.warning.toSetup`, `Setup.panel.*`, `Setup.stepText.sourcesReadOnly`.
 - `Setup.readyStep.completeItem` (review fix U4, the accessible name of each "להשלמה" button): "להשלמה עם סוכן ההקמה: {item}" / "Complete with the setup agent: {item}"
 
 ### Questions for the owner
@@ -129,7 +130,7 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
 **Step 2 (web, e2e), 2026-12-09.**
 - Four steps; the sources card in the chat calls `chooseSourcesAction`; readers see the intro and the list only; `view.ts` keeps
   `preferences.*` out of `askingStep` and `toComplete`, `publishWarning` gives them apart; READY has "מה עוד חסר", the settings card, publish.
-- T226 anchors exist on `origin/main` (f36d875) and are linked; they resolve only after that merge. The warning's one settings link goes to
+- T226 anchors are linked and live (rebased on `main` with T226, #120; e2e lands on each section). The warning's one settings link goes to
   the first missing setting's card. Unused keys kept by the brief; `journey.spec.ts` unchanged.
 - Results: lint, typecheck, contract-check, imports ok; `make test` 2488 py + 3767 web passed; e2e on a throwaway db
   (`throwaway_run.py ""`, the shared stack lacks the migration) 60 passed.

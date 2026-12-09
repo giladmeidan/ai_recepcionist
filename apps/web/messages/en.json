@@ -488,7 +488,7 @@
       "anyway": "Publish anyway",
       "toSetup": "Complete them with the setup agent",
       "cancel": "Not now",
-      "settings": "You set these in Receptionist settings:",
+      "settings": "You fill these in Receptionist settings, with “{describe}”:",
       "toSettings": "Go to Receptionist settings"
     }
   },
@@ -940,7 +940,7 @@
     "readyStep": {
       "missingTitle": "What's still missing",
       "nothingMissing": "Nothing is missing.",
-      "toSettings": "You can set it in Receptionist settings",
+      "toSettings": "In Receptionist settings: “{describe}”",
       "completeItem": "Complete with the setup agent: {item}"
     }
   },

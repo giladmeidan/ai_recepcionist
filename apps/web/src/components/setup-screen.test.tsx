@@ -376,7 +376,10 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       // A setting: its card on the receptionist's screen.
       const settings = `href="${prefix}/businesses/${ID}/receptionist#receptionist-boundaries"`;
       expect(list[2]).toContain(settings);
-      expect(list[2]).toContain(esc(s.readyStep.toSettings));
+      // It names the settings screen's own way to fill them (T227's label), and never the interview.
+      expect(list[2]).toContain(
+        esc(s.readyStep.toSettings.replace("{describe}", m.Receptionist.suggest.describe.label)),
+      );
       expect(list[4]).toContain(`/receptionist#receptionist-speech"`);
       expect(list[2]).not.toContain("<button");
       const text = out.indexOf(esc(m.Receptionist.setupCard.text));

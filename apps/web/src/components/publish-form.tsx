@@ -78,6 +78,7 @@ function Warning({
   onCancel: () => void;
 }) {
   const t = useTranslations("Publish");
+  const describe = useTranslations("Receptionist.suggest.describe");
   const locale = useLocale();
   const catalog = useCatalog();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -127,7 +128,7 @@ function Warning({
         )}
         {warning.settings.length > 0 && (
           <div>
-            <p>{t("warning.settings")}</p>
+            <p>{t("warning.settings", { describe: describe("label") })}</p>
             <ul className="mt-1 list-disc ps-5">
               {names(warning.settings).map((name) => (
                 <li key={name}>{name}</li>
