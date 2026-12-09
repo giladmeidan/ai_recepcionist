@@ -76,8 +76,21 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
     has: page.getByRole("link", { name: r("suggestion.edit") }),
   });
 
-  // Nothing is stored: the six fields are there with their hints, empty, English off, no length chosen.
-  await expect(main).toContainText(he("Details.draftLive", { version: "1" }));
+  // Nothing is stored: the profile invites the first one and names what is empty, each a link to its group; the status
+  // names the version customers hear; the six fields are there with their hints, empty, English off, no length chosen.
+  await expect(main).toContainText(r("status.live", { version: "1" }));
+  await expect(
+    main.getByRole("heading", { level: 2, name: r("profile.emptyTitle") }),
+  ).toBeVisible();
+  await expect(main).not.toContainText(r("status.savedAfter", { version: "1" }));
+  for (const group of ["speech", "greeting", "boundaries"]) {
+    await expect(main.locator(`#receptionist-${group}`)).toBeVisible();
+  }
+  await main
+    .getByRole("link", { name: r("fields.greeting"), exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(`${screen}#receptionist-greeting`);
   for (const [label, hint] of [
     ["style.tone", "style.toneHint"],
     ["style.greeting", "style.greetingHint"],
@@ -225,7 +238,11 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await expect(english).toBeChecked();
   await expect(length("detailed")).toBeChecked();
 
-  // Saved is not published: a new chat still opens with the greeting of version 1.
+  // Saved is not published: the screen says that saves came after version 1, and a new chat still opens with the
+  // greeting of version 1.
+  await page.goto(screen);
+  await expect(main).toContainText(r("status.savedAfter", { version: "1" }));
+  await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
   const chat = (locale: Locale) => ({
     start: page.getByRole("button", {
       name: playground("newChatOn", { version: "2" }, locale),
@@ -243,6 +260,9 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
 
   // Published: version 2, and a new chat opens with the new greeting, in both languages of the screen.
   await callApi(page, "POST", `${api}/snapshots`);
+  await page.goto(screen);
+  await expect(main).toContainText(r("status.live", { version: "2" }));
+  await expect(main).not.toContainText(r("status.savedAfter", { version: "2" }));
   for (const locale of ["he", "en"] as const) {
     await page.goto(base(locale));
     await chat(locale).start.click();
@@ -322,6 +342,15 @@ test("receptionist settings: unsaved changes survive an approval, and a refused 
   await expect(field("style.tone")).toHaveAttribute("dir", "auto");
   await field("style.tone").fill("");
   await expect(field("style.tone")).not.toHaveAttribute("dir", /./);
+
+  // The greeting's preview follows what is typed, before anything is saved.
+  const preview = main.locator("#receptionist-greeting");
+  await expect(preview).toContainText(r("greetingPreview.empty"));
+  await field("style.greeting").fill("שלום מהסלון");
+  await expect(preview).toContainText("שלום מהסלון");
+  await expect(preview).not.toContainText(r("greetingPreview.empty"));
+  await field("style.greeting").fill("");
+  await expect(preview).toContainText(r("greetingPreview.empty"));
 
   // Typed and not saved: a handoff text and English. The marker says so.
   const typed = "תלונות רק אליי, ובקשות מיוחדות לצוות";
@@ -426,7 +455,10 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
   await expect(main).toContainText("חם וידידותי");
   await expect(main).toContainText("ייעוץ רפואי");
   await expect(main).toContainText(r("lengths.short"));
-  await expect(main.getByText(r("languages.english"), { exact: true })).toBeVisible();
+  await expect(main.locator("dt").getByText(r("languages.english"), { exact: true })).toBeVisible();
+  // The profile is there to read, with no hint that asks to edit.
+  await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
+  await expect(main).not.toContainText(r("profile.hintsTitle"));
   // The suggestion is shown, with no way to decide it, and no button to ask for one, no field, no save.
   await expect(main).toContainText("רשמי ומנומס");
   await expect(main.getByRole("button")).toHaveCount(0);

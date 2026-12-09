@@ -62,6 +62,33 @@ Not needed (fast, `ui`).
 
 ## Build log — written by `builder`
 
+Built: the profile card on top (`receptionist-profile.tsx`, logic in `business/receptionist-profile.ts`: summary, missing
+fields, three hints, "saved after publish" proof), three group cards `receptionist-{speech,greeting,boundaries}` with a
+live greeting preview, and the status folded into the profile card (`DraftBanner` is no longer used on this page; it stays
+for the other details pages). No API, route, migration or new dependency. `receptionist-suggestions.tsx`,
+`preferences-actions.ts`, `api/preferences.ts` untouched.
+
+Decisions:
+- Greeting-empty hint is kept: `conversations.greeting_of` falls back to `DEFAULT_GREETING_HE`. The handoff hint does NOT
+  say she cannot hand over: the runtime prompt hands over on a request for a person or a complaint even with no rule, so it
+  says exactly that and invites own cases. English-greeting rule fires only on a non-empty greeting (empty has its own hint).
+- "Incomplete" names five fields: languages is never empty in the form (Hebrew always on), so it is not listed.
+- Hints and the empty-state invitation are for editors only; a viewer sees the profile, the labels, the incomplete mark and
+  the status, but no hints, no group hints, no preview. The saved-after-publish line proves only from `changes`.
+- Removed unused keys `style.title`, `languages.title`, `handoff.title`, `topics.title`. Layout: speech | greeting side by
+  side from 1024 px, boundaries full width with its two fields side by side; one column on a phone.
+- The preview follows typing in the browser (e2e); unit tests are static markup (no DOM environment in vitest).
+
+Hebrew strings (drafts for the owner; English mirrors them): `groups.{speech,greeting,boundaries}.{title,hint}`: אופן הדיבור,
+פתיחת שיחה, גבולות והתנהלות + one hint line each; `greetingPreview.{label,empty}`; `profile.{title: הפרופיל של המזכירה,
+saved: לפי מה שנשמר, emptyTitle: בואו נבנה את הפרופיל הראשון של המזכירה, emptyText, emptyTextReadOnly, noTone, line.length.*,
+line.languages: מדברת {names}., line.handoff, line.noHandoff, handoffSet/NotSet, incomplete: הפרופיל לא שלם, missing: עדיין חסר:,
+hintsTitle: כדאי לשפר, hints.{englishGreeting,handoff,greeting}}`; `status.{live,never,savedAfter}`. CHANGED: `style.greetingHint`
+(now with an example). Not used on this page any more: `Details.draftLive/draftNever` (other pages still use them).
+
+Commands: `make lint`, `make typecheck`, `make imports` green; `make test`: api 2479 passed, 1 skipped; web 3756 passed (134 files); `make e2e E2E_ARGS='-g receptionist'` (after `make up`): 4 passed (21.4s). Screenshots (he/en, 390/1280, unsaved, viewer): `tasks/evidence/T226/`.
+Not done: `make integration`/`tenant-isolation` not run (no API or DB change); `make verify` left to CI.
+
 ---
 
 ## Review — one round
