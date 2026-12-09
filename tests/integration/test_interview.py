@@ -98,9 +98,8 @@ def fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:
 def extracted(
     facts: list[dict[str, Any]] | None = None,
     nones: list[dict[str, Any]] | None = None,
-    sources: dict[str, Any] | None = None,
 ) -> Any:
-    body = {"facts": facts or [], "nones": nones or [], "sources": sources}
+    body = {"facts": facts or [], "nones": nones or []}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
@@ -717,12 +716,11 @@ async def test_a_bare_answer_is_read_against_the_first_candidate_and_never_sets_
 ) -> None:
     await rig.begin()
     assert await open_question(rig) == {"requirement": "location.city", "text": None}
-    said = {"has_sources": True, "quote": "כן"}
-    turn = await rig.turn("כן", extracted(sources=said), asked())
+    turn = await rig.turn("כן", extracted(), asked())
     assert turn.state == "replied"
     assert TOPICS["location.city"] in last_question_sent(rig)
-    # T223: the model's reading of "yes, we have a website" is ignored; the sources
-    # step's answer ("אין לי", false) stands and writes nothing again.
+    # T223: the sources step's answer ("אין לי", false) stands; a turn writes nothing
+    # about it again.
     assert rig.salon.target.sql(
         "select has_sources from public.onboarding_sessions "
         f"where business_id = '{rig.salon.id}'"

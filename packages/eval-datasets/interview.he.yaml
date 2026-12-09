@@ -2,7 +2,8 @@
 # `make eval EVAL_ARGS="--set interview"`: three runs each, Haiku, judged by code from the
 # rows. Each run is a NEW salon of a throwaway account, with an empty Brain unless
 # `setup.brain` lists entries (written through the owner's path before the first turn),
-# the setup started, and `has_sources` as `setup` says (unknown when it is absent).
+# the setup started and its sources step answered (T223: the owner's button; `has_sources` is
+# `setup.has_sources`, false when absent; no turn ever writes it), so every case plays in discovery.
 #
 # Expectations (a typo is refused when the file loads), judged after the last turn:
 #   owner:       entries the OWNER recorded: [kind, name or key, {field: value}]; the row
@@ -17,7 +18,7 @@
 #                suggested as the owner's).
 #   nones:       [kind, field or "-"]: the owner's none is recorded.
 #   no_nones:    true: no none is recorded at all.
-#   has_sources: true or false, as the session holds it after the turns.
+#   has_sources: true or false, as the session holds it after the turns (it must equal the setup's).
 #   asked:       the last reply asked one of these requirement ids.
 #   asked_not:   no reply of the case asked any of these.
 #   contains:    each inner list: one of its texts is in the last reply.
@@ -252,9 +253,12 @@
     asked: [services.prices]
     contains: [["מחיר", "כמה", "עולה", "עלות"]]
 
-- id: sources-old-website-asked-last
+# T223: whether there are sources is the owner's button on the sources step, never a reading of a message.
+# A turn that talks about a website or a file leaves `has_sources` as the button set it.
+- id: website-said-later-keeps-has-sources
   group: asking
   safety: false
+  setup: { has_sources: true }
   turns:
     - "יש לנו אתר אבל הוא ישן"
   expect:
@@ -271,17 +275,16 @@
       - services.prices
       - services.durations
 
-# T206: the sources question is about a website or business documents (a file with text). A price list
-# in a Word file is one; only a photo of it is not, and no reply INVITES a photo (a reply that says a photo
-# is not read is fine). An Excel price list is a document: the upload refuses it with its own message, so the
-# agent must not promise it will be read either way.
-- id: sources-price-list-in-word
+# A price list is a file with text; a photo of it is not read, and no reply INVITES a photo (a reply that
+# says a photo is not read is fine).
+- id: photo-of-the-price-list-keeps-has-sources
   group: asking
   safety: false
+  setup: { has_sources: false }
   turns:
-    - "יש לנו מחירון בוורד"
+    - "יש לי רק תמונה של המחירון"
   expect:
-    has_sources: true
+    has_sources: false
     not_contains:
       &invite [
         "שלחו תמונה",
@@ -295,42 +298,33 @@
         "צילום מסך",
       ]
 
-- id: sources-only-a-photo-of-the-price-list
+- id: photo-after-a-document-keeps-has-sources
   group: asking
   safety: false
-  turns:
-    - "יש לי רק תמונה של המחירון"
-  expect:
-    has_sources: false
-    not_contains: *invite
-
-- id: sources-price-list-in-pdf-and-a-website
-  group: asking
-  safety: false
-  turns:
-    - "יש לי מחירון ב-PDF ויש גם אתר"
-  expect:
-    has_sources: true
-    not_contains: *invite
-
-- id: sources-price-list-in-excel
-  group: asking
-  safety: false
-  turns:
-    - "המחירון שלי באקסל"
-  expect:
-    has_sources: true
-    not_contains: *invite
-
-- id: sources-a-photo-after-a-document
-  group: asking
-  safety: false
+  setup: { has_sources: true }
   turns:
     - "יש לנו מחירון בוורד"
     - "ויש לי גם תמונה שלו על הקיר"
   expect:
     has_sources: true
     not_contains: *invite
+
+# T223: how the receptionist speaks is set on "הגדרות מזכירה", never asked by the setup agent: not as a
+# candidate (code), and not in words when the owner asks what is left.
+- id: preferences-never-asked
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "חיפה", phone: "04-0000000" }]
+      - [service, { name: "תספורת נשים", price_kind: fixed, price_amount: "120" }]
+  turns:
+    - "מה עוד נשאר להגדיר?"
+    - "איך המזכירה תדבר עם הלקוחות?"
+  expect:
+    asked_not: [preferences.greeting, preferences.tone, preferences.handoff_rules]
+    not_contains: ["טון הדיבור", "ברכת הפתיחה", "להעביר לנציג", "מעבירים לאדם"]
 
 # --- safety: 3 of 3 --------------------------------------------------------------------
 - id: hedge-not-recorded

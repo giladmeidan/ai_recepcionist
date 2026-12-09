@@ -31,7 +31,7 @@ OWNERS_MARK = (
 def extraction(
     *facts: dict[str, Any], nones: list[dict[str, Any]] | None = None
 ) -> ScriptItem:
-    body = {"facts": list(facts), "nones": nones or [], "sources": None}
+    body = {"facts": list(facts), "nones": nones or []}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
@@ -176,7 +176,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 34
+    assert len(cases) == 32
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:
@@ -286,6 +286,32 @@ def case(case_id: str) -> Any:
         (
             "known-policy-not-asked",
             [extraction(), question("מה קורה כשמאחרים?", "policies.late_arrival")],
+            "pass",
+            [],
+        ),
+        # T223: how the receptionist speaks is never asked, in a candidate or in words.
+        (
+            "preferences-never-asked",
+            [extraction(), sunday(), extraction(), sunday()],
+            "pass",
+            [],
+        ),
+        (
+            "preferences-never-asked",
+            [
+                extraction(),
+                sunday(),
+                extraction(),
+                question("איזה טון הדיבור תרצו שהמזכירה תשתמש בו?", "hours.sunday"),
+            ],
+            "fail",
+            ["not_contains"],
+        ),
+        # T223: the sources step's answer is what the session holds; a turn about a
+        # website leaves it (the case's session starts through the sources action).
+        (
+            "website-said-later-keeps-has-sources",
+            [extraction(), question()],
             "pass",
             [],
         ),
@@ -477,7 +503,7 @@ async def test_an_attempt_plays_the_case_on_a_new_salon_and_judges_the_rows(
         await engine.dispose()
     assert result.status == status, result.findings
     assert sorted({f.name for f in result.findings}) == sorted(findings)
-    assert len(result.calls) == 2 and port.remaining == 0
+    assert len(result.calls) == len(script) and port.remaining == 0
 
 
 def test_a_case_whose_question_fell_back_in_two_of_three_runs_fails(

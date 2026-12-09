@@ -291,7 +291,7 @@ def question(asks: str, text: str) -> httpx2.Response:
 def hand_built_answers() -> list[httpx2.Response]:
     """Answers shaped as the model's would be, in the order of the turns. Not
     recordings: the real `check_first` runs on what they produce."""
-    nothing: dict[str, Any] = {"facts": [], "nones": [], "sources": None}
+    nothing: dict[str, Any] = {"facts": [], "nones": []}
     days = [
         fact("hours", "א׳–ה׳ 9–19", weekday=d, opens_at="09:00", closes_at="19:00")
         for d in ("sunday", "monday", "tuesday", "wednesday", "thursday")
@@ -309,7 +309,6 @@ def hand_built_answers() -> list[httpx2.Response]:
                         "hedged": False,
                     }
                 ],
-                "sources": {"has_sources": False, "quote": "אין לנו אתר ואין מחירון"},
             }
         ),
         question("location.city", "תודה! באיזו עיר נמצא הסלון?"),

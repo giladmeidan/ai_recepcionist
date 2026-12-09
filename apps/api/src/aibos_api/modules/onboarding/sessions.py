@@ -231,8 +231,7 @@ async def say_sources(
     """Keep what the owner said about having a website or business documents (decision
     5): then what a source usually answers is asked last. Writes
     `onboarding.sources_said` when it changes, and returns whether it did. Owner and
-    administrator; the session must have started. Its one caller is `choose_sources`
-    (and the eval harness, which seeds a session the same way)."""
+    administrator; the session must have started. Its one caller is `choose_sources`."""
     await require_role(session, business_id, WRITERS)
     changed = await session.execute(
         text(

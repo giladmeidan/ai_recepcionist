@@ -26,9 +26,9 @@ at once, with an undo). A fact is said only when:
 Any other fact the model gives (no quote, a quote the message does not hold, a value
 the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
 in "מוח עסקי" (`inferred.py`), never an owner's row. A none that is not said is dropped:
-there is no suggestion of a none. The model's answer about sources
-(`extraction.sources`) is ignored: the owner's button on the sources step is the one
-writer of `has_sources`. A phone none the message takes back ("אין לנו טלפון קווי, רק
+there is no suggestion of a none. The model never says whether there are sources
+(T223): the owner's button on the sources step is the one writer of
+`has_sources`. A phone none the message takes back ("אין לנו טלפון קווי, רק
 וואטסאפ": WhatsApp, a mobile or a cell named and not denied) is refused and counted
 (`takes_the_none_back`); every other none stands.
 
@@ -411,8 +411,6 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
                 out.refused += 1
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
-    # `extraction.sources` is ignored: `has_sources` has one writer, the owner's press
-    # of a button on the sources step (`sessions.choose_sources`, T223).
     return out
 
 
