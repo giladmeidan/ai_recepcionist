@@ -106,7 +106,9 @@ new cases, cassette) · `ux-reviewer` (`ui`: stages, RTL, readers, motion, Dialo
 4. **D4** `later` always shows "ממשיכים" under its question and hides "לא עכשיו" (else a put-off item loops). Passed items reopen only by "להשלמה".
 5. "לענות עליהן" and "לענות בעצמכם" are kept on the page only: after a reload the card shows again. The estimates; the wait card names the first source still being read.
 ### Owner approval
-Needed: `schema` (two columns) and the backfill writes every existing session's `chapter` · Given on: —. Paid runs (`make record-interview`, 8 Haiku calls, cap 0.25 USD;
+Needed: `schema` (two columns) and the backfill writes every existing session's `chapter` · Given 2026-12-10 by the orchestrator under the owner's standing
+approval of 2026-12-10 for T224/T225: briefs and migrations within the spec (§8 criteria), migrations that only add columns or backfill existing setup sessions; Hebrew
+merges as drafts. D1–D4 and question 5 stand as defaults. The moves read uses `authenticated`'s existing SELECT on `audit_events` (member policy): no new grant or policy. Paid runs (`make record-interview`, 8 Haiku calls, cap 0.25 USD;
 `make eval EVAL_ARGS="--set interview"`, `EVAL_BUDGET_USD` ≤ 1.00) wait for the orchestrator's go, after the fix pass.
 
 ---
