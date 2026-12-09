@@ -125,12 +125,11 @@ Verdict: changes needed (1 major, 2 minors; no blocker).
 
 ## Outcome — written by the orchestrator
 
-- Pull request: #120 (draft → ready; not merged: this session stops at the PR).
-- What works: the receptionist screen opens on a profile built by code from the saved settings (tone headline, one line,
-  labels, incomplete mark linking to the empty fields, up to three hints), then three groups with stable anchors and a
-  live greeting preview, and one status line (live version / not published / "saved after version N" only when proven).
-- Proposed board row (Done): `| T226 | The receptionist's profile screen | fast | ui | #120 |`.
-- Proposed `BEFORE_PILOT.md`: none. Note for the orchestrator: "unpublished changes exist" is shown only when a
-  `preferences` owner save after `live.created_at` is in the recent changes; a certain answer needs an API field.
-- Proposed handoff line: T226 open as #120; T227 can build its web step on `receptionist-profile.tsx` after it merges.
-- Docs: `docs/plan/receptionist-settings-plan.md` (the owner's plan) added.
+- Pull request: #120. Owner: "הגדרות מזכירה" opens on the receptionist's profile, built by code from the saved settings
+  (tone headline, one line, labels, an incomplete mark linking to the empty fields, up to three hints), then three
+  groups with stable anchors (`receptionist-speech`, `-greeting`, `-boundaries`) and a live greeting preview, and one
+  status line (live version, not published, or "saved after version N" only when proven). No API change, no migration.
+- Review: 1 major (viewer saw the invitation), 2 minors, fixed in 0a47f13. Evidence: e2e `-g receptionist` 4 passed,
+  vitest 3756 passed, screenshots in `tasks/evidence/T226/`.
+- `BEFORE_PILOT.md`: none. A certain "unpublished changes" answer needs an API field; not added (out of scope).
+- For the owner: the Hebrew drafts of `Receptionist.*` (Build log). Next: T227 builds its screen on this layout.

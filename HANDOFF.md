@@ -34,6 +34,7 @@ shows when code confirms it (prompt v3). Nothing newer-wins. `make eval EVAL_ARG
 **The owner sets how the receptionist speaks (T211).** "הגדרות מזכירה" (`/businesses/<id>/receptionist`): tone, reply length, greeting,
 languages, topics to avoid, when to hand off; one Save with undo. "הצעה מתוך הראיון" suggests the empty ones (one Haiku call, code
 checks each field, fixed defaults for handoff and topics); the owner approves. Live after publish. `--set preferences`: 29 cases.
+T226: the screen opens on a profile built by code (summary, what is missing, hints), three groups, saved vs published.
 
 **Phase 2 is judged (T212).** `make eval EVAL_ARGS="--set all"` runs every eval set under one cap against its pass marks
 (`*.thresholds.json`) and prints one summary with the D8 count; on Haiku (2026-12-09) every set passed, $0.20. "אין לנו טלפון
@@ -46,7 +47,10 @@ Measured (T108): `make eval`, 20 Hebrew cases, 3 runs each on Haiku (about $0.02
 
 ## In flight
 
-Nothing. Redesign done (T216–T221, ADR-029): screens use only `packages/ui`, `docs/design-system.md`, `chat-parts`, `AuthFrame`.
+T227 (describe the receptionist in your own words; full track, `ai` `ui`), its own session; its screen step builds on T226 (merged).
+The setup-UX session plans T223–T225 (`docs/plan/setup-ux-plan.md`, waiting for the owner); it deep-links to T226's anchors.
+
+Otherwise nothing. Redesign done (T216–T221, ADR-029): screens use only `packages/ui`, `docs/design-system.md`, `chat-parts`, `AuthFrame`.
 Process: workflow "Two tracks", testing "Running tests as an agent": one task is one thing to try; CI runs while review runs.
 
 ## Next
