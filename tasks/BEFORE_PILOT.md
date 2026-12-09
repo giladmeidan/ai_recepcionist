@@ -13,7 +13,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T209** `ai` · *T212 decides, from the `conflicts` eval's "names the code misses"*
+- **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
 
   A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
   of T209: a second prompt change, the Brain's names in every extraction call, and a page could steer which entry a fact is about.
@@ -26,6 +26,21 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The canvas's conflict question with choice buttons inside the setup chat (owner, 2026-12-08: left out of T209); the
   chat's link to the suggestions leads to the cards.
+
+- **T212** `ai` · *the first real salon's interview or documents*
+
+  Eval cases in messier Hebrew: typos, both genders, "בשישי עד 2", "פן 90 צבע החל מ300", an employee and what she does in one
+  run-on line (T212 eval E8). The pooled 0.90 mark lets one measured case go 3/3 to 0/3; consider 0.95 or a per-case rule (E5,
+  the owner chose 0.90). `page_attribution` measures code's page choice; `near_names` 1.00 fails on one flake; a figure with
+  nothing to measure never breaches (E9, E10).
+
+- **T212** `ui` · *the next task that touches "מוח עסקי" or "הגדרות מזכירה"*
+
+  From the Phase 2 screen review (T212 ux 2–5): the near-name question drawn under both rows and naming the other value without
+  its price or source, and no "שירות נפרד"; after approving the preferences suggestion, two banners that contradict each other,
+  and length and greeting with no marker of where they came from; `?view=facts` opens on an empty section, and at 390 the
+  "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
+  nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
 - **T216** `ui` · *the first task that uses `Dialog` or `ConfirmDialog` (T217 to T220)*
 
@@ -41,11 +56,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
   the source's counts; residual accepted until here.
-
-- **Page attribution in the gate** `ai` · *T212's brief*
-
-  The document and website evals report page attribution and drops in non-safety cases but do not fail on them; the brief
-  lists "page URL right" (T207 review E5). Decide whether T212's thresholds gate them
 
 - **T061** · *before the first scheduling code (T302)*
 

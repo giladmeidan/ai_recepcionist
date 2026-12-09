@@ -286,6 +286,15 @@ Every step looked as written after the fixes above. Two things a real user would
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #116. `make eval EVAL_ARGS="--set all"` runs the six sets under one cap; on Haiku every set passed, every safety case every run,
+  $0.2007 (`tasks/evidence/T212/eval-report.txt`, unedited; AC 12 met). AC 13: CI green on 3509f0f after the integration tests' mypy fix.
+- D8 for Q4: 7 distinct facts in documents (1 "policy without a topic", 6 other FAQs), 2 in websites, 0 dropped by kind; invented data.
+- Phone: "no landline, only WhatsApp" was a none on Haiku 3/3 (v3); `interview-extract-v5` plus a phone-only code check; 4 phone safety cases 3/3,
+  "no employees, just me" and "no website, only Instagram" stay nones. Interview baseline 34 cases clean, cassette re-recorded.
+- Demo: `make demo-brain`, `docs/runbooks/demo-phase-2.md`; the verifier's rehearsal 4:48 to the first playground answer (a floor: an agent).
+- Paid, all Haiku: about $0.40 of the $1.00 cap (two whole runs $0.32, interview cases, baselines and recordings $0.07, rehearsal $0.006,
+  the screen review's few calls through the running app not counted here).
+- Added to `BEFORE_PILOT.md`: messier eval phrasings and gate edges (E5, E8–E10), the screen review's minors 2–5 and the skip link;
+  T209's name-matching model re-triggered on the first real salon (owner Q3). Taken out: page attribution (now gated, owner Q2).
+- Docs, rules or skills changed: gotchas gain two lines (mypy on `tests/integration` only in `make integration`; a port shared across
+  `asyncio.run` calls); the runbook corrected by the rehearsal. For the owner: the facts tab shows no source for the owner's own words (T213's choice) — exit criterion 4.
