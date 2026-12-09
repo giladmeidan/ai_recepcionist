@@ -91,3 +91,6 @@ Fixed by the orchestrator: the runbook's step 4 now says the interview's policie
 row's last cell with `toHaveText`. `make e2e E2E_ARGS="details.spec.ts"`: 1 passed (24.4s).
 
 ## Outcome
+
+Merged by pull request #117 (2026-12-09). Every fact on "מה המזכירה יודעת" now shows a source; the owner's own word
+says "אתם" / "You". Not changed: the playground's fact panel still shows no source (out of scope, said in the runbook).

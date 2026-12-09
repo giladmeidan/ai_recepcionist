@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** T222 (building). Every Phase 2 task is done; the phase closes at the owner's demo. The migration slot is free (T207's migration is merged and on the shared stack).
+**In progress:** nothing; every Phase 2 task is done, the phase closes at the owner's demo. The migration slot is free (T207's migration is merged and on the shared stack).
 
 ## Waiting on the owner
 
@@ -62,7 +62,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T222 | A fact the owner typed or said shows "אתם" as its source on the facts tab (owner, 2026-12-09; Phase 2 exit criterion 4) | fast | `ui` | T213 | `brain-facts.tsx`, its page test, `tests/e2e/details.spec.ts` | building |
 
 Redesign (owner, 2026-12-08): done; T216 to T221 merged. No migration, no API change.
 
@@ -153,3 +152,4 @@ How each task went is in its task file and pull request.
 | T209 | Settle a disagreement on "מוח עסקי": values that differ are one card with each value's sources, quotes and dates, the owner picks one and the rest close; a fact found twice is one line; near names ask "אולי זה אותו שירות?"; a price against an amount in the description warns; a file's own date shown when code confirms it (prompt `document-extract-v3`); `make eval EVAL_ARGS="--set conflicts"` | 2026-12-08, pull request #113 |
 | T211 | Set how the receptionist speaks: "הגדרות מזכירה" with tone, reply length, greeting, languages, topics to avoid and when to hand off, one Save with undo; "הצעה מתוך הראיון" suggests the empty ones from the interview (prompt `preferences-suggest-v2`, code checks every field, fixed defaults for handoff and topics); the published settings reach the playground; `make eval EVAL_ARGS="--set preferences"` | 2026-12-08, pull request #115 |
 | T212 | Judge Phase 2: `make eval EVAL_ARGS="--set all"` runs every set under one cap against pass marks (conflicts, interview and preferences 0.90, page attribution 0.95) with the D8 count; on Haiku every set passed; "no landline, only WhatsApp" no longer a none (`interview-extract-v5` and a phone-only check); the setup screen's empty red alert gone; `make demo-brain` and `docs/runbooks/demo-phase-2.md`, rehearsed | 2026-12-09, pull request #116 |
+| T222 | A fact the owner typed or said shows "אתם" ("You") as its source on the facts tab, so every fact shows its source (owner, 2026-12-09) | 2026-12-09, pull request #117 |

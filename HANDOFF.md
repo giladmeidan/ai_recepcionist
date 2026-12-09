@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-09 (T212 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-09 (T212, T222 merged).
 
 ## Where we are
 
@@ -38,7 +38,7 @@ checks each field, fixed defaults for handoff and topics); the owner approves. L
 **Phase 2 is judged (T212).** `make eval EVAL_ARGS="--set all"` runs every eval set under one cap against its pass marks
 (`*.thresholds.json`) and prints one summary with the D8 count; on Haiku (2026-12-09) every set passed, $0.20. "אין לנו טלפון
 קווי, רק וואטסאפ" no longer records a none (`interview-extract-v5` and a phone-only check in `said.py`). `make demo-brain` makes
-an empty demo account (`FRESH=1` starts over); `docs/runbooks/demo-phase-2.md` is the owner's timed demo (rehearsed: 4:48).
+an empty demo account (`FRESH=1` starts over); `docs/runbooks/demo-phase-2.md` is the owner's timed demo (rehearsed: 4:48). T222: the owner's own word shows "אתם" as its source.
 
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" it answers in Hebrew from its pinned version, says when
 it does not know, takes a message or hands off (nobody is notified yet, Phase 3). Real Haiku: `ANTHROPIC_API_KEY` in `.env`.
@@ -57,4 +57,4 @@ then `plan-phase` for Phase 3. Paid runs are the orchestrator's, Haiku only.
 ## Waiting on the owner
 
 On the board: a monthly spend limit, whether the web chat link stays beside WhatsApp, the GitGuardian false positives, the draft
-Hebrew (T102, T105, T201, T203, T209, T211), who may read test chats, the Phase 2 demo with Q4 (D8) and the facts' source column.
+Hebrew (T102, T105, T201, T203, T209, T211), who may read test chats, the Phase 2 demo with Q4 (D8).
