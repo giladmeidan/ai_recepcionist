@@ -54,6 +54,7 @@ from aibos_api.modules.onboarding.events import (
 )
 from aibos_api.modules.onboarding.messages import BegunTurn, InterviewView, OwnerText
 from aibos_api.modules.onboarding.preferences import (
+    PreferencesAsk,
     PreferencesDefaults,
     PreferencesSuggestion,
     Prepared,
@@ -315,17 +316,26 @@ async def _body(channel: EventChannel) -> AsyncIterator[bytes]:
 
 
 async def read_suggestion(
-    business_id: UUID, request: Request, scope: UserScopeDep
+    business_id: UUID,
+    request: Request,
+    scope: UserScopeDep,
+    ask: PreferencesAsk | None = None,
 ) -> AsyncIterator[Prepared]:
     """The suggestion's long phase, a dependency that runs BEFORE `UserSessionDep`
     opens (as the upload's does, `sources.router`): the model works for seconds and the
     user transaction ends at 4 s. The role is checked first in a short scope (a
     stranger gets 404, a reader 403, before anything is asked), then the business's one
     slot is taken (a second press gets 429, T211 review S3) and held until the route is
-    done; a model is needed only when there is something to ask."""
+    done; a model is needed only when there is something to ask.
+
+    THE OPTIONAL BODY (T227) is a parameter of THIS dependency, not of the route: a
+    description that is too short or too long is a 422 before anything here runs (a
+    route's own body is checked only after its dependencies ran, which would ask the
+    model first)."""
     llm: SinkBinder | None = getattr(request.app.state, "llm", None)
+    description = None if ask is None else ask.description
     async with preferences.pressing(scope, business_id):
-        yield await preferences.prepare(scope, llm, business_id)
+        yield await preferences.prepare(scope, llm, business_id, description)
 
 
 @router.get("/onboarding/preferences-suggestion", responses=BUSINESS_RESPONSES)
@@ -372,9 +382,13 @@ async def suggest_preferences(
     business_id: UUID,
     session: UserSessionDep,
 ) -> PreferencesSuggestion:
-    """Ask the setup agent how the receptionist should speak, from the interview. One
-    model call; code checks every field. What is left becomes ONE open `interview`
-    suggestion of kind `preferences`, to approve, edit or reject like any other. With no
-    interview, or every field filled or covered, no model is asked and nothing is
-    written: `reason` says so. Owner and administrator."""
+    """Ask the setup agent how the receptionist should speak: from the interview, or,
+    with a body `{"description": ...}` (2 to 2,000 characters), from the owner's own
+    description alone. One model call; code checks every field. What is left becomes ONE
+    open `interview` suggestion of kind `preferences`, to approve, edit or reject like
+    any other (from a description its `source_name` is `owner_description`, and a field
+    the Brain already holds may be in it only when the description asks for it in its
+    own words: `replaces`). With no interview and no description, or every field filled
+    or covered, no model is asked and nothing is written: `reason` says so. Owner and
+    administrator."""
     return await preferences.write(session, business_id, prepared)

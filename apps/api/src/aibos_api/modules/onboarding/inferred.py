@@ -38,10 +38,12 @@ async def suggest_inferred(
     business_id: uuid.UUID,
     facts: Sequence[InferredFact],
     owner_text: str | None,
+    source_name: str | None = None,
 ) -> Suggested:
     """Suggest each fact, as `interview`, with `owner_text` as its quote: the owner's
     message (a turn), or the owner's verified words, or none (T211: a default text,
-    which no one said). In
+    which no one said). `source_name` is a fixed code the screen words (T227: the
+    owner's description). In
     the caller's transaction; `suggest` takes the Brain's write lock and checks the
     role (owner and administrator)."""
     made: list[Suggestion] = []
@@ -54,6 +56,7 @@ async def suggest_inferred(
                     fields=fact.fields,
                     source=Source.INTERVIEW,
                     quote=owner_text,
+                    source_name=source_name,
                 )
             )
         except ValidationError:
