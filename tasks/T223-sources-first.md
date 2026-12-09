@@ -149,6 +149,8 @@ record-interview`, the interview eval, the real-Haiku `make demo-brain` rehearsa
   `interview.baseline.json` is NOT updated: it is written by a real run (it still names v5/v6 and the six removed cases; `compare` will say so).
 - Results: `make llm-replay` 35 passed 1 skipped; unit `test_interview_said` 227 passed; `test_interview`, `test_interview_evals`,
   `test_interview_cassettes` 112 passed 2 skipped (the cassette test skips by name while `PENDING_RECORDING`).
+  Final: `make lint`, `make typecheck`, `make contract-check`, `make imports` ok; `make integration` once, whole stage: 2039 passed, 6 skipped
+  (13m14s, exit 0; the migration only on throwaway databases, the shared stack untouched).
 
 **Step 4 (docs), 2026-12-09.** Product plan v1.6 (8.1, SA-5, 3.2 step 5, route table, change log); ADR-025 "Amendment, 9 December 2026"
 (`settings`, one writer, the migration's audit INSERT); runbooks `setup-agent.md` and `demo-phase-2.md` (sources first; the demo guide's steps
