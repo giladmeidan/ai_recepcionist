@@ -138,9 +138,8 @@ staff and the rest of what the site said are in there.
   decision of its own (a price that replaces a value, a near name) is never in the bulk.
 - Open the tab "מה המזכירה יודעת" (`?view=facts`). Open a topic on the right (for example "שירותים ומחירים"). A fact from a source has it in the "מקור" column:
   "קובץ · dana-price-list.txt" or "האתר · dana-salon.example", and, opened with "הציטוט מהמקור", the quote. A value you picked in a
-  card says where it was found. **What you said in the interview (the three policies: cancelling, deposit, payment methods) has
-  an EMPTY "מקור" cell in the rehearsal**: not "אתם", not "שיחת ההקמה". That is a gap in the product (reported to the builder), not a
-  mistake of yours; the words are in the "מה כתוב" column.
+  card says where it was found. What you said in the interview (the three policies: cancelling, deposit, payment methods),
+  and anything you typed yourself, says "אתם" in the "מקור" column (T222).
 - The three numbers at the top: approved facts, suggestions waiting, open conflicts. Open conflicts should be 0.
   **Suggestions waiting is not 0.** One line stays: "כתובת ופרטי קשר", marked "חסר פרט" (the interview's website, which lacks a
   detail): it cannot be approved in bulk. The number beside "מוח עסקי" in the side menu stays at 1 for the same reason. This is

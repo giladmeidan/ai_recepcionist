@@ -151,7 +151,10 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
     ["contact", /גבעתיים/],
   ] as const) {
     await menu.getByRole("link", { name: he(`Details.sections.${name}.title`) }).click();
-    await expect(facts.filter({ hasText: text }).first()).toContainText(he("Sources.you"));
+    // The source is the row's last cell.
+    await expect(facts.filter({ hasText: text }).first().getByRole("cell").last()).toHaveText(
+      he("Sources.you"),
+    );
   }
   await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(0);
   await expect(stats.first()).toHaveText(/^10/);

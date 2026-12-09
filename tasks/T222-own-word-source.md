@@ -68,4 +68,26 @@ Criterion 6: the worktree's web app on port 3001 against the shared API, the dem
 
 ## Review — written by `reviewer`
 
+**Verdict: changes needed** (0 blockers, 1 major, 1 minor). Vitest page test re-run by me: 83 passed.
+
+- **major** `docs/runbooks/demo-phase-2.md:140-143`: still says what you said in the interview "has an EMPTY 'מקור' cell
+  ... not 'אתם' ... That is a gap in the product". After T222 this is false, and the owner's demo follows the runbook word
+  for word (step 4, "Every approved fact shows its source"). Fix: the three interview policies show "אתם" in "מקור"; drop
+  the "gap" sentence. (Line 183, the playground panel with no source, stays true: out of scope.)
+- **minor** `tests/e2e/details.spec.ts:154`: `.first()` plus `toContainText("אתם")` is a loose check; it would pass if
+  "אתם" appeared in any other cell of that row. Narrow to the row's last cell (`.getByRole("cell").last()`). The three
+  rows are typed by the form in this test, so source is `owner` with no origin: the assumption holds.
+
+Checked and fine: criteria 1-5 map to the page test (every-row `|אתם|`, other-entry origin gives "אתם" and no "האתר"
+and no `<details`) and the unchanged origin and website cases; `Fact`/`FactSource` has one user of `BrainFacts`
+(`details-overview.tsx`), `FactSource` is also used only by `brain-facts.tsx` (the playground and suggestions screens use
+their own code), so no other screen changes; the comments in `brain-facts.tsx` and `page.test.tsx` no longer say
+"unsaid"; no other e2e spec asserts an empty source (`suggestions.spec.ts` and `receptionist-settings.spec.ts` only
+check width and a link); screenshots exist in `tasks/evidence/T222/`. Not run by me: e2e and the 375 px width check for
+the new text (short word, low risk). `tasks/T213-brain-layout.md` and `tasks/T212-judge-and-demo.md` mention the old
+behaviour but are history; leave them.
+
+Fixed by the orchestrator: the runbook's step 4 now says the interview's policies show "אתם"; the e2e check reads the
+row's last cell with `toHaveText`. `make e2e E2E_ARGS="details.spec.ts"`: 1 passed (24.4s).
+
 ## Outcome
