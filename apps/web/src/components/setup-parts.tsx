@@ -8,6 +8,7 @@ import { SECTION_OF } from "../business/entries";
 import {
   changesOf,
   groupTone,
+  isSettings,
   isStep,
   missingInOrder,
   STEPS,
@@ -57,10 +58,10 @@ const CHECK = (
   </svg>
 );
 
-// The plan's five states (D4: not the design's nine), the current one marked. Done ones are cobalt with a check, the
+// The plan's four steps (D4: not the design's nine; T223: sources first, the settings on their own screen), the current one marked. Done ones are cobalt with a check, the
 // current one navy with a ring and its name in the heavier weight, the upcoming ones muted with their number: never
 // told by colour alone. The line
-// between two steps is drawn only where the five fit in one row (the list's own width, a container query): a narrow
+// between two steps is drawn only where the four fit in one row (the list's own width, a container query): a narrow
 // window wraps the steps with no line left hanging at the end of a row.
 export function Stepper({ state }: { state: OnboardingState }) {
   const t = useTranslations("Setup");
@@ -480,6 +481,95 @@ export function ReadinessPanel({
         )}
       </Card>
     </div>
+  );
+}
+
+// "מה עוד חסר" on the READY step (spec 3.7): the critical items first, each with where it is put right. One the agent
+// asks goes back to the interview (a button, for who writes); one waiting for approval goes to "מוח עסקי"; one of the
+// receptionist's settings goes to its card on that screen. Folds after the panel's count, as the panel's list does.
+export function ReadyMissing({
+  readiness,
+  suggestionsHref,
+  settingsHref,
+  onComplete,
+  busy,
+}: {
+  readiness: OnboardingStatus;
+  suggestionsHref: string;
+  settingsHref: (requirement: string) => string;
+  // Null: a reader, who cannot move the setup.
+  onComplete: (() => void) | null;
+  busy: boolean;
+}) {
+  const t = useTranslations("Setup.panel");
+  const ready = useTranslations("Setup.readyStep");
+  // T227's own name for the settings screen's main way to fill them, so both screens say the same words.
+  const describe = useTranslations("Receptionist.suggest.describe");
+  const publish = useTranslations("Publish.warning");
+  const catalog = useCatalog();
+  const [all, setAll] = useState(false);
+  const listId = useId();
+  const missing = missingInOrder(
+    readiness.missing.filter((item) => catalog(item.id, "label") !== null),
+  );
+  if (missing.length === 0) {
+    return <p className="text-muted-foreground">{ready("nothingMissing")}</p>;
+  }
+  const shown = all ? missing : missing.slice(0, MISSING_SHOWN);
+  const LINK =
+    "inline-flex min-h-11 items-center font-medium text-brand underline underline-offset-4 hover:text-brand-hover sm:min-h-0";
+  return (
+    <>
+      <ul id={listId} className="flex list-none flex-col gap-2 p-0">
+        {shown.map((item) => (
+          <li
+            key={item.id}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t pt-2 first:border-t-0 first:pt-0"
+          >
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {catalog(item.id, "label")}
+              {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
+            </span>
+            {isSettings(item.id) ? (
+              <a href={settingsHref(item.id)} className={LINK}>
+                {ready("toSettings", { describe: describe("label") })}
+              </a>
+            ) : item.status === "waiting" ? (
+              <a href={suggestionsHref} className={LINK}>
+                {t("waiting")}
+              </a>
+            ) : (
+              onComplete !== null && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-11 sm:min-h-8"
+                  disabled={busy}
+                  aria-label={ready("completeItem", { item: catalog(item.id, "label") ?? "" })}
+                  onClick={onComplete}
+                >
+                  {publish("toSetup")}
+                </Button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+      {missing.length > MISSING_SHOWN && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={all}
+          aria-controls={listId}
+          className="min-h-11 self-start sm:min-h-8"
+          onClick={() => setAll(!all)}
+        >
+          {all ? t("less") : t("more", { count: missing.length - MISSING_SHOWN })}
+        </Button>
+      )}
+    </>
   );
 }
 

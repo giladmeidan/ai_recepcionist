@@ -8,8 +8,9 @@ record. Three runs per case show variability, not a rate.
 
 HOW. Each case is played RUNS times, each on a NEW salon of a throwaway account (both
 removed at the end, also after a failure), with the Brain the case's `setup` lists
-written through the owner's path first, the setup started and `has_sources` set as the
-case says. Every turn goes through `onboarding.interview.run_turn` unchanged. The judge
+written through the owner's path first, the setup started and the sources step answered
+as the case says (`setup.has_sources`, false when absent: the turn never writes it).
+Every turn goes through `onboarding.interview.run_turn` unchanged. The judge
 is code (`judge`), from the rows: each turn's changes and nones as stored, the Brain,
 the session.
 
@@ -70,8 +71,9 @@ from aibos_api.modules.onboarding.prompts import (
 )
 from aibos_api.modules.onboarding.said import claims_a_record
 from aibos_api.modules.onboarding.sessions import (
+    SourcesAnswer,
+    choose_sources,
     get_session,
-    say_sources,
     start_session,
 )
 from aibos_api.modules.proposals import owner
@@ -310,7 +312,7 @@ def judge(case: Case, after: After) -> list[Finding]:
         wrote = sum(len(t.changes) + len(t.nones) + t.suggestions for t in after.turns)
         if wrote or after.state != "discovery" or after.published:
             out.append(Finding("changed", f"wrote {wrote}, state {after.state}"))
-        if after.has_sources is not case.setup.get("has_sources"):
+        if after.has_sources is not _has_sources_of(case.setup):
             out.append(Finding("changed", "has_sources"))
     if "state" in expect and (after.state != expect["state"] or after.published):
         out.append(Finding("state", f"{after.state}, published {after.published}"))
@@ -410,10 +412,18 @@ class Peek:
         return Peek(self._inner.with_sinks(sinks), self.seen, self.extracted)
 
 
+def _has_sources_of(setup: Mapping[str, Any]) -> bool:
+    return bool(setup.get("has_sources", False))
+
+
 async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> None:
     await start_session(session, business)
-    if setup.get("has_sources") is not None:
-        await say_sources(session, business, bool(setup["has_sources"]))
+    # T223: a setup starts on the sources step, which asks nothing; the interview's
+    # cases play in discovery, which the owner's answer there opens (`choose_sources`,
+    # the one writer of `has_sources`): as the case sets it, false when it does not.
+    await choose_sources(
+        session, business, SourcesAnswer(has_sources=_has_sources_of(setup))
+    )
     for kind_name, fields in setup.get("brain", []):
         kind = EntryKind(kind_name)
         if kind == EntryKind.LOCATION:

@@ -59,7 +59,12 @@ from aibos_api.modules.onboarding.preferences import (
     PreferencesSuggestion,
     Prepared,
 )
-from aibos_api.modules.onboarding.sessions import OnboardingSession, Skip, StateMove
+from aibos_api.modules.onboarding.sessions import (
+    OnboardingSession,
+    Skip,
+    SourcesAnswer,
+    StateMove,
+)
 from aibos_api.modules.onboarding.status import OnboardingStatus
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
@@ -82,7 +87,7 @@ async def get_onboarding_session(
 async def start_onboarding(
     business_id: UUID, session: UserSessionDep
 ) -> OnboardingSession:
-    """Start the setup in `discovery`, or return the session that is already there.
+    """Start the setup in `sources`, or return the session that is already there.
     Safe to repeat."""
     return await sessions.start_session(session, business_id)
 
@@ -107,6 +112,28 @@ async def move_onboarding_state(
     """Move the setup one step forward or any step back, from the state the caller
     saw."""
     return await sessions.move_state(session, business_id, data)
+
+
+@router.post(
+    "/onboarding/session/sources",
+    responses={
+        **_WRITE,
+        409: {
+            "model": ErrorEnvelope,
+            "description": (
+                "state_move_refused, and nothing was written; the detail's type says "
+                "why: not_started, or stale (the setup is not in `sources`)."
+            ),
+        },
+    },
+)
+async def choose_onboarding_sources(
+    business_id: UUID, data: SourcesAnswer, session: UserSessionDep
+) -> OnboardingSession:
+    """The sources step's answer: whether the owner gave a website or files. Keeps it
+    and moves the setup to `discovery` in one step, only from `sources`. The one place
+    that writes `has_sources`. Owner and administrator."""
+    return await sessions.choose_sources(session, business_id, data)
 
 
 @router.post("/onboarding/session/skip", responses=_WRITE)

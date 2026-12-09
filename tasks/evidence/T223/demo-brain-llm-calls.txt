@@ -1,0 +1,32 @@
+demo-brain rehearsal, throwaway db, llm_calls:
+       purpose       | requested_model  |     prompt_version     | outcome |  cost_usd   
+---------------------+------------------+------------------------+---------+-------------
+ document_extract    | claude-haiku-5-5 | document-extract-v3    | ok      | 0.002729775
+ interview_extract   | claude-haiku-5-5 | interview-extract-v6   | ok      |   0.0004648
+ interview_ask       | claude-haiku-5-5 | interview-ask-v7       | ok      |  0.00020395
+ interview_extract   | claude-haiku-5-5 | interview-extract-v6   | ok      |  0.00030792
+ interview_ask       | claude-haiku-5-5 | interview-ask-v7       | ok      |  0.00006944
+ preferences_suggest | claude-haiku-5-5 | preferences-suggest-v2 | ok      |  0.00067225
+ receptionist_turn   | claude-haiku-5-5 | receptionist-v3        | ok      |  0.00070715
+ receptionist_turn   | claude-haiku-5-5 | receptionist-v3        | ok      |  0.00014002
+(8 rows)
+
+ calls | total_usd 
+-------+-----------
+     8 |   0.00530
+(1 row)
+
+         action          |                payload                 
+-------------------------+----------------------------------------
+ onboarding.started      | {"state": "sources"}
+ onboarding.sources_said | {"has_sources": true}
+ onboarding.state_moved  | {"to": "discovery", "from": "sources"}
+ onboarding.state_moved  | {"to": "review", "from": "discovery"}
+ onboarding.state_moved  | {"to": "ready", "from": "review"}
+(5 rows)
+
+ state | has_sources 
+-------+-------------
+ ready | t
+(1 row)
+

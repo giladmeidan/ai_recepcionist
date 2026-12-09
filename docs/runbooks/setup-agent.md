@@ -14,13 +14,18 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
    (`http://127.0.0.1:3000/businesses/<id>/setup`). An existing business has "סוכן הקמה" in the sidebar, and its
    overview links there until the setup is ready, then to its publish until a first version is published (only for
    the owner and administrators: an operator or a viewer cannot answer).
-3. Press "מתחילים".
+3. Press "מתחילים". The setup opens on "מקורות": give the website and files first (below), then the interview asks only what is missing.
 
 ## What you see
 
-- **The steps** at the top: היכרות, מקורות, סקירה, העדפות, מוכן לפרסום (the plan's five, not the design's nine).
+- **The steps** at the top, in this order: מקורות, היכרות, סקירה, מוכן לפרסום (four since T223; the design has nine).
   "לשלב הבא" and "לשלב הקודם" move one step; nothing moves on its own.
-- **The chat.** The agent asks first: whether you have a website or business documents (a price list, a policy sheet, hours, in a PDF, Word, TXT or CSV file). A photo of a price list does not count: say so, and the agent goes on to its questions. Answer freely, in Hebrew, a few
+- **מקורות, first (T223).** The chat opens with a line that says to start from what is already written, and under it one card: the
+  address of the website ("קריאת אתר") and the upload of documents (a price list, a policy sheet, hours, in a PDF, Word, TXT or CSV
+  file; a photo does not count). They are read in the background. "ממשיכים" is the main button once the list holds a website or a file;
+  "אין לי, נמשיך" is for a business with neither. Either one records your answer and opens the interview. There is no message box
+  on this step, and the interview never asks again whether you have a website.
+- **The interview (היכרות).** The agent asks only what the sources did not answer, and what is still missing. Answer freely, in Hebrew, a few
   details at a time ("א׳–ה׳ 9–19, ו׳ 9–13", "תספורת נשים 120 ש״ח", "אין מקדמה", "אין לנו אתר").
 - **Under each answer**, "נרשם במוח העסקי": what the answer recorded, each with your own words and a "ביטול". This
   list comes from what was written to the Brain, never from the model's words. A detail the agent understood but you
@@ -33,16 +38,19 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 - **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
   are where you left them.
 - **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
-  read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)). **In מוכן לפרסום** the publish button. These steps ask nothing:
+  read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)).
+  **In מוכן לפרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות מזכירה"), the card that
+  links to the receptionist's settings, and the publish button. סקירה and מוכן לפרסום ask nothing:
   the agent says "אין לי עוד שאלות בשלב הזה" and there is no message box.
 - **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
   the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you
   said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה", which goes back to the step that asks the
-  first missing one, with its question open. Nothing missing: it publishes at once.
+  first missing one, with its question open. Tone, greeting and when to hand over to a person are listed apart ("את אלה מגדירים בהגדרות
+  מזכירה"), with a link to that screen; the agent never asks them, and with only those missing there is no "להשלמה". Nothing missing: it publishes at once.
 
 ## The receptionist's settings (T211)
 
-In the setup's step "העדפות" there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
+In the setup's last step, "מוכן לפרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
 you set how the receptionist speaks: tone, reply length, greeting, languages (Hebrew, English), topics she does not talk about and when she
 passes a customer to a person. Each save can be undone, and reaches customers at the next publish.
 

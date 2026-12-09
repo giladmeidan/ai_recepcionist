@@ -9,7 +9,7 @@ import { isStep, nextStep, setupCard, STEPS, type OnboardingState, type Step } f
 import { LinkRow } from "./link-row";
 import { SIDEBAR_ITEMS } from "./sidebar-items";
 
-// Where the setup is, for the dashboard's progress: the step of the five the session is at (0 before it started)
+// Where the setup is, for the dashboard's progress: the step of the four the session is at (0 before it started)
 // and the step after it (none at READY).
 export function setupProgress(state: OnboardingState): {
   step: number;
@@ -31,7 +31,7 @@ const LINKS = SIDEBAR_ITEMS.filter((item) => item.group === "groupSetup");
 // `<bdi>`; the time zone is a Latin name inside a page that may be right-to-left, so it has its own left-to-right
 // isolate.
 //
-// T218: the setup leads (where it is, of the five steps, and what comes next), then the facts, then the pages of
+// T218: the setup leads (where it is, of the four steps, and what comes next), then the facts, then the pages of
 // the business with a line each. Until the setup is READY its card links to the setup agent (T203, owner decision
 // 5), and at READY to its publish while no version was ever published; only for someone who may answer
 // (`setupCard`): that link is the page's one primary button. `setup` is the session's state, or null when it could

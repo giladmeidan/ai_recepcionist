@@ -99,7 +99,6 @@ WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
 QUESTIONS = {
-    "setup.sources": "יש לכם אתר או מחירון?",
     "location.city": "באיזו עיר נמצא העסק?",
     "location.phone": "מה מספר הטלפון של העסק?",
     "location.street": "מה הכתובת של העסק?",
@@ -166,7 +165,6 @@ def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
 def _extraction(text: str) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
-    sources = None
     if "אין לנו אתר" in text:
         nones.append(
             {
@@ -177,7 +175,6 @@ def _extraction(text: str) -> Reply:
                 "hedged": False,
             }
         )
-        sources = {"has_sources": False, "quote": "אין לנו אתר"}
     if "בחולון" in text:
         facts.append(_fact("location", "חולון", city="חולון"))
     price = SERVICE_PRICE.search(text)
@@ -191,7 +188,7 @@ def _extraction(text: str) -> Reply:
                 price_amount=price.group(1),
             )
         )
-    body = {"facts": facts, "nones": nones, "sources": sources}
+    body = {"facts": facts, "nones": nones}
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 

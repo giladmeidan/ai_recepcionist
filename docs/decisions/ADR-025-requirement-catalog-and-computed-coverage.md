@@ -6,6 +6,8 @@ Accepted, 5 December 2026 (approved with the T203 brief, decisions 1 to 10; Phas
 option C). Builds on ADR-004 and ADR-010 (what the owner says is trusted on entry), ADR-022 (the Brain tables, keys that
 start with `business_id`) and ADR-024 (the owner's path, `interview` suggestions, the `owner-path` contract). Makes the
 one exception to overview invariant 5 (decision 4). Dated notes in ADR-010 and ADR-024 point here.
+Amended 9 December 2026 (T223, owner decision 4 of the setup UX plan): the "Amendment" below; decisions 1 and 2
+are not edited.
 
 ## Context
 
@@ -65,6 +67,28 @@ path becomes trusted (ADR-010's own risk).
    `interview-ask` (streamed) picks one and words it. A pick outside the candidates counts as the first. What the
    screen says was recorded comes from the rows; the "why" is the catalog's text. A question that claims a record,
    asks two things or nothing is replaced by the catalog's hint (`fallback`) and never fails a turn whose answer is in.
+
+## Amendment, 9 December 2026 (T223)
+
+Setup now opens on the owner's website and files, so the onboarding steps are `created → sources → discovery →
+review → ready` and `preferences` is no longer a state (`FIRST` is `sources`). Three rules change; the rest of the
+decisions above stand.
+
+1. **`state` may be `settings`** (decision 1): the three `preferences.*` requirements are filled on the receptionist
+   settings screen and never asked by the setup agent. They still count in coverage and in the publish warning
+   (which lists them apart, linked to the settings screen), but `candidates_of` never picks them, so no step asks them.
+   `AskedIn` is `discovery` or `settings`; the load-time check is `{AskedIn} - {SETTINGS} <= {OnboardingState}`.
+2. **One writer of "the owner has a source"** (decision 2): the session's `has_sources` is written only by the sources
+   step's action (`POST .../onboarding/session/sources`, owner or administrator, from `sources` only, one transaction
+   with the move to `discovery`). The turn no longer reads it from a message: `interview-extract-v6` has no `sources`
+   field and `interview-ask-v7` has no preferences step. `setup.sources` is no longer a requirement or a question.
+3. **The migration writes audit rows itself.** Moving existing sessions (`preferences → review`, an untouched
+   `discovery → sources`) is SQL as `postgres`, with no `auth.uid()` and no membership, which `audit.record()` needs.
+   It inserts `record`'s five columns directly (`onboarding.state_moved`, actor null, payload `{from, to, migration:
+   true}`), commented in the file as the one exception to "audit only through `record()`" (`.claude/rules/database.md`).
+
+Consequence: an old session that was in `preferences` lands in `review`; one in `discovery` with turns, or in the old
+`sources`, keeps its `has_sources` (possibly unknown) and its state.
 
 ## Consequences
 

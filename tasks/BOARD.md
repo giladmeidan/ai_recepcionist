@@ -63,7 +63,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T223 | Setup starts with your website and files; the receptionist's settings live on their own screen | full | schema, ai, ui | — | onboarding states, catalog, migration, setup screen, prompts | todo |
 | T224 | Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat | full | schema, ai, ui | T223 | onboarding ranking and events, migration, setup screen | todo |
 | T225 | Answer with a tap: choices, the week's hours and a services list | full | schema, ai, ui | T224 | ask prompt, catalog panels, migration, setup screen | todo |
 
@@ -163,3 +162,4 @@ How each task went is in its task file and pull request.
 | T222 | A fact the owner typed or said shows "אתם" ("You") as its source on the facts tab, so every fact shows its source (owner, 2026-12-09) | 2026-12-09, pull request #117 |
 | T226 | The receptionist's profile on "הגדרות מזכירה": a summary built by code from the saved settings, what is missing and what to improve, three groups with a greeting preview, saved vs published in one line (owner's plan `docs/plan/receptionist-settings-plan.md`) | 2026-12-09, pull request #120 |
 | T227 | Describe the receptionist in your own words on "הגדרות מזכירה": per-field suggestions with current vs proposed, reason, source and the verified quote; approve, edit or reject each, or approve all; a held value changes only by its own approval; a declined value is not suggested again (prompt `preferences-suggest-v3`) | 2026-12-09, pull request #122 |
+| T223 | Setup starts on מקורות: the website field and the drop zone in the chat, "ממשיכים" / "אין לי, נמשיך" (the only writer of `has_sources`); the agent never asks how the receptionist speaks, and the ready step's "מה עוד חסר" links those to "הגדרות מזכירה"; four states, one migration that moves old sessions with an audit row each; prompts `interview-ask-v7`, `interview-extract-v6` | 2026-12-09, pull request #121 |

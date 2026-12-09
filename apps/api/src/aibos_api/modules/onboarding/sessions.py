@@ -4,7 +4,7 @@ Every function takes the user's session (`UserSessionDep`) and never opens or co
 one, so Row-Level Security applies. Owner and administrator start and move it; any
 member reads it; a stranger gets `not_found` (decision 9).
 
-STARTING IS IDEMPOTENT. The first start makes the row in `discovery` and writes
+STARTING IS IDEMPOTENT. The first start makes the row in `sources` (T223) and writes
 `onboarding.started`; any later start, and two at once, return that same row and write
 nothing.
 
@@ -12,6 +12,11 @@ A MOVE NAMES WHERE IT IS MADE FROM (`StateMove.from_state`), so it is a compare-
 the UPDATE applies only while the state is still that one. Of two moves at once the
 second waits for the first's row lock, then finds another state and is refused. Refused
 moves write nothing. A move writes `onboarding.state_moved` with the two state codes.
+
+THE SOURCES STEP'S ONE ACTION (`choose_sources`, T223) is the only writer of
+`has_sources`: it sets the owner's answer and moves `sources -> discovery` in one
+transaction, with the same compare-and-set as a move (it applies only from `sources`).
+The interview's turn never writes it.
 """
 
 import datetime
@@ -19,7 +24,7 @@ import uuid
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, StrictBool
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,8 +57,17 @@ class StateMove(BaseModel):
     to_state: OnboardingState
 
 
+class SourcesAnswer(BaseModel):
+    """The owner's answer on the sources step: whether they gave a website or files
+    ("ממשיכים" with a source: true; "אין לי, נמשיך": false)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    has_sources: StrictBool
+
+
 def _catalog_id(value: str) -> str:
-    """Only a requirement of the catalog can be put off (`setup.sources` is not one)."""
+    """Only a requirement of the catalog can be put off."""
     if value not in {r.id for r in salon_catalog().requirements}:
         raise ValueError("not a requirement of the catalog")
     return value
@@ -217,7 +231,7 @@ async def say_sources(
     """Keep what the owner said about having a website or business documents (decision
     5): then what a source usually answers is asked last. Writes
     `onboarding.sources_said` when it changes, and returns whether it did. Owner and
-    administrator; the session must have started (the interview's turn starts it)."""
+    administrator; the session must have started. Its one caller is `choose_sources`."""
     await require_role(session, business_id, WRITERS)
     changed = await session.execute(
         text(
@@ -239,6 +253,57 @@ async def say_sources(
         payload={"has_sources": has_sources},
     )
     return True
+
+
+async def choose_sources(
+    session: AsyncSession, business_id: uuid.UUID, answer: SourcesAnswer
+) -> OnboardingSession:
+    """The sources step's action: keep the owner's answer (`say_sources`, which writes
+    `onboarding.sources_said` when it changes) and move `sources -> discovery`
+    (`onboarding.state_moved`), in the caller's one transaction. Applies only while the
+    state is `sources`: the row is locked and read in that state first, so of two at
+    once the second finds `discovery` and is refused. Refused (`StateMoveRefused`,
+    nothing written): `not_started`, or `stale` in any other state. Owner and
+    administrator."""
+    await require_role(session, business_id, WRITERS)
+    locked = await session.execute(
+        text(
+            "select state from public.onboarding_sessions "
+            "where business_id = :business_id and state = :from_state for update"
+        ),
+        {"business_id": business_id, "from_state": OnboardingState.SOURCES.value},
+    )
+    if locked.one_or_none() is None:
+        started = await _read(session, business_id) is not None
+        raise StateMoveRefused(
+            MoveRefusal.STALE if started else MoveRefusal.NOT_STARTED
+        )
+    await say_sources(session, business_id, answer.has_sources)
+    moved = await session.execute(
+        text(
+            "update public.onboarding_sessions set state = :to_state, "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            "where business_id = :business_id and state = :from_state "
+            f"returning {_COLUMNS}"
+        ),
+        {
+            "business_id": business_id,
+            "from_state": OnboardingState.SOURCES.value,
+            "to_state": OnboardingState.DISCOVERY.value,
+        },
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_STATE_MOVED,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={
+            "from": OnboardingState.SOURCES.value,
+            "to": OnboardingState.DISCOVERY.value,
+        },
+    )
+    return _session_of(moved.mappings().one())
 
 
 async def skip(

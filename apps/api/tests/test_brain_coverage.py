@@ -120,7 +120,7 @@ def test_a_field_equals_value_applies_if_reads_the_one_row_entry() -> None:
                     "id": "preferences.greeting",
                     "tier": "useful",
                     "group": "g",
-                    "state": "preferences",
+                    "state": "settings",
                     "depends_on": [],
                     "applies_if": {
                         "field": "preferences.reply_length",

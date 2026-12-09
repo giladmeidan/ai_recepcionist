@@ -491,7 +491,7 @@
       "id": "preferences.handoff_rules",
       "tier": "critical",
       "group": "preferences",
-      "state": "preferences",
+      "state": "settings",
       "depends_on": [],
       "applies_if": null,
       "satisfied_by": {
@@ -505,7 +505,7 @@
       "id": "preferences.greeting",
       "tier": "useful",
       "group": "preferences",
-      "state": "preferences",
+      "state": "settings",
       "depends_on": [],
       "applies_if": null,
       "satisfied_by": {
@@ -519,7 +519,7 @@
       "id": "preferences.tone",
       "tier": "useful",
       "group": "preferences",
-      "state": "preferences",
+      "state": "settings",
       "depends_on": [],
       "applies_if": null,
       "satisfied_by": {

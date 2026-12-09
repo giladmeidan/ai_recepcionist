@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.5 · **Date:** 7 December 2026 · **Status:** Approved baseline (v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.6 · **Date:** 9 December 2026 · **Status:** Approved baseline (v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -71,7 +71,7 @@ M1 starts with a **walking skeleton** that tests the Brain schema against its on
 2. Owner gives a website; services, prices and hours appear as proposals with sources.
 3. Owner uploads a price list that disagrees with the website; the conflict is shown and resolved.
 4. Owner approves the remaining proposals (bulk allowed); every approved fact shows its source.
-5. The setup agent discovers communication preferences (tone, greeting, handoff conditions).
+5. How the receptionist speaks (tone, greeting, handoff conditions) is set on its own settings screen, where the setup agent's suggestion from the interview can be approved; the interview never asks it (v1.6).
 6. A snapshot is published; the playground receptionist answers from it and abstains on unknown questions. The result is a complete, inspectable Business Brain, set up in under 30 minutes of owner time.
 
 ### 3.3 Voice validation (M4)
@@ -116,7 +116,7 @@ Acceptance: a user cannot read or change another business's data by changing an 
 | SA-2 | Next question chosen by code from the vertical template's requirement catalog: the Brain's coverage (computed, never stored) gives the readiness, what is still missing and the candidates, and the model words one of the top three. A question waits for what it depends on, is not asked when it does not apply, and can be put off ("לא עכשיו"). The agent says why it asks, in the catalog's text (ADR-025) | M1 |
 | SA-3 | Onboarding state persisted; resumes after browser refresh or worker restart. Leaving is the pause: the owner comes back to where they left off (no pause button in M1) | M1 |
 | SA-4 | Live Brain panel updates during the conversation. What the owner says is recorded at once and shown back with an undo (ADR-010, ADR-025); what the agent inferred waits as a suggestion in the review screen. A finished website or file is told in the chat (what was read and found, with a link to review); confirming, correcting or rejecting a source's suggestion in the chat itself is Later (v1.5) | M1 |
-| SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it; what it depends on; when it applies; what in the Brain satisfies it; whether a website or business documents usually answer it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
+| SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it, or `settings` for what is filled on the settings screen and never asked; what it depends on; when it applies; what in the Brain satisfies it; whether a website or business documents usually answer it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
 | SA-6 | Additional vertical templates; voice-based onboarding; several owners contributing | Later |
 
 Acceptance: the agent never re-asks a confirmed fact, or what the owner said there is none of, without stating a reason. A fact the owner states is stored as owner-sourced and approved, with an undo, when the owner's words are found verbatim in their message (9.2); a fact the agent inferred becomes a proposal (source = interview); a hedged answer records nothing. What the owner says there is none of is recorded apart from the Brain's tables and the snapshot, and counts as answered (ADR-025).
@@ -358,7 +358,7 @@ Modules call each other through service interfaces, never each other's tables.
 
 ### 8.1 Onboarding state machine
 
-`CREATED → DISCOVERY → SOURCES → REVIEW → PREFERENCES → READY`, stored in `onboarding_sessions.state`. Sessions can pause, resume and return to an earlier state. Code validates every transition; the model may recommend the next step but cannot advance the state. After `READY`, configuration, simulation and publication follow the snapshot lifecycle (8.3) and release gates (12.4).
+`CREATED → SOURCES → DISCOVERY → REVIEW → READY`, stored in `onboarding_sessions.state` (v1.6: setup opens on the owner's website and files, read in the background, then the interview asks only what is still missing; there is no preferences state, since how the receptionist speaks is set on "הגדרות מזכירה", which the ready step links to). Whether the owner has a website or business documents is written by one action only, the owner's button on the sources step (`POST /v1/businesses/{id}/onboarding/session/sources`), never by reading an interview message. Sessions can pause, resume and return to an earlier state. Code validates every transition; the model may recommend the next step but cannot advance the state. After `READY`, configuration, simulation and publication follow the snapshot lifecycle (8.3) and release gates (12.4).
 
 ### 8.2 Tool execution contract
 
@@ -468,7 +468,7 @@ REST for resources, SSE for streamed agent output and progress, versioned paths.
 | `POST /v1/businesses`, `GET /v1/businesses/{id}` | Create, read business | M0 |
 | `GET /v1/businesses/{id}/brain`, `POST /v1/businesses/{id}/brain/{entity}`, `PUT/DELETE /v1/businesses/{id}/brain/{entity}/{entry_id}`, `PUT /v1/businesses/{id}/brain/{location,preferences,weekly-hours,policies}` | Read the Brain; the owner's saves, each one change that can be undone | M1 |
 | `POST /v1/businesses/{id}/brain/changes/{change_id}/undo`, `POST /v1/businesses/{id}/brain/nones/{none_id}/undo` | Undo an owner's change; take back what the owner said there is none of | M1 |
-| `GET/POST /v1/businesses/{id}/onboarding/session`, `POST /v1/businesses/{id}/onboarding/session/state`, `POST /v1/businesses/{id}/onboarding/session/skip`, `GET /v1/businesses/{id}/onboarding-status` | Read or start setup (starting again returns the same session); move one step forward or any step back; put a question off ("לא עכשיו"): still missing, asked last; readiness, per group, what is missing, the missing critical facts and `candidates`, what the agent may ask in the current step, ranked | M1 |
+| `GET/POST /v1/businesses/{id}/onboarding/session`, `POST /v1/businesses/{id}/onboarding/session/state`, `POST /v1/businesses/{id}/onboarding/session/sources`, `POST /v1/businesses/{id}/onboarding/session/skip`, `GET /v1/businesses/{id}/onboarding-status` | Read or start setup (starting again returns the same session); move one step forward or any step back (never to a state that does not exist); answer the sources step (a website or files given, or none) and move to the interview, in one transaction; put a question off ("לא עכשיו"): still missing, asked last; readiness, per group, what is missing, the missing critical facts and `candidates`, what the agent may ask in the current step, ranked | M1 |
 | `GET/POST /v1/businesses/{id}/onboarding/messages` | The interview so far, with `open_question`: what the owner is asked now, the question their next answer is read against; owner message, with the reply streamed (SSE) | M1 |
 | `GET/POST /v1/businesses/{id}/onboarding/preferences-suggestion` | The setup agent's suggestion of how the receptionist speaks, from the interview, for the fields still empty: one `interview` suggestion the owner approves, edits or rejects (GET: the two fixed default texts the screen marks "הצעה רגילה") | M1 |
 | `POST /v1/businesses/{id}/sources`, `POST /v1/sources/{id}/process` | Register or upload a source; start ingestion | M1 |
@@ -634,6 +634,17 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.6 (9 December 2026)
+
+Owner decision (2026-12-09, with T223; spec [`docs/plan/setup-ux-plan.md`](../plan/setup-ux-plan.md) §4): setup opens on the website and files, in the chat; the interview asks only what is still missing; the three requirements about how the receptionist speaks are set on "הגדרות מזכירה", which the ready step links to. Rationale and rules: the amendment in [ADR-025](../decisions/ADR-025-requirement-catalog-and-computed-coverage.md).
+
+| Change | Section |
+|---|---|
+| States are `created → sources → discovery → review → ready`; no `preferences` state; a migration moved existing sessions (`preferences` to `review`, an untouched `discovery` to `sources`) and audited each move | 8.1, 9.1 |
+| The catalog's `state: settings` for the three `preferences.*` requirements: counted in coverage, never asked by the agent | 5.2 (SA-5) |
+| `has_sources` has one writer, the sources step's action; the setup agent no longer reads it from a message (`interview-extract-v6`, `interview-ask-v7`) | 5.2, 10 |
+| New route `POST .../onboarding/session/sources` | 10 |
 
 ## Changes in v1.5 (7 December 2026)
 

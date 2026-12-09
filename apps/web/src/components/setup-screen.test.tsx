@@ -8,6 +8,7 @@ vi.mock("../setup/actions", () => ({
   readSetupAction: vi.fn(),
   startSetupAction: vi.fn(),
   moveStepAction: vi.fn(),
+  chooseSourcesAction: vi.fn(),
   skipAction: vi.fn(),
   undoRecordedAction: vi.fn(),
 }));
@@ -142,39 +143,33 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).not.toContain('data-slot="alert"');
   });
 
-  it("the stepper has the plan's five steps, the current one marked; next and no back on the first", () => {
-    const out = draw(locale);
+  it("the stepper has the plan's four steps, sources first, the current one marked; a step back from the second, next from it", () => {
+    const out = draw(locale, { session: session({ state: "sources" }) });
     const steps = /<ol aria-label="([^"]*)"[^>]*>(.*?)<\/ol>/s.exec(out)!;
     expect(steps[1]).toBe(s.stepsLabel);
     const items = [...steps[2]!.matchAll(/<li[^>]*>/g)].map((li) => li[0]);
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(4);
     expect(items.map((li) => li.includes('aria-current="step"'))).toEqual([
       true,
       false,
       false,
       false,
-      false,
     ]);
-    expect(out).toContain(esc(s.stepOf.replace("{step}", "1").replace("{total}", "5")));
-    expect(buttons(out)).toContain(s.next);
+    expect(steps[2]).not.toContain(s.steps.preferences);
+    expect(out).toContain(esc(s.stepOf.replace("{step}", "1").replace("{total}", "4")));
+    // No way forward or back from the header on the first step: its two buttons are the card's.
+    expect(buttons(out)).not.toContain(s.next);
     expect(buttons(out)).not.toContain(s.back);
+    const discovery = draw(locale);
+    expect(/<li[^>]*aria-current="step"[^>]*>.*?<\/li>/s.exec(discovery)![0]).toContain(
+      s.steps.discovery,
+    );
+    expect(buttons(discovery)).toEqual(expect.arrayContaining([s.back, s.next]));
     const review = draw(locale, { session: session({ state: "review" }) });
     expect(/<li[^>]*aria-current="step"[^>]*>.*?<\/li>/s.exec(review)![0]).toContain(
       s.steps.review,
     );
     expect(buttons(review)).toEqual(expect.arrayContaining([s.back, s.next]));
-  });
-
-  it("with no answer yet the agent asks first, from the catalog, with why; the website question cannot be put off", () => {
-    const out = draw(locale, {
-      session: session({ has_sources: null }),
-      readiness: readiness({ candidates: ["setup.sources"] }),
-      question: { requirement: "setup.sources", text: null },
-    });
-    expect(out).toContain(esc(s.opening));
-    expect(out).toContain(esc(m.Catalog.setup.sources.hint));
-    expect(out).toContain(esc(s.why.replace("{why}", m.Catalog.setup.sources.why)));
-    expect(buttons(out)).not.toContain(s.skip);
   });
 
   it("under an answer: what the rows say was recorded, each with its undo; the quote is text; the counts", () => {
@@ -321,29 +316,168 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(out)).not.toContain(s.next);
   });
 
-  it("SOURCES says what to upload, offers the upload to who can and the next step to all (T206)", () => {
-    const out = draw(locale, { session: session({ state: "sources" }) });
-    expect(out).toContain(esc(s.stepText.sources));
+  // T223 (spec 3.7): what is still missing, each with its fix; then the settings card, then publish.
+  describe("READY, what is still missing", () => {
+    const item = (id: string, over: Partial<OnboardingStatus["missing"][number]> = {}) => ({
+      id,
+      tier: "critical" as const,
+      group: "business",
+      status: "missing" as const,
+      blocked_by: [],
+      ...over,
+    });
+    const gaps = [
+      item("hours.sunday", { tier: "useful" }),
+      item("location.phone"),
+      item("location.city", { status: "waiting" }),
+      item("preferences.handoff_rules"),
+      item("preferences.tone", { tier: "useful" }),
+    ];
+    const ready = (over: Partial<SetupScreenProps> = {}) =>
+      draw(locale, {
+        session: session({ state: "ready" }),
+        readiness: readiness({
+          missing: gaps,
+          missing_critical: gaps.slice(1, 4).map((g) => g.id),
+        }),
+        ...over,
+      });
+    const rows = (out: string) => {
+      const list = out.slice(out.indexOf(esc(m.Setup.readyStep.missingTitle)));
+      return [...list.matchAll(/<li class="flex flex-wrap items-center[^>]*>(.*?)<\/li>/gs)].map(
+        (row) => row[1]!,
+      );
+    };
+
+    it("lists the critical ones first, each with its fix, and then the settings card and publish", () => {
+      const out = ready();
+      expect(out).toContain(`>${esc(m.Setup.readyStep.missingTitle)}<`);
+      const list = rows(out);
+      expect(list).toHaveLength(5);
+      const labels = list.map((row) => /^<span[^>]*>([^<]*)/.exec(row)![1]);
+      expect(labels).toEqual([
+        esc(m.Catalog.location.phone.label),
+        esc(m.Catalog.location.city.label),
+        esc(m.Catalog.preferences.handoff_rules.label),
+        esc(m.Catalog.hours.sunday.label),
+        esc(m.Catalog.preferences.tone.label),
+      ]);
+      // Asked by the agent: a button back to the interview.
+      expect(list[0]).toContain(`>${esc(m.Publish.warning.toSetup)}</button>`);
+      // Each button names its item, so two of them are not the same words to a screen reader (U4).
+      expect(list[0]).toContain(
+        `aria-label="${esc(
+          s.readyStep.completeItem.replace("{item}", m.Catalog.location.phone.label),
+        )}"`,
+      );
+      // Waiting: to "מוח עסקי" (the suggestions).
+      expect(list[1]).toContain(`href="${prefix}/businesses/${ID}/details?view=suggestions"`);
+      expect(list[1]).toContain(esc(s.panel.waiting));
+      // A setting: its card on the receptionist's screen.
+      const settings = `href="${prefix}/businesses/${ID}/receptionist#receptionist-boundaries"`;
+      expect(list[2]).toContain(settings);
+      // It names the settings screen's own way to fill them (T227's label), and never the interview.
+      expect(list[2]).toContain(
+        esc(s.readyStep.toSettings.replace("{describe}", m.Receptionist.suggest.describe.label)),
+      );
+      expect(list[4]).toContain(`/receptionist#receptionist-speech"`);
+      expect(list[2]).not.toContain("<button");
+      const text = out.indexOf(esc(m.Receptionist.setupCard.text));
+      expect(text).toBeGreaterThan(out.indexOf(esc(s.readyStep.missingTitle)));
+      expect(out.indexOf(esc(s.stepText.ready))).toBeGreaterThan(text);
+    });
+
+    it("a reader gets the links and no button to go back", () => {
+      const out = ready({ writes: false, publishes: false });
+      expect(rows(out)).toHaveLength(5);
+      expect(buttons(out)).not.toContain(m.Publish.warning.toSetup);
+      expect(out).toContain("#receptionist-boundaries");
+    });
+
+    it("with nothing missing it says so, and there is no list", () => {
+      const out = draw(locale, {
+        session: session({ state: "ready" }),
+        readiness: readiness({ missing: [], missing_critical: [] }),
+      });
+      expect(out).toContain(esc(s.readyStep.nothingMissing));
+      expect(rows(out)).toHaveLength(0);
+    });
+  });
+
+  // T223 (spec 4.2): the chat opens on the sources: the intro, the website and files, and two buttons.
+  it("SOURCES is in the chat: the intro, the card, no composer, 'not now' or header 'next'; the owner has two buttons", () => {
+    const out = draw(locale, { session: session({ state: "sources", has_sources: null }) });
+    expect(out).toContain(esc(s.sourcesStep.intro));
     expect(out).toContain(esc(m.Documents.empty));
-    expect(buttons(out)).toEqual(expect.arrayContaining([m.Documents.upload, s.next]));
+    expect(out).toContain(esc(m.Website.title));
     expect(out).toContain('type="file"');
+    expect(out).not.toContain("<textarea");
+    expect(out).not.toContain(esc(s.stepText.sources));
+    expect(buttons(out)).toEqual(
+      expect.arrayContaining([m.Documents.upload, s.sourcesStep.continue, esc(s.sourcesStep.none)]),
+    );
+    expect(buttons(out)).not.toEqual(expect.arrayContaining([s.skip]));
+    expect(buttons(out)).not.toContain(s.next);
+    expect(out).not.toContain(esc(s.nothingLeft));
+    // The intro and the card are in the chat, which ends with them.
+    const opening = out.indexOf(esc(s.opening));
+    const chat = out.slice(opening, out.indexOf("</ol>", opening));
+    expect(chat).toContain(esc(s.sourcesStep.intro));
+    expect(chat).toContain('type="file"');
+    expect(chat).toContain(esc(s.sourcesStep.none));
+  });
+
+  it("SOURCES: 'ממשיכים' is the primary once the list holds a source, the other button never", () => {
+    const variantOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*data-variant="([a-z]+)"[^>]*>${esc(label)}</button>`).exec(out)![1];
+    const none = draw(locale, { session: session({ state: "sources" }), sources: [] });
+    expect(variantOf(none, s.sourcesStep.continue)).toBe("secondary");
+    expect(variantOf(none, s.sourcesStep.none)).toBe("secondary");
+    const one = draw(locale, { session: session({ state: "sources" }), sources: [source()] });
+    expect(variantOf(one, s.sourcesStep.continue)).toBe("default");
+    expect(variantOf(one, s.sourcesStep.none)).toBe("secondary");
+  });
+
+  it("SOURCES: with the list not read, neither button can be pressed (an unread list never sends 'false')", () => {
+    const disabledOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*\\sdisabled=""[^>]*>${esc(label)}</button>`).test(out);
+    const unread = draw(locale, { session: session({ state: "sources" }), sources: null });
+    expect(disabledOf(unread, s.sourcesStep.continue)).toBe(true);
+    expect(disabledOf(unread, s.sourcesStep.none)).toBe(true);
+    const read = draw(locale, { session: session({ state: "sources" }), sources: [] });
+    expect(disabledOf(read, s.sourcesStep.continue)).toBe(false);
+    expect(disabledOf(read, s.sourcesStep.none)).toBe(false);
+  });
+
+  it("SOURCES: 'ממשיכים' is not primary for a list of only failed or stuck sources", () => {
+    const variantOf = (out: string, label: string) =>
+      new RegExp(`<button[^>]*data-variant="([a-z]+)"[^>]*>${esc(label)}</button>`).exec(out)![1];
+    const failed = draw(locale, {
+      session: session({ state: "sources" }),
+      sources: [source({ status: "failed" }), source({ status: "stalled" })],
+    });
+    expect(variantOf(failed, s.sourcesStep.continue)).toBe("secondary");
+  });
+
+  it("SOURCES: a reader sees the intro and the list, no website form, no upload, no button", () => {
     const viewer = draw(locale, {
       writes: false,
       publishes: false,
       session: session({ state: "sources" }),
+      sources: [source()],
     });
-    expect(buttons(viewer)).not.toContain(m.Documents.upload);
-    expect(viewer).not.toContain('type="file"');
-    expect(viewer).toContain(esc(m.Documents.hintReadOnly));
-    // The step's own line does not offer a viewer what the panel then takes away (review U2).
+    expect(viewer).toContain(esc(s.sourcesStep.intro));
     expect(viewer).toContain(esc(s.stepText.sourcesReadOnly));
-    expect(viewer).not.toContain(esc(s.stepText.sources));
+    expect(viewer).toContain(esc("dana-salon.example"));
+    expect(viewer).toContain(esc(m.Documents.hintReadOnly));
+    expect(viewer).not.toContain('type="file"');
+    expect(viewer).not.toContain(esc(m.Website.title));
+    expect(buttons(viewer).filter((label) => label !== m.Documents.listTitle)).toEqual([]);
   });
 
   // M2: a step that asks nothing (the server has no open question) has no "not now" and no composer; the agent says
   // so, with the step's own words.
   it.each([
-    ["sources", "nothingLeft"],
     ["review", "nothingLeft"],
     ["ready", "noQuestions"],
     ["discovery", "nothingLeft"],
@@ -371,35 +505,30 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   });
 
   it("a step that asks has the composer, and a step heading for the screen reader with its name", () => {
-    const out = draw(locale, {
-      session: session({ state: "preferences" }),
-      question: { requirement: "preferences.handoff_rules", text: null },
-    });
+    const out = draw(locale, { question: PHONE });
     expect(out).toContain("<textarea");
     const named = s.announce.step
-      .replace("{step}", "4")
-      .replace("{total}", "5")
-      .replace("{name}", s.steps.preferences);
+      .replace("{step}", "2")
+      .replace("{total}", "4")
+      .replace("{name}", s.steps.discovery);
     expect(out).toContain(`<span class="sr-only">${esc(named)}</span>`);
     expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
   });
 
-  // T211 (review Q5): the PREFERENCES step says what the receptionist's settings hold and links to them.
-  it("the preferences step has a card that leads to the receptionist's settings", () => {
-    const out = draw(locale, {
-      session: session({ state: "preferences" }),
-      question: { requirement: "preferences.handoff_rules", text: null },
-    });
+  // T223: the receptionist's settings are not a step; their card is on the READY step, and only there.
+  it("the settings card is on the READY step only, linking to the receptionist's screen", () => {
+    const out = draw(locale, { session: session({ state: "ready" }) });
     expect(out).toContain(esc(m.Receptionist.setupCard.text));
     expect(out).toMatch(
       new RegExp(
         `<a href="${prefix}/businesses/${ID}/receptionist"[^>]*>${esc(m.Receptionist.setupCard.link)}</a>`,
       ),
     );
-    // Only that step has it.
-    expect(draw(locale, { session: session({ state: "discovery" }) })).not.toContain(
-      esc(m.Receptionist.setupCard.text),
-    );
+    for (const state of ["sources", "discovery", "review"] as const) {
+      expect(draw(locale, { session: session({ state }) })).not.toContain(
+        esc(m.Receptionist.setupCard.text),
+      );
+    }
   });
 
   it("headings go h1, h2, then the echo's h3; the chat is named by its own h2", () => {

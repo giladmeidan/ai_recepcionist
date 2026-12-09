@@ -10,6 +10,7 @@ import { newKey } from "../chat/uuid";
 import { detailsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import {
+  chooseSourcesAction,
   moveStepAction,
   readSetupAction,
   skipAction,
@@ -39,7 +40,9 @@ import {
   publishWarning,
   questionAfter,
   questionOf,
+  settingsAnchor,
   skippable,
+  sourcesAnswer,
   STEPS,
   isStep,
   type OnboardingSession,
@@ -59,6 +62,7 @@ import {
   Echo,
   OwnerBubble,
   ReadinessPanel,
+  ReadyMissing,
   Stepper,
   useCatalog,
   Why,
@@ -176,6 +180,8 @@ export function SetupScreen(props: SetupScreenProps) {
     null,
   );
   const [moving, setMoving] = useState(false);
+  // Which button of the sources step is going out.
+  const [picked, setPicked] = useState<"continue" | "none" | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [skipped, setSkipped] = useState(false);
   // What a screen reader is told once, besides the stream: a finished turn, an undo, the question after a start, a skip
@@ -231,6 +237,7 @@ export function SetupScreen(props: SetupScreenProps) {
   // The agent's line at the bottom of the chat after a start, a skip or a move, for the screen reader: the open
   // question, or that this step asks nothing. Empty: the stored question stands, it was read with its turn.
   function bottomLine(fresh: Fresh): string {
+    if (fresh.session.state === "sources") return t("sourcesStep.intro");
     if (fresh.question === null) {
       return t(nextStep(fresh.session.state) === null ? "noQuestions" : "nothingLeft");
     }
@@ -336,6 +343,14 @@ export function SetupScreen(props: SetupScreenProps) {
     if (stepFocus > 0) stepLine.current?.focus();
   }, [stepFocus]);
 
+  // A step's refusal is shown where the owner can see it: next to the sources buttons, or at the top when the session
+  // moved (stale). The region is drawn again where it now belongs, so the effect follows `where` too (U1).
+  const alertEl = useRef<HTMLDivElement>(null);
+  const alertWhere = session.state === "sources" && writes ? "sources" : "top";
+  useEffect(() => {
+    if (problem !== null) alertEl.current?.scrollIntoView?.({ block: "nearest" });
+  }, [problem, alertWhere]);
+
   // A refused message is back in the composer: the cursor goes there, so it can be sent again.
   useEffect(() => {
     if (state.notice?.kind === "refusal") composer.current?.focus();
@@ -380,11 +395,26 @@ export function SetupScreen(props: SetupScreenProps) {
   }
 
   async function move(to: OnboardingState) {
+    await advance(() => moveStepAction(form(locale, businessId, { from: session.state, to })));
+  }
+
+  // "ממשיכים" and "אין לי, נמשיך" (T223): says whether the owner gave a website or files, and moves on to the
+  // interview, in one call. A source that counts (not failed, not stuck) is what the owner gave; the buttons wait for
+  // the list, so an unread one never sends "false" by accident.
+  async function choose(button: "continue" | "none") {
+    const has = sourcesAnswer(button, sources);
+    if (has === null) return;
+    setPicked(button);
+    await advance(() => chooseSourcesAction(form(locale, businessId, { has: String(has) })));
+    setPicked(null);
+  }
+
+  // A move of the step: what came of it is said in the alert region; a refusal (the session is not where this tab
+  // thought: stale) shows where it is now.
+  async function advance(run: () => Promise<Awaited<ReturnType<typeof moveStepAction>>>) {
     setMoving(true);
     setProblem(null);
-    const result = await moveStepAction(
-      form(locale, businessId, { from: session.state, to }),
-    ).catch(() => ({ status: "unavailable" }) as const);
+    const result = await run().catch(() => ({ status: "unavailable" }) as const);
     setMoving(false);
     setSkipped(false);
     if (result.status === "ok") {
@@ -473,7 +503,7 @@ export function SetupScreen(props: SetupScreenProps) {
               {t("back")}
             </Button>
           )}
-          {nextStep(session.state) !== null && (
+          {nextStep(session.state) !== null && session.state !== "sources" && (
             <Button
               type="button"
               variant={composing ? "secondary" : "default"}
@@ -490,8 +520,9 @@ export function SetupScreen(props: SetupScreenProps) {
 
   // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
   // space under the stepper is one gap, not two (T221); filled, it holds the kit's danger Alert.
-  const problemRegion = (
-    <div role="alert" className="empty:-mt-5">
+  // On the sources step the one alert sits under its buttons (U1), where the owner just clicked; elsewhere above the step.
+  const alertRegion = (className: string) => (
+    <div role="alert" ref={alertEl} className={className}>
       {problem !== null && (
         <Alert tone="danger">
           <p>{t(`problems.${problem}`)}</p>
@@ -499,6 +530,7 @@ export function SetupScreen(props: SetupScreenProps) {
       )}
     </div>
   );
+  const problemRegion = alertRegion("empty:-mt-5");
 
   if (!started) {
     return (
@@ -527,6 +559,9 @@ export function SetupScreen(props: SetupScreenProps) {
   // "לא עכשיו", no composer; the agent says so, and the step's own action is above the chat. After a failed turn it
   // is drawn again under it, so what is being answered stays in view.
   const asking = question !== null;
+  const onSources = session.state === "sources";
+  const hasSource = sourcesAnswer("continue", sources) === true;
+  const alertBySources = alertWhere === "sources";
   const open = state.pending === null ? openBubble(state.turns, question) : null;
   const asked = question?.requirement ?? null;
   const canSkip =
@@ -550,19 +585,17 @@ export function SetupScreen(props: SetupScreenProps) {
           <p>{t("readOnly")}</p>
         </Alert>
       )}
-      {problemRegion}
+      {!alertBySources && problemRegion}
       <StepNote
         state={session.state}
         waiting={props.waiting}
-        sources={sources}
-        onSources={setSources}
-        timeZone={props.timeZone}
-        website={props.website}
-        uploads={writes}
         suggestionsHref={suggestionsHref}
         businessId={businessId}
+        writes={writes}
         publishes={publishes}
         readiness={readiness}
+        onComplete={() => void move("discovery")}
+        busy={moving || running}
       />
       {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
           narrower window and on a phone. */}
@@ -583,6 +616,18 @@ export function SetupScreen(props: SetupScreenProps) {
                 <p>{t("opening")}</p>
               </AgentBubble>
             </li>
+            {onSources && (
+              <li className="flex flex-col">
+                <AgentBubble>
+                  <p>{t("sourcesStep.intro")}</p>
+                  {!writes && (
+                    <p className="mt-1.5 text-small text-muted-foreground">
+                      {t("stepText.sourcesReadOnly")}
+                    </p>
+                  )}
+                </AgentBubble>
+              </li>
+            )}
             {chatItems(shown, sources).map((item) => {
               if (item.kind === "source") {
                 return (
@@ -664,7 +709,44 @@ export function SetupScreen(props: SetupScreenProps) {
                 </AgentBubble>
               </li>
             )}
-            {!asking && idle && !lastSaysNothingLeft && (
+            {onSources && (
+              <li className="flex flex-col gap-4">
+                <SourcesPanel
+                  businessId={businessId}
+                  initial={sources}
+                  uploads={writes}
+                  refresh
+                  timeZone={props.timeZone}
+                  website={props.website}
+                  onChange={setSources}
+                  foldList
+                />
+                {writes && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant={hasSource ? "default" : "secondary"}
+                      className="min-h-11 sm:min-h-9"
+                      disabled={moving || sources === null}
+                      onClick={() => choose("continue")}
+                    >
+                      {picked === "continue" ? t("sourcesStep.moving") : t("sourcesStep.continue")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11 sm:min-h-9"
+                      disabled={moving || sources === null}
+                      onClick={() => choose("none")}
+                    >
+                      {picked === "none" ? t("sourcesStep.moving") : t("sourcesStep.none")}
+                    </Button>
+                  </div>
+                )}
+                {alertBySources && alertRegion("empty:-mt-4")}
+              </li>
+            )}
+            {!onSources && !asking && idle && !lastSaysNothingLeft && (
               <li className="flex flex-col gap-2">
                 <AgentBubble>
                   <p>{t(nextStep(session.state) === null ? "noQuestions" : "nothingLeft")}</p>
@@ -806,54 +888,41 @@ function RefusalText({
   );
 }
 
-// The line of a step that asks nothing (SOURCES, REVIEW, READY), with what it offers. The sources step has the
-// upload and the list of documents (T206).
+// What a step that asks nothing offers (REVIEW, READY). The sources step has its card in the chat itself (T223).
+// READY (spec 3.7): what is still missing with the fix of each, the receptionist's settings card, then publish.
 function StepNote({
   state,
   waiting,
-  sources,
-  onSources,
-  timeZone,
-  website,
-  uploads,
   suggestionsHref,
   businessId,
+  writes,
   publishes,
   readiness,
+  onComplete,
+  busy,
 }: {
   state: OnboardingState;
   waiting: number | null;
-  sources: SourceView[] | null;
-  onSources: (sources: SourceView[]) => void;
-  timeZone: string;
-  website: string;
-  uploads: boolean;
   suggestionsHref: string;
   businessId: string;
+  writes: boolean;
   publishes: boolean;
   readiness: OnboardingStatus;
+  onComplete: () => void;
+  busy: boolean;
 }) {
   const t = useTranslations("Setup.stepText");
+  const ready = useTranslations("Setup.readyStep");
   const card = useTranslations("Receptionist.setupCard");
   const publish = useTranslations("Publish");
   const locale = useLocale();
+  const settingsHref = (requirement: string | null) => {
+    const anchor = requirement === null ? null : settingsAnchor(requirement);
+    return (
+      getPathname({ href: receptionistPath(businessId), locale }) + (anchor ? `#${anchor}` : "")
+    );
+  };
   switch (state) {
-    case "sources":
-      return (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm">{t(uploads ? "sources" : "sourcesReadOnly")}</p>
-          <SourcesPanel
-            businessId={businessId}
-            initial={sources}
-            uploads={uploads}
-            refresh
-            timeZone={timeZone}
-            website={website}
-            onChange={onSources}
-            foldList
-          />
-        </div>
-      );
     case "review":
       return (
         <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -863,34 +932,37 @@ function StepNote({
           </a>
         </Card>
       );
-    case "preferences":
+    case "ready":
       return (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">{t("preferences")}</p>
+          <Card className="flex flex-col gap-3 text-sm">
+            <h2 className="text-h3">{ready("missingTitle")}</h2>
+            <ReadyMissing
+              readiness={readiness}
+              suggestionsHref={suggestionsHref}
+              settingsHref={settingsHref}
+              onComplete={writes ? onComplete : null}
+              busy={busy}
+            />
+          </Card>
           <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p className="min-w-0 flex-1 basis-80">{card("text")}</p>
-            <a
-              href={getPathname({ href: receptionistPath(businessId), locale })}
-              className={cn(buttonVariants({ variant: "secondary" }))}
-            >
+            <a href={settingsHref(null)} className={cn(buttonVariants({ variant: "secondary" }))}>
               {card("link")}
             </a>
           </Card>
+          <Card className="text-sm">
+            {publishes ? (
+              <PublishForm businessId={businessId} warning={publishWarning(readiness)}>
+                <p className="min-w-0 flex-1">{t("ready")}</p>
+              </PublishForm>
+            ) : (
+              <p>
+                {t("ready")} {publish("ownerOnly")}
+              </p>
+            )}
+          </Card>
         </div>
-      );
-    case "ready":
-      return (
-        <Card className="text-sm">
-          {publishes ? (
-            <PublishForm businessId={businessId} warning={publishWarning(readiness)}>
-              <p className="min-w-0 flex-1">{t("ready")}</p>
-            </PublishForm>
-          ) : (
-            <p>
-              {t("ready")} {publish("ownerOnly")}
-            </p>
-          )}
-        </Card>
       );
     default:
       return null;

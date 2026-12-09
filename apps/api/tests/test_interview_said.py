@@ -36,7 +36,6 @@ from aibos_api.modules.onboarding.interview import (
 from aibos_api.modules.onboarding.prompts import (
     ASK_RULES,
     EXTRACT_RULES,
-    SOURCES_QUESTION,
     TOPICS,
     Asked,
     Candidate,
@@ -62,8 +61,6 @@ from aibos_api.modules.onboarding.said import (
     plan,
     shown_text,
 )
-from aibos_api.modules.onboarding.states import OnboardingState
-from aibos_api.modules.onboarding.status import candidates_of
 
 BUSINESS = uuid.UUID(int=1)
 STAMP = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
@@ -107,11 +104,8 @@ def none(
 def extraction(
     facts: list[dict[str, Any]] = [],  # noqa: B006 - never changed
     nones: list[dict[str, Any]] = [],  # noqa: B006
-    sources: dict[str, Any] | None = None,
 ) -> Extraction:
-    return Extraction.model_validate(
-        {"facts": facts, "nones": nones, "sources": sources}
-    )
+    return Extraction.model_validate({"facts": facts, "nones": nones})
 
 
 # --- decision 1: said or inferred -----------------------------------------------------
@@ -205,7 +199,7 @@ def test_a_hedge_the_model_marks_counts_and_a_hedge_elsewhere_does_not() -> None
     assert is_hedged("את הפן", message) and not is_hedged("תספורת 120", message)
 
 
-def test_a_none_and_the_sources_answer_are_kept_only_when_said() -> None:
+def test_a_none_is_kept_only_when_said_and_the_model_has_no_say_about_sources() -> None:
     message = "אין לנו אתר"
     result = plan(
         extraction(
@@ -213,7 +207,6 @@ def test_a_none_and_the_sources_answer_are_kept_only_when_said() -> None:
                 none("location", "website", "אין לנו אתר"),
                 none("employee", None, "אין עובדים"),  # not in the message
             ],
-            sources={"has_sources": False, "quote": "אין לנו אתר"},
         ),
         message,
         empty(),
@@ -221,13 +214,12 @@ def test_a_none_and_the_sources_answer_are_kept_only_when_said() -> None:
     assert [(n.target.kind, n.target.field) for n in result.nones] == [
         (EntryKind.LOCATION, "website")
     ]
-    assert result.has_sources is False
-    unsaid = plan(
-        extraction(sources={"has_sources": True, "quote": "יש לנו אתר"}),
-        message,
-        empty(),
-    )
-    assert unsaid.has_sources is None
+    # T223: the model has no sources field any more (the schema forbids one): the
+    # sources step's action is the one writer of `has_sources`.
+    assert not hasattr(result, "has_sources")
+    assert "sources" not in Extraction.model_fields
+    with pytest.raises(ValueError):
+        Extraction.model_validate({"facts": [], "nones": [], "sources": None})
 
 
 PHONE_BACK = [
@@ -615,30 +607,9 @@ def test_the_groups_an_answer_touched_are_followed_up() -> None:
 # --- decisions 5 and 7: what may be asked ---------------------------------------------
 
 
-def test_the_candidates_are_the_state_s_with_the_sources_question_first() -> None:
-    ranked = [
-        "location.city",
-        "preferences.handoff_rules",
-        "location.phone",
-        "hours.sunday",
-    ]
-    first = candidates_of(ranked, OnboardingState.DISCOVERY, None)
-    assert [c.id for c in first] == [
-        SOURCES_QUESTION,
-        "location.city",
-        "location.phone",
-    ]
-    later = candidates_of(ranked, OnboardingState.DISCOVERY, False)
-    assert [c.id for c in later] == ["location.city", "location.phone", "hours.sunday"]
-    assert all(c.critical for c in later)
-    prefs = candidates_of(ranked, OnboardingState.PREFERENCES, None)
-    assert [c.id for c in prefs] == ["preferences.handoff_rules"]
-    assert candidates_of(ranked, OnboardingState.REVIEW, None) == []
-
-
 def test_every_requirement_of_the_catalog_has_a_topic_for_the_model() -> None:
     ids = {r.id for r in salon_catalog().requirements}
-    assert ids | {SOURCES_QUESTION} == set(TOPICS)
+    assert ids == set(TOPICS)
 
 
 # --- criterion 10: prompt hygiene -----------------------------------------------------
@@ -704,16 +675,17 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
     )
 
     assert (EXTRACT_VERSION, ASK_VERSION) == (
-        "interview-extract-v5",
-        "interview-ask-v6",
+        "interview-extract-v6",
+        "interview-ask-v7",
     )
-    assert "business documents" in TOPICS[SOURCES_QUESTION]
     assert "business documents" in _STEPS["sources"]
-    assert "has_sources is false" in EXTRACT_RULES
+    assert "has_sources" not in EXTRACT_RULES  # T223: the model never answers it
+    assert "not available yet" not in _STEPS["sources"]
+    assert "preferences" not in _STEPS
     assert "Never invite a photo" in ASK_RULES
-    for text in (TOPICS[SOURCES_QUESTION], _STEPS["sources"]):
-        assert "price list (a file or a photo)" not in text
-        assert "photo" not in text.replace("photographing", "")
+    text = _STEPS["sources"]
+    assert "price list (a file or a photo)" not in text
+    assert "photo" not in text.replace("photographing", "")
 
 
 def test_the_requests_go_out_as_the_provider_takes_them() -> None:
@@ -859,8 +831,8 @@ STEP = ["location.city", "location.phone"]
 @pytest.mark.parametrize(
     ("last", "candidates", "changed", "wanted"),
     [
-        # The first answer: the first candidate (in discovery, the sources question).
-        (None, [SOURCES_QUESTION, *STEP], None, (SOURCES_QUESTION, None)),
+        # The first answer: the first candidate.
+        (None, STEP, None, ("location.city", None)),
         # The last reply's words while its requirement is still asked.
         (
             LastReply("location.phone", "מה הטלפון?", STAMP_LATER),
@@ -916,8 +888,8 @@ def test_the_extraction_is_told_the_open_question_or_its_topic() -> None:
     assert prompt_line(OpenQuestion(requirement="location.city", text="איפה?")) == (
         "איפה?"
     )
-    line = prompt_line(OpenQuestion(requirement=SOURCES_QUESTION, text=None))
-    assert line is not None and TOPICS[SOURCES_QUESTION] in line
+    line = prompt_line(OpenQuestion(requirement="location.city", text=None))
+    assert line is not None and TOPICS["location.city"] in line
     request = extract_request(empty(), [], line, "יש לנו אתר", business_id=BUSINESS)
     body = request.messages[0].content
     assert isinstance(body, str)

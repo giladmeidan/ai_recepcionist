@@ -2,8 +2,8 @@
 
 A turn makes two calls through `LLMPort`, none inside a transaction:
 
-1. `interview-extract` (structured, `Extraction`): the owner's message as facts, nones
-   and whether they have a website or business documents, each with the owner's words.
+1. `interview-extract` (structured, `Extraction`): the owner's message as facts and
+   nones, each with the owner's words.
    The model proposes; code decides (`said.py`): only a fact whose words are found
    verbatim in the message takes the owner's path.
 2. `interview-ask` (streamed, `Asked`): one question, about one of the candidates code
@@ -42,18 +42,14 @@ from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyT
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
-EXTRACT_VERSION = "interview-extract-v5"
-ASK_VERSION = "interview-ask-v6"
+EXTRACT_VERSION = "interview-extract-v6"
+ASK_VERSION = "interview-ask-v7"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
 # Thinking counts against `max_tokens` on Haiku 5.5 (docs/references/claude-api.md).
 EXTRACT_MAX_TOKENS = 6000
 ASK_MAX_TOKENS = 3000
 NOT_KNOWN = "not known"
-# The question before the owner says whether they have a website or business documents
-# (decision 5; T206 widened "a price list" to documents the owner can upload). Not a
-# catalog requirement: it fills `has_sources`, not the Brain.
-SOURCES_QUESTION = "setup.sources"
 NO_CANDIDATE = "none"
 WEEKDAYS = (
     "sunday",
@@ -149,18 +145,9 @@ class NoneOut(_Out):
     hedged: bool
 
 
-class SourcesOut(_Out):
-    has_sources: bool
-    quote: str = Field(description="The owner's words, copied exactly.")
-
-
 class Extraction(_Out):
     facts: list[FactOut]
     nones: list[NoneOut]
-    sources: SourcesOut | None = Field(
-        description="Only when the message says whether there is a website or "
-        "business documents; else null."
-    )
 
 
 class Asked(_Out):
@@ -238,18 +225,8 @@ a mobile number that they do have ("אין קו קבוע, הכל דרך הניי
 number), that is NOT a none on the phone: give no none for it, and copy no part of \
 such a sentence as a none's quote. Denying both ("אין לנו טלפון ואין לנו וואטסאפ") is \
 a none. Every other "no X, only Y" ("אין לי עובדים, רק אני") is still a none.
-7. "sources": only when the message says whether the salon has a website or \
-business documents. A website counts whatever its state: has_sources true. So do \
-business documents (a price list, a policy sheet, hours, a staff list or questions \
-and answers, kept as a file such as a PDF, a Word document or a text file): true. \
-Saying there is none of them: false, with the quote. A document that is only a \
-photo or a picture (a photo of the price list, a screenshot, a scan) is not one the \
-platform can read: has_sources is false only when the message says the photo is ALL \
-the owner has ("רק", "only", "no file"). A photo mentioned as an addition ("גם", \
-"also", "עוד") or as a copy of something the owner has says nothing about \
-documents: null. Everything else: null.
-8. A message with no fact (a greeting, a question, small talk, an instruction) gives \
-empty lists and null."""
+7. A message with no fact (a greeting, a question, small talk, an instruction) gives \
+empty lists."""
 
 ASK_RULES = f"""You are "סוכן ההקמה", the setup agent of a platform that gives a hair \
 and beauty salon a digital receptionist. You interview the salon's owner, one \
@@ -337,11 +314,6 @@ TOPICS: dict[str, str] = {
     "faqs.any": "questions customers often ask, with their answers",
     "staff.any": "who works at the salon and what they do",
     "staff.specialties": "what each person on the team specialises in",
-    SOURCES_QUESTION: (
-        "whether the salon has a website or business documents (a price list, "
-        "policies, hours, as a PDF, Word or text file) that could be read "
-        "later, so that the questions they answer come last"
-    ),
 }
 
 # --- the data part --------------------------------------------------------------------
@@ -525,11 +497,10 @@ class Recorded:
 _STEPS = {
     "discovery": "discovery: the salon's details, hours, services and policies",
     "sources": (
-        "sources: the owner uploads business documents (files with text: PDF, Word, "
-        "text or CSV) for the setup agent to read; a website is not available yet"
+        "sources: the owner gives the website and uploads business documents (files "
+        "with text: PDF, Word, text or CSV) for the setup agent to read"
     ),
     "review": "review: the owner checks the suggestions waiting for them",
-    "preferences": "preferences: how the receptionist speaks and when it hands over",
     "ready": "ready: the owner can publish",
 }
 

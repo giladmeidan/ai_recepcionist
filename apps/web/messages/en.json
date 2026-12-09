@@ -487,7 +487,9 @@
       "saidNone": "You said there is none:",
       "anyway": "Publish anyway",
       "toSetup": "Complete them with the setup agent",
-      "cancel": "Not now"
+      "cancel": "Not now",
+      "settings": "You fill these in Receptionist settings, with “{describe}”:",
+      "toSettings": "Go to Receptionist settings"
     }
   },
   "DetailsForm": {
@@ -928,6 +930,18 @@
         "faq": "{count, plural, one {1 common question} other {# common questions}}",
         "preferences": "{count, plural, one {1 preference} other {# preferences}}"
       }
+    },
+    "sourcesStep": {
+      "intro": "Let's start with what's already written: the website, a price list or another document. I'll read them, then ask only what's missing.",
+      "continue": "Continue",
+      "none": "I don't have any, go on",
+      "moving": "Continuing…"
+    },
+    "readyStep": {
+      "missingTitle": "What's still missing",
+      "nothingMissing": "Nothing is missing.",
+      "toSettings": "In Receptionist settings: “{describe}”",
+      "completeItem": "Complete with the setup agent: {item}"
     }
   },
   "Catalog": {

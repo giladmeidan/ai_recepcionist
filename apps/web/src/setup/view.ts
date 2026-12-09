@@ -15,8 +15,9 @@ export type EntryKind = Schemas["EntryKind"];
 export type OpenQuestion = Schemas["OpenQuestion"];
 
 // The plan's states, in order (product plan 8.1; the design's nine steps are not built, D4). `created` is before
-// the start and is not a step of the stepper.
-export const STEPS = ["discovery", "sources", "review", "preferences", "ready"] as const;
+// the start and is not a step of the stepper. The sources come first (T223); the receptionist's settings are not a
+// step: they have a screen of their own.
+export const STEPS = ["sources", "discovery", "review", "ready"] as const;
 export type Step = (typeof STEPS)[number];
 
 export const isStep = (state: OnboardingState): state is Step =>
@@ -33,12 +34,25 @@ export function previousStep(state: OnboardingState): Step | null {
   return STEPS[STEPS.indexOf(state) - 1] ?? null;
 }
 
-// The step that asks a requirement. The catalog (`packages/domain-schemas/salon-template.json`, `state`) asks the
-// preferences in PREFERENCES and everything else in DISCOVERY; `view.test.ts` reads the catalog and fails when the two
-// disagree.
-export function askingStep(requirement: string): Step {
-  return requirement.startsWith("preferences.") ? "preferences" : "discovery";
+// A requirement the agent never asks: how the receptionist speaks is set on its own screen (the catalog's state
+// `settings`; `view.test.ts` reads the catalog and fails when the two disagree).
+export const isSettings = (requirement: string): boolean => requirement.startsWith("preferences.");
+
+// The step that asks a requirement, or null when the interview never does (`settings`). The catalog
+// (`packages/domain-schemas/salon-template.json`, `state`) says the same.
+export function askingStep(requirement: string): Step | null {
+  return isSettings(requirement) ? null : "discovery";
 }
+
+// Where a settings requirement is set on the receptionist's screen: the id of its card (T226), so the link lands
+// on it. Null: the page top.
+const SETTINGS_ANCHOR: Record<string, string> = {
+  "preferences.handoff_rules": "receptionist-boundaries",
+  "preferences.greeting": "receptionist-greeting",
+  "preferences.tone": "receptionist-speech",
+};
+export const settingsAnchor = (requirement: string): string | null =>
+  SETTINGS_ANCHOR[requirement] ?? null;
 
 // What "complete with the setup agent" goes back for (the publish warning, M3): the first critical requirement still
 // missing that the agent can ask (one waiting in "מוח עסקי" is not asked), one put off with "לא עכשיו" last. Null:
@@ -47,8 +61,9 @@ export function toComplete(
   status: Pick<OnboardingStatus, "missing" | "missing_critical">,
   session: Pick<OnboardingSession, "skipped">,
 ): string | null {
-  const askable = status.missing_critical.filter((id) =>
-    status.missing.some((item) => item.id === id && item.status === "missing"),
+  const askable = status.missing_critical.filter(
+    (id) =>
+      !isSettings(id) && status.missing.some((item) => item.id === id && item.status === "missing"),
   );
   return (
     askable.find((id) => !session.skipped.includes(id)) ??
@@ -62,7 +77,7 @@ export function toComplete(
 export function stepToComplete(state: OnboardingState, requirement: string | null): Step | null {
   if (requirement === null || !isStep(state)) return null;
   const target = askingStep(requirement);
-  return STEPS.indexOf(target) < STEPS.indexOf(state) ? target : null;
+  return target !== null && STEPS.indexOf(target) < STEPS.indexOf(state) ? target : null;
 }
 
 // "עדיין חסר" in the panel's order: the critical ones first, then the useful ones, each in the API's order.
@@ -72,9 +87,6 @@ export function missingInOrder<T extends { tier: string }>(missing: readonly T[]
     ...missing.filter((item) => item.tier !== "critical"),
   ];
 }
-
-// The pseudo requirement of decision 5 (the first question): it has words in the catalog like any other.
-export const SOURCES_QUESTION = "setup.sources";
 
 // The agent's question under a turn: its own words; the catalog's hint for what it asked, when the words were not
 // kept (a `fallback`); nothing left to ask in this step. A failed turn has none.
@@ -118,11 +130,7 @@ export function questionAfter(
 
 // May the open question be put off? Only a requirement of the catalog, and only once.
 export function skippable(requirement: string | null, session: OnboardingSession): boolean {
-  return (
-    requirement !== null &&
-    requirement !== SOURCES_QUESTION &&
-    !session.skipped.includes(requirement)
-  );
+  return requirement !== null && !session.skipped.includes(requirement);
 }
 
 // One owner's change, as the echo shows it: the rows a change wrote (a week is one change of several days), its
@@ -180,13 +188,34 @@ export function setupCard(
   return published === false ? "publish" : null;
 }
 
-// What the publish warning lists (decision 10, D6): the critical requirements still missing, and apart, the critical
-// ones done only because the owner said there is none. No warning when nothing critical is missing.
+// The sources step's two buttons (T223): what each tells the API about `has_sources`. A source counts once it was
+// read or is being read; one that failed or stalled gave the agent nothing, so it does not make the owner's "I gave
+// some" true. Null: the list was not read, so "ממשיכים" cannot be decided (the screen waits for the list).
+export const countsAsSource = (source: Pick<SourceView, "status">): boolean =>
+  source.status !== "failed" && source.status !== "stalled";
+
+export function sourcesAnswer(
+  button: "continue" | "none",
+  sources: readonly SourceView[] | null,
+): boolean | null {
+  if (button === "none") return false;
+  return sources === null ? null : sources.some(countsAsSource);
+}
+
+// What the publish warning lists (decision 10, D6): the critical requirements still missing that the agent asks, apart
+// the ones set on the receptionist's screen (`settings`, T223), and apart the critical ones done only because the
+// owner said there is none. No warning when nothing critical is missing.
+export type PublishWarning = { missing: string[]; settings: string[]; saidNone: string[] };
+
 export function publishWarning(
   status: Pick<OnboardingStatus, "missing_critical" | "critical_by_none"> | null,
-): { missing: string[]; saidNone: string[] } | null {
+): PublishWarning | null {
   if (status === null || status.missing_critical.length === 0) return null;
-  return { missing: status.missing_critical, saidNone: status.critical_by_none };
+  return {
+    missing: status.missing_critical.filter((id) => !isSettings(id)),
+    settings: status.missing_critical.filter(isSettings),
+    saidNone: status.critical_by_none,
+  };
 }
 
 // What the chat shows, in time order (T207): the owner's turns, and between them an agent bubble for each source that

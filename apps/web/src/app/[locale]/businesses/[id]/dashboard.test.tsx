@@ -238,7 +238,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
   it.each([
     ["created", "owner", { status: "ok", live: null }, "setupStart"],
     ["discovery", "owner", LIVE, "setupLink"],
-    ["preferences", "administrator", LIVE, "setupLink"],
+    ["sources", "administrator", LIVE, "setupLink"],
     ["ready", "owner", { status: "ok", live: null }, "publishLink"],
     ["ready", "owner", LIVE, null],
     ["ready", "owner", { status: "error" }, null],

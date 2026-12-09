@@ -4,7 +4,7 @@ the one session that records it (T203 step 3, criterion 10).
 ONE CONVERSATION, four turns of two calls each (eight real calls on Haiku, cap
 `MAX_RECORDED_CALLS`), recorded once into `cassettes/interview/interview_first.json`:
 
-    1. no website and no price list (a none, and `has_sources` false)
+    1. no website and no price list (a none; `has_sources` is the sources step's, false)
     2. the city and the phone (one location, said)
     3. two prices and the week, Saturday closed (services and one change of six days)
     4. "אין מקדמה" (a deposit policy, never a none)
@@ -53,6 +53,11 @@ from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.said import claims_a_record
+from aibos_api.modules.onboarding.sessions import (
+    SourcesAnswer,
+    choose_sources,
+    start_session,
+)
 from pydantic import SecretStr
 
 from tests.integration.test_brain import scope
@@ -81,8 +86,8 @@ TURNS: dict[str, tuple[str, ...]] = {
     )
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
-# change. T212: `interview-extract-v5` changed the system block; `make record-interview`
-# (8 real Haiku calls, cap 0.25 USD, the orchestrator's go) records it again.
+# change. T223 re-recorded the interview (sources first, `interview-ask-v7`,
+# `interview-extract-v6`): 8 real Haiku calls, $0.0019, 2026-12-09.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
@@ -116,9 +121,17 @@ class Salon:
         self.user = users[0].id
         (self.business,) = seed(target, Seed(self.user, "סלון בדיקה"))
         self.scope = lambda: scope(sessions, self.user)
+        self.sessions = sessions
         self.heard: list[Heard] = []
 
     async def play(self, name: str, port: SinkBinder) -> list[InterviewTurn]:
+        # T223: the setup starts on the sources step; the owner answers it ("אין לי,
+        # נמשיך") and the interview begins in discovery.
+        async with scope(self.sessions, self.user) as session:
+            await start_session(session, self.business)
+            await choose_sources(
+                session, self.business, SourcesAnswer(has_sources=False)
+            )
         turns = []
         for text in TURNS[name]:
             heard = Heard()
@@ -168,8 +181,8 @@ def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
     ) == ["location.website"]
     assert salon.rows(
         "select has_sources from public.onboarding_sessions where business_id = :b"
-    ) == ["f"]
-    assert nothing.changes == [] and nothing.asked != "setup.sources"
+    ) == ["f"]  # the sources step's answer; the turns never write it
+    assert nothing.changes == []
     assert salon.rows(
         "select city || '|' || phone || '|' || source from public.business_locations "
         "where business_id = :b"
@@ -276,7 +289,7 @@ def question(asks: str, text: str) -> httpx2.Response:
 def hand_built_answers() -> list[httpx2.Response]:
     """Answers shaped as the model's would be, in the order of the turns. Not
     recordings: the real `check_first` runs on what they produce."""
-    nothing: dict[str, Any] = {"facts": [], "nones": [], "sources": None}
+    nothing: dict[str, Any] = {"facts": [], "nones": []}
     days = [
         fact("hours", "א׳–ה׳ 9–19", weekday=d, opens_at="09:00", closes_at="19:00")
         for d in ("sunday", "monday", "tuesday", "wednesday", "thursday")
@@ -294,7 +307,6 @@ def hand_built_answers() -> list[httpx2.Response]:
                         "hedged": False,
                     }
                 ],
-                "sources": {"has_sources": False, "quote": "אין לנו אתר ואין מחירון"},
             }
         ),
         question("location.city", "תודה! באיזו עיר נמצא הסלון?"),

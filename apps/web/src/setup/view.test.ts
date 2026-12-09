@@ -6,6 +6,7 @@ import {
   chatItems,
   askingStep,
   missingInOrder,
+  settingsAnchor,
   setupCard,
   stepToComplete,
   toComplete,
@@ -17,6 +18,8 @@ import {
   publishWarning,
   questionOf,
   skippable,
+  sourcesAnswer,
+  STEPS,
   type OnboardingSession,
 } from "./view";
 
@@ -42,12 +45,14 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
 const CHANGE = "11111111-1111-4111-8111-111111111111";
 
 describe("the steps", () => {
-  it("are the plan's five; next is one forward, back one back, none past the ends or before the start", () => {
-    expect(nextStep("discovery")).toBe("sources");
-    expect(nextStep("preferences")).toBe("ready");
+  it("are the plan's four, sources first; next is one forward, back one back, none past the ends or before the start", () => {
+    expect(STEPS).toEqual(["sources", "discovery", "review", "ready"]);
+    expect(nextStep("sources")).toBe("discovery");
+    expect(nextStep("review")).toBe("ready");
     expect(nextStep("ready")).toBeNull();
-    expect(previousStep("discovery")).toBeNull();
-    expect(previousStep("review")).toBe("sources");
+    expect(previousStep("sources")).toBeNull();
+    expect(previousStep("discovery")).toBe("sources");
+    expect(previousStep("review")).toBe("discovery");
     expect(nextStep("created")).toBeNull();
     expect(previousStep("created")).toBeNull();
   });
@@ -72,8 +77,8 @@ describe("the open question", () => {
   const phone = { requirement: "location.phone", text: "מה מספר הטלפון?" };
 
   it("is drawn at the bottom unless it is the last turn's own question", () => {
-    expect(openBubble([], { requirement: "setup.sources", text: null })).toEqual({
-      requirement: "setup.sources",
+    expect(openBubble([], { requirement: "location.city", text: null })).toEqual({
+      requirement: "location.city",
       text: null,
     });
     expect(openBubble([turn()], phone)).toBeNull();
@@ -104,10 +109,9 @@ describe("the open question", () => {
     expect(questionAfter(turn({ state: "failed", reply: null }), phone)).toBe(phone);
   });
 
-  it("may be put off once, never the website question", () => {
+  it("may be put off once", () => {
     expect(skippable("location.phone", session({ skipped: ["location.phone"] }))).toBe(false);
     expect(skippable("location.street", session())).toBe(true);
-    expect(skippable("setup.sources", session())).toBe(false);
     expect(skippable(null, session())).toBe(false);
   });
 });
@@ -137,16 +141,41 @@ describe("the publish warning", () => {
         missing_critical: ["location.phone"],
         critical_by_none: ["policies.deposit"],
       }),
-    ).toEqual({ missing: ["location.phone"], saidNone: ["policies.deposit"] });
+    ).toEqual({ missing: ["location.phone"], settings: [], saidNone: ["policies.deposit"] });
     expect(publishWarning({ missing_critical: [], critical_by_none: ["policies.deposit"] })).toBe(
       null,
     );
     expect(publishWarning(null)).toBe(null);
   });
+
+  it("gives the receptionist's settings apart: they are never among what the agent asks", () => {
+    expect(
+      publishWarning({
+        missing_critical: ["location.phone", "preferences.handoff_rules"],
+        critical_by_none: [],
+      }),
+    ).toEqual({
+      missing: ["location.phone"],
+      settings: ["preferences.handoff_rules"],
+      saidNone: [],
+    });
+    expect(
+      publishWarning({ missing_critical: ["preferences.handoff_rules"], critical_by_none: [] }),
+    ).toEqual({ missing: [], settings: ["preferences.handoff_rules"], saidNone: [] });
+  });
+});
+
+describe("where a setting is set", () => {
+  it("each has its card on the receptionist's screen; an unknown one goes to the page top", () => {
+    expect(settingsAnchor("preferences.handoff_rules")).toBe("receptionist-boundaries");
+    expect(settingsAnchor("preferences.greeting")).toBe("receptionist-greeting");
+    expect(settingsAnchor("preferences.tone")).toBe("receptionist-speech");
+    expect(settingsAnchor("preferences.other")).toBeNull();
+  });
 });
 
 describe("the step that asks a requirement", () => {
-  it("each requirement is asked in the step the catalog says", () => {
+  it("each requirement is asked in the step the catalog says; the settings are asked in none", () => {
     const catalog = JSON.parse(
       readFileSync(
         new URL("../../../../packages/domain-schemas/salon-template.json", import.meta.url),
@@ -155,11 +184,12 @@ describe("the step that asks a requirement", () => {
     ) as { requirements: { id: string; state: string }[] };
     expect(catalog.requirements.length).toBeGreaterThan(30);
     for (const requirement of catalog.requirements) {
-      expect([requirement.id, askingStep(requirement.id)]).toEqual([
+      expect([requirement.id, askingStep(requirement.id) ?? "settings"]).toEqual([
         requirement.id,
         requirement.state,
       ]);
     }
+    expect(catalog.requirements.filter(({ state }) => state === "settings")).toHaveLength(3);
   });
 });
 
@@ -187,9 +217,26 @@ describe("complete with the setup agent", () => {
     ).toBe(null);
   });
 
+  it("never goes for a setting of the receptionist's screen, even when it is the only one missing", () => {
+    const settings = {
+      missing: [item("preferences.handoff_rules"), item("preferences.tone")],
+      missing_critical: ["preferences.handoff_rules", "preferences.tone"],
+    };
+    expect(toComplete(settings, { skipped: [] })).toBeNull();
+    expect(
+      toComplete(
+        {
+          missing: [...settings.missing, item("location.phone")],
+          missing_critical: [...settings.missing_critical, "location.phone"],
+        },
+        { skipped: [] },
+      ),
+    ).toBe("location.phone");
+  });
+
   it("moves back to the step that asks it, never forward", () => {
     expect(stepToComplete("ready", "location.phone")).toBe("discovery");
-    expect(stepToComplete("ready", "preferences.handoff_rules")).toBe("preferences");
+    expect(stepToComplete("ready", "preferences.handoff_rules")).toBeNull();
     expect(stepToComplete("review", "preferences.handoff_rules")).toBeNull();
     expect(stepToComplete("discovery", "location.phone")).toBeNull();
     expect(stepToComplete("created", "location.phone")).toBeNull();
@@ -299,5 +346,27 @@ describe("chatItems: a source that ended is a bubble where it ended among the tu
   it("with no list of sources (it could not be read) the chat is only the turns", () => {
     expect(shape(chatItems([at(1)], null))).toEqual(["turn1"]);
     expect(chatItems([], [src("1")]).length).toBe(1);
+  });
+});
+
+describe("sourcesAnswer: what each button of the sources step tells the API", () => {
+  it("continue with a source that counts is true; with an empty list, false", () => {
+    expect(sourcesAnswer("continue", [src("1")])).toBe(true);
+    expect(sourcesAnswer("continue", [src("1", { status: "reading" })])).toBe(true);
+    expect(sourcesAnswer("continue", [])).toBe(false);
+  });
+
+  it("continue with only a failed or stalled source is false; one good source among them is true", () => {
+    expect(sourcesAnswer("continue", [src("1", { status: "failed" })])).toBe(false);
+    expect(sourcesAnswer("continue", [src("1", { status: "stalled" })])).toBe(false);
+    expect(
+      sourcesAnswer("continue", [src("1", { status: "failed" }), src("2", { status: "done" })]),
+    ).toBe(true);
+  });
+
+  it("'none' is false even with sources; continue on an unread list is not decided", () => {
+    expect(sourcesAnswer("none", [src("1")])).toBe(false);
+    expect(sourcesAnswer("none", null)).toBe(false);
+    expect(sourcesAnswer("continue", null)).toBeNull();
   });
 });
