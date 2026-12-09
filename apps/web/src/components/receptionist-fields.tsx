@@ -2,27 +2,82 @@
 
 import { useContext, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Card, FieldHint, SegmentedControl, Switch } from "@aibos/ui";
+import { Badge, Card, cn, FieldHint, SegmentedControl, Switch } from "@aibos/ui";
 import { sentLanguages } from "../business/receptionist-draft";
+import { groupId, type Group } from "../business/receptionist-profile";
+import { AgentBubble } from "./chat-parts";
 import { Fact, FormContext, TextField } from "./form-fields";
 import { useLanguageNames } from "./language-names";
 
-// The fields of the receptionist's settings (T211), in the cards of the design (Config.dc.html): the voice and style,
-// the languages, when to hand over, and what she does not talk about. They are the fields of the preferences form
+// The fields of the receptionist's settings (T211), in three groups (T226): how she speaks (tone, length, languages),
+// how a chat opens (the greeting, with a preview), and boundaries (what she avoids, when she hands over). They are the fields of the preferences form
 // (`details-forms.ts`) and send what it reads. What the design has and we do not (voice, permissions, skills, Arabic,
 // the three tones) is left out, not drawn disabled.
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+// One group of the screen: a card with an anchor (`receptionist-speech`, `-greeting`, `-boundaries`: the profile's
+// links land on them), its name, and a short line of what it is for, which only a role that may edit is told.
+function Section({
+  group,
+  className,
+  children,
+}: {
+  group: Group;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const t = useTranslations("Receptionist.groups");
   const { readOnly } = useContext(FormContext);
   return (
-    <Card>
-      <h2 className="mb-4 text-h3">{title}</h2>
+    <Card id={groupId(group)} className={cn("scroll-mt-4", className)}>
+      <h2 className="text-h3">{t(`${group}.title`)}</h2>
+      {!readOnly && (
+        <p className="mt-1 mb-4 text-small text-muted-foreground">{t(`${group}.hint`)}</p>
+      )}
       {readOnly ? (
-        <dl className="flex flex-col gap-4">{children}</dl>
+        <dl className="mt-4 flex flex-col gap-4">{children}</dl>
       ) : (
         <div className="flex flex-col gap-5">{children}</div>
       )}
     </Card>
+  );
+}
+
+// The greeting and, under it, what the customer will see as it is typed: the preview reads every input of the
+// field's wrapper, so it follows the text before it is saved. An empty one says what she opens with then.
+function Greeting() {
+  const t = useTranslations("Receptionist");
+  const { values, readOnly } = useContext(FormContext);
+  const [typed, setTyped] = useState(values.greeting ?? "");
+  const text = typed.trim();
+  // The label above the bubble is the one of the playground's chat: the preview is that bubble.
+  const who = useTranslations("Playground")("receptionist");
+  const field = (
+    <TextField name="greeting" label={t("style.greeting")} hint={t("style.greetingHint")} block />
+  );
+  // A list of facts holds facts only: the preview is for typing.
+  if (readOnly) return field;
+  return (
+    <>
+      <div
+        onInput={(event) => {
+          if (event.target instanceof HTMLTextAreaElement) setTyped(event.target.value);
+        }}
+      >
+        {field}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <p className="text-small font-medium">{t("greetingPreview.label")}</p>
+        <AgentBubble
+          name={who}
+          className={cn(
+            "wrap-anywhere whitespace-pre-line",
+            text === "" && "text-muted-foreground",
+          )}
+        >
+          {text === "" ? t("greetingPreview.empty") : <span dir="auto">{typed}</span>}
+        </AgentBubble>
+      </div>
+    </>
   );
 }
 
@@ -108,41 +163,40 @@ function Languages() {
 
 export function ReceptionistFields() {
   const t = useTranslations("Receptionist");
+  const { readOnly } = useContext(FormContext);
+  const boundaries = [
+    <TextField
+      key="topics"
+      name="topics_to_avoid"
+      label={t("topics.label")}
+      hint={t("topics.hint")}
+      block
+    />,
+    <TextField
+      key="handoff"
+      name="handoff_rules"
+      label={t("handoff.label")}
+      hint={t("handoff.hint")}
+      block
+    />,
+  ];
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Section title={t("style.title")}>
-          <TextField name="tone" label={t("style.tone")} hint={t("style.toneHint")} />
-          <ReplyLength />
-          <TextField
-            name="greeting"
-            label={t("style.greeting")}
-            hint={t("style.greetingHint")}
-            block
-          />
-        </Section>
-        <Section title={t("languages.title")}>
-          <Languages />
-        </Section>
-      </div>
-      <div className="flex min-w-0 flex-col gap-4">
-        <Section title={t("handoff.title")}>
-          <TextField
-            name="handoff_rules"
-            label={t("handoff.label")}
-            hint={t("handoff.hint")}
-            block
-          />
-        </Section>
-        <Section title={t("topics.title")}>
-          <TextField
-            name="topics_to_avoid"
-            label={t("topics.label")}
-            hint={t("topics.hint")}
-            block
-          />
-        </Section>
-      </div>
+      <Section group="speech">
+        <TextField name="tone" label={t("style.tone")} hint={t("style.toneHint")} />
+        <ReplyLength />
+        <Languages />
+      </Section>
+      <Section group="greeting">
+        <Greeting />
+      </Section>
+      <Section group="boundaries" className="lg:col-span-2">
+        {readOnly ? (
+          boundaries
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-2 lg:gap-x-8">{boundaries}</div>
+        )}
+      </Section>
     </div>
   );
 }
