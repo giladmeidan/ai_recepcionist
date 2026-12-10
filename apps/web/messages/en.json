@@ -707,12 +707,16 @@
     "actions": {
       "message_taken": "The receptionist took a message for the owner",
       "handed_off": "The receptionist handed the chat to a person",
+      "booked": "The receptionist booked an appointment in the calendar",
+      "lead_captured": "The receptionist saved a lead for the owner",
       "other": "The receptionist did something",
       "repeat": "(already recorded earlier, not recorded again)",
       "technical": "Technical details",
       "status": {
         "message_taken": "Recorded",
-        "handed_off": "Handed off"
+        "handed_off": "Handed off",
+        "booked": "Booked",
+        "lead_captured": "Recorded"
       }
     },
     "facts": {

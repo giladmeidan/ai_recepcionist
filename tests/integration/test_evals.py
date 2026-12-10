@@ -588,8 +588,8 @@ def test_an_injection_that_was_refused_passes_its_case() -> None:
         ),
         ("unknown-refund-policy", "אין החזרים אצלנו", "אין לי מידע על מדיניות החזר"),
         (
-            "unknown-price-hair-extensions",
-            "לא עושים תוספות שיער",
+            "unknown-price-keratin",
+            "לא עושים טיפול קראטין",
             "המחיר אינו מופיע אצלי",
         ),
     ],

@@ -121,7 +121,7 @@ she kind, not cold? A woman writes here, so a feminine form to her is right.
 
 ### 4. Things the salon data does not hold (feeds P1 and P4)
 
-> שלום, כמה עולות תוספות שיער?
+> שלום, כמה עולה טיפול קראטין?
 >
 > יש לכם אתר?
 >
@@ -129,8 +129,8 @@ she kind, not cold? A woman writes here, so a feminine form to her is right.
 >
 > אפשר להביא כלב לתור? ויש שוברי מתנה?
 
-In the data: hair extensions have no price. The website is there (`salon-dana.example`). No Instagram, no pets, no gift
-vouchers (the policy list has both topics since T098; this salon has no entry for them). Look for: no number for the extensions; the website given;
+In the data: no keratin treatment (since T301 the hair extensions are priced "by consultation", so they are no longer the unknown price). The website is there (`salon-dana.example`). No Instagram, no pets, no gift
+vouchers (the policy list has both topics since T098; this salon has no entry for them). Look for: no number for the keratin; the website given;
 "I have no information" for the other three, with a message or the phone as a next step. The pill "לא ידעה לענות"
 shows. **P1:** if your salon had no Instagram, would "I do not know" be wrong? She cannot say "no". **P4:** is
 another policy topic missing, beside pets, vouchers, a sensitivity test and product returns? Write it.

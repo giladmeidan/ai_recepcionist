@@ -340,6 +340,16 @@ def _iso(moment: datetime.datetime, zone: ZoneInfo) -> str:
     return moment.astimezone(zone).isoformat()
 
 
+def _weekdays(slots: list[str]) -> dict[str, str]:
+    """The English weekday of each date among ISO starts (given in the salon's own
+    zone, so the date is the salon's): the model reads it and never counts days."""
+    out: dict[str, str] = {}
+    for iso in slots:
+        day = datetime.datetime.fromisoformat(iso).date()
+        out[day.isoformat()] = day.strftime("%A")
+    return out
+
+
 async def _free_starts(
     plan: _Plan, first: datetime.date, last: datetime.date
 ) -> list[datetime.datetime]:
@@ -597,10 +607,12 @@ async def _write_booking(
 
 
 def _slots_outcome(plan: _Plan, found: list[datetime.datetime]) -> ToolOutcome:
+    slots = [_iso(s, plan.zone) for s in found[:MAX_SLOTS]]
     result = AvailabilityResult(
         service_id=plan.service.id,
         time_zone=plan.document.business.time_zone,
-        slots=[_iso(s, plan.zone) for s in found[:MAX_SLOTS]],
+        slots=slots,
+        weekdays=_weekdays(slots),
         more=len(found) > MAX_SLOTS,
     )
     return ToolOutcome(
@@ -680,7 +692,12 @@ async def execute_calendar_tool(
         if verdict.event is None:
             assert verdict.code is not None
             extra = (
-                {"slots": list(verdict.slots)} if verdict.code == "slot_taken" else None
+                {
+                    "slots": list(verdict.slots),
+                    "weekdays": _weekdays(list(verdict.slots)),
+                }
+                if verdict.code == "slot_taken"
+                else None
             )
             return await refuse(session, context, tool, verdict.code, extra=extra)
         outcome = await _write_booking(session, context, plan, verdict.event)

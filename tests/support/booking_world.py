@@ -65,7 +65,10 @@ def document(
     *,
     book: bool = True,
     capture_lead: bool = True,
+    handoff: bool = True,
+    upselling: bool = False,
     outside_hours: str = "as_usual",
+    rules: list[dict[str, str]] | None = None,
     version: int = 2,
     time_zone: str = "Asia/Jerusalem",
     dated: list[dict[str, Any]] | None = None,
@@ -101,12 +104,12 @@ def document(
     if version == 2:
         body["configuration"] = {
             "take_message": True,
-            "handoff": True,
+            "handoff": handoff,
             "capture_lead": capture_lead,
             "book": book,
-            "upselling": False,
+            "upselling": upselling,
             "outside_hours": outside_hours,
-            "handoff_rules": [],
+            "handoff_rules": rules or [],
         }
     return SnapshotDocument.model_validate(body)
 

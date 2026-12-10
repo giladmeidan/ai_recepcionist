@@ -2714,7 +2714,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "answered" | "unknown" | "clarify" | "declined" | "message_taken" | "handed_off";
+            outcome: "answered" | "unknown" | "clarify" | "declined" | "message_taken" | "handed_off" | "booked" | "lead_captured";
             /** Parts */
             parts: (components["schemas"]["TextPart"] | components["schemas"]["ChoicesPart"])[];
         };

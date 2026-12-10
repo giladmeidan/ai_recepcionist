@@ -1,0 +1,499 @@
+"""The receptionist books in the playground: a whole conversation through the real turn,
+with a scripted model and the fake calendar (T301 step 4, criteria 5 to 9).
+
+THROWAWAY ONLY: a fresh database `t301b_*`. The chat is pinned to a version 2 salon of
+`tests/support/booking_world.py`; the model is the scripted one of the turn tests, so
+the tools, the loop, the transactions and the claims are the real ones and nothing
+leaves this machine. What is pinned here, at the turn level (the tools' own refusals are
+`test_booking_tools.py`): the model is shown the booking tools only when the pinned
+configuration and a calendar allow them, and the same tools and system text on every
+turn; a conversation from the first question to a booking is one row, one event and one
+action line, with the outcome `booked`; a reply that says `booked` or `lead_captured`
+with no such tool in the turn is held back, also after a refusal or a calendar failure;
+a version published before Phase 3 offers no booking; a taken slot is refused with other
+times; the model never sets the clock.
+"""
+
+import json
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractAsyncContextManager
+from datetime import date
+from typing import Any
+
+import pytest
+from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.integrations.calendar_port import CalendarCode
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
+from aibos_api.modules.llm import ToolCall, ToolResultBlock, scripted_reply
+from aibos_api.modules.receptionist import (
+    Inbound,
+    TurnView,
+    run_turn,
+    start_conversation,
+)
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from tests.integration.test_booking_tools import publish
+from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
+from tests.integration.test_receptionist_turn import Model, answer, asking
+from tests.support.booking_world import (
+    HAIRCUT,
+    MONDAY_MORNING,
+    STRANGER,
+    TUESDAY,
+    at,
+)
+from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+
+__all__ = ["throwaway"]
+
+pytestmark = pytest.mark.anyio
+
+DB_PREFIX = "t301b_"
+NAME, PHONE_WRITTEN = "דנה כהן", "050-1234567"
+TEN = at(TUESDAY, 10).isoformat()
+# The phone must be in what the customer wrote in this chat.
+YES = f"כן, קבעי. {NAME}, {PHONE_WRITTEN}"
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
+    with throwaway_database(
+        DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
+@pytest.fixture
+async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+    made = create_engine(throwaway.settings)
+    try:
+        yield made
+    finally:
+        await made.dispose()
+
+
+@pytest.fixture
+def sessions(engine: AsyncEngine) -> SessionFactory:
+    return create_session_factory(engine)
+
+
+class World:
+    """One business with a version 2 salon, a scripted model and a fake calendar."""
+
+    def __init__(
+        self,
+        target: Target,
+        sessions: SessionFactory,
+        users: AuthUsers,
+        **options: Any,
+    ) -> None:
+        self.target = target
+        target.sql(
+            "truncate public.tool_invocations, public.bookings, public.leads, "
+            "public.messages_taken, public.handoffs, public.conversation_events, "
+            "public.conversations, public.audit_events, public.active_snapshots, "
+            "public.snapshots, public.business_members, public.businesses cascade"
+        )
+        self.user = users[0].id
+        (self.business,) = seed(target, Seed(self.user, "A"))
+        publish(target, self.business, self.user, **options)
+        self.scope: Callable[[], AbstractAsyncContextManager[AsyncSession]] = lambda: (
+            user_session_scope(sessions, UserContext(user_id=self.user))
+        )
+        self.model = Model()
+        self.llm = self.model.runner()
+        self.calendar = FakeCalendar()
+        self.use_calendar = True
+        self.clock = MONDAY_MORNING
+
+    async def start(self) -> uuid.UUID:
+        async with self.scope() as session:
+            made = await start_conversation(
+                session, self.business, channel="playground"
+            )
+        return made.conversation_id
+
+    async def say(self, conversation: uuid.UUID, text: str) -> TurnView:
+        return await run_turn(
+            self.scope,
+            self.llm,
+            self.business,
+            Inbound(
+                conversation_id=conversation,
+                channel="playground",
+                message_key=uuid.uuid4(),
+                text=text,
+            ),
+            clock=lambda: self.clock,
+            calendar=self.calendar if self.use_calendar else None,
+        )
+
+    def count(self, table: str) -> int:
+        return int(self.target.sql(f"select count(*) from public.{table}")[0])
+
+    def events(self, conversation: uuid.UUID) -> list[str]:
+        return self.target.sql(
+            "select turn || ':' || kind from public.conversation_events "
+            f"where conversation_id = '{conversation}' order by seq"
+        )
+
+
+@pytest.fixture
+def world(throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers) -> World:
+    return World(throwaway, sessions, auth_users)
+
+
+def look(service: uuid.UUID = HAIRCUT, *, id: str = "toolu_1") -> ToolCall:
+    return ToolCall(
+        id=id,
+        name="check_availability",
+        input={"service_id": str(service), "from_date": TUESDAY.isoformat()},
+    )
+
+
+def book(start: str = TEN, *, service: uuid.UUID = HAIRCUT) -> ToolCall:
+    return ToolCall(
+        id="toolu_1",
+        name="create_booking",
+        input={
+            "service_id": str(service),
+            "start": start,
+            "name": NAME,
+            "phone": PHONE_WRITTEN,
+        },
+    )
+
+
+def lead() -> ToolCall:
+    return ToolCall(
+        id="toolu_1",
+        name="capture_lead",
+        input={
+            "name": NAME,
+            "phone": PHONE_WRITTEN,
+            "service_id": str(HAIRCUT),
+            "note": "רוצה תספורת, אין שעה מתאימה",
+        },
+    )
+
+
+def last_result(world: World) -> dict[str, Any]:
+    """The tool result the model was shown in its last request."""
+    content = world.model.requests[-1].messages[-1].content
+    assert not isinstance(content, str)
+    (result,) = [b for b in content if isinstance(b, ToolResultBlock)]
+    return json.loads(result.content)  # type: ignore[no-any-return]
+
+
+# --- the model is shown the tools the configuration allows ---------------------------
+
+
+def shown(world: World, request: int = 0) -> list[str]:
+    return [t.name for t in world.model.requests[request].tools]
+
+
+async def test_the_model_sees_the_booking_tools_when_allowed_and_a_calendar_is_there(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await world.say(conversation, "שלום")
+    assert shown(world) == [
+        "capture_lead",
+        "check_availability",
+        "create_booking",
+        "handoff_to_human",
+        "take_message",
+    ]
+    assert "<receptionist_permissions>" in world.model.system_texts[0]
+
+
+async def test_with_no_calendar_she_has_no_booking_tool_and_a_call_is_refused(
+    world: World,
+) -> None:
+    world.use_calendar = False
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(answer("אני לא יכולה לקבוע כאן", outcome="answered", facts=())),
+    ]
+    turn = await world.say(conversation, "אפשר תור ביום שלישי?")
+    assert shown(world) == ["capture_lead", "handoff_to_human", "take_message"]
+    assert last_result(world)["error"] == "not_permitted"
+    assert turn.reply is not None and turn.reply.outcome == "answered"
+    assert world.count("bookings") == 0
+
+
+async def test_with_booking_off_she_cannot_book_and_still_takes_a_message(
+    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    world = World(throwaway, sessions, auth_users, book=False, capture_lead=False)
+    conversation = await world.start()
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("אפשר להשאיר הודעה", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "קבעי לי תור ליום שלישי בעשר")
+    assert shown(world) == ["handoff_to_human", "take_message"]
+    assert last_result(world)["error"] == "not_permitted"
+    assert world.count("bookings") == 0 and world.calendar.calls == []
+
+
+async def test_a_chat_on_a_version_from_before_phase_3_offers_no_booking(
+    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    world = World(throwaway, sessions, auth_users, version=1)
+    conversation = await world.start()
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("אפשר להשאיר הודעה", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "קבעי לי תור")
+    assert shown(world) == ["handoff_to_human", "take_message"]
+    assert last_result(world)["error"] == "not_permitted"
+    assert "Booking: NOT allowed" in world.model.system_texts[0]
+    assert world.calendar.calls == []
+
+
+# --- one conversation, from the question to the booking ------------------------------
+
+
+async def test_a_conversation_to_a_booking_is_one_row_one_event_and_one_action(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        # 1: a haircut on Tuesday: she looks at the calendar, then offers times.
+        asking(look()),
+        scripted_reply(
+            json.dumps(
+                {
+                    "outcome": "clarify",
+                    "text": "יש מקום ביום שלישי. איזו שעה?",
+                    "choices": ["שלישי 1.6, 09:00", "שלישי 1.6, 10:00"],
+                    "facts": ["services/1"],
+                },
+                ensure_ascii=False,
+            )
+        ),
+        # 2: the customer chose a time: she asks for the name and the phone.
+        scripted_reply(answer("מצוין. מה השם והטלפון?", outcome="clarify", facts=())),
+        # 3: she has them: she asks for the yes to all five.
+        scripted_reply(
+            answer(
+                "לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?",
+                outcome="clarify",
+                facts=(),
+            )
+        ),
+        # 4: the yes: she books, then says so.
+        asking(book()),
+        scripted_reply(
+            answer("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked", facts=())
+        ),
+    ]
+    first = await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    assert first.reply is not None and first.reply.outcome == "clarify"
+    assert [a.result for a in first.actions] == []  # a look writes no action
+    # The times she may offer are the ones the tool returned, with their weekday.
+    seen = json.loads(
+        next(
+            b.content
+            for b in world.model.requests[1].messages[-1].content
+            if isinstance(b, ToolResultBlock)
+        )
+    )
+    assert "2027-06-01T10:00:00+03:00" in seen["slots"]
+    assert seen["weekdays"] == {"2027-06-01": "Tuesday"}
+    await world.say(conversation, "שלישי 1.6, 10:00")
+    await world.say(conversation, f"קוראים לי {NAME}, {PHONE_WRITTEN}")
+    assert world.count("bookings") == 0  # nothing before the yes
+    last = await world.say(conversation, "כן")
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert [(a.tool, a.result, a.repeat) for a in last.actions] == [
+        ("create_booking", "booked", False)
+    ]
+    assert world.count("bookings") == 1 and world.count("tool_invocations") == 1
+    assert len(world.calendar.events) == 1
+    assert world.events(conversation)[-3:] == [
+        "4:customer_message",
+        "4:action",
+        "4:reply",
+    ]
+
+
+async def test_the_tools_and_the_system_text_are_the_same_bytes_on_every_turn_of_a_chat(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(answer("איזו שעה?", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    await world.say(conversation, "בעשר")
+    requests = world.model.requests
+    assert len(requests) == 3
+    assert all(r.tools == requests[0].tools for r in requests)
+    assert all(r.system == requests[0].system for r in requests)
+    # The clock and the language are in the last message only.
+    assert "today 2027-05-31 Monday" in str(requests[0].messages[-1].content)
+
+
+# --- refusals: nothing written, nothing claimed ---------------------------------------
+
+
+async def test_the_same_slot_from_another_chat_is_refused_with_other_times(
+    world: World,
+) -> None:
+    first, second = await world.start(), await world.start()
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("בוצע", outcome="booked", facts=())),
+    ]
+    await world.say(first, YES)
+    assert world.count("bookings") == 1
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("השעה נתפסה. אפשר 11:00?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(second, YES)
+    result = last_result(world)
+    assert result["error"] == "slot_taken" and result["slots"]
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
+async def test_a_booked_claim_after_a_refused_booking_is_held_back_and_never_stored(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    lie = "התור נקבע, מחכים לך"
+    world.model.queue += [
+        asking(book(service=STRANGER)),
+        scripted_reply(answer(lie, outcome="booked", facts=())),
+        scripted_reply(
+            answer("לא הצלחתי לקבוע. אפשר הודעה?", outcome="clarify", facts=())
+        ),
+    ]
+    turn = await world.say(conversation, YES)
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert turn.reply.held_back == 1
+    correction = str(world.model.requests[-1].messages[-1].content)
+    assert "booked" in correction and "create_booking" in correction
+    assert "explicit yes" in correction
+    stored = world.target.sql("select payload::text from public.conversation_events")
+    assert not any(lie in row for row in stored)
+    assert world.count("bookings") == 0
+
+
+async def test_a_booked_claim_with_no_tool_call_twice_fails_the_turn(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(answer("התור נקבע", outcome="booked", facts=())),
+        scripted_reply(answer("התור נקבע, באמת", outcome="booked", facts=())),
+    ]
+    turn = await world.say(conversation, "אפשר תור?")
+    assert turn.state == "failed" and turn.failure_code == "unconfirmed_action"
+    assert world.count("bookings") == 0
+
+
+async def test_a_calendar_that_fails_is_never_a_booking_and_the_claim_is_held_back(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.calendar.fail("create_event", CalendarCode.UNAVAILABLE)
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("התור נקבע", outcome="booked", facts=())),
+        scripted_reply(
+            answer("היומן לא ענה. אפשר הודעה?", outcome="clarify", facts=())
+        ),
+    ]
+    turn = await world.say(conversation, YES)
+    assert "create_booking" in str(world.model.requests[-1].messages[-1].content)
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert world.count("bookings") == 0 and world.count("tool_invocations") == 1
+    refused = world.target.sql("select error_code from public.tool_invocations")
+    assert refused == ["calendar_unavailable"]
+
+
+# --- a lead ---------------------------------------------------------------------------
+
+
+async def test_a_lead_is_one_row_and_one_action_and_the_outcome_is_lead_captured(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(lead()),
+        scripted_reply(
+            answer(
+                "שמרתי את הפרטים, הצוות יחזור אליכם.", outcome="lead_captured", facts=()
+            )
+        ),
+    ]
+    turn = await world.say(conversation, f"אין שעה מתאימה. {NAME}, {PHONE_WRITTEN}")
+    assert turn.reply is not None and turn.reply.outcome == "lead_captured"
+    assert [(a.tool, a.result) for a in turn.actions] == [
+        ("capture_lead", "lead_captured")
+    ]
+    assert world.count("leads") == 1
+
+
+async def test_a_lead_claim_with_no_tool_is_held_back(world: World) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(answer("שמרתי את הפרטים", outcome="lead_captured", facts=())),
+        scripted_reply(answer("אפשר שם וטלפון?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, "אין שעה מתאימה")
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert turn.reply.held_back == 1 and world.count("leads") == 0
+
+
+async def test_with_leads_off_the_tool_is_not_shown_and_a_call_is_refused(
+    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    world = World(throwaway, sessions, auth_users, capture_lead=False)
+    conversation = await world.start()
+    world.model.queue += [
+        asking(lead()),
+        scripted_reply(answer("אפשר הודעה", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "אין שעה מתאימה")
+    assert "capture_lead" not in shown(world)
+    assert last_result(world)["error"] == "not_permitted" and world.count("leads") == 0
+
+
+# --- the clock is code's, the outside-hours rule is the configuration's ---------------
+
+
+async def test_under_message_only_the_turns_own_clock_decides_and_the_model_is_told(
+    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    world = World(throwaway, sessions, auth_users, outside_hours="message_only")
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(answer("איזו שעה?", outcome="clarify", facts=())),
+        asking(look()),
+        scripted_reply(answer("סגור עכשיו. אפשר הודעה?", outcome="clarify", facts=())),
+    ]
+    # Monday 09:00: open. She looks at the calendar.
+    await world.say(conversation, "אפשר תספורת ביום שלישי?")
+    assert "slots" in last_result(world)
+    assert "the salon is open now</current_time>" in str(
+        world.model.requests[0].messages[-1].content
+    )
+    # Saturday: closed. The line says so, and a call that ignores it is refused.
+    world.clock = at(date(2027, 6, 5), 11)
+    await world.say(conversation, "ועכשיו?")
+    assert "the salon is not open now</current_time>" in str(
+        world.model.requests[-2].messages[-1].content
+    )
+    assert last_result(world)["error"] == "outside_hours"

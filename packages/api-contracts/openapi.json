@@ -4262,7 +4262,9 @@
               "clarify",
               "declined",
               "message_taken",
-              "handed_off"
+              "handed_off",
+              "booked",
+              "lead_captured"
             ],
             "title": "Outcome",
             "type": "string"

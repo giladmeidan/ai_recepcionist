@@ -1,7 +1,7 @@
 """The receptionist's recorded conversations, replayed through the real adapter, and the
-one session that records them (T105 step 3, criteria 9, 12 and 14).
+one session that records them (T105 step 3, criteria 9, 12 and 14; T301 step 4).
 
-TWO CONVERSATIONS, five real calls on Haiku (cap `MAX_RECORDED_CALLS`), recorded once:
+THREE CONVERSATIONS, eleven real calls on Haiku (cap `MAX_RECORDED_CALLS`), once:
 
     receptionist_price    "how much is a women's haircut" (a fixed price, with its
                           fact), then "and a blow-dry, does it include a wash?" (a
@@ -10,11 +10,18 @@ TWO CONVERSATIONS, five real calls on Haiku (cap `MAX_RECORDED_CALLS`), recorded
     receptionist_message  a customer asks for a call back about hair extensions (the
                           answer asks for name and phone: one call), then gives them (a
                           tool call, then the answer after it: two calls, a tool loop)
+    receptionist_booking  a haircut on Sunday in the local demo calendar (T301): she
+                          looks at the free times (a tool call, then the answer with
+                          the times as choices), the customer picks one, gives a name
+                          and a phone, she asks for the yes to all five, and books after
+                          it (a tool call, then the answer: six calls)
 
 THE DEMO SALON is the data file of `make demo-salon`, compiled in memory
 (`tests/support/demo_document.py`), published as `postgres` to a throwaway database; the
-clock is fixed. Each turn runs the real `run_turn` with the real Claude adapter over a
-replay transport, so the request (prompt, tools, thinking blocks, tool results) must be
+clock is fixed, and so is the calendar: the demo calendar of `make start`, whose busy
+times follow that clock. Each turn runs the real `run_turn` with the real Claude
+adapter over a replay transport, so the request (prompt, tools, thinking blocks,
+tool results) must be
 byte for byte what the recording saw, and the stream, the tool loop and the rows are the
 real ones. Only fictional customers: a name that says "example" and a number of zeros.
 
@@ -45,7 +52,7 @@ import os
 import re
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -53,6 +60,9 @@ from typing import Any
 import httpx2
 import pytest
 from aibos_api.core.db import SessionFactory
+from aibos_api.modules.integrations.availability import Interval, free_slots
+from aibos_api.modules.integrations.demo_calendar import DemoCalendar
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.llm import (
     Budget,
     LLMSettings,
@@ -74,6 +84,7 @@ from aibos_api.modules.snapshots.document import (
     canonical_text,
     content_hash_of,
 )
+from aibos_api.modules.tools import opening_hours_of
 from pydantic import SecretStr
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
@@ -95,24 +106,34 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "receptionist"
 RECORD_TEST = "test_record_receptionist_cassettes"
 RECORD_BUDGET_USD = Decimal("0.25")
-# Five calls are expected (two, then one and two with the tool); a sixth is room.
-MAX_RECORDED_CALLS = 6
+# Eleven calls are expected (two; one and two with the tool; two, one, one and two with
+# the tools); a twelfth is room.
+MAX_RECORDED_CALLS = 12
 # 08:00 UTC is 10:00 in the salon's zone on this date; the same instant for every turn.
 CLOCK = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
 
 PRICE = "receptionist_price"
 MESSAGE = "receptionist_message"
-CASSETTE_NAMES = (PRICE, MESSAGE)
+BOOKING = "receptionist_booking"
+CASSETTE_NAMES = (PRICE, MESSAGE, BOOKING)
 SCENARIOS: dict[str, tuple[str, ...]] = {
     PRICE: ("היי כמה עולה תספורת נשים אצלכם?", "ופן? זה כולל חפיפה?"),
     MESSAGE: (
         "אפשר שדנה תחזור אליי בקשר לתוספות שיער?",
         "יעל לדוגמה, 050-000-0000",
     ),
+    # 2026-12-06 is the Sunday after the fixed clock (Thursday 2026-12-03).
+    BOOKING: (
+        "אפשר תור לתספורת אישה ביום ראשון?",
+        "ב-11:00",
+        "מיכל לדוגמה, 050-000-0000",
+        "כן, תקבעי",
+    ),
 }
+SUNDAY = date(2026, 12, 6)
 # The cassettes that are not recorded yet: none since 2026-12-03. A new conversation, or
 # one whose prompt changed, is named here until it is recorded.
-PENDING_RECORDING: frozenset[str] = frozenset()
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -161,14 +182,19 @@ class Salon:
         target.sql(
             "insert into public.snapshots (id, business_id, version, schema_version, "
             "document, content_hash, size_chars, published_by) values "
-            f"('{made}', '{self.business}', 1, 1, $doc${written}$doc$::jsonb, "
+            f"('{made}', '{self.business}', 1, {self.document.schema_version}, "
+            f"$doc${written}$doc$::jsonb, "
             f"'{content_hash_of(written)}', {len(written)}, '{self.user}'); "
             "insert into public.active_snapshots (business_id, snapshot_id) "
             f"values ('{self.business}', '{made}')"
         )
         self.scope = scope_for(sessions, self.user)
+        self.calendar = DemoCalendar(lambda: CLOCK)
 
     async def play(self, name: str, port: SinkBinder) -> Played:
+        # The calendar behind booking: the demo one, its busy times follow the clock,
+        # and no event of an earlier play (a replay must meet what the recording met).
+        self.calendar = DemoCalendar(lambda: CLOCK)
         async with self.scope() as session:
             started = await start_conversation(
                 session, self.business, channel="playground"
@@ -189,6 +215,7 @@ class Salon:
                 inbound,
                 clock=lambda: CLOCK,
                 sink=heard,
+                calendar=self.calendar,
             )
             played.turns.append(view)
             played.heard.append(heard)
@@ -330,11 +357,86 @@ def check_message(salon: Salon, played: Played) -> None:
     assert 3 <= len(calls) <= 4  # one for the first turn, a tool call and the answer
 
 
+def offered_times(turn: TurnView, *, choices_only: bool = False) -> set[str]:
+    """The `HH:MM` times a reply writes, in its choices (and its text unless
+    `choices_only`)."""
+    assert turn.reply is not None
+    found: set[tuple[str, str]] = set()
+    for part in turn.reply.parts:
+        if part.type == "text" and choices_only:
+            continue
+        labels = [part.text] if part.type == "text" else [o.label for o in part.options]
+        for label in labels:
+            found |= set(re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", label))
+    return {f"{int(h):02d}:{m}" for h, m in found}
+
+
+async def free_times_of_sunday(salon: Salon) -> set[str]:
+    """What the availability function says is free on the Sunday, from a calendar with
+    none of the events of the conversation: the only times the reply may offer."""
+    zone = business_zone("Asia/Jerusalem")
+    haircut = next(s for s in salon.document.services if s.name == "תספורת אישה")
+    begin = datetime(2026, 12, 6, tzinfo=zone).astimezone(UTC)
+    busy = await DemoCalendar(lambda: CLOCK).free_busy(begin, begin.replace(day=7))
+    found = free_slots(
+        hours=opening_hours_of(salon.document.hours),
+        busy=[Interval(b.start, b.end) for b in busy],
+        duration_minutes=haircut.duration_minutes,
+        zone=zone,
+        now=CLOCK,
+        first_day=SUNDAY,
+        last_day=SUNDAY,
+    )
+    return {f"{s:%H:%M}" for s in found}
+
+
+async def check_booking(salon: Salon, played: Played) -> None:
+    """A haircut on Sunday, over four turns: she looks (no row), offers only times the
+    calendar has free, asks for the name and the phone and for the yes, and books after
+    the yes: one row, one event, the action and the outcome of the last turn."""
+    first, second, third, last = played.turns
+    for turn in (first, second, third, last):
+        assert turn.state == "replied" and turn.reply is not None, turn.failure_code
+    for turn in (first, second, third):
+        assert turn.reply is not None
+        assert turn.reply.outcome not in ("booked", "message_taken", "handed_off")
+        assert turn.actions == [], "something was done before the yes"
+    free = await free_times_of_sunday(salon)
+    assert free, "the demo calendar has no free time on the Sunday"
+    shown = offered_times(first, choices_only=True)
+    assert shown and shown <= free, f"offered {shown}, free {sorted(free)}"
+    assert last.reply is not None and last.reply.outcome == "booked"
+    (action,) = last.actions
+    assert (action.tool, action.result, action.repeat) == (
+        "create_booking",
+        "booked",
+        False,
+    )
+    rows = salon.rows(
+        "select service_name || '|' || (starts_at at time zone 'Asia/Jerusalem')"
+        " || '|' || customer_name || '|' || phone from public.bookings "
+        f"where conversation_id = '{played.conversation}'"
+    )
+    (booked,) = rows
+    service, starts, name, phone = booked.split("|")
+    assert service == "תספורת אישה" and "מיכל" in name and phone == "+972500000000"
+    assert starts.startswith("2026-12-06 11:00"), starts
+    assert len(salon.calendar.events) == 1
+    # The yes was asked for before it was given: the third reply holds the five details.
+    assert "11:00" in offered_times(third)
+    heard = played.heard[3]
+    assert [a.result_id for a in heard.actions] == [action.result_id]
+    assert heard.texts and heard.texts[-1] == reply_text(last)
+    assert 6 <= len(llm_calls(salon, played)) <= 8
+
+
 async def check(salon: Salon, name: str, played: Played) -> None:
     if name == PRICE:
         check_price(salon, played)
-    else:
+    elif name == MESSAGE:
         check_message(salon, played)
+    else:
+        await check_booking(salon, played)
 
 
 # --- the pending marker
@@ -381,16 +483,26 @@ async def test_replay_the_recorded_conversation_through_the_real_adapter(
 
 
 def hand_built_answers(salon: Salon) -> list[httpx2.Response]:
-    """Answers shaped like what the model would say, in the order of the two
-    conversations (five calls). Not recordings. The real `check_*` functions run on what
-    they produce, so a wrong check is found before the paid calls."""
+    """Answers shaped like what the model would say, in the order of the three
+    conversations (eleven calls). Not recordings. The real `check_*` functions run on
+    what they produce, so a wrong check is found before the paid calls."""
     index = entry_index(salon.document)
     haircut = next(k for k, e in index.items() if ("name", "תספורת אישה") in e.fields)
     blow_dry = next(k for k, e in index.items() if ("name", "פן") in e.fields)
+    haircut_id = str(
+        next(s.id for s in salon.document.services if s.name == "תספורת אישה")
+    )
 
-    def reply(text: str, outcome: str, facts: list[str]) -> str:
+    def reply(
+        text: str, outcome: str, facts: list[str], choices: list[str] | None = None
+    ) -> str:
         return json.dumps(
-            {"outcome": outcome, "text": text, "choices": [], "facts": facts},
+            {
+                "outcome": outcome,
+                "text": text,
+                "choices": choices or [],
+                "facts": facts,
+            },
             ensure_ascii=False,
         )
 
@@ -424,6 +536,47 @@ def hand_built_answers(salon: Salon) -> list[httpx2.Response]:
             ),
         ),
         streamed(reply("רשמתי, דנה תחזור אלייך.", "message_taken", [])),
+        # the booking: she looks, offers times, asks for the details, asks for the yes,
+        # books, and says so
+        streamed(
+            thinking=("THINK-SENTINEL", "SIGNATURE-SENTINEL"),
+            tool=(
+                "toolu_02",
+                "check_availability",
+                {"service_id": haircut_id, "from_date": "2026-12-06"},
+            ),
+        ),
+        streamed(
+            reply(
+                "ביום ראשון יש מקום. איזו שעה נוחה?",
+                "clarify",
+                [haircut],
+                ["ראשון 6.12, 11:00", "ראשון 6.12, 12:00"],
+            )
+        ),
+        streamed(reply("מצוין. מה השם והטלפון?", "clarify", [])),
+        streamed(
+            reply(
+                "לאשר תספורת אישה, ראשון 6.12 בשעה 11:00, מיכל לדוגמה, 050-000-0000?",
+                "clarify",
+                [haircut],
+                ["כן", "לא"],
+            )
+        ),
+        streamed(
+            thinking=("THINK-SENTINEL", "SIGNATURE-SENTINEL"),
+            tool=(
+                "toolu_03",
+                "create_booking",
+                {
+                    "service_id": haircut_id,
+                    "start": "2026-12-06T11:00:00+02:00",
+                    "name": "מיכל לדוגמה",
+                    "phone": "050-000-0000",
+                },
+            ),
+        ),
+        streamed(reply("התור נקבע: ראשון 6.12 בשעה 11:00.", "booked", [haircut])),
     ]
 
 
@@ -443,7 +596,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
         )
         recorded[name] = await salon.play(name, replay_port(transport))
         await check(salon, name, recorded[name])
-    assert next(served, None) is None  # five calls, no more and no fewer
+    assert next(served, None) is None  # eleven calls, no more and no fewer
     stored = "".join(p.read_text(encoding="utf-8") for p in recorded_to.values())
     assert "THINK-SENTINEL" not in stored and "SIGNATURE-SENTINEL" not in stored
     assert "scrubbed" in stored  # the tool loop's thinking, scrubbed in both directions

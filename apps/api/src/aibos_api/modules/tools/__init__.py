@@ -5,15 +5,18 @@ The registry holds the receptionist's two tools, `take_message` and `handoff_to_
 transaction around it (see `service.py`). T301 adds `capture_lead` (also run by
 `execute`), and `check_availability` and `create_booking`, which reach a calendar and so
 run in three steps with no transaction open during the calendar call
-(`execute_calendar_tool`, see `booking.py`). The model is not shown the three until the
-prompt asks for them. This module never imports `receptionist`.
+(`execute_calendar_tool`, see `booking.py`). The model is shown them by
+`chat_tools`, only when the pinned configuration (and a calendar) allow it. This
+module never imports `receptionist`.
 """
 
+from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.tools.booking import (
     CALENDAR_TOOLS,
     describe_booking_tools,
     execute_calendar_tool,
 )
+from aibos_api.modules.tools.chat import chat_permissions, chat_tools
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     PERMISSION_CAPTURE_LEAD,
@@ -31,6 +34,7 @@ from aibos_api.modules.tools.contracts import (
     ToolResult,
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
+from aibos_api.modules.tools.policy import is_open_now
 from aibos_api.modules.tools.service import (
     EXECUTABLE,
     HINTS,
@@ -55,6 +59,7 @@ __all__ = [
     "PERMISSION_TAKE_MESSAGE",
     "RECEPTIONIST_PERMISSIONS",
     "REGISTRY",
+    "CalendarPort",
     "CaptureLeadInput",
     "CheckAvailabilityInput",
     "CreateBookingInput",
@@ -66,10 +71,13 @@ __all__ = [
     "ToolOutcome",
     "ToolResult",
     "booking_permissions",
+    "chat_permissions",
+    "chat_tools",
     "describe_booking_tools",
     "describe_tools",
     "execute",
     "execute_calendar_tool",
+    "is_open_now",
     "is_unsafe_character",
     "normalize_phone",
     "opening_hours_of",

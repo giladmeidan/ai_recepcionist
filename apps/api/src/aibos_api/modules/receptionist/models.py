@@ -24,7 +24,14 @@ from pydantic import (
 
 Channel = Literal["playground", "simulation"]
 Outcome = Literal[
-    "answered", "unknown", "clarify", "declined", "message_taken", "handed_off"
+    "answered",
+    "unknown",
+    "clarify",
+    "declined",
+    "message_taken",
+    "handed_off",
+    "booked",
+    "lead_captured",
 ]
 
 MAX_TEXT_CHARS = 2000
@@ -75,7 +82,8 @@ class TurnOutput(_Frozen):
     outcome: Outcome = Field(
         description=(
             "What this reply is: answered, unknown, clarify or declined; "
-            "message_taken or handed_off only after take_message or handoff_to_human "
+            "message_taken, handed_off, booked or lead_captured only after "
+            "take_message, handoff_to_human, create_booking or capture_lead "
             "succeeded in this turn (call the tool first; this field does not do it)."
         )
     )

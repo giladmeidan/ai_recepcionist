@@ -57,6 +57,7 @@ from aibos_api.modules.receptionist.conversations import (
 )
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.loop import (
+    Surroundings,
     TooManySteps,
     TurnClosed,
     UnconfirmedAction,
@@ -71,7 +72,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.snapshots.service import Snapshot, get_snapshot
-from aibos_api.modules.tools import RECEPTIONIST_PERMISSIONS
+from aibos_api.modules.tools import CalendarPort, chat_permissions
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -138,18 +139,30 @@ async def _ask(
     llm: SinkBinder,
     turn: BegunTurn,
     clock: Clock,
-    permissions: frozenset[str],
+    permissions: frozenset[str] | None,
     sink: TurnSink | None,
     extra_sinks: Sequence[CallSink],
+    calendar: CalendarPort | None,
 ) -> tuple[dict[str, object], list[FactView]]:
     """Everything between the claim and the ending: read, prompt, model and tools,
     reply. Returns the payload of a `reply` event and the entries its facts point at
     (read from the pinned snapshot, never stored). Raises whatever fails."""
     snapshot, history = await read_context(scope, turn)
-    prompt = build_prompt(snapshot.document, history, turn.text, now=clock())
+    document = snapshot.document
+    prompt = build_prompt(document, history, turn.text, now=clock(), calendar=calendar)
+    # What the pinned configuration allows, with the calendar there is. A caller may
+    # grant less (a channel that must not take messages), never more.
+    allowed = chat_permissions(document, calendar)
+    granted = allowed if permissions is None else permissions & allowed
     port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
     answer = await converse(
-        scope, port, turn, prompt, permissions=permissions, sink=sink
+        scope,
+        port,
+        turn,
+        prompt,
+        permissions=granted,
+        sink=sink,
+        world=Surroundings(document, clock, calendar),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})
@@ -163,16 +176,19 @@ async def finish_turn(
     *,
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
-    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    permissions: frozenset[str] | None = None,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
+    calendar: CalendarPort | None = None,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored, with the
     entries its facts point at (`facts_used`) when it replied. With a `sink` the model
     is streamed and the sink hears the text and the actions as they happen.
     `extra_sinks` hear every model call's record (a harness reads tokens, cost and
     latency per call there); they come after the one that writes `llm_calls`, which is
-    always there.
+    always there. `permissions` None is what the pinned configuration allows; a set is
+    what the caller grants, cut to that. `calendar` is the one behind booking, if any
+    (none: booking is off at run time and she takes a message).
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
@@ -182,7 +198,7 @@ async def finish_turn(
     try:
         async with asyncio.timeout(deadline_seconds):
             payload, found = await _ask(
-                scope, llm, turn, clock, permissions, sink, extra_sinks
+                scope, llm, turn, clock, permissions, sink, extra_sinks, calendar
             )
     except asyncio.CancelledError:
         await asyncio.shield(
@@ -245,9 +261,10 @@ async def run_turn(
     *,
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
-    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    permissions: frozenset[str] | None = None,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
+    calendar: CalendarPort | None = None,
 ) -> TurnView:
     """Claim and answer one inbound message with no HTTP in between: the call T108's
     simulation and the tests make. The claim's refusals (`turn_in_progress`,
@@ -265,4 +282,5 @@ async def run_turn(
         permissions=permissions,
         sink=sink,
         extra_sinks=extra_sinks,
+        calendar=calendar,
     )

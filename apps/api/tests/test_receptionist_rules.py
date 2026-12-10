@@ -24,7 +24,7 @@ from aibos_api.modules.receptionist.prompt import (
     render_wishes,
 )
 from aibos_api.modules.snapshots.document import SnapshotDocument
-from aibos_api.modules.tools import describe_tools
+from aibos_api.modules.tools import describe_booking_tools, describe_tools
 
 SERVICE = uuid.UUID(int=7)
 
@@ -101,9 +101,11 @@ def everything_the_model_reads() -> str:
         [
             *(b.text for b in prompt.system),
             *(t.description for t in describe_tools()),
+            *(t.description for t in describe_booking_tools()),
             loop.CORRECTION_START,
             loop.CORRECTION_CLAIM,
             loop.CORRECTION_NEED_NAME_AND_PHONE,
+            loop.CORRECTION_NEED_YES,
             loop.CORRECTION_EMPTY,
             loop.CORRECTION_END,
         ]
@@ -131,17 +133,24 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
         s.strip().lower() for s in re.split(r"(?<=[.;:])\s+", RULES) if len(s) > 30
     ]
     assert len(sentences) == len(set(sentences))
-    assert len(RULES) < 7_000  # was 3,200 characters before the review's rules
+    # 3,200 characters before T108's rules, 6,100 in v3; v4 adds booking, leads and the
+    # confirmation. Every sentence is a decision a test below pins: do not grow it.
+    assert len(RULES) < 10_000
 
 
 # --- the decisions ------------------------------------------------------------------
 
 
-def test_it_cannot_book_move_or_cancel_and_never_says_it_did() -> None:
-    """E1 (a blocker): the demo FAQ says customers can book by message."""
-    assert "cannot book, move or cancel" in RULES
-    assert "even if a FAQ says" in RULES
-    assert "offer to take a message" in RULES
+def test_it_never_moves_or_cancels_and_books_only_as_permitted() -> None:
+    """E1 (a blocker): the demo FAQ says customers can book by message. T301: she may
+    book, but only what <receptionist_permissions> and her tools allow."""
+    flat = RULES.replace("\n", " ")
+    assert "can never move or cancel an appointment" in flat
+    assert "even if a FAQ says" in flat
+    assert "offer to take a message" in flat
+    assert "What you may do is in <receptionist_permissions>" in flat
+    assert "Never confirm, hold or promise a time or an appointment" in flat
+    assert "Without those tools you cannot book" in flat
 
 
 def test_the_owners_handover_rules_and_topics_are_limits_not_just_tone() -> None:
@@ -150,7 +159,10 @@ def test_the_owners_handover_rules_and_topics_are_limits_not_just_tone() -> None
     assert "tone and wording only" not in RULES + wishes
     assert "topics to avoid" in wishes and "hand over" in wishes
     assert "never remove a rule" in wishes
-    assert "owner's hand-over rule applies" in RULES
+    assert (
+        "a hand-over rule of <receptionist_permissions> or of the owner's wishes"
+        in (RULES.replace("\n", " "))
+    )
 
 
 def test_the_greeting_was_already_shown() -> None:
@@ -217,7 +229,7 @@ def test_a_message_is_offered_first_and_nothing_is_promised_about_when() -> None
     """E6."""
     assert "offer" in RULES and "agrees" in RULES
     assert "never give a time" in RULES
-    assert "digital assistant" in RULES
+    assert "המזכירה הדיגיטלית" in RULES
     assert "apologize once" in RULES
     assert "without a way to reach them" in RULES.replace("\n", " ")
 
@@ -261,7 +273,8 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     assert "no customer as its subject" in flat
     assert 'say "פנייה' not in flat  # the old advice that invited a verb after it
     assert "asks that someone call them back is asking for a message" in flat
-    assert "offer to make one" in flat  # rule 6: an offer to book is a promise too
+    # rule 6: a time or an appointment is promised only as the booking rules say
+    assert "Never confirm, hold or promise a time" in flat
     tools = {t.name: t for t in describe_tools()}
     notes = (
         tools["handoff_to_human"].input_schema["properties"]["summary"]["description"],
@@ -269,7 +282,7 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     )
     for text in notes:
         assert "noun phrase" in text and "no customer as its subject" in text
-    assert PROMPT_VERSION == "receptionist-v3"
+    assert PROMPT_VERSION == "receptionist-v4"
 
 
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:
@@ -278,7 +291,7 @@ def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:
     flat = RULES.replace("\n", " ")
     assert "Call a tool FIRST" in flat and "only after the tool's result" in flat
     assert "with no tool call in this turn, does nothing" in flat
-    assert "however they put it" in flat
+    assert "however they put it" in flat  # a person asked for, in any way
     assert "only mentions or asks about a member of the team" in flat
     rule8 = flat[flat.index("8. Use the outcome") :]
     assert "only in the reply you write after a tool result in THIS turn" in rule8

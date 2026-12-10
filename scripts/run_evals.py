@@ -952,6 +952,16 @@ def environment() -> dict[str, str]:
     return out
 
 
+SERVICE_ID_IN_LINE = re.compile(r"id: [0-9a-f-]{36} \| ")
+
+
+def salon_hash(document: SnapshotDocument) -> str:
+    """The hash of what the model reads of the salon (T301: a service's line holds its
+    id, which is new in every throwaway copy, so the hash leaves the ids out)."""
+    text_ = render_wishes(document) + render_data(document)
+    return content_hash_of(SERVICE_ID_IN_LINE.sub("", text_))
+
+
 async def run_all(
     settings: Settings,
     cases: Sequence[Case],
@@ -968,9 +978,7 @@ async def run_all(
             say("Making a throwaway copy of the demo salon ...")
             salon = await demo_salon.seed_salon(factory, user, demo_salon.load_demo())
             document = salon.live.document
-            report.snapshot_hash = content_hash_of(
-                render_wishes(document) + render_data(document)
-            )
+            report.snapshot_hash = salon_hash(document)
             ctx = Ctx(
                 report,
                 known_amounts(document),

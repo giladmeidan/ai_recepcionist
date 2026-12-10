@@ -247,6 +247,8 @@ class AvailabilityResult(_Strict):
     service_id: uuid.UUID
     time_zone: str
     slots: list[str]
+    # The weekday of each date the slots are on, so the model never computes one.
+    weekdays: dict[str, str] = Field(default_factory=dict)
     more: bool = False
 
 

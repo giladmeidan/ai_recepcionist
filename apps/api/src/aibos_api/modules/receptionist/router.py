@@ -35,7 +35,8 @@ ends the body quietly (the class name is logged), and the turn's own failure is 
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -76,6 +77,7 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.receptionist.turn import finish_turn
+from aibos_api.modules.tools import CalendarPort
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -213,7 +215,17 @@ async def send_chat_message(
         channel.put(_closing(begun.stored))
         channel.close()
     else:
-        runner.start(_run(scope, llm, begun, channel), slot)
+        runner.start(
+            _run(
+                scope,
+                llm,
+                begun,
+                channel,
+                clock=request.app.state.clock,
+                calendar=request.app.state.calendar,
+            ),
+            slot,
+        )
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -258,13 +270,21 @@ def _closing(view: TurnView) -> DoneEvent | FailedEvent:
 
 
 async def _run(
-    scope: Any, llm: SinkBinder, begun: BegunTurn, channel: EventChannel
+    scope: Any,
+    llm: SinkBinder,
+    begun: BegunTurn,
+    channel: EventChannel,
+    *,
+    clock: Callable[[], datetime],
+    calendar: CalendarPort | None,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed."""
     closing: DoneEvent | FailedEvent
     try:
-        view = await finish_turn(scope, llm, begun, sink=ChannelSink(channel))
+        view = await finish_turn(
+            scope, llm, begun, sink=ChannelSink(channel), clock=clock, calendar=calendar
+        )
         closing = _closing(view)
     except asyncio.CancelledError:
         # Shutdown: `finish_turn` stored `interrupted` before it re-raised.
