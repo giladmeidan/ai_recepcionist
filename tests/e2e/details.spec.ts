@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { field, form, newBusiness, saveButton } from "./support/details";
 import { he } from "./support/messages";
+import { completeCriticalFacts } from "./support/publish";
 import { webUrl } from "./support/ports";
 
 // T102, the details of a business: filling them in on the real forms, and publishing.
@@ -23,13 +24,12 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(current).toHaveText(he("Sidebar.details"));
 
   const main = page.locator("main");
-  const alert = main.getByRole("alert");
   // The one status that says something: the facts tab has the search's own, empty until a search (T213).
   const status = main.getByRole("status").filter({ hasText: /./ });
   const undo = main.getByRole("button", { name: he("Undo.submit") });
-  const publish = main.getByRole("button", { name: he("Publish.submit") });
-  // Critical facts stay missing here (no phone, no policies), so the button warns first and this publishes (T203).
-  const anyway = main.getByRole("button", { name: he("Publish.warning.anyway") });
+  // Publishing is its own screen (T307): this page only links to it.
+  const toPublish = main.getByRole("link", { name: he("Publish.link") });
+  const publishUrl = `${webUrl}/businesses/${id}/publish`;
   const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
   const menu = main.getByRole("navigation", { name: he("Details.sectionsLabel") });
   // A section's own page, the way a person gets there from the first page: the facts tab, the section in its
@@ -44,16 +44,17 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");
   await expect(stats).toHaveText([/^0/, /^0/, /^0/]);
 
-  // Nothing to publish: both reasons, each with a link to its section. The button has the focus again.
-  await publish.click();
-  await anyway.click();
-  await expect(alert).toContainText(he("Publish.refused"));
-  const fixes = alert.getByRole("link");
+  // Nothing to publish: the document gate says both reasons, each with a link to its section.
+  await toPublish.click();
+  await expect(page).toHaveURL(publishUrl);
+  const documentGate = page.locator('[data-gate="document"]');
+  await expect(documentGate).toContainText(he("Publish.gates.document.no_services"));
+  await expect(documentGate).toContainText(he("Publish.gates.document.no_weekly_hours"));
+  const fixes = documentGate.getByRole("link");
   await expect(fixes).toHaveCount(2);
   await expect(fixes.nth(1)).toHaveAttribute("href", `/businesses/${id}/details/hours`);
-  await expect(publish).toBeFocused();
 
-  // A service, from the refusal's own link.
+  // A service, from the gate's own link.
   await fixes.nth(0).click();
   await expect(page).toHaveURL(`${details}/services`);
   await main.getByRole("link", { name: form("services.add") }).click();
@@ -176,19 +177,28 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(main.getByRole("heading", { name: he("Changes.title") })).toBeVisible();
   await expect(undo).toHaveCount(4);
 
-  // A double click posts once, so the answer is "published" and not the second one's "nothing changed".
-  await page.goto(details);
+  // What the gates still want (a phone, Friday, the other policies, handoff rules) is added through the API; the
+  // publish itself is the screen's: tick the box, and a double click posts once, so the answer is "published" and
+  // not the second one's "nothing changed".
+  await completeCriticalFacts(page, id);
+  await page.goto(publishUrl);
+  const approve = page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") });
+  const publish = page.getByRole("button", {
+    name: he("Publish.action.submit", { version: "1" }),
+  });
+  const result = page.locator("main").getByRole("status").filter({ hasText: /./ });
+  await expect(publish).toBeDisabled();
+  await approve.check();
   let posts = 0;
-  page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
-  await publish.click();
-  await anyway.dblclick();
-  await expect(status).toHaveText(he("Publish.done", { version: "1" }));
+  page.on("request", (r) => (posts += r.url() === publishUrl && r.method() === "POST" ? 1 : 0));
+  await publish.dblclick();
+  await expect(result).toHaveText(he("Publish.result.done", { version: "1" }));
   expect(posts, "posts of the publish form").toBe(1);
-  // The page around the form is the new one, without a reload.
+  // The page around the form is the new one, without a reload: nothing left to publish.
+  await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
+  await expect(main).toContainText(he("Publish.action.nothing"));
+  await page.goto(details);
   await expect(main).toContainText(he("Details.draftLive", { version: "1" }));
-  await publish.click();
-  await anyway.click();
-  await expect(status).toHaveText(he("Publish.unchanged", { version: "1" }));
 
   // A higher price. The list it comes back to offers to undo exactly that save, by keyboard: the notice has the
   // focus, then its button, then what came of it. A page that is left does not offer it again.
@@ -220,10 +230,17 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(service).toContainText("140");
   await expect(undo).toHaveCount(0);
   await main.getByRole("link", { name: he("Details.title") }).click();
-  await publish.click();
-  await anyway.click();
-  await expect(status).toHaveText(he("Publish.done", { version: "2" }));
-  await page.reload();
+  await toPublish.click();
+  await expect(page).toHaveURL(publishUrl);
+  // What changes is the price, in its own row, before and after.
+  const row = main.getByRole("row").filter({ hasText: "תספורת" });
+  await expect(row).toContainText(he("Publish.changes.fields.price_amount"));
+  await expect(row).toContainText("120");
+  await expect(row).toContainText("140");
+  await page.getByRole("checkbox", { name: he("Publish.action.confirm") }).check();
+  await page.getByRole("button", { name: he("Publish.action.submit", { version: "2" }) }).click();
+  await expect(result).toHaveText(he("Publish.result.done", { version: "2" }));
+  await page.goto(details);
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
   await expect(main).toContainText(he("Details.draftLive", { version: "2" }));
 

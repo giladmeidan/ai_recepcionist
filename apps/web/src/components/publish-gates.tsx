@@ -1,3 +1,5 @@
+"use client";
+
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, buttonVariants, Card } from "@aibos/ui";
 import type { Gate, GateId } from "../api/snapshots";

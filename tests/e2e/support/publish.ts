@@ -1,0 +1,89 @@
+import type { Page } from "@playwright/test";
+import { callApi } from "./api";
+
+// Publishing in the specs (T307), now that it has gates and takes the hash of the draft. What a spec needs published
+// and does not test goes through the API as the signed-in person, as the screen does: `completeCriticalFacts` fills
+// in only what is missing of the critical requirements (the Brain's `salon-template.json`), and `publishDraft` reads
+// the view and publishes the hash it shows. A spec that tests the screen clicks it instead.
+
+type Entry = Record<string, unknown>;
+type Brain = {
+  location: Entry | null;
+  hours: Entry[];
+  policies: { topic: string; statement: string }[];
+  preferences: Entry | null;
+};
+
+const CRITICAL_POLICIES = ["cancellation", "late_arrival", "no_show", "deposit", "payment_methods"];
+const HOURS_FIELDS = [
+  "is_closed",
+  "opens_at",
+  "closes_at",
+  "break_starts_at",
+  "break_ends_at",
+  "note",
+];
+const clock = (value: unknown) => (typeof value === "string" ? value.slice(0, 5) : null);
+
+// Adds what the gates need besides a service with a price: a city and a phone, the seven weekdays (a day nobody
+// said anything about is closed), a policy of each critical topic, and the handoff rules. Whatever is there stays.
+export async function completeCriticalFacts(page: Page, businessId: string): Promise<void> {
+  const base = `/v1/businesses/${businessId}/brain`;
+  const brain = await callApi<Brain>(page, "GET", base);
+
+  const location = brain.location;
+  if (!location?.phone) {
+    await callApi(page, "PUT", `${base}/location`, {
+      city: location?.city ?? "תל אביב",
+      street: location?.street ?? null,
+      phone: "03-555-0100",
+      email: location?.email ?? null,
+      website: location?.website ?? null,
+      arrival_notes: location?.arrival_notes ?? null,
+    });
+  }
+
+  const weekly = brain.hours.filter((day) => day.weekday != null);
+  if (weekly.length < 7) {
+    const days = [0, 1, 2, 3, 4, 5, 6].map((weekday) => {
+      const known = weekly.find((day) => day.weekday === weekday);
+      if (!known) return { weekday, is_closed: true };
+      const day: Entry = { weekday };
+      for (const name of HOURS_FIELDS) {
+        day[name] = name.endsWith("_at") ? clock(known[name]) : (known[name] ?? null);
+      }
+      return day;
+    });
+    await callApi(page, "PUT", `${base}/weekly-hours`, { days });
+  }
+
+  const missing = CRITICAL_POLICIES.filter(
+    (topic) => !brain.policies.some((p) => p.topic === topic),
+  );
+  if (missing.length > 0) {
+    const policies = [
+      ...brain.policies.map(({ topic, statement }) => ({ topic, statement })),
+      ...missing.map((topic) => ({ topic, statement: `מדיניות ${topic}` })),
+    ];
+    await callApi(page, "PUT", `${base}/policies`, { policies });
+  }
+
+  const preferences = brain.preferences;
+  if (!preferences?.handoff_rules) {
+    await callApi(page, "PUT", `${base}/preferences`, {
+      greeting: preferences?.greeting ?? null,
+      tone: preferences?.tone ?? null,
+      reply_length: preferences?.reply_length ?? null,
+      topics_to_avoid: preferences?.topics_to_avoid ?? null,
+      languages: preferences?.languages ?? ["he"],
+      handoff_rules: "מעבירים לבעלת העסק",
+    });
+  }
+}
+
+// What the owner does on the screen, without it: the draft's hash from the view, then the publish with that hash.
+export async function publishDraft(page: Page, businessId: string): Promise<void> {
+  const base = `/v1/businesses/${businessId}/snapshots`;
+  const view = await callApi<{ draft_hash: string }>(page, "GET", `${base}/publish`);
+  await callApi(page, "POST", base, { approved_hash: view.draft_hash });
+}

@@ -1,11 +1,18 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addInterview, addMember, emailOf, preferencesSource } from "./support/admin-sql";
+import {
+  addInterview,
+  addMember,
+  emailOf,
+  preferencesSource,
+  runAdminSql,
+} from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, signUp } from "./support/auth";
 import { publishSalon, t as playground } from "./support/chat";
 import { newBusiness } from "./support/details";
 import { he, msg, type Locale } from "./support/messages";
 import { webUrl } from "./support/ports";
+import { publishDraft } from "./support/publish";
 import { shot } from "./support/shots";
 import { suggestFacts } from "./support/suggestions";
 
@@ -59,6 +66,9 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   const id = await newBusiness(page, "receptionist");
   const api = `/v1/businesses/${id}`;
   await publishSalon(page, id);
+  // Version 1 needed handoff rules to be published (T307's gate); the draft this spec starts from has no
+  // preferences, as its first step below expects, so the row that made it publishable is removed.
+  runAdminSql(`delete from public.preferences where business_id = '${id}'`);
   addInterview(id, INTERVIEW);
   const screen = `${webUrl}/businesses/${id}/receptionist`;
 
@@ -316,7 +326,7 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await expect(transcript).not.toContainText(EDITED_GREETING);
 
   // Published: version 2, and a new chat opens with the new greeting, in both languages of the screen.
-  await callApi(page, "POST", `${api}/snapshots`);
+  await publishDraft(page, id);
   await page.goto(screen);
   await expect(main).toContainText(r("status.live", { version: "2" }));
   await expect(main).not.toContainText(r("status.savedAfter", { version: "2" }));

@@ -65,6 +65,7 @@ export function PublishScreen({ business, view }: { business: BusinessView; view
         businessId={business.id}
         hash={view.draft_hash}
         nextVersion={view.next_version}
+        liveVersion={live?.version ?? null}
         first={live === null}
         ready={ready}
         unchanged={view.unchanged}

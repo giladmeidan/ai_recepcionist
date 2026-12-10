@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { callApi } from "./api";
 import { type Locale, msg } from "./messages";
+import { completeCriticalFacts, publishDraft } from "./publish";
 import { webUrl } from "./ports";
 
 // What the playground specs share. Copy comes from the web app's catalogues (`Playground.*`), never from
@@ -29,7 +30,8 @@ export async function publishSalon(page: Page, businessId: string, price = 120) 
       closes_at: "18:00",
     })),
   });
-  await callApi(page, "POST", `${base}/snapshots`);
+  await completeCriticalFacts(page, businessId);
+  await publishDraft(page, businessId);
   return { serviceId: id };
 }
 
@@ -42,7 +44,7 @@ export async function republish(page: Page, businessId: string, serviceId: strin
     price_amount: price,
     duration_minutes: 45,
   });
-  await callApi(page, "POST", `${base}/snapshots`);
+  await publishDraft(page, businessId);
 }
 
 export const playgroundUrl = (id: string) => `${webUrl}/businesses/${id}/playground`;

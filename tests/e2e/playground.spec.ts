@@ -369,7 +369,7 @@ test("playground: nothing published says what to do, and a chat that is not ther
   await expect(chat(page).picker).toHaveCount(0);
   await page.getByRole("link", { name: t("neverPublishedLink") }).click();
   await expect(page).toHaveURL(`${webUrl}/businesses/${none}/details`);
-  await expect(page.getByRole("button", { name: he("Publish.submit") })).toBeVisible();
+  await expect(page.getByRole("link", { name: he("Publish.link"), exact: true })).toBeVisible();
 
   // A second business of the same person (a new sign-up would replace the session), published; a chat id that
   // does not exist, or is another business's, reads the same.

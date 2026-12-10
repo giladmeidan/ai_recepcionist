@@ -403,24 +403,15 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
       .locator("main")
       .getByRole("link", { name: he("Receptionist.setupCard.link"), exact: true }),
   ).toHaveAttribute("href", `/businesses/${id}/receptionist`);
-  // The publish warning lists what the agent asks, and the settings apart, with their own link.
-  await page.getByRole("button", { name: he("Publish.submit"), exact: true }).click();
-  const warned = page.locator("form").filter({
-    has: page.getByRole("heading", { name: he("Publish.warning.title") }),
-  });
-  await expect(
-    warned.getByText(
-      he("Publish.warning.settings", { describe: he("Receptionist.suggest.describe.label") }),
-    ),
-  ).toBeVisible();
-  await expect(warned.getByText(label("preferences.handoff_rules"), { exact: true })).toBeVisible();
-  await expect(
-    warned.getByRole("link", { name: he("Publish.warning.toSettings") }),
-  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
-  await page.getByRole("button", { name: he("Publish.warning.cancel") }).click();
+  // The publish step is a link to the screen of its own, which does the gating (T307); there is no button here.
+  const toPublish = page
+    .locator("main")
+    .getByRole("link", { name: he("Publish.link"), exact: true });
+  await expect(toPublish).toHaveAttribute("href", `/businesses/${id}/publish`);
+  await expect(page.getByRole("button", { name: he("Publish.link") })).toHaveCount(0);
   // The city's button goes to the step that asks it, and that question is open there.
   await row("location.city")
-    .getByRole("button", { name: he("Publish.warning.toSetup") })
+    .getByRole("button", { name: s("readyStep.completeItem", { item: label("location.city") }) })
     .click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
     s("chapters.name.business"),
@@ -429,9 +420,18 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     he("Catalog.location.city.hint"),
   );
   await expect(view.composer).toBeVisible();
+
+  // The publish screen says what stops it, and the setting has its own link, to its card.
+  await page.goto(`/businesses/${id}/publish`);
+  await expect(page.locator('[data-gate="critical_facts"]')).toContainText(label("location.city"));
+  const handoff = page.locator('[data-gate="handoff"]');
+  await expect(handoff).toContainText(label("preferences.handoff_rules"));
+  await expect(
+    handoff.getByRole("link", { name: he("Publish.gates.handoff.toSettings") }),
+  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
 });
 
-// Fills every critical requirement through the API (decision 2's list): the publish warning then has nothing to say.
+// Fills every critical requirement through the API (decision 2's list): the publish screen's gates then have nothing to say.
 async function fillCritical(page: Page, id: string, preferences = true) {
   const base = `/v1/businesses/${id}/brain`;
   await callApi(page, "PUT", `${base}/location`, { city: "חולון", phone: "03-5550000" });
@@ -457,9 +457,7 @@ async function fillCritical(page: Page, id: string, preferences = true) {
   }
 }
 
-test("setup in English at 375 and 1280 px by keyboard, and the publish warning", async ({
-  page,
-}) => {
+test("setup in English at 375 and 1280 px by keyboard, and the publish gates", async ({ page }) => {
   const id = await newOwner(page, "setupenglish", randomPassword());
   const setup = `/en/businesses/${id}/setup`;
 
@@ -549,61 +547,54 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   );
   await noSidewaysScroll(page);
 
-  // "Business Brain" with critical facts missing: the button warns first, lists them, and offers setup or anyway.
+  // "Business Brain" leads to the publish screen, by keyboard, which lists what stops it (T307).
   await page.goto(`/en/businesses/${id}/details`);
-  const publish = page.getByRole("button", { name: en("Publish.submit"), exact: true });
-  await publish.focus();
+  const toPublish = page.getByRole("link", { name: en("Publish.link"), exact: true });
+  await toPublish.focus();
   await page.keyboard.press("Enter");
-  const warning = page.getByRole("heading", { name: en("Publish.warning.title") });
-  await expect(warning).toBeFocused();
-  const listed = page.locator("form").filter({ has: warning });
-  await expect(listed.getByText(en("Catalog.location.phone.label"), { exact: true })).toBeVisible();
-  // The receptionist's settings are listed apart, with their own link, at the card of the first one missing.
+  await expect(page).toHaveURL(`/en/businesses/${id}/publish`);
+  const gate = (name: string) => page.locator(`[data-gate="${name}"]`);
+  const submit = page.getByRole("button", { name: en("Publish.action.submit", { version: "1" }) });
   await expect(
-    listed.getByText(
-      en("Publish.warning.settings", { describe: en("Receptionist.suggest.describe.label") }),
-    ),
+    gate("critical_facts").getByText(en("Catalog.location.phone.label"), { exact: true }),
   ).toBeVisible();
+  // The receptionist's settings are a gate of their own, with a link at the card of the first one missing.
+  await expect(gate("handoff")).toContainText(en("Catalog.preferences.handoff_rules.label"));
   await expect(
-    listed.getByText(en("Catalog.preferences.handoff_rules.label"), { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: en("Publish.warning.toSettings") })).toHaveAttribute(
-    "href",
-    `/en/businesses/${id}/receptionist#receptionist-boundaries`,
-  );
-  await expect(page.getByRole("link", { name: en("Publish.warning.toSetup") })).toHaveAttribute(
-    "href",
-    setup,
-  );
+    gate("handoff").getByRole("link", { name: en("Publish.gates.handoff.toSettings") }),
+  ).toHaveAttribute("href", `/en/businesses/${id}/receptionist#receptionist-boundaries`);
+  await expect(
+    gate("critical_facts").getByRole("link", { name: en("Publish.gates.critical_facts.toSetup") }),
+  ).toHaveAttribute("href", setup);
+  // Nothing to publish yet (no service, no hours): the document gate says so; the button cannot be pressed.
+  await expect(gate("document")).toContainText(en("Publish.gates.document.no_services"));
+  await expect(page.getByRole("checkbox")).toBeDisabled();
+  await expect(submit).toBeDisabled();
   await noSidewaysScroll(page);
-  await page.getByRole("button", { name: en("Publish.warning.anyway") }).click();
-  // Nothing to publish yet (no service, no hours): the publish's own refusal, as before T203.
-  await expect(page.getByRole("alert").filter({ hasText: en("Publish.refused") })).toBeVisible();
 
-  // Only the receptionist's settings missing: the warning lists them apart and has no "complete with the setup agent",
-  // which would ask the agent for what it never asks.
+  // Only the receptionist's settings missing: the other gates pass, and the handoff gate links to its card, with no
+  // "complete with the setup agent", which would ask the agent for what it never asks.
   await fillCritical(page, id, false);
   await page.reload();
-  await publish.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: en("Publish.warning.title") })).toBeFocused();
-  await expect(page.getByText(en("Publish.warning.missing"))).toHaveCount(0);
+  await expect(gate("document")).toHaveAttribute("data-passed", "true");
+  await expect(gate("critical_facts")).toHaveAttribute("data-passed", "true");
+  await expect(gate("handoff")).toHaveAttribute("data-passed", "false");
   await expect(
-    page.getByText(
-      en("Publish.warning.settings", { describe: en("Receptionist.suggest.describe.label") }),
-    ),
+    page.getByRole("link", { name: en("Publish.gates.critical_facts.toSetup") }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: en("Publish.gates.handoff.toSettings") }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: en("Publish.warning.toSetup") })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: en("Publish.warning.toSettings") })).toBeVisible();
+  await expect(submit).toBeDisabled();
 
-  // Nothing critical missing: no warning, it publishes at once.
+  // Every gate passed: ticking the box lets it publish.
   await callApi(page, "PUT", `/v1/businesses/${id}/brain/preferences`, {
     handoff_rules: "כשלקוח מבקש אדם",
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`/businesses/${id}/details`);
+  await page.goto(`/businesses/${id}/publish`);
   await expectHebrewRtl(page);
-  await page.getByRole("button", { name: he("Publish.submit"), exact: true }).click();
-  await expect(page.getByRole("heading", { name: he("Publish.warning.title") })).toHaveCount(0);
-  await expect(page.getByText(he("Publish.done", { version: "1" }))).toBeVisible();
+  await page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") }).check();
+  await page.getByRole("button", { name: he("Publish.action.submit", { version: "1" }) }).click();
+  await expect(page.getByText(he("Publish.result.done", { version: "1" }))).toBeVisible();
 });

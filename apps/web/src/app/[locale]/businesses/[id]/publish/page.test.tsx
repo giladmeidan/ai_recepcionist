@@ -42,7 +42,7 @@ vi.mock("next-intl/server", () => ({
   },
 }));
 
-import { publishEnabled } from "../../../../../components/publish-panel";
+import { approvalOf, publishEnabled } from "../../../../../components/publish-panel";
 import PublishPage, { generateMetadata } from "./page";
 
 const HASH = "c".repeat(64);
@@ -127,15 +127,21 @@ beforeEach(() => {
 });
 
 describe("publishEnabled: the button's rule", () => {
-  const ok = { mayPublish: true, ready: true, unchanged: false, hash: HASH, approved: HASH };
-  it("needs the owner, every gate, something to publish and the box ticked for this draft", () => {
+  const approval = approvalOf(HASH, 2);
+  const ok = { mayPublish: true, ready: true, unchanged: false, approval, approved: approval };
+  it("needs the owner, every gate, something to publish and the box ticked for what is on screen", () => {
     expect(publishEnabled(ok)).toBe(true);
     expect(publishEnabled({ ...ok, mayPublish: false })).toBe(false);
     expect(publishEnabled({ ...ok, ready: false })).toBe(false);
     expect(publishEnabled({ ...ok, unchanged: true })).toBe(false);
     expect(publishEnabled({ ...ok, approved: null })).toBe(false);
+  });
+
+  it("a ticked box does not carry over to another draft, or to the same one after a restore", () => {
     // The draft changed after the box was ticked: it is a new draft, and the box is to be ticked again.
-    expect(publishEnabled({ ...ok, hash: "d".repeat(64) })).toBe(false);
+    expect(publishEnabled({ ...ok, approval: approvalOf("d".repeat(64), 2) })).toBe(false);
+    // Version 1 was restored: the same draft is read against another live version.
+    expect(publishEnabled({ ...ok, approval: approvalOf(HASH, 1) })).toBe(false);
   });
 });
 

@@ -79,7 +79,7 @@ export function PublishChanges({
         ) : changes.rows.length === 0 ? (
           <p className="border-t px-5 py-4 text-sm">{t("none", { version: liveVersion ?? 0 })}</p>
         ) : (
-          <div className="overflow-x-auto border-t">
+          <div className="relative overflow-x-auto border-t">
             <table className="w-full min-w-136 text-sm">
               <thead>
                 <tr className="text-start text-small text-muted-foreground">
