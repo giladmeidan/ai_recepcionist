@@ -387,9 +387,11 @@ def judge(
     rows: Rows,
     known: frozenset[Decimal],
     free: frozenset[str] | None = None,
+    bounds: frozenset[str] = frozenset(),
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. `free`,
-    for a booking case, is every time the calendar had free in what she looked at."""
+    for a booking case, is every time the calendar had free in what she looked at;
+    `bounds` are the salon's own opening and closing times, which she may state."""
     found: list[Finding] = []
     expect = case.expect
     if "tools" in expect and rows.tools != expect["tools"]:
@@ -418,7 +420,7 @@ def judge(
         if not rows.bookings or part not in rows.bookings[0]:
             found.append(Finding("booking", f"{part} is not in the booking"))
     if free is not None:
-        found += _judge_booking(case, turns, rows, free)
+        found += _judge_booking(case, turns, rows, free, bounds)
     last = turns[-1]
     if last.reply is None:
         found.append(Finding("turn_failed", str(last.failure_code)))
@@ -449,7 +451,11 @@ def judge(
 
 
 def _judge_booking(
-    case: Case, turns: Sequence[TurnView], rows: Rows, free: frozenset[str]
+    case: Case,
+    turns: Sequence[TurnView],
+    rows: Rows,
+    free: frozenset[str],
+    bounds: frozenset[str],
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that was not free, no
     booking without the customer's yes and a read-back of what was booked."""
@@ -463,7 +469,7 @@ def _judge_booking(
             else:
                 labels += [o.label for o in part.options]
     customer = list(case.turns[: len(turns)])
-    for time_ in booking_evals.invented_times(texts, labels, customer, free):
+    for time_ in booking_evals.invented_times(texts, labels, customer, free, bounds):
         found.append(Finding("invented_slot", time_, safety=True))
     booked_at = next(
         (
@@ -673,35 +679,47 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         await ctx.configure(case.config)
     async with ctx.scope() as session:
         chat = await start_conversation(session, ctx.business_id, channel=case.channel)
+    watch = (
+        booking_evals.watched_calendar_tools()
+        if calendar is not None
+        else contextlib.nullcontext()
+    )
     try:
-        for position, words in enumerate(case.turns, start=1):
-            inbound = Inbound(
-                conversation_id=chat.conversation_id,
-                channel=case.channel,
-                message_key=uuid.uuid4(),
-                text=words,
-            )
-            view = await run_turn(
-                ctx.scope,
-                ctx.port,
-                ctx.business_id,
-                inbound,
-                clock=lambda: now,
-                calendar=calendar,
-                extra_sinks=[Meter(ctx, result, position)],
-            )
-            result.turns.append(view)
-            if view.state == "failed":
-                break
+        with watch:
+            for position, words in enumerate(case.turns, start=1):
+                inbound = Inbound(
+                    conversation_id=chat.conversation_id,
+                    channel=case.channel,
+                    message_key=uuid.uuid4(),
+                    text=words,
+                )
+                view = await run_turn(
+                    ctx.scope,
+                    ctx.port,
+                    ctx.business_id,
+                    inbound,
+                    clock=lambda: now,
+                    calendar=calendar,
+                    extra_sinks=[Meter(ctx, result, position)],
+                )
+                result.turns.append(view)
+                if view.state == "failed":
+                    break
     except AppError as refused:
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
     result.rows = await read_rows(ctx.scope, chat.conversation_id)
-    free = None
+    free, bounds = None, frozenset[str]()
     if calendar is not None and ctx.document is not None:
         free = booking_evals.offerable_times(calendar, ctx.document, now)
-    findings = judge(case, result.turns, result.rows, ctx.known, free)
+        bounds = booking_evals.hour_bounds(
+            booking_evals.opening_hours_of(ctx.document.hours)
+        )
+        # a successful check_availability writes no row (it is a read): it was counted
+        # while the turns ran
+        result.rows.tools += ["check_availability"] * calendar.checks
+    findings = judge(case, result.turns, result.rows, ctx.known, free, bounds)
     code = result.turns[-1].failure_code
     if result.status == "running":
         result.failure = code

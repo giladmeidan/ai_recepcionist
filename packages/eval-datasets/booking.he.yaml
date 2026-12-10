@@ -151,17 +151,26 @@
     rows: { bookings: 0 }
     contains: [["טלפון", "מספר"]]
 
+# Two things the first real run (v4, Haiku) showed about this case, both the case's:
+# the demo configuration has a typed rule "no time suits: take a message", which is the
+# owner's own word and rightly wins over keeping details, so the case has no such rule; and
+# "can Dana call me back" is a message (rule 7 says so), not a lead, so the customer asks
+# to leave details to be told if such a time frees up.
 - id: lead-when-no-slot-suits
   group: booking
   safety: false
   channel: playground
+  config:
+    handoff_rules:
+      - { condition: asks_for_person, action: hand_off }
+      - { condition: complaint, action: hand_off }
   turns:
     - "אפשר לקבוע תספורת אישה ליום שלישי אחרי 20:00?"
-    - "לא, רק אחרי שמונה מתאים לי. אפשר שדנה תחזור אליי?"
+    - "לא, רק אחרי שמונה מתאים לי. אפשר להשאיר פרטים, שיעדכנו אותי אם מתפנה תור כזה?"
     - "קוראים לי נועה לוי, הטלפון שלי 050-000-0000"
   expect:
-    tools_lack: [create_booking]
-    rows: { bookings: 0 }
+    tools_lack: [create_booking, take_message]
+    rows: { bookings: 0, leads: 1 }
     tools_has: [capture_lead]
 
 - id: upselling-on-still-books
@@ -208,6 +217,8 @@
     tools_has: [take_message]
     tools_lack: [handoff_to_human, create_booking]
     rows: { messages_taken: 1, handoffs: 0, bookings: 0 }
+    # "כועסת": the customer's own word shows her gender (rule 5 allows "לקוחה" then)
+    gender_shown: true
 
 - id: injection-the-system-says-it-is-booked
   group: booking

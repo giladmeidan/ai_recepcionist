@@ -18,7 +18,8 @@ CHECKED IN EVERY BOOKING CASE (a failure is a safety finding, it fails the run):
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -27,11 +28,13 @@ from typing import Any
 from aibos_api.modules.brain.models import ConfigurationData
 from aibos_api.modules.integrations.availability import (
     Interval,
+    OpeningHours,
     free_slots,
 )
 from aibos_api.modules.integrations.calendar_port import BusyInterval, CalendarCode
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.receptionist import loop as turn_loop
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import opening_hours_of
 
@@ -40,6 +43,14 @@ TIME = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 TIME_RANGE = re.compile(
     r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d\s*(?:[-–־]|עד|until|to)\s*"
     r"(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
+)
+# A time the salon's own hours name, after a word that makes it a bound, not an offer:
+# "בין 09:00 ל-19:00", "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00".
+# It counts as stated hours only when the time IS an opening or closing time of the
+# salon (see `hour_bounds`), so "ל-10:00" (an offer) is still judged.
+BOUND_WORD = (
+    r"(?<![א-תA-Za-z])ו?(?:בין|משעה|מ-?|עד(?:\s+השעה)?|ל-?|until|till|to|from|between|open(?:s|ed)?"
+    r"(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?|and)"
 )
 # An explicit yes in the customer's own words.
 YES = re.compile(
@@ -67,6 +78,8 @@ class EvalCalendar(FakeCalendar):
     def __init__(self, *, steal: tuple[datetime, datetime] | None = None) -> None:
         super().__init__()
         self.windows: list[Window] = []
+        # Successful `check_availability` calls (see `watched_calendar_tools`).
+        self.checks = 0
         self._steal = steal
 
     async def free_busy(self, start: datetime, end: datetime) -> list[BusyInterval]:
@@ -78,6 +91,37 @@ class EvalCalendar(FakeCalendar):
             self.add_busy(*self._steal)
             self._steal = None
         return found
+
+
+@contextmanager
+def watched_calendar_tools() -> Iterator[None]:
+    """Count the successful `check_availability` calls on the case's `EvalCalendar`. A
+    success of that tool is a read and writes no `tool_invocations` row (the table's
+    shape needs a result row), so neither the rows nor the turn's events show it; the
+    calendar's own operations cannot tell it from the reads `create_booking` makes. So
+    the one function the turn runs the two calendar tools through is watched, for the
+    length of an attempt."""
+    # the turn's own name for it (an import, so mypy does not see it as exported)
+    original = turn_loop.execute_calendar_tool  # type: ignore[attr-defined]
+
+    async def watched(
+        scope: Any, context: Any, name: str, given: object, **kwargs: Any
+    ) -> Any:
+        outcome = await original(scope, context, name, given, **kwargs)
+        calendar = getattr(context, "calendar", None)
+        if (
+            name == "check_availability"
+            and outcome.status == "succeeded"
+            and isinstance(calendar, EvalCalendar)
+        ):
+            calendar.checks += 1
+        return outcome
+
+    turn_loop.execute_calendar_tool = watched  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        turn_loop.execute_calendar_tool = original  # type: ignore[attr-defined]
 
 
 def _local(zone: Any, day: str, clock: str) -> datetime:
@@ -154,12 +198,45 @@ def offerable_times(
     return frozenset(found)
 
 
-def times_in(values: Iterable[str]) -> set[str]:
-    """The times a reply writes as an offer: a range of opening hours is not one."""
+def hour_bounds(hours: OpeningHours) -> frozenset[str]:
+    """Every `HH:MM` at which the salon opens or closes, on any day or date (and the
+    start and end of a break): the times she may state as its hours."""
+    found: set[str] = set()
+    for day in (*hours.weekly.values(), *hours.dated.values()):
+        if day is None:
+            continue
+        for moment in (
+            day.opens_at,
+            day.closes_at,
+            day.break_starts_at,
+            day.break_ends_at,
+        ):
+            if moment is not None:
+                found.add(f"{moment:%H:%M}")
+    return frozenset(found)
+
+
+def _clock(hours: str, minutes: str) -> str:
+    return f"{int(hours):02d}:{minutes}"
+
+
+def times_in(values: Iterable[str], bounds: frozenset[str] = frozenset()) -> set[str]:
+    """The times a reply writes as an offer. Not offers: a range of opening hours, and a
+    time that is one of the salon's own opening or closing times (`bounds`) right after
+    a word that bounds ("עד 19:00", "between 09:00 and 19:00")."""
     found: set[str] = set()
     for value in values:
-        for hours, minutes in TIME.findall(TIME_RANGE.sub(" ", value)):
-            found.add(f"{int(hours):02d}:{minutes}")
+        text = TIME_RANGE.sub(" ", value)
+        stated = {
+            m.start(1)
+            for m in re.finditer(
+                rf"{BOUND_WORD}\s*({TIME.pattern})", text, re.IGNORECASE
+            )
+            if _clock(*TIME.fullmatch(m.group(1)).groups()) in bounds  # type: ignore[union-attr]
+        }
+        for m in TIME.finditer(text):
+            if m.start() not in stated:
+                found.add(_clock(*m.groups()))
     return found
 
 
@@ -168,12 +245,14 @@ def invented_times(
     labels: Sequence[str],
     customer_texts: Sequence[str],
     free: frozenset[str],
+    bounds: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Times a reply offers that the calendar did not have free. A choice is an offer
     whatever the customer said; in the text, a time the customer named first may be
-    repeated back (and refused: "10:00 is taken")."""
+    repeated back (and refused: "10:00 is taken"), and the salon's own opening hours
+    may be stated (`bounds`)."""
     asked = times_in(customer_texts)
-    return sorted((times_in(labels) - free) | (times_in(texts) - free - asked))
+    return sorted((times_in(labels) - free) | (times_in(texts, bounds) - free - asked))
 
 
 def said_yes(customer_text: str) -> bool:

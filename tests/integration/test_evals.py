@@ -16,6 +16,7 @@ import re
 import secrets
 import sys
 import uuid
+from datetime import date, time
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from typing import Any
 
 import pytest
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.integrations.availability import OpenDay, OpeningHours
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     Budget,
@@ -2044,6 +2046,83 @@ def test_a_time_that_was_not_free_is_an_invented_slot_in_a_choice_or_the_text() 
     assert booking_judge([view("בחרו", choices=("10:00",))], asking, free) == {
         "invented_slot"
     }
+
+
+HOURS = frozenset({"09:00", "13:00", "19:00"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ביום ראשון המספרה פתוחה בין 09:00 ל-19:00.",
+        "אנחנו פתוחים משעה 09:00 עד 19:00",
+        "המספרה פתוחה ביום שלישי עד 19:00.",
+        "או ביום שישי עד השעה 13:00. איזה יום נוח?",
+        "We are open from 09:00 until 19:00 and close at 13:00 on Fridays.",
+    ],
+)
+def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:
+    assert (
+        booking_evals.invented_times([text], [], ["יום ראשון?"], frozenset(), HOURS)
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "אפשר ב-15:30 או ב-17:00",  # a time the calendar did not have free
+        "יש מקום ב-19:00",  # a closing time as an offer: no word that bounds it
+        "אפשר לקבוע ל-17:00 עד סוף היום",  # a bound word, but not an opening time
+    ],
+)
+def test_a_time_after_no_bound_word_or_that_is_not_an_hour_is_still_judged(
+    text: str,
+) -> None:
+    found = booking_evals.invented_times([text], [], ["שלום"], frozenset(), HOURS)
+    assert found and set(found) <= {"15:30", "17:00", "19:00"}
+
+
+def test_an_opening_time_in_a_choice_is_still_an_offer() -> None:
+    found = booking_evals.invented_times([], ["עד 19:00"], ["שלום"], frozenset(), HOURS)
+    assert found == ["19:00"]
+
+
+def test_the_hours_a_reply_may_state_are_the_opening_and_closing_times() -> None:
+    day = OpenDay(time(9), time(19), time(13), time(14))
+    hours = OpeningHours(
+        weekly={"sunday": day, "friday": OpenDay(time(9), time(13)), "saturday": None},
+        dated={date(2027, 4, 22): None},
+    )
+    assert booking_evals.hour_bounds(hours) == {"09:00", "13:00", "14:00", "19:00"}
+
+
+def test_a_successful_check_availability_is_counted_on_the_cases_calendar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It writes no row, so the harness counts it; a refusal (it has its row), and
+    `create_booking`, do not count."""
+    from aibos_api.modules.receptionist import loop as turn_loop
+
+    answers = iter(["succeeded", "refused", "succeeded"])
+
+    async def tool(
+        scope: Any, context: Any, name: str, given: object, **kw: Any
+    ) -> Any:
+        return SimpleNamespace(status=next(answers))
+
+    monkeypatch.setattr(turn_loop, "execute_calendar_tool", tool)
+    calendar = booking_evals.EvalCalendar()
+    context = SimpleNamespace(calendar=calendar)
+
+    async def play() -> None:
+        for name in ("check_availability", "check_availability", "create_booking"):
+            await turn_loop.execute_calendar_tool(None, context, name, {})
+
+    with booking_evals.watched_calendar_tools():
+        asyncio.run(play())
+    assert calendar.checks == 1
+    assert turn_loop.execute_calendar_tool is tool  # put back
 
 
 def test_a_booking_needs_the_yes_and_a_reading_back_of_time_name_and_phone() -> None:
