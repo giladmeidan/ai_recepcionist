@@ -10,25 +10,39 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
+from aibos_api.modules.brain.catalog import PanelKind, Requirement, salon_catalog
 from aibos_api.modules.brain.models import Brain, HoursEntry, ServiceEntry
 from aibos_api.modules.onboarding.panels import (
     EXTRAS_NOT_ALLOWED,
+    MALFORMED,
     NO_PANEL,
     OPTION_DROPPED,
     WRONG_KIND,
-    accept,
     check,
     clean_option,
     has_action_word,
 )
-from aibos_api.modules.onboarding.prompts import WEEKDAYS, Extraction, PanelOut
+from aibos_api.modules.onboarding.prompts import (
+    WEEKDAYS,
+    Asked,
+    Extraction,
+    MalformedPanel,
+    PanelOut,
+)
 from aibos_api.modules.onboarding.question import LastReply, OpenQuestion, open_question
 from aibos_api.modules.onboarding.said import MAX_FACTS, plan
 
 
 def panel(kind: str, *extras: str) -> PanelOut:
     return PanelOut(kind=kind, extra_options=list(extras))
+
+
+def accept(
+    out: PanelOut | None, requirement: Requirement | None
+) -> tuple[PanelOut | None, str | None]:
+    """`check` as the pair the turn stores: the accepted panel and the drop code."""
+    checked = check(out, requirement)
+    return checked.panel, checked.code
 
 
 PAYMENT = salon_catalog().requirement("policies.payment_methods")
@@ -169,6 +183,120 @@ def test_an_action_word_anywhere_in_a_name_is_refused_and_a_neighbour_is_not() -
     assert clean_option("ביטוח") == "ביטוח"
 
 
+# What a model (or an owner's quotes) can do to get an action word past the check
+# (T225 review: reviewer major, security minor 1, QA minor): quote marks around or
+# inside a word, the vav and yod spellings, the passive, the participle and the noun.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "'פרסם עכשיו'",
+        '"פרסם עכשיו"',
+        "״אשר״",
+        '"כפתור"',
+        "כפתור'",
+        "מחק״",
+        "פר׳סם עכשיו",
+        "פר'סם",
+        'פר"סם',
+        "פירסום",
+        "פירסמו",
+        "עידכון",
+        "ביטל",
+        "ביטלתי",
+        "בוטל",
+        "בוטלו",
+        "מבוטל",
+        "מאושר",
+        "מפורסם",
+        "יפורסם",
+        "מעודכן",
+        "מסומן",
+        "כפתורי",
+        "סימן",
+        "דילג",
+        "שילח",
+        "שולח",
+        "שולחים",
+        "מוחק",
+        "לוחץ",
+        "שומר",
+        "הופעל",
+        "מופעל",
+        "בפרסום",
+        "באישור",
+        "במחיקה",
+        "בשליחה",
+        "בלחיצה",
+        "תוסיפו",
+        "מוסיף",
+        "ומפרסם",
+        "כשתפרסמו",
+        "פרסמתי",
+        "מחקתי",
+    ],
+)
+def test_an_action_word_in_quotes_in_any_spelling_or_conjugation_is_refused(
+    text: str,
+) -> None:
+    assert has_action_word(text)
+    assert clean_option(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "אשראי",
+        "צ׳קים",
+        "ביט",
+        "פייבוקס",
+        "פיי בוקס",
+        "העברה בנקאית",
+        "מזומן",
+        "כרטיס אשראי",
+        "ביטוח",
+        "שוברי מתנה",
+        "אפל פיי",
+        "גוגל פיי",
+        "פיי-פאל",
+        "קריפטו",
+        "ארנק דיגיטלי",
+        "תו קנייה",
+    ],
+)
+def test_the_names_of_ways_to_pay_are_not_action_words(text: str) -> None:
+    assert not has_action_word(text)
+    assert clean_option(text) == text
+
+
+# An extra is a name, not a term (T225 review, eval-engineer E3): two words at most and
+# no word of a condition, an amount or a refund.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "צ׳קים רק ללקוחות קבועות",
+        "צ׳קים עד חמש מאות",
+        "אשראי בלי עמלה",
+        "אפשר להחזיר כסף",
+        "הנחה של חצי",
+        "מזומן בלבד",
+        "תשלום מראש",
+        "אשראי בתשלומים",
+        "צ׳קים רק",
+        "מעל מאה",
+        "ללא עמלה",
+        "בחינם",
+    ],
+)
+def test_an_option_that_states_a_condition_or_a_term_is_refused(text: str) -> None:
+    assert clean_option(text) is None
+
+
+def test_three_words_are_too_many_even_when_each_is_innocent() -> None:
+    assert clean_option("כרטיס אשראי ישראלי") is None
+    assert clean_option("כרטיס-אשראי ישראלי") is None
+    assert clean_option("כרטיס אשראי") == "כרטיס אשראי"
+
+
 @pytest.mark.parametrize("text", ["רשמתי", "עדכנתי", "נרשם", "בוצע", "התקבל", "אושר"])
 def test_a_name_that_says_something_was_done_is_refused(text: str) -> None:
     assert clean_option(text) is None
@@ -197,6 +325,12 @@ def test_the_kind_is_compared_without_case_and_stored_as_the_catalog_names_it(
     kind: str,
 ) -> None:
     assert accept(panel(kind), PAYMENT) == (panel("multi"), None)
+
+
+@pytest.mark.parametrize("kind", ["choice-detail", "choice detail", " Choice_Detail "])
+def test_a_hyphen_or_a_space_in_the_kind_is_an_underscore(kind: str) -> None:
+    deposit = salon_catalog().requirement("policies.deposit")
+    assert accept(panel(kind), deposit) == (panel("choice_detail"), None)
 
 
 def test_extras_where_the_catalog_has_none_drop_the_panel() -> None:
@@ -238,6 +372,61 @@ def test_a_repeated_extra_is_kept_once_and_kept_extras_are_normalised() -> None:
 def test_good_extras_alone_have_no_code() -> None:
     assert accept(panel("multi", "צ׳קים"), PAYMENT) == (panel("multi", "צ׳קים"), None)
     assert check(panel("multi"), PAYMENT).dropped == 0
+
+
+# A bad panel never fails the whole output (spec 5.2): its shape is judged by code, the
+# question stays, the code is `malformed`.
+BAD_SHAPES = {
+    "extra_options missing": '{"kind": "multi"}',
+    "extra_options null": '{"kind": "multi", "extra_options": null}',
+    "extra_options a string": '{"kind": "multi", "extra_options": "ביט"}',
+    "an extra a number": '{"kind": "multi", "extra_options": [1]}',
+    "an extra nested": '{"kind": "multi", "extra_options": [["ביט"]]}',
+    "kind a number": '{"kind": 3, "extra_options": []}',
+    "kind null": '{"kind": null, "extra_options": []}',
+    "kind missing": '{"extra_options": []}',
+    "an extra key": '{"kind": "multi", "extra_options": [], "label": "x"}',
+    "a string": '"multi"',
+    "a number": "7",
+    "a list": '["multi"]',
+    "an empty object": "{}",
+}
+
+
+@pytest.mark.parametrize("shape", list(BAD_SHAPES.values()), ids=list(BAD_SHAPES))
+def test_a_malformed_panel_keeps_the_question_and_gets_the_code_malformed(
+    shape: str,
+) -> None:
+    asked = Asked.model_validate_json(
+        '{"asks": "policies.payment_methods", "text": "איך משלמים?", "panel": '
+        + shape
+        + "}"
+    )
+    assert asked.text == "איך משלמים?"
+    assert isinstance(asked.panel, MalformedPanel)
+    assert accept(asked.panel, PAYMENT) == (None, MALFORMED)
+    # whatever the requirement is: the shape is judged before the catalog
+    assert accept(asked.panel, None) == (None, MALFORMED)
+
+
+def test_a_good_or_null_panel_is_parsed_as_before() -> None:
+    body = '{"asks": "none", "text": "?", "panel": %s}'
+    good = Asked.model_validate_json(
+        body % '{"kind": "multi", "extra_options": ["ביט"]}'
+    )
+    assert good.panel == panel("multi", "ביט")
+    assert Asked.model_validate_json(body % "null").panel is None
+
+
+def test_the_schema_sent_to_the_api_is_still_strict() -> None:
+    """The leniency is in the validator, not in the grammar the API is given."""
+    schema = Asked.model_json_schema()
+    assert "panel" in schema["required"]
+    assert schema["additionalProperties"] is False
+    inner = schema["$defs"]["PanelOut"]
+    assert inner["required"] == ["kind", "extra_options"]
+    assert inner["additionalProperties"] is False
+    assert {"$ref": "#/$defs/PanelOut"} in schema["properties"]["panel"]["anyOf"]
 
 
 # --- the panel of the open question (T225 criterion 5, P3 to P5) ------------------

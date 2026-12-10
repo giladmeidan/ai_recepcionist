@@ -327,43 +327,60 @@ def options(*ids: str, detail: str | None = None) -> list[Json]:
 
 
 @pytest.mark.parametrize(
-    ("rid", "panel"),
+    ("rid", "panel", "reason"),
     [
         # `week` is the only kind of an hours requirement, and always there
-        ("hours.sunday", None),
-        ("hours.sunday", {"kind": "services"}),
-        ("hours.sunday", {"kind": "choice", "options": options("yes", "no")}),
+        ("hours.sunday", None, "has a week panel, always"),
+        ("hours.sunday", {"kind": "services"}, "has a week panel, always"),
+        (
+            "hours.sunday",
+            {"kind": "choice", "options": options("yes", "no")},
+            "has a week panel, always",
+        ),
         # `week` and `services` only where they belong, and with no options
-        ("policies.pets", {"kind": "week"}),
-        ("policies.pets", {"kind": "services"}),
-        ("location.city", {"kind": "services"}),
-        ("services.any", {"kind": "services", "options": options("a", "b")}),
-        ("hours.sunday", {"kind": "week", "extras": True}),
+        ("policies.pets", {"kind": "week"}, "only an hours requirement"),
+        ("policies.pets", {"kind": "services"}, "only a services requirement"),
+        ("location.city", {"kind": "services"}, "only a services requirement"),
+        (
+            "services.any",
+            {"kind": "services", "options": options("a", "b")},
+            "has no options",
+        ),
+        ("hours.sunday", {"kind": "week", "extras": True}, "only a multi panel"),
         # choice: 2 to 5 options
-        ("policies.pets", {"kind": "choice", "options": options("yes")}),
+        ("policies.pets", {"kind": "choice", "options": options("yes")}, "2 to 5"),
         (
             "policies.pets",
             {"kind": "choice", "options": options("a", "b", "c", "d", "e", "f")},
+            "2 to 5",
         ),
         # multi: options plus the 3 extras stay within 8
         (
             "policies.payment_methods",
             {"kind": "multi", "extras": True, "options": options(*"abcdef")},
+            "2 to 5 options (room is kept for the extras)",
         ),
-        ("policies.payment_methods", {"kind": "multi", "options": options("a")}),
+        (
+            "policies.payment_methods",
+            {"kind": "multi", "options": options("a")},
+            "a multi panel has 2 to 8",
+        ),
         # extras only on multi
         (
             "policies.pets",
             {"kind": "choice", "extras": True, "options": options("yes", "no")},
+            "only a multi panel",
         ),
         # at least one detail on choice_detail, and details only there
         (
             "policies.deposit",
             {"kind": "choice_detail", "options": options("none", "some")},
+            "needs a detail field",
         ),
         (
             "policies.pets",
             {"kind": "choice", "options": options("yes", "no", detail="hours")},
+            "only a choice_detail panel may have a detail",
         ),
         # a detail is shekels or hours
         (
@@ -372,19 +389,76 @@ def options(*ids: str, detail: str | None = None) -> list[Json]:
                 "kind": "choice_detail",
                 "options": options("none", "some", detail="text"),
             },
+            "shekels",
         ),
         # option ids: well formed and unique
-        ("policies.pets", {"kind": "choice", "options": options("yes", "yes")}),
-        ("policies.pets", {"kind": "choice", "options": options("yes", "No")}),
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("yes", "yes")},
+            "listed more than once",
+        ),
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("yes", "No")},
+            "String should match pattern",
+        ),
         # an unknown kind or key
-        ("policies.pets", {"kind": "dropdown", "options": options("yes", "no")}),
+        (
+            "policies.pets",
+            {"kind": "dropdown", "options": options("yes", "no")},
+            "kind",
+        ),
         (
             "policies.pets",
             {"kind": "choice", "options": options("yes", "no"), "label": "x"},
+            "label",
         ),
     ],
 )
-def test_a_bad_panel_is_refused_naming_the_requirement(
+def test_a_bad_panel_is_refused_naming_the_requirement_and_the_rule(
+    rid: str, panel: Json | None, reason: str
+) -> None:
+    message = refused(with_panel(rid, panel))
+    assert rid in message
+    assert reason in message
+
+
+@pytest.mark.parametrize(
+    ("rid", "panel"),
+    [
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("a", "b", "c", "d", "e")},
+        ),
+        ("policies.pets", {"kind": "choice", "options": options("yes", "no")}),
+        (
+            "policies.payment_methods",
+            {"kind": "multi", "extras": True, "options": options(*"abcde")},
+        ),
+        (
+            "policies.payment_methods",
+            {"kind": "multi", "options": options(*"abcdefgh")},
+        ),
+        (
+            "policies.deposit",
+            {
+                "kind": "choice_detail",
+                "options": options("none", "some", detail="hours"),
+            },
+        ),
+        ("policies.walk_ins", None),
+    ],
+)
+def test_the_limits_are_not_tighter_than_the_rules_say(
     rid: str, panel: Json | None
 ) -> None:
-    assert rid in refused(with_panel(rid, panel))
+    """The boundary neighbours of the refusals above load."""
+    Catalog.model_validate(with_panel(rid, panel))
+
+
+def test_the_panel_of_a_requirement_is_found_by_its_id() -> None:
+    catalog = salon_catalog()
+    found = catalog.panel_of("policies.deposit")
+    assert found is not None and found.kind == PanelKind.CHOICE_DETAIL
+    assert catalog.panel_of("location.city") is None
+    assert catalog.panel_of("nothing.here") is None

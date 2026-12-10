@@ -115,7 +115,7 @@ def extracted(
 def asked(
     asks: str = "location.city",
     text: str = "באיזו עיר נמצא הסלון?",
-    panel: dict[str, Any] | None = None,
+    panel: Any = None,
 ) -> Any:
     body = {"asks": asks, "text": text, "panel": panel}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
@@ -864,6 +864,33 @@ async def test_a_panel_code_refuses_is_dropped_with_its_code_and_the_question_st
     assert panel_row(rig) == [f"-|{code}"]
 
 
+BAD_SHAPES: dict[str, Any] = {
+    "extra_options_missing": {"kind": "multi"},
+    "extra_options_null": {"kind": "multi", "extra_options": None},
+    "extra_options_a_string": {"kind": "multi", "extra_options": "ביט"},
+    "an_extra_a_number": {"kind": "multi", "extra_options": [1]},
+    "kind_a_number": {"kind": 3, "extra_options": []},
+    "an_extra_key": {"kind": "multi", "extra_options": [], "label": "x"},
+    "a_string": "multi",
+    "a_list": ["multi"],
+    "empty": {},
+}
+
+
+@pytest.mark.parametrize("shape", list(BAD_SHAPES.values()), ids=list(BAD_SHAPES))
+async def test_a_panel_of_the_wrong_shape_loses_only_the_panel_with_the_code_malformed(
+    rig: Rig, shape: Any
+) -> None:
+    """Spec 5.2: a bad panel never fails the whole output; the question stays."""
+    await ask_only(rig, PAYMENT)
+    turn = await rig.turn("היי", extracted(), asked(PAYMENT, "איך משלמים?", shape))
+    assert turn.state == "replied" and turn.reply == "איך משלמים?"
+    assert turn.panel is None and turn.fallback is None and turn.asked == PAYMENT
+    assert panel_row(rig) == ["-|malformed"]
+    assert (await open_question(rig))["text"] == "איך משלמים?"
+    assert (await open_question(rig))["panel"] is None
+
+
 async def test_a_panel_the_model_turned_off_is_none_with_no_code_and_none_is_drawn(
     rig: Rig,
 ) -> None:
@@ -1024,6 +1051,34 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
                 {"text": "x"},
             ):
                 assert (await mine.call("POST", MESSAGES, bad)).status_code == 422
+    finally:
+        await engine.dispose()
+
+
+async def test_done_carries_the_accepted_panel_and_a_replay_holds_the_same(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    model = ScriptedLLM(
+        [extracted(), asked(PAYMENT, "איך משלמים?", multi("צ׳קים", "פרסם עכשיו"))]
+    )
+    app = create_app(throwaway.settings, llm=model)
+    engine = create_engine(throwaway.settings)
+    sessions = create_session_factory(engine)
+    app.state.session_factory = sessions
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+            mine = Salon(http, throwaway, auth_users[0], "owner")
+            await ask_only(Rig(mine, sessions), PAYMENT)
+            body = {"message_key": str(uuid.uuid4()), "text": "היי"}
+            events = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+            assert events[-1][0] == "done"
+            expected = {"kind": "multi", "extra_options": ["צ׳קים"]}
+            assert events[-1][1]["turn"]["panel"] == expected
+            again = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+            assert again == [events[-1]]
+            view = (await mine.call("GET", MESSAGES, ok=200)).json()
+            assert view["turns"][0]["panel"] == expected
     finally:
         await engine.dispose()
 

@@ -34,9 +34,16 @@ once released (`.claude/rules/ai.md`).
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
 
 from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
 from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyTopic
@@ -153,7 +160,7 @@ class Extraction(_Out):
 
 class PanelOut(_Out):
     """The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
-    step 2), code checks it (`panels.accept`) and the accepted one is stored and
+    step 2), code checks it (`panels.check`) and the accepted one is stored and
     streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
     and a bad value drops the panel, never the whole output. The ids are the catalog's;
     only `extra_options` is the model's own text, and only for a `multi` panel."""
@@ -164,6 +171,13 @@ class PanelOut(_Out):
     extra_options: list[str] = Field(
         description="Extra options the line allows, or an empty list."
     )
+
+
+class MalformedPanel(PanelOut):
+    """What `Asked.panel` holds when the model wrote a panel of the wrong shape (a
+    missing or null `extra_options`, a wrong type, an extra key, a string):
+    `panels.check` drops it with the code `malformed` and the question stays (spec 5.2:
+    a bad panel never fails the whole output). Never stored, never sent."""
 
 
 class Asked(_Out):
@@ -179,6 +193,18 @@ class Asked(_Out):
             "null when the candidate has none."
         )
     )
+
+    @field_validator("panel", mode="wrap")
+    @classmethod
+    def _a_bad_panel_is_not_a_bad_output(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> PanelOut | None:
+        """The grammar sent to the API is strict, but a reply that still breaks it only
+        loses its panel, never its question."""
+        try:
+            return cast(PanelOut | None, handler(value))
+        except ValidationError:
+            return MalformedPanel(kind="", extra_options=[])
 
 
 # --- the fixed rules -----------------------------------------------------------------
@@ -544,10 +570,7 @@ def panel_note(requirement_id: str) -> str:
     """What a candidate line says of the panel its requirement may have (T225): its
     kind, and for a `multi` the ids of the catalog's options and whether extras are
     allowed. Ids only, never a label or a value: the screen has those."""
-    requirement = next(
-        (r for r in salon_catalog().requirements if r.id == requirement_id), None
-    )
-    spec = None if requirement is None else requirement.panel
+    spec = salon_catalog().panel_of(requirement_id)
     if spec is None:
         return ""
     if spec.kind != PanelKind.MULTI:

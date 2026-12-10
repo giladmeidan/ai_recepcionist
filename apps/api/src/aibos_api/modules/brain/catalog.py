@@ -352,6 +352,10 @@ class Catalog(_Model):
     def requirement(self, rid: str) -> Requirement:
         return next(r for r in self.requirements if r.id == rid)
 
+    def panel_of(self, rid: str) -> PanelSpec | None:
+        """The answer panel of a requirement; None when it has none or is unknown."""
+        return next((r.panel for r in self.requirements if r.id == rid), None)
+
 
 def _cycle(requirements: Sequence[Requirement]) -> list[str]:
     """One cycle of `depends_on` as the ids along it, the first repeated at the end;

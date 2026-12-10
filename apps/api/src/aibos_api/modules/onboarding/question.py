@@ -135,9 +135,7 @@ def panel_view(
     """The panel of one question. `models_own`: the question is the model's (its stored
     panel is the one drawn, and only if it is still the catalog's kind); otherwise the
     catalog's, with no extras."""
-    spec = next(
-        (r.panel for r in salon_catalog().requirements if r.id == requirement), None
-    )
+    spec = salon_catalog().panel_of(requirement)
     if spec is None:
         return None
     extras: list[str] = []
@@ -158,12 +156,23 @@ def panel_view(
     )
 
 
-def needs_brain(requirement: str) -> bool:
-    """Whether the panel of this requirement is filled from the Brain."""
-    spec = next(
-        (r.panel for r in salon_catalog().requirements if r.id == requirement), None
+def _standing(
+    last: LastReply | None,
+    candidates: Sequence[str],
+    session_changed_at: datetime.datetime | None,
+) -> tuple[str, bool] | None:
+    """The requirement the screen asks now and whether the question is the model's own
+    (the last reply's, still standing) rather than the catalog's hint."""
+    if not candidates:
+        return None
+    stands = (
+        last is not None
+        and last.asked in candidates
+        and (session_changed_at is None or session_changed_at <= last.at)
     )
-    return spec is not None and spec.kind in (PanelKind.WEEK, PanelKind.SERVICES)
+    if last is not None and stands:
+        return str(last.asked), True
+    return candidates[0], False
 
 
 def open_question(
@@ -174,24 +183,20 @@ def open_question(
 ) -> OpenQuestion | None:
     """See the module docstring. `candidates`: the step's, ranked, all of them.
     `brain`: what a `week` or `services` panel is filled from."""
-    if not candidates:
+    found = _standing(last, candidates, session_changed_at)
+    if found is None:
         return None
-    stands = (
-        last is not None
-        and last.asked in candidates
-        and (session_changed_at is None or session_changed_at <= last.at)
-    )
-    if last is not None and stands:
-        requirement = str(last.asked)
+    requirement, models_own = found
+    if last is not None and models_own:
         return OpenQuestion(
             requirement=requirement,
             text=last.body,
             panel=panel_view(requirement, brain, last.panel, last.body is not None),
         )
     return OpenQuestion(
-        requirement=candidates[0],
+        requirement=requirement,
         text=None,
-        panel=panel_view(candidates[0], brain, None, False),
+        panel=panel_view(requirement, brain, None, False),
     )
 
 
@@ -203,21 +208,24 @@ async def read_open_question(
     panel: bool = True,
 ) -> OpenQuestion | None:
     """The open question of the business now, given its last reply. Any member.
-    `panel=False` leaves the panel out (the extraction needs only the words)."""
+    `panel=False` leaves the panel out (the extraction needs only the words); the Brain
+    is read only for a panel the Brain fills (`week`, `services`)."""
     found = await read_coverage(session, business_id)
     setup = await get_session(session, business_id)
     focus = await read_focus(session, business_id, setup)
     picks = candidates_of(found.candidates, setup, None, focus=focus)
     changed = await changed_at(session, business_id)
     ids = [p.id for p in picks]
-    question = open_question(last, ids, changed)
-    if question is None:
+    standing = _standing(last, ids, changed)
+    if standing is None:
         return None
     if not panel:
-        return question.model_copy(update={"panel": None})
-    if question.panel is not None and needs_brain(question.requirement):
-        return open_question(last, ids, changed, await read_brain(session, business_id))
-    return question
+        question = open_question(last, ids, changed)
+        return None if question is None else question.model_copy(update={"panel": None})
+    spec = salon_catalog().panel_of(standing[0])
+    fills = spec is not None and spec.kind in (PanelKind.WEEK, PanelKind.SERVICES)
+    brain = await read_brain(session, business_id) if fills else None
+    return open_question(last, ids, changed, brain)
 
 
 def prompt_line(question: OpenQuestion | None) -> str | None:

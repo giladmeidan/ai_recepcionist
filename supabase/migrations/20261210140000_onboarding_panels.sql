@@ -8,7 +8,8 @@
 --    options of the other kinds are the catalog's and are never stored. What the model
 --    wrote and code refused is not stored here, only the code below.
 -- 2. `panel_dropped` is why a panel or an option did not survive: one lower-case code
---    (`no_panel`, `wrong_kind`, `extras_not_allowed`, `option_dropped`). Codes only.
+--    (`no_panel`, `wrong_kind`, `extras_not_allowed`, `option_dropped`, `malformed`).
+--    Codes only.
 -- 3. Both only on a reply that has its text: a fallback reply, an owner's message and a
 --    failed turn have neither.
 --
@@ -18,7 +19,8 @@
 -- `aibos_job`. Nothing here is cluster-wide: no role, no membership, no database-level
 -- statement. NULL IS NEVER A WAY AROUND A CHECK: each shape check below is `coalesce`d,
 -- so a value that is not the shape (a JSON null, an array, a number) is refused, not
--- passed as unknown.
+-- passed as unknown. The extras are tested in jsonpath `strict` mode: the lax mode
+-- unwraps a nested array, so `[["x"]]` and a nested list of five strings passed.
 
 alter table public.onboarding_messages
   add column panel jsonb
@@ -35,9 +37,9 @@ alter table public.onboarding_messages
         and case when jsonb_typeof(panel -> 'extra_options') = 'array'
             then jsonb_array_length(panel -> 'extra_options') <= 3
               and not jsonb_path_exists(
-                panel, '$.extra_options[*] ? (@.type() != "string")')
+                panel, 'strict $.extra_options[*] ? (@.type() != "string")')
               and not jsonb_path_exists(
-                panel, '$.extra_options[*] ? (!(@ like_regex "^.{1,24}$"))')
+                panel, 'strict $.extra_options[*] ? (!(@ like_regex "^.{1,24}$"))')
             else false end
         and ((panel ->> 'kind') = 'multi' or panel -> 'extra_options' = '[]'::jsonb),
         false)),

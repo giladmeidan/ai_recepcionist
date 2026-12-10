@@ -162,6 +162,15 @@ def test_a_reply_with_a_panel_of_each_kind_and_its_extras_is_allowed(
         ),
         None,
     )
+    cases["ok_the_code_malformed"] = (
+        reply(
+            migrated.business,
+            take(migrated),
+            columns=", panel_dropped",
+            values=", 'malformed'",
+        ),
+        None,
+    )
     run(migrated, cases)
 
 
@@ -184,6 +193,10 @@ def test_a_panel_that_is_not_exactly_a_kind_and_extras_is_refused(
         "number_extra": panel(kind="multi", extra_options=[5]),
         "null_extra": panel(kind="multi", extra_options=[None]),
         "object_extra": panel(kind="multi", extra_options=[{"a": 1}]),
+        # a nested array is not "an array of strings" (jsonpath lax mode unwraps it)
+        "nested_extra": panel(kind="multi", extra_options=[["ביט"]]),
+        "nested_five": panel(kind="multi", extra_options=[["א", "ב", "ג", "ד", "ה"]]),
+        "nested_long": panel(kind="multi", extra_options=[["א" * 25]]),
         "extras_on_week": panel(kind="week", extra_options=["ביט"]),
         "extras_on_choice": panel(kind="choice", extra_options=["ביט"]),
         "extras_on_services": panel(kind="services", extra_options=["ביט"]),
