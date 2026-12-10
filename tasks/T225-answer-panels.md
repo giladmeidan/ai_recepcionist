@@ -150,6 +150,26 @@ as drafts, Haiku only) · Given on: 2026-12-10, by the orchestrator under the ow
 
 ## Review — one round
 
+### security-reviewer
+No blocker, no major. Two minors, three notes. The design holds: the model only switches on a panel the catalog defines. Policy terms and labels are the web app's. The extras are cleaned (NFC, Cf removed, whitespace folded) before they are stored. They are drawn as React text (`dir="auto"`, no raw HTML anywhere in the diff). The extraction prompt never sees them (`panel=False`). A panel answer goes through the composer's `send`, the only write path. The log line holds code, requirement and count only.
+
+Probed on throwaway databases and with `clean_option`; scratch scripts in the scratchpad, nothing committed:
+- These are refused: zero-width and bidi controls inside a word (U+200B, U+200D, U+202E), NBSP and ideographic spaces, niqqud, Hebrew presentation forms, Latin homoglyphs, `ｍulti`/`multı` as the kind, and every `ACTION_WORDS` base form.
+- An FSI…PDI wrapper is stripped to `ביט`.
+- `read_interview` checks the role (`require_role`) before it reads the Brain to fill a panel. The new columns are read only under that business's RLS session. Grants and policies are unchanged, and the Data API is off (`supabase/config.jsonc`).
+
+- **minor** `apps/api/src/aibos_api/modules/onboarding/panels.py:35,41-83`: the action-word check (P7, criterion 3) can be bypassed.
+  - (a) A geresh, gershayim or quote is allowed inside a word, and `_WORDS` splits only on space and hyphen. So `clean_option("פר׳סם עכשיו")`, `"פר'סם עכשיו"` and `'פר"סם'` are all **kept**.
+  - (b) Forms with a ו in them and passive forms pass: `שולח`, `שולחים`, `מוחק`, `לוחץ`, `שומר`, `בוטל`, `בוטלו`, `מאושר`, `מפורסם`, `יפורסם`, `הופעל` are all kept.
+  - Impact is limited. An extra is only a checkbox label whose tick adds words to the owner's own sentence. Its sources are the owner's text and approved Brain values.
+  - Fix: run the action match on the word with `׳ ״ ' "` removed. Write each root as its radicals with an optional `[וי]` between them (e.g. `ש[וי]?ל[וי]?ח`), so the פועל and passive forms match, and allow a `מ`/`מו`/`הו`/`יו` prefix. Add these strings as unit cases next to the existing ones.
+- **minor** `supabase/migrations/20261210140000_onboarding_panels.sql:37-40`: the "non-string" check uses lax jsonpath. Lax mode unwraps a nested array, so `{"kind":"multi","extra_options":[["x"]]}` and `[["a","b","c","d","e"]]` (five strings, past the "≤ 3" bound) are **accepted** by the real constraint. I proved this on a throwaway db, inserting into `like public.onboarding_messages including constraints`; `[1]`, `[{"a":"b"}]` and `"a\nb"` were refused.
+  - The API cannot write such a row today. But one such row would make `PanelOut.model_validate` raise in `messages.py:244,274`, so that business's interview read would fail.
+  - Fix: use `'strict $.extra_options[*] ? (@.type() != "string")'`. On the same db, strict returns true for `[["x"]]` and false for `["x"]`. Add the nested-array case to `tests/integration/test_onboarding_panels.py`.
+- **note** `supabase/migrations/20261205200608_onboarding.sql:303` (unchanged): `authenticated` has table-level INSERT, so any member could write `panel` directly if the Data API were ever turned on. That holds today only because PostgREST is off.
+- **note** `apps/web/src/setup/panels.ts` `servicesSentence`: a Brain service name (owner-approved, at most 60 characters, whitespace folded) is sent again as the owner's own words. The owner sees it before tapping; no action needed now.
+- **note** `panels.py` allows a run of quotes such as `א"""""""` as an extra. This is harmless junk, and fix (a) of the first minor does not change it.
+
 ---
 
 ## Verification — written by `verifier`
