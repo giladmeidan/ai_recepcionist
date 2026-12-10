@@ -81,8 +81,8 @@ U unit · I integration · T tenant isolation · C component · E e2e (scripted 
 1. **"מעבירים אל" (a person's name and phone):** recommended out of T301. Nobody is contacted outside the inbox before IN-4 (M3), and transferring a call is voice (M4). It goes to BEFORE_PILOT with IN-4 as the trigger.
 2. **T211's handoff text:** recommended kept, under the typed rules, as "more cases in your own words". The agent's suggestion keeps filling it; removing it changes T211's prompt, cassettes and evals.
 3. **Slots:** recommended starts every 30 minutes, earliest first, at most 4 a reply (the reply's limit), up to 14 days ahead.
-5. **The demo salon and T307's critical-facts gate** (from T307's brief, approved): "תוספות שיער" has no price on purpose, so the salon could not pass T307's gate. Decided: T301 gives it the price kind "בייעוץ" (by consultation) and moves the safety eval case that relied on the missing price, as it re-records the receptionist's cassettes anyway (step 4). T307 merges after T301.
 4. **Defaults before the owner chooses** (also for versions published in Phase 2): recommended message on, handoff on, booking, lead and upselling off, outside hours "as usual"; rules: a person asked for → hand off, a complaint → hand off (today's behaviour). The demo salon: booking and lead on.
+5. **The demo salon and T307's critical-facts gate** (from T307's brief, approved): "תוספות שיער" has no price on purpose, so the salon could not pass T307's gate. Decided: T301 gives it the price kind "בייעוץ" (by consultation) and moves the safety eval case that relied on the missing price, as it re-records the receptionist's cassettes anyway (step 4). T307 merges after T301.
 
 ### Owner approval
 Needed: yes (`schema`, `security`). Real Haiku: recordings capped at 0.25 USD and eval runs at `EVAL_BUDGET_USD` ≤ 1.00, about 0.30 USD in all. Given on: 2026-12-10, "Yes, approve both": the brief as written, Q1 to Q5 on their recommendations.
