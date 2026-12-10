@@ -98,7 +98,9 @@ TURNS: dict[str, tuple[str, ...]] = {
 # recorded again (`make record-interview`, the orchestrator's go). T225 changed both
 # requests again (`interview-ask-v8`, `Asked.panel`, panel notes on the candidate
 # lines): deleted and pending until the orchestrator records it after the fix pass.
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+# Recorded again (`make record-interview`) after the T225 fix pass: 8 real Haiku calls,
+# $0.0022, 2026-12-10.
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -245,6 +247,13 @@ async def check(salon: Salon, name: str, turns: list[InterviewTurn]) -> None:
     check_first(salon, turns)
 
 
+def check_recorded_panel(turns: list[InterviewTurn]) -> None:
+    """T225: the recorded script asks about a policy with a detail (cancellation), so a
+    model that never writes a panel there is a finding the replay must not hide. Not in
+    `check_first`: the hand-built answers of the harness test carry no panel."""
+    assert any(t.panel is not None for t in turns), "no recorded reply carries a panel"
+
+
 # --- the pending marker ---------------------------------------------------------------
 
 
@@ -272,6 +281,7 @@ async def test_replay_the_recorded_interview_through_the_real_adapter(
     transport = ReplayTransport(cassette(name))
     turns = await salon.play(name, replay_port(transport))
     await check(salon, name, turns)
+    check_recorded_panel(turns)
     assert transport.requests_seen == len(transport._entries)
     assert len(transport._used) == len(transport._entries)
 
