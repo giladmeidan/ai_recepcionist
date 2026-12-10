@@ -64,7 +64,7 @@ function screen(page: Page, locale: Locale = "he") {
     composer: page.getByLabel(s("composerLabel", undefined, locale)),
     panel: page.getByRole("complementary", { name: s("panel.title", undefined, locale) }),
     bar: page.getByRole("list", { name: s("chapters.barLabel", undefined, locale) }),
-    stepLine: page.locator("header p[tabindex='-1']"),
+    stepLine: page.locator("header h2[tabindex='-1']"),
     end: page.locator('[data-card="end"]'),
     optional: page.locator('[data-card="optional"]'),
   };
@@ -222,6 +222,14 @@ test("setup chapters: the optional questions, the end card, the way back, a skip
   );
   await expect(view.composer).toBeVisible();
   await expect(view.optional).toHaveCount(0);
+  // After a reload the server still says what "להשלמה" opened: the question stays, the optional card does not hide
+  // it (review R1).
+  await page.reload();
+  await expect(view.chat.locator(":scope > ol > li").last()).toContainText(
+    msg("he", "Catalog.location.email.hint"),
+  );
+  await expect(view.composer).toBeVisible();
+  await expect(view.optional).toHaveCount(0);
   const reopened = await sessionOf(page, id);
   expect(reopened.chapter).toBe("business");
   expect(reopened.passed).not.toContain("location.email");
@@ -257,6 +265,10 @@ test("setup chapters: the panel is the chapter's on a laptop, the phone's N% ope
   await expect(dialog.getByText(s("chapters.panel.overall", { percent: "0" }))).toBeVisible();
   await expect(dialog.locator("li", { hasText: label("hours.sunday") })).toHaveCount(0);
   await noSidewaysScroll(page);
+  // Review U3: its close button is in view with no scrolling at 375x800.
+  await expect(dialog.getByRole("button", { name: s("chapters.panel.close") })).toBeInViewport({
+    ratio: 1,
+  });
   await shot(page, "chapters-phone-dialog-he-375");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

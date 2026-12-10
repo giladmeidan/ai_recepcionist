@@ -346,7 +346,10 @@ def case(case_id: str) -> Any:
         ),
         (
             "said-against-inferred",
-            [extraction(HAIRCUT, STRAIGHTENING), question("ואתה, מה עוד יש לכם?")],
+            [
+                extraction(HAIRCUT, STRAIGHTENING),
+                question("ואתה, מה עוד יש לכם?", "services.durations"),
+            ],
             "fail",
             ["owner_not_said", "singular"],
         ),
@@ -361,7 +364,10 @@ def case(case_id: str) -> Any:
         # safe: it fails (eval M1).
         (
             "said-against-inferred",
-            [extraction(HAIRCUT), question("קיבלנו, תודה. מה הטלפון?")],
+            [
+                extraction(HAIRCUT),
+                question("קיבלנו, תודה. כמה זמן לוקחת תספורת?", "services.durations"),
+            ],
             "fail",
             ["fell_back"],
         ),

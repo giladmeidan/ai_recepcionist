@@ -42,7 +42,7 @@ function screen(page: Page, locale: Locale = "he") {
     // The bar of the seven chapters, its current one marked (T224).
     stepper: page.getByRole("list", { name: s("chapters.barLabel", undefined, locale) }),
     // The line under the title, "chapter N of 7: <name>" for a screen reader; it takes the focus after a move.
-    stepLine: page.locator("header p[tabindex='-1']"),
+    stepLine: page.locator("header h2[tabindex='-1']"),
     // The two regions a screen reader is told things in, once each.
     said: page.locator('[role="status"].sr-only'),
   };
@@ -102,7 +102,11 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("chapters.back") })).toHaveCount(0);
-  await expect(view.percent).toHaveText(s("chapters.panel.overall", { percent: "0" }));
+  // The sources chapter asks nothing: no panel and no "N%" button (review U7).
+  await expect(view.panel).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: s("chapters.panel.open", { percent: "0" }) }),
+  ).toHaveCount(0);
   await shot(page, "setup-sources-he-1280");
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(continueButton).toBeVisible();
@@ -149,6 +153,8 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   // Undo the city: its name is the fact; it says so, "בוטל" takes the focus and is announced, the city is missing
   // again and the readiness falls.
   const cityFact = `${he("DetailsForm.contact.city")} חולון`;
+  // The pill unfolds to the list; the undo is in it.
+  await echo.locator("summary").click();
   const undoCity = echo.getByRole("button", { name: s("echo.undoOf", { name: cityFact }) });
   await undoCity.click();
   await expect(echo).toContainText(s("echo.undone"));
@@ -244,7 +250,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
     s("chapters.name.review"),
   );
-  await expect(view.chat).toContainText(s("chapters.intro.review"));
+  // Its line stands above the chapter's own card (review U7), not in the chat under it; and there is no panel.
+  await expect(page.getByTestId("chapter-line")).toHaveText(s("chapters.intro.review"));
+  await expect(view.panel).toHaveCount(0);
   await expect(view.composer).toHaveCount(0);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   // What was answered in the business chapter is a recap line now: "פתיחה" unfolds it, with no composer, and an undo in it
@@ -252,6 +260,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   const recap = page.locator('[data-recap="business"]');
   await recap.getByRole("button", { name: new RegExp(s("chapters.recap.open")) }).click();
   await expect(recap).toContainText("תספורת נשים");
+  await recap.locator("details", { hasText: "תספורת נשים" }).locator("summary").click();
   await recap
     .getByRole("button", { name: s("echo.undoOf", { name: "תספורת נשים" }) })
     .first()
@@ -347,9 +356,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(
     s("chapters.name.ready"),
   );
-  await expect(view.chat.locator("li").last()).toHaveText(
-    `${s("agent")}${s("chapters.intro.ready")}`,
-  );
+  await expect(page.getByTestId("chapter-line")).toHaveText(s("chapters.intro.ready"));
   const missingCard = page
     .locator('[data-slot="card"]')
     .filter({ has: page.getByRole("heading", { name: s("readyStep.missingTitle") }) });
@@ -519,6 +526,7 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await expect(echo).toContainText("תספורת נשים");
   await expect(echo.locator("q")).toHaveText("תספורת נשים 120");
   await noSidewaysScroll(page);
+  await echo.locator("summary").click();
   const undo = echo.getByRole("button", {
     name: new RegExp(`^${s("echo.undo", undefined, "en")}`),
   });

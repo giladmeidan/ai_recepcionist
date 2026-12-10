@@ -424,9 +424,11 @@ def _has_sources_of(setup: Mapping[str, Any]) -> bool:
     return bool(setup.get("has_sources", False))
 
 
-# The chapters a case may play in: the ones that ask (`business` is where the owner's
-# answer on the sources step puts the session).
-DISCOVERY_CHAPTERS = frozenset(c.value for c in DISCOVERY)
+# The chapters a case may play in: the ones that ask, but `later`, which holds only what
+# the owner put off ("לא עכשיו"); no case seeds that, so it would have nothing to ask
+# (T224 review E4). `business` is where the owner's answer on the sources step puts the
+# session.
+DISCOVERY_CHAPTERS = frozenset(c.value for c in DISCOVERY if c != Chapter.LATER)
 
 
 def _chapter_of(setup: Mapping[str, Any]) -> str:

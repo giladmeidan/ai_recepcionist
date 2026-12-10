@@ -78,7 +78,7 @@ import {
 } from "./setup-parts";
 import type { UndoProblem } from "../business/undo-action";
 
-// The setup screen (T203): the stepper, the chat with the setup agent beside the Brain's panel, and the moves between
+// The setup screen (T203): the chapter header, the chat with the setup agent beside the Brain's panel, and the moves between
 // steps. What happens in the chat, step by step, is the reducer's (`setup/state.ts`); the send and the following of a
 // running turn are the playground's flows (`chat/flow.ts`); this file is the wiring. After every turn, undo, skip and
 // move the screen reads the session, the readiness and the interview again, so the panel is what the API says.
@@ -548,7 +548,7 @@ export function SetupScreen(props: SetupScreenProps) {
   );
 
   // A live region in the page from the start. Empty, its negative margin takes back the stack's gap above it, so the
-  // space under the stepper is one gap, not two (T221); filled, it holds the kit's danger Alert.
+  // space under the header is one gap, not two (T221); filled, it holds the kit's danger Alert.
   // On the sources step the one alert sits under its buttons (U1), where the owner just clicked; elsewhere above the step.
   const alertRegion = (className: string) => (
     <div role="alert" ref={alertEl} className={className}>
