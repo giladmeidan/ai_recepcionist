@@ -192,7 +192,7 @@ def test_a_panel_that_is_not_exactly_a_kind_and_extras_is_refused(
         "a_string": "'\"multi\"'::jsonb",
         "json_null": "'null'::jsonb",
     }
-    cases = {
+    cases: dict[str, tuple[str, str | None]] = {
         name: (with_panel(migrated, value)[0], "23514") for name, value in bad.items()
     }
     run(migrated, cases)
