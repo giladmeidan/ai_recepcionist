@@ -99,13 +99,46 @@ Steps 1-3 built; step 4 (T301 merged in) is not mine. Commits: `a6bc1705` API ga
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+### Code — `reviewer` (commit 000fd957)
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| R1 | major | `snapshots/changes.py:65-71`, `publish-changes.tsx:21-41` | Changes table shows raw codes (`topic: parking`, English field names) and Python reprs of lists of objects (T301's `handoff_rules`) | |
+| R2 | major | `test_demo_salon.py` | AC10 (demo-proposals then publish is refused naming the conflicts) untested and unverified | step 4 |
+| R3 | minor | `test_publish_view.py:382-444` | AC6: no test that open conversations keep their version after restore | |
+| R4 | minor | `test_snapshots.py:926-969` | A waiting publish re-checking gates (not only the hash) untested | |
+| R5 | minor | `service.py:418-441` | `_history` repeats `pick_versions` | |
+| R6 | minor | `BEFORE_PILOT.md:144-147` | "Publishing what the owner saw" entry still listed though T307 takes it in | |
+| R7 | minor | `publish-gates.tsx:56-64` | `document_too_large` has no link to where it is fixed | |
 
-Verdict:
+Verdict: changes needed.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 | minor | `snapshots/service.py:90-99` | Publish/rollback/live responses carry `published_by` (another member's user id) | |
+| S2 | minor | `test_publish_view.py:264-278` | Role test omits `operator` | |
+
+Notes, no action: gate inputs read across several statements (S3); RLS on snapshots is membership-only, Data API off (S4, pre-existing); the tick is UI-only, the server binds `approved_hash` (S5). Verdict: ready.
+
+### Tests — `qa-reviewer`
+
+Q1 = R3, Q2 = R2, Q3 = R4 (minors). Q4 minor: no test that resolving a conflict unblocks publish. Q5 minor: rollback version upper bound, 63/65-char hash, role check before hash (`NOT_THE_DRAFT` as admin gives 403), `history_truncated` true. Verdict: ready.
+
+### Screens — `ux-reviewer` (screenshots and code; not run live)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | `publish-changes.tsx:82`, `version-history.tsx:91` | At 390 px before/after and restore are off-screen; stacked cards below `sm` | |
+| U2 | major | `publish-panel.tsx:139-146`, `playground-never-published.tsx` | "שיחת ניסיון" before a first publish loops publish → playground → Brain → publish; tooltip promises a draft test | |
+| U3 | minor | `publish-panel.tsx:121-125` | Approval checkbox centred (`justify-start`) | |
+| U4 | minor | same two tables | Scroll regions not keyboard/SR friendly; reuse the `FactsTable` wrapper | |
+| U5 | minor | `publish-changes.tsx:46`, `publish-panel.tsx:132` | "—" announces nothing; disabled reason not tied by `aria-describedby`, error colour | |
+| U6 | minor | `publish-gates.tsx:20` | 16-item missing-facts list; first 6-8 and "ועוד N" | |
+| U7 | minor | dashboard, setup ready chapter | "ready to publish" wording while gates may block | owner wording |
+
+Notes for the owner's wording: `ownerOnly` plural, "אמרתם שאין:" inside a passed gate, English "by them", prices without currency, restore dialog focus. Verdict: changes needed.
 
 ---
 
