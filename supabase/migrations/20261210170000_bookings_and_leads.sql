@@ -37,6 +37,10 @@
 --    there would leave an event with no booking; the real adapter (T303) decides how to
 --    claim a slot first (ADR-030).
 --
+-- Nothing is granted to `anon`, `service_role` or `aibos_job`: a job never reads or writes
+-- either table (like the conversation tables they hang off, which the job-role tests also
+-- leave out of a baseline database, so this file is left out with them).
+--
 -- Nothing here is cluster-wide: no role, no membership, no database-level statement.
 
 create table public.bookings (
