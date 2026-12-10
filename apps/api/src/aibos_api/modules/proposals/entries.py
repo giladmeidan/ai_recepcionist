@@ -24,6 +24,7 @@ KEY_FIELDS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.POLICY: ("topic",),
     EntryKind.FAQ: ("question",),
     EntryKind.PREFERENCES: (),
+    EntryKind.CONFIGURATION: (),
 }
 
 

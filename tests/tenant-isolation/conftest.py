@@ -369,6 +369,9 @@ FAQ_INSERT = (
     "values (:business, 'q', 'a')"
 )
 PREFERENCES_INSERT = "insert into public.preferences (business_id) values (:business)"
+CONFIGURATION_INSERT = (
+    "insert into public.receptionist_configuration (business_id) values (:business)"
+)
 # `published_by` defaults to the caller (auth.uid()), so a user names no column for it;
 # `postgres` has no caller, so the seeds name it.
 SNAPSHOT_COLUMNS = (
@@ -698,6 +701,17 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         owning(PREFERENCES_INSERT),
         seed_row=seeded(
             "insert into public.preferences (business_id) values ('{business}')"
+        ),
+        grants=ALL_FOUR,
+    ),
+    IsolationEntry(
+        "public.receptionist_configuration",
+        "business_id",
+        forging(CONFIGURATION_INSERT),
+        owning(CONFIGURATION_INSERT),
+        seed_row=seeded(
+            "insert into public.receptionist_configuration (business_id) "
+            "values ('{business}')"
         ),
         grants=ALL_FOUR,
     ),

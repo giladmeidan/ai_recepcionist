@@ -65,6 +65,16 @@
             "title": "Business Id",
             "type": "string"
           },
+          "configuration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigurationEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "employees": {
             "items": {
               "$ref": "#/components/schemas/EmployeeEntry"
@@ -516,6 +526,109 @@
         "title": "Confidence",
         "type": "string"
       },
+      "ConfigurationData": {
+        "additionalProperties": false,
+        "description": "What the receptionist may do and when she hands over (T301). One row per\nbusiness. Every field has the default of \"the owner has not chosen\" (Q4): taking a\nmessage and handing off on, booking, leads and upselling off, outside hours as\nusual. `take_message` can only be true: it is the fallback of every refusal and\nfailure and cannot be switched off (`Literal[True]`, and a check in the database).\nHandoff rules: one per condition, at most 10.",
+        "properties": {
+          "book": {
+            "default": false,
+            "title": "Book",
+            "type": "boolean"
+          },
+          "capture_lead": {
+            "default": false,
+            "title": "Capture Lead",
+            "type": "boolean"
+          },
+          "handoff": {
+            "default": true,
+            "title": "Handoff",
+            "type": "boolean"
+          },
+          "handoff_rules": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffRule"
+            },
+            "maxItems": 10,
+            "title": "Handoff Rules",
+            "type": "array"
+          },
+          "outside_hours": {
+            "$ref": "#/components/schemas/OutsideHours",
+            "default": "as_usual"
+          },
+          "take_message": {
+            "const": true,
+            "default": true,
+            "title": "Take Message",
+            "type": "boolean"
+          },
+          "upselling": {
+            "default": false,
+            "title": "Upselling",
+            "type": "boolean"
+          }
+        },
+        "title": "ConfigurationData",
+        "type": "object"
+      },
+      "ConfigurationEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "default": false,
+            "title": "Book",
+            "type": "boolean"
+          },
+          "capture_lead": {
+            "default": false,
+            "title": "Capture Lead",
+            "type": "boolean"
+          },
+          "handoff": {
+            "default": true,
+            "title": "Handoff",
+            "type": "boolean"
+          },
+          "handoff_rules": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffRule"
+            },
+            "maxItems": 10,
+            "title": "Handoff Rules",
+            "type": "array"
+          },
+          "outside_hours": {
+            "$ref": "#/components/schemas/OutsideHours",
+            "default": "as_usual"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "take_message": {
+            "const": true,
+            "default": true,
+            "title": "Take Message",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "upselling": {
+            "default": false,
+            "title": "Upselling",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source",
+          "updated_at"
+        ],
+        "title": "ConfigurationEntry",
+        "type": "object"
+      },
       "ConversationStart": {
         "additionalProperties": false,
         "properties": {
@@ -840,7 +953,8 @@
           "employee",
           "policy",
           "faq",
-          "preferences"
+          "preferences",
+          "configuration"
         ],
         "title": "EntryKind",
         "type": "string"
@@ -1177,6 +1291,34 @@
           "total"
         ],
         "title": "GroupReadiness",
+        "type": "object"
+      },
+      "HandoffCondition": {
+        "description": "When a typed handoff rule applies: a closed list, one rule per condition (also\nchecked by the migration).",
+        "enum": [
+          "asks_for_person",
+          "complaint",
+          "unknown_answer",
+          "booking_failed"
+        ],
+        "title": "HandoffCondition",
+        "type": "string"
+      },
+      "HandoffRule": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RuleAction"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/HandoffCondition"
+          }
+        },
+        "required": [
+          "condition",
+          "action"
+        ],
+        "title": "HandoffRule",
         "type": "object"
       },
       "HealthResponse": {
@@ -2431,7 +2573,7 @@
             "title": "Entry Id"
           },
           "kind": {
-            "$ref": "#/components/schemas/EntryKind"
+            "$ref": "#/components/schemas/ReviewKind"
           },
           "proposal_id": {
             "format": "uuid",
@@ -2525,6 +2667,15 @@
         ],
         "title": "Origin",
         "type": "object"
+      },
+      "OutsideHours": {
+        "description": "What she does when the business is closed: answer as usual (booking takes the\nnext free slot), or only take a message. The list is also a check in the\nmigration `receptionist_configuration`.",
+        "enum": [
+          "as_usual",
+          "message_only"
+        ],
+        "title": "OutsideHours",
+        "type": "string"
       },
       "OwnerChangeView": {
         "additionalProperties": false,
@@ -3318,7 +3469,7 @@
             "title": "Entry Id"
           },
           "kind": {
-            "$ref": "#/components/schemas/EntryKind"
+            "$ref": "#/components/schemas/ReviewKind"
           },
           "quote": {
             "anyOf": [
@@ -3381,7 +3532,7 @@
           "kind": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EntryKind"
+                "$ref": "#/components/schemas/ReviewKind"
               },
               {
                 "type": "null"
@@ -3424,6 +3575,20 @@
         "title": "ReplyLength",
         "type": "string"
       },
+      "ReviewKind": {
+        "description": "The kinds a suggestion, an origin or the setup interview can be about:\n`EntryKind` without `OWNER_ONLY`. A wire model that can never hold the\nconfiguration says so with this type, so the screens' types leave it out too (a\ntest keeps the two lists the same).",
+        "enum": [
+          "location",
+          "hours",
+          "service",
+          "employee",
+          "policy",
+          "faq",
+          "preferences"
+        ],
+        "title": "ReviewKind",
+        "type": "string"
+      },
       "Role": {
         "description": "The same four strings as the `business_members.role` check constraint.",
         "enum": [
@@ -3433,6 +3598,15 @@
           "viewer"
         ],
         "title": "Role",
+        "type": "string"
+      },
+      "RuleAction": {
+        "description": "What a handoff rule does: hand the conversation to a person, or take a\nmessage.",
+        "enum": [
+          "hand_off",
+          "take_message"
+        ],
+        "title": "RuleAction",
         "type": "string"
       },
       "SendMessageRequest": {
@@ -6207,6 +6381,115 @@
           }
         ],
         "summary": "Undo Brain Change",
+        "tags": [
+          "brain"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/brain/configuration": {
+      "put": {
+        "description": "Create or replace what the receptionist may do and when she hands over (T301).\nOwner and administrator. One change, with an undo.",
+        "operationId": "save_configuration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Configuration",
         "tags": [
           "brain"
         ]

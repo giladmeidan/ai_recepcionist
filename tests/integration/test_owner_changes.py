@@ -24,7 +24,12 @@ from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts
 from sqlalchemy.exc import IntegrityError
 
-from tests.integration.test_brain import BRAIN_TABLES, scope, sessions
+from tests.integration.test_brain import (
+    BRAIN_TABLES,
+    CONFIGURATION_TABLE,
+    scope,
+    sessions,
+)
 from tests.integration.test_brain_routes import (
     Json,
     Salon,
@@ -119,7 +124,7 @@ def newest_change(salon: Salon) -> str:
 
 def everything(salon: Salon) -> Any:
     """All that a save or an undo may write."""
-    tables = (*BRAIN_TABLES, "proposals")
+    tables = (*BRAIN_TABLES, CONFIGURATION_TABLE, "proposals")
     return [salon.rows(table) for table in tables], salon.events()
 
 
