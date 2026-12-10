@@ -262,6 +262,9 @@ All questions stayed inside their chapter; no question about hours in the busine
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #124 (built in steps 1→4 on one branch; one review round, 7 majors fixed; verifier 13/13; criterion 14 paid: measured 63/63, suite fallback rule failed on `hedge-not-recorded`, handed to T225 by the orchestrator).
+- Paid: recording $0.0019 + eval $0.0268 + rerun $0.0016 + verifier rehearsal $0.0016 = **$0.0319**, all Haiku.
+- `BEFORE_PILOT.md`: taken out T223's "להשלמה" label-in-name (fixed, U2); T216's `Dialog` check narrowed to ConfirmDialog (T224's e2e covers `Dialog`); T223's unused-keys entry re-triggered and extended with T224's.
+- Docs: design README (Setup as built), runbooks `setup-agent.md`, `demo-phase-2.md`, product plan §8.1, ADR-025 amendment, spec §3.4 note, `docs/architecture/overview.md` onboarding row, `docs/process/testing.md` (`throwaway_run.py --cmd` for an eval on a throwaway database).
+- Proposed handoff line: "T224 merged (#124): setup in chapters; the T224 migration must be on the shared stack (`make up` after pulling main) before `make start` or `make eval`. T225 next; its brief carries the hedged-turn ask line and `hedge-not-recorded` 3/3."
+- Open for the owner: the Hebrew drafts (Strings table and build log "Open for the owner"), `later`'s unnumbered header, D1–D4.

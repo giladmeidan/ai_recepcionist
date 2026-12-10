@@ -42,10 +42,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
-- **T216** `ui` · *the first task that uses `Dialog` or `ConfirmDialog` (T217 to T220)*
+- **T216** `ui` · *the first task that uses `ConfirmDialog` (T224 took the `Dialog` part)*
 
-  A Playwright check of the kit's dialog: `showModal`, Escape calls `onClose`, a busy ConfirmDialog ignores Escape,
-  and the focus returns to the opener (T216 review R2, R3; node tests cannot run them).
+  A Playwright check that a busy ConfirmDialog ignores Escape (T216 review R2, R3; node tests cannot run it). The
+  kit `Dialog`'s check (`showModal`, Escape calls `onClose`, focus back on the opener) is in T224's e2e.
 
 - **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
 
@@ -143,15 +143,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
   (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
 
-- **T223** `ui` · *T224 (it reworks the setup's copy and chapters)*
+- **T223, T224** `ui` · *the first setup task whose brief allows removing keys from `messages/{he,en}.json`*
 
-  Remove the locale keys T223 left unused: `Setup.steps.preferences`, `Setup.stepText.{preferences,sources}` and
-  `Catalog.setup.sources.*` (kept because `messages/{he,en}.json` was shared with T226 and only took added keys).
-
-- **T223** `ui` · *T224 ("להשלמה" asks the clicked item)*
-
-  The ready step's "להשלמה" buttons name the item only in an `aria-label`; the English label ("Complete with the setup
-  agent: {item}") does not contain the visible "Complete them with the setup agent" (label in name, WCAG 2.5.3).
+  Remove the locale keys T223 and T224 left unused: `Setup.steps.preferences`, `Setup.stepText.{preferences,sources}`,
+  `Catalog.setup.sources.*`, and those T224 stopped using when it replaced the stepper, "לשלב הבא" and the readiness
+  panel (e.g. `Setup.writing`; check each with a usage search). Both tasks took added keys only, because
+  `messages/{he,en}.json` was shared.
 
 ## Before the pilot
 
