@@ -95,8 +95,10 @@ TURNS: dict[str, tuple[str, ...]] = {
 # `interview-extract-v6`): 8 real Haiku calls, $0.0019, 2026-12-09. T224 changed the
 # candidates the question is asked from (the session's chapter, and the script moves to
 # `policies` before "אין מקדמה"): the cassette is deleted and pending until it is
-# recorded again (`make record-interview`, the orchestrator's go).
-PENDING_RECORDING: frozenset[str] = frozenset()
+# recorded again (`make record-interview`, the orchestrator's go). T225 changed both
+# requests again (`interview-ask-v8`, `Asked.panel`, panel notes on the candidate
+# lines): deleted and pending until the orchestrator records it after the fix pass.
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -311,7 +313,8 @@ def fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:
 
 
 def question(asks: str, text: str) -> httpx2.Response:
-    return streamed(json.dumps({"asks": asks, "text": text}, ensure_ascii=False))
+    body = {"asks": asks, "text": text, "panel": None}
+    return streamed(json.dumps(body, ensure_ascii=False))
 
 
 def hand_built_answers() -> list[httpx2.Response]:

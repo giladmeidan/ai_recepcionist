@@ -60,7 +60,8 @@ def street() -> ScriptItem:
 def question(
     text: str = "איך מגיעים אליכם?", asks: str = "location.city"
 ) -> ScriptItem:
-    return scripted_reply(json.dumps({"asks": asks, "text": text}, ensure_ascii=False))
+    body = {"asks": asks, "text": text, "panel": None}
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
 def fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:

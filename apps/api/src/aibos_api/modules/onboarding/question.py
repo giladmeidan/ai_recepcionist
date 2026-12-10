@@ -14,29 +14,73 @@ The rules, in order:
 - a failed turn changes nothing: the question is the one that turn was answering;
 - else (no reply yet, a skip or a move since, the asked requirement answered or gone
   from the chapter): the chapter's FIRST candidate, with no text.
+
+THE PANEL (T225, P3 to P5) is part of the question the screen draws, built here from the
+catalog and the Brain, never by the model: the model's question has the panel code kept
+for it (none when the model turned it off or code dropped it; the catalog's does not
+come back); a question with no text of the model's (a hint) has the catalog's, with no
+extras; no question, no panel. A `week` is filled from the Brain's weekday hours, a
+`services` panel from the services that lack the value asked.
 """
 
 import datetime
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.onboarding.prompts import TOPICS
+from aibos_api.modules.brain.catalog import PanelKind, PanelOption, salon_catalog
+from aibos_api.modules.brain.models import Brain
+from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.onboarding.prompts import TOPICS, PanelOut
 from aibos_api.modules.onboarding.sessions import changed_at, get_session
 from aibos_api.modules.onboarding.status import candidates_of, read_coverage, read_focus
 
 
-class OpenQuestion(BaseModel):
-    """`requirement`: a catalog id. `text`: the reply's words when
-    the question is the model's; null when the screen shows the catalog's hint."""
-
+class _View(BaseModel):
     model_config = ConfigDict(frozen=True)
+
+
+class WeekRow(_View):
+    """One weekday of a `week` panel, from the Brain's weekly hours: `unset` is a day
+    nobody described (never "closed")."""
+
+    weekday: int
+    state: Literal["open", "closed", "unset"]
+    opens_at: str | None = None
+    closes_at: str | None = None
+
+
+class ServiceRow(_View):
+    """One row of a `services` panel. `name` is the service the row is about (shown as
+    text) when the Brain has it; null for a row the owner fills in."""
+
+    name: str | None
+
+
+class PanelView(_View):
+    """The answer panel the screen draws under the question. `options`: the catalog's
+    (ids and detail fields; the labels are the web app's text). `extra_options`: the
+    model's kept names, for a `multi`. `week` and `services` only for those kinds."""
+
+    kind: PanelKind
+    options: list[PanelOption]
+    extra_options: list[str]
+    week: list[WeekRow] | None = None
+    services: list[ServiceRow] | None = None
+
+
+class OpenQuestion(_View):
+    """`requirement`: a catalog id. `text`: the reply's words when
+    the question is the model's; null when the screen shows the catalog's hint.
+    `panel`: see the module docstring."""
 
     requirement: str
     text: str | None
+    panel: PanelView | None = None
 
 
 @dataclass(frozen=True)
@@ -44,14 +88,92 @@ class LastReply:
     asked: str | None
     body: str | None
     at: datetime.datetime
+    panel: PanelOut | None = None
+
+
+MAX_SERVICE_ROWS = 6
+
+
+def _week(brain: Brain | None) -> list[WeekRow]:
+    days = {} if brain is None else {h.weekday: h for h in reversed(brain.hours)}
+    rows: list[WeekRow] = []
+    for weekday in range(7):
+        found = days.get(weekday)
+        if found is None:
+            rows.append(WeekRow(weekday=weekday, state="unset"))
+        elif found.is_closed:
+            rows.append(WeekRow(weekday=weekday, state="closed"))
+        else:
+            rows.append(
+                WeekRow(
+                    weekday=weekday,
+                    state="open",
+                    opens_at=found.opens_at,
+                    closes_at=found.closes_at,
+                )
+            )
+    return rows
+
+
+def _service_rows(requirement: str, brain: Brain | None) -> list[ServiceRow]:
+    if requirement == "services.any":
+        return [ServiceRow(name=None)]
+    services = [] if brain is None else brain.services
+    if requirement == "services.prices":
+        lacking = [s for s in services if s.price_kind is None]
+    else:
+        lacking = [s for s in services if s.duration_minutes is None]
+    return [ServiceRow(name=s.name) for s in lacking[:MAX_SERVICE_ROWS]]
+
+
+def panel_view(
+    requirement: str,
+    brain: Brain | None,
+    stored: PanelOut | None,
+    models_own: bool,
+) -> PanelView | None:
+    """The panel of one question. `models_own`: the question is the model's (its stored
+    panel is the one drawn, and only if it is still the catalog's kind); otherwise the
+    catalog's, with no extras."""
+    spec = next(
+        (r.panel for r in salon_catalog().requirements if r.id == requirement), None
+    )
+    if spec is None:
+        return None
+    extras: list[str] = []
+    if models_own:
+        if stored is None or stored.kind != spec.kind.value:
+            return None
+        extras = list(stored.extra_options)
+    return PanelView(
+        kind=spec.kind,
+        options=list(spec.options),
+        extra_options=extras,
+        week=_week(brain) if spec.kind == PanelKind.WEEK else None,
+        services=(
+            _service_rows(requirement, brain)
+            if spec.kind == PanelKind.SERVICES
+            else None
+        ),
+    )
+
+
+def needs_brain(requirement: str) -> bool:
+    """Whether the panel of this requirement is filled from the Brain."""
+    spec = next(
+        (r.panel for r in salon_catalog().requirements if r.id == requirement), None
+    )
+    return spec is not None and spec.kind in (PanelKind.WEEK, PanelKind.SERVICES)
 
 
 def open_question(
     last: LastReply | None,
     candidates: Sequence[str],
     session_changed_at: datetime.datetime | None,
+    brain: Brain | None = None,
 ) -> OpenQuestion | None:
-    """See the module docstring. `candidates`: the step's, ranked, all of them."""
+    """See the module docstring. `candidates`: the step's, ranked, all of them.
+    `brain`: what a `week` or `services` panel is filled from."""
     if not candidates:
         return None
     stands = (
@@ -60,21 +182,42 @@ def open_question(
         and (session_changed_at is None or session_changed_at <= last.at)
     )
     if last is not None and stands:
-        return OpenQuestion(requirement=str(last.asked), text=last.body)
-    return OpenQuestion(requirement=candidates[0], text=None)
+        requirement = str(last.asked)
+        return OpenQuestion(
+            requirement=requirement,
+            text=last.body,
+            panel=panel_view(requirement, brain, last.panel, last.body is not None),
+        )
+    return OpenQuestion(
+        requirement=candidates[0],
+        text=None,
+        panel=panel_view(candidates[0], brain, None, False),
+    )
 
 
 async def read_open_question(
-    session: AsyncSession, business_id: uuid.UUID, last: LastReply | None
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    last: LastReply | None,
+    *,
+    panel: bool = True,
 ) -> OpenQuestion | None:
-    """The open question of the business now, given its last reply. Any member."""
+    """The open question of the business now, given its last reply. Any member.
+    `panel=False` leaves the panel out (the extraction needs only the words)."""
     found = await read_coverage(session, business_id)
     setup = await get_session(session, business_id)
     focus = await read_focus(session, business_id, setup)
     picks = candidates_of(found.candidates, setup, None, focus=focus)
-    return open_question(
-        last, [p.id for p in picks], await changed_at(session, business_id)
-    )
+    changed = await changed_at(session, business_id)
+    ids = [p.id for p in picks]
+    question = open_question(last, ids, changed)
+    if question is None:
+        return None
+    if not panel:
+        return question.model_copy(update={"panel": None})
+    if question.panel is not None and needs_brain(question.requirement):
+        return open_question(last, ids, changed, await read_brain(session, business_id))
+    return question
 
 
 def prompt_line(question: OpenQuestion | None) -> str | None:

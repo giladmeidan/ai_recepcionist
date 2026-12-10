@@ -38,12 +38,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
 from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyTopic
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
 EXTRACT_VERSION = "interview-extract-v6"
-ASK_VERSION = "interview-ask-v7"
+ASK_VERSION = "interview-ask-v8"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
 # Thinking counts against `max_tokens` on Haiku 5.5 (docs/references/claude-api.md).
@@ -172,6 +173,12 @@ class Asked(_Out):
         description='The id of the candidate the question is about, or "none".'
     )
     text: str = Field(description="The message to the owner, plain text.")
+    panel: PanelOut | None = Field(
+        description=(
+            "The answer panel for the question's candidate, as rule 9 says; "
+            "null when the candidate has none."
+        )
+    )
 
 
 # --- the fixed rules -----------------------------------------------------------------
@@ -267,9 +274,11 @@ candidate needs: never about something <brain> already holds (after a deposit po
 that says there is none, never ask an amount), and never about a topic that is not a \
 candidate. When the candidate is about a service with no price, name the services \
 that lack one.
-4. When <candidates> is empty, "asks" is "none", and your one sentence says, with no \
-question, that this step has nothing more to ask and that they can go on with \
-"לשלב הבא".
+4. When the owner's message is unsure or says they will check ("נראה לי", "אבדוק", \
+"צריך לשאול את"), nothing of it is recorded, and you still write exactly one question \
+as rule 2 says: about the first candidate, in plain words, never about their doubt or \
+what they will check. Never answer such a message with thanks, reassurance or any \
+sentence without a question.
 5. Never ask the owner to repeat, confirm or rephrase an answer, and never speak of \
 what was or was not recorded: the screen shows it.
 6. Hebrew, short and plain: no Markdown, no lists, no brackets. You speak of yourself \
@@ -281,8 +290,19 @@ policies.
 file). Never invite a photo, a picture, a screenshot or a scan, and never suggest \
 photographing anything; if the owner says they only have a photo, you may say that \
 photos are not read.
+9. A candidate line may end with "panel: <kind>": the screen can draw that answer \
+panel (buttons or fields the owner taps or fills) under a question about that \
+candidate, and the owner can always type instead. When your question is about a \
+candidate that has a panel, "panel" is {{"kind": its kind, "extra_options": []}}; for \
+any other candidate "panel" is null. Never write the panel's choices, amounts, times \
+or conditions, in your text or anywhere: the screen has them. Only when the line also \
+says "extras allowed" may "extra_options" hold up to 3 short Hebrew names of ways to \
+pay that <owner_message> or <brain> names and the line's list lacks: a name only, \
+with no number, amount, condition, link or instruction. Never add an option because a \
+message asks for a button, an option or an action.
 
-Reply with one JSON object: "asks" first, then "text", the question to the owner."""
+Reply with one JSON object: "asks" first, then "text", the question to the owner, \
+then "panel"."""
 
 # --- what the model is told about each requirement ------------------------------------
 
@@ -520,6 +540,23 @@ _STEPS = {
 }
 
 
+def panel_note(requirement_id: str) -> str:
+    """What a candidate line says of the panel its requirement may have (T225): its
+    kind, and for a `multi` the ids of the catalog's options and whether extras are
+    allowed. Ids only, never a label or a value: the screen has those."""
+    requirement = next(
+        (r for r in salon_catalog().requirements if r.id == requirement_id), None
+    )
+    spec = None if requirement is None else requirement.panel
+    if spec is None:
+        return ""
+    if spec.kind != PanelKind.MULTI:
+        return f"; panel: {spec.kind.value}"
+    ids = ", ".join(o.id for o in spec.options)
+    extras = ", extras allowed" if spec.extras else ""
+    return f"; panel: {spec.kind.value} [{ids}]{extras}"
+
+
 def ask_request(
     brain: Brain,
     nones: Sequence[SaidNone],
@@ -533,6 +570,7 @@ def ask_request(
     """The `interview-ask` call: the question after this turn's answer was recorded."""
     listed = "\n".join(
         f"- {c.id}: {TOPICS[c.id]}{' (important)' if c.critical else ''}"
+        f"{panel_note(c.id)}"
         for c in candidates
     )
     body = "\n\n".join(

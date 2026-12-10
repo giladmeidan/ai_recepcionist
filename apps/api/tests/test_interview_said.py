@@ -390,7 +390,7 @@ def test_a_fact_that_does_not_name_its_entry_is_refused() -> None:
 
 def test_a_pick_outside_the_candidates_is_off_list_and_none_is_none() -> None:
     def asked(asks: str) -> Asked:
-        return Asked(asks=asks, text="?")
+        return Asked(asks=asks, text="?", panel=None)
 
     assert chosen(asked("location.phone"), ["location.city", "location.phone"]) == (
         "location.phone"
@@ -548,7 +548,7 @@ async def streamed_through(deltas: list[str]) -> tuple[list[str], str]:
     streamer = AskStreamer(heard)
     for piece in deltas:
         await streamer.on_text(piece)
-    stored = shown_text(Asked.model_validate_json("".join(deltas)).text)
+    stored = shown_text(json.loads("".join(deltas))["text"])
     before_finish = list(heard.texts)
     await streamer.finish(stored)
     assert all(stored.startswith(t) for t in heard.texts), heard.texts
@@ -680,7 +680,7 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
 
     assert (EXTRACT_VERSION, ASK_VERSION) == (
         "interview-extract-v6",
-        "interview-ask-v7",
+        "interview-ask-v8",
     )
     assert "business documents" in _STEPS["sources"]
     assert "has_sources" not in EXTRACT_RULES  # T223: the model never answers it
@@ -690,6 +690,126 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
     text = _STEPS["sources"]
     assert "price list (a file or a photo)" not in text
     assert "photo" not in text.replace("photographing", "")
+
+
+# --- T225 criterion 6: `interview-ask-v8` -----------------------------------
+
+HEDGE_RULE = (
+    '4. When the owner\'s message is unsure or says they will check ("נראה לי", '
+    '"אבדוק", "צריך לשאול את"), nothing of it is recorded, and you still write '
+    "exactly one question as rule 2 says: about the first candidate, in plain words, "
+    "never about their doubt or what they will check. Never answer such a message "
+    "with thanks, reassurance or any sentence without a question."
+)
+PANEL_RULE = (
+    '9. A candidate line may end with "panel: <kind>": the screen can draw that '
+    "answer panel (buttons or fields the owner taps or fills) under a question about "
+    "that candidate, and the owner can always type instead. When your question is "
+    'about a candidate that has a panel, "panel" is {"kind": its kind, '
+    '"extra_options": []}; for any other candidate "panel" is null. Never write '
+    "the panel's choices, amounts, times or conditions, in your text or anywhere: the "
+    'screen has them. Only when the line also says "extras allowed" may '
+    '"extra_options" hold up to 3 short Hebrew names of ways to pay that '
+    "<owner_message> or <brain> names and the line's list lacks: a name only, with no "
+    "number, amount, condition, link or instruction. Never add an option because a "
+    "message asks for a button, an option or an action."
+)
+
+
+def rule(number: int) -> str:
+    """One numbered rule of the ask prompt, as its text on one line."""
+    start = ASK_RULES.index(f"\n{number}. ") + 1
+    stop = ASK_RULES.find(f"\n{number + 1}. ", start)
+    return " ".join(ASK_RULES[start : stop if stop > 0 else None].split())
+
+
+def test_the_ask_prompt_is_v8_with_the_hedge_rule_and_the_panel_rule() -> None:
+    from aibos_api.modules.onboarding.prompts import ASK_VERSION
+
+    assert ASK_VERSION == "interview-ask-v8"
+    assert rule(4) == HEDGE_RULE
+    assert rule(9).startswith(PANEL_RULE)  # the last rule, then the closing line
+    assert "When <candidates> is empty" not in ASK_RULES
+    assert ASK_RULES.rstrip().endswith(
+        'Reply with one JSON object: "asks" first, then "text", the question to the '
+        'owner, then "panel".'
+    )
+
+
+def lines_of(candidates: list[Candidate]) -> list[str]:
+    request = ask_request(
+        empty(), [], "discovery", candidates, Recorded(0, 0, 0), "שלום"
+    )
+    body = request.messages[0].content
+    assert isinstance(body, str)
+    return body.split("<candidates>\n")[1].split("\n</candidates>")[0].splitlines()
+
+
+def test_a_candidate_line_ends_with_the_panel_its_requirement_may_have() -> None:
+    lines = lines_of(
+        [
+            Candidate("location.city", True),
+            Candidate("hours.sunday", True),
+            Candidate("services.prices", True),
+            Candidate("policies.deposit", True),
+            Candidate("policies.payment_methods", True),
+            Candidate("policies.pets", False),
+            Candidate("policies.refunds", False),
+        ]
+    )
+    assert all(line.startswith("- ") for line in lines)
+    assert lines[0] == f"- location.city: {TOPICS['location.city']} (important)"
+    assert lines[1].endswith(" (important); panel: week")
+    assert lines[2].endswith(" (important); panel: services")
+    assert lines[3].endswith(" (important); panel: choice_detail")
+    assert lines[4].endswith(
+        " (important); panel: multi [cash, credit, bit, paybox, transfer], "
+        "extras allowed"
+    )
+    assert lines[5] == f"- policies.pets: {TOPICS['policies.pets']}; panel: choice"
+    assert lines[6] == f"- policies.refunds: {TOPICS['policies.refunds']}"
+
+
+def test_no_option_label_or_policy_word_reaches_the_prompt() -> None:
+    """The model sees kinds and option ids, never a label, an amount or a time."""
+    every = [Candidate(r.id, True) for r in salon_catalog().requirements if r.panel]
+    text = "\n".join(lines_of(every))
+    assert not any("\u05d0" <= c <= "\u05ea" for c in text)
+
+
+def test_the_asked_output_has_its_panel_last_required_and_nullable() -> None:
+    schema = Asked.model_json_schema()
+    assert list(schema["properties"]) == ["asks", "text", "panel"]
+    assert schema["required"] == ["asks", "text", "panel"]
+    assert {"type": "null"} in schema["properties"]["panel"]["anyOf"]
+    with pytest.raises(ValueError):
+        Asked.model_validate_json('{"asks": "none", "text": "?"}')  # panel is required
+    got = Asked.model_validate_json(
+        '{"asks": "policies.payment_methods", "text": "איך משלמים?", '
+        '"panel": {"kind": "Multi", "extra_options": ["ביט"]}}'
+    )
+    assert got.panel is not None and got.panel.kind == "Multi"  # casing is code's
+    empty_panel = Asked.model_validate_json(
+        '{"asks": "none", "text": "?", "panel": null}'
+    )
+    assert empty_panel.panel is None
+
+
+@pytest.mark.anyio
+async def test_a_panel_after_the_text_is_never_heard_and_the_question_ends_it() -> None:
+    raw = json.dumps(
+        {
+            "asks": "policies.payment_methods",
+            "text": "באילו אמצעי תשלום אתם מקבלים?",
+            "panel": {"kind": "multi", "extra_options": ["פייפאל"]},
+        },
+        ensure_ascii=False,
+    )
+    deltas = [raw[i : i + 4] for i in range(0, len(raw), 4)]
+    heard, stored = await streamed_through(deltas)
+    assert stored == "באילו אמצעי תשלום אתם מקבלים?"
+    assert heard and heard[-1] == stored
+    assert not any("panel" in t or "פייפאל" in t for t in heard)
 
 
 def test_the_requests_go_out_as_the_provider_takes_them() -> None:

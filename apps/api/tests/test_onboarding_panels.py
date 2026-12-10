@@ -2,8 +2,13 @@
 A case per category of P7 and per form of the action words; the panel-level drops and
 their codes of P8; five good extras keep three."""
 
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
 import pytest
-from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
+from aibos_api.modules.brain.models import Brain, HoursEntry, ServiceEntry
 from aibos_api.modules.onboarding.panels import (
     EXTRAS_NOT_ALLOWED,
     NO_PANEL,
@@ -15,6 +20,7 @@ from aibos_api.modules.onboarding.panels import (
     has_action_word,
 )
 from aibos_api.modules.onboarding.prompts import PanelOut
+from aibos_api.modules.onboarding.question import LastReply, OpenQuestion, open_question
 
 
 def panel(kind: str, *extras: str) -> PanelOut:
@@ -228,3 +234,154 @@ def test_a_repeated_extra_is_kept_once_and_kept_extras_are_normalised() -> None:
 def test_good_extras_alone_have_no_code() -> None:
     assert accept(panel("multi", "צ׳קים"), PAYMENT) == (panel("multi", "צ׳קים"), None)
     assert check(panel("multi"), PAYMENT).dropped == 0
+
+
+# --- the panel of the open question (T225 criterion 5, P3 to P5) ------------------
+
+STAMP = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
+BUSINESS = uuid.UUID(int=1)
+
+
+def entry(**fields: Any) -> dict[str, Any]:
+    return {"id": uuid.uuid4(), "source": "owner", "updated_at": STAMP} | fields
+
+
+def brain(**lists: Any) -> Brain:
+    return Brain(business_id=BUSINESS, **lists)
+
+
+def service(name: str, **fields: Any) -> ServiceEntry:
+    return ServiceEntry.model_validate(entry(name=name, **fields))
+
+
+def day(**fields: Any) -> HoursEntry:
+    return HoursEntry.model_validate(entry(**fields))
+
+
+def asking(
+    requirement: str,
+    stored: PanelOut | None = None,
+    *,
+    text: str | None = "שאלה?",
+    given: Brain | None = None,
+) -> OpenQuestion:
+    """The open question after a reply that asked `requirement` (the model's, or with
+    `text=None` a fallback), and nothing changed since."""
+    found = open_question(
+        LastReply(requirement, text, LATER, stored), [requirement], STAMP, given
+    )
+    assert found is not None
+    return found
+
+
+def test_a_model_question_has_the_panel_that_was_stored_for_it() -> None:
+    stored = panel("multi", "פייפאל")
+    view = asking("policies.payment_methods", stored).panel
+    assert view is not None
+    assert (view.kind, view.extra_options) == (PanelKind.MULTI, ["פייפאל"])
+    assert [o.id for o in view.options] == [
+        "cash",
+        "credit",
+        "bit",
+        "paybox",
+        "transfer",
+    ]
+    assert (view.week, view.services) == (None, None)
+
+
+def test_a_model_question_with_no_stored_panel_has_none() -> None:
+    """The model turned it off, or code dropped it: the catalog's does not come back."""
+    assert asking("policies.payment_methods", None).panel is None
+    assert asking("policies.deposit", None).panel is None
+
+
+def test_a_stored_panel_of_another_kind_than_the_catalog_s_is_not_drawn() -> None:
+    assert asking("policies.deposit", panel("multi")).panel is None
+    assert asking("location.city", panel("multi")).panel is None
+
+
+def test_a_hint_question_has_the_catalog_s_panel_with_no_extras() -> None:
+    """A fallback reply (no text), a first question, a skip or a move: the catalog's."""
+    fallback = asking("policies.deposit", None, text=None).panel
+    assert fallback is not None
+    assert (fallback.kind, fallback.extra_options) == (PanelKind.CHOICE_DETAIL, [])
+    assert [(o.id, o.detail) for o in fallback.options] == [
+        ("none", None),
+        ("some", "shekels"),
+    ]
+    first = open_question(None, ["policies.pets", "policies.children"], STAMP)
+    assert first is not None and first.panel is not None
+    assert [o.id for o in first.panel.options] == ["yes", "no"]
+    skipped = open_question(  # a skip since the reply: the first candidate, its hint
+        LastReply("policies.pets", "חיות?", STAMP, panel("choice")),
+        ["policies.children"],
+        LATER,
+    )
+    assert skipped is not None and skipped.text is None
+    assert skipped.panel is not None and skipped.panel.kind == PanelKind.CHOICE
+
+
+def test_a_requirement_with_no_panel_and_a_chapter_with_nothing_left_have_none() -> (
+    None
+):
+    assert asking("location.city", None, text=None).panel is None
+    assert asking("faqs.any", None, text=None).panel is None
+    assert open_question(LastReply(None, None, LATER), [], STAMP) is None
+
+
+def test_the_week_is_filled_from_the_weekday_hours_and_dated_days_are_ignored() -> None:
+    given = brain(
+        hours=[
+            day(weekday=0, opens_at="09:00", closes_at="19:00"),
+            day(weekday=1, is_closed=True),
+            day(weekday=6, opens_at="10:00", closes_at="14:00"),
+            day(on_date="2026-12-25", is_closed=True),
+        ]
+    )
+    view = asking("hours.sunday", None, text=None, given=given).panel
+    assert view is not None and view.week is not None
+    assert [(r.weekday, r.state) for r in view.week] == [
+        (0, "open"),
+        (1, "closed"),
+        (2, "unset"),
+        (3, "unset"),
+        (4, "unset"),
+        (5, "unset"),
+        (6, "open"),
+    ]
+    assert (view.week[0].opens_at, view.week[0].closes_at) == ("09:00", "19:00")
+    assert (view.week[1].opens_at, view.week[2].closes_at) == (None, None)
+    # The same week whichever day of it is asked, and from a model question too.
+    other = asking("hours.friday", panel("week"), given=given).panel
+    assert other is not None and other.week == view.week
+
+
+def test_the_week_of_an_empty_brain_is_seven_days_not_chosen() -> None:
+    view = asking("hours.sunday", None, text=None, given=brain()).panel
+    assert view is not None and view.week is not None
+    assert [r.state for r in view.week] == ["unset"] * 7
+
+
+def test_services_rows_are_the_services_lacking_the_value_six_at_most() -> None:
+    priced = service(
+        "תספורת", price_kind="fixed", price_amount="120", duration_minutes=45
+    )
+    given = brain(
+        services=[priced]
+        + [service(f"טיפול {i}", duration_minutes=30) for i in range(8)]
+        + [service("צבע", price_kind="on_consultation")]
+    )
+    prices = asking("services.prices", None, text=None, given=given).panel
+    assert prices is not None and prices.services is not None
+    assert [r.name for r in prices.services] == [f"טיפול {i}" for i in range(6)]
+    durations = asking("services.durations", None, text=None, given=given).panel
+    assert durations is not None and durations.services is not None
+    assert [r.name for r in durations.services] == ["צבע"]
+
+
+def test_the_services_panel_of_a_first_question_is_one_empty_row() -> None:
+    given = brain(services=[service("תספורת")])
+    view = asking("services.any", None, text=None, given=given).panel
+    assert view is not None and view.services is not None
+    assert [r.name for r in view.services] == [None]

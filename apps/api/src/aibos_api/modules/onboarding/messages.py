@@ -236,7 +236,13 @@ def last_reply(rows: Sequence[Row]) -> LastReply | None:
     replies = [r for r in rows if r.kind == "reply"]
     if not replies:
         return None
-    return LastReply(replies[-1].asked, replies[-1].body, replies[-1].created_at)
+    last = replies[-1]
+    return LastReply(
+        last.asked,
+        last.body,
+        last.created_at,
+        None if last.panel is None else PanelOut.model_validate(last.panel),
+    )
 
 
 def _turn(

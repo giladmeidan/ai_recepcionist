@@ -57,6 +57,7 @@ from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.models import Brain, EntryKind
 from aibos_api.modules.brain.nones import SaidNone, read_nones
 from aibos_api.modules.brain.service import read_brain
@@ -86,10 +87,12 @@ from aibos_api.modules.onboarding.messages import (
     append_ending,
     begin_turn,
 )
+from aibos_api.modules.onboarding.panels import Checked, check
 from aibos_api.modules.onboarding.prompts import (
     Asked,
     Candidate,
     Extraction,
+    PanelOut,
     Recorded,
     ask_request,
     extract_request,
@@ -278,6 +281,8 @@ class _Done:
         asked: str | None = None,
         failure_code: str | None = None,
         fallback: str | None = None,
+        panel: PanelOut | None = None,
+        panel_dropped: str | None = None,
     ) -> Ending:
         """At most 50 ids of each (the table's bound): a message rarely says more."""
         return Ending(
@@ -285,6 +290,8 @@ class _Done:
             asked=asked,
             failure_code=failure_code,
             fallback=fallback,
+            panel=panel,
+            panel_dropped=panel_dropped,
             change_ids=tuple(self.change_ids[:50]),
             none_ids=tuple(self.none_ids[:50]),
             suggestion_ids=tuple(self.suggestion_ids[:50]),
@@ -305,7 +312,7 @@ async def _context(
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
         question = await read_open_question(
-            session, turn.business_id, messages.last_reply(rows)
+            session, turn.business_id, messages.last_reply(rows), panel=False
         )
     return brain, nones, prompt_line(question)
 
@@ -474,7 +481,31 @@ async def _question(
         raise RefusedQuestion("off_list")
     if streamer is not None:
         await streamer.finish(text)
-    return done.ending(body=text, asked=chosen(asked, list(asking.candidates)))
+    requirement = chosen(asked, list(asking.candidates))
+    kept = check(
+        asked.panel,
+        None if requirement is None else salon_catalog().requirement(requirement),
+    )
+    if kept.code is not None:
+        _log_panel(kept, requirement)
+    return done.ending(
+        body=text, asked=requirement, panel=kept.panel, panel_dropped=kept.code
+    )
+
+
+def _log_panel(kept: Checked, requirement: str | None) -> None:
+    """A panel or an option code refused: the code, the requirement and how many
+    options went. Never the model's words."""
+    _log.info(
+        "interview panel dropped",
+        extra={
+            "fields": {
+                "code": kept.code,
+                "requirement": requirement,
+                "count": kept.dropped,
+            }
+        },
+    )
 
 
 def _fallback_code(error: BaseException) -> str:
