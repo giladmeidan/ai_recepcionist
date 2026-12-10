@@ -5,6 +5,7 @@ import { hasLocale } from "next-intl";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
+import { readPublishView } from "../api/snapshots";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
 import { prefillAddress } from "../sources/view";
@@ -50,6 +51,11 @@ async function load<R extends ReadResult>(
 // tests, it does not cache).
 export const loadBusiness = cache((locale: AppLocale, id: string) => load(locale, id, getBusiness));
 export const loadBrain = cache((locale: AppLocale, id: string) => load(locale, id, readBrain));
+// The publish screen's view (T307): the draft's hash, the gates, what changes and the history. An error is the
+// page's error state: publishing from a view that could not be read is not offered.
+export const loadPublishView = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readPublishView),
+);
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
 );

@@ -7,7 +7,7 @@ import { BusinessLoadError } from "../../../../components/business-load-error";
 import { loadBusiness, loadLiveVersion } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
-import { loadSession } from "../../../../setup/load";
+import { loadReadiness, loadSession } from "../../../../setup/load";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
 
@@ -29,10 +29,12 @@ export default async function BusinessPage({ params }: Props) {
   if (id === null) notFound();
 
   // Whether a version was ever published, for the setup card at READY; not known, no card then.
-  const [result, session, live] = await Promise.all([
+  // How full the Brain is, for "the setup is complete": only at 100% (T307).
+  const [result, session, live, readiness] = await Promise.all([
     loadBusiness(locale, id),
     loadSession(locale, id),
     loadLiveVersion(locale, id),
+    loadReadiness(locale, id),
   ]);
   if (result.status === "error") return <BusinessLoadError id={id} />;
   return (
@@ -40,6 +42,7 @@ export default async function BusinessPage({ params }: Props) {
       business={result.business}
       setup={session?.state ?? null}
       published={live.status === "ok" ? live.live !== null : null}
+      percent={readiness?.percent ?? null}
     />
   );
 }

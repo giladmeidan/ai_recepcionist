@@ -12,6 +12,8 @@ export const SIDEBAR_ITEMS = [
   { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
   // The design's flask (Simulation.dc.html): a try-out.
   { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
+  // Publishing (T307), last of its group as in the design: what changes, the conditions, the history.
+  { path: "/publish", group: "groupSetup", label: "publish", Icon: PublishIcon },
 ] as const;
 
 // The overview: four tiles.
@@ -44,6 +46,15 @@ function SlidersIcon({ className }: { className?: string }) {
       <circle cx="6" cy="4" r="1.5" />
       <circle cx="10" cy="8" r="1.5" />
       <circle cx="5" cy="12" r="1.5" />
+    </StrokeIcon>
+  );
+}
+
+// Publishing: an arrow up out of a tray.
+function PublishIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M8 10V2M5 5l3-3 3 3M2.5 10v3.5h11V10" />
     </StrokeIcon>
   );
 }

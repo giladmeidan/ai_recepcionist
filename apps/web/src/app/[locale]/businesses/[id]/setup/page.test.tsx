@@ -24,7 +24,6 @@ vi.mock("../../../../../setup/actions", () => ({
   skipAction: vi.fn(),
   undoRecordedAction: vi.fn(),
 }));
-vi.mock("../../../../../business/publish-action", () => ({ publishAction: vi.fn() }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async ({ locale, namespace }: { locale: "he" | "en"; namespace: "Setup" }) => {
     const group = catalogues[locale][namespace] as unknown as Record<string, string>;

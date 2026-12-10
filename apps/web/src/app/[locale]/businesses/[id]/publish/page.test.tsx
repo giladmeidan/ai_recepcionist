@@ -1,0 +1,385 @@
+// The publish screen (T307): what it draws for each state of the view (never published, unchanged, blocked, ready)
+// and for each role, in both languages, and what each answer of its publish and restore says. The app has no DOM test
+// environment, so what a click does is covered where it can be: the pure rule of the button here, the answers of the
+// actions in `business/publish-action.test.ts`, the real browser in `tests/e2e/publish.spec.ts`.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  catalogues,
+  esc,
+  html,
+  ID,
+  view as business,
+} from "../../../../../test-support/businesses";
+
+const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
+vi.mock("../../../../../auth/session", async (original) => ({
+  ...(await original<typeof import("../../../../../auth/session")>()),
+  requireUser: session.requireUser,
+}));
+const api = vi.hoisted(() => ({ getBusiness: vi.fn(), readPublishView: vi.fn() }));
+vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
+vi.mock("../../../../../api/snapshots", () => ({ readPublishView: api.readPublishView }));
+const actions = vi.hoisted(() => ({
+  publish: { status: "idle" } as unknown,
+  rollback: { status: "idle" } as unknown,
+  pending: false,
+}));
+vi.mock("../../../../../business/publish-action", () => ({ publishAction: "PUBLISH" }));
+vi.mock("../../../../../business/rollback-action", () => ({ rollbackAction: "ROLLBACK" }));
+// What each action's last answer was, by the action it was made with.
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useActionState: (action: unknown) => [
+    action === "PUBLISH" ? actions.publish : actions.rollback,
+    action,
+    action === "ROLLBACK" && actions.pending,
+  ],
+}));
+vi.mock("next-intl/server", () => ({
+  getTranslations: async ({ locale, namespace }: { locale: "he" | "en"; namespace: "Publish" }) => {
+    const group = catalogues[locale][namespace] as unknown as Record<string, string>;
+    return (key: string) => group[key];
+  },
+}));
+
+import { publishEnabled } from "../../../../../components/publish-panel";
+import PublishPage, { generateMetadata } from "./page";
+
+const HASH = "c".repeat(64);
+const params = (locale: string) => ({ params: Promise.resolve({ locale, id: ID }) });
+const draw = async (locale: "he" | "en") => html(locale, await PublishPage(params(locale)));
+
+const gate = (id: string, over: object = {}) => ({
+  id,
+  passed: true,
+  items: [],
+  apart: [],
+  ...over,
+});
+const PASSED = ["document", "critical_facts", "critical_conflicts", "handoff"].map((id) =>
+  gate(id),
+);
+const entry = (version: number, over: object = {}) => ({
+  version,
+  is_live: false,
+  published_at: "2026-12-01T10:00:00Z",
+  published_by_you: true,
+  ...over,
+});
+const LIVE = { version: 2, published_at: "2026-12-03T10:00:00Z", published_by_you: true };
+const VIEW = {
+  draft_hash: HASH,
+  next_version: 3,
+  live: LIVE,
+  unchanged: false,
+  gates: PASSED,
+  changes: {
+    rows: [
+      {
+        kind: "changed",
+        section: "hours.weekly",
+        item: "friday",
+        field: "closes_at",
+        before: "14:00",
+        after: "13:00",
+      },
+      {
+        kind: "added",
+        section: "services",
+        item: "תספורת ילדים",
+        field: "price.amount",
+        before: null,
+        after: "60",
+      },
+      {
+        kind: "removed",
+        section: "faqs",
+        item: "יש חניה?",
+        field: "answer",
+        before: "כן",
+        after: null,
+      },
+      {
+        kind: "changed",
+        section: "preferences",
+        item: null,
+        field: "reply_length",
+        before: "balanced",
+        after: "short",
+      },
+    ],
+  },
+  history: [entry(2, { is_live: true }), entry(1, { published_by_you: false })],
+  history_truncated: false,
+};
+const shows = (over: object = {}, role = "owner") => {
+  api.getBusiness.mockResolvedValue({ status: "ok", business: business({ role }) });
+  api.readPublishView.mockResolvedValue({ status: "ok", view: { ...VIEW, ...over } });
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  actions.publish = { status: "idle" };
+  actions.rollback = { status: "idle" };
+  actions.pending = false;
+  session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
+  shows();
+});
+
+describe("publishEnabled: the button's rule", () => {
+  const ok = { mayPublish: true, ready: true, unchanged: false, hash: HASH, approved: HASH };
+  it("needs the owner, every gate, something to publish and the box ticked for this draft", () => {
+    expect(publishEnabled(ok)).toBe(true);
+    expect(publishEnabled({ ...ok, mayPublish: false })).toBe(false);
+    expect(publishEnabled({ ...ok, ready: false })).toBe(false);
+    expect(publishEnabled({ ...ok, unchanged: true })).toBe(false);
+    expect(publishEnabled({ ...ok, approved: null })).toBe(false);
+    // The draft changed after the box was ticked: it is a new draft, and the box is to be ticked again.
+    expect(publishEnabled({ ...ok, hash: "d".repeat(64) })).toBe(false);
+  });
+});
+
+describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
+  const m = catalogues[locale];
+  const prefix = locale === "he" ? "" : "/en";
+  const at = (id: string) => `href="${prefix}/businesses/${ID}${id}"`;
+  const button = (out: string) => /<button[^>]*type="submit"[^>]*>/.exec(out)![0];
+
+  it("has its own title", async () => {
+    expect(await generateMetadata(params(locale))).toEqual({ title: m.Publish.pageTitle });
+  });
+
+  it("a draft that is ready: the live version, every gate passed, the rows with before and after, the box", async () => {
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.liveVersion.replace("{version}", "2")));
+    expect(out).toContain(esc(m.Publish.draftNext.replace("{version}", "3")));
+    expect(out).toContain(
+      esc(m.Publish.gates.summary.replace("{passed}", "4").replace("{total}", "4")),
+    );
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(4);
+    // The four rows, by what happened to them, with the codes in words.
+    expect([...out.matchAll(/<tr data-kind="(\w+)"/g)].map((row) => row[1])).toEqual([
+      "changed",
+      "added",
+      "removed",
+      "changed",
+    ]);
+    const rows = out.slice(out.indexOf("<tbody>"), out.indexOf("</tbody>"));
+    for (const text of [
+      m.Playground.facts.days.friday,
+      m.Publish.changes.fields.closes_at,
+      m.Publish.changes.fields.price_amount,
+      m.Publish.changes.values.balanced,
+      m.Publish.changes.values.short,
+    ]) {
+      expect(rows).toContain(esc(text));
+    }
+    expect(rows).toContain("14:00");
+    expect(rows).toContain("13:00");
+    expect(out).toContain(esc(m.Publish.action.confirm));
+    // Not pressable before the box is ticked.
+    expect(button(out)).toContain("disabled");
+    expect(out).toContain(esc(m.Publish.action.submit.replace("{version}", "3")));
+    expect(out).toContain(at("/playground"));
+    expect(out).toContain(`>${esc(m.Publish.action.try)}</a>`);
+  });
+
+  it("never published: no table to compare with, the first version's words, an empty history", async () => {
+    shows({ live: null, changes: null, history: [], next_version: 1 });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.never));
+    expect(out).toContain(esc(m.Publish.changes.first));
+    expect(out).toContain(esc(m.Publish.changes.firstTitle));
+    expect(out).toContain(esc(m.Publish.action.firstConfirm));
+    expect(out).toContain(esc(m.Publish.history.empty));
+    expect(out).not.toContain("<tbody>");
+  });
+
+  it("nothing changed: it says so, the box is gone and the button cannot be pressed", async () => {
+    shows({ unchanged: true, changes: { rows: [] } });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.changes.none.replace("{version}", "2")));
+    expect(out).toContain(esc(m.Publish.action.nothing));
+    expect(out).not.toContain('type="checkbox"');
+    expect(button(out)).toContain("disabled");
+  });
+
+  it("a gate that is not passed: what stops it, where to fix it, the box and the button off", async () => {
+    shows({
+      gates: [
+        gate("document", { passed: false, items: ["no_services", "no_weekly_hours"] }),
+        gate("critical_facts", {
+          passed: false,
+          items: ["location.phone", "hours.friday"],
+          apart: ["policies.deposit"],
+        }),
+        gate("critical_conflicts", { passed: false, items: ["services.prices"] }),
+        gate("handoff", { passed: false, items: ["preferences.handoff_rules"] }),
+      ],
+    });
+    const out = await draw(locale);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(4);
+    expect(out).toContain(
+      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "4")),
+    );
+    for (const text of [
+      m.Publish.gates.document.no_services,
+      m.Publish.gates.document.no_weekly_hours,
+      m.Catalog.location.phone.label,
+      m.Catalog.hours.friday.label,
+      m.Catalog.services.prices.label,
+      m.Catalog.preferences.handoff_rules.label,
+      // Said to be none: passes, and is listed apart.
+      m.Publish.gates.apartTitle,
+      m.Catalog.policies.deposit.label,
+      m.Publish.action.blocked,
+    ]) {
+      expect(out).toContain(esc(text));
+    }
+    // Each failing gate links to where it is put right.
+    const links = [...out.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1]);
+    for (const target of [
+      `${prefix}/businesses/${ID}/details/services`,
+      `${prefix}/businesses/${ID}/details/hours`,
+      `${prefix}/businesses/${ID}/setup`,
+      `${prefix}/businesses/${ID}/details`,
+      `${prefix}/businesses/${ID}/receptionist#receptionist-boundaries`,
+    ]) {
+      expect(links).toContain(target);
+    }
+    expect(out).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
+    expect(button(out)).toContain("disabled");
+  });
+
+  it("a code it does not know is named as an item it does not know, never shown raw", async () => {
+    shows({ gates: [gate("critical_facts", { passed: false, items: ["zz.newer_requirement"] })] });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.gates.unknownItem));
+    expect(out).not.toContain("newer_requirement");
+  });
+
+  it.each(["administrator", "operator", "viewer"])(
+    "%s reads all of it and has no publish or restore control",
+    async (role) => {
+      shows({}, role);
+      const out = await draw(locale);
+      expect(out).toContain(esc(m.Publish.gates.title));
+      expect(out).toContain(esc(m.Publish.history.title));
+      expect(out).toContain(esc(m.Publish.ownerOnly));
+      expect(out).not.toContain('type="checkbox"');
+      expect(out).not.toContain('type="submit"');
+      expect(out).not.toContain("<dialog");
+      expect(out).not.toContain(esc(m.Publish.history.restoreOf.split("{")[0]!));
+    },
+  );
+
+  it("the owner's history: who published, which is live, a restore for every other version", async () => {
+    const out = await draw(locale);
+    const table = out.slice(out.lastIndexOf("<tbody>"), out.lastIndexOf("</tbody>"));
+    expect([...table.matchAll(/<tr data-version="(\d+)"/g)].map((row) => row[1])).toEqual([
+      "2",
+      "1",
+    ]);
+    expect(table).toContain(esc(m.Publish.history.you));
+    expect(table).toContain(esc(m.Publish.history.other));
+    expect(table).toContain(esc(m.Publish.history.liveNow));
+    expect(table).toContain(esc(m.Publish.history.replaced));
+    // Only version 1 can be restored: version 2 is the live one.
+    expect([...table.matchAll(/aria-label="([^"]*)"/g)].map((label) => label[1])).toEqual([
+      esc(m.Publish.history.restoreOf.replace("{version}", "1")),
+    ]);
+    // Names and emails never reach the page.
+    expect(out).not.toMatch(/published_by"|@/);
+  });
+
+  it("the restore asks first, and while it runs the dialog cannot be dismissed", async () => {
+    const idle = await draw(locale);
+    expect(idle).toContain("<dialog");
+    expect(idle).not.toMatch(/<dialog[^>]*tabindex/);
+    actions.pending = true;
+    expect(await draw(locale)).toMatch(/<dialog[^>]*tabindex="-1"/);
+  });
+
+  it.each([
+    [{ status: "restored", version: 1 }, "status", "restored"],
+    [{ status: "already", version: 1 }, "status", "already"],
+    [{ status: "gone" }, "alert", "gone"],
+    [{ status: "forbidden" }, "alert", "forbidden"],
+    [{ status: "unavailable" }, "alert", "unavailable"],
+    [{ status: "error" }, "alert", "error"],
+  ] as const)("after the restore answers %j, the history says so", async (state, role, key) => {
+    actions.rollback = state;
+    const out = await draw(locale);
+    const text = (m.Publish.history[key] as string).replace("{version}", "1");
+    expect(out).toMatch(new RegExp(`<p[^>]*role="${role}"[^>]*>${esc(text)}</p>`));
+  });
+
+  it.each([
+    [
+      { status: "published", version: 3 },
+      "status",
+      m.Publish.result.done.replace("{version}", "3"),
+    ],
+    [
+      { status: "unchanged", version: 3 },
+      "status",
+      m.Publish.result.unchanged.replace("{version}", "3"),
+    ],
+    [{ status: "refused", refusal: { reason: "changed" } }, "alert", m.Publish.result.changed],
+    [
+      { status: "refused", refusal: { reason: "gates", gates: [] } },
+      "alert",
+      m.Publish.result.refused,
+    ],
+    [{ status: "forbidden" }, "alert", m.Publish.result.forbidden],
+    [{ status: "unavailable" }, "alert", m.Publish.result.unavailable],
+    [{ status: "error" }, "alert", m.Publish.result.error],
+  ])(
+    "after the publish answers %j the %s region says so, and the other is empty",
+    async (state, role, text) => {
+      actions.publish = state;
+      const out = await draw(locale);
+      const regions = [
+        ...out.matchAll(
+          /<(?:div|p) role="(alert|status)"[^>]*>(?:<svg aria-hidden="true".*?<\/svg>)?(.*?)<\//g,
+        ),
+      ]
+        // The restore's own line is above; the publish form's two regions are the last two.
+        .slice(-2)
+        .map((region) => [region[1], region[2]]);
+      expect(regions).toEqual(
+        ["alert", "status"].map((name) => [name, name === role ? esc(text) : ""]),
+      );
+    },
+  );
+
+  it("a view that cannot be read is the page's error state with a retry, and no publish control", async () => {
+    api.readPublishView.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).toContain(`<h1 class="text-h1">${m.Publish.title}</h1>`);
+    expect(out).toContain(esc(m.Publish.loadError));
+    expect(out).toContain(`<a href="${prefix}/businesses/${ID}/publish"`);
+    expect(out).not.toContain('type="submit"');
+  });
+
+  it("the Brain's own words in the table are text, not markup", async () => {
+    shows({
+      changes: {
+        rows: [
+          {
+            kind: "changed",
+            section: "services",
+            item: "<img src=x>",
+            field: "description",
+            before: "<script>alert(1)</script>",
+            after: "ok",
+          },
+        ],
+      },
+    });
+    const out = await draw(locale);
+    expect(out).not.toContain("<script>");
+    expect(out).not.toContain("<img");
+    expect(out).toContain("&lt;img src=x&gt;");
+  });
+});

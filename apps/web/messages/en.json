@@ -213,10 +213,12 @@
     "linksTitle": "Manage the business",
     "links": {
       "setup": "A conversation that builds the Business Brain: hours, services, prices and policies.",
-      "details": "Every detail the receptionist answers from, the suggestions waiting for approval, and publishing.",
+      "details": "Every detail the receptionist answers from, and the suggestions waiting for approval.",
       "playground": "Ask the receptionist as a customer would, before she answers customers.",
-      "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person."
-    }
+      "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person.",
+      "publish": "Publishing: what changes, the conditions, the history and the restore."
+    },
+    "brainPercent": "The Business Brain is {percent}% complete"
   },
   "Sidebar": {
     "navLabel": "Main navigation",
@@ -229,7 +231,8 @@
     "details": "Business Brain",
     "playground": "Try the receptionist",
     "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}",
-    "receptionist": "Receptionist settings"
+    "receptionist": "Receptionist settings",
+    "publish": "Publish"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -464,32 +467,167 @@
   },
   "Publish": {
     "title": "Publish",
+    "pageTitle": "Publish – AI Business OS",
+    "lead": "Nothing reaches customers until you explicitly approve it.",
+    "loadError": "We couldn't load the publish screen.",
+    "link": "Go to publish",
     "liveVersion": "Version {version}",
     "live": "Live",
     "publishedAt": "Published on {date}",
     "never": "No version has been published yet",
-    "submit": "Publish",
-    "pending": "Publishing…",
-    "done": "Version {version} is published. The receptionist answers from it now.",
-    "unchanged": "There is nothing new to publish. Version {version} is up to date.",
-    "refused": "This can't be published yet:",
-    "reasons": {
-      "no_services": "Add at least one service. <link>Go to services</link>",
-      "no_weekly_hours": "Fill in the opening hours of at least one day. <link>Go to opening hours</link>",
-      "document_too_large": "There is too much text for one version. Shorten service descriptions, answers to common questions or policies."
+    "draftNext": "The draft will be version {version}.",
+    "ownerOnly": "Only the owner of the business can publish and restore versions.",
+    "gates": {
+      "title": "Conditions to publish",
+      "summary": "{passed} of {total} passed",
+      "passed": "Passed",
+      "failed": "Not passed",
+      "apartTitle": "You said there is none:",
+      "unknownItem": "An item this screen does not know",
+      "document": {
+        "title": "The document the receptionist answers from is valid",
+        "no_services": "Add at least one service.",
+        "no_weekly_hours": "Fill in the opening hours of at least one day.",
+        "document_too_large": "There is too much text for one version. Shorten service descriptions, answers to common questions or policies.",
+        "toServices": "Go to services",
+        "toHours": "Go to opening hours"
+      },
+      "critical_facts": {
+        "title": "Every critical fact is filled in",
+        "hint": "The receptionist won't be able to answer about these:",
+        "toSetup": "Complete them with the setup agent",
+        "toDetails": "Go to Business Brain"
+      },
+      "critical_conflicts": {
+        "title": "No conflict about a critical fact",
+        "hint": "Some suggestions contradict what is already known, or each other:",
+        "toSuggestions": "Review the suggestions"
+      },
+      "handoff": {
+        "title": "Handoff rules are set",
+        "hint": "It is not set when the receptionist hands over to a person:",
+        "toSettings": "Go to Receptionist settings"
+      }
     },
-    "ownerOnly": "Only the owner of the business can publish.",
-    "errorUnavailable": "The service is unavailable right now, and the publish may not have finished. Try again in a moment.",
-    "errorGeneric": "We couldn't publish. Try again.",
-    "warning": {
-      "title": "Important details are missing",
-      "missing": "The receptionist won't be able to answer about these:",
-      "saidNone": "You said there is none:",
-      "anyway": "Publish anyway",
-      "toSetup": "Complete them with the setup agent",
+    "changes": {
+      "title": "What changes from version {version}",
+      "firstTitle": "What will be published",
+      "count": "{count, plural, one {# change} other {# changes}}",
+      "first": "This is the first version, so there is nothing to compare. The receptionist will answer from everything in the draft.",
+      "none": "Nothing changed from version {version}, so there is nothing to publish.",
+      "kind": "Kind",
+      "item": "Item",
+      "before": "Before",
+      "after": "After",
+      "empty": "—",
+      "kinds": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
+      },
+      "sections": {
+        "business": "Business details",
+        "location": "Contact details",
+        "hours_weekly": "Opening hours",
+        "hours_dates": "Special days",
+        "services": "Services",
+        "employees": "Staff",
+        "policies": "Policies",
+        "faqs": "Common questions",
+        "preferences": "Receptionist settings"
+      },
+      "fields": {
+        "name": "Name",
+        "category": "Category",
+        "time_zone": "Time zone",
+        "city": "City",
+        "street": "Street",
+        "phone": "Phone",
+        "email": "Email",
+        "website": "Website",
+        "arrival_notes": "Arrival notes",
+        "is_closed": "Closed",
+        "opens_at": "Opens",
+        "closes_at": "Closes",
+        "break_starts_at": "Break starts",
+        "break_ends_at": "Break ends",
+        "note": "Note",
+        "description": "Description",
+        "duration_minutes": "Duration (minutes)",
+        "price_kind": "Price type",
+        "price_amount": "Price",
+        "price_currency": "Currency",
+        "role": "Role",
+        "specialties": "Specialties",
+        "notes": "Notes",
+        "statement": "Wording",
+        "question": "Question",
+        "answer": "Answer",
+        "tone": "Tone",
+        "reply_length": "Reply length",
+        "greeting": "Greeting",
+        "languages": "Languages",
+        "topics_to_avoid": "Topics to avoid",
+        "handoff_rules": "Handoff rules",
+        "topic": "Topic"
+      },
+      "values": {
+        "true": "Yes",
+        "false": "No",
+        "fixed": "Fixed price",
+        "from": "From",
+        "on_consultation": "After consultation",
+        "short": "Short",
+        "balanced": "Balanced",
+        "detailed": "Detailed"
+      }
+    },
+    "action": {
+      "title": "Publish version {version}",
+      "text": "Conversations already under way keep their own version until they end. New conversations will be answered from version {version}.",
+      "confirm": "I read the changes and approve that the receptionist answers by them",
+      "firstConfirm": "I read the draft and approve that the receptionist answers by it",
+      "submit": "Publish version {version}",
+      "pending": "Publishing…",
+      "blocked": "This can't be published until every condition passes.",
+      "nothing": "There is nothing to publish.",
+      "try": "Try the receptionist",
+      "tryFirst": "It is worth trying the receptionist in a test chat before you publish."
+    },
+    "result": {
+      "done": "Version {version} is published. The receptionist answers from it now.",
+      "unchanged": "There is nothing new to publish. Version {version} is up to date.",
+      "changed": "The draft changed after it was shown. Go over the changes again and approve.",
+      "refused": "This can't be published yet. The conditions that did not pass are marked above.",
+      "forbidden": "Only the owner of the business can publish and restore versions.",
+      "unavailable": "The service is unavailable right now, and the publish may not have finished. Try again in a moment.",
+      "error": "We couldn't publish. Try again."
+    },
+    "history": {
+      "title": "Version history",
+      "hint": "Every version is permanent and can be restored.",
+      "empty": "No version has been published yet.",
+      "truncated": "Only the latest versions are shown.",
+      "version": "Version",
+      "status": "Status",
+      "date": "Date",
+      "by": "Published by",
+      "liveNow": "Live",
+      "replaced": "Not live",
+      "you": "You",
+      "other": "Another team member",
+      "restore": "Restore",
+      "restoreOf": "Restore version {version}",
+      "dialogTitle": "Restore version {version}?",
+      "dialogText": "From now on the receptionist answers from version {version}. Conversations already under way keep their own version until they end. What is in the draft is not deleted.",
+      "confirm": "Restore version {version}",
       "cancel": "Not now",
-      "settings": "You fill these in Receptionist settings, with “{describe}”:",
-      "toSettings": "Go to Receptionist settings"
+      "restored": "Version {version} is live again. The receptionist answers from it.",
+      "already": "Version {version} is already live.",
+      "gone": "That version was not found.",
+      "forbidden": "Only the owner of the business can restore versions.",
+      "unavailable": "The service is unavailable right now, and the restore may not have finished. Try again in a moment.",
+      "error": "We couldn't restore. Try again."
     }
   },
   "DetailsForm": {

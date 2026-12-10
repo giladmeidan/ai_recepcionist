@@ -8,8 +8,6 @@ import { detailsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { DetailsOverview } from "../../../../../components/details-overview";
 import { routing } from "../../../../../i18n/routing";
-import { loadReadiness } from "../../../../../setup/load";
-import { publishWarning } from "../../../../../setup/view";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
 // The tab and the section of the facts (`business/details-view.ts`).
@@ -29,12 +27,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DetailsPage({ params, searchParams }: PageProps) {
   const { locale, id } = await businessParams(params);
   const { view, section } = viewOf(await searchParams);
-  // How ready the Brain is, for the publish warning (T203): without it the button publishes at once, as before.
   // The uploaded documents are read for their tab only (T206).
-  const [details, review, readiness, sources] = await Promise.all([
+  const [details, review, sources] = await Promise.all([
     loadDetails(locale, id),
     loadReview(locale, id),
-    loadReadiness(locale, id),
     view === "sources" ? loadSources(locale, id) : null,
   ]);
   if (details.status === "error") {
@@ -53,7 +49,6 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
       view={view}
       section={section}
       sources={sources}
-      warning={publishWarning(readiness)}
     />
   );
 }

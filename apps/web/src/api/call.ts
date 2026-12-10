@@ -87,7 +87,10 @@ export async function send(
   expected: number,
   body?: unknown,
 ): Promise<
-  { status: "ok"; body: unknown } | { status: "refused"; types: unknown[] } | WriteFailure
+  | { status: "ok"; body: unknown }
+  // `details` are the API's, as `{loc, type}`: a refusal can say what stopped it in `loc` (T307's gates).
+  | { status: "refused"; types: unknown[]; details: { loc: unknown[]; type: unknown }[] }
+  | WriteFailure
 > {
   const answer = await apiRequest(method, route, accessToken, options, body);
   if (answer.kind === "none") return { status: "unavailable" };
@@ -112,12 +115,16 @@ export async function send(
           return { status: "limit" };
         case "publish_refused":
         case "undo_refused":
-          return { status: "refused", types: errorDetails(answer.body).map(({ type }) => type) };
+          return {
+            status: "refused",
+            types: errorDetails(answer.body).map(({ type }) => type),
+            details: errorDetails(answer.body),
+          };
         // The code itself is the reason.
         case "proposal_decided":
         case "proposal_changed":
         case "proposal_incomplete":
-          return { status: "refused", types: [codeOf(answer.body)] };
+          return { status: "refused", types: [codeOf(answer.body)], details: [] };
       }
   }
   return { status: "error" };

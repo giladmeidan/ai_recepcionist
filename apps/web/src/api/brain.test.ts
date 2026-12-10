@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { publishBrain, readBrain, readLiveVersion, saveBrain, type BrainWrite } from "./brain";
+import { readBrain, readLiveVersion, saveBrain, type BrainWrite } from "./brain";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const ENTRY = "11111111-1111-4111-8111-111111111111";
@@ -164,44 +164,5 @@ describe("saveBrain", () => {
         "[web] PUT /v1/businesses/{id}/brain/faqs/{id} failed: status=422 code=validation_error request_id=req-1",
       ],
     ]);
-  });
-});
-
-describe("publishBrain", () => {
-  const publish = (status: number, body: unknown) =>
-    publishBrain(TOKEN, ID, options(answering(status, body)));
-
-  it.each([true, false])("says the version, and whether it is new (%s)", async (created) => {
-    const fetcher = answering(200, { created, snapshot: summary });
-    expect(await publishBrain(TOKEN, ID, options(fetcher))).toEqual({
-      status: "ok",
-      created,
-      version: 3,
-    });
-    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/snapshots`);
-    expect(fetcher.mock.calls[0]![1].method).toBe("POST");
-  });
-
-  it("a refusal gives the reasons it knows", async () => {
-    const details = [
-      detail([], "no_weekly_hours"),
-      detail([], "no_services"),
-      detail([], "constructor"),
-    ];
-    expect(await publish(409, error("publish_refused", details))).toEqual({
-      status: "refused",
-      reasons: ["no_services", "no_weekly_hours"],
-    });
-    // A refusal nobody can explain is the general error, never an empty list.
-    expect(await publish(409, error("publish_refused", []))).toEqual({ status: "error" });
-  });
-
-  it.each([
-    [403, error("forbidden"), "forbidden"],
-    [503, error("database_unavailable"), "unavailable"],
-    // Said to be done, but not what: never shown as published.
-    [200, { created: true, snapshot: {} }, "error"],
-  ])("a %i %j is %s", async (status, body, expected) => {
-    expect(await publish(status, body)).toEqual({ status: expected });
   });
 });

@@ -13,7 +13,6 @@ vi.mock("../setup/actions", () => ({
   undoRecordedAction: vi.fn(),
 }));
 vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
-vi.mock("../business/publish-action", () => ({ publishAction: vi.fn() }));
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
 import { ChapterPanel } from "./setup-panel";
@@ -457,11 +456,14 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(at("services")).toEqual([["empty", ["bg-warning"]]]);
   });
 
-  it("READY offers the owner publish, which warns first when critical facts are missing", () => {
+  it("READY offers the owner a link to the publish screen, which publishes nothing itself", () => {
     const out = draw(locale, { session: session({ state: "ready" }) });
     expect(out).toContain(esc(s.stepText.ready));
-    const publish = /<button[^>]*aria-expanded="false"[^>]*>([^<]*)<\/button>/.exec(out)!;
-    expect(publish[1]).toBe(m.Publish.submit);
+    const link = new RegExp(`<a href="${prefix}/businesses/${ID}/publish"[^>]*>([^<]*)</a>`).exec(
+      out,
+    )!;
+    expect(link[1]).toBe(m.Publish.link);
+    expect(buttons(out)).not.toContain(m.Publish.link);
     expect(buttons(out)).not.toContain(s.chapters.end.continue);
   });
 
