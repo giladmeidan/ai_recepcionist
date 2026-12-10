@@ -584,3 +584,13 @@ class Brain(_Model):
     faqs: list[FaqEntry] = Field(default_factory=list)
     preferences: PreferencesEntry | None = None
     configuration: ConfigurationEntry | None = None
+
+
+class BrainView(Brain):
+    """What `GET /brain` answers: the Brain, and what is behind booking (T301). The
+    calendar is not part of the Brain and is never stored or published: it says whether
+    this process has a calendar (the local demo calendar, `"demo"`) or none, so the
+    settings screen can say whether the receptionist can book. A snapshot compiles from
+    `Brain`, never from this."""
+
+    calendar: Literal["demo", "none"] = "none"

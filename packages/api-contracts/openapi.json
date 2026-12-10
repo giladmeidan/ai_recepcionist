@@ -56,13 +56,22 @@
         "title": "ActionRecord",
         "type": "object"
       },
-      "Brain": {
+      "BrainView": {
         "additionalProperties": false,
-        "description": "The whole Brain of one business. `None` is \"not set\", never an empty entry.\n\nThe order is by content and never by insertion or time, so the same Brain reads the\nsame way twice: hours weekly first (Sunday to Saturday) then dated, by date;\nservices, employees and FAQs by name or question in byte order, then id; policies\nby topic. A snapshot compiles from this.",
+        "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it says whether\nthis process has a calendar (the local demo calendar, `\"demo\"`) or none, so the\nsettings screen can say whether the receptionist can book. A snapshot compiles from\n`Brain`, never from this.",
         "properties": {
           "business_id": {
             "format": "uuid",
             "title": "Business Id",
+            "type": "string"
+          },
+          "calendar": {
+            "default": "none",
+            "enum": [
+              "demo",
+              "none"
+            ],
+            "title": "Calendar",
             "type": "string"
           },
           "configuration": {
@@ -134,7 +143,7 @@
         "required": [
           "business_id"
         ],
-        "title": "Brain",
+        "title": "BrainView",
         "type": "object"
       },
       "BulkAnswer": {
@@ -6187,7 +6196,7 @@
     },
     "/v1/businesses/{business_id}/brain": {
       "get": {
-        "description": "Everything the business has told us. A null is \"not known\".",
+        "description": "Everything the business has told us. A null is \"not known\". `calendar` says\nwhether a calendar is behind booking (`demo`) or not (`none`).",
         "operationId": "get_brain",
         "parameters": [
           {
@@ -6206,7 +6215,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Brain"
+                  "$ref": "#/components/schemas/BrainView"
                 }
               }
             },

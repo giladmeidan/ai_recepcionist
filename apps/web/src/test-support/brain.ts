@@ -97,6 +97,7 @@ export const BRAIN: Brain = {
       { condition: "asks_for_person", action: "hand_off" },
     ],
   },
+  calendar: "none",
 };
 
 export const EMPTY_BRAIN: Brain = {
@@ -109,4 +110,5 @@ export const EMPTY_BRAIN: Brain = {
   policies: [],
   preferences: null,
   configuration: null,
+  calendar: "none",
 };

@@ -74,7 +74,8 @@ export interface paths {
         };
         /**
          * Get Brain
-         * @description Everything the business has told us. A null is "not known".
+         * @description Everything the business has told us. A null is "not known". `calendar` says
+         *     whether a calendar is behind booking (`demo`) or not (`none`).
          */
         get: operations["get_brain"];
         put?: never;
@@ -1082,20 +1083,25 @@ export interface components {
             version: number;
         };
         /**
-         * Brain
-         * @description The whole Brain of one business. `None` is "not set", never an empty entry.
-         *
-         *     The order is by content and never by insertion or time, so the same Brain reads the
-         *     same way twice: hours weekly first (Sunday to Saturday) then dated, by date;
-         *     services, employees and FAQs by name or question in byte order, then id; policies
-         *     by topic. A snapshot compiles from this.
+         * BrainView
+         * @description What `GET /brain` answers: the Brain, and what is behind booking (T301). The
+         *     calendar is not part of the Brain and is never stored or published: it says whether
+         *     this process has a calendar (the local demo calendar, `"demo"`) or none, so the
+         *     settings screen can say whether the receptionist can book. A snapshot compiles from
+         *     `Brain`, never from this.
          */
-        Brain: {
+        BrainView: {
             /**
              * Business Id
              * Format: uuid
              */
             business_id: string;
+            /**
+             * Calendar
+             * @default none
+             * @enum {string}
+             */
+            calendar: "demo" | "none";
             configuration?: components["schemas"]["ConfigurationEntry"] | null;
             /** Employees */
             employees?: components["schemas"]["EmployeeEntry"][];
@@ -3406,7 +3412,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Brain"];
+                    "application/json": components["schemas"]["BrainView"];
                 };
             };
             /** @description No valid access token. */

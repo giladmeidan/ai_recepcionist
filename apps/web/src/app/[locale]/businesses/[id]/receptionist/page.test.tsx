@@ -222,6 +222,14 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).toContain('data-calendar="none"');
     });
 
+    it("says the demo calendar is there when the API says so", async () => {
+      shows("owner", { ...BRAIN, calendar: "demo" });
+      const out = await draw(locale);
+      expect(out).toContain(esc(c.calendar.demo.line));
+      expect(out).toContain('data-calendar="demo"');
+      expect(out).not.toContain(esc(c.calendar.none.line));
+    });
+
     it("with no row stored starts from the defaults", async () => {
       shows("owner", EMPTY_BRAIN);
       const out = form(await draw(locale));

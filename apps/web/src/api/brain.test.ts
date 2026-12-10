@@ -24,7 +24,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const empty = { services: [], employees: [], faqs: [], hours: [], policies: [] };
-const brain = { business_id: ID, ...empty, location: null, preferences: null, configuration: null };
+const brain = {
+  business_id: ID,
+  ...empty,
+  location: null,
+  preferences: null,
+  configuration: null,
+  calendar: "none",
+};
 const summary = {
   version: 3,
   created_at: "2026-12-03T10:00:00Z",
@@ -33,6 +40,19 @@ const summary = {
 };
 
 describe("readBrain", () => {
+  it("tells whether a calendar is behind booking, and takes anything else as none", async () => {
+    for (const [sent, kept] of [
+      ["demo", "demo"],
+      ["none", "none"],
+      ["google", "none"],
+      [undefined, "none"],
+    ]) {
+      const fetcher = answering(200, { business_id: ID, ...empty, calendar: sent });
+      const out = await readBrain(TOKEN, ID, options(fetcher));
+      expect(out.status === "ok" && out.brain.calendar).toBe(kept);
+    }
+  });
+
   it("gives this business's Brain, with what is missing as null", async () => {
     const fetcher = answering(200, { business_id: ID, ...empty });
     expect(await readBrain(TOKEN, ID, options(fetcher))).toEqual({ status: "ok", brain });

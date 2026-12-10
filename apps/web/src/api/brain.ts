@@ -8,7 +8,7 @@ import type { Options } from "./request";
 // are shallow on purpose (the right business, lists are lists): the API checked every field.
 type Schemas = components["schemas"];
 
-export type Brain = Required<Schemas["Brain"]>;
+export type Brain = Required<Schemas["BrainView"]>;
 // Of a version the screens show its number and when it was published, and nothing else of it leaves
 // the server.
 export type LiveVersion = Pick<Schemas["SnapshotSummary"], "version" | "created_at">;
@@ -63,10 +63,12 @@ function toBrain(value: unknown, businessId: string): Brain | null {
   const location = value.location ?? null;
   const preferences = value.preferences ?? null;
   const configuration = value.configuration ?? null;
+  // What is behind booking (T301). Anything but "demo" is no calendar: an older API says nothing.
+  const calendar = value.calendar === "demo" ? "demo" : "none";
   if (location !== null && !(isRecord(location) && typeof location.city === "string")) return null;
   if (preferences !== null && !isRecord(preferences)) return null;
   if (configuration !== null && !isRecord(configuration)) return null;
-  return { ...value, location, preferences, configuration } as Brain;
+  return { ...value, location, preferences, configuration, calendar } as Brain;
 }
 
 function toLiveVersion(value: unknown): LiveVersion | null {

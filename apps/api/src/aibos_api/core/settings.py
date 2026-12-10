@@ -4,10 +4,10 @@ import ipaddress
 import re
 from pathlib import Path
 from types import EllipsisType
-from typing import Literal
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -30,6 +30,10 @@ _MALFORMED = "DATABASE_URL is not a valid postgresql:// URL."
 _WRONG_SCHEME = (
     "DATABASE_URL must be a postgresql:// URL; only postgresql:// and "
     "postgresql+psycopg:// are accepted."
+)
+_CALENDAR_DEMO_REFUSED = (
+    "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
+    "it needs APP_ENV=local set explicitly."
 )
 _SUPABASE_MISSING = (
     "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
@@ -58,6 +62,19 @@ class Settings(BaseSettings):
     # Required, for the same reason. The address of Supabase Auth, which the API uses to
     # check access tokens. It is not a secret and holds no key (invariant 3).
     supabase_url: str = Field(default="", validate_default=True)
+    # T301: the local demo calendar the playground books in (`make start` turns it on).
+    # On with anything but an explicit `APP_ENV=local` and the settings do not load, so
+    # the API does not start (same rule as the worker's WEBSITE_DEMO_SITES).
+    calendar_demo: bool = False
+
+    @model_validator(mode="after")
+    def _check_calendar_demo(self) -> Self:
+        # `app_env` defaults to "local", so only a value that was given counts.
+        if self.calendar_demo and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_CALENDAR_DEMO_REFUSED)
+        return self
 
     @field_validator("database_url")
     @classmethod

@@ -21,13 +21,13 @@ export function ReceptionistSettings({
   review,
   defaults,
   approved,
-  calendar = "none",
+  calendar = details.brain.calendar,
 }: {
   details: Details;
   review: Review | null;
   defaults: PreferenceDefaults | null;
   approved: boolean;
-  // What is behind booking (T301): no calendar is connected to a business yet, so the page says so until step 2.
+  // What is behind booking (T301): the API says (`brain.calendar`); a test of the markup can name it.
   calendar?: Calendar;
 }) {
   const t = useTranslations("Receptionist");
