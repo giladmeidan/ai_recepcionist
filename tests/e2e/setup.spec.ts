@@ -260,7 +260,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   const recap = page.locator('[data-recap="business"]');
   await recap.getByRole("button", { name: new RegExp(s("chapters.recap.open")) }).click();
   await expect(recap).toContainText("תספורת נשים");
-  await recap.locator("details", { hasText: "תספורת נשים" }).locator("summary").click();
+  await recap.locator("details", { hasText: "תספורת נשים" }).first().locator("summary").click();
   await recap
     .getByRole("button", { name: s("echo.undoOf", { name: "תספורת נשים" }) })
     .first()
