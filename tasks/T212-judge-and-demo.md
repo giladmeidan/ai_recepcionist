@@ -305,6 +305,11 @@ Every step looked as written after the fixes above. Two things a real user would
 Q4 / D8: the recommendation, so `knowledge_facts` (BB-3) stays in Later. The owner's fixes are not listed yet; they become
 board rows when the owner names them, not before.
 
+**The phase-wide security pass** (`security-reviewer`, 2026-12-10, over 0007116f..main): no blocker, no major; ready for Phase 3.
+One minor (a re-upload of a failed document starts a new paid reading past the daily cap) and two notes went to `BEFORE_PILOT.md`,
+"Phase 2 security pass". The screens were reviewed in T212 (`ux-reviewer`) and T221. Held and probed: the crawler's address
+guard (22 addresses), upload caps and DOCX parsing, RLS on the six new tables, verbatim-quote checks on model output, sign-in redirects.
+
 **What the owner sent back during the phase** (all built): a calmer "מוח עסקי" (T213), sign-in by code and Google (T214, T215),
 the redesign (T216–T221), "אתם" as the source of the owner's words (T222), the receptionist settings screen (T226, T227) and the
 setup UX series (T223–T225). Lesson: the setup screen was rebuilt in three tasks *after* the phase's tasks were judged, once the
