@@ -836,7 +836,7 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
   const sw = (key: string) => box.getByRole("switch", { name: c(key) });
   await expectHebrewRtl(page);
 
-  // The defaults: the message on and locked, the handoff on, the rest off, as usual, two rules; no calendar.
+  // The defaults: the message on and locked, the handoff on, the rest off, as usual, two rules; the e2e API has an in-memory calendar (T301 step 4), so the demo line.
   await expect(box.getByRole("switch", { name: c("message.label") })).toBeChecked();
   await expect(box.getByRole("switch", { name: c("message.label") })).toBeDisabled();
   await expect(sw("handoff.label")).toBeChecked();
@@ -845,7 +845,7 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
   }
   await expect(box.getByRole("radio", { name: c("outside.options.as_usual") })).toBeChecked();
   await expect(box.getByRole("listitem")).toHaveCount(2);
-  await expect(box).toContainText(c("calendar.none.line"));
+  await expect(box).toContainText(c("calendar.demo.line"));
   expect(await stored(page, id), "nothing is stored until the first save").toBeNull();
   await expect(save, "nothing is changed, so there is nothing to save").toBeDisabled();
 
