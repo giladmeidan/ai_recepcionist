@@ -160,14 +160,19 @@ describe("the refusals name the row and send nothing", () => {
   });
 
   it("an open day with a time missing", () => {
-    expect(weekSentence(week([2, open("", "17:00")]), t)).toMatchObject({
+    // The day was chosen; what is missing is the hour (review UX5), in both languages.
+    expect(weekSentence(week([2, open("", "17:00")]), t)).toEqual({
       ok: false,
       field: "week.2.opens",
-      message: "שלישי: עוד לא נבחר",
+      message: "שלישי: חסרה שעה",
     });
-    expect(weekSentence(week([2, open("09:00", "")]), t)).toMatchObject({
+    expect(weekSentence(week([2, open("09:00", "")]), t)).toEqual({
       ok: false,
       field: "week.2.closes",
+      message: "שלישי: חסרה שעה",
+    });
+    expect(weekSentence(week([2, open("09:00", "")]), tEn)).toMatchObject({
+      message: "Tuesday: a time is missing",
     });
   });
 
@@ -242,6 +247,29 @@ describe("the refusals name the row and send nothing", () => {
       field: "services.1.name",
       message: expect.stringContaining("שורה 2"),
     });
+  });
+
+  it("a name the Brain holds is not typed, so the limit on a typed name is not its limit", () => {
+    // Review: a Brain name may be up to 120 characters (from a website or a document); a row with
+    // no name field must still be sendable.
+    const long = "ש".repeat(120);
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      name: long,
+      price: String(100000 - i),
+      minutes: "",
+      named: true,
+    }));
+    const out = servicesSentence("services.prices", rows, t);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.sentence.split("\n")).toHaveLength(6);
+      expect(out.sentence).toContain(long);
+      expect(out.sentence.length).toBeLessThan(2000);
+    }
+    // A typed name over the limit is still refused.
+    expect(
+      servicesSentence("services.any", [{ name: "ש".repeat(61), price: "80", minutes: "" }], t),
+    ).toMatchObject({ ok: false, field: "services.0.name" });
   });
 
   it("no row typed in at all", () => {

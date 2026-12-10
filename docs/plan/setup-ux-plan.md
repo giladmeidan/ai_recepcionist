@@ -306,7 +306,7 @@ after a skip, a move, a fallback, "להשלמה") has the catalog's, none on a c
 for `.any`. **P6** the extra-equals-catalog-label check runs on the web, which owns the labels. **P7** an extra is an allow-list:
 1 to 24 characters of Hebrew letters, spaces and geresh, gershayim, quotes, hyphen, maqaf; no action word (whole word, with
 the prefixes ו, ש, כש); nothing `claims_a_record` refuses; the first 3 that pass stay. **P8** one `panel_dropped` code per row:
-`no_panel`, `wrong_kind`, `extras_not_allowed`, else `option_dropped`. **P9** the sentences: all seven days, runs "{first} עד
+`malformed`, `no_panel`, `wrong_kind`, `extras_not_allowed`, else `option_dropped`. **P9** the sentences: all seven days, runs "{first} עד
 {last}", one row a line, whole numbers in ranges; a refusal names the row. **P10** "לא עכשיו" stays in the composer row. **P11** ask
 rule 4 of v7 could not be reached since T224, so v8 gives rule 4 to the hedge rule and rule 9 is the panel rule. **P12** sentences
 follow the locale; the round trips are Hebrew only.
@@ -317,6 +317,12 @@ panel (the model broke rule 9), and an extra not kept counts under `option_dropp
 "keyboard alone" is shown by the pure parts, the markup and the e2e `setup-panels.spec.ts`. The round trip is tested at the
 unit layer by `packages/eval-datasets/panel-sentences.json` (the web's builders equal it; `said.plan` reads each sentence whole)
 and at the eval layer by `roundtrip-*` cases, judged by `all_said`; the paid run and the baseline wait for the orchestrator's go.
+The review round changed P7 and P8 (T225 fix pass): an extra's action-word check strips geresh, gershayim and quotes, matches each
+root with a vav or yod allowed between its letters, with prefixes and endings (the forms in `panels.py`); an extra is two words at most
+and holds no word of a condition, an amount or a refund; a panel of the wrong shape (a missing or null `extra_options`, a wrong
+type, an extra key, a string) loses only the panel with the code `malformed` and the question stays (spec 5.2), while the schema
+sent to the API stays strict; `kind` is compared without case, space or hyphen. On a phone the composer is one row while a panel is
+open and the panel is brought up to the top when it is drawn.
 
 ## 6. Out of scope
 

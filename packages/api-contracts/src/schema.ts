@@ -1995,7 +1995,7 @@ export interface components {
         /**
          * PanelOut
          * @description The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
-         *     step 2), code checks it (`panels.accept`) and the accepted one is stored and
+         *     step 2), code checks it (`panels.check`) and the accepted one is stored and
          *     streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
          *     and a bad value drops the panel, never the whole output. The ids are the catalog's;
          *     only `extra_options` is the model's own text, and only for a `multi` panel.

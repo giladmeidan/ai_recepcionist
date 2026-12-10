@@ -443,6 +443,14 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       expect(draw(locale, asking)).not.toMatch(/<form hidden/);
     });
 
+    it("the composer is one row tall while a panel is open, so it does not cover half of it (review UX2)", () => {
+      const open = draw(locale, asking);
+      expect(open).toContain("flex-row items-center gap-2");
+      expect(open).not.toContain("flex-col items-stretch");
+      expect(open).toContain(`placeholder="${m.Setup.answer.free}"`);
+      expect(open).not.toContain(esc(m.Setup.composerPlaceholder));
+    });
+
     it("'or type your own' gives the cursor to the composer", () => {
       draw(locale, asking);
       world.focus.mockClear();
@@ -452,7 +460,10 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
 
     it("sends its sentence through the composer's own send, as plain text", () => {
       draw(locale, asking);
+      world.focus.mockClear();
       world.answer!.onSend("ראשון עד שבת 10:00 עד 20:00");
+      // A tap is not typing: the composer is not given the cursor (a phone would open its keyboard; review UX3).
+      expect(world.focus).not.toHaveBeenCalled();
       expect(sendMessage).toHaveBeenCalledOnce();
       expect(vi.mocked(sendMessage).mock.calls[0]![1]).toMatchObject({
         chat: ID,

@@ -31,6 +31,8 @@ export type SetupAnswerProps = {
   legend: string;
   // The owner is typing in the composer: the panel waits, with what was picked, until the field is empty again.
   hidden: boolean;
+  // The sentence the panel sends. The panel is the owner's own tap: the composer is not given the cursor (on a phone that
+  // opens the keyboard over the answer being given), `onFree` is the way to the composer.
   onSend: (sentence: string) => void;
   // "או כתבו חופשי…": the composer takes the cursor.
   onFree: () => void;
@@ -40,6 +42,11 @@ type Refusal = { field: string; message: string };
 
 // The id of the control a refusal names (a field is "services.2.price"; an id has no dots to the selector's taste).
 const fieldId = (ids: string, field: string): string => `${ids}-f-${field.replaceAll(".", "-")}`;
+
+// The sticky composer covers the foot of the window on a phone: about 100 to 120 px, with room to spare (the setup
+// screen's own `scroll-mb-40` at its end is the same number). A control or message the panel scrolls into view stops this
+// far above the window's foot, and a panel that would reach under it is brought up to the top (review UX 1 and 2).
+const COMPOSER_ROOM = 160;
 
 const NUMBER = { inputMode: "numeric", autoComplete: "off", dir: "ltr" } as const;
 
@@ -59,6 +66,8 @@ export function SetupAnswer({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const options = useRef<(HTMLButtonElement | null)[]>([]);
   const [active, setActive] = useState(0);
+  const formEl = useRef<HTMLFormElement>(null);
+  const alertEl = useRef<HTMLDivElement>(null);
   const errorId = `${ids}-error`;
   // Each control the refusal can send the cursor to has the id of the name `setup/panels.ts` gives it.
   const idOf = (field: string) => fieldId(ids, field);
@@ -85,6 +94,26 @@ export function SetupAnswer({
       focusField(built.field);
     }
   }
+
+  // A panel is the point of a question: when it is drawn (after a turn, or on load) and would reach under the composer or
+  // above the window, its top is brought up. One that is already in view is left where it is. After the chat's own
+  // follow-the-end scroll, hence the timer.
+  useEffect(() => {
+    const later = setTimeout(() => {
+      const element = formEl.current;
+      if (typeof window === "undefined" || element === null || element.hidden) return;
+      const box = element.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight - COMPOSER_ROOM) {
+        element.scrollIntoView?.({ block: "start" });
+      }
+    }, 0);
+    return () => clearTimeout(later);
+  }, []);
+
+  // A refusal is read where it is: above the composer, not under it.
+  useEffect(() => {
+    if (refusal !== null) alertEl.current?.scrollIntoView?.({ block: "nearest" });
+  }, [refusal]);
 
   // The field of a picked option takes the cursor.
   const picked = state.picked;
@@ -118,7 +147,9 @@ export function SetupAnswer({
 
   return (
     <form
+      ref={formEl}
       hidden={hidden}
+      className="scroll-mt-24"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -128,12 +159,18 @@ export function SetupAnswer({
       <fieldset
         data-testid="answer-panel"
         data-kind={kind}
-        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-background p-3"
+        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-background p-3 **:scroll-mb-40"
       >
         <legend className="sr-only">{legend}</legend>
 
         {(kind === "choice" || kind === "choice_detail") && (
-          <div className="flex flex-wrap gap-2">
+          // A choice answers at a tap, so every button is in the tab order and the arrow keys are a bonus. A choice with a
+          // field is a radio group: one stop for the group, the arrow keys inside it.
+          <div
+            role={kind === "choice_detail" ? "radiogroup" : undefined}
+            aria-label={kind === "choice_detail" ? legend : undefined}
+            className="flex flex-wrap gap-2"
+          >
             {panel.options.map((option, index) => (
               <Button
                 key={option.id}
@@ -142,8 +179,9 @@ export function SetupAnswer({
                 }}
                 type="button"
                 variant={state.picked === option.id ? "default" : "secondary"}
-                aria-pressed={option.detail ? state.picked === option.id : undefined}
-                tabIndex={index === active ? 0 : -1}
+                role={kind === "choice_detail" ? "radio" : undefined}
+                aria-checked={kind === "choice_detail" ? state.picked === option.id : undefined}
+                tabIndex={kind === "choice_detail" ? (index === active ? 0 : -1) : undefined}
                 className="h-auto min-h-11 py-2 whitespace-normal"
                 onFocus={() => setActive(index)}
                 onKeyDown={(event) => arrows(event, index)}
@@ -209,7 +247,9 @@ export function SetupAnswer({
         )}
 
         {kind === "week" && (
-          <div className="flex flex-col">
+          // One grid for the week so the three columns are the same in every row (Sunday has no "same as" button and
+          // would otherwise draw a wider select); not wider than a day's controls need on a desktop.
+          <div className="grid max-w-xl grid-cols-[4.5rem_minmax(0,1fr)_auto]">
             {state.week.map((day, weekday) => {
               const name = t(`Setup.answer.week.day.${weekday}`);
               const at = (control: string) => `week.${weekday}.${control}`;
@@ -218,7 +258,7 @@ export function SetupAnswer({
                   key={weekday}
                   role="group"
                   aria-labelledby={`${ids}-day-${weekday}`}
-                  className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2 border-t py-2 first:border-t-0 first:pt-0 last:pb-0"
+                  className="col-span-3 grid grid-cols-subgrid items-center gap-x-2 gap-y-2 border-t py-2 first:border-t-0 first:pt-0 last:pb-0"
                 >
                   <span id={`${ids}-day-${weekday}`} className="text-sm font-medium">
                     {name}
@@ -252,7 +292,7 @@ export function SetupAnswer({
                       {t("Setup.answer.week.same")}
                     </Button>
                   ) : (
-                    <span />
+                    <span aria-hidden="true" />
                   )}
                   {day.state === "open" && (
                     <div className="col-span-3 grid grid-cols-2 gap-2">
@@ -397,7 +437,7 @@ export function SetupAnswer({
           </div>
         )}
 
-        <div role="alert" id={errorId} className="empty:hidden">
+        <div ref={alertEl} role="alert" id={errorId} className="scroll-mb-40 empty:hidden">
           {refusal !== null && (
             <Alert tone="danger">
               <p>{refusal.message}</p>

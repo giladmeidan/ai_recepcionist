@@ -347,13 +347,15 @@ export function SetupScreen(props: SetupScreenProps) {
     if (state.notice?.kind === "refusal") composer.current?.focus();
   }, [state.notice]);
 
-  function send(text: string) {
+  // `focus: false` for a tap on an answer panel: the owner is not typing, and on a phone the cursor in the composer would
+  // open the keyboard over the panel being answered. A refused message still comes back to the composer (the effect above).
+  function send(text: string, focus = true) {
     if (!writes || running || inFlight.current !== null) return;
     const token = Symbol("send");
     inFlight.current = token;
     setSkipped(false);
     const key = keyFor(state, text, newKey);
-    composer.current?.focus();
+    if (focus) composer.current?.focus();
     void sendMessage(deps, {
       chat: businessId,
       key,
@@ -607,7 +609,7 @@ export function SetupScreen(props: SetupScreenProps) {
         panel={question.panel}
         legend={question.text ?? catalog(question.requirement, "hint") ?? ""}
         hidden={state.draft !== ""}
-        onSend={send}
+        onSend={(sentence) => send(sentence, false)}
         onFree={() => composer.current?.focus()}
       />
     ) : null;
@@ -923,10 +925,13 @@ export function SetupScreen(props: SetupScreenProps) {
               label={t("composerLabel")}
               hint={t("composerHint")}
               hintWhere="keyboard"
-              placeholder={t("composerPlaceholder")}
+              // With a panel open the placeholder is one short line: the long one wraps to five in the narrow box of
+              // the one-row composer and the composer would cover the panel (review UX2).
+              placeholder={answerPanel !== null ? t("answer.free") : t("composerPlaceholder")}
               value={state.draft}
               maxLength={MAX_CHARS}
               inputRef={composer}
+              compact={answerPanel !== null}
               onValueChange={(text) => dispatch({ type: "type", text })}
               onSubmit={submit}
               sendLabel={running ? t("sending") : t("send")}

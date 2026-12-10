@@ -136,11 +136,12 @@ export function weekSentence(days: readonly DayInput[], t: Words): Built {
       return refuse(`week.${weekday}.state`, t("Setup.answer.week.unset", { day: name(weekday) }));
     }
     if (day.state === "closed") continue;
+    // The day is chosen; what is missing is its hour.
     if (!TIME.test(day.opens)) {
-      return refuse(`week.${weekday}.opens`, t("Setup.answer.week.unset", { day: name(weekday) }));
+      return refuse(`week.${weekday}.opens`, t("Setup.answer.week.time", { day: name(weekday) }));
     }
     if (!TIME.test(day.closes)) {
-      return refuse(`week.${weekday}.closes`, t("Setup.answer.week.unset", { day: name(weekday) }));
+      return refuse(`week.${weekday}.closes`, t("Setup.answer.week.time", { day: name(weekday) }));
     }
     if (day.closes <= day.opens) {
       return refuse(`week.${weekday}.closes`, t("Setup.answer.week.order", { day: name(weekday) }));
@@ -202,7 +203,8 @@ export function servicesSentence(
     const minutes = wantsMinutes ? row.minutes.trim() : "";
     const name = squash(row.name);
     if (price === "" && minutes === "" && (row.named === true || name === "")) continue;
-    if (name === "" || name.length > MAX_NAME) {
+    // A name the Brain holds (`named`) is shown, never typed: the limit on a typed name is not its limit.
+    if (name === "" || (row.named !== true && name.length > MAX_NAME)) {
       return refuse(at("name"), t("Setup.answer.services.badName", { row: index + 1 }));
     }
     const cost = wantsPrice ? whole(price, PRICE) : null;

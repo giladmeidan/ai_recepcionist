@@ -79,8 +79,10 @@ describe.each(["he", "en"] as const)("the answer panel, in %s", (locale) => {
       expect(out).toMatch(
         /<fieldset\b[^>]*>\s*<legend class="sr-only">מה שעות הפתיחה שלכם\?<\/legend>/,
       );
-      // No control is a stand-in for a button: nothing here takes a click without being focusable by itself.
-      expect(out).not.toMatch(/role="(button|checkbox|radio|switch)"/);
+      // No control is a stand-in for a button: nothing here takes a click without being focusable by itself. The one
+      // role is the radio of a choice with a field (a native button with the radio role, in a radio group).
+      expect(out).not.toMatch(/role="(button|checkbox|switch)"/);
+      expect(out.includes('role="radio"')).toBe(kind === "choice_detail");
       expect(out).not.toMatch(/<(div|span|li)\b[^>]*tabindex="0"/);
       // "Or type your own…" is a button that does not submit.
       expect(out).toMatch(
@@ -109,8 +111,9 @@ describe.each(["he", "en"] as const)("the answer panel, in %s", (locale) => {
       expect(attrs).toContain('type="button"');
       expect(attrs).toContain("min-h-11");
     }
-    expect(options[0]![1]).toContain('tabindex="0"');
-    expect(options[1]![1]).toContain('tabindex="-1"');
+    // A tap answers, so every button is in the tab order; the arrow keys are a bonus (review UX4).
+    for (const [, attrs] of options) expect(attrs).not.toContain("tabindex");
+    expect(out).not.toContain("radiogroup");
     // The first tap answers: there is no confirm button.
     expect(out).not.toContain(esc(m.Setup.answer.confirm));
   });
@@ -123,9 +126,30 @@ describe.each(["he", "en"] as const)("the answer panel, in %s", (locale) => {
     expect(out).not.toContain(esc(m.Setup.answer.confirm));
   });
 
+  it("a choice with a field is a radio group of radios: one tab stop, the arrow keys inside (review UX4)", () => {
+    const out = draw(locale, "policies.deposit", deposit);
+    expect(out).toContain(`role="radiogroup" aria-label="מה שעות הפתיחה שלכם?"`);
+    const radios = [...out.matchAll(/<button([^>]*role="radio"[^>]*)>/g)].map((b) => b[1]!);
+    expect(radios).toHaveLength(2);
+    for (const attrs of radios) expect(attrs).toContain('aria-checked="false"');
+    expect(radios[0]).toContain('tabindex="0"');
+    expect(radios[1]).toContain('tabindex="-1"');
+    expect(out).not.toContain("aria-pressed");
+  });
+
+  it("scrolls clear of the composer: the panel and what it scrolls to keep a margin", () => {
+    const out = draw(locale, "policies.deposit", deposit);
+    expect(out).toMatch(/^<form class="scroll-mt-24"/);
+    expect(out).toMatch(/<fieldset[^>]*class="[^"]*\*\*:scroll-mb-40/);
+    expect(out).toMatch(/<div role="alert"[^>]*class="scroll-mb-40 /);
+  });
+
   it("the week: seven named rows from the Brain, times left to right in 15-minute steps", () => {
     const out = draw(locale, "hours.sunday", week);
     expect([...out.matchAll(/role="group"/g)]).toHaveLength(7);
+    // One grid for the week (the columns agree in every row, Sunday's too), capped on a desktop (review UX6).
+    expect(out).toContain("max-w-xl");
+    expect([...out.matchAll(/grid-cols-subgrid/g)]).toHaveLength(7);
     for (let day = 0; day < 7; day++)
       expect(out).toContain(m.Setup.answer.week.day[String(day) as "0"]);
     // Sunday is open (09:00 and 19:00 from the Brain); the other days have no time fields yet.

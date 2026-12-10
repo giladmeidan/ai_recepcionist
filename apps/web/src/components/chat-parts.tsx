@@ -176,6 +176,7 @@ export function ChatComposer({
   status,
   alert,
   secondary,
+  compact = false,
 }: {
   id: string;
   hintId: string;
@@ -194,6 +195,9 @@ export function ChatComposer({
   alert?: React.ReactNode;
   // A quiet button beside the send button (the setup's "לא עכשיו", T224); stacked under it on a phone.
   secondary?: React.ReactNode;
+  // The two buttons stay in one row on a phone, so the composer is one line tall: the setup's answer panel (T225) is drawn
+  // above it and the composer must not cover half of it.
+  compact?: boolean;
 }) {
   const send = (
     <Button type="submit" disabled={sendDisabled}>
@@ -238,7 +242,12 @@ export function ChatComposer({
             }}
           />
           {secondary ? (
-            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <div
+              className={cn(
+                "flex gap-1 sm:flex-row sm:items-center sm:gap-2",
+                compact ? "flex-row items-center gap-2" : "flex-col items-stretch",
+              )}
+            >
               {send}
               {secondary}
             </div>

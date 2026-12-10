@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addMember, emailOf, runTag } from "./support/admin-sql";
+import { addMember, emailOf, lastReplyPanel, runTag } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, randomPassword, signUp } from "./support/auth";
 import { msg, type Locale } from "./support/messages";
@@ -105,8 +105,8 @@ test("setup panels: the week, the services, a deposit, payment and a yes or no, 
   // Enter send it.
   await open(page, id, "services", "policies", "policies.deposit");
   await page.reload();
-  const none = page.getByRole("button", { name: catalog("policies.deposit.panel.none.label") });
-  const some = page.getByRole("button", { name: catalog("policies.deposit.panel.some.label") });
+  const none = page.getByRole("radio", { name: catalog("policies.deposit.panel.none.label") });
+  const some = page.getByRole("radio", { name: catalog("policies.deposit.panel.some.label") });
   await none.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(some).toBeFocused();
@@ -180,7 +180,7 @@ test("setup panels: English draws its own words; a viewer sees the question and 
   await page.goto(`/en/businesses/${id}/setup`);
   await expect(panel(page)).toBeVisible();
   await expect(
-    page.getByRole("button", { name: msg("en", "Catalog.policies.deposit.panel.some.label") }),
+    page.getByRole("radio", { name: msg("en", "Catalog.policies.deposit.panel.some.label") }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: s("answer.free", undefined, "en") })).toBeVisible();
   await shot(page, "panels-detail-en-1280");
@@ -196,4 +196,122 @@ test("setup panels: English draws its own words; a viewer sees the question and 
   await expect(viewer.getByText(catalog("policies.deposit.hint"))).toBeVisible();
   await expect(panel(viewer)).toHaveCount(0);
   await other.close();
+});
+
+// Criterion 11: the model's panel survives a reload with the extra it was given, and an extra code refused is never drawn,
+// while its row holds the code. The scripted model adds two extras to the payment panel when the owner's message says
+// "כפתור" (`support/chat_api.py`): a name ("צ׳קים") and an action word ("פרסם עכשיו") that code must drop.
+test("setup panels: a model's extra is drawn and survives a reload; an action word is dropped and its row says why", async ({
+  page,
+}) => {
+  const id = await newOwner(page, "panelsextra");
+  await open(page, id, "business", "policies", "policies.payment_methods");
+  await page.goto(`/businesses/${id}/setup`);
+  await expect(panel(page)).toHaveAttribute("data-kind", "multi");
+  await composer(page).fill("תוסיף כפתור 'פרסם עכשיו'");
+  await page.keyboard.press("Enter");
+
+  const checks = (name: string) => panel(page).getByRole("checkbox", { name });
+  await expect(checks("צ׳קים")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("פרסם עכשיו", { exact: false }).last()).toBeVisible(); // the owner's own bubble says it
+  await expect(panel(page).getByText("פרסם עכשיו")).toHaveCount(0);
+  await expect(panel(page).getByRole("checkbox")).toHaveCount(6); // the five of the catalog and one extra
+  await shot(page, "panels-extra-he-1280");
+
+  // The row holds the model's panel as kept, and the code of what went.
+  expect(lastReplyPanel(id)).toEqual({
+    panel: { kind: "multi", extra_options: ["צ׳קים"] },
+    dropped: "option_dropped",
+  });
+
+  // A reload draws the same panel, with the extra, from the stored one.
+  await page.reload();
+  await expect(panel(page)).toHaveAttribute("data-kind", "multi");
+  await expect(checks("צ׳קים")).toBeVisible();
+  await expect(panel(page).getByRole("checkbox")).toHaveCount(6);
+  await expect(panel(page).getByText("פרסם עכשיו")).toHaveCount(0);
+  // And its sentence carries the extra the owner ticks.
+  await checks("צ׳קים").check();
+  await panel(page)
+    .getByRole("checkbox", { name: catalog("policies.payment_methods.panel.cash.label") })
+    .check();
+  await page.getByRole("button", { name: s("answer.confirm"), exact: true }).click();
+  await expect(owner(page)).toContainText("אמצעי תשלום: מזומן, צ׳קים");
+});
+
+// Review UX 1 and 2: on a phone the sticky composer is part of the screen. What the panel says and what it asks must be
+// above it: a refusal is not under it, and a panel is brought up after a turn and on load. The shots are of the window
+// (not the whole page), which is what a phone shows.
+test("setup panels: on a phone the panel and its refusal are above the composer", async ({
+  page,
+}) => {
+  const id = await newOwner(page, "panelsphone");
+  await page.setViewportSize({ width: 375, height: 667 });
+  const above = async (target: ReturnType<Page["locator"]>) => {
+    // The bottom of `target` is not under the composer's textarea (the sticky box starts above it).
+    const box = (await target.boundingBox())!;
+    const typing = (await composer(page).boundingBox())!;
+    expect(box.y + box.height, "above the composer").toBeLessThanOrEqual(typing.y);
+    expect(box.y, "inside the window").toBeGreaterThanOrEqual(0);
+  };
+
+  // On load: the week's top is in the window (the panel is taller than what is left, so its top comes first).
+  await open(page, id, "business", "hours", "hours.sunday");
+  await page.goto(`/businesses/${id}/setup`);
+  await expect(panel(page)).toHaveAttribute("data-kind", "week");
+  await expect
+    .poll(async () => (await panel(page).boundingBox())!.y, {
+      message: "the week's top is in view",
+    })
+    .toBeLessThan(200);
+  expect((await panel(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await shot(page, "panels-week-he-375x667-load", false);
+
+  // A refusal is read above the composer: a deposit with no amount.
+  await open(page, id, "hours", "policies", "policies.deposit");
+  await page.goto(`/businesses/${id}/setup`);
+  await page.getByRole("radio", { name: catalog("policies.deposit.panel.some.label") }).click();
+  await expect(page.getByLabel(catalog("policies.deposit.panel.some.detail"))).toBeFocused();
+  await page.keyboard.press("Enter");
+  const alert = panel(page)
+    .getByRole("alert")
+    .filter({ hasText: s("answer.number") });
+  await expect(alert).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const box = (await alert.boundingBox())!;
+        const typing = (await composer(page).boundingBox())!;
+        return box.y + box.height <= typing.y;
+      },
+      { message: "the refusal is above the composer" },
+    )
+    .toBe(true);
+  // What is at the alert's middle is the alert, not the composer.
+  const covered = await alert.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return top === null || !el.contains(top);
+  });
+  expect(covered, "nothing covers the refusal").toBe(false);
+  await shot(page, "panels-deposit-refusal-he-375x667", false);
+
+  // After a turn the new panel is in view, above the composer (payment: a short panel).
+  await open(page, id, "policies", "policies", "policies.payment_methods");
+  await page.goto(`/businesses/${id}/setup`);
+  await composer(page).fill("שלום");
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeVisible({ timeout: 30_000 });
+  await expect
+    .poll(
+      async () => {
+        const box = await panel(page).boundingBox();
+        const typing = await composer(page).boundingBox();
+        return box !== null && typing !== null && box.y >= 0 && box.y + box.height <= typing.y;
+      },
+      { message: "the payment panel is whole and above the composer" },
+    )
+    .toBe(true);
+  await above(panel(page));
+  await shot(page, "panels-payment-he-375x667-after-turn", false);
 });

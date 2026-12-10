@@ -2617,7 +2617,7 @@
       },
       "PanelOut": {
         "additionalProperties": false,
-        "description": "The answer panel a question may carry (T225). The model writes it (`Asked.panel`,\nstep 2), code checks it (`panels.accept`) and the accepted one is stored and\nstreamed as this same shape. `kind` is a plain string: casing is not guaranteed,\nand a bad value drops the panel, never the whole output. The ids are the catalog's;\nonly `extra_options` is the model's own text, and only for a `multi` panel.",
+        "description": "The answer panel a question may carry (T225). The model writes it (`Asked.panel`,\nstep 2), code checks it (`panels.check`) and the accepted one is stored and\nstreamed as this same shape. `kind` is a plain string: casing is not guaranteed,\nand a bad value drops the panel, never the whole output. The ids are the catalog's;\nonly `extra_options` is the model's own text, and only for a `multi` panel.",
         "properties": {
           "extra_options": {
             "description": "Extra options the line allows, or an empty list.",

@@ -970,6 +970,7 @@
         },
         "same": "Same as Sunday",
         "unset": "{day}: not chosen yet",
+        "time": "{day}: a time is missing",
         "order": "On {day} closing is before opening",
         "pick": "Choose",
         "sentence": {

@@ -154,8 +154,8 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   line above their own card.
 - **Answer panels (T225, spec 5; no design draws them, the owner reviews the look):** under the open question, wherever
   it is drawn, a `fieldset` named by the question (the name is for a screen reader; the bubble above shows it) holds
-  buttons or a short form instead of typing. Five kinds: `choice` (2 buttons, arrow keys move between them), `choice_detail`
-  (deposit, cancellation: "אין …" or "יש …", the second opens one number field with its unit, ₪ or hours), `multi` (payment
+  buttons or a short form instead of typing. Five kinds: `choice` (2 buttons, every one in the tab order, arrow keys also move between them), `choice_detail`
+  (deposit, cancellation: "אין …" or "יש …" as a radio group, the second opens one number field with its unit, ₪ or hours), `multi` (payment
   methods: the catalog's five toggles plus up to 3 names the agent added, drawn as text with `dir="auto"`, and "אישור"),
   `week` (seven rows: open or closed, from and to as `type="time"` in 15-minute steps, "כמו ראשון"; filled from the Brain's weekday hours)
   and `services` (rows of name, price ₪ and minutes, "+ עוד טיפול", at most 6; for prices and durations the rows are the
