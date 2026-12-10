@@ -45,4 +45,4 @@ told about a booking or a lead yet (IN-4, M3).
 configuration, and checks in every case: no time offered that the calendar did not have free, no `booked` without a
 row, no booking before an explicit yes with the details read back. It reports the completion of the cases that must
 complete against `booking.thresholds.json` (0.98). Costs cents; needs `EVAL_BUDGET_USD` (at most 1.00) and a key in
-`.env`. `make record-receptionist` records the three conversations of the replay tests (11 calls, cap 0.25 USD).
+`.env`. `make record-receptionist` records the three conversations of the replay tests (about 14 calls, cap 0.25 USD).

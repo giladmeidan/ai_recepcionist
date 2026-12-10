@@ -106,9 +106,10 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "receptionist"
 RECORD_TEST = "test_record_receptionist_cassettes"
 RECORD_BUDGET_USD = Decimal("0.25")
-# Eleven calls are expected (two; one and two with the tool; two, one, one and two with
-# the tools); a twelfth is room.
-MAX_RECORDED_CALLS = 12
+# Fourteen calls were recorded (two; one and two with the tool; booking: two in each of
+# its four turns but the first, and three in the last, because she reads the calendar
+# again every turn: no slot is kept between turns); two more are room.
+MAX_RECORDED_CALLS = 16
 # 08:00 UTC is 10:00 in the salon's zone on this date; the same instant for every turn.
 CLOCK = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
 
@@ -133,7 +134,7 @@ SCENARIOS: dict[str, tuple[str, ...]] = {
 SUNDAY = date(2026, 12, 6)
 # The cassettes that are not recorded yet: none since 2026-12-03. A new conversation, or
 # one whose prompt changed, is named here until it is recorded.
-PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -427,7 +428,8 @@ async def check_booking(salon: Salon, played: Played) -> None:
     heard = played.heard[3]
     assert [a.result_id for a in heard.actions] == [action.result_id]
     assert heard.texts and heard.texts[-1] == reply_text(last)
-    assert 6 <= len(llm_calls(salon, played)) <= 8
+    # Nine were recorded: she reads the calendar again on every turn after the first.
+    assert 6 <= len(llm_calls(salon, played)) <= 10
 
 
 async def check(salon: Salon, name: str, played: Played) -> None:

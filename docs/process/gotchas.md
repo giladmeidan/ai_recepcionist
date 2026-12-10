@@ -89,7 +89,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   client for ASGI spec below 2.4; the turn does not depend on it (it is not cancelled by a disconnect either way).
 - Cassettes of the receptionist (`tests/integration/cassettes/receptionist/`) are replayed by `make integration`, not by
   `make llm-replay` (the tool loop needs the stack). A change to the prompt, a tool text or a schema makes them stale: delete
-  the files, name them in `PENDING_RECORDING`, and run `make record-receptionist` (three conversations, 11 real calls, under a cent, cap 0.25 USD,
+  the files, name them in `PENDING_RECORDING`, and run `make record-receptionist` (three conversations, about 14 real calls, under a cent, cap 0.25 USD,
   the orchestrator's go), which refuses over an existing cassette. A wrong `check_*` after the calls is fixed on replay. The prompt holds a service's id, so the demo document's ids are made in a fixed order (`tests/support/demo_document.py`) and the eval harness's salon hash leaves them out.
 - The setup interview's cassette (`tests/integration/cassettes/interview/`) is replayed by `make integration` too; a change
   to `interview-extract` or `interview-ask` (a version bump) makes it stale: delete it, and `make record-interview` (8 real
