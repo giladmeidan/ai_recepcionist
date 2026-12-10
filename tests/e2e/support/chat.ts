@@ -33,6 +33,22 @@ export async function publishSalon(page: Page, businessId: string, price = 120) 
   return { serviceId: id };
 }
 
+// The same salon with what the receptionist may do (T301): booking and keeping a lead on, her message on. The API
+// behind the e2e (`chat_api.py`) has an empty in-memory calendar, so the booking tools are there.
+export async function publishBookingSalon(page: Page, businessId: string) {
+  const base = `/v1/businesses/${businessId}`;
+  await callApi(page, "PUT", `${base}/brain/configuration`, {
+    take_message: true,
+    handoff: true,
+    capture_lead: true,
+    book: true,
+    upselling: false,
+    outside_hours: "as_usual",
+    handoff_rules: [],
+  });
+  return publishSalon(page, businessId, 120);
+}
+
 // A new price, published as the next version.
 export async function republish(page: Page, businessId: string, serviceId: string, price: number) {
   const base = `/v1/businesses/${businessId}`;

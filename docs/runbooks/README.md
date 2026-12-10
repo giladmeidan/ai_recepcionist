@@ -7,6 +7,7 @@ Step-by-step scripts a person follows.
 - `review-suggestions.md` — the review of suggested facts (T201) with sample suggestions (`make demo-proposals`).
 - `upload-documents.md` — uploaded documents (T206): what happens to a file, the failure codes, how to look at a reading and what it cost.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.
+- `book-in-playground.md` — booking and keeping a lead in the playground (T301): the demo calendar, the conversation step by step, what was written, the booking evals.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.

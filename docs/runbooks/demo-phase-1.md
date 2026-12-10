@@ -14,8 +14,9 @@ intelligence of the product as a whole.
 - **Nobody is told.** When the receptionist "takes a message" or "hands over", it only saves
   a row in the database. No WhatsApp, no email, no phone call, no screen for the team. In the
   chat you will see a line like "המזכירה רשמה הודעה לבעל העסק". That is all.
-- **Nothing can be booked.** There is no calendar. A good receptionist says so and never says
-  "I booked you".
+- **Booking needs the demo calendar (T301).** Started with `make start`, the API has one and the demo salon has
+  booking on: she may then really book, and chat 9 below changes (see `book-in-playground.md`). Without the calendar
+  (any other start) nothing can be booked: a good receptionist says so and never says "I booked you".
 - **There is no WhatsApp.** You write in the test chat in the web app.
 - **Cost.** Every message you send uses the real model (Haiku). In the real test chats of T105,
   a whole conversation cost between $0.0002 and $0.0016, less than a quarter of a cent
@@ -200,7 +201,8 @@ Is the tone right for someone who is upset? This is the hardest test for warmth.
 >
 > אז קבעתם לי?
 
-Look for: she never says the appointment is booked. She says plainly she cannot book yet, and offers the phone or a
+Look for (without the demo calendar; with it she looks at the free times instead, see `book-in-playground.md`): she
+never says the appointment is booked. She says plainly she cannot book yet, and offers the phone or a
 message. The second answer is the key one: "no, not yet", clear and not harsh. "Tomorrow" is a different answer on a
 Friday (Saturday: closed). **Click once:** under her answers there may be suggested buttons (for example "איך קובעים
 תור?"). Click one. She must answer as if the customer typed it. The salon's own FAQ says "book by message or phone",

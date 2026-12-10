@@ -93,7 +93,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
-| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`; T201, `make demo-proposals`) is not a module and is not in
@@ -195,6 +195,9 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 
 **(e) Booking**
 
+0. The tools the model is shown follow the pinned configuration and whether a calendar exists
+   (`tools/chat.py`): booking off or no calendar, no booking tool. `message_only` refuses all three
+   booking tools outside opening hours, in code, from the turn's clock.
 1. The model requests `check_availability` for a service and date range.
 2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,
    and returns open slots.
@@ -203,8 +206,10 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
    while the calendar is called (steps 4 and 5; ADR-030).
 4. `tools` validates the slot again against snapshot rules and live free/busy.
 5. It calls `CalendarPort` to create the event; on timeout or conflict it records the failure,
-   returns no success, and the receptionist offers other times or takes a message.
-6. Only after a confirmed event reference is the booking stored and the customer told it succeeded.
+   returns no success, and the receptionist offers other times or takes a message. After a timeout
+   or an unknown failure the event is read back once by its id: one that is there was confirmed.
+6. Only after a confirmed event reference is the booking stored and the customer told it succeeded:
+   the outcome `booked` is held back unless `create_booking` succeeded in the same turn.
 
 **(f) A WhatsApp message (M2, planned in ADR-021)**
 

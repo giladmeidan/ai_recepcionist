@@ -37,8 +37,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T212** `ui` · *the next task that touches "מוח עסקי" or "הגדרות מזכירה"*
 
   From the Phase 2 screen review (T212 ux 2–5): the near-name question drawn under both rows and naming the other value without
-  its price or source, and no "שירות נפרד"; after approving the preferences suggestion, two banners that contradict each other,
-  and length and greeting with no marker of where they came from; `?view=facts` opens on an empty section, and at 390 the
+  its price or source, and no "שירות נפרד"; `?view=facts` opens on an empty section, and at 390 the
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
@@ -56,14 +55,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
   the source's counts; residual accepted until here.
-
-- **T061** · *before the first scheduling code (T302)*
-
-  tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the
-  system `TZPATH` first, so DST rules can differ between laptop, CI and a container; load rules from the
-  declared `tzdata` package, with a test like T050 AC 3 (a planted system zone is not used); also (T050 Q2)
-  the first task whose SQL uses a business's zone adds an integration test that every `known_time_zones()`
-  name is in `pg_timezone_names`; before the first scheduling code
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -111,11 +102,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **`website` as a link** `security` · *before anything renders it as a link*
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
-
-- **Her name in the prompt** `ai` · *the next prompt change*
-
-  Asked whether she is a person, the prompt has her say "the salon's digital assistant"; the name is "המזכירה הדיגיטלית" (T097).
-  It needs a new prompt version, recordings and an eval run, so it goes with the next change
 
 - **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
 
@@ -418,9 +404,3 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11,
   or fold into T108)
 
-- **`&` is not escaped in the receptionist's prompt** `security` `ai` · *the next receptionist prompt change*
-
-  `receptionist/prompt.py` `escape` (lines 183 and 389: Brain values and the customer's message) encodes `<` as `&lt;` but not `&`, and the
-  prompt tells the model that "&lt;" stands for "<": a customer who types a literal `&lt;/customer_message>` sends the same bytes as an
-  escaped tag. The setup agent's new prompt (T211, `onboarding/preferences.py`) escapes `&` first (`&amp;`). Do the same here with the prompt's
-  rule 4 ("&lt;" and "&amp;"); it changes the receptionist's prompt version, its two cassettes and its eval baseline (T211 review S4)
