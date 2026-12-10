@@ -24,6 +24,9 @@ ONE REQUIREMENT is one thing the receptionist should know:
 - `hint` and `why`: text keys in the web app's messages (`apps/web/messages/*.json`):
   how the question goes, and the "why we ask" shown under it. Both locales must hold
   them (`text_key_problems`, run by a unit test).
+- `panel` (T225): the answer panel the screen may draw under a question about it, if any
+  (`PanelSpec`). The kinds and what each may hold are `PanelKind`'s; the labels and
+  sentences of the options are text keys by convention (`panel_keys`).
 
 A refused template names the requirement in the error.
 """
@@ -93,6 +96,26 @@ class Check(StrEnum):
     HAS_POLICY = "has_policy"  # arg: a policy topic
 
 
+class PanelKind(StrEnum):
+    """The closed set of answer panels (`docs/plan/setup-ux-plan.md` 5.1). `week` and
+    `services` are drawn from the Brain by code; the other three hold the catalog's
+    options."""
+
+    CHOICE = "choice"
+    CHOICE_DETAIL = "choice_detail"
+    MULTI = "multi"
+    WEEK = "week"
+    SERVICES = "services"
+
+
+class DetailKind(StrEnum):
+    """What the owner types into an option's field: a whole number of shekels or of
+    hours. There is no text detail: a policy's words are the owner's own."""
+
+    SHEKELS = "shekels"
+    HOURS = "hours"
+
+
 class Predicate(StrEnum):
     """The closed list of named conditions for `applies_if`."""
 
@@ -148,6 +171,55 @@ class FieldEquals(_Model):
     equals: str | int | bool
 
 
+OptionId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+# `multi` leaves room for the model's extra options (at most `MAX_EXTRAS`).
+MAX_EXTRAS = 3
+MAX_MULTI = 8
+
+
+class PanelOption(_Model):
+    id: OptionId
+    detail: DetailKind | None = None
+
+
+class PanelSpec(_Model):
+    """Which panel a requirement may have and the options the catalog gives it. `week`
+    and `services` hold no options (code fills them from the Brain)."""
+
+    kind: PanelKind
+    options: tuple[PanelOption, ...] = ()
+    extras: bool = False
+
+    @model_validator(mode="after")
+    def _shape(self) -> "PanelSpec":
+        count = len(self.options)
+        ids = [o.id for o in self.options]
+        if len(set(ids)) != len(ids):
+            raise ValueError("an option is listed more than once")
+        if self.extras and self.kind != PanelKind.MULTI:
+            raise ValueError("only a multi panel may take extra options")
+        details = [o for o in self.options if o.detail is not None]
+        if details and self.kind != PanelKind.CHOICE_DETAIL:
+            raise ValueError("only a choice_detail panel may have a detail field")
+        match self.kind:
+            case PanelKind.WEEK | PanelKind.SERVICES:
+                if count:
+                    raise ValueError(f"a {self.kind} panel has no options")
+            case PanelKind.CHOICE | PanelKind.CHOICE_DETAIL:
+                if not 2 <= count <= 5:
+                    raise ValueError(f"a {self.kind} panel has 2 to 5 options")
+                if self.kind == PanelKind.CHOICE_DETAIL and not details:
+                    raise ValueError("a choice_detail panel needs a detail field")
+            case PanelKind.MULTI:
+                room = MAX_MULTI - (MAX_EXTRAS if self.extras else 0)
+                if not 2 <= count <= room:
+                    raise ValueError(
+                        f"a multi panel has 2 to {room} options"
+                        + (" (room is kept for the extras)" if self.extras else "")
+                    )
+        return self
+
+
 class Group(_Model):
     id: GroupId
     label: TextKey
@@ -164,6 +236,7 @@ class Requirement(_Model):
     source_usually_answers: bool
     hint: TextKey
     why: TextKey
+    panel: PanelSpec | None = None
 
     @model_validator(mode="after")
     def _known_names(self) -> "Requirement":
@@ -173,7 +246,41 @@ class Requirement(_Model):
             _check_arg(self.satisfied_by)
         if isinstance(self.applies_if, FieldEquals):
             split_field(self.applies_if.field)
+        self._panel_fits()
         return self
+
+    def _panel_fits(self) -> None:
+        """`week` is the only kind of an hours requirement and is always there;
+        `services` is only for a services requirement."""
+        kind = None if self.panel is None else self.panel.kind
+        if self.id.startswith("hours."):
+            if kind != PanelKind.WEEK:
+                raise ValueError("an hours requirement has a week panel, always")
+        elif kind == PanelKind.WEEK:
+            raise ValueError("only an hours requirement may have a week panel")
+        if kind == PanelKind.SERVICES and not self.id.startswith("services."):
+            raise ValueError("only a services requirement may have a services panel")
+
+
+def panel_keys(requirement: Requirement) -> list[str]:
+    """The text keys a requirement's panel draws, by convention (T225 P2):
+    `Catalog.<id>.panel.<option>.label`, plus `.sentence` for the two kinds that send
+    one per option, `.detail` for an option with a field; a `multi` has one
+    `Catalog.<id>.panel.sentence`. `week` and `services` use the screen's own."""
+    panel = requirement.panel
+    if panel is None:
+        return []
+    base = f"Catalog.{requirement.id}.panel"
+    keys: list[str] = []
+    for option in panel.options:
+        keys.append(f"{base}.{option.id}.label")
+        if panel.kind in (PanelKind.CHOICE, PanelKind.CHOICE_DETAIL):
+            keys.append(f"{base}.{option.id}.sentence")
+        if option.detail is not None:
+            keys.append(f"{base}.{option.id}.detail")
+    if panel.kind == PanelKind.MULTI:
+        keys.append(f"{base}.sentence")
+    return keys
 
 
 def _check_arg(check: CheckIs) -> None:
@@ -245,6 +352,10 @@ class Catalog(_Model):
     def requirement(self, rid: str) -> Requirement:
         return next(r for r in self.requirements if r.id == rid)
 
+    def panel_of(self, rid: str) -> PanelSpec | None:
+        """The answer panel of a requirement; None when it has none or is unknown."""
+        return next((r.panel for r in self.requirements if r.id == rid), None)
+
 
 def _cycle(requirements: Sequence[Requirement]) -> list[str]:
     """One cycle of `depends_on` as the ids along it, the first repeated at the end;
@@ -300,7 +411,9 @@ def text_key_problems(
         (f'group "{g.id}"', g.label) for g in catalog.groups
     ]
     for r in catalog.requirements:
-        wanted += [(f'requirement "{r.id}"', r.hint), (f'requirement "{r.id}"', r.why)]
+        wanted += [
+            (f'requirement "{r.id}"', key) for key in (r.hint, r.why, *panel_keys(r))
+        ]
     return [
         f'{owner}: key "{key}" is missing in "{locale}"'
         for owner, key in wanted

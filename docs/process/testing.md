@@ -348,6 +348,10 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   `uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set interview"'` (it still needs
   `EVAL_BUDGET_USD` and a key, and still refuses a stack that is not local; its throwaway account is the stack's Auth,
   removed at the end, and the salons go with the database).
+  The interview's eval cases of the answer panels (T225) judge four more things (`panel`, `panel_dropped`, `options_not_contain`,
+  `all_said`; header of `interview.he.yaml`, `packages/eval-datasets/README.md`): a panel kind, the code that refused a panel
+  option, no action word in an option, and a round trip of a panel's sentence read whole. A new setup case that plays a tap's
+  sentence starts from `panel-sentences.json`, never from a made-up wording.
 - **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
   `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
   from standard input), on the local stack only.

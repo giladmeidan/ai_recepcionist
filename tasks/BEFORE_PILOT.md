@@ -150,6 +150,20 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   panel (e.g. `Setup.writing`; check each with a usage search). Both tasks took added keys only, because
   `messages/{he,en}.json` was shared.
 
+- **T225** `ai` · *the first real salon's interview, or a later interview eval run that shows it again*
+
+  Thanks alone on a plain turn: in T225's clean run `no-employees-only-me` answered "תודה" with no question once in 3 (`no_question`;
+  the turn fell back to the catalog hint, so the owner still saw a question). v8's rule 4 fixed it for hedged turns only.
+
+- **T225** `ui` · *if the owner asks for them*
+
+  Answer panels for the policies T225 left to the owner's words (late arrival, no-show, refunds, product returns) with a text detail field;
+  and a malformed model panel drawing the catalog's panel instead of none.
+
+- **T225** `ai` · *if the API ever holds the catalog's labels, or an English-speaking owner appears*
+
+  Move the extra-equals-a-catalog-label check from the web (`setup/panels.ts`, P6) to the server; add English round-trip eval cases.
+
 ## Before the pilot
 
 - **Receptionist suggestions, decided limits** `ui` · *if the owner asks for undo after "שמירת ההחלטות", or for per-field rows*

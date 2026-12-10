@@ -1786,7 +1786,8 @@ async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random
 INTERVIEW = "/onboarding/messages"
 NOTHING_SAID = json.dumps({"facts": [], "nones": []})
 QUESTION = json.dumps(
-    {"asks": "none", "text": "באיזו עיר נמצא הסלון?"}, ensure_ascii=False
+    {"asks": "none", "text": "באיזו עיר נמצא הסלון?", "panel": None},
+    ensure_ascii=False,
 )
 
 

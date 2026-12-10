@@ -1306,6 +1306,13 @@ export interface components {
          * @enum {string}
          */
         DateKind: "document" | "read";
+        /**
+         * DetailKind
+         * @description What the owner types into an option's field: a whole number of shekels or of
+         *     hours. There is no text detail: a policy's words are the owner's own.
+         * @enum {string}
+         */
+        DetailKind: "shekels" | "hours";
         /** DoneEvent */
         DoneEvent: {
             turn: components["schemas"]["TurnView"];
@@ -1658,7 +1665,10 @@ export interface components {
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
          *     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
          *     so a screen can put what else happened meanwhile, a document read, in order with
-         *     it (T207); None for a turn made up in memory after a failure.
+         *     it (T207); None for a turn made up in memory after a failure. `panel`: the answer
+         *     panel the reply's question carries, as code accepted it (T225); None when it asked
+         *     for none, or it was dropped (the drop's code stays on the row, never on a
+         *     screen).
          */
         InterviewTurn: {
             /** Asked */
@@ -1681,6 +1691,7 @@ export interface components {
             nones: components["schemas"]["RecordedNone"][];
             /** Owner Text */
             owner_text: string;
+            panel?: components["schemas"]["PanelOut"] | null;
             /**
              * Refused
              * @default 0
@@ -1891,8 +1902,10 @@ export interface components {
          * OpenQuestion
          * @description `requirement`: a catalog id. `text`: the reply's words when
          *     the question is the model's; null when the screen shows the catalog's hint.
+         *     `panel`: see the module docstring.
          */
         OpenQuestion: {
+            panel?: components["schemas"]["PanelView"] | null;
             /** Requirement */
             requirement: string;
             /** Text */
@@ -1964,6 +1977,57 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** Undoable */
             undoable: boolean;
+        };
+        /**
+         * PanelKind
+         * @description The closed set of answer panels (`docs/plan/setup-ux-plan.md` 5.1). `week` and
+         *     `services` are drawn from the Brain by code; the other three hold the catalog's
+         *     options.
+         * @enum {string}
+         */
+        PanelKind: "choice" | "choice_detail" | "multi" | "week" | "services";
+        /** PanelOption */
+        PanelOption: {
+            detail?: components["schemas"]["DetailKind"] | null;
+            /** Id */
+            id: string;
+        };
+        /**
+         * PanelOut
+         * @description The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
+         *     step 2), code checks it (`panels.check`) and the accepted one is stored and
+         *     streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
+         *     and a bad value drops the panel, never the whole output. The ids are the catalog's;
+         *     only `extra_options` is the model's own text, and only for a `multi` panel.
+         */
+        PanelOut: {
+            /**
+             * Extra Options
+             * @description Extra options the line allows, or an empty list.
+             */
+            extra_options: string[];
+            /**
+             * Kind
+             * @description The kind of the candidate's panel, as its line says.
+             */
+            kind: string;
+        };
+        /**
+         * PanelView
+         * @description The answer panel the screen draws under the question. `options`: the catalog's
+         *     (ids and detail fields; the labels are the web app's text). `extra_options`: the
+         *     model's kept names, for a `multi`. `week` and `services` only for those kinds.
+         */
+        PanelView: {
+            /** Extra Options */
+            extra_options: string[];
+            kind: components["schemas"]["PanelKind"];
+            /** Options */
+            options: components["schemas"]["PanelOption"][];
+            /** Services */
+            services?: components["schemas"]["ServiceRow"][] | null;
+            /** Week */
+            week?: components["schemas"]["WeekRow"][] | null;
         };
         /** PartialEvent */
         PartialEvent: {
@@ -2298,6 +2362,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * ServiceRow
+         * @description One row of a `services` panel. `name` is the service the row is about (shown as
+         *     text) when the Brain has it; null for a row the owner fills in.
+         */
+        ServiceRow: {
+            /** Name */
+            name: string | null;
         };
         /**
          * Similar
@@ -2922,6 +2995,24 @@ export interface components {
         WebsiteRequest: {
             /** Address */
             address: string;
+        };
+        /**
+         * WeekRow
+         * @description One weekday of a `week` panel, from the Brain's weekly hours: `unset` is a day
+         *     nobody described (never "closed").
+         */
+        WeekRow: {
+            /** Closes At */
+            closes_at?: string | null;
+            /** Opens At */
+            opens_at?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "closed" | "unset";
+            /** Weekday */
+            weekday: number;
         };
         /**
          * WeeklyHours

@@ -54,6 +54,24 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
   first missing one, with its question open. Tone, greeting and when to hand over to a person are listed apart ("את אלה מגדירים בהגדרות
   מזכירה"), with a link to that screen; the agent never asks them, and with only those missing there is no "להשלמה". Nothing missing: it publishes at once.
 
+## Answer with a tap (T225)
+
+Under many questions there is a panel, so a tap or a short form answers instead of typing: the week's hours (`week`), the services
+(`services`: name, price, minutes; at most 6 rows, type the rest), a deposit or cancellation (`choice_detail`: "אין" or "יש" and
+one number), ways to pay (`multi`), and yes or no questions (walk-ins, children, pets, vouchers, sensitivity test). City, street,
+FAQs, staff and the terms in your own words (late arrival, no-show, refunds, returns) have none. What you pick is sent as one plain
+sentence ("מקדמה 50 ₪") and read like anything you type: it appears as your bubble, and "נרשם במוח העסקי" shows what it recorded, with an undo.
+"או כתבו חופשי…" goes back to the message box; typing there hides the panel until the box is empty. A wrong number is refused in
+words, at the row, and nothing is sent.
+
+What the agent may add: only up to 3 short names of ways to pay that you mentioned ("צ׳קים"), under a check in code (Hebrew letters
+only, no number, link or action word such as "פרסם"; one that fails is dropped alone, the question stays). The agent never writes
+a policy's wording: that is yours, typed in the field or a fixed label. Try it: `make start`, a new business, press "מתחילים",
+answer "אין לי, נמשיך", then answer the questions in the hours and policies chapters with the panels; reload to see it stays. In the
+database, `onboarding_messages.panel` holds what was shown and `panel_dropped` the code of what was dropped (never the agent's text).
+The panel needs migration `20261210140000_onboarding_panels.sql`; until it is on the local stack, run the e2e and the evals on a
+throwaway database (`tests/e2e/support/throwaway_run.py`).
+
 ## The receptionist's settings (T211)
 
 In the setup's last step, "פרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where

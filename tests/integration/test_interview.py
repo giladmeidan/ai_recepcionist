@@ -25,6 +25,7 @@ from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.modules.brain import writes
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import DuplicateEntry
 from aibos_api.modules.llm import (
@@ -39,13 +40,20 @@ from aibos_api.modules.llm import (
     ScriptedLLM,
     scripted_reply,
 )
+from aibos_api.modules.onboarding import chapters
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
-from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
+from aibos_api.modules.onboarding.messages import (
+    Ending,
+    InterviewTurn,
+    append_ending,
+    begin_turn,
+)
 from aibos_api.modules.onboarding.prompts import (
     ASK_VERSION,
     EXTRACT_VERSION,
     TOPICS,
+    PanelOut,
 )
 from aibos_api.modules.proposals import owner
 
@@ -104,8 +112,13 @@ def extracted(
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
-def asked(asks: str = "location.city", text: str = "באיזו עיר נמצא הסלון?") -> Any:
-    return scripted_reply(json.dumps({"asks": asks, "text": text}, ensure_ascii=False))
+def asked(
+    asks: str = "location.city",
+    text: str = "באיזו עיר נמצא הסלון?",
+    panel: Any = None,
+) -> Any:
+    body = {"asks": asks, "text": text, "panel": panel}
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
 PRICE = "תספורת נשים 120 ש״ח"
@@ -615,6 +628,44 @@ async def test_a_turn_has_the_time_it_ended_and_the_turns_are_in_that_order(
     assert times == sorted(times)
 
 
+async def test_a_reply_keeps_the_accepted_panel_and_the_code_and_a_page_reads_it_back(
+    rig: Rig,
+) -> None:
+    """T225 step 1: the ending stores the panel code accepted (and why something was
+    dropped) on the reply row; the turn as stored, and the chat as a page reads it, have
+    the panel; a reply with none has none; nothing but the code of a drop is stored."""
+    await rig.begin()
+    panel = PanelOut(kind="multi", extra_options=["פייפאל"])
+    ends = []
+    for text, ending in (
+        (
+            "אחד",
+            Ending(
+                body="איך משלמים?",
+                asked="policies.payment_methods",
+                panel=panel,
+                panel_dropped="option_dropped",
+            ),
+        ),
+        ("שניים", Ending(body="עיר?", asked="location.city")),
+        ("שלושה", Ending(fallback="off_list", asked="location.city")),
+    ):
+        async with rig.scope()() as session:
+            begun = await begin_turn(session, rig.salon.id, uuid.uuid4(), text)
+        ends.append(await append_ending(rig.scope(), begun, ending))
+    assert [t.panel for t in ends] == [panel, None, None]
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert [t["panel"] for t in view["turns"]] == [
+        {"kind": "multi", "extra_options": ["פייפאל"]},
+        None,
+        None,
+    ]
+    assert rig.salon.target.sql(
+        "select coalesce(panel_dropped, '-') from public.onboarding_messages "
+        f"where business_id = '{rig.salon.id}' and kind = 'reply' order by seq"
+    ) == ["option_dropped", "-", "-"]
+
+
 async def test_one_turn_at_a_time(rig: Rig) -> None:
     async with rig.scope()() as session:
         await begin_turn(session, rig.salon.id, uuid.uuid4(), PRICE)
@@ -711,6 +762,224 @@ async def test_the_last_question_of_a_chapter_is_the_only_candidate_then_none_is
     assert len(rig.model.requests) == 3  # two extractions and the one question
 
 
+# --- answer panels (T225 criteria 4 and 5) --------------------------------------------
+
+PAYMENT = "policies.payment_methods"
+
+
+async def ask_only(rig: Rig, requirement: str) -> None:
+    """The chapter of `requirement`, with every other requirement of it put off: it is
+    the one candidate, so the model's question is about it."""
+    chapter = chapters.chapter_of(requirement)
+    assert chapter is not None
+    others = [
+        r.id
+        for r in salon_catalog().requirements
+        if r.id != requirement and chapters.chapter_of(r.id) == chapter
+    ]
+    await rig.chapter(
+        chapter.value, skipped="array[" + ",".join(f"'{r}'" for r in others) + "]"
+    )
+
+
+def panel_row(rig: Rig) -> list[str]:
+    """The newest reply row's stored panel and drop code."""
+    return rig.salon.target.sql(
+        "select coalesce(panel::text, '-') || '|' || coalesce(panel_dropped, '-') "
+        f"from public.onboarding_messages where business_id = '{rig.salon.id}' "
+        "and kind = 'reply' order by seq desc limit 1"
+    )
+
+
+def multi(*extras: str, kind: str = "multi") -> dict[str, Any]:
+    return {"kind": kind, "extra_options": list(extras)}
+
+
+async def test_the_accepted_panel_is_stored_sent_in_done_and_drawn_from_the_row(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    await ask_only(rig, PAYMENT)
+    turn = await rig.turn(
+        "היי",
+        extracted(),
+        asked(
+            PAYMENT, "איך משלמים?", multi("פייפאל", "פרסם עכשיו", "ביט 50", "אפל פיי")
+        ),
+    )
+    assert turn.state == "replied" and turn.reply == "איך משלמים?"
+    assert turn.panel is not None
+    assert (turn.panel.kind, turn.panel.extra_options) == (
+        "multi",
+        ["פייפאל", "אפל פיי"],
+    )
+    assert panel_row(rig) == [
+        '{"kind": "multi", "extra_options": ["פייפאל", "אפל פיי"]}|option_dropped'
+    ]
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert view["turns"][0]["panel"] == {
+        "kind": "multi",
+        "extra_options": ["פייפאל", "אפל פיי"],
+    }
+    open_panel = view["open_question"]["panel"]
+    assert open_panel["kind"] == "multi"
+    assert open_panel["extra_options"] == ["פייפאל", "אפל פיי"]
+    assert [o["id"] for o in open_panel["options"]] == [
+        "cash",
+        "credit",
+        "bit",
+        "paybox",
+        "transfer",
+    ]
+    # The log says the code, the requirement and how many went; never an option.
+    logged = [r for r in caplog.records if "panel" in r.getMessage()]
+    assert len(logged) == 1
+    fields = logged[0].__dict__["fields"]
+    assert (fields["code"], fields["requirement"], fields["count"]) == (
+        "option_dropped",
+        PAYMENT,
+        2,
+    )
+    everything = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
+    assert not any(w in everything for w in ("פייפאל", "פרסם עכשיו", "אפל פיי"))
+
+
+@pytest.mark.parametrize(
+    ("asks", "panel", "code"),
+    [
+        ("location.city", multi(kind="choice"), "no_panel"),
+        (PAYMENT, multi(kind="choice"), "wrong_kind"),
+        ("policies.deposit", multi("ביט"), "wrong_kind"),
+        ("policies.deposit", multi("ביט", kind="choice_detail"), "extras_not_allowed"),
+    ],
+    ids=["no_panel_for_city", "wrong_kind", "wrong_kind_first", "extras_not_allowed"],
+)
+async def test_a_panel_code_refuses_is_dropped_with_its_code_and_the_question_stays(
+    rig: Rig, asks: str, panel: dict[str, Any], code: str
+) -> None:
+    await ask_only(rig, asks)
+    turn = await rig.turn("היי", extracted(), asked(asks, "מה?", panel))
+    assert turn.state == "replied" and turn.reply == "מה?"
+    assert turn.panel is None and turn.fallback is None
+    assert panel_row(rig) == [f"-|{code}"]
+
+
+BAD_SHAPES: dict[str, Any] = {
+    "extra_options_missing": {"kind": "multi"},
+    "extra_options_null": {"kind": "multi", "extra_options": None},
+    "extra_options_a_string": {"kind": "multi", "extra_options": "ביט"},
+    "an_extra_a_number": {"kind": "multi", "extra_options": [1]},
+    "kind_a_number": {"kind": 3, "extra_options": []},
+    "an_extra_key": {"kind": "multi", "extra_options": [], "label": "x"},
+    "a_string": "multi",
+    "a_list": ["multi"],
+    "empty": {},
+}
+
+
+@pytest.mark.parametrize("shape", list(BAD_SHAPES.values()), ids=list(BAD_SHAPES))
+async def test_a_panel_of_the_wrong_shape_loses_only_the_panel_with_the_code_malformed(
+    rig: Rig, shape: Any
+) -> None:
+    """Spec 5.2: a bad panel never fails the whole output; the question stays."""
+    await ask_only(rig, PAYMENT)
+    turn = await rig.turn("היי", extracted(), asked(PAYMENT, "איך משלמים?", shape))
+    assert turn.state == "replied" and turn.reply == "איך משלמים?"
+    assert turn.panel is None and turn.fallback is None and turn.asked == PAYMENT
+    assert panel_row(rig) == ["-|malformed"]
+    assert (await open_question(rig))["text"] == "איך משלמים?"
+    assert (await open_question(rig))["panel"] is None
+
+
+async def test_a_panel_the_model_turned_off_is_none_with_no_code_and_none_is_drawn(
+    rig: Rig,
+) -> None:
+    await ask_only(rig, PAYMENT)
+    turn = await rig.turn("היי", extracted(), asked(PAYMENT, "איך משלמים?", None))
+    assert turn.panel is None
+    assert panel_row(rig) == ["-|-"]
+    assert await open_question(rig) == {
+        "requirement": PAYMENT,
+        "text": "איך משלמים?",
+        "panel": None,
+    }
+
+
+async def test_the_kind_is_taken_without_regard_to_case_and_stored_as_the_catalog_s(
+    rig: Rig,
+) -> None:
+    await ask_only(rig, PAYMENT)
+    turn = await rig.turn(
+        "היי", extracted(), asked(PAYMENT, "איך משלמים?", multi(kind="MULTI"))
+    )
+    assert turn.panel is not None and turn.panel.kind == "multi"
+    assert panel_row(rig) == ['{"kind": "multi", "extra_options": []}|-']
+
+
+async def test_a_fallback_stores_no_panel_and_its_question_has_the_catalog_s(
+    rig: Rig,
+) -> None:
+    await ask_only(rig, PAYMENT)
+    two = asked(PAYMENT, "איך משלמים? ומתי?", multi("פייפאל"))
+    turn = await rig.turn("היי", extracted(), two)
+    assert (turn.fallback, turn.asked, turn.panel) == ("two_questions", PAYMENT, None)
+    assert panel_row(rig) == ["-|-"]
+    found = await open_question(rig)
+    assert (found["requirement"], found["text"]) == (PAYMENT, None)
+    assert found["panel"]["kind"] == "multi" and found["panel"]["extra_options"] == []
+
+
+async def test_a_question_after_a_skip_has_the_catalog_s_panel_of_the_new_first(
+    rig: Rig,
+) -> None:
+    await rig.chapter(
+        "policies", skipped="array['policies.late_arrival', 'policies.no_show']"
+    )
+    await rig.turn("היי", extracted(), asked("policies.cancellation", "ביטול?", None))
+    skip = {"requirement": "policies.cancellation"}
+    await rig.salon.call("POST", "/onboarding/session/skip", skip, ok=200)
+    found = await open_question(rig)
+    assert (found["requirement"], found["text"]) == ("policies.deposit", None)
+    assert found["panel"]["kind"] == "choice_detail"
+    assert [o["id"] for o in found["panel"]["options"]] == ["none", "some"]
+
+
+async def test_the_hours_panel_is_the_week_the_brain_holds(rig: Rig) -> None:
+    await rig.chapter("hours")
+    rig.salon.target.sql(
+        "insert into public.business_hours (business_id, weekday, is_closed, "
+        "opens_at, closes_at, source) values "
+        f"('{rig.salon.id}', 0, false, '09:00', '19:00', 'owner'), "
+        f"('{rig.salon.id}', 5, true, null, null, 'owner')"
+    )
+    panel = (await open_question(rig))["panel"]
+    assert panel["kind"] == "week" and panel["options"] == []
+    states = [(r["weekday"], r["state"]) for r in panel["week"]]
+    assert states == [
+        (0, "open"),
+        (1, "unset"),
+        (2, "unset"),
+        (3, "unset"),
+        (4, "unset"),
+        (5, "closed"),
+        (6, "unset"),
+    ]
+    assert (panel["week"][0]["opens_at"], panel["week"][0]["closes_at"]) == (
+        "09:00",
+        "19:00",
+    )
+
+
+async def test_a_chapter_with_nothing_left_has_no_open_question_and_no_panel(
+    rig: Rig,
+) -> None:
+    await rig.chapter("review")
+    turn = await rig.turn("שלום", extracted())
+    assert (turn.fallback, turn.panel) == ("chapter_done", None)
+    assert panel_row(rig) == ["-|-"]
+    assert await open_question(rig) is None
+
+
 # --- the routes -----------------------------------------------------------------------
 
 
@@ -786,6 +1055,34 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
         await engine.dispose()
 
 
+async def test_done_carries_the_accepted_panel_and_a_replay_holds_the_same(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    model = ScriptedLLM(
+        [extracted(), asked(PAYMENT, "איך משלמים?", multi("צ׳קים", "פרסם עכשיו"))]
+    )
+    app = create_app(throwaway.settings, llm=model)
+    engine = create_engine(throwaway.settings)
+    sessions = create_session_factory(engine)
+    app.state.session_factory = sessions
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+            mine = Salon(http, throwaway, auth_users[0], "owner")
+            await ask_only(Rig(mine, sessions), PAYMENT)
+            body = {"message_key": str(uuid.uuid4()), "text": "היי"}
+            events = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+            assert events[-1][0] == "done"
+            expected = {"kind": "multi", "extra_options": ["צ׳קים"]}
+            assert events[-1][1]["turn"]["panel"] == expected
+            again = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+            assert again == [events[-1]]
+            view = (await mine.call("GET", MESSAGES, ok=200)).json()
+            assert view["turns"][0]["panel"] == expected
+    finally:
+        await engine.dispose()
+
+
 async def test_with_no_model_the_send_is_503_and_nothing_is_stored(
     http: httpx.AsyncClient, salon: Salon
 ) -> None:
@@ -844,7 +1141,11 @@ async def test_a_bare_answer_is_read_against_the_first_candidate_and_never_sets_
     rig: Rig,
 ) -> None:
     await rig.begin()
-    assert await open_question(rig) == {"requirement": "location.city", "text": None}
+    assert await open_question(rig) == {
+        "requirement": "location.city",
+        "text": None,
+        "panel": None,
+    }
     turn = await rig.turn("כן", extracted(), asked())
     assert turn.state == "replied"
     assert TOPICS["location.city"] in last_question_sent(rig)
@@ -863,7 +1164,11 @@ async def test_after_a_fallback_the_answer_is_read_against_its_requirement(
     two = asked(text="באיזו עיר? ומה הטלפון?")
     first = await rig.turn("אין לנו אתר", extracted(), two)
     assert (first.fallback, first.asked) == ("two_questions", "location.city")
-    assert await open_question(rig) == {"requirement": "location.city", "text": None}
+    assert await open_question(rig) == {
+        "requirement": "location.city",
+        "text": None,
+        "panel": None,
+    }
     await rig.turn("חיפה", extracted(), asked())
     assert last_question_sent(rig) == f"(a question about {TOPICS['location.city']})"
 
@@ -872,13 +1177,21 @@ async def test_after_not_now_the_next_answer_is_read_against_the_first_candidate
     rig: Rig,
 ) -> None:
     await rig.turn("אין לנו אתר", extracted(), asked())
-    city = {"requirement": "location.city", "text": "באיזו עיר נמצא הסלון?"}
+    city = {
+        "requirement": "location.city",
+        "text": "באיזו עיר נמצא הסלון?",
+        "panel": None,
+    }
     assert await open_question(rig) == city
     await rig.turn("רגע", extracted(), asked())
     assert last_question_sent(rig) == "באיזו עיר נמצא הסלון?"
     skip = {"requirement": "location.city"}
     await rig.salon.call("POST", "/onboarding/session/skip", skip, ok=200)
-    assert await open_question(rig) == {"requirement": "location.phone", "text": None}
+    assert await open_question(rig) == {
+        "requirement": "location.phone",
+        "text": None,
+        "panel": None,
+    }
     await rig.turn("03-0000000", extracted(), asked())
     assert last_question_sent(rig) == f"(a question about {TOPICS['location.phone']})"
 
@@ -893,7 +1206,11 @@ async def test_after_a_chapter_move_the_question_is_the_chapters_first(
     assert await open_question(rig) is None  # nothing is asked in this chapter
     back = {"from_chapter": "sources", "to_chapter": "business"}
     await rig.salon.call("POST", state, back, ok=200)
-    assert await open_question(rig) == {"requirement": "location.city", "text": None}
+    assert await open_question(rig) == {
+        "requirement": "location.city",
+        "text": None,
+        "panel": None,
+    }
     await rig.turn("חיפה", extracted(), asked())
     assert last_question_sent(rig) == f"(a question about {TOPICS['location.city']})"
     # The moves are in the view, oldest first, with the chapter each went to.

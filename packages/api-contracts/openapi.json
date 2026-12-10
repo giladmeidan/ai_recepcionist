@@ -636,6 +636,15 @@
         "title": "DateKind",
         "type": "string"
       },
+      "DetailKind": {
+        "description": "What the owner types into an option's field: a whole number of shekels or of\nhours. There is no text detail: a policy's words are the owner's own.",
+        "enum": [
+          "shekels",
+          "hours"
+        ],
+        "title": "DetailKind",
+        "type": "string"
+      },
       "DoneEvent": {
         "additionalProperties": false,
         "properties": {
@@ -1632,7 +1641,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure.",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure. `panel`: the answer\npanel the reply's question carries, as code accepted it (T225); None when it asked\nfor none, or it was dropped (the drop's code stays on the row, never on a\nscreen).",
         "properties": {
           "asked": {
             "anyOf": [
@@ -1698,6 +1707,16 @@
           "owner_text": {
             "title": "Owner Text",
             "type": "string"
+          },
+          "panel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "refused": {
             "default": 0,
@@ -2341,8 +2360,18 @@
         "type": "object"
       },
       "OpenQuestion": {
-        "description": "`requirement`: a catalog id. `text`: the reply's words when\nthe question is the model's; null when the screen shows the catalog's hint.",
+        "description": "`requirement`: a catalog id. `text`: the reply's words when\nthe question is the model's; null when the screen shows the catalog's hint.\n`panel`: see the module docstring.",
         "properties": {
+          "panel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanelView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requirement": {
             "title": "Requirement",
             "type": "string"
@@ -2547,6 +2576,125 @@
           "undoable"
         ],
         "title": "OwnerChangeView",
+        "type": "object"
+      },
+      "PanelKind": {
+        "description": "The closed set of answer panels (`docs/plan/setup-ux-plan.md` 5.1). `week` and\n`services` are drawn from the Brain by code; the other three hold the catalog's\noptions.",
+        "enum": [
+          "choice",
+          "choice_detail",
+          "multi",
+          "week",
+          "services"
+        ],
+        "title": "PanelKind",
+        "type": "string"
+      },
+      "PanelOption": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetailKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PanelOption",
+        "type": "object"
+      },
+      "PanelOut": {
+        "additionalProperties": false,
+        "description": "The answer panel a question may carry (T225). The model writes it (`Asked.panel`,\nstep 2), code checks it (`panels.check`) and the accepted one is stored and\nstreamed as this same shape. `kind` is a plain string: casing is not guaranteed,\nand a bad value drops the panel, never the whole output. The ids are the catalog's;\nonly `extra_options` is the model's own text, and only for a `multi` panel.",
+        "properties": {
+          "extra_options": {
+            "description": "Extra options the line allows, or an empty list.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Options",
+            "type": "array"
+          },
+          "kind": {
+            "description": "The kind of the candidate's panel, as its line says.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "extra_options"
+        ],
+        "title": "PanelOut",
+        "type": "object"
+      },
+      "PanelView": {
+        "description": "The answer panel the screen draws under the question. `options`: the catalog's\n(ids and detail fields; the labels are the web app's text). `extra_options`: the\nmodel's kept names, for a `multi`. `week` and `services` only for those kinds.",
+        "properties": {
+          "extra_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Options",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PanelKind"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/PanelOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "services": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ServiceRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Services"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WeekRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          }
+        },
+        "required": [
+          "kind",
+          "options",
+          "extra_options"
+        ],
+        "title": "PanelView",
         "type": "object"
       },
       "PartialEvent": {
@@ -3505,6 +3653,27 @@
           "name"
         ],
         "title": "ServiceEntry",
+        "type": "object"
+      },
+      "ServiceRow": {
+        "description": "One row of a `services` panel. `name` is the service the row is about (shown as\ntext) when the Brain has it; null for a row the owner fills in.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ServiceRow",
         "type": "object"
       },
       "Similar": {
@@ -5483,6 +5652,52 @@
           "address"
         ],
         "title": "WebsiteRequest",
+        "type": "object"
+      },
+      "WeekRow": {
+        "description": "One weekday of a `week` panel, from the Brain's weekly hours: `unset` is a day\nnobody described (never \"closed\").",
+        "properties": {
+          "closes_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes At"
+          },
+          "opens_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens At"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "closed",
+              "unset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday",
+          "state"
+        ],
+        "title": "WeekRow",
         "type": "object"
       },
       "WeeklyHours": {

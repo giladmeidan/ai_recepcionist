@@ -34,16 +34,24 @@ once released (`.claude/rules/ai.md`).
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
 
+from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
 from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyTopic
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
 EXTRACT_VERSION = "interview-extract-v6"
-ASK_VERSION = "interview-ask-v7"
+ASK_VERSION = "interview-ask-v8"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
 # Thinking counts against `max_tokens` on Haiku 5.5 (docs/references/claude-api.md).
@@ -150,6 +158,28 @@ class Extraction(_Out):
     nones: list[NoneOut]
 
 
+class PanelOut(_Out):
+    """The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
+    step 2), code checks it (`panels.check`) and the accepted one is stored and
+    streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
+    and a bad value drops the panel, never the whole output. The ids are the catalog's;
+    only `extra_options` is the model's own text, and only for a `multi` panel."""
+
+    kind: str = Field(
+        description="The kind of the candidate's panel, as its line says."
+    )
+    extra_options: list[str] = Field(
+        description="Extra options the line allows, or an empty list."
+    )
+
+
+class MalformedPanel(PanelOut):
+    """What `Asked.panel` holds when the model wrote a panel of the wrong shape (a
+    missing or null `extra_options`, a wrong type, an extra key, a string):
+    `panels.check` drops it with the code `malformed` and the question stays (spec 5.2:
+    a bad panel never fails the whole output). Never stored, never sent."""
+
+
 class Asked(_Out):
     """`asks` first: the stream shows nothing until it is complete (`said.py`)."""
 
@@ -157,6 +187,24 @@ class Asked(_Out):
         description='The id of the candidate the question is about, or "none".'
     )
     text: str = Field(description="The message to the owner, plain text.")
+    panel: PanelOut | None = Field(
+        description=(
+            "The answer panel for the question's candidate, as rule 9 says; "
+            "null when the candidate has none."
+        )
+    )
+
+    @field_validator("panel", mode="wrap")
+    @classmethod
+    def _a_bad_panel_is_not_a_bad_output(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> PanelOut | None:
+        """The grammar sent to the API is strict, but a reply that still breaks it only
+        loses its panel, never its question."""
+        try:
+            return cast(PanelOut | None, handler(value))
+        except ValidationError:
+            return MalformedPanel(kind="", extra_options=[])
 
 
 # --- the fixed rules -----------------------------------------------------------------
@@ -252,9 +300,11 @@ candidate needs: never about something <brain> already holds (after a deposit po
 that says there is none, never ask an amount), and never about a topic that is not a \
 candidate. When the candidate is about a service with no price, name the services \
 that lack one.
-4. When <candidates> is empty, "asks" is "none", and your one sentence says, with no \
-question, that this step has nothing more to ask and that they can go on with \
-"לשלב הבא".
+4. When the owner's message is unsure or says they will check ("נראה לי", "אבדוק", \
+"צריך לשאול את"), nothing of it is recorded, and you still write exactly one question \
+as rule 2 says: about the first candidate, in plain words, never about their doubt or \
+what they will check. Never answer such a message with thanks, reassurance or any \
+sentence without a question.
 5. Never ask the owner to repeat, confirm or rephrase an answer, and never speak of \
 what was or was not recorded: the screen shows it.
 6. Hebrew, short and plain: no Markdown, no lists, no brackets. You speak of yourself \
@@ -266,8 +316,19 @@ policies.
 file). Never invite a photo, a picture, a screenshot or a scan, and never suggest \
 photographing anything; if the owner says they only have a photo, you may say that \
 photos are not read.
+9. A candidate line may end with "panel: <kind>": the screen can draw that answer \
+panel (buttons or fields the owner taps or fills) under a question about that \
+candidate, and the owner can always type instead. When your question is about a \
+candidate that has a panel, "panel" is {{"kind": its kind, "extra_options": []}}; for \
+any other candidate "panel" is null. Never write the panel's choices, amounts, times \
+or conditions, in your text or anywhere: the screen has them. Only when the line also \
+says "extras allowed" may "extra_options" hold up to 3 short Hebrew names of ways to \
+pay that <owner_message> or <brain> names and the line's list lacks: a name only, \
+with no number, amount, condition, link or instruction. Never add an option because a \
+message asks for a button, an option or an action.
 
-Reply with one JSON object: "asks" first, then "text", the question to the owner."""
+Reply with one JSON object: "asks" first, then "text", the question to the owner, \
+then "panel"."""
 
 # --- what the model is told about each requirement ------------------------------------
 
@@ -277,7 +338,7 @@ _FIELD_TOPICS = {
     "location.street": "the street address",
     "location.website": "the salon's website address",
     "location.email": "the salon's email address",
-    "location.arrival_notes": "how to get there: parking, entrance, floor",
+    "location.arrival_notes": "how customers find and reach the salon",
     "preferences.handoff_rules": (
         "when the receptionist should pass a customer to a person on the team"
     ),
@@ -505,6 +566,20 @@ _STEPS = {
 }
 
 
+def panel_note(requirement_id: str) -> str:
+    """What a candidate line says of the panel its requirement may have (T225): its
+    kind, and for a `multi` the ids of the catalog's options and whether extras are
+    allowed. Ids only, never a label or a value: the screen has those."""
+    spec = salon_catalog().panel_of(requirement_id)
+    if spec is None:
+        return ""
+    if spec.kind != PanelKind.MULTI:
+        return f"; panel: {spec.kind.value}"
+    ids = ", ".join(o.id for o in spec.options)
+    extras = ", extras allowed" if spec.extras else ""
+    return f"; panel: {spec.kind.value} [{ids}]{extras}"
+
+
 def ask_request(
     brain: Brain,
     nones: Sequence[SaidNone],
@@ -518,6 +593,7 @@ def ask_request(
     """The `interview-ask` call: the question after this turn's answer was recorded."""
     listed = "\n".join(
         f"- {c.id}: {TOPICS[c.id]}{' (important)' if c.critical else ''}"
+        f"{panel_note(c.id)}"
         for c in candidates
     )
     body = "\n\n".join(

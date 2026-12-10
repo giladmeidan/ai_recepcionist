@@ -163,3 +163,18 @@ export function preferencesSource(businessId: string): string {
     )[0] ?? ""
   );
 }
+
+// The newest reply row of a setup interview: the panel code kept (JSON, or "-") and the code that says what code refused of the
+// model's panel (or "-"). For a test of what was stored, never to make the app do something.
+export function lastReplyPanel(businessId: string): { panel: unknown; dropped: string } {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  const [row] = runAdminSql(
+    `select coalesce(panel::text, 'null') || '|' || coalesce(panel_dropped, '-')
+       from public.onboarding_messages
+      where business_id = '${businessId}' and kind = 'reply' order by seq desc limit 1`,
+    businessDatabase(),
+  );
+  if (row === undefined) throw new Error("no reply row");
+  const cut = row.lastIndexOf("|");
+  return { panel: JSON.parse(row.slice(0, cut)), dropped: row.slice(cut + 1) };
+}

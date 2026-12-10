@@ -14,6 +14,7 @@ export type RecordedChange = Schemas["RecordedChange"];
 export type RecordedNone = Schemas["RecordedNone"];
 export type EntryKind = Schemas["EntryKind"];
 export type OpenQuestion = Schemas["OpenQuestion"];
+export type PanelView = Schemas["PanelView"];
 export type ChapterMoveView = Schemas["ChapterMoveView"];
 export type ChapterMove = Schemas["ChapterMove"];
 

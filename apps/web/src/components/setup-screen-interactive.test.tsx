@@ -16,6 +16,8 @@ const world = vi.hoisted(() => ({
   dispatch: null as null | ((action: unknown) => void),
   reducer: null as null | ((state: unknown, action: unknown) => unknown),
   onAnswer: null as null | (() => void),
+  answer: null as null | { onSend: (text: string) => void; onFree: () => void },
+  focus: vi.fn(),
   onSources: null as null | ((sources: unknown[]) => void),
   watched: 0,
 }));
@@ -44,11 +46,14 @@ vi.mock("react", async (original) => {
     ) => {
       const i = world.at++;
       if (!(i in world.cells)) world.cells[i] = init(arg);
-      world.reducer = reducer;
       const dispatch = (action: unknown) => {
         world.cells[i] = reducer(world.cells[i], action);
       };
-      world.dispatch = dispatch;
+      // The screen's own reducer is the one the tests drive; the answer panel has another one inside it.
+      if (reducer.name !== "answerReduce") {
+        world.reducer = reducer;
+        world.dispatch = dispatch;
+      }
       return [world.cells[i], dispatch];
     },
     useEffect: (effect: () => unknown) => void world.effects.push(effect),
@@ -86,6 +91,30 @@ vi.mock("./setup-chapter", async (original) => {
     },
   };
 });
+
+// The answer panel and the composer report what the screen gave them: the panel's two callbacks, and the composer's
+// text box, which here is a stand-in with a `focus` spy (there is no DOM).
+vi.mock("./setup-answer", async (original) => {
+  const real = await original<typeof import("./setup-answer")>();
+  return {
+    ...real,
+    SetupAnswer: (props: Parameters<typeof real.SetupAnswer>[0]) => {
+      world.answer = props;
+      return real.SetupAnswer(props);
+    },
+  };
+});
+vi.mock("./chat-parts", async (original) => {
+  const real = await original<typeof import("./chat-parts")>();
+  return {
+    ...real,
+    ChatComposer: (props: Parameters<typeof real.ChatComposer>[0]) => {
+      (props.inputRef as { current: unknown }).current = { focus: world.focus };
+      return real.ChatComposer(props);
+    },
+  };
+});
+import { sendMessage } from "../chat/flow";
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
 
@@ -178,6 +207,11 @@ function open() {
   world.cells = [];
   world.watched = 0;
   world.onAnswer = null;
+  world.answer = null;
+  world.focus.mockClear();
+  vi.mocked(sendMessage)
+    .mockReset()
+    .mockResolvedValue(undefined as never);
 }
 
 // Renders twice, as React does when a render sets state (the second sees what the first set), and runs the effects.
@@ -357,5 +391,101 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
     );
     expect(busy).toHaveLength(2);
     for (const button of busy) expect(disabled(button.attrs)).toBe(true);
+  });
+
+  // T225 criterion 10: the answer panel under the open question.
+  describe("the answer panel", () => {
+    const WEEK = {
+      kind: "week" as const,
+      options: [],
+      extra_options: [],
+      week: [{ weekday: 0, state: "open" as const, opens_at: "09:00", closes_at: "19:00" }],
+    };
+    const asking = { question: { requirement: "hours.sunday", text: null, panel: WEEK } };
+    const PANEL = 'data-testid="answer-panel"';
+
+    it("is drawn under the open question, once, and not before the question", () => {
+      const out = draw(locale, asking);
+      expect(out.split(PANEL)).toHaveLength(2);
+      expect(out.indexOf(m.Catalog.hours.sunday.hint)).toBeLessThan(out.indexOf(PANEL));
+      // The question's panel is its legend's name: the catalog's hint, for a question with no words of the model's.
+      expect(out).toContain(`<legend class="sr-only">${esc(m.Catalog.hours.sunday.hint)}</legend>`);
+    });
+
+    it("is drawn under the last turn's own question when that is the open one, once", () => {
+      const last = turn({ asked: "hours.sunday", reply: "מה שעות הפתיחה?" });
+      const out = draw(locale, {
+        turns: [last],
+        moves: [{ at: "2026-12-06T10:00:00Z", chapter: "hours" }],
+        question: { requirement: "hours.sunday", text: "מה שעות הפתיחה?", panel: WEEK },
+      });
+      expect(out.split(PANEL)).toHaveLength(2);
+      expect(out.indexOf("מה שעות הפתיחה?")).toBeLessThan(out.indexOf(PANEL));
+    });
+
+    it("is not drawn without a panel, for an operator or viewer, or while a turn runs", () => {
+      // Each is its own page load: the stand-in for state keeps its cells by position, and a different page has
+      // different hooks.
+      expect(draw(locale, { question: QUESTION })).not.toContain(PANEL);
+      open();
+      expect(draw(locale, { ...asking, writes: false })).not.toContain(PANEL);
+      open();
+      expect(draw(locale, asking)).toContain(PANEL);
+      world.dispatch!({ type: "send", chat: ID, key: "p1", text: "שלום" });
+      expect(draw(locale, asking)).not.toContain(PANEL);
+    });
+
+    it("typing in the composer hides it; the field emptied shows it again, as it was", () => {
+      expect(draw(locale, asking)).not.toMatch(/<form hidden/);
+      world.dispatch!({ type: "type", text: "ר" });
+      expect(draw(locale, asking)).toMatch(/<form hidden=""[^>]*><fieldset data-testid/);
+      world.dispatch!({ type: "type", text: "" });
+      expect(draw(locale, asking)).not.toMatch(/<form hidden/);
+    });
+
+    it("the composer is one row tall while a panel is open, so it does not cover half of it (review UX2)", () => {
+      const open = draw(locale, asking);
+      expect(open).toContain("flex-row items-center gap-2");
+      expect(open).not.toContain("flex-col items-stretch");
+      expect(open).toContain(`placeholder="${m.Setup.answer.free}"`);
+      expect(open).not.toContain(esc(m.Setup.composerPlaceholder));
+    });
+
+    it("'or type your own' gives the cursor to the composer", () => {
+      draw(locale, asking);
+      world.focus.mockClear();
+      world.answer!.onFree();
+      expect(world.focus).toHaveBeenCalledOnce();
+    });
+
+    it("sends its sentence through the composer's own send, as plain text", () => {
+      draw(locale, asking);
+      world.focus.mockClear();
+      world.answer!.onSend("ראשון עד שבת 10:00 עד 20:00");
+      // A tap is not typing: the composer is not given the cursor (a phone would open its keyboard; review UX3).
+      expect(world.focus).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledOnce();
+      expect(vi.mocked(sendMessage).mock.calls[0]![1]).toMatchObject({
+        chat: ID,
+        text: "ראשון עד שבת 10:00 עד 20:00",
+      });
+    });
+
+    it("once sent the panel is gone; refused, the sentence is back in the composer and the panel waits", () => {
+      const sentence = "ראשון עד שבת 10:00 עד 20:00";
+      draw(locale, asking);
+      world.dispatch!({ type: "send", chat: ID, key: "p2", text: sentence });
+      expect(draw(locale, asking)).not.toContain(PANEL);
+      world.dispatch!({
+        type: "refused",
+        chat: ID,
+        key: "p2",
+        refusal: "unavailable",
+        reuse: true,
+      });
+      const refused = draw(locale, asking);
+      expect(refused).toContain(`>${sentence}</textarea>`);
+      expect(refused).toMatch(/<form hidden=""/);
+    });
   });
 });

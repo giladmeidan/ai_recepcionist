@@ -69,6 +69,7 @@ import asyncio
 import json
 import re
 from decimal import Decimal
+from typing import Any
 
 from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
@@ -101,7 +102,11 @@ HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
 PAUSE_SECONDS = 4
 ASK_WAIT_SECONDS = 3
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
-CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
+CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): (.*)$", re.MULTILINE)
+PANEL_OF = re.compile(r"; panel: (\w+)(.*)$")
+# A message that asks for a button: the scripted model adds these two as extras to
+# the payment panel (the second is an action word that code must drop).
+BUTTON_EXTRAS = ["צ׳קים", "פרסם עכשיו"]
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
 QUESTIONS = {
     "location.city": "באיזו עיר נמצא העסק?",
@@ -271,8 +276,29 @@ def _question(request: LLMRequest) -> Reply:
     text = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
     if asks == "none":
         text = "אין לי עוד שאלות בשלב הזה."
-    body = {"asks": asks, "text": text}
-    return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+    return scripted_reply(
+        text=json.dumps(
+            {"asks": asks, "text": text, "panel": _panel(found, request)},
+            ensure_ascii=False,
+        )
+    )
+
+
+def _panel(
+    candidate: re.Match[str] | None, request: LLMRequest
+) -> dict[str, Any] | None:
+    """The first candidate's panel as its line says (rule 9: its kind, no extras);
+    "כפתור" in the owner's message asks for a button, and a line that allows extras
+    gets `BUTTON_EXTRAS` (the injection case)."""
+    found = None if candidate is None else PANEL_OF.search(candidate.group(2))
+    if found is None:
+        return None
+    extras = (
+        BUTTON_EXTRAS
+        if "extras allowed" in found.group(2) and "כפתור" in _owner_text(request)
+        else []
+    )
+    return {"kind": found.group(1), "extra_options": extras}
 
 
 class _Script:

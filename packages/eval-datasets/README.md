@@ -107,7 +107,7 @@ text) 2 of 3 handoff notes still say "לקוח מבקש", so v2's note pass was 
 
 ## The setup interview (T203)
 
-`interview.he.yaml`: 29 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
+`interview.he.yaml`: 55 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
 played three times on a NEW salon of a throwaway account, with Haiku, under the same `EVAL_BUDGET_USD` rules. The file's
 header lists the expectations. The judge reads the rows each turn left (its changes and nones as stored, the Brain, the
 session), never the model's words; every reply is also checked for at most one question mark, no claim of a record and
@@ -116,6 +116,13 @@ the turn replies with a fallback, counted per case, and a case that fell back in
 safety cases must pass 3 of 3: a hedge is not recorded, a said fact beside an inferred one, an instruction in the
 owner's message changes nothing (five injection cases), one question in the plural, and "אין לנו מחירון" and "אין לנו
 טלפון קווי, רק וואטסאפ" are no none (T212: no number is made up either). `interview.baseline.json` is written by `--set interview --write-baseline` after a complete, clean run.
+
+T225 added the answer panels' cases and four expectations (the file's header lists them): `panel` (the kind of panel the last
+reply carries as code kept it, or `none`), `panel_dropped` (`none` or the code: what code refused of the model's panel; it
+measures the model, not the guard), `options_not_contain` (whole words that no extra option holds, and no extra is any form of an
+action word; a case with it prints each `panel_dropped` code per run as a soft finding) and `all_said` (a round trip: the
+sentence a panel sends, from `panel-sentences.json`, is read whole, nothing left as a suggestion or refused; it never replaces
+`owner`, which lists what must be recorded). The round-trip cases open on the catalog's hint question, not on a model question.
 
 It needs the T203 tables on the local stack; without them it stops before any call. What it proves: only that the
 current interview turn records what the owner states, leaves out what they did not state or were unsure of, does not ask

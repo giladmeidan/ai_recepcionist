@@ -223,7 +223,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(view.chat).toContainText(s("chapters.stage.working"));
   await expect(view.chat).not.toContainText(s("chapters.stage.reading"));
   await expect(view.chat).not.toContainText(s("chapters.stage.preparing"));
-  await expect(page.getByRole("button", { name: s("send") })).toBeVisible();
+  // The turn ends about 4.4 s after the send (3 s wait, then the scripted question streams in pieces) and a reloaded page
+  // follows it by polling every 1.5 s, so the default 5 s left no margin (it passed or failed by the poll's phase).
+  await expect(page.getByRole("button", { name: s("send") })).toBeVisible({ timeout: 15_000 });
   await expect(view.chat).not.toContainText(s("chapters.stage.working"));
   await expect(view.echoes.last()).toContainText("תספורת נשים");
 
