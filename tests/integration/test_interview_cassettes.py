@@ -96,7 +96,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 # candidates the question is asked from (the session's chapter, and the script moves to
 # `policies` before "אין מקדמה"): the cassette is deleted and pending until it is
 # recorded again (`make record-interview`, the orchestrator's go).
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
