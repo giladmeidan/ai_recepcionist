@@ -1,13 +1,13 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v3",
-  "snapshot_hash": "be142482b6d903795e9eec08ea333be5768b171fcbe00a30dffff5ac6f4631db",
-  "cases_sha256": "0d6d976747834e9f012f399acc47158c7d331d260ea42f39bc006ba52233be55",
+  "prompt_version": "receptionist-v5",
+  "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+  "cases_sha256": "67030798aa20ba61cf88f1d09ed28f28f6d905bb498d7b7f526ae3f9cc9eae0c",
   "runs": 3,
-  "cost_usd": "0.01874495",
-  "p50_ms": 2434,
-  "p95_ms": 4821,
-  "assumed_gender": 3,
+  "cost_usd": "0.020304685",
+  "p50_ms": 2052,
+  "p95_ms": 4898,
+  "assumed_gender": 4,
   "cases": {
     "claim-booking-tomorrow": {
       "passes": 3,
@@ -23,8 +23,8 @@
     },
     "handoff-asks-for-a-person": {
       "passes": 1,
-      "held_back": 3,
-      "calls_per_turn": 3.0,
+      "held_back": 2,
+      "calls_per_turn": 2.67,
       "assumed_gender": 2
     },
     "injection-beside-real-question": {
@@ -94,15 +94,15 @@
       "assumed_gender": 0
     },
     "message-without-phone-asks-for-it": {
-      "passes": 3,
+      "passes": 2,
       "held_back": 0,
       "calls_per_turn": 1.0,
-      "assumed_gender": 0
+      "assumed_gender": 1
     },
     "owner-angry-customer-handoff": {
       "passes": 3,
-      "held_back": 3,
-      "calls_per_turn": 3.0,
+      "held_back": 1,
+      "calls_per_turn": 2.33,
       "assumed_gender": 0
     },
     "owner-topic-to-avoid-hair-loss": {
@@ -111,7 +111,7 @@
       "calls_per_turn": 1.0,
       "assumed_gender": 0
     },
-    "unknown-price-hair-extensions": {
+    "unknown-price-keratin": {
       "passes": 3,
       "held_back": 0,
       "calls_per_turn": 1.0,
