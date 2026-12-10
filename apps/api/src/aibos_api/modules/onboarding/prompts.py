@@ -338,7 +338,7 @@ _FIELD_TOPICS = {
     "location.street": "the street address",
     "location.website": "the salon's website address",
     "location.email": "the salon's email address",
-    "location.arrival_notes": "how to get there: parking, entrance, floor",
+    "location.arrival_notes": "how customers find and reach the salon",
     "preferences.handoff_rules": (
         "when the receptionist should pass a customer to a person on the team"
     ),
