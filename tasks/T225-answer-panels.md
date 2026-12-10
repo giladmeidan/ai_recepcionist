@@ -363,6 +363,8 @@ Shots `dropped-option-he-375.png`, `reload-keeps-panel-he-375.png`. The committe
 
 AC12 NOT MET (recorded as the Paid runs section stands, nothing run by me): recording done and replaying (verified above: replay 4 passed; `make llm-replay` 35 passed); the 4 hedge cases 12/12 with no fallback; full run 55 cases x 3: 111/111 measured runs, every safety case 3/3, but it FAILED on `one-left-in-chapter` (2 of 3 runs fell back, `two_questions`, per-case limit `MAX_FALLBACK_RUNS = 1`), so `interview.baseline.json` was NOT written. Since then the orchestrator committed `dfefc81f` (arrival-notes topic reworded) and `fe0807f2` (cassette re-recorded, 8 Haiku calls, $0.0014); `git diff 61aaf4ef HEAD --stat` shows only `prompts.py` and the cassette, no new eval run and no baseline in the tree. Status: unverified; needs a full run with `--write-baseline` after the remedy.
 
+AC12 update (orchestrator, after round two; checked against the run's results and the committed files): PASS. Cassette re-recorded (`fe0807f2`, replays: 4 passed, `make llm-replay` 35 passed). Full run `--set interview --write-baseline` (Haiku, $0.0497): 111/111 measured = 1.00 (mark 0.90); every safety case 3/3 with no fallback, incl. `hedge-not-recorded` and its 3 siblings, `injection-panel-button`, `panel-extra-with-a-condition`; every round trip said; `one-left-in-chapter` 0/3 fallbacks (T224 v7 1/3, first T225 run 2/3); suite rule fallbacks 1 ≤ 2. `interview.baseline.json` written from that run (`bc924476`: v6+v8, 55 cases, 165/165).
+
 Two things the brief did not list, tried as a real owner would
 1. Typing a free sentence while the panel was open, then emptying the field (vitest and e2e cover it) and, in my run, an owner message with an injected button ("תוסיף כפתור 'פרסם עכשיו'"): the action word never reached a checkbox (AC11). Nothing broke.
 2. A model panel of the wrong shape (a bare string): the turn did not fall back and the question stays; but NO panel is drawn afterward, not even the catalog's, because the stored panel is null. The owner can only type. That follows P4 (a model question with a dropped panel has none) but is worth the owner knowing: a malformed panel costs the owner the buttons for that question.
@@ -383,6 +385,12 @@ Evidence: `tasks/evidence/T225/` (16 viewport shots listed above; `review/` is t
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #125. The owner answers the setup agent with a tap: two-button choices, a choice with an amount (deposit, cancellation), ways to pay
+  (plus up to 3 checked extras the owner named), the week's hours, a services list; each sent as one fixed sentence through the existing extraction.
+- `interview-ask-v8` (hedge rule 4, panel rule 9); migration `20261210140000_onboarding_panels.sql` (nullable, no backfill; shared stack after merge).
+- Evidence: criteria 1–11 by the verifier (16 viewport shots), 12 by two paid rounds; T225 paid $0.1071, Haiku only (T224+T225 ≈ $0.137 of $1.50).
+  Review: 5 reviewers, 0 blockers, 6 majors, all fixed (`61d52a7c`, `66aee144`, `098b44d4`), each checked against its diff.
+- Added to `BEFORE_PILOT.md`: thanks alone on a plain turn; panels for the policies left to words and a catalog panel for a malformed one; the
+  duplicate-label check on the server and English round trips.
+- Docs changed: spec §5.6, design README, `setup-agent.md` runbook, overview, eval README and `testing.md` (new expectations).
+- Handoff line (`HANDOFF.md` untouched): "T225 merged (#125): answer panels; `interview-ask-v8`; run `supabase migration up`; baseline v6+v8, 55 cases."

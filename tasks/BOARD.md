@@ -63,7 +63,6 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T225 | Answer with a tap: choices, the week's hours and a services list | full | schema, ai, ui | T224 | ask prompt, catalog panels, migration, setup screen | todo |
 
 Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one
 after another (each writes a migration and builds on the screen before it). T226 is the receptionist-settings upgrade's
@@ -163,3 +162,4 @@ How each task went is in its task file and pull request.
 | T227 | Describe the receptionist in your own words on "הגדרות מזכירה": per-field suggestions with current vs proposed, reason, source and the verified quote; approve, edit or reject each, or approve all; a held value changes only by its own approval; a declined value is not suggested again (prompt `preferences-suggest-v3`) | 2026-12-09, pull request #122 |
 | T223 | Setup starts on מקורות: the website field and the drop zone in the chat, "ממשיכים" / "אין לי, נמשיך" (the only writer of `has_sources`); the agent never asks how the receptionist speaks, and the ready step's "מה עוד חסר" links those to "הגדרות מזכירה"; four states, one migration that moves old sessions with an audit row each; prompts `interview-ask-v7`, `interview-extract-v6` | 2026-12-09, pull request #121 |
 | T224 | Setup in short chapters: a chapter header and bar, a clean chat per chapter with recaps whose undos work, thinking stages moved by a real `recorded` event, end cards with "ממשיכים", optional questions passed, "לפרק הקודם", "להשלמה" asks the clicked item first, a smaller readiness panel and the phone "N%" `Dialog`; one migration (`chapter`, `passed`, backfill); prompts unchanged, cassette re-recorded | 2026-12-10, pull request #124 |
+| T225 | Answer with a tap under the setup agent's question: two-button choices, a choice with an amount (deposit, cancellation), ways to pay with up to 3 checked extras the owner named, the week's hours and a services list, each sent as one fixed sentence through the existing extraction; free text always open; model options checked by code (no action words, no conditions); prompt `interview-ask-v8`; one migration (`panel`, `panel_dropped`) | 2026-12-10, pull request #125 |
