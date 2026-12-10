@@ -7,8 +7,8 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing; every Phase 2 task is done, the phase closes at the owner's demo. The migration slot is free (T207's migration is merged and on the shared stack).
+**Current phase: between 2 and 3.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
+**In progress:** planning Phase 3 (`plan-phase`); its rows come here after the owner's yes. The migration slot is free.
 
 ## Waiting on the owner
 
@@ -29,7 +29,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | T209: the Hebrew of the conflict cards (the `Conflicts` block, and the notes under Review, UI/UX); try uploading `packages/eval-datasets/samples/dana-price-list.txt` on the demo salon after `make start` | Wording only (thresholds approved 2026-12-08, T212) | open |
 | T211: the Hebrew drafts of "הגדרות מזכירה" (Build log: page title, hints, button, setup card, the two fixed defaults "כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים", the unsaved and busy lines); the sidebar says "הגדרות מזכירה", the title "הגדרות המזכירה": pick one (Q5 decided 2026-12-08: the demo salon's `topics_to_avoid` stays) | Wording only | open |
 | T226, T227: the Hebrew drafts of "הגדרות מזכירה" (build logs of both tasks); T227 U5 ("הצעה מהסוכן" beside "ההצעה של הסוכן"), U6 ("כתוב עכשיו", "הצעה רגילה"/"טקסט רגיל", "ניחוש של הסוכן"), and "הסוכן" meaning both the setup agent and the suggester | Wording only | open |
-| **Phase 2 demo (T212):** `make demo-brain FRESH=1`, `make start`, then `docs/runbooks/demo-phase-2.md`; write your time and verdict in its sheet; Q4: does `knowledge_facts` (BB-3) stay in Later (the D8 count: 7 FAQs from documents, 2 from websites, 0 dropped; `tasks/evidence/T212/eval-report.txt`); the facts tab's source for your own words: decided 2026-12-09, it says "אתם" (T222) | Closing Phase 2 | open |
+| Phase 2: the fixes you saw in the demo ("some stuff to fix but not for now") | Board rows when you name them | open, when you choose |
 
 ## Phase 1 — Walking skeleton
 
@@ -45,6 +45,8 @@ The migration slot is free.
 Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp first, voice moves to Phase 5).
 
 ## Phase 2 — Setup agent and knowledge
+
+Closed on 2026-12-10. Every task is done; `knowledge_facts` (BB-3) stays in Later (D8, the owner's call).
 
 Planned on 2026-12-04 (owner): the dev plan's twelve sketched tasks are seven, each one thing the owner can try. The owner's
 decisions for the phase, why the tasks were merged this way, and **the notes each brief must take in**:
