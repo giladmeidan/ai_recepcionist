@@ -16,7 +16,7 @@ calls, and it returns `None` unless the setting is on.
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from aibos_api.core.settings import Settings
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCapabilities,
+    CalendarEvent,
 )
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
@@ -57,6 +58,14 @@ class DemoCalendar(FakeCalendar):
             for row in data["busy"]
         ]
         self._clock = clock
+        self.seeded = False
+
+    def seed(self, events: Iterable[CalendarEvent]) -> None:
+        """Take in the events the business's booking rows say exist (after a restart
+        the memory is empty and the rows are not). Once."""
+        for event in events:
+            self.events.setdefault(event.event_id, event)
+        self.seeded = True
 
     def _all_busy(self) -> list[BusyInterval]:
         today = self._clock().astimezone(self._zone).date()

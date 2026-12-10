@@ -51,7 +51,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
 from aibos_api.modules.receptionist import texts
@@ -74,7 +73,12 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.snapshots.document import OutsideHours, SnapshotDocument
-from aibos_api.modules.tools import CalendarPort, chat_tools, is_open_now
+from aibos_api.modules.tools import (
+    CalendarPort,
+    business_zone,
+    chat_tools,
+    is_open_now,
+)
 
 PROMPT_VERSION = "receptionist-v4"
 NOT_KNOWN = "not known"
@@ -461,7 +465,8 @@ def now_block(now: datetime, time_zone: str, *, open_now: bool | None = None) ->
     "this Thursday" are answered from it. `open_now`, when code decides it matters (the
     owner chose `message_only`), says whether the salon is open at this moment by its
     pinned hours."""
-    local = now.astimezone(ZoneInfo(time_zone))
+    # Its rules from `tzdata`, never the machine's (T061, review R4).
+    local = now.astimezone(business_zone(time_zone))
     tomorrow = local.date() + timedelta(days=1)
     opened = (
         ""

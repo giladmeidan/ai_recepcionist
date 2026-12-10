@@ -1,6 +1,7 @@
 """`CalendarPort`, its fake and the local demo calendar (T301)."""
 
 import json
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,9 +12,11 @@ from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCode,
     CalendarError,
+    CalendarEvent,
     event_id_from_key,
     valid_event_id,
 )
+from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
 from aibos_api.modules.integrations.demo_calendar import (
     DEMO_CALENDAR_FILE,
     DemoCalendar,
@@ -314,11 +317,97 @@ def test_app_wires_no_calendar_the_demo_calendar_or_the_one_it_is_given(
 ) -> None:
     from aibos_api.app import create_app
 
-    assert create_app(make_settings()).state.calendar is None
+    one = uuid.UUID(int=1)
+    assert create_app(make_settings()).state.calendars.calendar_for(one) is None
     demo = create_app(make_settings(app_env="local", calendar_demo=True))
-    assert isinstance(demo.state.calendar, DemoCalendar)
+    assert isinstance(demo.state.calendars.calendar_for(one), DemoCalendar)
     fake = FakeCalendar()
     given = create_app(
         make_settings(app_env="local", calendar_demo=True), calendar=fake
     )
-    assert given.state.calendar is fake
+    assert given.state.calendars.calendar_for(one) is fake
+
+
+# --- one calendar for each business (review S1), seeded after a start (R3) ---
+
+
+A, B = uuid.UUID(int=10), uuid.UUID(int=11)
+
+
+def demo_directory_at(
+    make_settings: Callable[..., Settings], now: datetime
+) -> "CalendarDirectory":
+    return demo_directory(
+        make_settings(app_env="local", calendar_demo=True), clock_at(now)
+    )
+
+
+async def test_each_business_has_a_demo_calendar_of_its_own(
+    make_settings: Callable[..., Settings],
+) -> None:
+    now = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    directory = demo_directory_at(make_settings, now)
+    a, b = directory.calendar_for(A), directory.calendar_for(B)
+    assert a is not None and b is not None and a is not b
+    assert directory.calendar_for(A) is a  # the same one each time
+    # A free time of the demo file: A books it, and for B it is still free.
+    window = (now, now + timedelta(days=2))
+    taken_before = len(await b.free_busy(*window))
+    start = datetime(2027, 6, 1, 18, 0, tzinfo=UTC)
+    await a.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(minutes=30), summary="a"
+    )
+    assert len(await a.free_busy(*window)) == taken_before + 1
+    assert len(await b.free_busy(*window)) == taken_before
+    await b.create_event(  # B can book the very same time
+        event_id=EVENT, start=start, end=start + timedelta(minutes=30), summary="b"
+    )
+
+
+def test_no_calendar_for_any_business_when_the_demo_is_off(
+    make_settings: Callable[..., Settings],
+) -> None:
+    from aibos_api.modules.integrations.calendars import same_calendar_for_all
+
+    assert demo_directory(make_settings(), clock_at(START)).calendar_for(A) is None
+    fake = FakeCalendar()
+    shared = same_calendar_for_all(fake)
+    assert shared.calendar_for(A) is fake and shared.calendar_for(B) is fake
+
+
+async def test_a_demo_calendar_is_seeded_once_from_its_own_booking_rows(
+    make_settings: Callable[..., Settings],
+) -> None:
+    now = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    directory = demo_directory_at(make_settings, now)
+    start = datetime(2027, 6, 1, 18, 0, tzinfo=UTC)
+    loads: list[str] = []
+
+    async def rows_of_a() -> list[CalendarEvent]:
+        loads.append("a")
+        return [CalendarEvent(EVENT, start, start + timedelta(minutes=30), "x")]
+
+    async def no_rows() -> list[CalendarEvent]:
+        loads.append("b")
+        return []
+
+    a = await directory.prepare(A, rows_of_a)
+    await directory.prepare(A, rows_of_a)  # once only
+    b = await directory.prepare(B, no_rows)
+    assert loads == ["a", "b"]
+    assert a is not None and b is not None
+    # After a restart the time that was booked is not free again, and it is A's alone.
+    with pytest.raises(CalendarError) as caught:
+        await a.create_event(
+            event_id=event_id_from_key("other"),
+            start=start,
+            end=start + timedelta(minutes=30),
+            summary="again",
+        )
+    assert caught.value.code is CalendarCode.SLOT_TAKEN
+    await b.create_event(
+        event_id=event_id_from_key("other"),
+        start=start,
+        end=start + timedelta(minutes=30),
+        summary="b",
+    )

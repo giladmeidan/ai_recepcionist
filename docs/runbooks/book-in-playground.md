@@ -1,7 +1,7 @@
 # Book in the playground (T301)
 
 What the owner can try on a laptop: the receptionist books a haircut in a demo calendar, and keeps a lead when nothing
-suits. ADR-030 has the reasons. No WhatsApp, no real calendar (T303), no screen that lists bookings yet (T305).
+suits. ADR-030 has the reasons. No WhatsApp, no real calendar (T303), no screen that lists bookings yet (T309).
 
 ## Start
 

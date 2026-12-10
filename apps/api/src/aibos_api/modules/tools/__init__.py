@@ -10,9 +10,12 @@ run in three steps with no transaction open during the calendar call
 module never imports `receptionist`.
 """
 
-from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendars import CalendarDirectory
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.tools.booking import (
     CALENDAR_TOOLS,
+    booked_events,
     describe_booking_tools,
     execute_calendar_tool,
 )
@@ -59,6 +62,8 @@ __all__ = [
     "PERMISSION_TAKE_MESSAGE",
     "RECEPTIONIST_PERMISSIONS",
     "REGISTRY",
+    "CalendarDirectory",
+    "CalendarEvent",
     "CalendarPort",
     "CaptureLeadInput",
     "CheckAvailabilityInput",
@@ -70,7 +75,9 @@ __all__ = [
     "ToolDescription",
     "ToolOutcome",
     "ToolResult",
+    "booked_events",
     "booking_permissions",
+    "business_zone",
     "chat_permissions",
     "chat_tools",
     "describe_booking_tools",

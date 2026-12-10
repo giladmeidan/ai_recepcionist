@@ -69,3 +69,18 @@ def test_zones_a_planted_system_zone_is_not_used(tmp_path: Path) -> None:
 def test_zones_every_name_tzdata_lists_loads() -> None:
     for name in sorted(known_time_zones()):
         assert business_zone(name).key == name
+
+
+@pytest.mark.usefixtures("tz_state")
+def test_the_prompts_clock_does_not_use_a_planted_system_zone(tmp_path: Path) -> None:
+    """Review R4: `now_block` tells the model today and the time; it reads the zone as
+    scheduling does, so a machine file that says Jerusalem is UTC+4 changes nothing."""
+    from aibos_api.modules.receptionist.prompt import now_block
+
+    planted = tmp_path / "Asia" / "Jerusalem"
+    planted.parent.mkdir()
+    planted.write_bytes(files("tzdata.zoneinfo.Asia").joinpath("Dubai").read_bytes())
+    zoneinfo.reset_tzpath(to=[str(tmp_path)])
+    zoneinfo.ZoneInfo.clear_cache()
+    assert WINTER.astimezone(zoneinfo.ZoneInfo("Asia/Jerusalem")).hour == 16  # control
+    assert "today 2027-01-15 Friday 14:00;" in now_block(WINTER, "Asia/Jerusalem")

@@ -26,7 +26,8 @@ async def get_brain(
     `none`."""
     brain = await service.read_brain(session, business_id)
     # What `app.py` wired from the settings, by the port's own capability metadata
-    # (IN-2): brain imports no calendar type.
-    calendar = getattr(request.app.state, "calendar", None)
+    # (IN-2): brain imports no calendar type. The calendar is this business's own.
+    calendars = getattr(request.app.state, "calendars", None)
+    calendar = None if calendars is None else calendars.calendar_for(business_id)
     provider: Any = "none" if calendar is None else calendar.capabilities.provider
     return BrainView(**dict(brain), calendar=provider)

@@ -25,6 +25,7 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
+from aibos_api.modules.integrations.calendars import same_calendar_for_all
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
     Capabilities,
@@ -317,7 +318,7 @@ async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_str
         f"where business_id = '{rig.a}'"
     )
     calendar = FakeCalendar()
-    rig.app.state.calendar = calendar
+    rig.app.state.calendars = same_calendar_for_all(calendar)
     rig.app.state.clock = lambda: MONDAY_MORNING
     conversation = await rig.start()
     rig.model.queue += [
