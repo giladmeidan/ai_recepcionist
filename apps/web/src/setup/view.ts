@@ -1,5 +1,6 @@
 import type { components } from "@aibos/api-contracts";
 import { endedAt, saidOf, type SourceView } from "../sources/view";
+import { CHAPTER_GROUPS, chapterOf, isAsking, type Chapter } from "./chapters";
 import type { InterviewTurn } from "./state";
 
 // What the setup screen draws from what the API stored (T203): pure, so every rule of the screen is a unit test.
@@ -13,36 +14,27 @@ export type RecordedChange = Schemas["RecordedChange"];
 export type RecordedNone = Schemas["RecordedNone"];
 export type EntryKind = Schemas["EntryKind"];
 export type OpenQuestion = Schemas["OpenQuestion"];
+export type ChapterMoveView = Schemas["ChapterMoveView"];
+export type ChapterMove = Schemas["ChapterMove"];
 
-// The plan's states, in order (product plan 8.1; the design's nine steps are not built, D4). `created` is before
-// the start and is not a step of the stepper. The sources come first (T223); the receptionist's settings are not a
-// step: they have a screen of their own.
+// The plan's states, in order (product plan 8.1). The setup screen runs on chapters (T224, `chapters.ts`); the states
+// are what the dashboard's card counts. `created` is before the start. The sources come first (T223); the
+// receptionist's settings are not a step: they have a screen of their own.
 export const STEPS = ["sources", "discovery", "review", "ready"] as const;
 export type Step = (typeof STEPS)[number];
 
 export const isStep = (state: OnboardingState): state is Step =>
   (STEPS as readonly string[]).includes(state);
 
-// One step forward and one step back: the only moves the screen offers (the API allows any step back).
+// The state after this one (the dashboard's "next").
 export function nextStep(state: OnboardingState): Step | null {
   if (!isStep(state)) return null;
   return STEPS[STEPS.indexOf(state) + 1] ?? null;
 }
 
-export function previousStep(state: OnboardingState): Step | null {
-  if (!isStep(state)) return null;
-  return STEPS[STEPS.indexOf(state) - 1] ?? null;
-}
-
 // A requirement the agent never asks: how the receptionist speaks is set on its own screen (the catalog's state
 // `settings`; `view.test.ts` reads the catalog and fails when the two disagree).
 export const isSettings = (requirement: string): boolean => requirement.startsWith("preferences.");
-
-// The step that asks a requirement, or null when the interview never does (`settings`). The catalog
-// (`packages/domain-schemas/salon-template.json`, `state`) says the same.
-export function askingStep(requirement: string): Step | null {
-  return isSettings(requirement) ? null : "discovery";
-}
 
 // Where a settings requirement is set on the receptionist's screen: the id of its card (T226), so the link lands
 // on it. Null: the page top.
@@ -72,12 +64,21 @@ export function toComplete(
   );
 }
 
-// Where the session moves for it: back to the step that asks it. Null: stay (it is asked here, or later; the API
-// allows one step forward only, and the owner moves forward themselves).
-export function stepToComplete(state: OnboardingState, requirement: string | null): Step | null {
-  if (requirement === null || !isStep(state)) return null;
-  const target = askingStep(requirement);
-  return target !== null && STEPS.indexOf(target) < STEPS.indexOf(state) ? target : null;
+// Where the session moves for it: to the chapter that asks it, with the requirement, so it is the open question there
+// (T224 D2). Null: nothing to move (it is asked in this very chapter, still to ask; the sources step and a session not
+// started cannot move to a question: the API allows one step forward only, and the owner moves forward themselves).
+export function completeMove(
+  session: Pick<OnboardingSession, "state" | "chapter" | "skipped" | "passed">,
+  requirement: string | null,
+): ChapterMove | null {
+  if (requirement === null || session.state === "created" || session.state === "sources") {
+    return null;
+  }
+  const target = chapterOf(requirement);
+  if (target === null) return null;
+  const putOff = session.skipped.includes(requirement) || session.passed.includes(requirement);
+  if (session.chapter === target && !putOff) return null;
+  return { from_chapter: session.chapter, to_chapter: target, requirement };
 }
 
 // "עדיין חסר" in the panel's order: the critical ones first, then the useful ones, each in the API's order.
@@ -87,6 +88,9 @@ export function missingInOrder<T extends { tier: string }>(missing: readonly T[]
     ...missing.filter((item) => item.tier !== "critical"),
   ];
 }
+
+// The reply a chapter with nothing left to ask carries as its `fallback` (T224 D3).
+export const CHAPTER_DONE = "chapter_done";
 
 // The agent's question under a turn: its own words; the catalog's hint for what it asked, when the words were not
 // kept (a `fallback`); nothing left to ask in this step. A failed turn has none.
@@ -98,6 +102,8 @@ export type Question =
 
 export function questionOf(turn: InterviewTurn): Question {
   if (turn.state !== "replied") return null;
+  // A chapter with nothing left asks no question (T224 D3): the chapter's end card says so.
+  if (turn.fallback === CHAPTER_DONE) return null;
   if (turn.reply) return { kind: "text", text: turn.reply };
   if (turn.asked) return { kind: "hint", requirement: turn.asked };
   return { kind: "nothingLeft" };
@@ -245,4 +251,120 @@ export function chatItems(
   }
   for (const source of ended.slice(next)) items.push({ kind: "source", source });
   return items;
+}
+
+// --- chapters (T224) --------------------------------------------------------------------------------------------
+
+// The chapter the owner was in at a time, from the session's moves (`InterviewView.moves`, oldest first): the last
+// move at or before it. A move of before chapters says `discovery` (null): the business chapter, the first of them.
+// Null: before any move.
+export function chapterAt(moves: readonly ChapterMoveView[], at: number): Chapter | null {
+  let found: Chapter | null = null;
+  for (const move of moves) {
+    if (Date.parse(move.at) > at) break;
+    found = move.chapter ?? "business";
+  }
+  return found;
+}
+
+// The chapter of each turn, in the turns' order (the screen shows the current chapter's turns and folds the others).
+// The turn is an answer to the question before it: the last move before it puts it in `later` (put-off questions are
+// asked in the chapter that took them); else the chapter of the previous reply's question (so a session that never
+// had chapters groups by `asked`), when no move came between; else the chapter the last move opened. A turn with no
+// time (a failure made up in memory) is the newest.
+export function chapterOfTurns(
+  turns: readonly InterviewTurn[],
+  moves: readonly ChapterMoveView[],
+): Chapter[] {
+  const out: Chapter[] = [];
+  let previous: InterviewTurn | null = null;
+  let previousMove: Chapter | null | undefined;
+  for (const turn of turns) {
+    const at = turn.at ? Date.parse(turn.at) : Number.POSITIVE_INFINITY;
+    const opened = chapterAt(moves, at);
+    const movedSince =
+      previous === null ||
+      opened !== previousMove ||
+      moves.some(
+        (move) =>
+          Date.parse(move.at) <= at &&
+          Date.parse(move.at) > (previous?.at ? Date.parse(previous.at) : 0),
+      );
+    const asked = previous?.asked ? chapterOf(previous.asked) : null;
+    let chapter: Chapter;
+    if (opened === "later") chapter = "later";
+    else if (!movedSince && asked !== null) chapter = asked;
+    else chapter = opened ?? asked ?? "business";
+    out.push(chapter);
+    previous = turn;
+    previousMove = opened;
+  }
+  return out;
+}
+
+// What the chat shows: `chatItems` with the chapter each item belongs to. A source's bubble is in the chapter the owner
+// was in when it ended; before the first move, the sources chapter.
+export type ChapterItem = ChatItem & { chapter: Chapter };
+
+export function chapterItems(
+  turns: readonly InterviewTurn[],
+  sources: readonly SourceView[] | null,
+  moves: readonly ChapterMoveView[],
+): ChapterItem[] {
+  const chapters = chapterOfTurns(turns, moves);
+  const byTurn = new Map(turns.map((turn, index) => [turn.turn, chapters[index]!]));
+  return chatItems(turns, sources).map((item) => ({
+    ...item,
+    chapter:
+      item.kind === "turn"
+        ? (byTurn.get(item.turn.turn) ?? "business")
+        : (chapterAt(moves, Date.parse(endedAt(item.source))) ?? "sources"),
+  }));
+}
+
+// How much of a chapter is recorded: its groups' done and total, from the readiness. A chapter with no group (`later`,
+// the last two) has none.
+export function chapterProgress(
+  readiness: Pick<OnboardingStatus, "groups">,
+  chapter: Chapter,
+): { done: number; total: number } {
+  const groups =
+    chapter in CHAPTER_GROUPS ? CHAPTER_GROUPS[chapter as keyof typeof CHAPTER_GROUPS] : [];
+  const mine = readiness.groups.filter((group) => groups.includes(group.group));
+  return {
+    done: mine.reduce((sum, group) => sum + group.done, 0),
+    total: mine.reduce((sum, group) => sum + group.total, 0),
+  };
+}
+
+// How many questions a chapter still has, and how many of them are critical (the API's count).
+export function chapterToAsk(
+  readiness: Pick<OnboardingStatus, "chapters">,
+  chapter: Chapter,
+): { all: number; critical: number } {
+  const found = readiness.chapters.find((one) => one.chapter === chapter);
+  return { all: found?.to_ask ?? 0, critical: found?.to_ask_critical ?? 0 };
+}
+
+// "עוד N שאלות קצרות (רשות)": the useful questions of an asking chapter that are still to ask, when none of its critical
+// ones is left. The chapter's "ממשיכים" passes exactly these. Empty: the card is not shown (a chapter with a critical
+// question left, `later`, one with nothing).
+export function optionalOf(
+  readiness: Pick<OnboardingStatus, "missing" | "chapters">,
+  session: Pick<OnboardingSession, "skipped" | "passed">,
+  chapter: Chapter,
+): string[] {
+  if (!isAsking(chapter) || chapter === "later" || chapterToAsk(readiness, chapter).critical > 0) {
+    return [];
+  }
+  return readiness.missing
+    .filter(
+      (item) =>
+        item.status === "missing" &&
+        item.tier !== "critical" &&
+        chapterOf(item.id) === chapter &&
+        !session.skipped.includes(item.id) &&
+        !session.passed.includes(item.id),
+    )
+    .map((item) => item.id);
 }

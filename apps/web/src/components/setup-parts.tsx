@@ -2,23 +2,18 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Button, buttonVariants, Card, cn } from "@aibos/ui";
+import { Badge, Button, buttonVariants, ChevronDownIcon, cn } from "@aibos/ui";
 import type { AnyEntry } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import {
   changesOf,
-  groupTone,
   isSettings,
-  isStep,
   missingInOrder,
-  STEPS,
   type ChangeEcho,
-  type OnboardingSession,
-  type OnboardingState,
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
-import type { InterviewTurn } from "../setup/state";
+import { recordedCount, type InterviewTurn, type Recorded } from "../setup/state";
 import {
   AgentBubble as ChatAgentBubble,
   OwnerBubble as ChatOwnerBubble,
@@ -27,7 +22,7 @@ import {
 import { EntryValue, useEntryName } from "./entry-value";
 
 // The pieces of the setup screen (T203), in the design's pattern (Setup.dc.html) and the design system's look (T219):
-// the stepper, the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
+// the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
 // it, and the Brain's panel beside the chat. Everything the owner or
 // the model wrote is TEXT (never markup), with `dir="auto"`. What was recorded is read from the turn's rows, never
 // from the model's words (decision 3).
@@ -43,84 +38,74 @@ export function useCatalog() {
   };
 }
 
-const CHECK = (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 16 16"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className="fill-none stroke-brand-foreground"
-  >
-    <path d="M3 8.5l3 3 7-7" />
-  </svg>
-);
-
-// The plan's four steps (D4: not the design's nine; T223: sources first, the settings on their own screen), the current one marked. Done ones are cobalt with a check, the
-// current one navy with a ring and its name in the heavier weight, the upcoming ones muted with their number: never
-// told by colour alone. The line
-// between two steps is drawn only where the four fit in one row (the list's own width, a container query): a narrow
-// window wraps the steps with no line left hanging at the end of a row.
-export function Stepper({ state }: { state: OnboardingState }) {
-  const t = useTranslations("Setup");
-  const at = isStep(state) ? STEPS.indexOf(state) : -1;
-  return (
-    <div className="@container rounded-xl border bg-card px-4.5 py-3.5 shadow-xs">
-      <ol
-        aria-label={t("stepsLabel")}
-        className="flex list-none flex-wrap items-center gap-x-4 gap-y-2.5 @2xl:flex-nowrap @2xl:gap-x-2"
-      >
-        {STEPS.map((step, index) => {
-          const done = index < at;
-          const current = index === at;
-          return (
-            <li
-              key={step}
-              aria-current={current ? "step" : undefined}
-              className="flex min-w-0 items-center gap-2 @2xl:flex-1 @2xl:basis-auto"
-            >
-              <span
-                className={cn(
-                  "flex items-center gap-2 text-small whitespace-nowrap",
-                  current ? "font-medium text-foreground" : "text-muted-foreground",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "flex size-5.5 shrink-0 items-center justify-center rounded-full text-caption",
-                    done && "bg-brand",
-                    current && "border-2 border-primary font-semibold text-primary",
-                    !done && !current && "border",
-                  )}
-                >
-                  {done ? CHECK : index + 1}
-                </span>
-                {t(`steps.${step}`)}
-              </span>
-              {index < STEPS.length - 1 && (
-                <span
-                  aria-hidden="true"
-                  data-connector=""
-                  className={cn(
-                    "hidden h-px min-w-3 flex-1 @2xl:block",
-                    done ? "bg-brand" : "bg-border",
-                  )}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
 export function AgentBubble({ children }: { children: React.ReactNode }) {
   const t = useTranslations("Setup");
   return <ChatAgentBubble name={t("agent")}>{children}</ChatAgentBubble>;
+}
+
+// The thinking bubble's lines (T224). A stage that is going on has a spinner (still under prefers-reduced-motion); one
+// that is over has a tick. The words say it all, so both marks are for the eye only.
+function StageMark({ over }: { over: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={over ? "size-4 shrink-0 text-brand" : "size-4 shrink-0 motion-safe:animate-spin"}
+    >
+      {over ? (
+        <path d="M3 8.5l3.2 3.2L13 5" />
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6" className="opacity-25" />
+          <path d="M14 8a6 6 0 0 0-6-6" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function StageLine({ over, children }: { over: boolean; children: React.ReactNode }) {
+  return (
+    <li className={cn("flex items-center gap-2", over ? "text-muted-foreground" : "")}>
+      <StageMark over={over} />
+      <span>{children}</span>
+    </li>
+  );
+}
+
+// A turn this page sent: reading the answer, until the API says it recorded it; then what it recorded, and the next
+// question being prepared, until the question's first words come (and the bubble shows them instead).
+export function ThinkingStages({ recorded }: { recorded: Recorded | null }) {
+  const t = useTranslations("Setup.chapters.stage");
+  if (recorded === null) {
+    return (
+      <ul className="flex flex-col gap-1">
+        <StageLine over={false}>{t("reading")}</StageLine>
+      </ul>
+    );
+  }
+  const count = recordedCount(recorded);
+  return (
+    <ul className="flex flex-col gap-1">
+      <StageLine over>{count > 0 ? t("recorded", { count }) : t("nothing")}</StageLine>
+      <StageLine over={false}>{t("preparing")}</StageLine>
+    </ul>
+  );
+}
+
+// A turn running that this page did not send (a reload in the middle, another tab): the stage is not known.
+export function WorkingLine() {
+  const t = useTranslations("Setup.chapters.stage");
+  return (
+    <ul className="flex flex-col gap-1">
+      <StageLine over={false}>{t("working")}</StageLine>
+    </ul>
+  );
 }
 
 export function OwnerBubble({ text }: { text: string }) {
@@ -313,6 +298,7 @@ export function Echo({
   suggestionsHref: string;
 }) {
   const t = useTranslations("Setup.echo");
+  const chapters = useTranslations("Setup.chapters");
   const changes = changesOf(turn);
   if (
     changes.length === 0 &&
@@ -328,8 +314,11 @@ export function Echo({
       className={cn("flex w-full flex-col gap-2 rounded-xl border bg-card px-3 py-2.5", OWNER_SIDE)}
     >
       {(changes.length > 0 || turn.nones.length > 0) && (
-        <>
-          <h3 className="text-caption font-medium text-brand">{t("title")}</h3>
+        <details className="group flex flex-col gap-2" data-echo="pill">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 self-start rounded-full bg-brand/10 px-3 text-caption font-medium text-brand marker:hidden sm:min-h-8 [&::-webkit-details-marker]:hidden">
+            {chapters("pill", { n: changes.length + turn.nones.length })}
+            <ChevronDownIcon className="size-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+          </summary>
           <ul className="flex list-none flex-col gap-1.5 p-0">
             {changes.map((change) => (
               <ChangeItem key={change.changeId} change={change} undo={undo} />
@@ -338,7 +327,7 @@ export function Echo({
               <NoneItem key={none.id} none={none} undo={undo} />
             ))}
           </ul>
-        </>
+        </details>
       )}
       {turn.suggestions > 0 && (
         <p className="text-small text-warning">
@@ -360,129 +349,8 @@ export function Echo({
 
 // A group's bar: cobalt when the group is complete, amber otherwise (the count beside it says the same in numbers).
 export const BAR_TONE = { done: "bg-brand", partial: "bg-warning", empty: "bg-warning" } as const;
-// How many missing items the panel lists before "and N more", which opens the whole list.
-const MISSING_SHOWN = 8;
-
-// The Brain beside the chat: the readiness percent (no threshold, owner decision 4), per group, and "עדיין חסר" with
-// "why we ask": the critical ones first, each marked in the danger colour and in words, then the useful ones. A
-// waiting one links to "מוח עסקי" (decision 6); a skipped one says it comes last.
-export function ReadinessPanel({
-  readiness,
-  session,
-  suggestionsHref,
-}: {
-  readiness: OnboardingStatus;
-  session: OnboardingSession;
-  suggestionsHref: string;
-}) {
-  const t = useTranslations("Setup.panel");
-  const groups = useTranslations("Catalog.groups");
-  const catalog = useCatalog();
-  const [all, setAll] = useState(false);
-  const listId = useId();
-  const missing = missingInOrder(
-    readiness.missing.filter((item) => catalog(item.id, "label") !== null),
-  );
-  const shown = all ? missing : missing.slice(0, MISSING_SHOWN);
-  return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-h3">{t("title")}</h2>
-          <span className="text-caption text-muted-foreground">{t("live")}</span>
-        </div>
-        <p className="flex items-baseline gap-2">
-          <bdi dir="ltr" className="text-h1 tabular-nums">
-            {readiness.percent}%
-          </bdi>
-          <span className="text-small text-muted-foreground">{t("readiness")}</span>
-        </p>
-        <ul aria-label={t("groupsLabel")} className="flex list-none flex-col p-0">
-          {readiness.groups.map((group) => {
-            const tone = groupTone(group.done, group.total);
-            const width = group.total === 0 ? 0 : Math.round((group.done / group.total) * 100);
-            return (
-              <li key={group.group} className="flex flex-col gap-1.5 border-t py-2.5">
-                <div className="flex justify-between gap-2 text-sm">
-                  <span>
-                    {groups.has(group.group as never) ? groups(group.group as never) : ""}
-                  </span>
-                  <bdi dir="ltr" className="text-caption text-muted-foreground tabular-nums">
-                    {group.done}/{group.total}
-                  </bdi>
-                </div>
-                <div aria-hidden="true" className="h-1.5 rounded-sm bg-muted">
-                  <div
-                    data-tone={tone}
-                    className={cn("h-1.5 rounded-sm", BAR_TONE[tone])}
-                    style={{ width: `${width}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-      <Card className="flex flex-col gap-3">
-        <h2 className="text-h3">{t("missing")}</h2>
-        {missing.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("nothingMissing")}</p>
-        ) : (
-          <ul id={listId} className="flex list-none flex-col gap-2 p-0">
-            {shown.map((item) => {
-              const label = catalog(item.id, "label")!;
-              const why = catalog(item.id, "why");
-              return (
-                <li
-                  key={item.id}
-                  className="flex flex-col gap-1 border-t pt-2 first:border-t-0 first:pt-0"
-                >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                    {label}
-                    {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
-                    {item.status === "waiting" && (
-                      <a
-                        href={suggestionsHref}
-                        className="inline-flex min-h-11 items-center text-caption text-brand underline underline-offset-4 hover:text-brand-hover sm:min-h-0"
-                      >
-                        {t("waiting")}
-                      </a>
-                    )}
-                    {item.status === "missing" && session.skipped.includes(item.id) && (
-                      <span className="text-caption text-muted-foreground">{t("later")}</span>
-                    )}
-                  </span>
-                  {why !== null && (
-                    <details className="text-small text-muted-foreground">
-                      <summary className="min-h-11 cursor-pointer py-3 sm:min-h-0 sm:py-1">
-                        <span aria-hidden="true">{t("whyLabel")}</span>
-                        <span className="sr-only">{t("whyAbout", { label })}</span>
-                      </summary>
-                      <p className="pt-1">{why}</p>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {missing.length > MISSING_SHOWN && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={all}
-            aria-controls={listId}
-            className="min-h-11 self-start sm:min-h-8"
-            onClick={() => setAll(!all)}
-          >
-            {all ? t("less") : t("more", { count: missing.length - MISSING_SHOWN })}
-          </Button>
-        )}
-      </Card>
-    </div>
-  );
-}
+// How many missing items a list shows before "and N more", which opens the whole list.
+export const MISSING_SHOWN = 8;
 
 // "מה עוד חסר" on the READY step (spec 3.7): the critical items first, each with where it is put right. One the agent
 // asks goes back to the interview (a button, for who writes); one waiting for approval goes to "מוח עסקי"; one of the
@@ -492,20 +360,23 @@ export function ReadyMissing({
   suggestionsHref,
   settingsHref,
   onComplete,
+  passed,
   busy,
 }: {
   readiness: OnboardingStatus;
   suggestionsHref: string;
   settingsHref: (requirement: string) => string;
-  // Null: a reader, who cannot move the setup.
-  onComplete: (() => void) | null;
+  // Opens the chapter of this requirement with it as the question (T224 D2). Null: a reader, who cannot move the setup.
+  onComplete: ((requirement: string) => void) | null;
+  // What the owner passed with "ממשיכים": marked, so it is not a surprise that it is missing.
+  passed: readonly string[];
   busy: boolean;
 }) {
   const t = useTranslations("Setup.panel");
   const ready = useTranslations("Setup.readyStep");
+  const chapters = useTranslations("Setup.chapters");
   // T227's own name for the settings screen's main way to fill them, so both screens say the same words.
   const describe = useTranslations("Receptionist.suggest.describe");
-  const publish = useTranslations("Publish.warning");
   const catalog = useCatalog();
   const [all, setAll] = useState(false);
   const listId = useId();
@@ -529,6 +400,7 @@ export function ReadyMissing({
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {catalog(item.id, "label")}
               {item.tier === "critical" && <Badge tone="danger">{t("critical")}</Badge>}
+              {passed.includes(item.id) && <Badge>{chapters("passed")}</Badge>}
             </span>
             {isSettings(item.id) ? (
               <a href={settingsHref(item.id)} className={LINK}>
@@ -546,10 +418,10 @@ export function ReadyMissing({
                   size="sm"
                   className="min-h-11 sm:min-h-8"
                   disabled={busy}
-                  aria-label={ready("completeItem", { item: catalog(item.id, "label") ?? "" })}
-                  onClick={onComplete}
+                  aria-label={chapters("completeItem", { item: catalog(item.id, "label") ?? "" })}
+                  onClick={() => onComplete(item.id)}
                 >
-                  {publish("toSetup")}
+                  {chapters("complete")}
                 </Button>
               )
             )}

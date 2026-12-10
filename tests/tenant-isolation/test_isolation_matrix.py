@@ -964,7 +964,7 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/onboarding/session": RouteCase(tables=ONBOARDING),
     f"POST {BUSINESS}/onboarding/session/state": RouteCase(
         200,
-        {"from_state": "sources", "to_state": "discovery"},
+        {"from_chapter": "sources", "to_chapter": "business"},
         tables=ONBOARDING,
         first=START_ONBOARDING,
     ),
@@ -1800,12 +1800,23 @@ async def interview_send(
     )
 
 
+async def begin_interview(
+    http: httpx.AsyncClient, who: AuthUser, business: uuid.UUID
+) -> None:
+    """T224: a question is asked only in a chapter that asks; the sources step answered
+    puts the session in `business` (a 409 on a repeat: already there)."""
+    base = f"/v1/businesses/{business}/onboarding/session"
+    await http.post(base, headers=bearer(who))
+    await http.post(f"{base}/sources", json={"has_sources": False}, headers=bearer(who))
+
+
 async def real_turn(
     http: httpx.AsyncClient,
     scripted: ScriptedLLM,
     who: AuthUser,
     business: uuid.UUID,
 ) -> uuid.UUID:
+    await begin_interview(http, who, business)
     scripted.add(scripted_reply(NOTHING_SAID))
     scripted.add(scripted_reply(QUESTION))
     key = uuid.uuid4()
@@ -1937,6 +1948,7 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
     key_a = await real_turn(http, scripted, user_a, business_a)
+    await begin_interview(http, user_b, business_b)
     before = everything_of(target, registry_names, business_a)
     for item in (NOTHING_SAID, QUESTION):
         scripted.add(scripted_reply(item))

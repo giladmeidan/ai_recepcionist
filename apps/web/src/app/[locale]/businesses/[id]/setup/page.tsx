@@ -56,6 +56,7 @@ export default async function SetupPage({ params }: Props) {
       readiness={data.readiness}
       turns={data.interview.turns}
       question={data.interview.open_question}
+      moves={data.interview.moves}
       waiting={waiting}
       sources={sources}
       timeZone={business.business.time_zone}

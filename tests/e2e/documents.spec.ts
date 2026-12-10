@@ -225,8 +225,10 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
   await page.goto(`${webUrl}/businesses/${businessId}/setup`);
   await page.getByRole("button", { name: he("Setup.start.button") }).click();
   await expect(
-    page.getByRole("list", { name: he("Setup.stepsLabel") }).locator('[aria-current="step"]'),
-  ).toContainText(he("Setup.steps.sources"));
+    page
+      .getByRole("list", { name: he("Setup.chapters.barLabel") })
+      .locator('[aria-current="step"]'),
+  ).toContainText(he("Setup.chapters.name.sources"));
   await expect(page.getByText(he("Setup.sourcesStep.intro"))).toBeVisible();
   await expect(
     page

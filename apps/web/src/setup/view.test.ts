@@ -1,20 +1,24 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
 import type { SourceView } from "../sources/view";
 import {
   chatItems,
-  askingStep,
+  CHAPTER_DONE,
+  chapterAt,
+  chapterItems,
+  chapterOfTurns,
+  chapterProgress,
+  chapterToAsk,
+  completeMove,
+  optionalOf,
   missingInOrder,
   settingsAnchor,
   setupCard,
-  stepToComplete,
   toComplete,
   changesOf,
   nextStep,
   openBubble,
   questionAfter,
-  previousStep,
   publishWarning,
   questionOf,
   skippable,
@@ -26,8 +30,10 @@ import {
 const session = (over: Partial<OnboardingSession> = {}): OnboardingSession => ({
   state: "discovery",
   started_at: "2026-12-06T10:00:00Z",
+  chapter: "business",
   has_sources: false,
   skipped: [],
+  passed: [],
   ...over,
 });
 const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
@@ -44,17 +50,13 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
 });
 const CHANGE = "11111111-1111-4111-8111-111111111111";
 
-describe("the steps", () => {
-  it("are the plan's four, sources first; next is one forward, back one back, none past the ends or before the start", () => {
+describe("the states", () => {
+  it("are the plan's four, sources first; next is one forward, none past the ends or before the start", () => {
     expect(STEPS).toEqual(["sources", "discovery", "review", "ready"]);
     expect(nextStep("sources")).toBe("discovery");
     expect(nextStep("review")).toBe("ready");
     expect(nextStep("ready")).toBeNull();
-    expect(previousStep("sources")).toBeNull();
-    expect(previousStep("discovery")).toBe("sources");
-    expect(previousStep("review")).toBe("discovery");
     expect(nextStep("created")).toBeNull();
-    expect(previousStep("created")).toBeNull();
   });
 });
 
@@ -70,6 +72,10 @@ describe("the question under a turn", () => {
       null,
     );
     expect(questionOf(turn({ state: "running", reply: null }))).toBe(null);
+  });
+
+  it("is none for a chapter with nothing left (no model was asked): the chapter's end card says it", () => {
+    expect(questionOf(turn({ reply: null, asked: null, fallback: CHAPTER_DONE }))).toBeNull();
   });
 });
 
@@ -174,25 +180,6 @@ describe("where a setting is set", () => {
   });
 });
 
-describe("the step that asks a requirement", () => {
-  it("each requirement is asked in the step the catalog says; the settings are asked in none", () => {
-    const catalog = JSON.parse(
-      readFileSync(
-        new URL("../../../../packages/domain-schemas/salon-template.json", import.meta.url),
-        "utf8",
-      ),
-    ) as { requirements: { id: string; state: string }[] };
-    expect(catalog.requirements.length).toBeGreaterThan(30);
-    for (const requirement of catalog.requirements) {
-      expect([requirement.id, askingStep(requirement.id) ?? "settings"]).toEqual([
-        requirement.id,
-        requirement.state,
-      ]);
-    }
-    expect(catalog.requirements.filter(({ state }) => state === "settings")).toHaveLength(3);
-  });
-});
-
 describe("complete with the setup agent", () => {
   const item = (id: string, status: "missing" | "waiting" = "missing") => ({
     id,
@@ -234,13 +221,45 @@ describe("complete with the setup agent", () => {
     ).toBe("location.phone");
   });
 
-  it("moves back to the step that asks it, never forward", () => {
-    expect(stepToComplete("ready", "location.phone")).toBe("discovery");
-    expect(stepToComplete("ready", "preferences.handoff_rules")).toBeNull();
-    expect(stepToComplete("review", "preferences.handoff_rules")).toBeNull();
-    expect(stepToComplete("discovery", "location.phone")).toBeNull();
-    expect(stepToComplete("created", "location.phone")).toBeNull();
-    expect(stepToComplete("ready", null)).toBeNull();
+  it("moves to the chapter that asks it, with it as the question; nowhere when it is asked here or cannot be", () => {
+    const at = (chapter: OnboardingSession["chapter"], over: Partial<OnboardingSession> = {}) =>
+      session({ state: "discovery", chapter, ...over });
+    expect(completeMove(session({ state: "ready", chapter: "ready" }), "location.phone")).toEqual({
+      from_chapter: "ready",
+      to_chapter: "business",
+      requirement: "location.phone",
+    });
+    expect(completeMove(at("policies"), "hours.sunday")).toEqual({
+      from_chapter: "policies",
+      to_chapter: "hours",
+      requirement: "hours.sunday",
+    });
+    // asked in this very chapter and still to ask: nothing to move
+    expect(completeMove(at("business"), "location.phone")).toBeNull();
+    // put off or passed: the same chapter is opened again with it
+    expect(completeMove(at("business", { skipped: ["location.phone"] }), "location.phone")).toEqual(
+      {
+        from_chapter: "business",
+        to_chapter: "business",
+        requirement: "location.phone",
+      },
+    );
+    expect(completeMove(at("business", { passed: ["location.email"] }), "location.email")).toEqual({
+      from_chapter: "business",
+      to_chapter: "business",
+      requirement: "location.email",
+    });
+    // a setting is never asked; the sources step and a setup not started cannot jump
+    expect(
+      completeMove(session({ state: "ready", chapter: "ready" }), "preferences.tone"),
+    ).toBeNull();
+    expect(
+      completeMove(session({ state: "sources", chapter: "sources" }), "location.phone"),
+    ).toBeNull();
+    expect(
+      completeMove(session({ state: "created", chapter: "sources" }), "location.phone"),
+    ).toBeNull();
+    expect(completeMove(session({ state: "ready", chapter: "ready" }), null)).toBeNull();
   });
 });
 
@@ -368,5 +387,161 @@ describe("sourcesAnswer: what each button of the sources step tells the API", ()
     expect(sourcesAnswer("none", [src("1")])).toBe(false);
     expect(sourcesAnswer("none", null)).toBe(false);
     expect(sourcesAnswer("continue", null)).toBeNull();
+  });
+});
+
+// --- chapters (T224) ---------------------------------------------------------------------------------------------
+const move = (at: string, chapter: "business" | "hours" | "later" | "policies" | null) => ({
+  at,
+  chapter,
+});
+
+describe("chapterAt", () => {
+  const moves = [move("2026-12-06T10:00:00Z", "business"), move("2026-12-06T10:10:00Z", "hours")];
+  it("is the chapter the last move at or before the time opened", () => {
+    expect(chapterAt(moves, Date.parse("2026-12-06T09:59:00Z"))).toBeNull();
+    expect(chapterAt(moves, Date.parse("2026-12-06T10:05:00Z"))).toBe("business");
+    expect(chapterAt(moves, Date.parse("2026-12-06T10:10:00Z"))).toBe("hours");
+    expect(chapterAt(moves, Number.POSITIVE_INFINITY)).toBe("hours");
+  });
+
+  it("reads a move of before chapters (its chapter is null) as the business chapter", () => {
+    expect(
+      chapterAt([move("2026-12-06T10:00:00Z", null)], Date.parse("2026-12-06T11:00:00Z")),
+    ).toBe("business");
+  });
+});
+
+describe("chapterOfTurns", () => {
+  const at = (minute: number) => `2026-12-06T10:${String(minute).padStart(2, "0")}:00Z`;
+  const answer = (n: number, asked: string | null, minute: number) =>
+    turn({ turn: n, asked, at: at(minute), owner_text: `תשובה ${n}` });
+
+  it("puts the turns after a move in the chapter it opened, and the turn that answered a question in that question's chapter", () => {
+    const turns = [
+      answer(1, "location.street", 2),
+      answer(2, "location.email", 3),
+      answer(3, "hours.sunday", 12),
+    ];
+    const moves = [move(at(0), "business"), move(at(10), "hours")];
+    expect(chapterOfTurns(turns, moves)).toEqual(["business", "business", "hours"]);
+  });
+
+  it("follows the question asked before it when no move came between (a session that never had chapters groups by `asked`)", () => {
+    const turns = [
+      answer(1, "location.street", 2),
+      answer(2, "hours.sunday", 3),
+      answer(3, "services.any", 4),
+      answer(4, null, 5),
+    ];
+    // a single move of before chapters: `discovery`, its chapter null
+    expect(chapterOfTurns(turns, [move(at(0), null)])).toEqual([
+      "business",
+      "business",
+      "hours",
+      "services",
+    ]);
+  });
+
+  it("puts the first turn after a move in the opened chapter even when the last question asked was another's", () => {
+    const turns = [answer(1, "location.street", 2), answer(2, "location.email", 12)];
+    const moves = [move(at(0), "business"), move(at(10), "policies")];
+    expect(chapterOfTurns(turns, moves)).toEqual(["business", "policies"]);
+  });
+
+  it("puts every turn after a move to `later` in `later`, whatever it answers", () => {
+    const turns = [answer(1, "hours.sunday", 2), answer(2, "hours.monday", 12)];
+    const moves = [move(at(0), "business"), move(at(10), "later")];
+    expect(chapterOfTurns(turns, moves)).toEqual(["business", "later"]);
+  });
+
+  it("is business for a turn with no move and no question before it, and none for no turns", () => {
+    expect(chapterOfTurns([answer(1, null, 2)], [])).toEqual(["business"]);
+    expect(chapterOfTurns([], [])).toEqual([]);
+  });
+
+  it("puts a turn with no time (a failure made up in memory) in the chapter of the last move", () => {
+    const made = turn({ turn: 3, at: null, state: "failed", reply: null, asked: null });
+    expect(chapterOfTurns([answer(1, null, 2), made], [move(at(0), "hours")])).toEqual([
+      "hours",
+      "hours",
+    ]);
+  });
+});
+
+describe("chapterItems", () => {
+  it("gives each source bubble the chapter the owner was in when it ended; before any move, the sources chapter", () => {
+    const source = (id: string, finished: string): SourceView =>
+      src(id, { finished_at: finished, updated_at: finished });
+    const moves = [move("2026-12-06T10:00:00Z", "business")];
+    const items = chapterItems(
+      [turn({ at: "2026-12-06T10:20:00Z", asked: "location.street" })],
+      [source("a", "2026-12-06T09:00:00Z"), source("b", "2026-12-06T10:10:00Z")],
+      moves,
+    );
+    expect(items.map((item) => [item.kind, item.chapter])).toEqual([
+      ["source", "sources"],
+      ["source", "business"],
+      ["turn", "business"],
+    ]);
+  });
+});
+
+describe("what a chapter holds", () => {
+  const readiness = {
+    groups: [
+      { group: "business", done: 4, total: 6 },
+      { group: "hours", done: 7, total: 7 },
+      { group: "services", done: 1, total: 3 },
+      { group: "staff", done: 0, total: 2 },
+      { group: "policies", done: 2, total: 12 },
+    ],
+    chapters: [
+      { chapter: "business" as const, to_ask: 2, to_ask_critical: 0 },
+      { chapter: "policies" as const, to_ask: 5, to_ask_critical: 3 },
+    ],
+  };
+  const item = (
+    id: string,
+    tier: "critical" | "useful",
+    status: "missing" | "waiting" = "missing",
+  ) => ({
+    id,
+    tier,
+    group: "business",
+    status,
+    blocked_by: [],
+  });
+
+  it("is the sum of its groups' done and total, none for `later` and the last two", () => {
+    expect(chapterProgress(readiness, "business")).toEqual({ done: 4, total: 6 });
+    expect(chapterProgress(readiness, "services")).toEqual({ done: 1, total: 5 });
+    expect(chapterProgress(readiness, "later")).toEqual({ done: 0, total: 0 });
+    expect(chapterProgress(readiness, "ready")).toEqual({ done: 0, total: 0 });
+  });
+
+  it("counts what is left to ask from the API's chapters", () => {
+    expect(chapterToAsk(readiness, "policies")).toEqual({ all: 5, critical: 3 });
+    expect(chapterToAsk(readiness, "hours")).toEqual({ all: 0, critical: 0 });
+  });
+
+  it("lists the useful questions of a chapter whose critical ones are done: not the put-off, the passed, the waiting or another chapter's", () => {
+    const status = {
+      ...readiness,
+      missing: [
+        item("location.street", "useful"),
+        item("location.website", "useful"),
+        item("location.email", "useful"),
+        item("location.arrival_notes", "useful", "waiting"),
+        item("hours.sunday", "useful"),
+      ],
+    };
+    expect(
+      optionalOf(status, { skipped: ["location.website"], passed: ["location.email"] }, "business"),
+    ).toEqual(["location.street"]);
+    // a chapter with a critical question left, `later` and the last two list none
+    expect(optionalOf(status, { skipped: [], passed: [] }, "policies")).toEqual([]);
+    expect(optionalOf(status, { skipped: [], passed: [] }, "later")).toEqual([]);
+    expect(optionalOf(status, { skipped: [], passed: [] }, "review")).toEqual([]);
   });
 });

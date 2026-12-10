@@ -17,7 +17,8 @@ function catalogue(locale: Locale): unknown {
   return loaded;
 }
 
-// `msg("he", "Dashboard.title", { name: "X" })`. `{x}` is filled from `values`. A rich-text tag with
+// `msg("he", "Dashboard.title", { name: "X" })`. `{x}` is filled from `values`. A plural of two forms,
+// `{n, plural, one {..} other {..}}` (`#` is the number), takes `one` for 1 and `other` for the rest. A rich-text tag with
 // no content, such as `<name></name>`, becomes its value; a tag with content keeps the content.
 export function msg(locale: Locale, key: string, values: Record<string, string> = {}): string {
   let node: unknown = catalogue(locale);
@@ -34,6 +35,11 @@ export function msg(locale: Locale, key: string, values: Record<string, string> 
     return found;
   };
   return node
+    .replace(
+      /\{(\w+),\s*plural,\s*one \{([^{}]*)\}\s*other \{([^{}]*)\}\}/g,
+      (_, name: string, one: string, other: string) =>
+        (value(name) === "1" ? one : other).replaceAll("#", value(name)),
+    )
     .replace(/<(\w+)><\/\1>/g, (_, tag: string) => value(tag))
     .replace(/<(\w+)>(.*?)<\/\1>/g, "$2")
     .replace(/\{(\w+),\s*number\}/g, (_, name: string) => value(name))

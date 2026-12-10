@@ -8,11 +8,13 @@ known first) and `waiting` ones (a suggestion would answer it; the screen links 
 "מוח עסקי", decision 6). `missing_critical` is what the publish warning lists, and
 `critical_by_none` the critical ones done only because the owner said there is none
 ("you said there is none"; they count toward readiness, decision 10). `candidates` is
-everything the setup agent may ask in the session's step, ranked (`candidates_of`
+everything the setup agent may ask in the session's CHAPTER, ranked (`candidates_of`
 without its cut to three, and without the turn's follow-up): a stored question stands
 while what it asked is still one of them and was not put off; elsewhere (before the
 first answer, after "לא עכשיו", after a move) the screen shows the first one's
-catalog hint.
+catalog hint. `chapters` says, for each chapter in the session's order, how many
+questions it still has (`to_ask`, and the critical ones among them), and
+`next_chapter` and `previous_chapter` are where "ממשיכים" and "לפרק הקודם" go (T224).
 """
 
 import uuid
@@ -22,13 +24,15 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.modules.audit.service import read_state_moves
 from aibos_api.modules.brain.catalog import AskedIn, Tier, salon_catalog
 from aibos_api.modules.brain.coverage import Coverage, Status, coverage
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.onboarding import chapters
+from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.prompts import Candidate
 from aibos_api.modules.onboarding.sessions import OnboardingSession, get_session
-from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.proposals.review import open_suggestions
 
 
@@ -46,6 +50,16 @@ class MissingRequirement(BaseModel):
     blocked_by: list[str]
 
 
+class ChapterStatus(BaseModel):
+    """One chapter of the session: the questions it still has to ask (`to_ask`: missing,
+    not blocked, not put off or passed; in `later`, the put-off ones) and the critical
+    ones among them."""
+
+    chapter: Chapter
+    to_ask: int
+    to_ask_critical: int
+
+
 class OnboardingStatus(BaseModel):
     """`percent` is rounded down: 100 means every requirement that applies is done."""
 
@@ -57,32 +71,90 @@ class OnboardingStatus(BaseModel):
     missing_critical: list[str]
     critical_by_none: list[str]
     candidates: list[str]
+    # Every chapter of the session in its order (`later` included), then where
+    # "ממשיכים" and "לפרק הקודם" go (null: nowhere).
+    chapters: list[ChapterStatus]
+    next_chapter: Chapter | None
+    previous_chapter: Chapter | None
+    # The requirement a move opened ("להשלמה", D2) while it is still the first question
+    # of the session's chapter; null otherwise. The screen never offers to pass it.
+    focus: str | None
 
 
 MAX_CANDIDATES = 3
 
 
+def _asks(requirement_id: str) -> bool:
+    """Does the interview ever ask it? A `settings` requirement (how the receptionist
+    speaks) is filled on its own screen and is never a candidate, and neither is the
+    question about sources: the owner answers that on the sources step (T223)."""
+    requirement = salon_catalog().requirement(requirement_id)
+    return requirement.state == AskedIn.DISCOVERY
+
+
 def candidates_of(
     ranked: Sequence[str],
-    state: OnboardingState,
+    setup: OnboardingSession,
     limit: int | None = MAX_CANDIDATES,
+    *,
+    focus: str | None = None,
 ) -> list[Candidate]:
     """What the question may be about: the coverage's candidates that the session's
-    state asks (decision 7), at most `limit`. Only `discovery` asks. A `settings`
-    requirement (how the receptionist speaks) is filled on its own screen and is never
-    a candidate, and neither is the question about sources: the owner answers that on
-    the sources step, through its own action (T223)."""
+    CHAPTER asks (T224), at most `limit`; one left gives one. Only the asking chapters
+    have any. A requirement the owner passed is never one. One put off ("לא עכשיו") is
+    one only in `later`, which holds exactly those, in chapter order. `focus`, the
+    requirement a move opened ("להשלמה"), comes first while it is one of them. `ranked`
+    is coverage's order: the turn's follow-up, then critical before useful, then the
+    catalog's order."""
+    if not chapters.is_asking(setup.chapter):
+        return []
     catalog = salon_catalog()
+    askable = [rid for rid in ranked if _asks(rid) and rid not in setup.passed]
+    if setup.chapter == Chapter.LATER:
+        sequence = chapters.order(setup.has_sources)
+        later = [rid for rid in askable if rid in setup.skipped]
+        picked = sorted(
+            later,
+            key=lambda rid: sequence.index(_chapter(rid)),  # stable: keeps rank
+        )
+    else:
+        picked = [
+            rid
+            for rid in askable
+            if rid not in setup.skipped and _chapter(rid) == setup.chapter
+        ]
+    if focus in picked:
+        picked = [focus, *(rid for rid in picked if rid != focus)]
     return [
-        Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)
-        for rid in ranked
-        if catalog.requirement(rid).state != AskedIn.SETTINGS
-        and catalog.requirement(rid).state.value == state.value
+        Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL) for rid in picked
     ][:limit]
 
 
-def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
-    picks = candidates_of(found.candidates, setup.state, None)
+def _chapter(requirement_id: str) -> Chapter:
+    chapter = chapters.chapter_of(requirement_id)
+    assert chapter is not None  # only requirements the interview asks get here
+    return chapter
+
+
+def to_ask_by_chapter(
+    ranked: Sequence[str], setup: OnboardingSession
+) -> dict[Chapter, tuple[int, int]]:
+    """For each asking chapter: how many questions it has and how many are critical,
+    counted as `candidates_of` would pick them while the session were in it."""
+    counts: dict[Chapter, tuple[int, int]] = {}
+    for chapter in chapters.DISCOVERY:
+        probe = setup.model_copy(update={"chapter": chapter})
+        picks = candidates_of(ranked, probe, None)
+        counts[chapter] = (len(picks), sum(1 for p in picks if p.critical))
+    return counts
+
+
+def status_of(
+    found: Coverage, setup: OnboardingSession, focus: str | None = None
+) -> OnboardingStatus:
+    picks = candidates_of(found.candidates, setup, None, focus=focus)
+    counts = to_ask_by_chapter(found.candidates, setup)
+    to_ask = {chapter: n for chapter, (n, _) in counts.items()}
     return OnboardingStatus(
         percent=found.percent,
         done=found.done,
@@ -105,6 +177,21 @@ def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
         missing_critical=list(found.missing_critical),
         critical_by_none=list(found.critical_by_none),
         candidates=[pick.id for pick in picks],
+        chapters=[
+            ChapterStatus(
+                chapter=chapter,
+                to_ask=counts.get(chapter, (0, 0))[0],
+                to_ask_critical=counts.get(chapter, (0, 0))[1],
+            )
+            for chapter in chapters.sequence(setup.has_sources, with_later=True)
+        ],
+        next_chapter=chapters.next_chapter(setup.chapter, setup.has_sources, to_ask),
+        previous_chapter=chapters.previous_chapter(
+            setup.chapter, setup.has_sources, to_ask
+        ),
+        focus=picks[0].id
+        if focus is not None and picks and picks[0].id == focus
+        else None,
     )
 
 
@@ -125,13 +212,32 @@ async def read_coverage(
         waiting,
         salon_catalog(),
         skipped=frozenset(setup.skipped),
-        holds_back_sources=bool(setup.has_sources),
         follow_up=follow_up,
     )
+
+
+async def read_focus(
+    session: AsyncSession, business_id: uuid.UUID, setup: OnboardingSession
+) -> str | None:
+    """The requirement the last move opened ("להשלמה", D2), while the session is still
+    in the chapter that move went to: it is asked first there. None otherwise, and when
+    the requirement was put off or passed since."""
+    moves = await read_state_moves(session, business_id)
+    last = moves[-1] if moves else None
+    if (
+        last is None
+        or last.requirement is None
+        or last.chapter != setup.chapter.value
+        or last.requirement in setup.skipped
+        or last.requirement in setup.passed
+    ):
+        return None
+    return last.requirement
 
 
 async def read_status(
     session: AsyncSession, business_id: uuid.UUID
 ) -> OnboardingStatus:
     found = await read_coverage(session, business_id)
-    return status_of(found, await get_session(session, business_id))
+    setup = await get_session(session, business_id)
+    return status_of(found, setup, await read_focus(session, business_id, setup))

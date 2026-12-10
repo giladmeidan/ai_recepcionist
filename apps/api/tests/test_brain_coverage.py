@@ -252,7 +252,7 @@ def test_the_same_input_gives_the_same_output_in_any_order() -> None:
     assert one == again
 
 
-def test_candidates_are_critical_first_then_held_back_then_skipped() -> None:
+def test_candidates_are_critical_first_then_skipped_last() -> None:
     hours = [
         HoursEntry.model_validate(keyed(weekday=d, is_closed=True)) for d in range(7)
     ]
@@ -301,14 +301,13 @@ def test_candidates_are_critical_first_then_held_back_then_skipped() -> None:
         (),
         CATALOG,
         skipped=frozenset({"preferences.handoff_rules", "location.email"}),
-        holds_back_sources=True,
     )
     assert later.candidates == (
+        "services.any",  # no hold-back any more: the chapters do it (T224)
         "policies.pets",
         "faqs.any",
         "preferences.greeting",
         "preferences.tone",
-        "services.any",  # a source usually answers it, and the owner has one
         "preferences.handoff_rules",  # skipped: critical first
         "location.email",
     )
@@ -336,7 +335,6 @@ def test_a_group_just_talked_about_is_followed_up_first() -> None:
         CATALOG,
         follow_up=frozenset({"services"}),
         skipped=frozenset({"services.prices"}),
-        holds_back_sources=True,
     )
     assert skipped.candidates[0] == "services.durations"
     assert skipped.candidates[-1] == "services.prices"

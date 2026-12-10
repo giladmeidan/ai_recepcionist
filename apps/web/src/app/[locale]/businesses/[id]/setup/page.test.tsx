@@ -46,9 +46,11 @@ beforeEach(() => {
     status: "ok",
     session: {
       state: "discovery",
+      chapter: "business",
       started_at: "2026-12-06T10:00:00Z",
       has_sources: null,
       skipped: [],
+      passed: [],
     },
   });
   api.readStatus.mockResolvedValue({
@@ -62,6 +64,10 @@ beforeEach(() => {
       missing_critical: [],
       critical_by_none: [],
       candidates: ["location.city"],
+      chapters: [],
+      next_chapter: "hours",
+      previous_chapter: "sources",
+      focus: null,
     },
   });
   api.readInterview.mockResolvedValue({
@@ -70,6 +76,7 @@ beforeEach(() => {
       turns: [],
       running: false,
       open_question: { requirement: "location.city", text: null },
+      moves: [],
     },
   });
 });

@@ -35,6 +35,10 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
+An owner text with "לאט" (T224) makes the question's first piece wait 3 seconds, after
+the answer is recorded, so a test can see the thinking stages and reload in the middle
+of the turn.
+
 The question is about the first candidate, in a few words, one question, the owner in
 the plural.
 
@@ -95,6 +99,7 @@ MESSAGE = re.compile(r'<message n="\d+">(.*?)</message>', re.DOTALL)
 DESCRIPTION = re.compile(r"<owner_description>\n(.*?)\n</owner_description>", re.DOTALL)
 HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
 PAUSE_SECONDS = 4
+ASK_WAIT_SECONDS = 3
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
@@ -356,6 +361,8 @@ class _Script:
 
     async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
         reply = self._reply(request)
+        if request.purpose == "interview_ask" and "לאט" in _owner_text(request):
+            await asyncio.sleep(ASK_WAIT_SECONDS)
         pause = SLOW_PIECE_SECONDS if SLOW_TEXT in reply.text else PIECE_SECONDS
         sink.begun()
         for start in range(0, len(reply.text), PIECE_CHARS):

@@ -4,9 +4,8 @@ the extraction (`<last_question>`), so the model is told the question the owner 
 
 The rules, in order:
 
-- no candidate in the session's step: there is no open question (None);
-- the setup has not started: the step it will start in (`FIRST`, `sources`, which asks
-  nothing, so there is no question);
+- no candidate in the session's chapter: there is no open question (None);
+- the setup has not started: no question (the first chapter, `sources`, asks nothing);
 - the last REPLY's requirement, with its text, while that requirement is still a
   candidate of the step and the session has not changed since the reply (a "לא עכשיו",
   a move of step): the owner answers that. A reply that fell
@@ -14,7 +13,7 @@ The rules, in order:
   model is told its topic (`prompt_line`);
 - a failed turn changes nothing: the question is the one that turn was answering;
 - else (no reply yet, a skip or a move since, the asked requirement answered or gone
-  from the step): the step's FIRST candidate, with no text.
+  from the chapter): the chapter's FIRST candidate, with no text.
 """
 
 import datetime
@@ -27,8 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.onboarding.prompts import TOPICS
 from aibos_api.modules.onboarding.sessions import changed_at, get_session
-from aibos_api.modules.onboarding.states import FIRST, OnboardingState
-from aibos_api.modules.onboarding.status import candidates_of, read_coverage
+from aibos_api.modules.onboarding.status import candidates_of, read_coverage, read_focus
 
 
 class OpenQuestion(BaseModel):
@@ -72,10 +70,8 @@ async def read_open_question(
     """The open question of the business now, given its last reply. Any member."""
     found = await read_coverage(session, business_id)
     setup = await get_session(session, business_id)
-    state = setup.state
-    if state == OnboardingState.CREATED:
-        state = FIRST
-    picks = candidates_of(found.candidates, state, None)
+    focus = await read_focus(session, business_id, setup)
+    picks = candidates_of(found.candidates, setup, None, focus=focus)
     return open_question(
         last, [p.id for p in picks], await changed_at(session, business_id)
     )

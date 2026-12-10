@@ -46,6 +46,61 @@ describe("the setup chat's reducer", () => {
     expect(state.announcement?.n).toBe(1);
   });
 
+  // T224: `recorded` is a stage of the running turn, never an ending: the turn stays pending, the screen reader is
+  // told nothing here, and the stored turn still ends it.
+  it("`recorded` moves the stage and keeps the turn running; it never ends it", () => {
+    let state = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
+    expect(state.pending?.recorded).toBeNull();
+    const counts = { type: "recorded", changes: 2, nones: 1, suggestions: 0, refused: 0 } as const;
+    state = reduce(state, { type: "event", chat: BIZ, key: "k1", event: counts });
+    expect(state.pending?.recorded).toEqual(counts);
+    expect(isRunning(state)).toBe(true);
+    expect(state.turns).toEqual([]);
+    expect(state.announcement).toBeNull();
+    // The question grows after it, and the stage is kept.
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k1",
+      event: { type: "partial", text: "באיזו" },
+    });
+    expect(state.pending).toMatchObject({ partial: "באיזו", recorded: counts });
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k1",
+      event: { type: "done", turn: replied(1) },
+    });
+    expect(state.pending).toBeNull();
+    expect(state.announcement?.n).toBe(1);
+  });
+
+  it("a recorded event of another send, or with no send, changes nothing; a failed turn has no stage left", () => {
+    const counts = { type: "recorded", changes: 1, nones: 0, suggestions: 0, refused: 0 } as const;
+    const idle = initial(BIZ, []);
+    expect(reduce(idle, { type: "event", chat: BIZ, key: "k1", event: counts })).toBe(idle);
+    let state = reduce(idle, { type: "send", chat: BIZ, key: "k1", text: "a1" });
+    const other = reduce(state, { type: "event", chat: BIZ, key: "k0", event: counts });
+    expect(other).toBe(state);
+    state = reduce(state, { type: "event", chat: BIZ, key: "k1", event: counts });
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k1",
+      event: {
+        type: "failed",
+        turn: {
+          turn: 1,
+          owner_text: "a1",
+          state: "failed",
+          failure_code: "model_error",
+        } as InterviewTurn,
+      },
+    });
+    expect(state.pending).toBeNull();
+    expect(state.turns[0]?.state).toBe("failed");
+  });
+
   it("a read after an undo while a send runs leaves the send alone, and the send still ends with its turn", () => {
     let state = reduce(initial(BIZ, [replied(1)]), {
       type: "send",
@@ -124,6 +179,25 @@ describe("the setup chat's reducer", () => {
 });
 
 describe("the interview's events", () => {
+  it("include `recorded`, with its four counts", () => {
+    const body = { type: "recorded", changes: 2, nones: 0, suggestions: 1, refused: 0 };
+    expect(parseInterviewEvent("recorded", JSON.stringify(body))).toEqual(body);
+    expect(parseInterviewEvent("recorded", '{"type":"recorded","changes":2}')).toBeNull();
+    expect(
+      parseInterviewEvent(
+        "recorded",
+        '{"type":"recorded","changes":-1,"nones":0,"suggestions":0,"refused":0}',
+      ),
+    ).toBeNull();
+    expect(
+      parseInterviewEvent(
+        "recorded",
+        '{"type":"recorded","changes":"2","nones":0,"suggestions":0,"refused":0}',
+      ),
+    ).toBeNull();
+    expect(parseInterviewEvent("partial", JSON.stringify(body))).toBeNull();
+  });
+
   it("are the contract's, else nothing", () => {
     expect(parseInterviewEvent("partial", '{"type":"partial","text":"x"}')).toEqual({
       type: "partial",

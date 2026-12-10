@@ -534,8 +534,9 @@ export interface paths {
         };
         /**
          * Get Onboarding Session
-         * @description The setup's session: its state (`created` before it starts), whether the owner
-         *     has a website or business documents, and what they put off.
+         * @description The setup's session: its state and chapter (`created` before it starts),
+         *     whether the owner has a website or business documents, what they put off and what
+         *     they passed.
          */
         get: operations["get_onboarding_session"];
         put?: never;
@@ -605,8 +606,12 @@ export interface paths {
         put?: never;
         /**
          * Move Onboarding State
-         * @description Move the setup one step forward or any step back, from the state the caller
-         *     saw.
+         * @description Move the setup from the chapter the caller saw to another. A `requirement`
+         *     (asked by the chapter moved to) opens first there and leaves `skipped` and
+         *     `passed`; `passing` (optional requirements of the chapter moved from) are passed in
+         *     the same transaction, on a move forward only, and only those the chapter still asks.
+         *     A requirement outside its chapter, a critical or a settings one in `passing`, or
+         *     `passing` on a move that does not go forward: 422, nothing written.
          */
         post: operations["move_onboarding_state"];
         delete?: never;
@@ -1164,6 +1169,54 @@ export interface components {
             what: components["schemas"]["EntryChange"];
         };
         /**
+         * Chapter
+         * @enum {string}
+         */
+        Chapter: "sources" | "business" | "hours" | "services" | "policies" | "later" | "review" | "ready";
+        /**
+         * ChapterMove
+         * @description `from_chapter` is the chapter the caller saw; the move applies only from there.
+         *     `requirement`: open this requirement first in `to_chapter` (the chapter that asks
+         *     it; "להשלמה"). `passing`: the optional requirements of `from_chapter` the owner goes
+         *     past ("ממשיכים"); each must be `useful` and asked by `from_chapter`.
+         */
+        ChapterMove: {
+            from_chapter: components["schemas"]["Chapter"];
+            /** Passing */
+            passing?: string[];
+            /** Requirement */
+            requirement?: string | null;
+            to_chapter: components["schemas"]["Chapter"];
+        };
+        /**
+         * ChapterMoveView
+         * @description One move of the setup's chapter, as the chat groups its turns (T224): when it
+         *     was made and the chapter it went to. `chapter` is null for a move written before
+         *     chapters existed that went into `discovery` (it does not say which chapter); one
+         *     into `sources`, `review` or `ready` names that chapter.
+         */
+        ChapterMoveView: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            chapter: components["schemas"]["Chapter"] | null;
+        };
+        /**
+         * ChapterStatus
+         * @description One chapter of the session: the questions it still has to ask (`to_ask`: missing,
+         *     not blocked, not put off or passed; in `later`, the put-off ones) and the critical
+         *     ones among them.
+         */
+        ChapterStatus: {
+            chapter: components["schemas"]["Chapter"];
+            /** To Ask */
+            to_ask: number;
+            /** To Ask Critical */
+            to_ask_critical: number;
+        };
+        /**
          * ChatEvent
          * @description The schema of every event of the stream (what the OpenAPI document declares as
          *     the body of `text/event-stream`).
@@ -1539,7 +1592,7 @@ export interface components {
          * InterviewEvent
          * @description The schema of every event of the stream.
          */
-        InterviewEvent: components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
+        InterviewEvent: components["schemas"]["InterviewRecorded"] | components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
         /** InterviewFailed */
         InterviewFailed: {
             turn: components["schemas"]["InterviewTurn"];
@@ -1573,6 +1626,28 @@ export interface components {
              * @enum {string}
              */
             type: "partial";
+        };
+        /**
+         * InterviewRecorded
+         * @description What the answer's write committed, as counts: `changes` is the number of Brain
+         *     rows the answer wrote (the `done` turn's `changes`), `nones` the "has none" notes,
+         *     `suggestions` the facts left for review, `refused` what the checks turned away.
+         *     Never a word the owner said.
+         */
+        InterviewRecorded: {
+            /** Changes */
+            changes: number;
+            /** Nones */
+            nones: number;
+            /** Refused */
+            refused: number;
+            /** Suggestions */
+            suggestions: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "recorded";
         };
         /**
          * InterviewTurn
@@ -1629,9 +1704,12 @@ export interface components {
         /**
          * InterviewView
          * @description `open_question`: what the owner is asked now, the one the next answer is read
-         *     against (`question.py`); null when the step has nothing left to ask.
+         *     against (`question.py`); null when the chapter has nothing left to ask. `moves`:
+         *     the chapter moves, oldest first, from the audit events (codes only).
          */
         InterviewView: {
+            /** Moves */
+            moves: components["schemas"]["ChapterMoveView"][];
             open_question: components["schemas"]["OpenQuestion"] | null;
             /** Running */
             running: boolean;
@@ -1765,8 +1843,11 @@ export interface components {
          *     with no start time.
          */
         OnboardingSession: {
+            chapter: components["schemas"]["Chapter"];
             /** Has Sources */
             has_sources: boolean | null;
+            /** Passed */
+            passed: string[];
             /** Skipped */
             skipped: string[];
             /** Started At */
@@ -1785,18 +1866,24 @@ export interface components {
         OnboardingStatus: {
             /** Candidates */
             candidates: string[];
+            /** Chapters */
+            chapters: components["schemas"]["ChapterStatus"][];
             /** Critical By None */
             critical_by_none: string[];
             /** Done */
             done: number;
+            /** Focus */
+            focus: string | null;
             /** Groups */
             groups: components["schemas"]["GroupReadiness"][];
             /** Missing */
             missing: components["schemas"]["MissingRequirement"][];
             /** Missing Critical */
             missing_critical: string[];
+            next_chapter: components["schemas"]["Chapter"] | null;
             /** Percent */
             percent: number;
+            previous_chapter: components["schemas"]["Chapter"] | null;
             /** Total */
             total: number;
         };
@@ -2390,14 +2477,6 @@ export interface components {
         StartConversationRequest: {
             /** Version */
             version?: number | null;
-        };
-        /**
-         * StateMove
-         * @description `from_state` is the state the caller saw; the move applies only from there.
-         */
-        StateMove: {
-            from_state: components["schemas"]["OnboardingState"];
-            to_state: components["schemas"]["OnboardingState"];
         };
         /** StoredReply */
         StoredReply: {
@@ -5039,7 +5118,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn. */
+            /** @description A stream of server-sent events: `recorded` (counts of what the answer wrote, once), `partial` (the question so far), then one `done` or `failed` with the stored turn. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5610,7 +5689,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StateMove"];
+                "application/json": components["schemas"]["ChapterMove"];
             };
         };
         responses: {
@@ -5650,7 +5729,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the state is not from_state any more) or not_allowed (only one step forward or a step back). */
+            /** @description state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the chapter is not from_chapter any more) or not_allowed (a jump: the states must be one step apart or a step back, or both chapters asking). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
@@ -39,6 +39,7 @@ from aibos_api.modules.llm import (
     ScriptedLLM,
     scripted_reply,
 )
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
@@ -152,6 +153,18 @@ class Rig:
         if state in ([], ["sources"]):
             body = {"has_sources": False}
             await self.salon.call("POST", "/onboarding/session/sources", body, ok=200)
+
+    async def chapter(self, chapter: str, **columns: str) -> None:
+        """Put the session in `chapter` (and the state that goes with it), as a move
+        would: the interview asks what the chapter asks (T224)."""
+        await self.begin()
+        state = {"sources": "sources", "review": "review", "ready": "ready"}
+        self.salon.target.sql(
+            "update public.onboarding_sessions set "
+            f"chapter = '{chapter}', state = '{state.get(chapter, 'discovery')}'"
+            + "".join(f", {k} = {v}" for k, v in columns.items())
+            + f" where business_id = '{self.salon.id}'"
+        )
 
     async def turn(
         self, text: str, *script: Any, key: uuid.UUID | None = None, **kw: Any
@@ -370,8 +383,10 @@ async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_tex
     rig: Rig, caplog: pytest.LogCaptureFixture, script: list[Any], code: str
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    turn = await rig.turn(PRICE, *script)
+    heard = Heard()
+    turn = await rig.turn(PRICE, *script, sink=heard)
     assert (turn.state, turn.failure_code, turn.reply) == ("failed", code, None)
+    assert heard.order == []  # nothing was recorded: no `recorded` event (T224)
     assert rig.messages() == [f"owner_message|{PRICE}|", f"turn_failed||{code}"]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged
@@ -382,11 +397,23 @@ async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_tex
 
 
 class Heard:
-    def __init__(self) -> None:
+    def __init__(self, probe: Callable[[], Any] | None = None) -> None:
         self.texts: list[str] = []
+        self.counts: list[InterviewRecorded] = []
+        self.order: list[str] = []  # "recorded" and "partial", as they came
+        # What `probe` read at the moment `recorded` was called (the database then).
+        self.probe = probe
+        self.at_recorded: list[Any] = []
 
     async def partial(self, text: str) -> None:
         self.texts.append(text)
+        self.order.append("partial")
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        self.counts.append(counts)
+        self.order.append("recorded")
+        if self.probe is not None:
+            self.at_recorded.append(self.probe())
 
 
 @pytest.mark.parametrize(
@@ -412,12 +439,15 @@ async def test_a_refused_question_falls_back_and_keeps_the_answer(
     heard = Heard()
     turn = await rig.turn(PRICE, extracted([PRICE_FACT]), question, sink=heard)
     assert (turn.state, turn.reply, turn.fallback) == ("replied", None, code)
-    # The first candidate: the follow-up of the price just said (its duration).
-    assert turn.asked == "services.durations"
+    # The first candidate of the chapter: a price said in the business chapter is
+    # recorded, but not followed up there (T224: the chapter keeps to itself).
+    assert turn.asked == "location.city"
     assert turn.failure_code is None and len(turn.changes) == 1
     assert rig.salon.rows("services") != []
     assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
     assert not any("קיבלנו" in t or t.count("?") > 1 for t in heard.texts)
+    # The answer is in, so it was told once, whatever became of the question.
+    assert [(r.changes, r.nones, r.suggestions) for r in heard.counts] == [(1, 0, 0)]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged and "קיבלנו" not in logged
     view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
@@ -486,6 +516,67 @@ async def test_a_refused_fact_is_counted_and_the_turn_still_replies(rig: Rig) ->
     assert turn.changes == [] and rig.salon.rows("policies") == []
 
 
+async def test_recorded_comes_once_after_the_write_and_before_the_first_partial(
+    rig: Rig,
+) -> None:
+    """T224: the counts the page shows as "רשמתי N פרטים", the same as the ending's."""
+    heard = Heard(probe=lambda: rig.salon.rows("services"))
+    turn = await rig.turn(
+        PRICE + ". אין לנו אתר",
+        extracted([PRICE_FACT], [NO_SITE]),
+        asked(text="באיזו עיר נמצא הסלון?"),
+        sink=heard,
+    )
+    assert turn.state == "replied"
+    assert len(heard.counts) == 1
+    (counts,) = heard.counts
+    assert counts.changes == len(turn.changes) == 1
+    assert counts.nones == len(turn.nones) and counts.refused == turn.refused
+    assert counts.suggestions == turn.suggestions
+    assert heard.order[0] == "recorded" and "partial" in heard.order
+    assert heard.order.count("recorded") == 1
+    # Told after the commit: the rows were there at the moment of the call, not only
+    # after the turn.
+    assert len(heard.at_recorded) == 1 and heard.at_recorded[0] != []
+
+
+async def test_nothing_is_recorded_to_the_page_when_the_write_fails_or_is_late(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T224 (review Q1): the count comes only from a write that committed. A write that
+    breaks, and one that is past the turn's time, tell the page nothing."""
+
+    async def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(SECRET)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "say_none", broken)
+        heard = Heard()
+        failed = await rig.turn(
+            f"{PRICE}. אין לנו אתר",
+            extracted([PRICE_FACT], [NO_SITE]),
+            asked(),
+            sink=heard,
+        )
+    assert failed.state == "failed"
+    assert (heard.counts, heard.order) == ([], [])
+    late_heard = Heard()
+    late = await rig.turn(
+        "עוד", extracted([PRICE_FACT]), asked(), deadline_seconds=0, sink=late_heard
+    )
+    assert late.state == "failed"
+    assert (late_heard.counts, late_heard.order) == ([], [])
+
+
+async def test_a_turn_that_records_nothing_still_says_so_once(rig: Rig) -> None:
+    heard = Heard()
+    await rig.turn("שלום", extracted(), asked(), sink=heard)
+    assert [(r.changes, r.nones, r.suggestions, r.refused) for r in heard.counts] == [
+        (0, 0, 0, 0)
+    ]
+    assert heard.order[0] == "recorded"
+
+
 async def test_a_pick_outside_the_candidates_falls_back_to_the_first(rig: Rig) -> None:
     """Code m1: the model's words are never shown under another requirement's id."""
     heard = Heard()
@@ -544,15 +635,16 @@ def candidates_sent(rig: Rig) -> list[str]:
     return [line[2:].split(":")[0] for line in block.splitlines()]
 
 
-async def test_sources_and_skipped_requirements_change_the_candidates(
+async def test_the_candidates_are_the_chapters_and_a_skipped_one_is_not_among_them(
     rig: Rig,
 ) -> None:
     salon = rig.salon
     await rig.turn("היי", extracted(), asked())
-    no_sources = candidates_sent(rig)
-    assert "setup.sources" not in no_sources and no_sources[0] == "location.city"
-    assert not [c for c in no_sources if c.startswith("preferences.")]
-    # With a source, what a source usually answers comes last; skipped, last of all.
+    business = candidates_sent(rig)
+    assert business[0] == "location.city"
+    assert all(c.startswith("location.") for c in business)  # only the chapter's
+    assert "setup.sources" not in business
+    # A website or files change the order of the chapters, not the questions in one.
     salon.target.sql(
         "update public.onboarding_sessions set has_sources = true, "
         f"skipped = array['location.city'] where business_id = '{salon.id}'"
@@ -560,14 +652,18 @@ async def test_sources_and_skipped_requirements_change_the_candidates(
     await rig.turn("אוקיי", extracted(), asked())
     held = candidates_sent(rig)
     assert held[0] == "location.phone" and "location.city" not in held
-    assert not any(c.startswith(("hours.", "services.")) for c in held)
+    # Put off: asked again only in `later`.
+    await rig.chapter("later")
+    await rig.turn("עוד", extracted(), asked())
+    assert candidates_sent(rig) == ["location.city"]
 
 
 async def test_a_service_just_named_is_followed_up_with_its_price(rig: Rig) -> None:
     """The first eval run asked Sunday's hours after an add-on was named without a
     price: the group the answer touched now comes first."""
-    await rig.turn("היי", extracted(), asked())
-    assert candidates_sent(rig)[0] == "location.city"
+    await rig.chapter("services")
+    await rig.turn("היי", extracted(), asked(asks="services.any", text="מה אתם עושים?"))
+    assert candidates_sent(rig)[0] == "services.any"
     mask = fact("service", "תוספת של מסכה לשיער", name="מסכה לשיער")
     turn = await rig.turn(
         "יש לנו גם תוספת של מסכה לשיער אחרי הצבע",
@@ -579,16 +675,40 @@ async def test_a_service_just_named_is_followed_up_with_its_price(rig: Rig) -> N
     assert turn.asked == "services.prices"
 
 
-async def test_with_nothing_left_to_ask_a_statement_is_the_reply(rig: Rig) -> None:
+async def test_a_chapter_with_nothing_left_makes_no_ask_call_and_no_text(
+    rig: Rig,
+) -> None:
+    """D3 (T224): the answer is recorded, the reply has no text and the fallback
+    `chapter_done`, and the model is asked once (the extraction), never a question."""
+    await rig.chapter("review")
+    heard = Heard()
+    turn = await rig.turn("שלום", extracted(), sink=heard)
+    assert (turn.state, turn.reply, turn.asked) == ("replied", None, None)
+    assert turn.fallback == "chapter_done"
+    assert [r.purpose for r in rig.model.requests] == ["interview_extract"]
+    assert heard.texts == [] and heard.order == ["recorded"]
+    assert rig.messages() == ["owner_message|שלום|", "reply||"]
+
+
+async def test_the_last_question_of_a_chapter_is_the_only_candidate_then_none_is_asked(
+    rig: Rig,
+) -> None:
+    await rig.chapter("business", skipped="array[]::text[]")
     rig.salon.target.sql(
-        "insert into public.onboarding_sessions (business_id, state) "
-        f"values ('{rig.salon.id}', 'review')"
+        "insert into public.business_locations (business_id, city, phone, street, "
+        "website, email, source) values "
+        f"('{rig.salon.id}', 'חיפה', '04-0000000', 'הרצל 1', 'https://a.example', "
+        "'a@a.example', 'owner')"
     )
-    turn = await rig.turn(
-        "שלום", extracted(), asked(asks="none", text="אין לי עוד שאלות בשלב הזה.")
+    first = await rig.turn(
+        "היי", extracted(), asked(asks="location.arrival_notes", text="איך מגיעים?")
     )
-    assert (turn.state, turn.fallback, turn.asked) == ("replied", None, None)
-    assert turn.reply == "אין לי עוד שאלות בשלב הזה."
+    assert candidates_sent(rig) == ["location.arrival_notes"]  # one left gives one
+    assert first.asked == "location.arrival_notes"
+    notes = fact("location", "חניה ברחוב", arrival_notes="חניה ברחוב")
+    done = await rig.turn("חניה ברחוב", extracted([notes]))
+    assert (done.reply, done.asked, done.fallback) == (None, None, "chapter_done")
+    assert len(rig.model.requests) == 3  # two extractions and the one question
 
 
 # --- the routes -----------------------------------------------------------------------
@@ -624,9 +744,17 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
             events = parse(answer.text)
             assert events[-1][0] == "done"
             assert events[-1][1]["turn"]["changes"][0]["quote"] == "תספורת נשים 120"
-            assert [e for e, _ in events[:-1]] and all(
-                e == "partial" for e, _ in events[:-1]
-            )
+            kinds = [e for e, _ in events]
+            assert kinds[0] == "recorded" and kinds.count("recorded") == 1
+            assert events[0][1]["changes"] == 1
+            assert events[0][1] == {
+                "type": "recorded",
+                "changes": 1,
+                "nones": 0,
+                "suggestions": 0,
+                "refused": 0,
+            }
+            assert all(e == "partial" for e in kinds[1:-1]) and kinds[1:-1]
             assert events[-2][1]["text"] == "תודה! באיזו עיר נמצא הסלון?"
             view = (await mine.call("GET", MESSAGES, ok=200)).json()
             assert view["turns"][0]["reply"] == "תודה! באיזו עיר נמצא הסלון?"
@@ -642,6 +770,7 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
                     "turns": [],
                     "running": False,
                     "open_question": None,  # not started: the sources step asks nothing
+                    "moves": [],
                 }
             url = f"/v1/businesses/{mine.id}{MESSAGES}"
             stranger = await http.post(url, json=body, headers=bearer(auth_users[1]))
@@ -754,17 +883,22 @@ async def test_after_not_now_the_next_answer_is_read_against_the_first_candidate
     assert last_question_sent(rig) == f"(a question about {TOPICS['location.phone']})"
 
 
-async def test_after_a_step_move_the_question_is_the_step_s_first(rig: Rig) -> None:
+async def test_after_a_chapter_move_the_question_is_the_chapters_first(
+    rig: Rig,
+) -> None:
     await rig.turn("אין לנו אתר", extracted(), asked())
     state = "/onboarding/session/state"
-    forward = {"from_state": "discovery", "to_state": "sources"}
+    forward = {"from_chapter": "business", "to_chapter": "sources"}
     await rig.salon.call("POST", state, forward, ok=200)
-    assert await open_question(rig) is None  # nothing is asked in this step yet
-    back = {"from_state": "sources", "to_state": "discovery"}
+    assert await open_question(rig) is None  # nothing is asked in this chapter
+    back = {"from_chapter": "sources", "to_chapter": "business"}
     await rig.salon.call("POST", state, back, ok=200)
     assert await open_question(rig) == {"requirement": "location.city", "text": None}
     await rig.turn("חיפה", extracted(), asked())
     assert last_question_sent(rig) == f"(a question about {TOPICS['location.city']})"
+    # The moves are in the view, oldest first, with the chapter each went to.
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert [m["chapter"] for m in view["moves"]] == ["business", "sources", "business"]
 
 
 # --- the end review: a dead turn (QA M2), the write and the deadline (code m2) -------
@@ -988,6 +1122,9 @@ async def test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back(
     model = ScriptedLLM([extracted([PRICE_FACT]), asked()])
     async with served(throwaway, model) as app:
         mine = Salon(app.http, throwaway, auth_users[0], "owner")
+        await mine.call("POST", "/onboarding/session", ok=200)
+        sources = {"has_sources": False}
+        await mine.call("POST", "/onboarding/session/sources", sources, ok=200)
         runner = app.app.state.turn_runner
         key = str(uuid.uuid4())
         first = asyncio.create_task(

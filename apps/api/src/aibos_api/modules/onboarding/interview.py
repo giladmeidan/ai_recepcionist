@@ -14,8 +14,10 @@ A turn is short transactions with NO model call inside one (decision 8):
     action writes it (T223). Under the interview lock and only while the turn is still
     open. All of it or nothing: a refused fact is counted and left out (decision 3); a
     failure of the transaction itself writes nothing;
-(e) coverage again, and the top three candidates of the session's state;
-(f) `interview-ask`, streamed: one question about one of them;
+(e) coverage again, and the top three candidates of the session's CHAPTER (T224);
+(f) `interview-ask`, streamed: one question about one of them; with no candidate (the
+    chapter is done) there is no call and no text: the turn replies with the fallback
+    `chapter_done` and the screen shows the chapter's end card;
 (g) the ending (`messages.append_ending`): the reply, or a failure code, with what (d)
     recorded either way.
 
@@ -75,6 +77,7 @@ from aibos_api.modules.llm import (
     persisting_sinks,
 )
 from aibos_api.modules.onboarding import messages
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.inferred import suggest_inferred
 from aibos_api.modules.onboarding.messages import (
     BegunTurn,
@@ -105,13 +108,19 @@ from aibos_api.modules.onboarding.said import (
 )
 from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.states import OnboardingState
-from aibos_api.modules.onboarding.status import candidates_of, read_coverage
+from aibos_api.modules.onboarding.status import (
+    candidates_of,
+    read_coverage,
+    read_focus,
+)
 from aibos_api.modules.proposals import owner
-from aibos_api.modules.proposals.owner import SaidFact
+from aibos_api.modules.proposals.owner import SaidFact, read_changes
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
 
 TURN_DEADLINE_SECONDS = 90.0
+# A reply with this fallback is the turn of a chapter with nothing left to ask.
+CHAPTER_DONE = "chapter_done"
 # The reply streamer reads no more than this of the JSON.
 MAX_RAW_CHARS = 8000
 type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
@@ -121,6 +130,10 @@ class TurnSink(Protocol):
     """Who hears the reply's text as it is written. The core never knows who."""
 
     async def partial(self, text: str) -> None: ...
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        """The answer is written and committed (T224): counts only, once, before the
+        question is asked; never called when the extraction failed."""
 
 
 class TurnClosed(Exception):
@@ -246,6 +259,17 @@ class _Done:
     none_ids: list[uuid.UUID] = field(default_factory=list)
     suggestion_ids: list[uuid.UUID] = field(default_factory=list)
     refused: int = 0
+    # The Brain rows those changes wrote (a week is one change of several rows): what
+    # the finished turn lists as `changes`.
+    rows: int = 0
+
+    def counts(self) -> InterviewRecorded:
+        return InterviewRecorded(
+            changes=self.rows,
+            nones=len(self.none_ids),
+            suggestions=len(self.suggestion_ids),
+            refused=self.refused,
+        )
 
     def ending(
         self,
@@ -325,6 +349,10 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
+        found.rows = len(
+            await read_changes(session, turn.business_id, found.change_ids)
+        )
+    done.rows = found.rows
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
 
@@ -376,7 +404,8 @@ async def _next(
         setup = await get_session(session, turn.business_id)
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
-    picks = candidates_of(found.candidates, setup.state)
+        focus = await read_focus(session, turn.business_id, setup)
+    picks = candidates_of(found.candidates, setup, focus=focus)
     return brain, nones, setup.state, picks
 
 
@@ -480,6 +509,8 @@ async def finish_turn(
         if loop.time() >= ends_at:
             raise TimeoutError
         await _write_whole(scope, turn, said, done)
+        if sink is not None:
+            await sink.recorded(done.counts())
         async with asyncio.timeout_at(ends_at):
             asking = await _asking(scope, turn, said, done)
     except asyncio.CancelledError:
@@ -492,8 +523,13 @@ async def finish_turn(
         _warn("interview turn failed", turn, error, code)
         return await append_ending(scope, turn, done.ending(failure_code=code))
     try:
-        async with asyncio.timeout_at(ends_at):
-            ending = await _question(port, asking, sink, done)
+        if not asking.candidates:
+            # D3 (T224): the chapter is done, so nothing is asked and no model text
+            # is made; the screen shows the chapter's end card.
+            ending = done.ending(fallback=CHAPTER_DONE)
+        else:
+            async with asyncio.timeout_at(ends_at):
+                ending = await _question(port, asking, sink, done)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))

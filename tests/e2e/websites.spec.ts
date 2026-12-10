@@ -113,8 +113,8 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   await page.goto(`${webUrl}/businesses/${businessId}/setup`);
   await page.getByRole("button", { name: s("start.button") }).click();
   await expect(
-    page.getByRole("list", { name: s("stepsLabel") }).locator('[aria-current="step"]'),
-  ).toContainText(s("steps.sources"));
+    page.getByRole("list", { name: s("chapters.barLabel") }).locator('[aria-current="step"]'),
+  ).toContainText(s("chapters.name.sources"));
   await expectHebrewRtl(page);
   await expect(view.address).toBeVisible();
   await expect(page.locator("main")).toContainText(d("empty"));
@@ -276,8 +276,8 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   );
   await page.getByRole("button", { name: s("sourcesStep.continue"), exact: true }).click();
   await expect(
-    page.getByRole("list", { name: s("stepsLabel") }).locator('[aria-current="step"]'),
-  ).toContainText(s("steps.discovery"));
+    page.getByRole("list", { name: s("chapters.barLabel") }).locator('[aria-current="step"]'),
+  ).toContainText(s("chapters.name.business"));
   const stored = await callApi<{ state: string; has_sources: boolean | null }>(
     page,
     "GET",
@@ -285,12 +285,15 @@ test("websites: the owner has a site read from the setup's sources step, the cha
   );
   expect(stored).toMatchObject({ state: "discovery", has_sources: true });
   await expect(view.address).toHaveCount(0);
-  await expect(bubbles).toHaveCount(before + 1, { timeout: 90_000 });
+  // The chat shows the chapter the session is in: the earlier lines about this site belong to the sources chapter and
+  // are not in it any more; the reading that ends now is the one bubble of this chapter.
+  expect(before).toBeGreaterThan(0);
+  await expect(bubbles).toHaveCount(1, { timeout: 90_000 });
   await expect(
     page.getByRole("status").filter({ hasText: d("announce.done", { name: HOST }) }),
   ).toHaveCount(1);
   // Back to the sources step, as the viewer's test below expects to find it.
-  await page.getByRole("button", { name: s("back"), exact: true }).click();
+  await page.getByRole("button", { name: s("chapters.back"), exact: true }).click();
   await unfold(page);
   await expect(view.row(HOST)).toContainText(d("status.done"));
 });

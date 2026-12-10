@@ -4,6 +4,12 @@ as it is.
 
     uv run python tests/e2e/support/throwaway_run.py "-g documents"
 
+`--cmd` runs any other command the same way, with `DATABASE_URL` pointed at the
+throwaway database, for what needs the tables of a migration the shared stack does not
+have yet (T224: the setup interview's eval, `make eval EVAL_ARGS="--set interview"`):
+
+    uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS=...'
+
 It makes a database with every migration (`tests/support/throwaway_db.py`: the same
 fixture the integration tests use, with its stand-ins for Supabase's `auth` and
 `storage` schemas). The API and the worker of `make e2e` use it through `DATABASE_URL`,
@@ -14,6 +20,7 @@ table needs. The database is dropped at the end. The shared database gets nothin
 """
 
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -42,8 +49,9 @@ create trigger e2e_user before insert on public.business_members
 
 
 def main(argv: list[str]) -> int:
-    args = argv[1] if len(argv) > 1 else ""
-    extra = dict(item.split("=", 1) for item in argv[2:])
+    command = argv[2] if len(argv) > 2 and argv[1] == "--cmd" else None
+    args = "" if command is not None else (argv[1] if len(argv) > 1 else "")
+    extra = dict(item.split("=", 1) for item in argv[3 if command else 2 :])
     settings = load_settings()
     with throwaway_database("t206e_", MIGRATIONS, []) as name:
         psql(name, TRIGGER)
@@ -56,8 +64,15 @@ def main(argv: list[str]) -> int:
             "E2E_BUSINESS_DATABASE": name,
             **extra,
         }
-        print(f"e2e on the throwaway database {name}", flush=True)
-        run = subprocess.run(["make", "e2e", f"E2E_ARGS={args}"], env=env, check=False)
+        what = "command" if command is not None else "e2e"
+        print(f"{what} on the throwaway database {name}", flush=True)
+        run = subprocess.run(
+            shlex.split(command)
+            if command is not None
+            else ["make", "e2e", f"E2E_ARGS={args}"],
+            env=env,
+            check=False,
+        )
         return run.returncode
 
 

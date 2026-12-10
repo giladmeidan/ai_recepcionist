@@ -149,6 +149,12 @@ turn replaces the stages with today's `ChatProblem` and retry.
   requirement and asks **that** requirement first. The move action takes an optional `requirement`, which is ranked
   first while the chapter is that one. If it was put off or passed, it is taken out of the list.
 - "לא עכשיו" moves into the composer row as a quiet button next to "שליחה". What it does is unchanged.
+- **As built in T224 (D1–D4):** every move, inside discovery too, is one action (`from_chapter`, `to_chapter`, optional
+  `requirement` and `passing`); passing rides on the move, so a refused move passes nothing. "להשלמה"'s requirement is
+  first while the chapter is that one, read from the last move's audit event. A chapter with no candidate makes no
+  model call and shows its end card. In `later`, "ממשיכים" always shows under the question and "לא עכשיו" does not (else a
+  put-off item loops). "עוד כמה פרטים" has no segment in the bar and no number: its header says the name only (a draft
+  for the owner). "לא עכשיו" is disabled, not hidden, while a turn runs.
 
 ### 3.5 Readiness, smaller
 

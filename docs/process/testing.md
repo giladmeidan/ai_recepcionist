@@ -344,6 +344,10 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   worker on a throwaway database that has every migration (the integration tests' fixture, with a trigger that adds
   a stand-in `auth.users` row for a member); Auth stays the stack's. CI needs none of this: its stack has every
   migration, so it runs `make e2e` as it is.
+  The same wrapper runs the setup interview's eval before the stack has the migration (T224):
+  `uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set interview"'` (it still needs
+  `EVAL_BUDGET_USD` and a key, and still refuses a stack that is not local; its throwaway account is the stack's Auth,
+  removed at the end, and the salons go with the database).
 - **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
   `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
   from standard input), on the local stack only.

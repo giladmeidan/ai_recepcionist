@@ -836,6 +836,89 @@
     "sending": "Sending…",
     "writing": "The setup agent is writing…",
     "waiting": "Waiting for the answer…",
+    "chapters": {
+      "stage": {
+        "reading": "Reading your answer",
+        "recorded": "{count, plural, one {Recorded one detail} other {Recorded # details}}",
+        "nothing": "Found nothing to record",
+        "preparing": "Preparing the next question",
+        "working": "Working on your answer…"
+      },
+      "name": {
+        "sources": "Sources",
+        "business": "Business details",
+        "hours": "Opening hours",
+        "services": "Treatments, prices and staff",
+        "policies": "Policies",
+        "later": "A few more details",
+        "review": "Review",
+        "ready": "Publish"
+      },
+      "estimate": {
+        "sources": "about 2 minutes",
+        "business": "about a minute",
+        "hours": "about a minute",
+        "services": "about 3 minutes",
+        "policies": "about 3 minutes",
+        "review": "about 2 minutes",
+        "ready": "about a minute"
+      },
+      "position": "Chapter {n} of {total} · {estimate}",
+      "announce": "Chapter {n} of {total}: {name}",
+      "barLabel": "Chapter progress",
+      "barItem": "{name}: {state}",
+      "state": {
+        "done": "done",
+        "current": "current",
+        "upcoming": "upcoming"
+      },
+      "back": "Previous chapter",
+      "recap": {
+        "open": "Open",
+        "close": "Close",
+        "count": "✓ {done} of {total}",
+        "missing": "{n} missing",
+        "sources": "{n, plural, one {# source read} other {# sources read}}, {waiting, plural, one {# detail} other {# details}} to review"
+      },
+      "intro": {
+        "business": "Let's start with the basics: where the business is and how to reach you. It takes {estimate}.",
+        "hours": "Now the opening hours, day by day. It takes {estimate}.",
+        "services": "Now the treatments: what you do, what it costs, how long it takes and who does it. It takes {estimate}.",
+        "policies": "Now your rules: cancellations, lateness, deposits and payment. It takes {estimate}.",
+        "later": "Back to what you put off with \"Not now\". Answer, or go on.",
+        "review": "Here you check what I found in your sources before it goes into the Business Brain.",
+        "ready": "Almost done: what's still missing, then publish."
+      },
+      "pill": "{n, plural, one {One detail recorded} other {# details recorded}}",
+      "end": {
+        "done": {
+          "business": "Business details are ready: {done} of {total} recorded",
+          "hours": "Opening hours are ready: {done} of {total} recorded",
+          "services": "Treatments are ready: {done} of {total} recorded",
+          "policies": "Policies are ready: {done} of {total} recorded",
+          "later": "Done with what you put off"
+        },
+        "next": "Next: {name} · {estimate}",
+        "nextNoEstimate": "Next: {name}",
+        "continue": "Continue",
+        "continuing": "Continuing…",
+        "optional": "{n, plural, one {One more short question (optional)} other {# more short questions (optional)}}",
+        "answer": "Answer them"
+      },
+      "wait": {
+        "text": "{source} is still being read. You can wait (usually a minute) or answer yourself.",
+        "answer": "Answer myself"
+      },
+      "panel": {
+        "title": "In this chapter",
+        "overall": "{percent}% of the whole setup",
+        "open": "{percent}% ready, show details",
+        "close": "Close"
+      },
+      "passed": "Skipped",
+      "complete": "Complete with the setup agent",
+      "completeItem": "Complete with the setup agent: {item}"
+    },
     "tryAgain": "Try again",
     "echo": {
       "title": "Recorded in the Business Brain",

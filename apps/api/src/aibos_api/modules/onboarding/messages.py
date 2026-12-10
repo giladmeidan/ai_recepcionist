@@ -32,10 +32,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.audit.service import StateMoveEvent, read_state_moves
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
+from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.question import (
     LastReply,
     OpenQuestion,
@@ -123,13 +125,25 @@ class InterviewTurn(_View):
     at: datetime.datetime | None = None
 
 
+class ChapterMoveView(_View):
+    """One move of the setup's chapter, as the chat groups its turns (T224): when it
+    was made and the chapter it went to. `chapter` is null for a move written before
+    chapters existed that went into `discovery` (it does not say which chapter); one
+    into `sources`, `review` or `ready` names that chapter."""
+
+    at: datetime.datetime
+    chapter: Chapter | None
+
+
 class InterviewView(_View):
     """`open_question`: what the owner is asked now, the one the next answer is read
-    against (`question.py`); null when the step has nothing left to ask."""
+    against (`question.py`); null when the chapter has nothing left to ask. `moves`:
+    the chapter moves, oldest first, from the audit events (codes only)."""
 
     turns: list[InterviewTurn]
     running: bool
     open_question: OpenQuestion | None
+    moves: list[ChapterMoveView]
 
 
 @dataclass(frozen=True)
@@ -295,6 +309,24 @@ async def _with_records(
     return out
 
 
+_LEGACY_CHAPTER = {
+    "sources": Chapter.SOURCES,
+    "review": Chapter.REVIEW,
+    "ready": Chapter.READY,
+}
+
+
+def _move_view(event: StateMoveEvent) -> ChapterMoveView:
+    """The chapter a move went to: the one it names; else (an event of before chapters)
+    the one its state is, `discovery` being none in particular."""
+    chapter: Chapter | None = None
+    if event.chapter is not None and event.chapter in Chapter:
+        chapter = Chapter(event.chapter)
+    elif event.to_state is not None:
+        chapter = _LEGACY_CHAPTER.get(event.to_state)
+    return ChapterMoveView(at=event.at, chapter=chapter)
+
+
 def _is_running(rows: Sequence[Row], stale_seconds: float = STALE_TURN_SECONDS) -> bool:
     if not rows:
         return False
@@ -320,6 +352,7 @@ async def read_interview(
         turns=turns,
         running=_is_running(rows),
         open_question=await read_open_question(session, business_id, last_reply(rows)),
+        moves=[_move_view(m) for m in await read_state_moves(session, business_id)],
     )
 
 

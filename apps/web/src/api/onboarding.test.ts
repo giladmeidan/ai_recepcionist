@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseSources } from "./onboarding";
+import { chooseSources, moveChapter } from "./onboarding";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const options = (fetcher: unknown) => ({
@@ -10,7 +10,14 @@ const answering = (status: number, body?: unknown) =>
   vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
     async () => new Response(body === undefined ? null : JSON.stringify(body), { status }),
   );
-const SESSION = { state: "discovery", started_at: "2026-12-09T10:00:00Z", skipped: [] };
+const SESSION = {
+  state: "discovery",
+  chapter: "business",
+  started_at: "2026-12-09T10:00:00Z",
+  has_sources: null,
+  skipped: [],
+  passed: [],
+};
 const refusal = (type: string) => ({
   error: { code: "state_move_refused", message: "x", details: [{ loc: [], type }] },
 });
@@ -67,5 +74,46 @@ describe("chooseSources", () => {
     const fetcher = answering(200, SESSION);
     expect((await chooseSources("tok", "../x", true, options(fetcher))).status).toBe("error");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+// A move between chapters (T224): the body is the move as the API has it, riders and all.
+describe("moveChapter", () => {
+  const move = { from_chapter: "business", to_chapter: "hours" } as const;
+
+  it("posts the move to the state route and gives the session", async () => {
+    const fetcher = answering(200, { ...SESSION, chapter: "hours" });
+    const riders = { ...move, requirement: "hours.sunday", passing: ["location.street"] };
+    expect(await moveChapter("tok", ID, riders, options(fetcher))).toEqual({
+      status: "ok",
+      session: { ...SESSION, chapter: "hours" },
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe(`http://127.0.0.1:8046/v1/businesses/${ID}/onboarding/session/state`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual(riders);
+  });
+
+  it.each(["stale", "not_allowed", "not_started"])("a 409 %s is a refusal", async (type) => {
+    expect(await moveChapter("tok", ID, move, options(answering(409, refusal(type))))).toEqual({
+      status: "refused",
+      reason: type,
+    });
+  });
+
+  it.each([
+    [403, "forbidden"],
+    [404, "not_found"],
+    [422, "error"],
+  ])("answers %i as %s", async (status, expected) => {
+    expect((await moveChapter("tok", ID, move, options(answering(status)))).status).toBe(expected);
+  });
+
+  it("a session without a chapter, or one this page does not know, is an error", async () => {
+    const { chapter: _chapter, ...old } = SESSION;
+    void _chapter;
+    expect((await moveChapter("tok", ID, move, options(answering(200, old)))).status).toBe("error");
+    const odd = answering(200, { ...SESSION, chapter: "preferences" });
+    expect((await moveChapter("tok", ID, move, options(odd))).status).toBe("error");
   });
 });

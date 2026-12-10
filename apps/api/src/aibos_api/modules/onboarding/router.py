@@ -49,6 +49,7 @@ from aibos_api.modules.onboarding.events import (
     InterviewEvent,
     InterviewFailed,
     InterviewPartial,
+    InterviewRecorded,
     closing,
     failed,
 )
@@ -60,12 +61,15 @@ from aibos_api.modules.onboarding.preferences import (
     Prepared,
 )
 from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
     OnboardingSession,
     Skip,
     SourcesAnswer,
-    StateMove,
 )
-from aibos_api.modules.onboarding.status import OnboardingStatus
+from aibos_api.modules.onboarding.status import (
+    OnboardingStatus,
+    read_coverage,
+)
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
 
@@ -78,8 +82,9 @@ _WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSE
 async def get_onboarding_session(
     business_id: UUID, session: UserSessionDep
 ) -> OnboardingSession:
-    """The setup's session: its state (`created` before it starts), whether the owner
-    has a website or business documents, and what they put off."""
+    """The setup's session: its state and chapter (`created` before it starts),
+    whether the owner has a website or business documents, what they put off and what
+    they passed."""
     return await sessions.get_session(session, business_id)
 
 
@@ -100,18 +105,30 @@ async def start_onboarding(
             "model": ErrorEnvelope,
             "description": (
                 "state_move_refused, and nothing was written; the detail's type says "
-                "why: not_started, stale (the state is not from_state any more) or "
-                "not_allowed (only one step forward or a step back)."
+                "why: not_started, stale (the chapter is not from_chapter any more) or "
+                "not_allowed (a jump: the states must be one step apart or a step "
+                "back, or both chapters asking)."
             ),
         },
     },
 )
 async def move_onboarding_state(
-    business_id: UUID, data: StateMove, session: UserSessionDep
+    business_id: UUID, data: ChapterMove, session: UserSessionDep
 ) -> OnboardingSession:
-    """Move the setup one step forward or any step back, from the state the caller
-    saw."""
-    return await sessions.move_state(session, business_id, data)
+    """Move the setup from the chapter the caller saw to another. A `requirement`
+    (asked by the chapter moved to) opens first there and leaves `skipped` and
+    `passed`; `passing` (optional requirements of the chapter moved from) are passed in
+    the same transaction, on a move forward only, and only those the chapter still asks.
+    A requirement outside its chapter, a critical or a settings one in `passing`, or
+    `passing` on a move that does not go forward: 422, nothing written."""
+
+    async def still_asked(_: OnboardingSession) -> frozenset[str]:
+        # Still missing (and not hidden): one put off with "לא עכשיו" is, one answered
+        # meanwhile is not.
+        found = await read_coverage(session, business_id)
+        return frozenset(found.candidates)
+
+    return await sessions.move_chapter(session, business_id, data, still_asked)
 
 
 @router.post(
@@ -224,7 +241,8 @@ async def get_interview(business_id: UUID, session: UserSessionDep) -> Interview
     responses={
         **event_stream_response(
             InterviewEvent,
-            "A stream of server-sent events: `partial` (the question so far), then "
+            "A stream of server-sent events: `recorded` (counts of what the answer "
+            "wrote, once), `partial` (the question so far), then "
             "one `done` or `failed` with the stored turn.",
         ),
         **_SEND,
@@ -293,6 +311,9 @@ class _ChannelSink:
 
     async def partial(self, text: str) -> None:
         self._channel.put(InterviewPartial(text=text))
+
+    async def recorded(self, counts: InterviewRecorded) -> None:
+        self._channel.put(counts)
 
 
 async def _run(

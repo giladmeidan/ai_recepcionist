@@ -836,6 +836,89 @@
     "sending": "שולחים…",
     "writing": "סוכן ההקמה כותב…",
     "waiting": "ממתינים לתשובה…",
+    "chapters": {
+      "stage": {
+        "reading": "קורא את התשובה",
+        "recorded": "{count, plural, one {רשמתי פרט אחד} other {רשמתי # פרטים}}",
+        "nothing": "לא מצאתי פרט לרשום",
+        "preparing": "מכין את השאלה הבאה",
+        "working": "עובד על התשובה…"
+      },
+      "name": {
+        "sources": "מקורות",
+        "business": "פרטי העסק",
+        "hours": "שעות פתיחה",
+        "services": "טיפולים, מחירים וצוות",
+        "policies": "מדיניות",
+        "later": "עוד כמה פרטים",
+        "review": "בדיקה",
+        "ready": "פרסום"
+      },
+      "estimate": {
+        "sources": "כ-2 דקות",
+        "business": "כדקה",
+        "hours": "כדקה",
+        "services": "כ-3 דקות",
+        "policies": "כ-3 דקות",
+        "review": "כ-2 דקות",
+        "ready": "כדקה"
+      },
+      "position": "פרק {n} מתוך {total} · {estimate}",
+      "announce": "פרק {n} מתוך {total}: {name}",
+      "barLabel": "התקדמות בפרקים",
+      "barItem": "{name}: {state}",
+      "state": {
+        "done": "הושלם",
+        "current": "הנוכחי",
+        "upcoming": "בהמשך"
+      },
+      "back": "לפרק הקודם",
+      "recap": {
+        "open": "פתיחה",
+        "close": "סגירה",
+        "count": "✓ {done} מתוך {total}",
+        "missing": "{n, plural, one {חסר פרט אחד} other {חסרים # פרטים}}",
+        "sources": "{n, plural, one {מקור אחד נקרא} other {# מקורות נקראו}}, {waiting, plural, one {פרט אחד} other {# פרטים}} לאישור"
+      },
+      "intro": {
+        "business": "נתחיל בפרטים הבסיסיים: איפה העסק ואיך יוצרים איתכם קשר. זה ייקח {estimate}.",
+        "hours": "עכשיו שעות הפתיחה, יום אחרי יום. זה ייקח {estimate}.",
+        "services": "עכשיו הטיפולים: מה עושים, כמה זה עולה, כמה זמן זה לוקח ומי עושה. זה ייקח {estimate}.",
+        "policies": "ועכשיו הכללים שלכם: ביטולים, איחורים, מקדמה ותשלום. זה ייקח {estimate}.",
+        "later": "חוזרים למה שדחיתם ב״לא עכשיו״. אפשר לענות, או להמשיך.",
+        "review": "כאן בודקים מה מצאתי במקורות, לפני שזה נכנס למוח העסקי.",
+        "ready": "כמעט סיימנו: מה עוד חסר, ואז פרסום."
+      },
+      "pill": "{n, plural, one {נרשם פרט אחד} other {נרשמו # פרטים}}",
+      "end": {
+        "done": {
+          "business": "פרטי העסק מוכנים: {done} מתוך {total} נרשמו",
+          "hours": "שעות הפתיחה מוכנות: {done} מתוך {total} נרשמו",
+          "services": "הטיפולים מוכנים: {done} מתוך {total} נרשמו",
+          "policies": "המדיניות מוכנה: {done} מתוך {total} נרשמו",
+          "later": "סיימנו עם מה שדחיתם"
+        },
+        "next": "הבא: {name} · {estimate}",
+        "nextNoEstimate": "הבא: {name}",
+        "continue": "ממשיכים",
+        "continuing": "ממשיכים…",
+        "optional": "{n, plural, one {עוד שאלה קצרה אחת (רשות)} other {עוד # שאלות קצרות (רשות)}}",
+        "answer": "לענות עליהן"
+      },
+      "wait": {
+        "text": "{source} עוד נקרא. אפשר לחכות (בדרך כלל דקה), או לענות בעצמכם.",
+        "answer": "לענות בעצמכם"
+      },
+      "panel": {
+        "title": "בפרק הזה",
+        "overall": "{percent}% מכל ההקמה",
+        "open": "מוכנות {percent}%, להצגת הפירוט",
+        "close": "סגירה"
+      },
+      "passed": "דילגתם",
+      "complete": "להשלמה עם סוכן ההקמה",
+      "completeItem": "להשלמה עם סוכן ההקמה: {item}"
+    },
     "tryAgain": "נסו שוב",
     "echo": {
       "title": "נרשם במוח העסקי",

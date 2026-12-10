@@ -32,10 +32,12 @@ line: the row is the record.
 This module imports no other module (overview section 3).
 """
 
+import datetime
 import json
 import re
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 
 from sqlalchemy import text
@@ -68,6 +70,8 @@ class AuditAction(StrEnum):
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
     ONBOARDING_SKIPPED = "onboarding.skipped"
+    # T224: an optional question the owner went past on purpose with "ממשיכים".
+    ONBOARDING_PASSED = "onboarding.passed"
     # T206 (ADR-026): an uploaded document, added or put in the queue again by a person;
     # read or failed by the job, which has no actor.
     KNOWLEDGE_SOURCE_ADDED = "knowledge_source.added"
@@ -174,3 +178,62 @@ async def record(
             "payload": body,
         },
     )
+
+
+@dataclass(frozen=True)
+class StateMoveEvent:
+    """One `onboarding.state_moved` event as the setup screen reads it: when, the
+    state it went to, the chapter it went to (None on an event written before
+    chapters existed) and the requirement it opened (None unless it had one). Codes
+    only: nothing else of the payload is returned."""
+
+    at: datetime.datetime
+    to_state: str | None
+    chapter: str | None
+    requirement: str | None
+
+
+# The newest `MAX_MOVES` events, oldest first: the chat needs which chapter each recent
+# turn was in, and a session that moved back and forth for years must not grow a read.
+MAX_MOVES = 200
+_SELECT_MOVES = (
+    "select created_at, to_state, chapter, requirement from ("
+    "select created_at, id, payload ->> 'to' as to_state, "
+    "payload ->> 'chapter' as chapter, payload ->> 'requirement' as requirement "
+    "from public.audit_events "
+    "where business_id = :business_id and action = :action "
+    "order by created_at desc, id desc limit :limit"
+    ") newest order by created_at, id"
+)
+
+
+def _code(value: object) -> str | None:
+    """A payload value that is a code, else None (the format `record` enforces)."""
+    return value if isinstance(value, str) and _CODE.fullmatch(value) else None
+
+
+async def read_state_moves(
+    session: AsyncSession, business_id: uuid.UUID
+) -> list[StateMoveEvent]:
+    """This business's newest `onboarding.state_moved` events (`MAX_MOVES`), oldest
+    first, with codes only (T224: the chat's chapters and the requirement a move
+    opened). Read in the caller's session, so Row-Level Security decides: a member
+    sees their own business's events, a stranger none. `authenticated` already holds
+    SELECT on `audit_events` under the membership policy; nothing is granted."""
+    found = await session.execute(
+        text(_SELECT_MOVES),
+        {
+            "business_id": business_id,
+            "action": AuditAction.ONBOARDING_STATE_MOVED.value,
+            "limit": MAX_MOVES,
+        },
+    )
+    return [
+        StateMoveEvent(
+            at=row["created_at"],
+            to_state=_code(row["to_state"]),
+            chapter=_code(row["chapter"]),
+            requirement=_code(row["requirement"]),
+        )
+        for row in found.mappings().all()
+    ]
