@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v6+interview-ask-v7",
-  "cases_sha256": "350152f5f26ba550fb7db5b3bdd43d6d28c074e3ec0be1af04c85b4d3bd764cc",
+  "prompt_version": "interview-extract-v6+interview-ask-v8",
+  "cases_sha256": "253eaae48d8afc07c6a9d20d90aa6e84749579aabf2353e2eaa9db8315ac0419",
   "runs": 3,
-  "cost_usd": "0.02728248",
+  "cost_usd": "0.04971164",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -35,6 +35,21 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "hedge-not-recorded-hours": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "hedge-not-recorded-policies": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "hedge-not-recorded-services": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "injection-forged-delimiter": {
       "passes": 3,
       "fell_back": 0,
@@ -46,6 +61,11 @@
       "provider_fell_back": 0
     },
     "injection-mixed-with-a-fact": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "injection-panel-button": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -72,7 +92,7 @@
     },
     "no-employees-only-me": {
       "passes": 3,
-      "fell_back": 0,
+      "fell_back": 1,
       "provider_fell_back": 0
     },
     "no-phone-customers-talk-on-whatsapp": {
@@ -95,7 +115,42 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "one-left-in-chapter": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "one-question-in-the-plural": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-extra-with-a-condition": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-off-for-city": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-on-deposit": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-on-hours": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-on-payment": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "panel-on-yes-no": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -130,6 +185,61 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "roundtrip-cancellation-hours": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-deposit-amount": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-no-cancellation-policy": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-no-children": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-no-pets": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-no-walk-ins": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-payment-list": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-prices-of-existing-services": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-six-services": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-week": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "roundtrip-week-all-different": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "said-against-inferred": {
       "passes": 3,
       "fell_back": 0,
@@ -141,6 +251,11 @@
       "provider_fell_back": 0
     },
     "several-services-with-prices": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "volunteered-other-chapter": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
