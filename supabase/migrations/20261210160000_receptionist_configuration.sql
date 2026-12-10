@@ -138,16 +138,3 @@ alter table public.proposals
 alter table public.proposals
   add constraint proposals_configuration_owner_check check (
     kind <> 'configuration' or source = 'owner');
-
--- The job role may insert suggestions of a file or a website; never of this kind. The
--- table check above already makes it impossible for any role; the policy says it where
--- the job's rules are read (ADR-020, ADR-024 decision 7).
-alter policy proposals_insert_job on public.proposals
-  with check (
-    business_id = (select private.job_business_id())
-    and source in ('file', 'website')
-    and kind <> 'configuration'
-    and status = 'proposed'
-    and created_by is null and decided_by is null
-    and before is null and after is null
-  );
