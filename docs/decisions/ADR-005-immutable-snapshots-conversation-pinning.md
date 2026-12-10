@@ -6,6 +6,12 @@ Accepted, 27 November 2026
 
 T101, 2 December 2026 (ADR-022): immutability is a missing privilege, not a guard trigger. `authenticated` holds SELECT and INSERT on `snapshots` and no role holds UPDATE, DELETE or TRUNCATE; no trigger exists (self-check rule T6 forbids one and it would block the cascade from `businesses`). The pointer's foreign key `(business_id, snapshot_id)` keeps it inside its business. There is no snapshot status column: live is the pointer, superseded is the rest, history is the audit events; drafts wait for Phase 3.
 
+T307, 10 December 2026: publish is `POST /snapshots` with the content hash of the draft the owner read (`approved_hash`);
+another hash is refused as `draft_changed`. A server-side list of gates (`document`, `critical_facts`, `critical_conflicts`,
+`handoff`) runs after the lock and refuses with one detail per gate; rollback is never gated. The draft stays a computed
+hash, not a stored row ("drafts wait for Phase 3" is now met by the hash alone). History shows who published
+("you" or "another member"), never a name. Overview section 5(c) has the steps.
+
 ## Context
 
 The receptionist must answer from approved information only, and the owner must be able to change

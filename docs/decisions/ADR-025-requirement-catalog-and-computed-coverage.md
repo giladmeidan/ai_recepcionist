@@ -9,6 +9,11 @@ one exception to overview invariant 5 (decision 4). Dated notes in ADR-010 and A
 Amended 9 December 2026 (T223, owner decision 4 of the setup UX plan) and 10 December 2026 (T224): the two
 "Amendment" sections below; decisions 1 and 2 are not edited.
 
+T307, 10 December 2026: the publish gates use the catalog. A critical fact the owner said there is none of (decision 4's
+`brain_nones`) passes the `critical_facts` gate and is listed apart on the publish screen ("אמרתם שאין"); this is the
+"T307 decides what a critical none means" of the revisit list. A conflict blocks only when it is about a critical fact
+(the `critical_conflicts` gate); the handoff rules are the `handoff` gate's alone, and a none does not satisfy it.
+
 ## Context
 
 The setup agent must know what it still has to ask, say why, never ask again what is known or what the owner said

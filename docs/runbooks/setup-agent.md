@@ -1,8 +1,7 @@
 # Try the setup agent
 
 For the owner. T203 adds "סוכן הקמה": a chat in which the setup agent asks about the salon, and each answer is
-recorded in the Business Brain beside the chat, with an undo. Publishing then warns about critical details that are
-still missing.
+recorded in the Business Brain beside the chat, with an undo. Publishing then needs the critical details (see "Publishing (T307)" below).
 
 The agent's questions and the reading of your answers come from the real model (Haiku), so this costs a little:
 well under a cent per answer (two calls; the recording of T203 cost $0.0015 for four answers). It needs the model key in the root `.env` (yours; agents never read it).
@@ -48,11 +47,10 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
   **In פרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות מזכירה"), the card that
   links to the receptionist's settings, and the publish button. בדיקה and פרסום ask nothing:
   the agent only says what each is for, and there is no message box.
-- **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
-  the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you
-  said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה", which goes back to the step that asks the
-  first missing one, with its question open. Tone, greeting and when to hand over to a person are listed apart ("את אלה מגדירים בהגדרות
-  מזכירה"), with a link to that screen; the agent never asks them, and with only those missing there is no "להשלמה". Nothing missing: it publishes at once.
+- **Publishing (T307):** the button no longer publishes from here. The ready step and "מוח עסקי" link to "פרסום", which lists the
+  four conditions with what is missing and where to put it right (city and phone, each weekday open or closed, services with
+  prices, the five main policies, when to hand over to a person), and what you said there is none of, apart. Nothing
+  can be published past a failing condition; the box "קראתי את השינויים ..." and "פרסום גרסה N" wait for all of them.
 
 ## Answer with a tap (T225)
 
@@ -111,7 +109,7 @@ The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BU
 
 Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
 each requirement's name, question and "why we ask" (`Catalog.*` in `apps/web/messages/he.json`), and the screen's own
-words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`, and `Receptionist.*` for the settings screen: the page title, the two hints, "הצעה מתוך הראיון" and the setup card line are drafts). The task file lists the keys.
+words (`Setup.*`, `Publish.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`, and `Receptionist.*` for the settings screen: the page title, the two hints, "הצעה מתוך הראיון" and the setup card line are drafts). The task file lists the keys.
 
 ## Without a key
 

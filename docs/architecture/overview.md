@@ -163,7 +163,11 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 2. It compiles one JSON document with `schema_version`, content hash and size in characters
    (at most 60,000; a token count needs a provider call, ADR-009 note). The same Brain gives the
    same bytes and hash, and publishing it again returns the live version and writes nothing.
-3. It validates required facts and configuration, and checks simulations required for release.
+3. It runs the publish gates (T307, `snapshots/gates.py`: `document`, `critical_facts`, `critical_conflicts`, `handoff`;
+   a gate is a pure check, and the same list feeds the publish screen and the refusal) after taking the lock. The owner's
+   request carries the content hash of the draft she read (`approved_hash`); another hash is refused as `draft_changed`
+   and nothing is written. A failing gate refuses with one detail per gate. Rollback is never gated. Simulations required
+   for release come with T303.
 4. It inserts the immutable snapshot (next version = `max + 1`), inserts or moves the active
    pointer and writes the audit event, all in one transaction. The pointer's foreign key keeps
    it inside its business.
