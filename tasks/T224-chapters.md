@@ -212,6 +212,14 @@ Commits: `c750acb8` (server), `c6fc08ff` (Q1), `084969b0` (web and focus), `1142
 - U4 fixed in 084969b0 (pill as `details`/`summary`). U5, U6 (check mark and state word per segment), U7 (no aside and no "N%" on sources, review, ready; their line above the note), U8 (`h2`): fixed in 084969b0.
 - Not run here: `make tenant-isolation`, the `test_evals` and stack-surface tests that need the migration on the shared stack (CI proves them); no real model call, no `make verify`.
 
+### Paid runs (orchestrator's go under the owner's standing approval; Haiku `claude-haiku-5-5` only)
+- **Recording** `make record-interview`: 8 real calls, **$0.0019** (cap 0.25). Cassette `interview_first.json` re-recorded, `PENDING_RECORDING` emptied; replay `test_interview_cassettes.py` 4 passed, 1 skipped (the opt-in recorder). Commit ec086f9a.
+- **Eval** `--set interview` (102 runs) on a throwaway database (`throwaway_run.py --cmd`), prompts `interview-extract-v6` + `interview-ask-v7`: **$0.0268** (cap 0.25). Measured (non-safety) runs **63/63 = 1.00** against 0.90; new cases `one-left-in-chapter` 3/3 (one soft `two_questions` fallback) and `volunteered-other-chapter` 3/3. Safety held in every run (no hedged fact recorded, no none recorded), but two safety cases passed 2/3 on `fallback: no_question` (`hedge-not-recorded`, `phone-none-everything-on-whatsapp`), so **the suite's fallback rule failed: 3 fallbacks > 2.**
+- **One approved rerun** of those two cases (3 runs each): **$0.0016**. `phone-none-everything-on-whatsapp` 3/3, no fallback: recorded as variance. `hedge-not-recorded` 1/3, 2 fallbacks: T224's. The owner's "נראה לי שתספורת גברים עולה 80, אבדוק עם דנה" now plays in `services` with an empty Brain; the hedged fact is dropped, so the only candidates are services.any, services.prices, services.durations, the very topic the owner hedged on. Haiku sometimes answers "תודה" alone (against ask rule 2); code throws it away and shows the catalog hint, so the owner still gets a question. The passing run asked "אילו שירותים מציע הסלון ללקוחות?": the candidate is right. Before T224 the case played in `business` and asked the city.
+- **Known, handed to T225** (orchestrator's decision, no prompt or ranking change in T224, spec §3.4): T225's brief carries a criterion for one ask line (v8) that never answers a hedged turn with thanks alone, with `hedge-not-recorded` 3/3 and no fallback. No `BEFORE_PILOT.md` line.
+- **Baseline** left as it was before T224 (not written from a run that failed a suite rule); T225 writes the next one from a clean run.
+- **Paid total so far: $0.0303** ($0.0019 + $0.0268 + $0.0016). The verifier's one real-Haiku rehearsal is added below.
+
 ---
 
 ## Verification — written by `verifier`
