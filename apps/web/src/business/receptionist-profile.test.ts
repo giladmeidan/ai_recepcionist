@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { change } from "../test-support/proposals";
-import { groupId, groupOf, hintsOf, profileOf, savedAfterPublish } from "./receptionist-profile";
+import {
+  groupId,
+  groupOf,
+  hasTypedHandoff,
+  hintsOf,
+  profileOf,
+  savedAfterPublish,
+} from "./receptionist-profile";
+import { DEFAULTS } from "./receptionist-configuration";
 
 const FULL = {
   tone: "חם וידידותי",
@@ -107,5 +115,31 @@ describe("a save after the live version", () => {
     expect(savedAfterPublish([], live)).toBe(false);
     expect(savedAfterPublish([later()], null)).toBe(false);
     expect(savedAfterPublish(null, live)).toBe(false);
+  });
+});
+
+describe("typed handoff rules count as saying when she hands over (T301, review U5)", () => {
+  const noWords = { ...FULL, handoff_rules: "" };
+  const typed = { ...DEFAULTS, handoff: true };
+
+  it("counts only a saved configuration with handing over on and a rule that hands over", () => {
+    expect(hasTypedHandoff(null)).toBe(false);
+    expect(hasTypedHandoff(typed)).toBe(true);
+    expect(hasTypedHandoff({ ...typed, handoff: false })).toBe(false);
+    expect(
+      hasTypedHandoff({
+        ...typed,
+        handoff_rules: [{ condition: "complaint", action: "take_message" }],
+      }),
+    ).toBe(false);
+    expect(hasTypedHandoff({ ...typed, handoff_rules: [] })).toBe(false);
+  });
+
+  it("the profile and the hint follow it, and the words alone still do", () => {
+    expect(profileOf(noWords).handoffSet).toBe(false);
+    expect(profileOf(noWords, true).handoffSet).toBe(true);
+    expect(profileOf(FULL).handoffSet).toBe(true);
+    expect(hintsOf(noWords).map(({ hint }) => hint)).toContain("handoff");
+    expect(hintsOf(noWords, true).map(({ hint }) => hint)).not.toContain("handoff");
   });
 });

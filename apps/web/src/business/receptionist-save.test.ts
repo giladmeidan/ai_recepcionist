@@ -88,6 +88,18 @@ describe("what the page says after a Save", () => {
     expect(out.filter((line) => line.kind === "saved")).toHaveLength(1);
   });
 
+  it("the other way round: the configuration is not saved and the speech is, and only that is said saved", () => {
+    const out = lines(
+      both,
+      reports({ answer: refused("unavailable") }, { answer: saved("c2") }),
+      {},
+    );
+    expect(out).toEqual([
+      { kind: "notSaved", part: "configuration", problem: "unavailable" },
+      { kind: "saved", part: "preferences", named: true, change: "c2", undone: false },
+    ]);
+  });
+
   it("says a lone part was not saved by name too, also when the fields carry the problem", () => {
     expect(lines(sent(["configuration"]), reports({ answer: refused(null) }), {})).toEqual([
       { kind: "notSaved", part: "configuration", problem: null },

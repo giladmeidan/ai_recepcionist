@@ -55,6 +55,10 @@ async function look(page: Page, id: string, locale: Locale, width: number, name:
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(r("title", {}, locale));
   await expect(page.locator("html")).toHaveAttribute("dir", locale === "en" ? "ltr" : "rtl");
   await noSidewaysScroll(page);
+  // The page's Save is stuck to the foot of the window: the whole-page picture is taken from the foot, where it rests,
+  // and the picture of the window as the owner first sees it (the bar over the cards) is its own file.
+  await shot(page, `receptionist-${name}-${locale}-${width}-window`, false);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await shot(page, `receptionist-${name}-${locale}-${width}`);
 }
 
@@ -481,7 +485,7 @@ test("receptionist settings: a save that was refused does not undo a suggestion 
   });
 });
 
-test("receptionist settings: a viewer sees the values and a waiting suggestion and has no control", async ({
+test("receptionist settings: a viewer and an operator see the values and a waiting suggestion and have no control", async ({
   page,
   browser,
 }) => {
@@ -504,42 +508,47 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
     },
   ]);
 
-  const other = await browser.newContext({ baseURL: webUrl });
-  const viewer = await other.newPage();
-  await viewer.goto("/sign-up");
-  await signUp(viewer, emailOf("receptviewer"));
-  await expect(viewer).toHaveURL(`${webUrl}/businesses`);
-  addMember(id, emailOf("receptviewer"), "viewer");
+  // A viewer and an operator read it the same way: the owner and an administrator edit, nobody else (review Q7).
+  for (const role of ["viewer", "operator"] as const) {
+    const other = await browser.newContext({ baseURL: webUrl });
+    const viewer = await other.newPage();
+    await viewer.goto("/sign-up");
+    await signUp(viewer, emailOf(`recept${role}`));
+    await expect(viewer).toHaveURL(`${webUrl}/businesses`);
+    addMember(id, emailOf(`recept${role}`), role);
 
-  await viewer.goto(`/businesses/${id}/receptionist`);
-  const main = viewer.locator("main");
-  await expect(main).toContainText(r("readOnly"));
-  await expect(main).toContainText("חם וידידותי");
-  await expect(main).toContainText("ייעוץ רפואי");
-  await expect(main).toContainText(r("lengths.short"));
-  await expect(main.locator("dt").getByText(r("languages.english"), { exact: true })).toBeVisible();
-  // The profile is there to read, with no hint that asks to edit.
-  await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
-  await expect(main).not.toContainText(r("profile.hintsTitle"));
-  // The suggestion is shown with its source and reason, with no way to decide it, no box to describe the receptionist
-  // in, no button to ask for one, no field, no save.
-  await expect(main).toContainText("רשמי ומנומס");
-  await expect(main).toContainText(he("Sources.interview"));
-  await expect(main).toContainText(r("suggestion.reason.replaces"));
-  await expect(main.getByRole("button")).toHaveCount(0);
-  await expect(main.getByRole("textbox")).toHaveCount(0);
-  await expect(main.getByRole("switch")).toHaveCount(0);
-  await expect(main.getByRole("radio")).toHaveCount(0);
-  // What she may do is there to read as well (T301): the values, no control.
-  await expect(main).toContainText(r("configuration.permissions.title"));
-  await expect(main).toContainText(r("configuration.rules.conditions.complaint"));
-  await expect(main).toContainText(r("configuration.outside.options.as_usual"));
-  await noSidewaysScroll(viewer);
-  await shot(viewer, "receptionist-viewer-he-1280");
-  await viewer.setViewportSize({ width: 390, height: 900 });
-  await noSidewaysScroll(viewer);
-  await shot(viewer, "receptionist-viewer-he-390");
-  await other.close();
+    await viewer.goto(`/businesses/${id}/receptionist`);
+    const main = viewer.locator("main");
+    await expect(main).toContainText(r("readOnly"));
+    await expect(main).toContainText("חם וידידותי");
+    await expect(main).toContainText("ייעוץ רפואי");
+    await expect(main).toContainText(r("lengths.short"));
+    await expect(
+      main.locator("dt").getByText(r("languages.english"), { exact: true }),
+    ).toBeVisible();
+    // The profile is there to read, with no hint that asks to edit.
+    await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
+    await expect(main).not.toContainText(r("profile.hintsTitle"));
+    // The suggestion is shown with its source and reason, with no way to decide it, no box to describe the receptionist
+    // in, no button to ask for one, no field, no save.
+    await expect(main).toContainText("רשמי ומנומס");
+    await expect(main).toContainText(he("Sources.interview"));
+    await expect(main).toContainText(r("suggestion.reason.replaces"));
+    await expect(main.getByRole("button")).toHaveCount(0);
+    await expect(main.getByRole("textbox")).toHaveCount(0);
+    await expect(main.getByRole("switch")).toHaveCount(0);
+    await expect(main.getByRole("radio")).toHaveCount(0);
+    // What she may do is there to read as well (T301): the values, no control.
+    await expect(main).toContainText(r("configuration.permissions.title"));
+    await expect(main).toContainText(r("configuration.rules.conditions.complaint"));
+    await expect(main).toContainText(r("configuration.outside.options.as_usual"));
+    await noSidewaysScroll(viewer);
+    if (role === "viewer") await shot(viewer, "receptionist-viewer-he-1280");
+    await viewer.setViewportSize({ width: 390, height: 900 });
+    await noSidewaysScroll(viewer);
+    if (role === "viewer") await shot(viewer, "receptionist-viewer-he-390");
+    await other.close();
+  }
 });
 
 // T227: the owner describes the receptionist. The scripted model (`support/chat_api.py`) listens to the words of the
@@ -838,7 +847,13 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
 
   // The defaults: the message on and locked, the handoff on, the rest off, as usual, two rules; the e2e API has an in-memory calendar (T301 step 4), so the demo line.
   await expect(box.getByRole("switch", { name: c("message.label") })).toBeChecked();
-  await expect(box.getByRole("switch", { name: c("message.label") })).toBeDisabled();
+  const locked = box.getByRole("switch", { name: c("message.label") });
+  await expect(locked).toBeDisabled();
+  await expect(locked).toHaveAttribute("aria-disabled", "true");
+  // Locked is not dimmed (review M1): it is on, and it looks on, at full strength.
+  expect(await locked.evaluate((el) => getComputedStyle(el.closest("label")!).opacity)).toBe("1");
+  await locked.click({ force: true });
+  await expect(locked, "a click does not turn it off").toBeChecked();
   await expect(sw("handoff.label")).toBeChecked();
   for (const key of ["lead.label", "book.label", "upselling.label"]) {
     await expect(sw(key)).not.toBeChecked();
@@ -855,12 +870,31 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
   await box.getByRole("radio", { name: c("outside.options.message_only") }).check();
   await box.getByRole("button", { name: c("rules.add") }).click();
   await expect(box.getByRole("listitem")).toHaveCount(3);
-  await box
-    .getByRole("button", {
-      name: r("configuration.rules.remove", { condition: c("rules.conditions.complaint") }),
-    })
-    .click();
+  // The new rule has the focus, and the page says so (review U2).
+  await expect(box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"))).toBeFocused();
+  await expect(box.getByRole("status")).toHaveText(c("rules.added"));
+  // Changing "when" in a row keeps the focus on it: the row is not drawn again (review M2).
+  const when = box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"));
+  await when.selectOption({ label: c("rules.conditions.booking_failed") });
+  await expect(when).toBeFocused();
+  await when.selectOption({ label: c("rules.conditions.unknown_answer") });
+  await expect(when).toBeFocused();
+  // The remove button is named by its visible word first (review U1, WCAG 2.5.3).
+  const complaint = box.getByRole("button", {
+    name: r("configuration.rules.remove", { condition: c("rules.conditions.complaint") }),
+  });
+  await expect(complaint).toHaveText(c("rules.removeShort"));
+  await expect(complaint).toHaveAccessibleName(new RegExp(`^${c("rules.removeShort")}`));
+  // Handing over off: a rule that hands over says it is not in effect (review U3).
+  await sw("handoff.label").uncheck();
+  await expect(box.getByText(c("rules.handoffOff")).first()).toBeVisible();
+  await sw("handoff.label").check();
+  await expect(box.getByText(c("rules.handoffOff"))).toHaveCount(0);
+  await complaint.click();
   await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(box.getByRole("status")).toHaveText(c("rules.removed"));
+  // After a removal the focus goes to a rule that is left, not to the top of the page.
+  await expect(box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"))).toBeFocused();
   await expect(main.getByText(he("DetailsForm.unsaved"))).toBeVisible();
   await save.click();
   await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
@@ -888,6 +922,22 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
   await main.getByRole("button", { name: he("Undo.submit") }).click();
   await expect(main).toContainText(he("Undo.done"));
   expect(await stored(page, id)).toMatchObject({ book: true });
+
+  // The one Save stays in view where the page is long (review M3): at the top of the page, at both widths.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/businesses/${id}/receptionist`);
+    await sw("upselling.label").check();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(save, `Save is in view at ${width}`).toBeInViewport({ ratio: 1 });
+    await expect(
+      main.getByText(he("DetailsForm.unsaved")),
+      `the unsaved marker too`,
+    ).toBeInViewport({
+      ratio: 1,
+    });
+  }
+  await page.goto(`/businesses/${id}/receptionist`);
 
   // The owner's look: chosen values at the two widths in Hebrew and at one in English.
   await look(page, id, "he", 390, "configuration");
@@ -932,8 +982,8 @@ test("receptionist settings: one Save sends what changed in both parts, says whi
   const sw = (key: string) => main.getByRole("switch", { name: c(key) });
   // The page's own news, under its Save (the page has other live regions).
   const said = (text: string) => main.getByRole("status").filter({ hasText: text });
-  const configuration = c("changeTitle");
-  const speech = he("Details.sections.preferences.title");
+  const configuration = he("DetailsForm.group.part.configuration");
+  const speech = he("DetailsForm.group.part.preferences");
   const undoOf = (name: string) =>
     main.getByRole("button", { name: he("Undo.submitOf", { name }) });
   expect(main.getByRole("button", { name: he("DetailsForm.save"), exact: true })).toHaveCount(1);
@@ -991,5 +1041,5 @@ test("receptionist settings: one Save sends what changed in both parts, says whi
   expect((await brainOf(page, id)).preferences).not.toMatchObject({ greeting: "ש".repeat(301) });
   await expect(main.getByText(he("DetailsForm.unsaved"))).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await shot(page, "receptionist-onesave-he-1280");
+  await shot(page, "receptionist-onesave-he-1280", false);
 });

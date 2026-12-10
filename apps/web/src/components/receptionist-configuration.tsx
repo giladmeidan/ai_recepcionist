@@ -71,11 +71,14 @@ function Permission({
   label,
   hint,
   extra,
+  onToggle,
 }: {
   name: Switched;
   label: string;
   hint: string;
   extra?: React.ReactNode;
+  // Told when the switch is turned, by what else on the page depends on it.
+  onToggle?: (on: boolean) => void;
 }) {
   const t = useTranslations("Receptionist.configuration");
   const { id, values, readOnly } = useContext(FormContext);
@@ -95,6 +98,7 @@ function Permission({
         value="true"
         defaultChecked={values[name] === "true"}
         aria-describedby={hintId}
+        onChange={onToggle && ((event) => onToggle(event.target.checked))}
       >
         <span className="text-sm font-medium">{label}</span>
       </Switch>
@@ -105,7 +109,8 @@ function Permission({
 }
 
 // The message is her way out when she cannot help, so it is on and cannot be switched off: it is drawn as a switch that
-// is on and locked, and says why. It sends nothing.
+// is on and locked, and says why. It sends nothing. It is `aria-disabled`, not `disabled`: a disabled control is dimmed
+// to half, and this one is on and meant to look it; the lock badge says that it is fixed.
 function MessageAlways() {
   const t = useTranslations("Receptionist.configuration");
   const { id, readOnly } = useContext(FormContext);
@@ -114,7 +119,14 @@ function MessageAlways() {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <Switch checked disabled readOnly aria-describedby={hintId} aria-label={t("message.label")}>
+        <Switch
+          checked
+          readOnly
+          aria-disabled="true"
+          aria-describedby={hintId}
+          aria-label={t("message.label")}
+          className="cursor-default"
+        >
           <span className="text-sm font-medium">{t("message.label")}</span>
         </Switch>
         <Badge tone="brand">
@@ -140,24 +152,34 @@ function CalendarLine() {
   );
 }
 
-// The conditions that have no rule yet are the ones a new rule can be about; one rule per condition.
+// The conditions that have no rule yet are the ones a new rule can be about; one rule per condition. A rule has a key
+// of its own (not its condition, which the owner changes in the row: the row would be drawn again and lose the focus).
+type Keyed = { key: number; rule: Rule };
+
 function RuleRow({
-  rule,
+  item,
   taken,
-  index,
+  handoffOn,
   onChange,
   onRemove,
 }: {
-  rule: Rule;
+  item: Keyed;
   taken: readonly string[];
-  index: number;
+  // Whether handing over to a person is switched on above; off, a rule that hands over is not in effect.
+  handoffOn: boolean;
   onChange: (rule: Rule) => void;
   onRemove: () => void;
 }) {
   const t = useTranslations("Receptionist.configuration.rules");
   const id = useId();
+  const { rule } = item;
+  const idle = !handoffOn && rule.action === "hand_off";
+  const noteId = `${id}-note`;
   return (
-    <li className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3">
+    <li
+      className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3"
+      data-rule={item.key}
+    >
       <div className="flex min-w-48 flex-1 flex-col gap-1.5">
         <label htmlFor={`${id}-condition`} className="text-small font-medium">
           {t("whenLabel")}
@@ -183,6 +205,7 @@ function RuleRow({
         <Select
           id={`${id}-action`}
           value={rule.action}
+          aria-describedby={idle ? noteId : undefined}
           onChange={(event) => onChange({ ...rule, action: event.target.value as Rule["action"] })}
         >
           {ACTIONS.map((a) => (
@@ -197,74 +220,113 @@ function RuleRow({
         variant="outline"
         onClick={onRemove}
         aria-label={t("remove", { condition: t(`conditions.${rule.condition}`) })}
-        data-rule={index}
+        data-remove={item.key}
       >
         {t("removeShort")}
       </Button>
+      {idle && (
+        <p id={noteId} className="basis-full text-small text-muted-foreground">
+          {t("handoffOff")}
+        </p>
+      )}
     </li>
   );
 }
 
 // The typed rules. The form sends one field, `handoff_rules`, the pairs as text; adding or removing a rule is not
-// a change of a field, so the form is told after it (it shows "not saved" and keeps what was typed).
-function Rules() {
+// a change of a field, so the form is told after it (it shows "not saved" and keeps what was typed). The focus goes
+// to the new rule, or after a removal to the next one (or the add button), and a status line says what happened.
+function Rules({ handoffOn }: { handoffOn: boolean }) {
   const t = useTranslations("Receptionist.configuration.rules");
   const { values, readOnly } = useContext(FormContext);
-  const [rules, setRules] = useState<Rule[]>(() => rulesOf(values[RULES_FIELD]));
+  const [stored] = useState(() => rulesOf(values[RULES_FIELD]));
+  const next = useRef(stored.length);
+  const [items, setItems] = useState<Keyed[]>(() => stored.map((rule, key) => ({ key, rule })));
+  const [said, setSaid] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
+  // Where the focus goes after the rules changed: a rule's key (its condition) or the add button.
+  const focus = useRef<{ row: number } | "add" | null>(null);
+  const rules = items.map((item) => item.rule);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
     field.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [rules]);
+    const target = focus.current;
+    focus.current = null;
+    if (target === "add") add.current?.focus();
+    else if (target)
+      list.current?.querySelector<HTMLElement>(`[data-rule="${target.row}"] select`)?.focus();
+  }, [items]);
   const taken = rules.map((rule) => rule.condition);
   const free = CONDITIONS.find((c) => !taken.includes(c));
   if (readOnly) {
-    return rules.length === 0 ? (
+    return items.length === 0 ? (
       <Fact label={t("title")}>{t("none")}</Fact>
     ) : (
       <>
-        {rules.map((rule) => (
-          <Fact key={rule.condition} label={t(`conditions.${rule.condition}`)}>
+        {items.map(({ key, rule }) => (
+          <Fact key={key} label={t(`conditions.${rule.condition}`)}>
             {t(`actions.${rule.action}`)}
           </Fact>
         ))}
       </>
     );
   }
+  const remove = (at: number) => {
+    const rest = items.filter((_, index) => index !== at);
+    const near = rest[Math.min(at, rest.length - 1)];
+    focus.current = near ? { row: near.key } : "add";
+    setSaid(t("removed"));
+    setItems(rest);
+  };
   return (
     <div className="flex flex-col gap-3">
       <input ref={field} type="hidden" name={RULES_FIELD} value={rulesText(rules)} />
-      {rules.length === 0 ? (
+      {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {rules.map((rule, index) => (
+        <ul ref={list} className="flex flex-col gap-3">
+          {items.map((item, index) => (
             <RuleRow
-              key={rule.condition}
-              rule={rule}
-              index={index}
+              key={item.key}
+              item={item}
               taken={taken}
-              onChange={(next) => setRules(rules.map((one, at) => (at === index ? next : one)))}
-              onRemove={() => setRules(rules.filter((_, at) => at !== index))}
+              handoffOn={handoffOn}
+              onChange={(rule) => {
+                setSaid("");
+                setItems(items.map((one, at) => (at === index ? { ...one, rule } : one)));
+              }}
+              onRemove={() => remove(index)}
             />
           ))}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button
+          ref={add}
           type="button"
           variant="outline"
-          disabled={free === undefined || rules.length >= MAX_RULES}
-          onClick={() => free && setRules([...rules, { condition: free, action: "hand_off" }])}
+          disabled={free === undefined || items.length >= MAX_RULES}
+          onClick={() => {
+            if (!free) return;
+            const key = next.current++;
+            focus.current = { row: key };
+            setSaid(t("added"));
+            setItems([...items, { key, rule: { condition: free, action: "hand_off" } }]);
+          }}
         >
           {t("add")}
         </Button>
         {free === undefined && <p className="text-small text-muted-foreground">{t("allUsed")}</p>}
       </div>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
     </div>
   );
 }
@@ -300,6 +362,9 @@ function OutsideHours() {
 
 export function ConfigurationFields() {
   const t = useTranslations("Receptionist.configuration");
+  const { values } = useContext(FormContext);
+  // The handoff switch is read by the rules below it: with it off, a rule that hands over is not in effect.
+  const [handoffOn, setHandoffOn] = useState(values.handoff === "true");
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <Group
@@ -308,7 +373,12 @@ export function ConfigurationFields() {
         hint={t("permissions.hint")}
       >
         <MessageAlways />
-        <Permission name="handoff" label={t("handoff.label")} hint={t("handoff.hint")} />
+        <Permission
+          name="handoff"
+          label={t("handoff.label")}
+          hint={t("handoff.hint")}
+          onToggle={setHandoffOn}
+        />
         <Permission name="capture_lead" label={t("lead.label")} hint={t("lead.hint")} />
         <Permission
           name="book"
@@ -335,7 +405,7 @@ export function ConfigurationFields() {
         hint={t("rules.hint")}
         className="lg:col-span-2"
       >
-        <Rules />
+        <Rules handoffOn={handoffOn} />
       </Group>
     </div>
   );

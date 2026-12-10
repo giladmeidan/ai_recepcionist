@@ -213,7 +213,13 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).toContain(esc(c.message.hint));
       expect(out).toContain(esc(c.always));
       expect(control(out, "take_message")).toBe("");
-      expect(/<input[^>]*role="switch"[^>]*disabled=""[^>]*>/.test(out)).toBe(true);
+      // Locked, not dimmed: `aria-disabled` and not `disabled`, which the kit draws at half strength (review M1).
+      const locked = /<input[^>]*aria-label="[^"]*"[^>]*>/.exec(
+        out.slice(out.indexOf('role="switch"') - 200),
+      )![0];
+      expect(locked).toContain('aria-disabled="true"');
+      expect(locked).toContain('checked=""');
+      expect(locked).not.toContain('disabled=""');
     });
 
     it("says no calendar is there, so that booking cannot be mistaken for possible", async () => {
@@ -695,7 +701,8 @@ describe("the profile of the saved settings", () => {
   });
 
   it("a partly filled Brain names only what is empty, and says what the values point at", async () => {
-    shows("owner", BRAIN);
+    // No typed rules saved: the defaults are not the owner's words, so the handoff hint stands.
+    shows("owner", { ...BRAIN, configuration: null });
     const out = await draw();
     const names = links(out)
       .slice(0, 3)
@@ -706,6 +713,20 @@ describe("the profile of the saved settings", () => {
     expect(out).toContain(esc(m.profile.hints.handoff));
     expect(out).toContain(esc(m.profile.hints.greeting));
     expect(out).not.toContain(esc(m.profile.hints.englishGreeting));
+  });
+
+  it("typed handoff rules count as the owner having said when to hand over (review U5)", async () => {
+    // BRAIN has a saved configuration with a rule that hands over, and no handoff words.
+    shows("owner", BRAIN);
+    const out = await draw();
+    expect(out).toContain(`>${m.profile.handoffSet}</span>`);
+    expect(out).toContain(esc(m.profile.line.handoff));
+    expect(out).not.toContain(esc(m.profile.hints.handoff));
+    // With handing over switched off, the same rules do not count.
+    shows("owner", { ...BRAIN, configuration: { ...BRAIN.configuration!, handoff: false } });
+    const off = await draw();
+    expect(off).toContain(`>${m.profile.handoffNotSet}</span>`);
+    expect(off).toContain(esc(m.profile.hints.handoff));
   });
 
   it("English on and a greeting with no English asks for an English line", async () => {

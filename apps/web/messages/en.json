@@ -499,7 +499,11 @@
     "unsaved": "You have changes that are not saved.",
     "group": {
       "saved": "{part}: saved.",
-      "notSaved": "{part}: not saved. What you changed is still in the form, and you can try again."
+      "notSaved": "{part}: not saved. What you changed is still in the form, and you can try again.",
+      "part": {
+        "configuration": "What the receptionist may do",
+        "preferences": "How she speaks, opening a chat and boundaries"
+      }
     },
     "contact": {
       "city": "City",
@@ -1774,7 +1778,7 @@
         },
         "hints": {
           "as_usual": "As usual: she answers as always and says the business is closed.",
-          "message_only": "Message only: she says the business is closed and takes a message, without booking."
+          "message_only": "Message only: she says the business is closed and takes a message. She does not look at free times, book, or keep an interested customer's details."
         }
       },
       "rules": {
@@ -1787,6 +1791,9 @@
         "thenLabel": "Then",
         "removeShort": "Remove",
         "remove": "Remove the rule: {condition}",
+        "added": "A new rule was added.",
+        "removed": "The rule was removed.",
+        "handoffOff": "Not in effect while handing over to a person is off: she takes a message instead.",
         "conditions": {
           "asks_for_person": "A customer asks for a person",
           "complaint": "A customer is angry or complains",

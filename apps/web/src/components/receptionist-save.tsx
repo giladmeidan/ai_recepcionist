@@ -64,12 +64,8 @@ export function SaveGroup({
   children: React.ReactNode;
 }) {
   const t = useTranslations("DetailsForm");
-  const names = useTranslations();
-  // What each part is called: the same names the list of changes uses.
-  const label = (part: Part) =>
-    part === "configuration"
-      ? names("Receptionist.configuration.changeTitle")
-      : names("Details.sections.preferences.title");
+  // What each part is called: what the owner sees on the page, its cards (not the name the list of changes uses).
+  const label = (part: Part) => t(`group.part.${part}`);
   const [reports, update] = useReducer(reduce, START);
   const [round, setRound] = useState<Round>({ parts: [], before: {} });
   const [undone, setUndone] = useState<Partial<Record<Part, string>>>({});
@@ -113,7 +109,12 @@ export function SaveGroup({
     <SaveGroupContext value={group}>
       {children}
       {!readOnly && (
-        <div>
+        // One bar, stuck to the foot of the window, so that Save, whether something is unsaved and what came of the save
+        // are in view wherever on the long page the owner is, at a phone's width and at a desktop's.
+        <div
+          className="sticky bottom-3 z-sticky max-h-[45dvh] overflow-y-auto rounded-xl border bg-card p-3 shadow-lg"
+          data-save-bar=""
+        >
           <div role="alert" className="flex flex-col gap-1 not-empty:mb-3">
             {failed.map((line) => (
               <p key={line.part} className={cn(PROBLEM, "mt-0")}>
@@ -135,7 +136,7 @@ export function SaveGroup({
             {/* Only what is typed and not saved yet: nothing is saved until Save. */}
             {unsaved && <p className="text-small text-muted-foreground">{t("unsaved")}</p>}
           </div>
-          <div role="status" className="flex flex-col gap-3 not-empty:mt-4">
+          <div role="status" className="flex flex-col gap-2 not-empty:mt-3">
             {saved.map(
               (line) =>
                 !line.undone && (
@@ -146,7 +147,7 @@ export function SaveGroup({
             )}
           </div>
           {/* One undo for each part that was saved: it undoes that part's change and nothing else. */}
-          <div className="flex flex-col items-start gap-3 not-empty:mt-4">
+          <div className="flex flex-wrap items-start gap-3 not-empty:mt-3">
             {saved.map(
               (line) =>
                 line.change && (

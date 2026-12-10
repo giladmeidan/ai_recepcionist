@@ -39,6 +39,7 @@ export function ReceptionistSettings({
       <PageHeader title={t("title")} description={edits ? t("intro") : t("readOnly")} />
       <ReceptionistProfile
         saved={brain.preferences}
+        configuration={brain.configuration}
         live={live}
         changes={review?.proposals.changes ?? null}
         edits={edits}
