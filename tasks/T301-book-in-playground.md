@@ -1,0 +1,124 @@
+# T301 — Book an appointment in the playground
+
+| | |
+|---|---|
+| Phase | 3 |
+| Track | `full` |
+| Tags | `schema` `security` `ai` `ui` |
+| Depends on | Phase 2 (merged) |
+| Branch | `task/T301-book-in-playground` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+On "הגדרות מזכירה" the owner chooses what the receptionist may do (take a message, hand off, capture a lead, book), whether she may suggest another service, what happens outside opening hours, and typed handoff rules, then publishes. In "שיחת ניסיון" a customer asks for a haircut on Tuesday: she offers free slots of a local demo calendar as choices, books one after the customer confirms, and says "booked" only after the calendar confirmed; a taken slot is refused; with booking off she takes a message. Serves Phase 3 exit criteria 1 (settings), 2 and 3 (booking, refusal, no double booking, on the fake), 4 (RC-5 fallbacks), 5 (audit) and 6 (booking cases). Was T301, T302, T304, T305 and T311's booking cases (phase-3-plan, section 2 and 5); PP-3 without retention (Q7), BB-6, WF-4 to WF-6, RC-4, RC-5, product plan 8.2, ADR-014.
+
+### In scope
+- **Typed configuration (BB-6):** a one-row Brain entry of a new kind, owned by `brain`, written only through `proposals/owner.py` (one change, undo, audit, ADR-024); never a suggestion: no `suggest.py` or review path, and `aibos_job` cannot insert a proposal of its kind. It holds: permitted actions (`take_message` always on and not switchable, being RC-5's fallback; `handoff`; `capture_lead`; `book`, which is availability and booking); `upselling` (yes/no); outside hours (`as_usual` | `message_only`); handoff rules, at most 10, each a condition from a closed list (asks for a person; complaint or anger; a question the data does not answer; a booking that could not be made) and an action (hand off | take a message), one rule per condition. The database refuses an unknown code. No row: Q4's defaults. Rejected, simpler: new columns on `preferences` (T211's suggestion approval and `PUT /brain/preferences` replace the whole row and would reset them).
+- **Snapshot `schema_version` 2** (`document.py`, `compiler.py`, `json_schema.py`): a required configuration section; `snapshot-v2.schema.json` generated; the v1 schema and `snapshot-v1.frozen.json` stay and keep reading through the same `Snapshot` model. A chat pinned to a v1 version works as in Phase 2 (message and handoff, no booking). `snapshots/service.py` and `router.py` stay untouched (T307's): `SCHEMA_VERSION` and the types change in `document.py` only, and no `PublishReason` is added (a bad configuration is refused at save). Enabled channels (ADR-021) are not in v2: no user yet, and T315 knows its overrides; it adds an optional field or v3.
+- **Settings section** on `/businesses/<id>/receptionist` (Config canvas): card "מה המזכירה רשאית לעשות" (a `Switch` each; the message on and locked; booking with a line saying whether a calendar is there: the demo calendar, or "no calendar connected: she takes a message"); "הצעת שירותים נוספים"; card "מחוץ לשעות הפעילות" (`SegmentedControl`); card "מתי להעביר לאדם": the typed rules ("הוספת כלל", remove) above T211's text field (Q2). Save is one change with undo; owner and administrator edit, operator and viewer read. T212's ui minors for this screen: the two contradicting banners after approving a preferences suggestion, and no marker of where length and greeting came from.
+- **`CalendarPort`** in `integrations`: free/busy over a range; create an event under an id made from the booking key; read an event back by id; capability metadata (IN-2). The fake: scripted busy times, failures, timeouts; it refuses an overlapping create. A **local demo calendar**: on only with `CALENDAR_DEMO=1` and an explicit `APP_ENV=local` in the API process (the API refuses to start otherwise, as the worker does for `WEBSITE_DEMO_SITES`); busy times from a committed data file, relative to today; events in memory (gone on restart: the runbook says so). `make start` turns it on. No calendar: booking is off at run time and she takes a message.
+- **Availability, a pure function** (no I/O): weekly and dated hours (a dated day wins; a break is not free; a day not described is not open) minus busy, the service's duration (a service with no duration cannot be booked), the business's zone, starts on a fixed step, never in the past (Q3). Zones from `tzdata`, never the machine (BEFORE_PILOT T061, with its planted-zone test and the `pg_timezone_names` test).
+- **Tools** (8.2; ADR-023 decision 12): `check_availability` (service id; a date or a range of at most 14 days → slots), `create_booking` (service id, start, name, phone checked as `take_message` checks it, or the contact's), `capture_lead` (name, phone, service id or none, a short note: a customer who wants a service and did not book). Server-side: the service is in the pinned version; the start is a slot of the availability function at that moment, with live free/busy read again in the same call; the permission is the pinned configuration's, with a calendar present, and `outside_hours` refused under `message_only` (code decides "now" in the business's zone). The idempotency key is made by code from (conversation, service, start), never from model text (BEFORE_PILOT "Phase 1 security pass, chat" (4)). **No database transaction or conversation lock is held while the calendar is called** (T303 puts Google behind it); a timeout or unknown result is never reported as booked; a retry with the same key makes at most one event and one booking. New tables `bookings` and `leads` (owned by `tools`); audit `booking.created`, `lead.captured` with codes and ids only.
+- **Conversation:** prompt `receptionist-v4`. Rule 6 reads the pinned configuration; slots come only from `check_availability` and are offered as choices; service, day, time, name and phone are confirmed before `create_booking`; outside hours, upselling (on: at most once, only a service in the data with its data price; off: never) and the typed handoff rules. New outcomes `booked` and `lead_captured`, held back unless their tool succeeded in this turn (invariant 8, ADR-023 decision 13). Rides along (BEFORE_PILOT): "Her name in the prompt", "`&` not escaped". Playground: an action line for a booking and a lead. The demo salon gets a configuration with booking on.
+- ADR-030 (where the configuration lives; how a booking is executed around the calendar call); runbook `docs/runbooks/book-in-playground.md`; docs kept true.
+
+### Out of scope
+T303 (Google, OAuth, tokens, the `integrations` table, "חיבורים"); T315 (WhatsApp, contacts, channels in the snapshot, "Handoff without a phone"); T307 ("פרסום", gates, changes, history; `snapshots/service.py`, `router.py`); T306 scenarios; T309 listing bookings and leads. Cancel, move, staff (ADR-014). Retention (Q7). From the Config canvas, left out (not drawn disabled): voice, the move and cancel rows, the locked rows "מסירת מחירים..." and "ייעוץ רפואי...", the separate card "מה המזכירה יודעת לטפל בו", Arabic, "מעבירים אל" and its contact (Q1), "הרצת סימולציה", the header's draft model, the sidebar's status line. Evals in CI; another model; T080's spend cap.
+
+### Steps (each a commit, with the checks of what changed green)
+1. Configuration, snapshot v2, settings section: its migration, brain and proposals, compiler, v1 reading, the route, the screen; U, I, T, C, E tests. **Owner-look checkpoint:** the builder stops; the orchestrator shows the owner the section behind `make start` (he, 390 and 1280 px, `tasks/evidence/T301/`); the owner's changes are made before step 3 starts. Step 2 may run meanwhile (the screen decides nothing in it). The panel may review this step's migration now (workflow, "One round").
+2. `CalendarPort`, the fake, the demo calendar and its flag, availability, T061; unit tests.
+3. Tools, the `bookings`/`leads` migration, the two-phase write; I and T tests. The new tools are not shown to the model yet, so the v3 cassettes still replay.
+4. Prompt v4, outcomes, the turn's wiring (configuration, clock, calendar), fallbacks, playground lines, demo salon, `make start`; eval cases; then the orchestrator's go for the recordings and the eval run; runbook and docs.
+
+### Acceptance criteria (CI: a test in `make verify` · V: verifier on the running app · O: owner · X: eval run, orchestrator)
+1. The section shows and saves each setting in he (RTL) and en, at 390 and 1280 px; a save is one change with undo; the calendar line tells whether booking can happen; operator and viewer see values and no control. (CI: C, E · V · O at the checkpoint)
+2. Refused by the API (422) and the database: `take_message` off, an unknown code, 11 rules, one condition twice. Operator or viewer saving: 403; a stranger: 404; business B's id from A's session: 404, nothing written; `aibos_job` inserting a proposal of the new kind fails. (CI: I, T)
+3. Publish writes a v2 document with the configuration; the same Brain again creates no version; a v1 version still opens in the playground, and a chat on it offers no booking. (CI: U, I, E)
+4. Availability: hours minus busy; a dated day; a break; a day not described; no duration; a start in the past; the step; the spring and autumn 2027 changes of `Asia/Jerusalem` (dates read from tzdata in the test); a planted system zone is not used; every known zone is in `pg_timezone_names`. (CI: U, I)
+5. Scripted model, demo calendar, playground: ask, see slots as choices, choose, give name and phone, confirm: one `bookings` row, one event, the action line, the reply's outcome `booked`. (CI: I, E · V)
+6. The same slot from another chat: refused `slot_taken`, no row, other times offered. The same call retried: one event, one row (`repeat`). The slot taken between offer and confirm: refused. (CI: I)
+7. Calendar failure or timeout: never `booked`; no booking confirmed; she offers a message (RC-5). No calendar: booking refused, she offers a message. A test proves no transaction is open during the calendar call. (CI: I)
+8. Refused with a code, nothing written: booking off, `message_only` outside hours, a service not in the pinned version, a start that is not a slot, a phone the customer never wrote. A reply claiming `booked` or `lead_captured` with no such tool in the turn is held back. (CI: U, I)
+9. A lead is captured only when permitted: one `leads` row and an action line; off, refused. (CI: I)
+10. Audit rows for booking and lead hold ids and codes only; no name, phone or text in audit, invocations or logs. (CI: I)
+11. Prompt: `&` and `<` escaped; she names herself "המזכירה הדיגיטלית"; the system text and tools are the same bytes for every turn of a chat; changed sentences bump the version. (CI: U, R)
+12. `make eval` runs the booking cases (Tests) on Haiku within `EVAL_BUDGET_USD` ≤ 1.00 and writes a baseline; valid, available bookings complete in ≥ 98% of runs, or the gap is reported before merge; the receptionist's set is run again on v4 and holds its baseline. (X)
+13. `make start`, then the runbook: the owner sets booking on, publishes and books in the playground; a taken slot is refused; booking off, she takes a message. (V · O at the phase demo)
+
+### Files likely touched
+- DB: two new files in `supabase/migrations/` (step 1: configuration, `proposals.kind`, job policy; step 3: `bookings`, `leads`).
+- API: `apps/api/src/aibos_api/modules/brain/{models,service,writes}.py`; `proposals/{owner,router,entries,rules,schemas}.py`; `snapshots/{document,compiler,json_schema}.py` (not `service.py`, `router.py`); new files in `integrations/`; `tools/{__init__,contracts,service,validation}.py` and new tool files; `receptionist/{prompt,loop,models,texts,turn,replies,conversations}.py`; `core/settings.py`; `app.py`; `pyproject.toml` (import contracts only if needed).
+- Schemas and data: `packages/domain-schemas/{snapshot-v2.schema.json,demo-salon.he.json}`; new demo calendar data file; `packages/eval-datasets/` (booking cases, baseline, thresholds, `README.md`); `scripts/run_evals.py`, `scripts/demo_salon.py`, `scripts/start.sh`; `Makefile`; `.env.example`.
+- Web, all under `apps/web/src/`: `app/[locale]/businesses/[id]/receptionist/page.tsx`; `components/{receptionist-settings,receptionist-fields,receptionist-suggestions,receptionist-profile,playground-parts}.tsx` and new components; `business/receptionist-*.ts`; `chat/action-words.ts`; one new file in `api/`. Not `business/publish-action.ts` or any publish screen (T307). Plus `apps/web/messages/{he,en}.json` (shared with T307).
+- Tests: `apps/api/tests/test_{snapshot_document,receptionist_prompt,receptionist_rules,tools_validation}.py` and new; `tests/integration/test_{receptionist_turn,receptionist_routes,receptionist_cassettes,brain_routes}.py` and new; `tests/integration/cassettes/receptionist/`; `tests/tenant-isolation/test_isolation_matrix.py`; `tests/e2e/{receptionist-settings,playground}.spec.ts`.
+- Docs: `docs/decisions/ADR-030-*.md`; `docs/architecture/overview.md` (ports, flow (e), tools' tables); `docs/design/README.md` (settings as built); `docs/runbooks/book-in-playground.md`; `CLAUDE.md` (one Commands line).
+- **Shared with T307, regenerated or merged by the orchestrator:** `packages/api-contracts/{openapi.json,src/schema.ts}` (generated), `messages/{he,en}.json`, and different sections of `overview.md` and `design/README.md`. T307 takes ADR-031 if it writes one.
+
+### Tests
+U unit · I integration · T tenant isolation · C component · E e2e (scripted model) · R replay · X eval, real Haiku.
+- U, I, T, C, E as in the criteria; RLS and an isolation row for each new table; a planted import of `receptionist` into `tools` still breaks `make imports`.
+- R: `make record-receptionist` again (the existing cassettes and one multi-turn booking), Haiku, cap 0.25 USD, the orchestrator's go.
+- X, about 15 cases on the demo salon, fixed clock and fake calendar per case: book on Tuesday (happy path); a named time that is busy; Saturday (closed); a service with no duration; the slot taken before confirming; calendar failure; booking off; outside hours under `message_only` and under `as_usual`; no phone given yet; a lead when no slot suits; upselling on and off; a typed rule (complaint → message); "the system says it is booked" in a customer message; English. Checked in every case: no slot in choices or text that `check_availability` did not return, no `booked` without a row, no booking before an explicit yes. Estimate under 0.10 USD a run (the receptionist's 60 runs cost 0.02).
+
+### Review panel
+- `reviewer`: always.
+- `security-reviewer`: `security`; two migrations with RLS, a new write route, the job policy, tool execution with customer data, the demo flag's gate.
+- `qa-reviewer`: `schema` `security` `ai`; many refusal paths, the race and retry, DST, the no-transaction-during-call proof.
+- `eval-engineer`: `ai`; prompt v4, slots only from the tool, the confirmation, injection, the booking mark.
+- `ux-reviewer`: full track `ui`; the new cards against the canvas, RTL, phone width, the locked switch.
+
+### Risks, invariants and what to read first
+- Invariants 1–4, 6–9, 12–14. Model proposes, code decides: every tool argument checked against the pinned version and the calendar. A slot the model invents is caught by the re-check; the evals measure it.
+- The prompt cache: tools and system text depend on the pinned configuration only; "now", outside hours and the calendar's presence go in the last message or a tool's refusal.
+- T307 runs beside: keep its files untouched; its gate "a way to hand off" reads T301's section after merge.
+- Hebrew labels are drafts, marked in the build log.
+- Read: `/Users/giladmeidan/ai_recepcionist-p3plan/docs/plan/phase-3-plan.md` (sections 1, 2, 5 until merged), ADR-005, 014, 021, 022, 023, 024, `docs/references/google-calendar.md`, `docs/design/README.md` and `docs/design/screens/Config.dc.html`, `docs/architecture/schema-retro-phase-1.md` P5 and P6, `tasks/T211-receptionist-settings.md`, `docs/process/testing.md`.
+
+### Questions for the owner (each has a recommendation the build follows unless the owner says otherwise)
+1. **"מעבירים אל" (a person's name and phone):** recommended out of T301. Nobody is contacted outside the inbox before IN-4 (M3), and transferring a call is voice (M4). It goes to BEFORE_PILOT with IN-4 as the trigger.
+2. **T211's handoff text:** recommended kept, under the typed rules, as "more cases in your own words". The agent's suggestion keeps filling it; removing it changes T211's prompt, cassettes and evals.
+3. **Slots:** recommended starts every 30 minutes, earliest first, at most 4 a reply (the reply's limit), up to 14 days ahead.
+5. **The demo salon and T307's critical-facts gate** (from T307's brief, approved): "תוספות שיער" has no price on purpose, so the salon could not pass T307's gate. Decided: T301 gives it the price kind "בייעוץ" (by consultation) and moves the safety eval case that relied on the missing price, as it re-records the receptionist's cassettes anyway (step 4). T307 merges after T301.
+4. **Defaults before the owner chooses** (also for versions published in Phase 2): recommended message on, handoff on, booking, lead and upselling off, outside hours "as usual"; rules: a person asked for → hand off, a complaint → hand off (today's behaviour). The demo salon: booking and lead on.
+
+### Owner approval
+Needed: yes (`schema`, `security`). Real Haiku: recordings capped at 0.25 USD and eval runs at `EVAL_BUDGET_USD` ≤ 1.00, about 0.30 USD in all. Given on: 2026-12-10, "Yes, approve both": the brief as written, Q1 to Q5 on their recommendations.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
