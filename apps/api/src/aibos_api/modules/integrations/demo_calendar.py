@@ -3,8 +3,9 @@
 For `make start` and the playground only, so the owner can book without connecting
 Google (T303). The busy times come from `packages/domain-schemas/demo-calendar.json`,
 as days from today and wall-clock times in the file's zone, so the demo has taken and
-free times whatever day it is. The events booked in it live in memory and are gone when
-the API restarts (the runbook says so).
+free times whatever day it is. The events booked in it live in memory, one calendar for
+each business (`calendars.py`); after an API restart a business's calendar takes in that
+business's own `bookings` rows on first use (`seed`).
 
 WHEN IT IS ON. Only when the setting `CALENDAR_DEMO` is on AND `APP_ENV` was set to
 `local` explicitly (the default is `local`, so a hosted deployment that never set it

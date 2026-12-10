@@ -8,7 +8,9 @@ suits. ADR-030 has the reasons. No WhatsApp, no real calendar (T303), no screen 
 1. `make up`, then `make demo-salon` (adds the receptionist's configuration, booking and lead on, and publishes a new
    version if the salon already existed), then `make start`. `make start` runs the API with the demo calendar
    (`CALENDAR_DEMO=1`, only with `APP_ENV=local`): an invented calendar with busy times from today on. Events made here
-   live in memory and are gone when the API restarts.
+   live in memory, one calendar for each business, and after an API restart the first chat of a business takes its booking
+   rows back in (a time that was booked stays taken). A chat books at most once a turn and three times in all, and keeps
+   at most three leads.
 2. Open `/businesses/<id>/receptionist` to see "מה המזכירה רשאית לעשות"
    (booking is on, with the line "יומן הדגמה"), then `/businesses/<id>/playground`, "שיחה חדשה" on the live version.
    A chat stays on the version it started on: after any change here, start a new chat.

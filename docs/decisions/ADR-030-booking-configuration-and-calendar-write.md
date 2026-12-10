@@ -50,7 +50,19 @@ external system confirmed it, and invariant 4 says the model proposes and code d
    outcomes.
 10. `create_booking` stays `runs_in_simulation=False` (answer 2): a simulated customer must not write to a calendar until
     T306 decides what simulation means for it. Evals and the playground use the channel `playground`.
-11. `message_only` refuses all three booking tools (`check_availability`, `create_booking`, `capture_lead`) outside opening
+11. B and C of `create_booking` run **shielded from the turn's deadline** (`asyncio.shield`, under their own bound of 60 s):
+    a cancellation of the caller does not stop them between the calendar creating the event and the row being written.
+    If C cannot keep the answer in the turn's transaction (the turn was closed meanwhile, `leave` failed), the row, the
+    invocation and the audit event are written in a transaction of their own, so an event the calendar made always has its
+    row; the turn still gets the original error and nothing is reported as booked. A retry of the call (the same key) is
+    then a repeat. (Review R2.)
+12. **Limits** (review S2): at most one NEW booking in a turn and three in a chat (`booking_limit`), and three leads in a
+    chat (`lead_limit`), counted from `tool_invocations`; a retry of a call already made is a repeat, not new.
+13. **One calendar for each business** (review S1): `app.state.calendars` is a `CalendarDirectory`; `calendar_for(business_id)`
+    answers that business's calendar. The demo calendar keeps separate in-memory events for each business, and after a
+    restart takes in that business's own `bookings` rows on first use (review R3). `GET /brain`'s `calendar` field is
+    asked per business.
+14. `message_only` refuses all three booking tools (`check_availability`, `create_booking`, `capture_lead`) outside opening
     hours, in code from the turn's clock (answer 3); `take_message` and `handoff_to_human` stay.
 
 ## Consequences
@@ -69,12 +81,19 @@ Bad:
   between the read and the create for two simultaneous customers. Closing it needs a claim row before the call, for
   example a unique `(business_id, slot)` claim inserted in phase A and released or kept in C. That is T303's, with the
   adapter that needs it.
-- **An orphan event.** If the process dies between B and C and the customer never retries, the calendar has an event with
-  no `bookings` row. The key makes a retry heal it; a reconciliation job (list events by our id prefix) is for T303.
+- **An orphan event.** A cancelled turn no longer leaves one (decision 11). What is left is the process dying between B
+  and C: the calendar then has an event with no `bookings` row, which blocks the slot until the same customer retries
+  the same call (the key makes the retry find its own event and write the row). A customer who never retries leaves it
+  blocking: a reconciliation (list events by our id prefix, write or remove) is for T303.
+- **Who may book from the playground.** Any member, a viewer included, can chat in the playground and so book. Harmless
+  on the demo calendar (in memory, one for each business). **Before T303 connects a real calendar**, the playground must
+  book only into a demo or fake calendar, or require the owner or an administrator: otherwise a viewer writes to the
+  business's real calendar. (Review S3; trigger T303.)
 - The event summary holds the service and the customer's name, in the business's own calendar; T303 must tell the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of
-  `receptionist-v4`.
+  `receptionist-v5` (v4 plus two sentences after the first real run: availability is checked again for a time, and a
+  message is "noted", not "passed on").
 
 ## Alternatives considered
 
@@ -87,5 +106,6 @@ Bad:
   contract before the adapter exists.
 - **Booking in simulation.** Rejected until T306 decides what a simulated customer may write.
 
-Revisit when: the first real calendar adapter (T303) is built, a second booking channel (WhatsApp) shares a conversation, or
+Revisit when: the first real calendar adapter (T303) is built (its adapter is one for each business, from that business's
+connection, through `CalendarDirectory`; decide the playground's right to write to it, S3), a second booking channel (WhatsApp) shares a conversation, or
 a reconciliation of orphan events is needed.
