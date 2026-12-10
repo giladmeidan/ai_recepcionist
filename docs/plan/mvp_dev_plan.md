@@ -1,6 +1,12 @@
 # MVP development plan
 
-**Version:** 1.3 · **Date:** 4 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+**Version:** 1.4 · **Date:** 10 December 2026 · **Source of scope:** [product plan v1.8](../product/product_plan.md)
+
+v1.4: Phase 3's nineteen sketched tasks are eight rows (owner decision, 2026-12-10; [Phase 3 plan](phase-3-plan.md),
+which holds the owner's seven decisions, the rows and the notes each brief takes in). Cut from Phase 3: the web chat
+link T308 (Later), the improvement loop T310 (pilot), T311's model comparison (start of Phase 4). The spike T314 is
+T315's first step. Booking and channel rows no longer run side by side: both write migrations. The table below is the
+original sketch; the board and the Phase 3 plan are the rows.
 
 v1.3: Phase 2's twelve sketched tasks are seven (owner decision, 2026-12-04; [Phase 2 plan](phase-2-plan.md),
 which also holds the owner's nine product decisions for the phase). The exit criteria are unchanged. Two
