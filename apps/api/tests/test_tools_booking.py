@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.integrations.availability import free_slots
+from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.tools import (
@@ -25,7 +26,7 @@ from aibos_api.modules.tools import (
     describe_booking_tools,
     opening_hours_of,
 )
-from aibos_api.modules.tools.booking import _plan
+from aibos_api.modules.tools.booking import _confirm, _free_starts, _plan
 from aibos_api.modules.tools.contracts import ToolRefusal
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from pydantic import ValidationError
@@ -55,7 +56,7 @@ def context(
     **more: Any,
 ) -> ToolContext:
     return ToolContext(
-        business_id=uuid.UUID(int=2),
+        business_id=more.pop("business_id", uuid.UUID(int=2)),
         conversation_id=CONVERSATION,
         turn=1,
         customer_texts=(PHONE_TEXT,),
@@ -436,3 +437,40 @@ def test_the_inputs_are_strict_and_their_schemas_say_what_is_required() -> None:
 def test_a_simulated_customer_cannot_book_but_can_look() -> None:
     assert CALENDAR_TOOLS["check_availability"].runs_in_simulation
     assert not CALENDAR_TOOLS["create_booking"].runs_in_simulation
+
+
+# --- one calendar for each business (T301 review S1) ----------------------------------
+
+
+@pytest.mark.anyio
+async def test_another_businesss_events_do_not_touch_availability_or_booking() -> None:
+    directory = CalendarDirectory(lambda _business: FakeCalendar())
+    a, b = uuid.UUID(int=10), uuid.UUID(int=11)
+    slot = at(TUESDAY, 10)
+
+    def planned(business: uuid.UUID, tool: Any, given: Any) -> Any:
+        return _plan(
+            context(business_id=business, calendar=directory.calendar_for(business)),
+            tool,
+            given,
+        )
+
+    # A books the time.
+    mine = planned(a, CALENDAR_TOOLS["create_booking"], book(start=slot))
+    assert (await _confirm(mine, "דנה")).event is not None
+    # B is offered it all the same, and books the very same time.
+    looks = planned(
+        b,
+        CALENDAR_TOOLS["check_availability"],
+        CheckAvailabilityInput(service_id=HAIRCUT, from_date=TUESDAY),
+    )
+    assert slot in await _free_starts(looks, TUESDAY, TUESDAY)
+    theirs = planned(b, CALENDAR_TOOLS["create_booking"], book(start=slot))
+    assert (await _confirm(theirs, "נועה")).event is not None
+    # And A's own availability no longer has it.
+    mine_looks = planned(
+        a,
+        CALENDAR_TOOLS["check_availability"],
+        CheckAvailabilityInput(service_id=HAIRCUT, from_date=TUESDAY),
+    )
+    assert slot not in await _free_starts(mine_looks, TUESDAY, TUESDAY)

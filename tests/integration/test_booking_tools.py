@@ -28,6 +28,8 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
+from aibos_api.modules.integrations.calendars import CalendarDirectory
+from aibos_api.modules.integrations.demo_calendar import DemoCalendar
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist import start_conversation
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
@@ -37,6 +39,7 @@ from aibos_api.modules.tools import (
     RECEPTIONIST_PERMISSIONS,
     ToolContext,
     ToolOutcome,
+    booked_events,
     execute,
     execute_calendar_tool,
 )
@@ -156,7 +159,7 @@ class World:
         return ToolContext(
             business_id=self.business,
             conversation_id=conversation,
-            turn=1,
+            turn=more.pop("turn", 1),
             customer_texts=more.pop("customer_texts", SAID),
             permissions=permissions,
             document=self.document,
@@ -503,6 +506,85 @@ async def test_a_calendar_that_hangs_is_a_timeout_not_a_booking(
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
 
 
+@pytest.mark.parametrize("code", [CalendarCode.UNAVAILABLE, CalendarCode.TIMEOUT])
+async def test_a_failing_calendar_is_no_availability_and_a_refusal_the_model_reads(
+    world: World, code: CalendarCode
+) -> None:
+    """`check_availability` on a calendar that fails (review Q1): the code
+    `calendar_unavailable`, no `slots` key to offer, one `refused` row, nothing else."""
+    conversation = await world.conversation()
+    world.calendar.fail("free_busy", code)
+    outcome = await world.look(conversation)
+    assert (outcome.status, outcome.error_code, outcome.is_error) == (
+        "refused",
+        "calendar_unavailable",
+        True,
+    )
+    assert "slots" not in body(outcome)
+    assert world.invocations() == ["check_availability:refused:calendar_unavailable"]
+    assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
+    # The next look, with the calendar back, answers normally.
+    assert body(await world.look(conversation))["slots"]
+
+
+async def test_a_calendar_that_hangs_on_availability_is_a_refusal_not_a_wait(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await world.conversation()
+    monkeypatch.setattr(booking_module, "CALENDAR_CALL_SECONDS", 0.05)
+
+    async def hook(operation: str) -> None:
+        await asyncio.sleep(5)
+
+    world.calendar.before_call = hook
+    outcome = await asyncio.wait_for(world.look(conversation), 5)
+    assert outcome.error_code == "calendar_unavailable"
+    assert "slots" not in body(outcome)
+    assert world.invocations() == ["check_availability:refused:calendar_unavailable"]
+
+
+async def test_names_and_notes_are_bounded_at_the_tool_as_the_tables_bound_them(
+    world: World,
+) -> None:
+    """Review Q4: an oversized or blank name or note is `invalid_input` at the tool, and
+    the constants the tool uses are the tables' own CHECKs."""
+    conversation = await world.conversation()
+    for field in (
+        {"name": "ש" * 101},
+        {"name": "   \n  "},
+        {"name": ""},
+    ):
+        booked = await world.book(conversation, **field)
+        assert (booked.error_code, body(booked)["fields"]) == (
+            "invalid_input",
+            ["name"],
+        )
+        lead = await world.lead(conversation, **field)
+        assert (lead.error_code, body(lead)["fields"]) == ("invalid_input", ["name"])
+    too_long = await world.lead(conversation, note="ש" * 501)
+    assert (too_long.error_code, body(too_long)["fields"]) == (
+        "invalid_input",
+        ["note"],
+    )
+    assert (world.count("bookings"), world.count("leads")) == (0, 0)
+    assert len(world.calendar.events) == 0 and world.calendar.calls == []
+    # The edges are accepted: 100 characters of name, 500 of note.
+    edge = await world.lead(conversation, name="ש" * 100, note="ש" * 500)
+    assert edge.outcome == "lead_captured"
+    # The limits are the tables' (the CHECKs the migration wrote).
+    from aibos_api.modules.tools.contracts import MAX_NAME_CHARS, MAX_NOTE_CHARS
+
+    checks = " ".join(
+        world.target.sql(
+            "select pg_get_constraintdef(oid) from pg_constraint where conname in "
+            "('bookings_customer_name_check', 'leads_customer_name_check', "
+            "'leads_note_check')"
+        )
+    )
+    assert checks.count(f"char_length(customer_name) <= {MAX_NAME_CHARS}") == 2
+    assert f"char_length(note) <= {MAX_NOTE_CHARS}" in checks
+
+
 # --- no transaction while the calendar is called ------------------------------------
 
 
@@ -511,10 +593,19 @@ async def test_no_database_connection_is_held_while_the_calendar_is_called(
 ) -> None:
     conversation = await world.conversation()
     checked_out: list[tuple[str, int]] = []
+    idle: list[str] = []
 
     async def hook(operation: str) -> None:
         # One short transaction before and one after: never one around the call.
         checked_out.append((operation, world.engine.pool.checkedout()))  # type: ignore[attr-defined]
+        # And no session of the database waits idle in a transaction WHILE the calendar
+        # is called (looked at inside the call, where it would be).
+        idle.append(
+            world.target.sql(
+                "select count(*) from pg_stat_activity where state = "
+                "'idle in transaction' and datname = current_database()"
+            )[0]
+        )
         await asyncio.sleep(0.2)  # a slow calendar
 
     world.calendar.before_call = hook
@@ -523,12 +614,7 @@ async def test_no_database_connection_is_held_while_the_calendar_is_called(
     checked_out.clear()
     await world.look(conversation)
     assert checked_out == [("free_busy", 0)]
-    # And not even a write that is waiting for the calendar is open: the database holds
-    # no transaction of ours that is idle in a transaction.
-    assert world.target.sql(
-        "select count(*) from pg_stat_activity where state = 'idle in transaction' "
-        "and datname = current_database()"
-    ) == ["0"]
+    assert idle == ["0", "0", "0", "0"]
 
 
 async def test_the_callers_transactions_bracket_the_call_the_action_is_with_the_row(
@@ -581,9 +667,12 @@ async def test_the_callers_transactions_bracket_the_call_the_action_is_with_the_
     assert world.count("conversation_events") == 1
 
 
-async def test_a_failing_leave_takes_the_row_and_a_stopping_enter_writes_nothing(
+async def test_a_failing_leave_or_a_closed_turn_still_keeps_the_row_of_an_event(
     world: World,
 ) -> None:
+    """The calendar made the event, so its row is kept even when the turn cannot take
+    the answer (review R2): no event without a booking behind it. The turn still gets
+    the original error, and nothing is reported as booked."""
     conversation = await world.conversation()
 
     class Stop(Exception):
@@ -592,25 +681,30 @@ async def test_a_failing_leave_takes_the_row_and_a_stopping_enter_writes_nothing
     async def leave(session: AsyncSession, outcome: ToolOutcome) -> None:
         raise Stop
 
-    given = {
-        "service_id": str(HAIRCUT),
-        "start": at(TUESDAY, 10).isoformat(),
-        "name": NAME,
-        "phone": PHONE_WRITTEN,
-    }
+    def given(hour: int) -> dict[str, Any]:
+        return {
+            "service_id": str(HAIRCUT),
+            "start": at(TUESDAY, hour).isoformat(),
+            "name": NAME,
+            "phone": PHONE_WRITTEN,
+        }
+
     with pytest.raises(Stop):
         await execute_calendar_tool(
             world.scope,
             world.context(conversation),
             "create_booking",
-            given,
+            given(10),
             leave=leave,
         )
-    # The event exists, the row, the invocation and the audit event do not: all or none.
-    assert (world.count("bookings"), world.count("tool_invocations")) == (0, 0)
+    assert (world.count("bookings"), len(world.calendar.events)) == (1, 1)
+    assert world.count("tool_invocations") == 1
     assert world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
-    ) == ["0"]
+    ) == ["1"]
+    # The retry is the same call: a repeat, not a second event.
+    retried = await world.book(conversation)
+    assert (retried.outcome, retried.repeat) == ("booked", True)
 
     calls = {"n": 0}
 
@@ -622,15 +716,60 @@ async def test_a_failing_leave_takes_the_row_and_a_stopping_enter_writes_nothing
     with pytest.raises(Stop):
         await execute_calendar_tool(
             world.scope,
-            world.context(conversation),
+            world.context(conversation, turn=2),
             "create_booking",
-            given,
+            given(11),
             enter=enter,
         )
-    assert world.count("bookings") == 0
-    # The next call finds its own event and writes the row.
-    assert (await world.book(conversation)).outcome == "booked"
+    assert (world.count("bookings"), len(world.calendar.events)) == (2, 2)
+    # And a refusal the turn cannot take writes nothing (no event was made).
+    calls["n"] = 0
+    world.calendar.fail("get_event", CalendarCode.UNAVAILABLE)
+    with pytest.raises(Stop):
+        await execute_calendar_tool(
+            world.scope,
+            world.context(conversation, turn=3),
+            "create_booking",
+            given(14),
+            enter=enter,
+        )
+    assert (world.count("bookings"), len(world.calendar.events)) == (2, 2)
+
+
+async def test_a_turn_cancelled_while_the_calendar_works_still_gets_its_row(
+    world: World,
+) -> None:
+    """The turn's deadline cancels the caller while `create_event` is in flight (review
+    R2, Q5): the work is shielded, so the event the calendar made has its row, or there
+    is no event, and never an event that blocks the slot with no booking behind it."""
+    conversation = await world.conversation()
+    inside, release = asyncio.Event(), asyncio.Event()
+
+    async def hook(operation: str) -> None:
+        if operation == "create_event":
+            inside.set()
+            await release.wait()
+
+    world.calendar.before_call = hook
+    turn = asyncio.ensure_future(world.book(conversation))
+    await asyncio.wait_for(inside.wait(), 5)
+    turn.cancel()  # the turn's deadline
+    with pytest.raises(asyncio.CancelledError):
+        await turn
+    release.set()
+    for _ in range(100):
+        if world.count("bookings") == 1:
+            break
+        await asyncio.sleep(0.05)
     assert (world.count("bookings"), len(world.calendar.events)) == (1, 1)
+    assert world.target.sql(
+        "select count(*) from public.audit_events where action = 'booking.created'"
+    ) == ["1"]
+    # The customer's retry finds its own booking: a repeat, no second event.
+    world.calendar.before_call = None
+    retried = await world.book(conversation)
+    assert (retried.outcome, retried.repeat) == ("booked", True)
+    assert len(world.calendar.events) == 1
 
 
 async def test_two_identical_calls_at_once_make_one_event_and_one_booking(
@@ -646,6 +785,95 @@ async def test_two_identical_calls_at_once_make_one_event_and_one_booking(
     assert {one.outcome, two.outcome} == {"booked"}
     assert sorted([one.repeat, two.repeat]) == [False, True]
     assert (world.count("bookings"), len(world.calendar.events)) == (1, 1)
+
+
+async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows(
+    world: World,
+) -> None:
+    """Review R3: the demo calendar's events are in memory and the rows are not. A fresh
+    calendar (a restart) takes in the business's own rows before it is used, so the time
+    that was booked is not offered or booked again."""
+    conversation = await world.conversation()
+    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)  # type: ignore[assignment]
+    start = datetime.fromisoformat(body(await world.look(conversation))["slots"][0])
+    assert (await world.book(conversation, start=start)).outcome == "booked"
+    # The restart: nothing in memory.
+    directory = CalendarDirectory(
+        lambda _business: DemoCalendar(lambda: MONDAY_MORNING)
+    )
+
+    async def rows() -> list[Any]:
+        async with world.scope() as session:
+            return await booked_events(session, world.business)
+
+    fresh = await directory.prepare(world.business, rows)
+    assert isinstance(fresh, DemoCalendar) and len(fresh.events) == 1
+    world.calendar = fresh  # type: ignore[assignment]
+    other = await world.conversation()
+    offered = [
+        datetime.fromisoformat(x) for x in body(await world.look(other))["slots"]
+    ]
+    assert start not in offered
+    taken = await world.book(other, start=start)
+    assert (taken.status, taken.error_code) == ("refused", "slot_taken")
+    # Without the seeding, the same time would have been booked a second time.
+    unseeded = DemoCalendar(lambda: MONDAY_MORNING)
+    world.calendar = unseeded  # type: ignore[assignment]
+    assert (await world.book(other, start=start)).outcome == "booked"
+
+
+# --- limits (review S2) -----------------------------------------------------
+
+
+async def test_a_second_new_booking_in_one_turn_and_a_fourth_in_a_chat_are_refused(
+    world: World,
+) -> None:
+    conversation = await world.conversation()
+    turn = world.context
+    assert (await world.book(conversation, context=turn(conversation))).outcome == (
+        "booked"
+    )
+    # The same turn: a second NEW booking is refused, with nothing written and no event.
+    again = await world.book(
+        conversation, start=at(TUESDAY, 11), context=turn(conversation)
+    )
+    assert (again.status, again.error_code) == ("refused", "booking_limit")
+    assert (world.count("bookings"), len(world.calendar.events)) == (1, 1)
+    # The same call again is a repeat, not a new booking: it still answers booked.
+    repeat = await world.book(conversation, context=turn(conversation))
+    assert (repeat.outcome, repeat.repeat) == ("booked", True)
+    # One in each of the next turns, to three; the fourth is refused.
+    for n, hour in ((2, 11), (3, 14)):
+        got = await world.book(
+            conversation, start=at(TUESDAY, hour), context=turn(conversation, turn=n)
+        )
+        assert got.outcome == "booked"
+    fourth = await world.book(
+        conversation, start=at(TUESDAY, 15), context=turn(conversation, turn=4)
+    )
+    assert (fourth.status, fourth.error_code) == ("refused", "booking_limit")
+    assert (world.count("bookings"), len(world.calendar.events)) == (3, 3)
+    # Another chat has its own count.
+    other = await world.conversation()
+    assert (await world.book(other, start=at(TUESDAY, 16))).outcome == "booked"
+
+
+async def test_a_chat_keeps_at_most_three_leads(world: World) -> None:
+    conversation = await world.conversation()
+    for service in (COLOUR, HAIRCUT, None):
+        made = await world.lead(
+            conversation,
+            service_id=None if service is None else str(service),
+            note="מעוניינת",
+        )
+        assert made.outcome == "lead_captured"
+    assert world.count("leads") == 3
+    fourth = await world.lead(conversation, service_id=str(EXTENSIONS), note="עוד אחד")
+    assert (fourth.status, fourth.error_code) == ("refused", "lead_limit")
+    assert world.count("leads") == 3
+    # A call that was already made is still a repeat.
+    again = await world.lead(conversation, service_id=str(HAIRCUT), note="אחר")
+    assert (again.outcome, again.repeat) == ("lead_captured", True)
 
 
 # --- everything code refuses: a code, nothing written, no calendar asked ------------

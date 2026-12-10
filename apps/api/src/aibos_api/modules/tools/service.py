@@ -115,6 +115,14 @@ HINTS: Mapping[str, str] = {
         "is booked: say plainly that you could not book it now and offer to take a "
         "message."
     ),
+    "booking_limit": (
+        "No more bookings can be made in this chat now. Do not try again: tell the "
+        "customer plainly and offer to take a message."
+    ),
+    "lead_limit": (
+        "The details of enough interested customers were kept in this chat. Do not "
+        "try again: say the salon's team will get back to them."
+    ),
 }
 
 
@@ -246,6 +254,35 @@ class Named(Protocol):
     def version(self) -> int: ...
 
 
+async def succeeded_count(
+    session: AsyncSession,
+    context: ToolContext,
+    tool: str,
+    *,
+    this_turn: bool = False,
+) -> int:
+    """How many times `tool` succeeded in this chat (or this turn), by what was written
+    in `tool_invocations`: the count a per-chat limit is taken against."""
+    return int(
+        (
+            await session.execute(
+                text(
+                    "select count(*) from public.tool_invocations where "
+                    "business_id = :b and conversation_id = :c and tool = :t "
+                    "and status = 'succeeded' and (not :this_turn or turn = :turn)"
+                ),
+                {
+                    "b": context.business_id,
+                    "c": context.conversation_id,
+                    "t": tool,
+                    "this_turn": this_turn,
+                    "turn": context.turn,
+                },
+            )
+        ).scalar_one()
+    )
+
+
 async def invocation(
     session: AsyncSession,
     context: ToolContext,
@@ -369,6 +406,12 @@ async def execute(
     ).scalar_one_or_none()
     if first is not None:
         return _success(definition, first, repeat=True)
+    if (
+        definition.per_chat_limit is not None
+        and await succeeded_count(session, context, definition.name)
+        >= definition.per_chat_limit
+    ):
+        return await refuse(session, context, definition, definition.limit_code)
     result_id = (
         await session.execute(
             text(definition.insert_sql),

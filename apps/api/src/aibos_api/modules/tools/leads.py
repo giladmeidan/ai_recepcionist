@@ -28,7 +28,9 @@ from aibos_api.modules.tools.pinned import (
 )
 from aibos_api.modules.tools.policy import outside_hours_refusal
 
-__all__ = ["CAPTURE_LEAD"]
+__all__ = ["CAPTURE_LEAD", "MAX_LEADS_PER_CHAT"]
+
+MAX_LEADS_PER_CHAT = 3
 
 
 def _check_capture_lead(given: CaptureLeadInput, context: ToolContext) -> Checked:
@@ -86,4 +88,7 @@ CAPTURE_LEAD = ToolDefinition(
         ":conversation_id, :customer_name, :phone, :service_id, :service_name, "
         ":note) returning id"
     ),
+    # A chat keeps the details of a few customers, not of fifty (review S2).
+    per_chat_limit=MAX_LEADS_PER_CHAT,
+    limit_code="lead_limit",
 )

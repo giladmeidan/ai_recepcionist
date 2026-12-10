@@ -107,6 +107,7 @@ class World:
         self.llm = self.model.runner()
         self.calendar = FakeCalendar()
         self.use_calendar = True
+        self.engine: AsyncEngine | None = None
         self.clock = MONDAY_MORNING
 
     async def start(self) -> uuid.UUID:
@@ -142,8 +143,15 @@ class World:
 
 
 @pytest.fixture
-def world(throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers) -> World:
-    return World(throwaway, sessions, auth_users)
+def world(
+    throwaway: Target,
+    sessions: SessionFactory,
+    engine: AsyncEngine,
+    auth_users: AuthUsers,
+) -> World:
+    made = World(throwaway, sessions, auth_users)
+    made.engine = engine
+    return made
 
 
 def look(service: uuid.UUID = HAIRCUT, *, id: str = "toolu_1") -> ToolCall:
@@ -322,6 +330,37 @@ async def test_a_conversation_to_a_booking_is_one_row_one_event_and_one_action(
         "4:action",
         "4:reply",
     ]
+
+
+async def test_no_connection_is_held_while_the_calendar_is_called_on_the_turn_path(
+    world: World,
+) -> None:
+    """Review Q2: the proof is on the real turn (`run_turn`, with the turn's own `enter`
+    and `leave`), not only on the tool called directly: the calendar sees no database
+    connection checked out, for the look and for the booking."""
+    assert world.engine is not None
+    pool = world.engine.pool
+    out: list[tuple[str, int]] = []
+
+    async def hook(operation: str) -> None:
+        out.append((operation, pool.checkedout()))  # type: ignore[attr-defined]
+
+    world.calendar.before_call = hook
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(
+            answer("יש מקום ביום שלישי", outcome="clarify", facts=("services/1",))
+        ),
+        asking(book()),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    assert out == [("free_busy", 0)]
+    out.clear()
+    last = await world.say(conversation, YES)
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert out == [("get_event", 0), ("free_busy", 0), ("create_event", 0)]
 
 
 async def test_the_tools_and_the_system_text_are_the_same_bytes_on_every_turn_of_a_chat(

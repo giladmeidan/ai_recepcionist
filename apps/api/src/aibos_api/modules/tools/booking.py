@@ -49,6 +49,7 @@ a phone or a time. The success of `check_availability` is a read and writes noth
 import asyncio
 import datetime
 import hashlib
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
@@ -95,7 +96,12 @@ from aibos_api.modules.tools.pinned import (
     resolve_phone,
 )
 from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
-from aibos_api.modules.tools.service import invocation, refuse, schema_for_model
+from aibos_api.modules.tools.service import (
+    invocation,
+    refuse,
+    schema_for_model,
+    succeeded_count,
+)
 
 __all__ = [
     "CALENDAR_TOOLS",
@@ -105,9 +111,12 @@ __all__ = [
     "MAX_ALTERNATIVES",
     "MAX_SLOTS",
     "CalendarTool",
+    "booked_events",
     "describe_booking_tools",
     "execute_calendar_tool",
 ]
+
+_log = logging.getLogger(__name__)
 
 type Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 type Enter = Callable[[AsyncSession], Awaitable[None]]
@@ -119,6 +128,13 @@ MAX_SLOTS = 12
 MAX_ALTERNATIVES = 4
 # Days ahead of today (the salon's own) a customer can book (the brief's Q3).
 HORIZON_DAYS = 14
+# New bookings one chat can make, and one turn (review S2): a customer books a few
+# times, not fifty, and one reply never books twice. A retry of a call is not new.
+MAX_BOOKINGS_PER_CHAT = 3
+MAX_BOOKINGS_PER_TURN = 1
+# B and C of one booking together (a few calendar calls and the writes), beyond which
+# the work is given up: it keeps running when the turn's deadline cancels its caller.
+BOOKING_SECONDS = 60.0
 # One calendar call. Beyond it the call counts as a timeout: its result is unknown.
 CALENDAR_CALL_SECONDS = 10.0
 _SUMMARY_SEPARATOR = " · "
@@ -624,6 +640,31 @@ def _slots_outcome(plan: _Plan, found: list[datetime.datetime]) -> ToolOutcome:
     )
 
 
+async def booked_events(
+    session: AsyncSession, business_id: uuid.UUID
+) -> list[CalendarEvent]:
+    """The events the business's booking rows say the calendar holds, for a calendar
+    that keeps its events in memory (the demo one) to take in after a restart. In the
+    caller's scope: a member reads only their own business's rows."""
+    rows = await session.execute(
+        text(
+            "select event_id, starts_at, ends_at, service_name, customer_name "
+            "from public.bookings where business_id = :b and ends_at > now() "
+            "order by starts_at"
+        ),
+        {"b": business_id},
+    )
+    return [
+        CalendarEvent(
+            row.event_id,
+            row.starts_at,
+            row.ends_at,
+            (row.service_name + _SUMMARY_SEPARATOR + row.customer_name)[:200],
+        )
+        for row in rows
+    ]
+
+
 async def execute_calendar_tool(
     scope: Scope,
     context: ToolContext,
@@ -666,41 +707,130 @@ async def execute_calendar_tool(
             )
         if isinstance(parsed, CreateBookingInput):
             already = await _existing_booking(session, context, plan)
+            over = already is None and (
+                await succeeded_count(session, context, tool.name, this_turn=True)
+                >= MAX_BOOKINGS_PER_TURN
+                or await succeeded_count(session, context, tool.name)
+                >= MAX_BOOKINGS_PER_CHAT
+            )
+            if over:
+                # A twin of this call may have committed between the two reads: then
+                # this is its repeat, not a new booking over the limit.
+                already = await _existing_booking(session, context, plan)
             if already is not None:
                 if leave is not None:
                     await leave(session, already)
                 return already
+            if over:
+                return await refuse(session, context, tool, "booking_limit")
 
     # --- B: the calendar; no transaction, no connection, no lock ---
-    if isinstance(parsed, CheckAvailabilityInput):
-        horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
-        try:
-            found = await _free_starts(
-                plan, parsed.from_date, min(parsed.to_date or parsed.from_date, horizon)
-            )
-        except CalendarError:
-            verdict = _Verdict(code="calendar_unavailable")
-        else:
-            return _slots_outcome(plan, found)
-    else:
-        verdict = await _confirm(plan, parsed.name)
+    if isinstance(parsed, CreateBookingInput):
+        # B and C of a booking are shielded from the turn's deadline (review R2).
+        return await _shielded(
+            _confirm_and_write(scope, context, plan, parsed.name, enter, leave)
+        )
+    horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
+    try:
+        found = await _free_starts(
+            plan, parsed.from_date, min(parsed.to_date or parsed.from_date, horizon)
+        )
+    except CalendarError:
+        # --- C: the refusal, written ---
+        async with scope() as session:
+            if enter is not None:
+                await enter(session)
+            return await refuse(session, context, tool, "calendar_unavailable")
+    return _slots_outcome(plan, found)
+
+
+async def _confirm_and_write(
+    scope: Scope,
+    context: ToolContext,
+    plan: _Plan,
+    name: str,
+    enter: Enter | None,
+    leave: Leave | None,
+) -> ToolOutcome:
+    """B and C of `create_booking`: the calendar, then the answer written."""
+    tool = plan.tool
+    verdict = await _confirm(plan, name)
 
     # --- C: the answer, written ---
-    async with scope() as session:
-        if enter is not None:
-            await enter(session)
+    try:
+        async with scope() as session:
+            if enter is not None:
+                await enter(session)
+            if verdict.event is None:
+                assert verdict.code is not None
+                extra = (
+                    {
+                        "slots": list(verdict.slots),
+                        "weekdays": _weekdays(list(verdict.slots)),
+                    }
+                    if verdict.code == "slot_taken"
+                    else None
+                )
+                return await refuse(session, context, tool, verdict.code, extra=extra)
+            outcome = await _write_booking(session, context, plan, verdict.event)
+            if leave is not None:
+                await leave(session, outcome)
+            return outcome
+    except Exception:
         if verdict.event is None:
-            assert verdict.code is not None
-            extra = (
-                {
-                    "slots": list(verdict.slots),
-                    "weekdays": _weekdays(list(verdict.slots)),
+            raise
+        # The calendar HAS the event and this transaction did not keep its row: the
+        # turn was closed meanwhile (`enter` raised) or `leave` failed. Keep the row
+        # anyway, in a transaction of its own, so the event never blocks the slot with
+        # no booking behind it; a retry of the call (the same key) then answers as a
+        # repeat. The turn still gets the original error: nothing is reported as booked.
+        await _keep_row(scope, context, plan, verdict.event)
+        raise
+
+
+async def _keep_row(
+    scope: Scope, context: ToolContext, plan: _Plan, event: CalendarEvent
+) -> None:
+    """The booking's row, invocation and audit event for an event the calendar made,
+    when the turn that asked for it can no longer take the answer. A second failure is
+    logged by its class and not raised: the first error is the one that matters."""
+    try:
+        async with scope() as session:
+            await _write_booking(session, context, plan, event)
+    except Exception as error:  # noqa: BLE001 - the caller re-raises the first one
+        _log.error(
+            "a booked event has no row",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(context.business_id),
+                    "conversation_id": str(context.conversation_id),
                 }
-                if verdict.code == "slot_taken"
-                else None
-            )
-            return await refuse(session, context, tool, verdict.code, extra=extra)
-        outcome = await _write_booking(session, context, plan, verdict.event)
-        if leave is not None:
-            await leave(session, outcome)
-        return outcome
+            },
+        )
+
+
+def _retrieved(task: "asyncio.Future[ToolOutcome]") -> None:
+    """Looks at a finished task nobody awaits any more, so its error is not left
+    unretrieved."""
+    if not task.cancelled():
+        task.exception()
+
+
+async def _shielded(work: Awaitable[ToolOutcome]) -> ToolOutcome:
+    """Run `work` so that the turn's deadline (a cancellation of the caller) does not
+    stop it halfway, between the calendar creating the event and the row being written:
+    that left an event with no booking behind it, which blocks the slot (review R2). The
+    work has its own bound; the caller that was cancelled gets the cancellation, and the
+    work finishes in the background."""
+    task = asyncio.ensure_future(_bounded(work))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        task.add_done_callback(_retrieved)
+        raise
+
+
+async def _bounded(work: Awaitable[ToolOutcome]) -> ToolOutcome:
+    async with asyncio.timeout(BOOKING_SECONDS):
+        return await work

@@ -314,6 +314,10 @@ class ToolDefinition:
     outcome: ToolResultCode
     check: Callable[[Any, ToolContext], Checked]
     insert_sql: str
+    # At most this many new successes of this tool in one chat, then the refusal code
+    # (a retry of the same call is not new). None: no limit.
+    per_chat_limit: int | None = None
+    limit_code: str = ""
 
 
 @dataclass(frozen=True)
