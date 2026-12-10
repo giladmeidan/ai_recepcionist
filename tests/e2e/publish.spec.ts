@@ -64,7 +64,12 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
   await expect(approve).toBeDisabled();
   await expect(submit(1)).toBeDisabled();
+  await expect(submit(1)).toHaveAccessibleDescription(he("Publish.action.blocked"));
   await expect(main).toContainText(he("Publish.action.blocked"));
+  // Nothing is live, so there is no test chat to offer (it would only lead back here).
+  await expect(main.getByRole("link", { name: he("Publish.action.try"), exact: true })).toHaveCount(
+    0,
+  );
   await shot(page, "publish-blocked-he-1280");
   await page.setViewportSize({ width: 390, height: 900 });
   await noSidewaysScroll(page, "the blocked draft at 390");
@@ -99,7 +104,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await expect(main).toContainText(he("Publish.action.nothing"));
   await expect(confirm).toHaveCount(0);
   await expect(submit(2)).toBeDisabled();
-  const history = page.getByRole("region", { name: he("Publish.history.title") });
+  const history = page.locator('section[aria-labelledby="publish-history"]');
   await expect(history.locator('tr[data-version="1"]')).toContainText(he("Publish.history.you"));
   await expect(history.getByRole("button")).toHaveCount(0);
   await expect(
@@ -121,7 +126,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
     languages: ["he"],
   });
   await page.reload();
-  const changes = page.getByRole("region", { name: he("Publish.changes.title", { version: "1" }) });
+  const changes = page.locator('section[aria-labelledby="publish-changes"]');
   const row = (item: string) => changes.getByRole("row").filter({ hasText: item });
   // A row is a field that differs: the price, the question and its answer, the reply length.
   await expect(changes).toContainText("4 שינויים");
@@ -137,6 +142,12 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await shot(page, "publish-changes-he-1280");
   await page.setViewportSize({ width: 390, height: 900 });
   await noSidewaysScroll(page, "the changes at 390");
+  // A phone draws one card a change: before and after are under each other, inside the screen.
+  const cards = changes.locator("li[data-kind]");
+  await expect(cards).toHaveCount(4);
+  await expect(cards.first()).toContainText(he("Publish.changes.before"));
+  await expect(cards.first()).toContainText(he("Publish.changes.after"));
+  await expect(changes.getByRole("table")).toBeHidden();
   await shot(page, "publish-changes-he-390");
   await page.setViewportSize({ width: 1280, height: 900 });
 
@@ -165,6 +176,16 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
     result.filter({ hasText: he("Publish.result.done", { version: "2" }) }),
   ).toBeVisible();
   await expect(history.getByRole("row")).toHaveCount(3);
+  // The same history at 390 px: a card a version, the restore as wide as the card and inside the screen.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page, "the history at 390");
+  const phoneRestore = history.locator('li[data-version="1"]').getByRole("button");
+  await expect(phoneRestore).toBeVisible();
+  const where = await phoneRestore.boundingBox();
+  expect(where!.x).toBeGreaterThanOrEqual(0);
+  expect(where!.x + where!.width).toBeLessThanOrEqual(390);
+  await shot(page, "publish-history-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   // The history: version 2 is live; version 1 can be restored. The dialog asks first, and Escape closes it.
   const restore = history.getByRole("button", {
@@ -175,6 +196,8 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   });
   await restore.click();
   await expect(dialog).toBeVisible();
+  // The focus starts on "not now", so Enter does not restore.
+  await expect(dialog.getByRole("button", { name: he("Publish.history.cancel") })).toBeFocused();
   await shot(page, "publish-history-dialog-he-1280", false);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -205,9 +228,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
     he("Publish.history.replaced"),
   );
   await expect(submit(3)).toBeDisabled();
-  await expect(
-    page.getByRole("region", { name: he("Publish.changes.title", { version: "1" }) }),
-  ).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="publish-changes"]')).toBeVisible();
   await page.reload();
   await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
 
