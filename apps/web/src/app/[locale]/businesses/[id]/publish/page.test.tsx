@@ -201,6 +201,99 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).not.toContain("<tbody>");
   });
 
+  it("every coded value of the table is worded, no raw code or list reaches it, and a missing value is read out", async () => {
+    const row = (field: string, before: string | null, after: string | null, over = {}) => ({
+      kind: "changed",
+      section: "preferences",
+      item: null,
+      field,
+      before,
+      after,
+      ...over,
+    });
+    shows({
+      changes: {
+        rows: [
+          row("is_closed", "true", "false", { section: "hours.dates", item: "2027-04-22" }),
+          row("statement", null, "חינם", { kind: "added", section: "policies", item: "parking" }),
+          row("topic", "cancellation", "pets", { section: "policies", item: "pets" }),
+          row("category", "hair_salon", "barbershop", { section: "business" }),
+          row("languages", "he", "he, en"),
+          row("price_kind", "from", "on_consultation", { section: "services", item: "צבע" }),
+          row("handoff_rules[complaint].action", "hand_off", "take_message"),
+          row("handoff_rules[booking_failed].action", null, "hand_off", { kind: "added" }),
+        ],
+      },
+    });
+    const out = await draw(locale);
+    const section = out.slice(
+      out.indexOf('id="publish-changes"'),
+      out.indexOf('id="publish-history"'),
+    );
+    const text = section.replace(/<[^>]*>/g, " ");
+    expect(text).not.toMatch(
+      /is_closed|price_kind|handoff_rules|hand_off|take_message|complaint|booking_failed|on_consultation|hair_salon|barbershop|cancellation|\[|\]|{|2027-04-22/,
+    );
+    for (const word of [
+      m.Playground.facts.topics.pets,
+      m.Playground.facts.topics.cancellation,
+      m.Categories.barbershop,
+      m.Publish.changes.values.take_message,
+      m.Publish.changes.keys.complaint,
+      m.Publish.changes.fields.handoff_rules,
+      m.Publish.changes.values.on_consultation,
+    ]) {
+      expect(text).toContain(esc(word));
+    }
+    // No value is "—" for a screen reader: the words say there is none.
+    expect(section).toContain(`<span class="sr-only">${esc(m.Publish.changes.noValue)}</span>`);
+  });
+
+  it("below sm the changes and the history are stacked cards, one for each row, the table from sm up", async () => {
+    const out = await draw(locale);
+    expect([...out.matchAll(/<li data-kind="(\w+)"/g)]).toHaveLength(4);
+    expect([...out.matchAll(/<li data-version="(\d+)"/g)].map((card) => card[1])).toEqual([
+      "2",
+      "1",
+    ]);
+    expect(out.match(/<ul class="border-t sm:hidden"/g)).toHaveLength(2);
+    expect(out.match(/<div class="hidden sm:block">/g)).toHaveLength(2);
+    // The same scroll box as the facts' table, named by the card's heading and reachable by keyboard.
+    expect(out).toMatch(/role="region" aria-labelledby="publish-changes" tabindex="0"/);
+  });
+
+  it("the test chat is offered only when a version is live, and promises nothing before", async () => {
+    const live = await draw(locale);
+    expect(live).toContain(`>${esc(m.Publish.action.try)}</a>`);
+    shows({ live: null, changes: null, history: [], next_version: 1 });
+    const never = await draw(locale);
+    expect(never).not.toContain(esc(m.Publish.action.try));
+    expect(never).not.toContain(at("/playground"));
+  });
+
+  it("a long list of missing facts shows the first eight and counts the rest", async () => {
+    const items = Array.from({ length: 12 }, (_, n) => `hours.f${n}`);
+    shows({ gates: [gate("critical_facts", { passed: false, items })] });
+    const out = await draw(locale);
+    const list = out.slice(out.indexOf('data-gate="critical_facts"'));
+    expect(list.match(/<li>/g)).toHaveLength(8);
+    expect(list).toContain(locale === "he" ? "ועוד 4 פרטים" : "and 4 more items");
+  });
+
+  it("a document that is too large links to the Brain, where it is shortened", async () => {
+    shows({ gates: [gate("document", { passed: false, items: ["document_too_large"] })] });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.gates.document.toDetails));
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/details"`);
+  });
+
+  it("the disabled button is tied to the words that say why", async () => {
+    shows({ gates: [gate("document", { passed: false, items: ["no_services"] })] });
+    const out = await draw(locale);
+    expect(button(out)).toContain('aria-describedby="publish-why"');
+    expect(out).toMatch(/<p id="publish-why" class="[^"]*text-muted-foreground/);
+  });
+
   it("nothing changed: it says so, the box is gone and the button cannot be pressed", async () => {
     shows({ unchanged: true, changes: { rows: [] } });
     const out = await draw(locale);

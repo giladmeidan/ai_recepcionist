@@ -368,8 +368,12 @@ test("playground: nothing published says what to do, and a chat that is not ther
   await expect(chat(page).composer).toHaveCount(0);
   await expect(chat(page).picker).toHaveCount(0);
   await page.getByRole("link", { name: t("neverPublishedLink") }).click();
-  await expect(page).toHaveURL(`${webUrl}/businesses/${none}/details`);
-  await expect(page.getByRole("link", { name: he("Publish.link"), exact: true })).toBeVisible();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${none}/publish`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Publish.title"));
+  // Nothing is live, so the publish card offers no test chat (it would only lead back here).
+  await expect(
+    page.locator("main").getByRole("link", { name: he("Publish.action.try"), exact: true }),
+  ).toHaveCount(0);
 
   // A second business of the same person (a new sign-up would replace the session), published; a chat id that
   // does not exist, or is another business's, reads the same.

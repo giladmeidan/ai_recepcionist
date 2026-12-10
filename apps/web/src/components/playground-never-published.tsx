@@ -1,11 +1,11 @@
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card, cn, EmptyState } from "@aibos/ui";
-import { detailsPath } from "../business/sections";
+import { publishPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { ChatIcon } from "./chat-parts";
 
 // Nothing is published, so there is nothing for a receptionist to answer from. The page says so, as an empty state,
-// and links to where the owner's publish button is (the details page).
+// and links to the publish screen (T307).
 export function PlaygroundNeverPublished({ businessId }: { businessId: string }) {
   const t = useTranslations("Playground");
   const locale = useLocale();
@@ -22,7 +22,7 @@ export function PlaygroundNeverPublished({ businessId }: { businessId: string })
           titleAs="p"
           action={
             <a
-              href={getPathname({ href: detailsPath(businessId), locale })}
+              href={getPathname({ href: publishPath(businessId), locale })}
               className={cn(buttonVariants())}
             >
               {t("neverPublishedLink")}

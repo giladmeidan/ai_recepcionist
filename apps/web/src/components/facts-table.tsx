@@ -24,6 +24,32 @@ const WIDTH: Record<(typeof COLUMNS)[number], string> = {
   source: "w-56 sm:w-[30%]",
 };
 
+// The scroll box on its own (T307): a region named by a heading that a keyboard can scroll, for a table with other
+// columns than the facts'. The table inside sets its own width (`min-w-*`).
+export function ScrollBox({
+  labelledBy,
+  children,
+  className,
+}: {
+  labelledBy: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      role="region"
+      aria-labelledby={labelledBy}
+      tabIndex={0}
+      className={cn(
+        "relative overflow-x-auto overscroll-x-contain rounded-b-xl border-t [scrollbar-width:thin]",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function FactsTable({
   labelledBy,
   head = true,
@@ -36,12 +62,7 @@ export function FactsTable({
 }) {
   const t = useTranslations("Details.columns");
   return (
-    <div
-      role="region"
-      aria-labelledby={labelledBy}
-      tabIndex={0}
-      className="relative overflow-x-auto overscroll-x-contain rounded-b-xl border-t [scrollbar-width:thin]"
-    >
+    <ScrollBox labelledBy={labelledBy}>
       <table className="w-full min-w-128 table-fixed border-collapse text-sm">
         <colgroup>
           {COLUMNS.map((column) => (
@@ -67,6 +88,6 @@ export function FactsTable({
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }

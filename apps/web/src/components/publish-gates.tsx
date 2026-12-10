@@ -15,12 +15,21 @@ import { useCatalog } from "./setup-parts";
 
 const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
 
+// The first few, then "and N more" (the setup panel's way): a draft that lacks a dozen facts is not a screen of bullets.
+const SHOWN = 8;
+
 function Items({ names }: { names: string[] }) {
+  const t = useTranslations("Publish.gates");
   return (
     <ul className="mt-1 list-disc ps-5">
-      {names.map((name, index) => (
+      {names.slice(0, SHOWN).map((name, index) => (
         <li key={`${index}-${name}`}>{name}</li>
       ))}
+      {names.length > SHOWN && (
+        <li className="list-none text-muted-foreground">
+          {t("more", { count: names.length - SHOWN })}
+        </li>
+      )}
     </ul>
   );
 }
@@ -59,6 +68,12 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
           fixes.push({
             label: t("document.toHours"),
             href: href(detailsPath(businessId, "hours")),
+          });
+        }
+        if (gate.items.includes("document_too_large")) {
+          fixes.push({
+            label: t("document.toDetails"),
+            href: href(detailsPath(businessId)),
           });
         }
         break;

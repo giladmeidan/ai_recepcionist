@@ -1,6 +1,8 @@
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { Badge, Card } from "@aibos/ui";
 import type { ChangeRow } from "../api/snapshots";
+import { ScrollBox } from "./facts-table";
+import { useLanguageNames } from "./language-names";
 
 // What the draft changes from the live version (T307), row by row as `snapshots/changes.py` computes them: the kind,
 // the item and its field, the value before and the value after. Before the first publish there is nothing to compare,
@@ -8,24 +10,39 @@ import type { ChangeRow } from "../api/snapshots";
 
 const KIND_TONE = { added: "success", removed: "danger", changed: "warning" } as const;
 // The fields whose value is a code the screen can word; free text is never looked up.
-const CODED = ["is_closed", "price_kind", "reply_length"];
+const CODED = ["is_closed", "price_kind", "reply_length", "action"];
+const BRACKET = /^([^[]+)\[(.+?)\](?:\.(.+))?$/;
 
 function useWords() {
   const t = useTranslations("Publish.changes");
   const facts = useTranslations("Playground.facts");
+  const categories = useTranslations("Categories");
+  const format = useFormatter();
+  const languageNames = useLanguageNames();
   // A key the catalogue does not have is shown as it is (a section or a field of a newer API), never dropped.
-  const section = (name: string) => {
-    const key = `sections.${name.replaceAll(".", "_")}` as Parameters<typeof t>[0];
-    return t.has(key) ? t(key) : name;
+  const known = (group: string, name: string) => {
+    const key = `${group}.${name.replaceAll(".", "_")}` as Parameters<typeof t>[0];
+    return t.has(key) ? t(key) : null;
   };
+  const section = (name: string) => known("sections", name) ?? name;
+  // `handoff_rules[complaint].action`: the list's name, the element's own key, then what of it changed.
   const field = (name: string) => {
-    const key = `fields.${name.replaceAll(".", "_")}` as Parameters<typeof t>[0];
-    return t.has(key) ? t(key) : name;
+    const found = BRACKET.exec(name);
+    if (found === null) return known("fields", name) ?? name;
+    const [, list, key, rest] = found;
+    const head = `${known("fields", list ?? "") ?? list} · ${known("keys", key ?? "") ?? key}`;
+    return rest === undefined ? head : `${head}: ${known("fields", rest) ?? rest}`;
   };
-  // The item of a weekday or of a policy is a code; of the rest it is the entry's own name.
+  // The item of a weekday, of a date or of a policy is a code or an ISO date; of the rest it is the entry's name.
   const item = (sectionName: string, value: string) => {
     if (sectionName === "hours.weekly" && facts.has(`days.${value}` as never)) {
       return facts(`days.${value}` as never);
+    }
+    if (sectionName === "hours.dates" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return format.dateTime(new Date(`${value}T00:00:00Z`), {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      });
     }
     if (sectionName === "policies" && facts.has(`topics.${value}` as never)) {
       return facts(`topics.${value}` as never);
@@ -33,19 +50,28 @@ function useWords() {
     return value;
   };
   const value = (name: string, raw: string | null) => {
-    if (raw === null) return null;
+    if (raw === null || raw === "") return null;
+    const last = name.split(".").pop() ?? name;
     const key = `values.${raw}` as Parameters<typeof t>[0];
-    return CODED.includes(name) && t.has(key) ? t(key) : raw;
+    if (CODED.includes(last) && t.has(key)) return t(key);
+    if (last === "topic" && facts.has(`topics.${raw}` as never))
+      return facts(`topics.${raw}` as never);
+    if (name === "category" && categories.has(raw as never)) return categories(raw as never);
+    if (name === "languages") return languageNames(raw.split(", "));
+    return raw;
   };
   return { section, field, item, value };
 }
 
 function Value({ text }: { text: string | null }) {
   const t = useTranslations("Publish.changes");
-  return text === null || text === "" ? (
-    <span aria-label={t("empty")} className="text-muted-foreground">
-      {t("empty")}
-    </span>
+  return text === null ? (
+    <>
+      <span aria-hidden className="text-muted-foreground">
+        {t("empty")}
+      </span>
+      <span className="sr-only">{t("noValue")}</span>
+    </>
   ) : (
     <bdi className="wrap-anywhere">{text}</bdi>
   );
@@ -61,6 +87,19 @@ export function PublishChanges({
 }) {
   const t = useTranslations("Publish.changes");
   const words = useWords();
+  const rows = changes?.rows ?? [];
+  const where = (row: ChangeRow) => (
+    <>
+      <span className="text-muted-foreground">{words.section(row.section)}</span>
+      {row.item != null && (
+        <>
+          {" · "}
+          <bdi className="font-medium">{words.item(row.section, row.item)}</bdi>
+        </>
+      )}
+      <span className="block font-medium">{words.field(row.field)}</span>
+    </>
+  );
   return (
     <section aria-labelledby="publish-changes">
       <Card className="p-0">
@@ -68,62 +107,80 @@ export function PublishChanges({
           <h2 id="publish-changes" className="text-h3">
             {liveVersion === null ? t("firstTitle") : t("title", { version: liveVersion })}
           </h2>
-          {changes !== null && changes.rows.length > 0 && (
-            <p className="text-small text-muted-foreground">
-              {t("count", { count: changes.rows.length })}
-            </p>
+          {rows.length > 0 && (
+            <p className="text-small text-muted-foreground">{t("count", { count: rows.length })}</p>
           )}
         </div>
         {changes === null ? (
           <p className="border-t px-5 py-4 text-sm">{t("first")}</p>
-        ) : changes.rows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <p className="border-t px-5 py-4 text-sm">{t("none", { version: liveVersion ?? 0 })}</p>
         ) : (
-          <div className="relative overflow-x-auto border-t">
-            <table className="w-full min-w-136 text-sm">
-              <thead>
-                <tr className="text-start text-small text-muted-foreground">
-                  <th scope="col" className="px-5 py-2 text-start font-medium">
-                    {t("kind")}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-start font-medium">
-                    {t("item")}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-start font-medium">
-                    {t("before")}
-                  </th>
-                  <th scope="col" className="px-5 py-2 text-start font-medium">
-                    {t("after")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {changes.rows.map((row, index) => (
-                  <tr key={index} data-kind={row.kind} className="border-t align-top">
-                    <td className="px-5 py-3">
-                      <Badge tone={KIND_TONE[row.kind]}>{t(`kinds.${row.kind}`)}</Badge>
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className="text-muted-foreground">{words.section(row.section)}</span>
-                      {row.item != null && (
-                        <>
-                          {" · "}
-                          <bdi className="font-medium">{words.item(row.section, row.item)}</bdi>
-                        </>
-                      )}
-                      <span className="block font-medium">{words.field(row.field)}</span>
-                    </td>
-                    <td className="px-3 py-3">
+          <>
+            {/* A phone: one card a change, the value before and after under each other. */}
+            <ul className="border-t sm:hidden">
+              {rows.map((row, index) => (
+                <li
+                  key={index}
+                  data-kind={row.kind}
+                  className="flex flex-col gap-2 border-t px-5 py-3 first:border-t-0"
+                >
+                  <div className="flex items-start gap-2">
+                    <Badge tone={KIND_TONE[row.kind]}>{t(`kinds.${row.kind}`)}</Badge>
+                    <div className="min-w-0 text-sm">{where(row)}</div>
+                  </div>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                    <dt className="text-muted-foreground">{t("before")}</dt>
+                    <dd>
                       <Value text={words.value(row.field, row.before ?? null)} />
-                    </td>
-                    <td className="px-5 py-3">
+                    </dd>
+                    <dt className="text-muted-foreground">{t("after")}</dt>
+                    <dd>
                       <Value text={words.value(row.field, row.after ?? null)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </dd>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block">
+              <ScrollBox labelledBy="publish-changes">
+                <table className="w-full min-w-136 text-sm">
+                  <thead>
+                    <tr className="text-start text-small text-muted-foreground">
+                      <th scope="col" className="px-5 py-2 text-start font-medium">
+                        {t("kind")}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-start font-medium">
+                        {t("item")}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-start font-medium">
+                        {t("before")}
+                      </th>
+                      <th scope="col" className="px-5 py-2 text-start font-medium">
+                        {t("after")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row, index) => (
+                      <tr key={index} data-kind={row.kind} className="border-t align-top">
+                        <td className="px-5 py-3">
+                          <Badge tone={KIND_TONE[row.kind]}>{t(`kinds.${row.kind}`)}</Badge>
+                        </td>
+                        <td className="px-3 py-3">{where(row)}</td>
+                        <td className="px-3 py-3">
+                          <Value text={words.value(row.field, row.before ?? null)} />
+                        </td>
+                        <td className="px-5 py-3">
+                          <Value text={words.value(row.field, row.after ?? null)} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ScrollBox>
+            </div>
+          </>
         )}
       </Card>
     </section>

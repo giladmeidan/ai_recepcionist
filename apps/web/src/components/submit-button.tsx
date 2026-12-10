@@ -25,6 +25,7 @@ export function SubmitButton({
   value,
   disabled = false,
   endIcon,
+  describedBy,
   ref,
 }: {
   label: string;
@@ -37,6 +38,8 @@ export function SubmitButton({
   value?: string;
   disabled?: boolean;
   endIcon?: React.ReactNode;
+  // The id of the text that says why it is disabled (T307).
+  describedBy?: string;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending: running, data } = useFormStatus();
@@ -57,6 +60,7 @@ export function SubmitButton({
       value={value}
       disabled={running || disabled}
       aria-label={accessibleName}
+      aria-describedby={describedBy}
       // T216: busy while it runs, so it keeps its full colour like the kit's loading button.
       aria-busy={pending || undefined}
     >

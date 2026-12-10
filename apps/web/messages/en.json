@@ -490,7 +490,8 @@
         "no_weekly_hours": "Fill in the opening hours of at least one day.",
         "document_too_large": "There is too much text for one version. Shorten service descriptions, answers to common questions or policies.",
         "toServices": "Go to services",
-        "toHours": "Go to opening hours"
+        "toHours": "Go to opening hours",
+        "toDetails": "To the business brain"
       },
       "critical_facts": {
         "title": "Every critical fact is filled in",
@@ -507,7 +508,8 @@
         "title": "Handoff rules are set",
         "hint": "It is not set when the receptionist hands over to a person:",
         "toSettings": "Go to Receptionist settings"
-      }
+      },
+      "more": "{count, plural, one {and one more item} other {and # more items}}"
     },
     "changes": {
       "title": "What changes from version {version}",
@@ -569,7 +571,8 @@
         "languages": "Languages",
         "topics_to_avoid": "Topics to avoid",
         "handoff_rules": "Handoff rules",
-        "topic": "Topic"
+        "topic": "Topic",
+        "action": "Action"
       },
       "values": {
         "true": "Yes",
@@ -579,7 +582,16 @@
         "on_consultation": "After consultation",
         "short": "Short",
         "balanced": "Balanced",
-        "detailed": "Detailed"
+        "detailed": "Detailed",
+        "hand_off": "Hand to a person",
+        "take_message": "Take a message"
+      },
+      "noValue": "No value",
+      "keys": {
+        "asks_for_person": "A customer asks for a person",
+        "complaint": "A customer is angry or complains",
+        "unknown_answer": "A question the data does not answer",
+        "booking_failed": "The appointment could not be booked"
       }
     },
     "action": {
@@ -591,8 +603,7 @@
       "pending": "Publishing…",
       "blocked": "This can't be published until every condition passes.",
       "nothing": "There is nothing to publish.",
-      "try": "Try the receptionist",
-      "tryFirst": "It is worth trying the receptionist in a test chat before you publish."
+      "try": "Try the receptionist"
     },
     "result": {
       "done": "Version {version} is published. The receptionist answers from it now.",
@@ -627,7 +638,8 @@
       "gone": "That version was not found.",
       "forbidden": "Only the owner of the business can restore versions.",
       "unavailable": "The service is unavailable right now, and the restore may not have finished. Try again in a moment.",
-      "error": "We couldn't restore. Try again."
+      "error": "We couldn't restore. Try again.",
+      "byLabel": "Published by"
     }
   },
   "DetailsForm": {
@@ -788,7 +800,7 @@
     "receptionist": "Receptionist",
     "empty": "You haven't started a chat yet. Pick a version and start a new chat.",
     "neverPublished": "No version has been published yet, so the receptionist has no details to answer from.",
-    "neverPublishedLink": "To publish, on the Business Brain page",
+    "neverPublishedLink": "To the Publish page",
     "composerLabel": "Your message, as a customer",
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
     "send": "Send",

@@ -116,34 +116,43 @@ export function PublishPanel({
                   {t("action.text", { version: nextVersion })}
                 </p>
                 {unchanged ? (
-                  <p className="text-sm">{t("action.nothing")}</p>
+                  <p id="publish-why" className="text-sm">
+                    {t("action.nothing")}
+                  </p>
                 ) : (
                   <Checkbox
                     checked={ticked}
                     disabled={!ready}
                     onChange={(event) => setApproved(event.target.checked ? approval : null)}
-                    className="items-start"
+                    className="items-start justify-start"
                   >
                     <span className="min-w-0">
                       {t(first ? "action.firstConfirm" : "action.confirm")}
                     </span>
                   </Checkbox>
                 )}
-                {!ready && <p className="text-sm text-destructive">{t("action.blocked")}</p>}
+                {!ready && (
+                  <p id="publish-why" className="text-sm text-muted-foreground">
+                    {t("action.blocked")}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <SubmitButton
                     ref={button}
                     label={t("action.submit", { version: nextVersion })}
                     pendingLabel={t("action.pending")}
                     disabled={!publishEnabled({ mayPublish, ready, unchanged, approval, approved })}
+                    describedBy={!ready || unchanged ? "publish-why" : undefined}
                   />
-                  <a
-                    href={playgroundHref}
-                    className={cn(buttonVariants({ variant: "secondary" }))}
-                    title={t("action.tryFirst")}
-                  >
-                    {t("action.try")}
-                  </a>
+                  {/* A test chat answers from the live version: before a first publish there is none. */}
+                  {liveVersion !== null && (
+                    <a
+                      href={playgroundHref}
+                      className={cn(buttonVariants({ variant: "secondary" }))}
+                    >
+                      {t("action.try")}
+                    </a>
+                  )}
                 </div>
               </>
             )}

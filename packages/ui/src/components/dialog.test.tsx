@@ -88,6 +88,23 @@ describe("ConfirmDialog", () => {
     expect(cancel).toContain('data-autofocus=""');
   });
 
+  it("focusCancel starts the focus on cancel and keeps the confirm primary", () => {
+    const html = renderToStaticMarkup(
+      <ConfirmDialog
+        open={false}
+        onCancel={noop}
+        onConfirm={noop}
+        title="Restore?"
+        confirmLabel="Restore"
+        cancelLabel="Not now"
+        focusCancel
+      />,
+    );
+    const [cancel, confirm] = buttons(html);
+    expect(cancel).toContain('data-autofocus=""');
+    expect(confirm).toContain('data-variant="primary"');
+  });
+
   it("while the action runs the confirm spins and neither can be pressed", () => {
     const [cancel, confirm] = buttons(render("primary", true));
     expect(confirm).toContain('aria-busy="true"');

@@ -121,6 +121,64 @@ def test_dated_days_are_matched_by_date_and_a_list_of_words_is_one_text() -> Non
     ]
 
 
+def test_an_added_or_removed_day_or_policy_does_not_repeat_its_key_as_a_row() -> None:
+    """The row's item says the weekday, the date or the topic: no row is about it."""
+    before, draft = live(), copy.deepcopy(live())
+    draft["hours"]["weekly"].append(
+        {"id": "w2", "source": "owner", "day": "monday", "is_closed": True}
+    )
+    draft["hours"]["dates"] = [
+        {"id": "d1", "source": "owner", "date": "2027-04-22", "is_closed": True}
+    ]
+    draft["policies"] = [
+        {"id": "p1", "source": "owner", "topic": "parking", "statement": "Free"}
+    ]
+    assert rows(before, draft) == [
+        ("added", "hours.weekly", "monday", "is_closed", None, "true"),
+        ("added", "hours.dates", "2027-04-22", "is_closed", None, "true"),
+        ("added", "policies", "parking", "statement", None, "Free"),
+    ]
+    assert rows(draft, before) == [
+        ("removed", "hours.weekly", "monday", "is_closed", "true", None),
+        ("removed", "hours.dates", "2027-04-22", "is_closed", "true", None),
+        ("removed", "policies", "parking", "statement", "Free", None),
+    ]
+
+
+def test_a_list_of_objects_is_one_row_per_element_keyed_never_a_python_repr() -> None:
+    """The handoff rules of T301: a list of `{condition, action}` objects."""
+    before, draft = live(), copy.deepcopy(live())
+    before["preferences"]["handoff_rules"] = [
+        {"condition": "complaint", "action": "hand_off"},
+        {"condition": "booking_failed", "action": "hand_off"},
+    ]
+    draft["preferences"]["handoff_rules"] = [
+        {"condition": "booking_failed", "action": "take_message"},
+        {"condition": "complaint", "action": "hand_off"},
+        {"condition": "unknown_answer", "action": "hand_off"},
+    ]
+    found = rows(before, draft)
+    assert found == [
+        (
+            "changed",
+            "preferences",
+            None,
+            "handoff_rules[booking_failed].action",
+            "hand_off",
+            "take_message",
+        ),
+        (
+            "added",
+            "preferences",
+            None,
+            "handoff_rules[unknown_answer].action",
+            None,
+            "hand_off",
+        ),
+    ]
+    assert not any("{" in str(v) or "[{" in str(v) for row in found for v in row)
+
+
 def test_a_one_row_section_that_appears_is_all_its_fields_added() -> None:
     before = live()
     del before["preferences"]

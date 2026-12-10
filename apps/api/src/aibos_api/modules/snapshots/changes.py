@@ -14,7 +14,11 @@ never heard of is still compared. The rules are the same everywhere:
   field by field; a section that appears or disappears is all its fields added or
   removed;
 - a nested value is flattened to a dotted field (`price.amount`); a list of words is
-  one text, joined with a comma; every value is shown as text (`true`, `180.00`).
+  one text, joined with a comma; every value is shown as text (`true`, `180.00`);
+- a list of objects (the receptionist's `handoff_rules`) is one row per element, named
+  by its own key (`condition`, else `name`, `question`, `id`, else its place):
+  `handoff_rules[complaint].action`. A rule that is replaced by another is one added and
+  one removed, a rule whose action changed is one changed row. Never a Python repr.
 
 `item` names the entry for a person (its name, question, topic, weekday or date) and is
 None for a one-row section. Nothing here reads the database; the values are Brain text
@@ -30,8 +34,10 @@ from pydantic import BaseModel, ConfigDict
 _KEYS = ("day", "date", "id")
 _NAMES = ("name", "question", "topic", "day", "date")
 # Fields that tell a person nothing: an id never (a day deleted and typed in again has
-# another one), a source only when the whole entry is added or removed.
-_QUIET = {"source"}
+# another one); a source, and the fields that already name the entry (its day, date or
+# topic: the row's item says it), only when the whole entry is added or removed.
+_QUIET = {"source", "day", "date", "topic"}
+_ELEMENT_KEYS = ("condition", "name", "question", "id")
 
 
 class ChangeKind(StrEnum):
@@ -70,12 +76,34 @@ def _text(value: Any) -> str | None:
     return str(value)
 
 
+def _element_key(element: Mapping[str, Any], place: int) -> str:
+    for name in _ELEMENT_KEYS:
+        if element.get(name) is not None:
+            return str(element[name])
+    return str(place)
+
+
+def _names_its_element(name: str, old: str | None, new: str | None) -> bool:
+    """`handoff_rules[complaint].condition` says what its own bracket says."""
+    if "[" not in name:
+        return False
+    key = name.split("[", 1)[1].split("].", 1)[0]
+    return name.rsplit(".", 1)[-1] in _ELEMENT_KEYS and (old or new) == key
+
+
 def _flat(value: Mapping[str, Any], prefix: str = "") -> dict[str, str | None]:
     found: dict[str, str | None] = {}
     for name, inner in value.items():
         path = f"{prefix}{name}"
         if isinstance(inner, Mapping):
             found.update(_flat(inner, f"{path}."))
+        elif (
+            isinstance(inner, list)
+            and inner
+            and all(isinstance(e, Mapping) for e in inner)
+        ):
+            for place, element in enumerate(inner):
+                found.update(_flat(element, f"{path}[{_element_key(element, place)}]."))
         else:
             found[path] = _text(inner)
     return found
@@ -109,14 +137,29 @@ def _fields(
     was, now = _flat(before or {}), _flat(after or {})
     rows: list[Change] = []
     for name in [*was, *(n for n in now if n not in was)]:
-        if name == "id" or (quiet and name in _QUIET):
+        if name.rsplit(".", 1)[-1] == "id" or (quiet and name in _QUIET):
             continue
         old, new = was.get(name), now.get(name)
-        if old == new:
+        if old == new or _names_its_element(name, old, new):
             continue
+        row_kind = kind
+        if "[" in name and kind == ChangeKind.CHANGED:
+            # A rule of a list that is only in one of the two versions.
+            row_kind = (
+                ChangeKind.ADDED
+                if old is None
+                else ChangeKind.REMOVED
+                if new is None
+                else kind
+            )
         rows.append(
             Change(
-                kind=kind, section=section, item=item, field=name, before=old, after=new
+                kind=row_kind,
+                section=section,
+                item=item,
+                field=name,
+                before=old,
+                after=new,
             )
         )
     return rows
