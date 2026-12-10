@@ -15,7 +15,7 @@ import httpx
 import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.core.errors import AppError
-from aibos_api.modules.audit.service import record
+from aibos_api.modules.audit.service import read_state_moves, record
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.nones import NoneTarget, read_nones
 from aibos_api.modules.onboarding import sessions as onboarding_sessions
@@ -1010,13 +1010,16 @@ async def test_a_reader_cannot_pass_or_open_anything(
 
 
 async def test_the_moves_a_view_lists_are_this_businesses_only_with_codes_only(
-    http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers
+    http: httpx.AsyncClient,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
 ) -> None:
     """T224: `InterviewView.moves` reads the audit events through the member's session
     (Row-Level Security): the chapter of each `state_moved`, never its other keys; an
     event of before chapters names the chapter its state is (`discovery`: none)."""
     mine = Salon(http, throwaway, auth_users[0], "owner")
-    other = Salon(http, throwaway, auth_users[0], "owner")
+    other = Salon(http, throwaway, auth_users[1], "owner")
     for each in (mine, other):
         in_chapter(each, Chapter.SOURCES)
     await mine.call("POST", MOVE, move(Chapter.SOURCES, Chapter.BUSINESS), ok=200)
@@ -1040,3 +1043,89 @@ async def test_the_moves_a_view_lists_are_this_businesses_only_with_codes_only(
     assert all(set(m) == {"at", "chapter"} for m in view["moves"])
     theirs = (await other.call("GET", "/onboarding/messages", ok=200)).json()
     assert [m["chapter"] for m in theirs["moves"]] == ["business"]
+    # Row-Level Security decides: a stranger (the other owner) reads none of mine.
+    async with scope(sessions, other.user.id) as stranger:
+        assert await read_state_moves(stranger, mine.id) == []
+    # a payload that is not a code (an event written by hand) is read as no chapter
+    mine.target.sql(
+        "insert into public.audit_events (business_id, actor_user_id, action, "
+        "target_type, target_id, payload) values "
+        f"('{mine.id}', null, 'onboarding.state_moved', 'onboarding_session', "
+        f"'{mine.id}', jsonb_build_object('chapter', 'Not A Code!', "
+        "'requirement', 'Bad Id!'))"
+    )
+    async with scope(sessions, mine.user.id) as member:
+        last = (await read_state_moves(member, mine.id))[-1]
+    assert (last.chapter, last.requirement) == (None, None)
+
+
+async def test_a_view_lists_the_last_two_hundred_moves_only(
+    http: httpx.AsyncClient,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+) -> None:
+    """The read is capped (T224 review S2): the newest 200, oldest first."""
+    salon = Salon(http, throwaway, auth_users[0], "owner")
+    in_chapter(salon, Chapter.BUSINESS)
+    salon.target.sql(
+        "insert into public.audit_events (business_id, actor_user_id, action, "
+        "target_type, target_id, payload, created_at) "
+        f"select '{salon.id}', null, 'onboarding.state_moved', 'onboarding_session', "
+        f"'{salon.id}', jsonb_build_object('chapter', 'hours'), "
+        "now() - make_interval(secs => 300 - g) from generate_series(1, 250) g"
+    )
+    async with scope(sessions, salon.user.id) as member:
+        moves = await read_state_moves(member, salon.id)
+    assert len(moves) == 200
+    assert [m.at for m in moves] == sorted(m.at for m in moves)
+
+
+async def test_passing_rides_only_on_a_move_forward(salon: Salon) -> None:
+    """T224 review R2/Q3: passing is for "ממשיכים", which goes forward. A move back, or
+    one that stays in the chapter (opening a requirement), refuses it: a 422, nothing
+    written, also when the same id is the requirement being opened."""
+    in_chapter(salon, Chapter.POLICIES)
+    before = written(salon)
+    for body in (
+        move(Chapter.POLICIES, Chapter.BUSINESS, passing=["policies.pets"]),
+        move(
+            Chapter.POLICIES,
+            Chapter.POLICIES,
+            requirement="policies.pets",
+            passing=["policies.pets"],
+        ),
+    ):
+        answer = await salon.call("POST", MOVE, body)
+        assert answer.status_code == 422, answer.text
+    # staying with no requirement to open is no move at all
+    stays = move(Chapter.POLICIES, Chapter.POLICIES, passing=["policies.pets"])
+    assert refused(await salon.call("POST", MOVE, stays)) == (
+        409,
+        "state_move_refused",
+        [([], "not_allowed")],
+    )
+    assert written(salon) == before
+
+
+async def test_passing_what_is_already_answered_passes_nothing_of_it(
+    salon: Salon,
+) -> None:
+    """A tab that is behind sends an id answered meanwhile: it is left out (under the
+    row lock), the rest is passed, and one `onboarding.passed` is written for it."""
+    in_chapter(salon, Chapter.POLICIES)
+    await salon.call(
+        "PUT",
+        "/brain/policies",
+        {"policies": [{"topic": "walk_ins", "statement": "ללא תור"}]},
+        ok=200,
+    )
+    body = move(
+        Chapter.POLICIES,
+        Chapter.REVIEW,
+        passing=["policies.walk_ins", "policies.pets"],
+    )
+    done = (await salon.call("POST", MOVE, body, ok=200)).json()
+    assert done["passed"] == ["policies.pets"]
+    passed_events = [e for e in salon.events() if e[0] == "onboarding.passed"]
+    assert passed_events == [("onboarding.passed", {"requirement": "policies.pets"})]

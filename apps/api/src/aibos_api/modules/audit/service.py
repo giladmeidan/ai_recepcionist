@@ -193,12 +193,17 @@ class StateMoveEvent:
     requirement: str | None
 
 
+# The newest `MAX_MOVES` events, oldest first: the chat needs which chapter each recent
+# turn was in, and a session that moved back and forth for years must not grow a read.
+MAX_MOVES = 200
 _SELECT_MOVES = (
-    "select created_at, payload ->> 'to' as to_state, "
+    "select created_at, to_state, chapter, requirement from ("
+    "select created_at, id, payload ->> 'to' as to_state, "
     "payload ->> 'chapter' as chapter, payload ->> 'requirement' as requirement "
     "from public.audit_events "
     "where business_id = :business_id and action = :action "
-    "order by created_at, id"
+    "order by created_at desc, id desc limit :limit"
+    ") newest order by created_at, id"
 )
 
 
@@ -210,16 +215,17 @@ def _code(value: object) -> str | None:
 async def read_state_moves(
     session: AsyncSession, business_id: uuid.UUID
 ) -> list[StateMoveEvent]:
-    """This business's `onboarding.state_moved` events, oldest first, with codes only
-    (T224: the chat's chapters and the requirement a move opened). Read in the
-    caller's session, so Row-Level Security decides: a member sees their own business's
-    events, a stranger none. `authenticated` already holds SELECT on `audit_events`
-    under the membership policy; nothing is granted for this."""
+    """This business's newest `onboarding.state_moved` events (`MAX_MOVES`), oldest
+    first, with codes only (T224: the chat's chapters and the requirement a move
+    opened). Read in the caller's session, so Row-Level Security decides: a member
+    sees their own business's events, a stranger none. `authenticated` already holds
+    SELECT on `audit_events` under the membership policy; nothing is granted."""
     found = await session.execute(
         text(_SELECT_MOVES),
         {
             "business_id": business_id,
             "action": AuditAction.ONBOARDING_STATE_MOVED.value,
+            "limit": MAX_MOVES,
         },
     )
     return [

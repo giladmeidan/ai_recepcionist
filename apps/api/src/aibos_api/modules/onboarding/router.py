@@ -66,7 +66,10 @@ from aibos_api.modules.onboarding.sessions import (
     Skip,
     SourcesAnswer,
 )
-from aibos_api.modules.onboarding.status import OnboardingStatus
+from aibos_api.modules.onboarding.status import (
+    OnboardingStatus,
+    read_coverage,
+)
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
 
@@ -115,9 +118,17 @@ async def move_onboarding_state(
     """Move the setup from the chapter the caller saw to another. A `requirement`
     (asked by the chapter moved to) opens first there and leaves `skipped` and
     `passed`; `passing` (optional requirements of the chapter moved from) are passed in
-    the same transaction. A requirement outside its chapter, a critical or a settings
-    one in `passing`: 422, nothing written."""
-    return await sessions.move_chapter(session, business_id, data)
+    the same transaction, on a move forward only, and only those the chapter still asks.
+    A requirement outside its chapter, a critical or a settings one in `passing`, or
+    `passing` on a move that does not go forward: 422, nothing written."""
+
+    async def still_asked(_: OnboardingSession) -> frozenset[str]:
+        # Still missing (and not hidden): one put off with "לא עכשיו" is, one answered
+        # meanwhile is not.
+        found = await read_coverage(session, business_id)
+        return frozenset(found.candidates)
+
+    return await sessions.move_chapter(session, business_id, data, still_asked)
 
 
 @router.post(

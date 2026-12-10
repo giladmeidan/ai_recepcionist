@@ -26,6 +26,7 @@ The interview's turn never writes it.
 
 import datetime
 import uuid
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -257,13 +258,24 @@ async def _locked(
     return row
 
 
+# What the chapter still asks, read after the row is locked: the caller (the route)
+# builds it from the coverage, which `sessions` may not import.
+ToAsk = Callable[[OnboardingSession], Awaitable[frozenset[str]]]
+
+
 async def move_chapter(
-    session: AsyncSession, business_id: uuid.UUID, move: ChapterMove
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    move: ChapterMove,
+    to_ask: ToAsk | None = None,
 ) -> OnboardingSession:
     """Move the session from `move.from_chapter` to `move.to_chapter`, or refuse
     (`StateMoveRefused` 409, a `requirement` or `passing` outside the chapter 422;
-    nothing written). The move changes the state too when the chapters are in
-    different ones. One transaction: the chapter, the state, what was passed
+    nothing written). `passing` rides only on a move forward ("ממשיכים"): on a move
+    back or one that stays, a 422; and with `to_ask` it keeps only the ids the chapter
+    still asks (one answered meanwhile is left out). The move changes the state too
+    when the chapters are in different ones. One transaction: the chapter, the state,
+    what was passed
     (`onboarding.passed` for each, new ones only) and the requirement opened (out of
     `skipped` and `passed`), then `onboarding.state_moved`. Owner and administrator."""
     await require_role(session, business_id, WRITERS)
@@ -275,9 +287,17 @@ async def move_chapter(
         raise StateMoveRefused(MoveRefusal.NOT_ALLOWED)
     _check_riders(move)
     before = await _locked(session, business_id, move.from_chapter)
-    gone = {*move.passing, *([move.requirement] if move.requirement else [])}
+    passing = list(dict.fromkeys(move.passing))
+    if passing:
+        path = chapters.sequence(before["has_sources"], with_later=True)
+        if path.index(move.to_chapter) <= path.index(move.from_chapter):
+            raise _unprocessable("Questions are passed only on a move forward.")
+        if to_ask is not None:
+            asked = await to_ask(_session_of(before))
+            passing = [p for p in passing if p in asked]
+    gone = {*passing, *([move.requirement] if move.requirement else [])}
     passed = [p for p in before["passed"] if p != move.requirement]
-    added = [p for p in dict.fromkeys(move.passing) if p not in passed]
+    added = [p for p in passing if p not in passed]
     moved = await session.execute(
         text(
             "update public.onboarding_sessions set chapter = :chapter, "
