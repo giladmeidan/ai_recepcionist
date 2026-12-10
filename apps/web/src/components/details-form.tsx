@@ -89,7 +89,7 @@ export function DetailsForm({
   const [state, formAction, pending] = useActionState(save, START);
   const { element, button } = useAnswerFocus(state);
   const refused = state.status === "refused" ? state : null;
-  const Fields = Custom ?? FIELDS[form];
+  const Fields = Custom ?? FIELDS[form as keyof typeof FIELDS];
   const { carried, unsaved, onChange } = useUnsaved({
     off: !Custom,
     form: element,

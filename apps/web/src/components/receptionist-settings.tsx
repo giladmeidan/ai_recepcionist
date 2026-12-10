@@ -6,6 +6,7 @@ import type { Review } from "../business/load";
 import { openSuggestions } from "../business/receptionist-view";
 import { storedValues } from "../business/details-forms";
 import { DetailsForm } from "./details-form";
+import { ConfigurationForm, type Calendar } from "./receptionist-configuration";
 import type { Details } from "./details-section";
 import { ReceptionistFields } from "./receptionist-fields";
 import { ReceptionistProfile } from "./receptionist-profile";
@@ -20,11 +21,14 @@ export function ReceptionistSettings({
   review,
   defaults,
   approved,
+  calendar = "none",
 }: {
   details: Details;
   review: Review | null;
   defaults: PreferenceDefaults | null;
   approved: boolean;
+  // What is behind booking (T301): no calendar is connected to a business yet, so the page says so until step 2.
+  calendar?: Calendar;
 }) {
   const t = useTranslations("Receptionist");
   const { business, brain, live } = details;
@@ -44,6 +48,12 @@ export function ReceptionistSettings({
         open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
         approved={approved && edits}
         reviewFailed={review === null}
+      />
+      <ConfigurationForm
+        businessId={business.id}
+        stored={storedValues("configuration", brain)!}
+        readOnly={!edits}
+        calendar={calendar}
       />
       <DetailsForm
         form="preferences"

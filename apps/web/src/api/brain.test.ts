@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const empty = { services: [], employees: [], faqs: [], hours: [], policies: [] };
-const brain = { business_id: ID, ...empty, location: null, preferences: null };
+const brain = { business_id: ID, ...empty, location: null, preferences: null, configuration: null };
 const summary = {
   version: 3,
   created_at: "2026-12-03T10:00:00Z",

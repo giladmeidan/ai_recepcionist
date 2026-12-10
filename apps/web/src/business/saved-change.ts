@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { readProposals, type BrainChange } from "../api/proposals";
-import type { EntryKind } from "./entries";
+import type { ChangeKind } from "./entries";
 import { UUID_PATTERN } from "./id";
 import { APPROVED_COOKIE, SAVED_COOKIE } from "./saved-cookie";
 
@@ -9,7 +9,7 @@ import { APPROVED_COOKIE, SAVED_COOKIE } from "./saved-cookie";
 // does not name it, so the last changes are read before and after.
 
 // What was saved: the kind, and for one entry of a list which one (`added`: a new one, whose id is not known).
-export type Saved = { kind: EntryKind; entry?: { id: string } | "added" };
+export type Saved = { kind: ChangeKind; entry?: { id: string } | "added" };
 
 // The one change that is new since `before`, is this person's and is of what was saved; null when there is none
 // or it is not certain. So a save that changed nothing offers nothing, what somebody else saved at the same

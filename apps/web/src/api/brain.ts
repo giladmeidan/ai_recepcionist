@@ -26,6 +26,7 @@ type SectionBodies = {
   location: Schemas["LocationData"];
   preferences: Schemas["PreferencesData"];
   "weekly-hours": Schemas["WeeklyHoursData"];
+  configuration: Schemas["ConfigurationData"];
   policies: Schemas["PoliciesData"];
 };
 export type BrainList = keyof ListBodies;
@@ -61,9 +62,11 @@ function toBrain(value: unknown, businessId: string): Brain | null {
   if (![services, employees, faqs, hours, policies].every(Array.isArray)) return null;
   const location = value.location ?? null;
   const preferences = value.preferences ?? null;
+  const configuration = value.configuration ?? null;
   if (location !== null && !(isRecord(location) && typeof location.city === "string")) return null;
   if (preferences !== null && !isRecord(preferences)) return null;
-  return { ...value, location, preferences } as Brain;
+  if (configuration !== null && !isRecord(configuration)) return null;
+  return { ...value, location, preferences, configuration } as Brain;
 }
 
 function toLiveVersion(value: unknown): LiveVersion | null {

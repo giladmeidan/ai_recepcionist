@@ -121,10 +121,10 @@ describe("a section", () => {
       ["faqs", await draw(NewEntryPage, "faqs")],
       ["dates", await draw(NewEntryPage, "hours")],
     ];
-    // The preferences' form is drawn by the receptionist's settings, and checked there.
+    // The preferences' and the configuration's forms are drawn by the receptionist's settings, and checked there.
     expect(drawn.map(([name]) => name).sort()).toEqual(
       Object.keys(FORMS)
-        .filter((name) => name !== "preferences")
+        .filter((name) => name !== "preferences" && name !== "configuration")
         .sort(),
     );
     for (const [name, out] of drawn) {

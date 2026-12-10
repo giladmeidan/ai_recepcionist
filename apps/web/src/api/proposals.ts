@@ -26,7 +26,7 @@ export type EditedEntry = {
   policy: { kind: "policy"; body: Schemas["PolicyData"] };
   faq: { kind: "faq"; body: Schemas["FaqData"] };
   preferences: { kind: "preferences"; body: Schemas["PreferencesData"] };
-}[Schemas["EntryKind"]];
+}[Schemas["ReviewKind"]];
 
 // Why a decision was not made, and nothing written: it was already decided (`decided`), the entry is not what
 // the person was shown (`changed`), or as it is it is not a whole entry (`incomplete`).

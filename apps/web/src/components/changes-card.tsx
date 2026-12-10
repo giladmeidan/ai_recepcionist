@@ -25,12 +25,18 @@ function ChangeText({
 }) {
   const t = useTranslations("Changes");
   const details = useTranslations("Details");
+  const receptionist = useTranslations("Receptionist");
   const format = useFormatter();
   // The contact and the preferences are named by their section.
-  const named = change.kind !== "location" && change.kind !== "preferences";
+  const named =
+    change.kind !== "location" && change.kind !== "preferences" && change.kind !== "configuration";
   return (
     <>
-      <p className="text-sm font-medium">{details(`sections.${SECTION_OF[change.kind]}.title`)}</p>
+      <p className="text-sm font-medium">
+        {change.kind === "configuration"
+          ? receptionist("configuration.changeTitle")
+          : details(`sections.${SECTION_OF[change.kind]}.title`)}
+      </p>
       {WHAT.map((what) => {
         const of = names.filter((_, index) => change.entries[index]!.what === what);
         if (of.length === 0) return null;

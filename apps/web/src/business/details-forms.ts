@@ -6,6 +6,12 @@
 // Every value of a form is text (`FormValues`), so what was typed can come back after a refused save.
 import type { components } from "@aibos/api-contracts";
 import type { Brain, BrainList, BrainWrite, ListBodies } from "../api/brain";
+import {
+  configurationBody,
+  configurationValues,
+  RULES_FIELD,
+  SWITCHES,
+} from "./receptionist-configuration";
 import type { Section } from "./sections";
 
 type Schemas = components["schemas"];
@@ -200,6 +206,12 @@ export const FORMS = {
       },
     }),
   },
+  // What the receptionist may do (T301): its own form on the receptionist's screen, one Save, one change.
+  configuration: {
+    section: "preferences",
+    fields: [...SWITCHES, "outside_hours", RULES_FIELD],
+    write: (v) => ({ method: "PUT", section: "configuration", body: configurationBody(v) }),
+  },
 } satisfies Record<string, Form>;
 
 export type FormName = keyof typeof FORMS;
@@ -251,7 +263,7 @@ export const dayValues = (day: Schemas["HoursData"] | undefined, prefix = ""): F
   );
 
 // The forms of one entry: all but the two that hold a set.
-export type EntryForm = Exclude<FormName, "week" | "policies">;
+export type EntryForm = Exclude<FormName, "week" | "policies" | "configuration">;
 
 // One entry, as its form starts with it. `row` is undefined for a new one.
 export function entryValues(name: EntryForm, row: object | null | undefined): FormValues {
@@ -289,6 +301,8 @@ export function storedValues(
       return entryValues(name, brain.location);
     case "preferences":
       return entryValues(name, brain.preferences);
+    case "configuration":
+      return configurationValues(brain.configuration);
     case "policies": {
       const stored = new Map(brain.policies.map(({ topic, statement }) => [topic, statement]));
       return Object.fromEntries(POLICY_TOPICS.map((topic) => [topic, stored.get(topic) ?? ""]));
