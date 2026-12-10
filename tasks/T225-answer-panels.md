@@ -108,7 +108,7 @@ injection and hedge cases, baseline) · `ux-reviewer` (`ui`: fieldset, keyboard,
 None blocks: P1, P12 and the Hebrew are the owner's to change later; P1–P12 the orchestrator's to approve now.
 ### Owner approval
 Needed: `schema` (two nullable columns, no backfill), within the owner's standing approval of 2026-12-10 for T224/T225 (spec-bound briefs, migrations that only add columns, Hebrew
-as drafts, Haiku only) · Given on: — (the orchestrator confirms). Paid runs wait for the orchestrator's go after the fix pass.
+as drafts, Haiku only) · Given on: 2026-12-10, by the orchestrator under the owner's standing approval (two nullable columns, no backfill, within spec §5). Paid runs wait for the orchestrator's go after the fix pass.
 
 ---
 
