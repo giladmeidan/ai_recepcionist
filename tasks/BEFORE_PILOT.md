@@ -122,6 +122,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   A handoff in a chat with no phone number must not promise that the team will get back to the customer; the
   baseline's handoff chats do (T108)
 
+- **Phase 2 security pass** `security` · *(1) before the pilot, or whoever next touches `sources/router.py`; (2) T316's brief; (3) with T043*
+
+  The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) minor: uploading the same bytes again
+  skips the daily cap (`sources/router.py:304`), but when that source is failed or stalled it calls `queue_again`, a new paid
+  reading: refuse over the daily cap first, as the website route does (`router.py:451`), with a test (at the cap, the same bytes
+  of a failed source get 429 and no job). (2) Interview turns share the receptionist's turn pool (`core/turns.py:33`): the T316
+  brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) `proposals_insert_job` does not limit `kind`; add
+  `kind not in ('preferences','location')` when T043 lands.
+
 - **Phase 1 security pass, chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 
   The whole-phase review at 473c57a (no blocker, no major). (1) `phone_in_texts` (`tools/validation.py`) builds candidates from

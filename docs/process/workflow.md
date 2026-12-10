@@ -161,6 +161,9 @@ next month goes to [gotchas.md](gotchas.md).
   - What does not wait: a hole that lets one business reach another's data, loses data, or lets someone
     in without signing in. That is fixed now.
 - A `spike` task is time-boxed, ends in a decision written into an ADR, and its code is thrown away unless the brief says otherwise.
+- **The owner sees a screen before deeper work builds on it** (Phase 2 retro: the setup screen was rebuilt in three tasks after
+  the phase was judged). A task that adds an owner-facing screen shows it to the owner (a canvas sketch, or the first build behind
+  `make start`) before a later task in the phase builds on that screen; the owner's changes go into the next brief, not a rework row.
 
 ## Working in parallel
 
@@ -346,6 +349,10 @@ compares against these numbers.
 | Lines merged | product 15,000 · tests 48,000 · task files, handoff and evidence 63,000 |
 | Reviews | about 90 blockers and majors, in 34 of 50 task files; about 480 minors |
 | CI run | 3 min at the start, 9 to 10 min at the end |
+
+Phase 2, measured on 2026-12-10 from `gh` (first commit on the branch to merge, wall clock; retro in `tasks/T212-judge-and-demo.md`):
+median task 124 min over 22 tasks (the seven planned rows 245 min, the owner's additions 75 min); planned rows about 60% of the time,
+no hardening rows; about 2 blockers and 67 majors; CI 14.4 min median (`isolation-e2e` and `integration-rest` the long legs).
 
 Reviews earned their time, so both tracks keep them. The separate verifier clearly rejected one task
 that we could find, so it stays only where a mistake is expensive. The accepted cost of this process is

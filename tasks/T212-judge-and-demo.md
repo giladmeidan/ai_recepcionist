@@ -298,3 +298,38 @@ Every step looked as written after the fixes above. Two things a real user would
   T209's name-matching model re-triggered on the first real salon (owner Q3). Taken out: page attribution (now gated, owner Q2).
 - Docs, rules or skills changed: gotchas gain two lines (mypy on `tests/integration` only in `make integration`; a port shared across
   `asyncio.run` calls); the runbook corrected by the rehearsal. For the owner: the facts tab shows no source for the owner's own words (T213's choice) — exit criterion 4.
+
+## Phase 2 retro — written by the orchestrator (2026-12-10)
+
+**The owner's verdict (2026-12-10):** "demo went well, i have some stuff to fix but not for now." Phase 2 is closed.
+Q4 / D8: the recommendation, so `knowledge_facts` (BB-3) stays in Later. The owner's fixes are not listed yet; they become
+board rows when the owner names them, not before.
+
+**The phase-wide security pass** (`security-reviewer`, 2026-12-10, over 0007116f..main): no blocker, no major; ready for Phase 3.
+One minor (a re-upload of a failed document starts a new paid reading past the daily cap) and two notes went to `BEFORE_PILOT.md`,
+"Phase 2 security pass". The screens were reviewed in T212 (`ux-reviewer`) and T221. Held and probed: the crawler's address
+guard (22 addresses), upload caps and DOCX parsing, RLS on the six new tables, verbatim-quote checks on model output, sign-in redirects.
+
+**What the owner sent back during the phase** (all built): a calmer "מוח עסקי" (T213), sign-in by code and Google (T214, T215),
+the redesign (T216–T221), "אתם" as the source of the owner's words (T222), the receptionist settings screen (T226, T227) and the
+setup UX series (T223–T225). Lesson: the setup screen was rebuilt in three tasks *after* the phase's tasks were judged, once the
+owner used it. Rule for Phase 3: every owner-facing screen gets the owner's look (a canvas sketch or the first build behind
+`make start`) before its deeper tasks build on it — written into `docs/process/workflow.md`, "Sizing and slicing".
+
+**How fast it went** (measured from `gh`: first commit on the branch to merge, wall clock, not agent time):
+
+| | Phase 0 | Phase 2 |
+|---|---|---|
+| Median task | 84 min (first agent to merge) | 124 min over 22 tasks; the seven planned rows 245 min, the 15 owner additions 75 min |
+| Planned rows' share | 17 h of 59 h (29%) | about 39 h of 65 h (60%); no hardening or follow-up rows |
+| Review findings | about 90 blockers and majors | about 2 blockers and 67 majors in 22 task files, one review round each |
+| CI run (pull request, green) | 3.6 min after T096 | median 14.4 min: `isolation-e2e` 13.2, `integration-rest` 11.1, the other legs under 5 |
+
+**What slowed agents down or caused rework**
+- CI is four times slower than after T096: the two long legs carry the Phase 2 integration and e2e tests. Proposed to the owner as
+  an Upgrades row (split the two legs again, as T096 did); not started without the owner's word.
+- Infra reruns: a Docker Hub rate limit and the flaky `test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made` (HANDOFF,
+  known issues). The flaky test stays listed until a task touches extraction.
+- The large tasks (T201, T203, T206: 17,000–21,000 lines added each, mostly tests and cassettes) took 7 to 12 hours; the review
+  majors cluster there (T206 16, T203 8, T207 9). Phase 3's booking and WhatsApp rows are of that kind: `plan-phase` keeps each to
+  one thing the owner can try, and the brief names its tests before building.
