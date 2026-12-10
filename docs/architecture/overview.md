@@ -92,7 +92,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | onboarding | Setup session, states, chapters (`sessions.py`, `states.py`, `chapters.py`: `created → sources → discovery → review → ready`; the stored `chapter` agrees with the state; a chapter move is a compare-and-set that carries questions passed (`onboarding.passed`, forward only) and a requirement opened, read back from `audit_events`; the sources step writes `has_sources`); readiness (`status.py`); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, said to the owner's path, inferred to suggestions (ADR-025); answer panels (T225: the catalog's per-requirement `panel`, the model's `Asked.panel` checked by `panels.py`, stored on the reply row, drawn from `question.py`'s `OpenQuestion.panel`; a panel's answer is plain text through the same path) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
-| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (Phase 2) | identity, audit, snapshots (read), integrations |
+| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
@@ -198,7 +198,9 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 1. The model requests `check_availability` for a service and date range.
 2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,
    and returns open slots.
-3. The customer picks a slot; the model requests `create_booking` with an idempotency key.
+3. The customer picks a slot; the model requests `create_booking`. Code makes the idempotency key
+   from (conversation, service, start), never the model, and no database transaction is open
+   while the calendar is called (steps 4 and 5; ADR-030).
 4. `tools` validates the slot again against snapshot rules and live free/busy.
 5. It calls `CalendarPort` to create the event; on timeout or conflict it records the failure,
    returns no success, and the receptionist offers other times or takes a message.

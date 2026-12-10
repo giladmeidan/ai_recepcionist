@@ -16,8 +16,14 @@ passes is a success: the same idempotency key in this conversation gives back th
 call's row and writes nothing; otherwise the tool's row, the `succeeded` invocation and
 the audit event are written.
 
-AUDIT. `message.taken` and `handoff.requested` carry the tool, its version and for a
-handoff the reason code. Never a name, a phone or a text.
+AUDIT. `message.taken`, `handoff.requested` and (T301) `lead.captured` carry the tool,
+its version and for a handoff the reason code, for a lead the service id. Never a name,
+a phone or a text.
+
+T301. `capture_lead` runs here like the first two (it needs no calendar). The two tools
+that reach a calendar cannot run in one transaction around a call that may take seconds:
+`booking.execute_calendar_tool` runs them in three steps and uses this module's `refuse`
+and `invocation` for the refusal rows.
 """
 
 import hashlib
