@@ -1,0 +1,116 @@
+# T307 — Publish through the gates and roll back
+
+| | |
+|---|---|
+| Phase | 3 — Receptionist that books, on WhatsApp |
+| Track | `full` |
+| Tags | `security` `ui` |
+| Depends on | Phase 2. Builds beside T301 now; merges after T301 (Q2) |
+| Branch | `task/T307-publish-gates` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+On a new "פרסום" screen the owner sees each release gate as the server computes it, what changes from the live version and the history with who published; she ticks "קראתי את השינויים ואני מאשר/ת" and publishes exactly what she saw, or restores an earlier version. Serves exit criteria 1 (publish with no developer help) and 7 (publishing versioned, rollback works); product plan 12.4 and 8.3; ADR-025 D6: the critical-facts warning becomes a gate. **No migration.**
+
+### Decisions in this brief (the reviewers hold the build to them)
+- **D1 The draft is the compiled Brain named by its content hash, never stored** (ADR-005 note). The publish view returns the hash; publish takes `approved_hash` and compiles again under the publish lock: another hash is 409 `publish_refused` with detail type `draft_changed`, nothing written. Takes in BEFORE_PILOT "Publishing what the owner saw" (publish part only; "Stale saves of the Brain" stays).
+- **D2 Gates are an ordered server-side list** in `snapshots/gates.py`: a closed `GateId`, one pure check per gate over inputs read in the service, a result `{id, passed, items}` of codes and ids (never Brain text). The same function feeds the view and the refusal, after the lock. T307's gates: `document` (today's `publish_blockers`: no services, no weekly hours, too long), `critical_facts`, `critical_conflicts`, `handoff`. T303, T306 and T318 each add one member and one check.
+- **D3 Where the conflict gate is read:** `snapshots` may import `proposals (read)`, one new file `proposals/reads.py` (open suggestions, moved out of `review.py`, which imports them back; and the conflicting ones: replaces a known value or disagrees with another, T209's cards). A new contract lets `snapshots` reach no other file of `proposals`; `reads.py` imports none of `owner.py`, `review.py`, `brain/writes.py` (the `owner-path` contract follows chains: `receptionist` and later the worker reach `snapshots`). Graph stays acyclic. Overview §3 row and §5(c) change. Rejected: reading it in `onboarding` (publish would live in setup); a gate registry wired in `app.py` (no user yet; T306's and T318's modules sit above `snapshots`, so their briefs decide how their check is passed in).
+- **D4 A critical conflict** is a conflicting suggestion about a field a critical requirement reads: `field` checks that field; `weekday_known` that day; `every_service_priced` a price; `has_policy` that topic. `has_service`, `has_employee`, `has_faq` and useful requirements never block. The mapping is exhaustive over the catalog's `Check` (a new check fails a unit test until mapped).
+- **D5 `critical_facts`** = coverage's `missing_critical` (missing or waiting) is empty; `critical_by_none` passes, listed apart (Q1). **`handoff`** = the draft's handoff rules have a value. On rebase onto T301 it reads T301's typed handoff rules; what "set" means then follows T301's brief.
+- **D6 Rollback is never gated** (the way back from a bad publish) and needs a confirm. **D7** History shows "you" or "another member" (`published_by` = the caller); no names or emails (WS-6).
+
+### In scope
+- API (`snapshots` router): `GET .../snapshots/publish` (any member): draft hash, next version, live summary, unchanged, gates, changes from live (null before the first publish), history (`published_by_you`). `POST .../snapshots` body `{approved_hash}` (64 lowercase hex, else 422). `POST .../snapshots/rollback` `{version}` (owner). Owner-only publish and rollback, `not_found` for strangers: as today.
+- Changes: `snapshots/changes.py`, pure, over two parsed documents of any schema version: entries keyed by `id`, weekdays by `day`, dated days by `date`, one-row sections field by field; added, removed, changed with before and after.
+- Screen `/businesses/<id>/publish` (sidebar "פרסום", last of its group), after the canvas: header; "תנאים לפרסום" with a summary and each gate (עבר / not passed) with its items and a link to fix (setup agent, "מוח עסקי" waiting or conflicts, "הגדרות מזכירה" at the field); "מה משתנה מגרסה N" (סוג, פריט, לפני, אחרי); "היסטוריית גרסאות" (version, live or replaced, date, by, "שחזור" in a `ConfirmDialog`); the publish card (in-flight conversations stay on their version, the checkbox, "פרסום גרסה N", disabled until every gate passes, the box is ticked and something changed). After publishing: a link to "שיחת ניסיון".
+- The publish buttons on "מוח עסקי" and in setup's פרסום chapter become links to "פרסום"; the warning box and its code go. Dashboard: the setup card's publish link goes to "פרסום"; it no longer says "ההקמה הושלמה" beside a readiness under 100% (T212 ux minor).
+- Every publish caller moves to the hash: `scripts/demo_salon.py` (a refusal names the gates), test helpers. Docs: overview, ADR-005 and ADR-025 dated notes, design README "Publish as built", runbooks `setup-agent.md`, `demo-phase-2.md`.
+
+### Out of scope
+- Gates for calendar, simulation and WhatsApp health (T303, T306, T318); the canvas's "חיבורים", "סימולציות חובה", "גרסה קודמת זמינה לשחזור" rows, "חזרה לסימולציה", "שיחת בדיקה קודם" (the playground runs published versions only), "השוואה" between any two versions, the sidebar's version status.
+- A stored draft or draft status, names on the history, a gate on rollback, an unpublished-changes banner on "מוח עסקי", stale saves of the Brain.
+
+### Steps (each a commit, `make verify` green; see Q2 for `test_demo_salon`)
+1. API: gates, `reads.py`, contracts, changes, the three routes, history; test helpers that complete the critical facts and publish with the hash; every caller moved; `make contracts`.
+2. Screen, sidebar, the two links, dashboard; component tests.
+3. e2e, docs, demo script; screenshots; the owner looks behind `make start` (sizing rule).
+4. Rebase on T301: the handoff gate on its typed rules, its v2 sections in changes with labels, its new publish calls on the helpers.
+
+### Acceptance criteria (U unit · I integration · T isolation · C component · E e2e · V verifier · O owner)
+1. Each gate fails and passes on its own: a critical requirement missing or only waiting (`critical_facts`, items name it); one said none passes and is listed apart; a website price that replaces a service's price, two suggestions with different Sunday hours, or a cancellation-policy disagreement block `critical_conflicts`; a conflict about the salon's email or a service description does not; no handoff rules, or handoff rules said none, block `handoff`. (U, I)
+2. Publish with every gate passed and the hash from the view creates the next version, moves the pointer and writes `snapshot.published` in one transaction; the same hash again answers `created: false`. (I)
+3. Refused, nothing written (no snapshot, pointer or audit row): a hash other than the draft's (an edit after the view: `draft_changed`); any gate failing at publish time, though the view passed (one detail per failed gate, codes only); a malformed or missing hash (422). (I)
+4. Roles: admin and viewer read the view (no publish or restore control on screen) and get 403 on publish and rollback; a stranger gets 404 on all three; rollback to another business's or an unknown version is 404; every new route is in the isolation matrix. (I, T, C)
+5. Changes: a changed Friday closing time, a new service with its price and duration, a removed FAQ and a changed reply length show as rows with before and after; nothing changed says so and disables publish; the first publish says it is the first version. (U, C, E)
+6. History lists versions newest first with live, replaced, date and "you"; restoring v1 from v3 moves the pointer, writes `snapshot.rolled_back`, leaves open conversations on their version and the next publish is v4; the dialog ignores Escape while busy (T216 entry). (I, E)
+7. The publish button stays disabled until the box is ticked and every gate passed; each failing gate links to where it is fixed; after publishing the page shows the new live version and a link to "שיחת ניסיון". (C, E)
+8. "מוח עסקי", the setup's פרסום chapter and the dashboard link to "פרסום" and publish nothing themselves; the dashboard never says "ההקמה הושלמה" under 100%. (C, E)
+9. `make imports` passes with the new contract; a test import of `review.py` or `owner.py` from `snapshots` fails it. (U)
+10. `make demo-salon`, `make demo-versions` and `make demo` publish and roll back as before; after `make demo-proposals` a publish is refused and names the conflicts. (I, V)
+11. Hebrew RTL and English, 390 and 1280 px, keyboard only; every string from messages; screenshots in `tasks/evidence/T307/`. (V) The owner tries the screen behind `make start`. (O)
+
+### Files likely touched
+- API: `apps/api/src/aibos_api/modules/snapshots/{service,router,gates,changes}.py`, `apps/api/src/aibos_api/modules/proposals/{reads,review}.py`, `pyproject.toml` (contracts), `apps/api/tests/{test_publish_gates,test_snapshot_changes,test_snapshot_versions,test_import_boundaries}.py`.
+- Tests: `tests/support/publishable.py` (new), `tests/integration/{test_snapshots,test_publish_view,test_brain_routes,test_owner_changes,test_demo_salon,test_receptionist_routes}.py`, `tests/tenant-isolation/test_isolation_matrix.py`, `tests/e2e/{publish.spec.ts,details.spec.ts,setup.spec.ts,suggestions.spec.ts,receptionist-settings.spec.ts,support/chat.ts}`.
+- Web: `apps/web/src/app/[locale]/businesses/[id]/publish/page{,.test}.tsx`, `apps/web/src/components/{publish-screen,publish-gates,publish-changes,version-history}.tsx` (new), `publish-form.tsx` (removed), `details-overview.tsx`, `setup-chapter-parts.tsx`, `sidebar-items.tsx`, `app-sidebar.test.tsx`, `business-dashboard.tsx`, `apps/web/src/app/[locale]/businesses/[id]/{page,dashboard.test}.tsx`, `apps/web/src/business/{publish-action,rollback-action}{,.test}.ts`, `apps/web/src/api/{snapshots,brain}.ts`, `apps/web/src/setup/view.ts`, the tests of details, suggestions, setup page and setup screen that render the old form, `apps/web/messages/{he,en}.json`.
+- Generated and docs: `packages/api-contracts/*`, `scripts/demo_salon.py`, `docs/architecture/overview.md`, `docs/decisions/ADR-005-*.md`, `ADR-025-*.md`, `docs/design/README.md`, `docs/runbooks/{setup-agent,demo-phase-2}.md`.
+- **Shared with T301 at merge:** messages, `packages/api-contracts` (regenerate), the isolation matrix's route rows, publish helpers T301 adds, `overview.md` (other rows). Not touched: `snapshots/{document,compiler,json_schema}.py`, `brain/*`, migrations.
+
+### Tests
+- Unit: each gate's check; D4's mapping and its exhaustiveness; changes (keys, first version, unknown section, a v1 document against one with an extra section); hash format.
+- Integration: AC 1–4, 6, 10, the lock (a publish waiting on another re-checks gates and hash). Isolation: the three routes. Component: every state of the screen (never published, unchanged, blocked, ready, viewer, refused, changed, unavailable). e2e: the journey (complete, publish v1, change a price, publish v2, restore v1), a blocked gate's link, a stale draft, the busy dialog.
+
+### Review panel
+- `reviewer`: always. `security-reviewer`: tagged `security`; publish authorization, the hash binding, a new import edge into `proposals`.
+- `qa-reviewer`: tagged `security`; every refusal must have a test that writes nothing. `ux-reviewer`: full track `ui`; a new owner screen in RTL.
+
+### Risks, invariants and what to read first
+- Invariants 2, 3 (routes and RLS), 6 (no update path: rollback moves the pointer only), 7, 13 (audit in the same transaction), 14 (strings); the module graph acyclic and `owner-path` unbroken.
+- Every test that publishes needs a complete Brain now: use the helper, never a bypass flag in `publish`. The `document` gate wraps `publish_blockers`, which stays in T301's `document.py`.
+- Read: product plan 8.3, 12.4; ADR-005, ADR-022 decision 7, ADR-024, ADR-025; overview §3, §5(c), §6; `docs/design/README.md` and `docs/design/screens/Publish.dc.html`; T209's brief (conflict cards); `docs/process/testing.md`.
+
+### Questions for the owner
+1. **A critical item you said there is none of** (no phone): does it pass the gate? *Recommended: yes, listed apart as "אמרתם שאין"* (ADR-025 left this to T307). Work proceeds on it.
+2. **The demo salon cannot pass:** "תוספות שיער" has no price on purpose (a safety eval case and two cassettes rely on it), so `make demo-salon` is refused once the gate blocks. *Recommended: T301 gives it the price kind "בייעוץ" and moves that case, as it re-records the receptionist's cassettes anyway; T307 merges after T301 (costs no time: T303, T306, T318 follow T301).* Until then `test_demo_salon` is the one expected red on this branch.
+
+### Owner approval
+Needed (`security`) · Given on: 2026-12-10, "Yes, approve both": the brief as written, Q1 and Q2 on their recommendations (T307 merges after T301).
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
