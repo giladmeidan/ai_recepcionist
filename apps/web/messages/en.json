@@ -1126,7 +1126,18 @@
       "cancellation": {
         "hint": "Until when can a customer cancel or move an appointment?",
         "why": "Customers ask before they cancel, and the receptionist must answer exactly.",
-        "label": "Cancellations"
+        "label": "Cancellations",
+        "panel": {
+          "none": {
+            "label": "No cancellation policy",
+            "sentence": "No cancellation policy"
+          },
+          "some": {
+            "label": "Cancel up to a set time",
+            "detail": "Hours before the appointment",
+            "sentence": "Cancellation up to {value} hours before the appointment"
+          }
+        }
       },
       "late_arrival": {
         "hint": "What happens when a customer is late?",
@@ -1141,22 +1152,71 @@
       "deposit": {
         "hint": "Do you take a deposit to hold an appointment? If so, how much?",
         "why": "The receptionist needs to know whether to ask for payment in advance.",
-        "label": "Deposit"
+        "label": "Deposit",
+        "panel": {
+          "none": {
+            "label": "No deposit",
+            "sentence": "No deposit"
+          },
+          "some": {
+            "label": "We take a deposit",
+            "detail": "Deposit amount",
+            "sentence": "Deposit {value} ₪"
+          }
+        }
       },
       "payment_methods": {
         "hint": "How can customers pay?",
         "why": "Customers ask whether they can pay by card, by app or in cash.",
-        "label": "Payment methods"
+        "label": "Payment methods",
+        "panel": {
+          "cash": {
+            "label": "Cash"
+          },
+          "credit": {
+            "label": "Credit card"
+          },
+          "bit": {
+            "label": "Bit"
+          },
+          "paybox": {
+            "label": "PayBox"
+          },
+          "transfer": {
+            "label": "Bank transfer"
+          },
+          "sentence": "Payment methods: {list}"
+        }
       },
       "children": {
         "hint": "Do you take children? Is there a minimum age or anything to know?",
         "why": "Parents ask before they book for a child.",
-        "label": "Children"
+        "label": "Children",
+        "panel": {
+          "yes": {
+            "label": "Children welcome",
+            "sentence": "We also take children"
+          },
+          "no": {
+            "label": "No children",
+            "sentence": "We do not take children"
+          }
+        }
       },
       "walk_ins": {
         "hint": "Can customers come without an appointment?",
         "why": "Some customers want to drop in without booking.",
-        "label": "Walk-ins"
+        "label": "Walk-ins",
+        "panel": {
+          "yes": {
+            "label": "Walk-ins welcome",
+            "sentence": "Customers can come in without an appointment"
+          },
+          "no": {
+            "label": "Appointments only",
+            "sentence": "Customers come by appointment only"
+          }
+        }
       },
       "refunds": {
         "hint": "What is the policy when a customer is unhappy with a treatment?",
@@ -1166,12 +1226,32 @@
       "sensitivity_test": {
         "hint": "Is a sensitivity test needed before colour or other treatments?",
         "why": "Colour customers ask about it, and the answer matters.",
-        "label": "Sensitivity tests"
+        "label": "Sensitivity tests",
+        "panel": {
+          "yes": {
+            "label": "Yes",
+            "sentence": "We do a sensitivity test before colouring"
+          },
+          "no": {
+            "label": "No",
+            "sentence": "We do not do a sensitivity test before colouring"
+          }
+        }
       },
       "gift_vouchers": {
         "hint": "Do you sell gift vouchers?",
         "why": "Customers ask about gifts for holidays and birthdays.",
-        "label": "Gift vouchers"
+        "label": "Gift vouchers",
+        "panel": {
+          "yes": {
+            "label": "Yes",
+            "sentence": "We sell gift vouchers"
+          },
+          "no": {
+            "label": "No",
+            "sentence": "We do not sell gift vouchers"
+          }
+        }
       },
       "product_returns": {
         "hint": "Can a product bought from you be returned?",
@@ -1181,7 +1261,17 @@
       "pets": {
         "hint": "Can customers bring a dog or another pet?",
         "why": "Some customers come with their dog and ask first.",
-        "label": "Pets"
+        "label": "Pets",
+        "panel": {
+          "yes": {
+            "label": "Pets welcome",
+            "sentence": "Customers can bring a pet"
+          },
+          "no": {
+            "label": "No pets",
+            "sentence": "Customers cannot bring pets"
+          }
+        }
       }
     },
     "faqs": {

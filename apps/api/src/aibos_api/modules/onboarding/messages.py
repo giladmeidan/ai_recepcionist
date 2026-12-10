@@ -19,6 +19,7 @@ from `brain_nones` (gone: undone). The model's words never say it.
 """
 
 import datetime
+import json
 import unicodedata
 import uuid
 from collections.abc import Callable, Sequence
@@ -38,6 +39,7 @@ from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.onboarding.chapters import Chapter
+from aibos_api.modules.onboarding.prompts import PanelOut
 from aibos_api.modules.onboarding.question import (
     LastReply,
     OpenQuestion,
@@ -109,7 +111,10 @@ class InterviewTurn(_View):
     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
     so a screen can put what else happened meanwhile, a document read, in order with
-    it (T207); None for a turn made up in memory after a failure."""
+    it (T207); None for a turn made up in memory after a failure. `panel`: the answer
+    panel the reply's question carries, as code accepted it (T225); None when it asked
+    for none, or it was dropped (the drop's code stays on the row, never on a
+    screen)."""
 
     turn: int
     owner_text: str
@@ -123,6 +128,7 @@ class InterviewTurn(_View):
     suggestions: int = 0
     refused: int = 0
     at: datetime.datetime | None = None
+    panel: PanelOut | None = None
 
 
 class ChapterMoveView(_View):
@@ -160,6 +166,8 @@ class Row:
     refused: int
     failure_code: str | None
     fallback: str | None
+    panel: dict[str, Any] | None
+    panel_dropped: str | None
     age_seconds: float
     created_at: datetime.datetime
 
@@ -180,7 +188,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
     result = await session.execute(
         text(
             "select seq, turn, kind, message_key, body, asked, change_ids, none_ids, "
-            "suggestion_ids, refused, failure_code, fallback, "
+            "suggestion_ids, refused, failure_code, fallback, panel, panel_dropped, "
             "extract(epoch from (now() - created_at))::float8 as age, created_at "
             "from public.onboarding_messages where business_id = :b order by seq"
         ),
@@ -200,6 +208,8 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
             r.refused,
             r.failure_code,
             r.fallback,
+            r.panel,
+            r.panel_dropped,
             r.age,
             r.created_at,
         )
@@ -254,6 +264,11 @@ def _turn(
             else ("interrupted" if dead else None)
         ),
         fallback=ending.fallback if ending is not None else None,
+        panel=(
+            PanelOut.model_validate(ending.panel)
+            if ending is not None and ending.panel is not None
+            else None
+        ),
         suggestions=len(ending.suggestion_ids) if ending is not None else 0,
         refused=ending.refused if ending is not None else 0,
         at=(
@@ -399,14 +414,17 @@ async def _write(
     refused: int = 0,
     failure_code: str | None = None,
     fallback: str | None = None,
+    panel: PanelOut | None = None,
+    panel_dropped: str | None = None,
 ) -> None:
     await session.execute(
         text(
             "insert into public.onboarding_messages (business_id, seq, turn, kind, "
             "message_key, body, asked, change_ids, none_ids, suggestion_ids, refused, "
-            "failure_code, fallback) values (:b, :seq, :turn, :kind, :key, :body, "
-            ":asked, :change_ids, :none_ids, :suggestion_ids, :refused, "
-            ":failure_code, :fallback)"
+            "failure_code, fallback, panel, panel_dropped) values (:b, :seq, :turn, "
+            ":kind, :key, :body, :asked, :change_ids, :none_ids, :suggestion_ids, "
+            ":refused, :failure_code, :fallback, cast(:panel as jsonb), "
+            ":panel_dropped)"
         ),
         {
             "b": business_id,
@@ -422,6 +440,8 @@ async def _write(
             "refused": refused,
             "failure_code": failure_code,
             "fallback": fallback,
+            "panel": None if panel is None else json.dumps(panel.model_dump()),
+            "panel_dropped": panel_dropped,
         },
     )
 
@@ -505,6 +525,8 @@ class Ending:
     none_ids: tuple[uuid.UUID, ...] = ()
     suggestion_ids: tuple[uuid.UUID, ...] = ()
     refused: int = 0
+    panel: PanelOut | None = None
+    panel_dropped: str | None = None
 
 
 async def append_ending(
@@ -539,5 +561,7 @@ async def append_ending(
                 refused=min(ending.refused, 100),
                 failure_code=ending.failure_code,
                 fallback=ending.fallback,
+                panel=ending.panel,
+                panel_dropped=ending.panel_dropped,
             )
         return await read_turn(session, begun.business_id, begun.turn)

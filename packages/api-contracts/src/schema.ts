@@ -1658,7 +1658,9 @@ export interface components {
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
          *     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
          *     so a screen can put what else happened meanwhile, a document read, in order with
-         *     it (T207); None for a turn made up in memory after a failure.
+         *     it (T207); None for a turn made up in memory after a failure. `panel`: the answer
+         *     panel the reply's question carries, as code accepted it (T225); None when it asked
+         *     for none, or it was dropped (the drop's code stays on the row, never on a screen).
          */
         InterviewTurn: {
             /** Asked */
@@ -1681,6 +1683,7 @@ export interface components {
             nones: components["schemas"]["RecordedNone"][];
             /** Owner Text */
             owner_text: string;
+            panel?: components["schemas"]["PanelOut"] | null;
             /**
              * Refused
              * @default 0
@@ -1964,6 +1967,26 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** Undoable */
             undoable: boolean;
+        };
+        /**
+         * PanelOut
+         * @description The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
+         *     step 2), code checks it (`panels.accept`) and the accepted one is stored and
+         *     streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
+         *     and a bad value drops the panel, never the whole output. The ids are the catalog's;
+         *     only `extra_options` is the model's own text, and only for a `multi` panel.
+         */
+        PanelOut: {
+            /**
+             * Extra Options
+             * @description Extra options the line allows, or an empty list.
+             */
+            extra_options: string[];
+            /**
+             * Kind
+             * @description The kind of the candidate's panel, as its line says.
+             */
+            kind: string;
         };
         /** PartialEvent */
         PartialEvent: {

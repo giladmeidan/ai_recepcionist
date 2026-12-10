@@ -41,11 +41,17 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import run_turn
-from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
+from aibos_api.modules.onboarding.messages import (
+    Ending,
+    InterviewTurn,
+    append_ending,
+    begin_turn,
+)
 from aibos_api.modules.onboarding.prompts import (
     ASK_VERSION,
     EXTRACT_VERSION,
     TOPICS,
+    PanelOut,
 )
 from aibos_api.modules.proposals import owner
 
@@ -613,6 +619,44 @@ async def test_a_turn_has_the_time_it_ended_and_the_turns_are_in_that_order(
     times = [turn["at"] for turn in turns]
     assert len(times) == 2 and all(times)
     assert times == sorted(times)
+
+
+async def test_a_reply_keeps_the_accepted_panel_and_the_code_and_a_page_reads_it_back(
+    rig: Rig,
+) -> None:
+    """T225 step 1: the ending stores the panel code accepted (and why something was
+    dropped) on the reply row; the turn as stored, and the chat as a page reads it, have
+    the panel; a reply with none has none; nothing but the code of a drop is stored."""
+    await rig.begin()
+    panel = PanelOut(kind="multi", extra_options=["פייפאל"])
+    ends = []
+    for text, ending in (
+        (
+            "אחד",
+            Ending(
+                body="איך משלמים?",
+                asked="policies.payment_methods",
+                panel=panel,
+                panel_dropped="option_dropped",
+            ),
+        ),
+        ("שניים", Ending(body="עיר?", asked="location.city")),
+        ("שלושה", Ending(fallback="off_list", asked="location.city")),
+    ):
+        async with rig.scope()() as session:
+            begun = await begin_turn(session, rig.salon.id, uuid.uuid4(), text)
+        ends.append(await append_ending(rig.scope(), begun, ending))
+    assert [t.panel for t in ends] == [panel, None, None]
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert [t["panel"] for t in view["turns"]] == [
+        {"kind": "multi", "extra_options": ["פייפאל"]},
+        None,
+        None,
+    ]
+    assert rig.salon.target.sql(
+        "select coalesce(panel_dropped, '-') from public.onboarding_messages "
+        f"where business_id = '{rig.salon.id}' and kind = 'reply' order by seq"
+    ) == ["option_dropped", "-", "-"]
 
 
 async def test_one_turn_at_a_time(rig: Rig) -> None:

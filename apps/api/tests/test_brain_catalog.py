@@ -14,6 +14,8 @@ from aibos_api.modules.brain.catalog import (
     Catalog,
     Check,
     CheckIs,
+    PanelKind,
+    panel_keys,
     render_schema,
     salon_catalog,
     text_key_problems,
@@ -220,3 +222,169 @@ def test_a_text_key_missing_in_one_locale_names_the_id_and_the_locale() -> None:
             'key "Catalog.policies.pets.why" is missing in "en"'
         ),
     ]
+
+
+# --- answer panels (T225 criterion 1) -------------------------------------------
+
+YES_NO = ("yes", "no")
+EXPECTED_PANELS: dict[str, tuple[PanelKind, tuple[str, ...]]] = {
+    **{
+        f"hours.{day}": (PanelKind.WEEK, ())
+        for day in (
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+        )
+    },
+    "services.any": (PanelKind.SERVICES, ()),
+    "services.prices": (PanelKind.SERVICES, ()),
+    "services.durations": (PanelKind.SERVICES, ()),
+    "policies.deposit": (PanelKind.CHOICE_DETAIL, ("none", "some")),
+    "policies.cancellation": (PanelKind.CHOICE_DETAIL, ("none", "some")),
+    "policies.payment_methods": (
+        PanelKind.MULTI,
+        ("cash", "credit", "bit", "paybox", "transfer"),
+    ),
+    **{
+        f"policies.{topic}": (PanelKind.CHOICE, YES_NO)
+        for topic in (
+            "walk_ins",
+            "children",
+            "pets",
+            "gift_vouchers",
+            "sensitivity_test",
+        )
+    },
+}
+
+
+def test_the_salon_template_has_the_panels_of_the_brief_and_no_others() -> None:
+    found = {
+        r.id: (r.panel.kind, tuple(o.id for o in r.panel.options))
+        for r in salon_catalog().requirements
+        if r.panel is not None
+    }
+    assert found == EXPECTED_PANELS
+
+
+def test_the_two_detail_panels_and_the_payment_extras_are_as_the_brief_says() -> None:
+    catalog = salon_catalog()
+    deposit = catalog.requirement("policies.deposit").panel
+    cancellation = catalog.requirement("policies.cancellation").panel
+    payment = catalog.requirement("policies.payment_methods").panel
+    assert deposit is not None
+    assert cancellation is not None
+    assert payment is not None
+    assert [(o.id, o.detail) for o in deposit.options] == [
+        ("none", None),
+        ("some", "shekels"),
+    ]
+    assert [(o.id, o.detail) for o in cancellation.options] == [
+        ("none", None),
+        ("some", "hours"),
+    ]
+    assert payment.extras is True
+    assert not any(
+        r.panel.extras
+        for r in catalog.requirements
+        if r.panel is not None and r.id != "policies.payment_methods"
+    )
+
+
+def test_every_panel_key_is_in_both_locales_and_a_missing_one_names_it() -> None:
+    catalog = salon_catalog()
+    keys = {k for r in catalog.requirements for k in panel_keys(r)}
+    assert "Catalog.policies.deposit.panel.some.detail" in keys
+    assert "Catalog.policies.payment_methods.panel.sentence" in keys
+    assert "Catalog.policies.pets.panel.no.sentence" in keys
+    assert not any(k.startswith("Catalog.hours.") for k in keys)  # code's, not text
+    assert text_key_problems(catalog, MESSAGES) == []
+    messages = copy.deepcopy(MESSAGES)
+    del messages["en"]["Catalog"]["policies"]["deposit"]["panel"]["some"]["detail"]
+    assert text_key_problems(catalog, messages) == [
+        (
+            'requirement "policies.deposit": '
+            'key "Catalog.policies.deposit.panel.some.detail" is missing in "en"'
+        )
+    ]
+
+
+def with_panel(rid: str, panel: Json | None) -> Json:
+    data = raw()
+    requirement(data, rid)["panel"] = panel
+    return data
+
+
+def options(*ids: str, detail: str | None = None) -> list[Json]:
+    return [
+        {"id": i, **({"detail": detail} if detail and i == ids[-1] else {})}
+        for i in ids
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rid", "panel"),
+    [
+        # `week` is the only kind of an hours requirement, and always there
+        ("hours.sunday", None),
+        ("hours.sunday", {"kind": "services"}),
+        ("hours.sunday", {"kind": "choice", "options": options("yes", "no")}),
+        # `week` and `services` only where they belong, and with no options
+        ("policies.pets", {"kind": "week"}),
+        ("policies.pets", {"kind": "services"}),
+        ("location.city", {"kind": "services"}),
+        ("services.any", {"kind": "services", "options": options("a", "b")}),
+        ("hours.sunday", {"kind": "week", "extras": True}),
+        # choice: 2 to 5 options
+        ("policies.pets", {"kind": "choice", "options": options("yes")}),
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("a", "b", "c", "d", "e", "f")},
+        ),
+        # multi: options plus the 3 extras stay within 8
+        (
+            "policies.payment_methods",
+            {"kind": "multi", "extras": True, "options": options(*"abcdef")},
+        ),
+        ("policies.payment_methods", {"kind": "multi", "options": options("a")}),
+        # extras only on multi
+        (
+            "policies.pets",
+            {"kind": "choice", "extras": True, "options": options("yes", "no")},
+        ),
+        # at least one detail on choice_detail, and details only there
+        (
+            "policies.deposit",
+            {"kind": "choice_detail", "options": options("none", "some")},
+        ),
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("yes", "no", detail="hours")},
+        ),
+        # a detail is shekels or hours
+        (
+            "policies.deposit",
+            {
+                "kind": "choice_detail",
+                "options": options("none", "some", detail="text"),
+            },
+        ),
+        # option ids: well formed and unique
+        ("policies.pets", {"kind": "choice", "options": options("yes", "yes")}),
+        ("policies.pets", {"kind": "choice", "options": options("yes", "No")}),
+        # an unknown kind or key
+        ("policies.pets", {"kind": "dropdown", "options": options("yes", "no")}),
+        (
+            "policies.pets",
+            {"kind": "choice", "options": options("yes", "no"), "label": "x"},
+        ),
+    ],
+)
+def test_a_bad_panel_is_refused_naming_the_requirement(
+    rid: str, panel: Json | None
+) -> None:
+    assert rid in refused(with_panel(rid, panel))

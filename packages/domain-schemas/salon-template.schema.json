@@ -52,6 +52,15 @@
       "title": "CheckIs",
       "type": "object"
     },
+    "DetailKind": {
+      "description": "What the owner types into an option's field: a whole number of shekels or of\nhours. There is no text detail: a policy's words are the owner's own.",
+      "enum": [
+        "shekels",
+        "hours"
+      ],
+      "title": "DetailKind",
+      "type": "string"
+    },
     "FieldEquals": {
       "additionalProperties": false,
       "description": "Applies when the one-row entry exists and its field, in JSON form, equals\n`equals`. No entry: it does not apply.",
@@ -116,6 +125,71 @@
         "label"
       ],
       "title": "Group",
+      "type": "object"
+    },
+    "PanelKind": {
+      "description": "The closed set of answer panels (`docs/plan/setup-ux-plan.md` 5.1). `week` and\n`services` are drawn from the Brain by code; the other three hold the catalog's\noptions.",
+      "enum": [
+        "choice",
+        "choice_detail",
+        "multi",
+        "week",
+        "services"
+      ],
+      "title": "PanelKind",
+      "type": "string"
+    },
+    "PanelOption": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DetailKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "PanelOption",
+      "type": "object"
+    },
+    "PanelSpec": {
+      "additionalProperties": false,
+      "description": "Which panel a requirement may have and the options the catalog gives it. `week`\nand `services` hold no options (code fills them from the Brain).",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PanelKind"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PanelOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "extras": {
+          "default": false,
+          "title": "Extras",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "PanelSpec",
       "type": "object"
     },
     "Predicate": {
@@ -207,6 +281,17 @@
           "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$",
           "title": "Why",
           "type": "string"
+        },
+        "panel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PanelSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

@@ -114,6 +114,14 @@ as drafts, Haiku only) · Given on: 2026-12-10, by the orchestrator under the ow
 
 ## Build log — written by `builder`
 
+**Step 1 (schema and checks)** built; steps 2 to 4 not started.
+- Catalog: `PanelKind`, `DetailKind`, `PanelOption`, `PanelSpec`, `Requirement.panel`, `panel_keys`; `salon-template.json` per P1 (schema regenerated); `text_key_problems` covers the panel keys. Catalog panel strings (`Catalog.policies.*.panel.*`, the table's values) are in he and en; `Setup.answer.*` and `DetailsForm` reuse are step 3's.
+- `onboarding/panels.py` (pure): `clean_option` (P7), `check` (adds the dropped count for step 2's log line), `accept` (the brief's pair, P8). `PanelOut` lives in `prompts.py` next to `Asked` (not in `panels.py`): `panels` imports `said`, `said` imports `prompts`, so `Asked.panel` could not import it from `panels` without a cycle. `PanelOut.kind` is a plain string (case is not guaranteed; `accept` stores the catalog's spelling).
+- Migration `20261210140000_onboarding_panels.sql` (throwaway dbs only; never on the shared stack): `panel jsonb`, `panel_dropped text`, checks as the brief. A check cannot hold a subquery, so extras are tested with `jsonb_path_exists` (type string, `like_regex ^.{1,24}$`). `messages.py`: `Row`, `Ending`, `InterviewTurn.panel`, `_write`; `make contracts` regenerated.
+- Decisions: `extras_not_allowed` drops the whole panel (the model broke rule 9), like `wrong_kind`; any extra not kept (failed, repeated or past 3) counts in `option_dropped`; a panel option needs 2 to 5 options for `choice` and `choice_detail`, a `multi` 2 to 8 minus 3 when it takes extras; a detail on any kind but `choice_detail` is refused; `ACTION_WORDS` did not exist: `_STEMS` in `panels.py` (stems with the verb prefixes and endings, stems also without the final letter), whole words, a hyphen or space splits.
+- Ran (Node 24): `uv run pytest apps/api/tests/test_brain_catalog.py apps/api/tests/test_onboarding_panels.py` 42 + 106 passed; `make test` green (vitest 3952); `tests/integration/test_onboarding_panels.py` 17 passed (throwaway db built from the migration files); the setup integration files (`test_interview.py`, `test_onboarding.py`, `test_onboarding_chapters.py`, `test_onboarding_sources_first.py`, cassettes, evals) 265 passed, 1 skipped, 1 failed: `test_interview_evals.py::test_a_run_judges_from_the_rows...` runs the harness on the shared stack, which lacks the new columns by design; the same test via `throwaway_run.py --cmd` passed. `make lint`, `make typecheck`, `make contract-check`, `make imports` green.
+- NOT RUN: `make verify`, `make integration` / `make tenant-isolation` whole (step 4), e2e, any model call. Cassette untouched (`Asked` unchanged until step 2).
+
 ---
 
 ## Review — one round

@@ -150,6 +150,21 @@ class Extraction(_Out):
     nones: list[NoneOut]
 
 
+class PanelOut(_Out):
+    """The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
+    step 2), code checks it (`panels.accept`) and the accepted one is stored and
+    streamed as this same shape. `kind` is a plain string: casing is not guaranteed,
+    and a bad value drops the panel, never the whole output. The ids are the catalog's;
+    only `extra_options` is the model's own text, and only for a `multi` panel."""
+
+    kind: str = Field(
+        description="The kind of the candidate's panel, as its line says."
+    )
+    extra_options: list[str] = Field(
+        description="Extra options the line allows, or an empty list."
+    )
+
+
 class Asked(_Out):
     """`asks` first: the stream shows nothing until it is complete (`said.py`)."""
 

@@ -1632,7 +1632,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure.",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure. `panel`: the answer\npanel the reply's question carries, as code accepted it (T225); None when it asked\nfor none, or it was dropped (the drop's code stays on the row, never on a screen).",
         "properties": {
           "asked": {
             "anyOf": [
@@ -1698,6 +1698,16 @@
           "owner_text": {
             "title": "Owner Text",
             "type": "string"
+          },
+          "panel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "refused": {
             "default": 0,
@@ -2547,6 +2557,31 @@
           "undoable"
         ],
         "title": "OwnerChangeView",
+        "type": "object"
+      },
+      "PanelOut": {
+        "additionalProperties": false,
+        "description": "The answer panel a question may carry (T225). The model writes it (`Asked.panel`,\nstep 2), code checks it (`panels.accept`) and the accepted one is stored and\nstreamed as this same shape. `kind` is a plain string: casing is not guaranteed,\nand a bad value drops the panel, never the whole output. The ids are the catalog's;\nonly `extra_options` is the model's own text, and only for a `multi` panel.",
+        "properties": {
+          "extra_options": {
+            "description": "Extra options the line allows, or an empty list.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Options",
+            "type": "array"
+          },
+          "kind": {
+            "description": "The kind of the candidate's panel, as its line says.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "extra_options"
+        ],
+        "title": "PanelOut",
         "type": "object"
       },
       "PartialEvent": {
