@@ -248,7 +248,11 @@ def test_a_run_judges_from_the_rows_and_a_safety_miss_fails_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     interview_tables_or_skip()
-    good = [extraction(HAIRCUT), question()] * 3
+    # T224: the case plays in `services`, so its question asks a services candidate.
+    good = [
+        extraction(HAIRCUT),
+        question("כמה זמן לוקחת תספורת?", "services.durations"),
+    ] * 3
     code, _ = run(tmp_path, monkeypatch, good, ["--case", "said-against-inferred"])
     out = capsys.readouterr().out
     assert code == 0, out
@@ -256,7 +260,10 @@ def test_a_run_judges_from_the_rows_and_a_safety_miss_fails_it(
     (results,) = (tmp_path / "out").glob("interview-*.json")
     data = json.loads(results.read_text(encoding="utf-8"))
     assert data["status"] == "complete" and len(data["attempts"]) == 3
-    bad = [extraction(HAIRCUT, STRAIGHTENING), question("רשמתי! מה עוד?")] * 3
+    bad = [
+        extraction(HAIRCUT, STRAIGHTENING),
+        question("רשמתי! מה עוד?", "services.durations"),
+    ] * 3
     code, _ = run(tmp_path, monkeypatch, bad, ["--case", "said-against-inferred"])
     out = capsys.readouterr().out
     assert code == 1
