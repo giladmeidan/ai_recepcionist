@@ -152,6 +152,19 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   every role has it; on the dialog it lists three items then "ועוד N" and scrolls inside, so "סגירה" stays in view). The
   chapters that ask nothing (מקורות, בדיקה, פרסום) have no panel and no "N%" button, and בדיקה and פרסום put their agent
   line above their own card.
+- **Answer panels (T225, spec 5; no design draws them, the owner reviews the look):** under the open question, wherever
+  it is drawn, a `fieldset` named by the question (the name is for a screen reader; the bubble above shows it) holds
+  buttons or a short form instead of typing. Five kinds: `choice` (2 buttons, arrow keys move between them), `choice_detail`
+  (deposit, cancellation: "אין …" or "יש …", the second opens one number field with its unit, ₪ or hours), `multi` (payment
+  methods: the catalog's five toggles plus up to 3 names the agent added, drawn as text with `dir="auto"`, and "אישור"),
+  `week` (seven rows: open or closed, from and to as `type="time"` in 15-minute steps, "כמו ראשון"; filled from the Brain's weekday hours)
+  and `services` (rows of name, price ₪ and minutes, "+ עוד טיפול", at most 6; for prices and durations the rows are the
+  services that lack the value). Times and numbers are left to right inside RTL rows; controls are the kit's, 44 px at 375.
+  What a tap sends is one plain sentence in a fixed form ("מקדמה 50 ₪", "ראשון עד חמישי 09:00 עד 19:00, שישי 09:00 עד 13:00,
+  שבת סגור"), through the composer's own send, and it is the owner's bubble; a refusal ("המחיר של פן צריך להיות מספר
+  שלם") names the row, moves the focus there and sends nothing. Under it "או כתבו חופשי…" puts the cursor in the composer;
+  typing hides the panel until the field is empty; "לא עכשיו" stays in the composer row. No panel for an operator or a
+  viewer, while a turn runs, on a chapter's end card, or for city, street, FAQs and staff. Hebrew is a draft for the owner.
 - **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T207,
   T209), the sidebar's version status. T206 has the upload and the list of documents in the מקורות step (a button
   "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews

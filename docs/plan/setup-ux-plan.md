@@ -293,6 +293,31 @@ phone, visible focus, arrow keys inside a `choice`). Times and prices read left 
 (the extra options) is drawn as text with `dir="auto"`. Check in Hebrew first, then English, at phone and desktop
 widths.
 
+### 5.6 As built (T225)
+
+Decisions the brief fixed, P1 to P12 (`tasks/T225-answer-panels.md`): **P1** which requirement has which panel (`week` for the
+seven `hours.*`; `services` for `services.any/.prices/.durations`; `choice_detail` for deposit and cancellation; `multi` for payment
+methods; `choice` for walk-ins, children, pets, gift vouchers, sensitivity test; none for location, FAQs, staff, late arrival,
+no-show, refunds, product returns). **P2** locale keys by convention. **P3** stored and streamed: `PanelOut {kind, extra_options}`;
+drawn: `OpenQuestion.panel: PanelView`, built by the server from the catalog and the Brain and arriving with the read the screen
+makes after every turn. **P4** a model question has its stored panel (none when off or dropped), a catalog hint question (first,
+after a skip, a move, a fallback, "להשלמה") has the catalog's, none on a chapter's end. **P5** prefill: `week` from weekday hours
+(dated entries ignored, unknown days unset); `services` rows are the Brain's services lacking the value (first 6), one empty row
+for `.any`. **P6** the extra-equals-catalog-label check runs on the web, which owns the labels. **P7** an extra is an allow-list:
+1 to 24 characters of Hebrew letters, spaces and geresh, gershayim, quotes, hyphen, maqaf; no action word (whole word, with
+the prefixes ו, ש, כש); nothing `claims_a_record` refuses; the first 3 that pass stay. **P8** one `panel_dropped` code per row:
+`no_panel`, `wrong_kind`, `extras_not_allowed`, else `option_dropped`. **P9** the sentences: all seven days, runs "{first} עד
+{last}", one row a line, whole numbers in ranges; a refusal names the row. **P10** "לא עכשיו" stays in the composer row. **P11** ask
+rule 4 of v7 could not be reached since T224, so v8 gives rule 4 to the hedge rule and rule 9 is the panel rule. **P12** sentences
+follow the locale; the round trips are Hebrew only.
+
+Deviations the build found: a panel's `Asked.panel` lives in `prompts.py` (a cycle otherwise); `extras_not_allowed` drops the whole
+panel (the model broke rule 9), and an extra not kept counts under `option_dropped`; two keys were added to the brief's table
+(`Setup.answer.services.badName`, `Setup.answer.week.pick`); the screen test stubs the composer (no DOM test environment), so
+"keyboard alone" is shown by the pure parts, the markup and the e2e `setup-panels.spec.ts`. The round trip is tested at the
+unit layer by `packages/eval-datasets/panel-sentences.json` (the web's builders equal it; `said.plan` reads each sentence whole)
+and at the eval layer by `roundtrip-*` cases, judged by `all_said`; the paid run and the baseline wait for the orchestrator's go.
+
 ## 6. Out of scope
 
 Approving document suggestions inside their chapter (they stay behind the link in chapter 6); a voice or WhatsApp
