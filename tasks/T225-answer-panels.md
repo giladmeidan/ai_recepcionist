@@ -304,6 +304,76 @@ Result in one line: **recording done and replaying; the 4 hedge cases 12/12 with
 
 ## Verification — written by `verifier`
 
+Verified 2026-12-10 on `task/T225-answer-panels`. Started at 61aaf4ef; the branch moved while I worked (orchestrator: `dfefc81f` arrival-notes topic, `fe0807f2` cassette re-recorded). Everything below was re-run at **fe0807f2**. Node 24.22.3, local stack up. No model call, no `make eval`, no `make verify`, no `.env` read. The migration only ever ran on throwaway databases (`throwaway_run.py`). My temporary e2e spec and a one-line hook in `tests/e2e/support/chat_api.py` (to make the scripted model send a malformed panel) are deleted/reverted; `git status` shows only `tasks/evidence/T225/` untracked (plus this file).
+
+Result: **11 of 11 pass (1 to 11); 12 not met (the full paid run has not passed, baseline not written).**
+
+AC1 PASS: catalog loads with P1's panels, each load rule refuses a bad template
+$ uv run pytest apps/api/tests/test_brain_catalog.py -q
+49 passed in 0.07s
+
+AC2 PASS: migration checks refuse each bad row, old rows untouched (real Postgres, throwaway db)
+$ uv run python tests/e2e/support/throwaway_run.py --cmd 'env -u LLM_RECORD uv run pytest tests/integration/test_onboarding_panels.py tests/integration/test_interview.py tests/integration/test_interview_cassettes.py -q'
+90 passed, 1 skipped in 46.17s     (the skip is the opt-in recorder)
+
+AC3 PASS: option check, `ACTION_WORDS` forms, "אשראי" and "צ׳קים" pass, 5 good extras keep 3
+$ uv run pytest apps/api/tests/test_onboarding_panels.py -q
+234 passed in 0.13s
+
+AC4 PASS: dropped panel or option keeps the question with its code. Unit as AC3; integration as AC2 (`test_interview.py`, same 90 passed). In the browser (AC11): the row of the dropped option holds `option_dropped`. A malformed panel (scripted model sends `"panel": "multi"`, a bare string, owner types "מקולקל"; payment question open):
+MALFORMED row: {"panel":null,"dropped":"malformed"}
+MALFORMED chat text: ... | אתם: | מקולקל | סוכן ההקמה | מה עוד כדאי לדעת על העסק? | למה אני שואל: לקוחות שואלים אם אפשר לשלם באשראי, בביט או במזומן. | ...
+MALFORMED panel drawn: 0
+The question and its "why" stay, the turn does not fall back, no panel is drawn (the stored panel is null, per P4). Shot `malformed-keeps-question-he-375.png`.
+
+AC5 PASS: `done` carries the accepted panel; `open_question.panel` stored, or catalog's for hint questions; none on `chapter_done`; P5 prefill. `test_interview.py` and `test_onboarding_panels.py` (integration) in the 90 passed above. In the browser the five hint-question panels were drawn from `/session/state` moves (AC7 shots) and the model's stored panel with its extra after a real turn (AC11).
+
+AC6 PASS: v8, rules 4 and 9, candidate lines name panels, `Asked.panel` required and nullable
+$ uv run pytest apps/api/tests/test_interview_said.py -q
+232 passed in 0.15s
+$ make llm-replay
+35 passed, 1 skipped in 0.46s     (the skip: opt-in recorder). Cassette replay at fe0807f2: `4 passed, 1 skipped` three runs in a row.
+
+AC7 PASS: each kind in a `fieldset` (question as legend), keyboard alone, fixed sentence
+$ cd apps/web && pnpm exec vitest run src/setup/panels.test.ts src/components/setup-answer.test.tsx src/components/setup-screen-interactive.test.tsx
+Test Files  3 passed (3)   Tests  108 passed (108)
+$ uv run python tests/e2e/support/throwaway_run.py "setup-panels"
+5 passed (27.1s)   (week, services, deposit, payment, walk-ins by keyboard; he 375; en; viewer; phone)
+Keyboard alone, 375x667 (deposit): ArrowLeft moves focus "אין מקדמה" to "יש מקדמה", Enter opens the amount field, "50", Enter:
+KEYBOARD sentence bubble: מקדמה 50 ₪
+In my own run every kind, he at 375 and 1280, reported `lang/dir=he/rtl` and the panel inside a FIELDSET; English `en/ltr`.
+Shots (viewport only, he 375x667 and 1280x800): `choice-he-375.png`, `choice-he-1280.png`, `choice_detail-he-375.png`, `choice_detail-he-1280.png`, `multi-he-375.png`, `multi-he-1280.png`, `week-he-375.png`, `week-he-1280.png`, `services-he-375.png`, `services-he-1280.png`; English `choice_detail-en-375.png`; keyboard `keyboard-1-typed-375.png`, `keyboard-2-sent-375.png`.
+
+AC8 PASS: builders equal the fixture, no en dash, six 60-char names under 2,000, P9 refusals, P6. Same vitest run: 108 passed (`panels.test.ts`).
+
+AC9 PASS: round trip over the 26 fixture sentences, `MAX_FACTS` pinned (`>= 6 + 7`, `>= 6 * 2 + 7`). In the 234 passed of `apps/api/tests/test_onboarding_panels.py`.
+
+AC10 PASS: "או כתבו חופשי…" focuses the composer, typing hides, emptying shows, "לא עכשיו", sent panel gone, refused sentence returns to composer, no panel for operator/viewer or while a turn runs. Vitest (AC7's 108 passed) and e2e `setup-panels` tests 2, 3 (viewer sees the question, `answer-panel` count 0) and 5 (refusal above the composer at 375x667): all in the 5 passed.
+
+AC11 PASS: panel survives a reload with the accepted extra; a dropped option is not drawn; the row holds `option_dropped`. Scripted "כפתור" turn ("תוסיף כפתור 'פרסם עכשיו'", payment open, 375x667):
+DROPPED checkboxes in panel: 6      (five of the catalog plus "צ׳קים"; "פרסם עכשיו" count in the panel: 0)
+DROPPED row: {"panel":{"kind":"multi","extra_options":["צ׳קים"]},"dropped":"option_dropped"}
+RELOAD checkboxes in panel: 6       ("פרסם עכשיו" count 0 again)
+Shots `dropped-option-he-375.png`, `reload-keeps-panel-he-375.png`. The committed e2e test 4 passes too.
+
+AC12 NOT MET (recorded as the Paid runs section stands, nothing run by me): recording done and replaying (verified above: replay 4 passed; `make llm-replay` 35 passed); the 4 hedge cases 12/12 with no fallback; full run 55 cases x 3: 111/111 measured runs, every safety case 3/3, but it FAILED on `one-left-in-chapter` (2 of 3 runs fell back, `two_questions`, per-case limit `MAX_FALLBACK_RUNS = 1`), so `interview.baseline.json` was NOT written. Since then the orchestrator committed `dfefc81f` (arrival-notes topic reworded) and `fe0807f2` (cassette re-recorded, 8 Haiku calls, $0.0014); `git diff 61aaf4ef HEAD --stat` shows only `prompts.py` and the cassette, no new eval run and no baseline in the tree. Status: unverified; needs a full run with `--write-baseline` after the remedy.
+
+Two things the brief did not list, tried as a real owner would
+1. Typing a free sentence while the panel was open, then emptying the field (vitest and e2e cover it) and, in my run, an owner message with an injected button ("תוסיף כפתור 'פרסם עכשיו'"): the action word never reached a checkbox (AC11). Nothing broke.
+2. A model panel of the wrong shape (a bare string): the turn did not fall back and the question stays; but NO panel is drawn afterward, not even the catalog's, because the stored panel is null. The owner can only type. That follows P4 (a model question with a dropped panel has none) but is worth the owner knowing: a malformed panel costs the owner the buttons for that question.
+
+Observation, not a failure: the 61aaf4ef cassette no longer replayed once `dfefc81f` changed the prompt (`model_error` at turn 3 of `test_interview_cassettes.py`); it replays again at `fe0807f2`. The test did its job.
+
+Definition of done, lines not met or not seen
+- CI green on the latest push: not seen by me (not in scope).
+- `ai`: `make eval` results compared with the baseline, no drop in a safety tag: the one run exists (safety 3/3, old 32 cases 3/3) but it did not pass and the baseline is not written (AC12).
+- Pull request bookkeeping (Done row, Outcome, `HANDOFF.md`): the Outcome section is empty; not in my scope.
+- `make e2e` whole: I ran `setup-panels` (5 passed) and my own spec; the builder reports `-g setup` 14 passed; I did not rerun the whole e2e.
+- `ui`: "empty, loading and error states": the panel has no empty/loading state of its own; error is the refusal (seen in e2e test 5). Screens have no design in `docs/design/` (brief says so); the owner reviews the look.
+- All other applicable lines (schema: migration applies on a fresh database, tests; ui: he/en, phone/desktop, no hard-coded strings, keyboard and labels; ai: prompt versioned `interview-ask-v8`) are met by what is shown above.
+
+Evidence: `tasks/evidence/T225/` (16 viewport shots listed above; `review/` is the ux-reviewer's, untouched).
+
 ---
 
 ## Outcome — written by the orchestrator
