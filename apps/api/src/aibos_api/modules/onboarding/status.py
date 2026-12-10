@@ -33,7 +33,7 @@ from aibos_api.modules.onboarding import chapters
 from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.prompts import Candidate
 from aibos_api.modules.onboarding.sessions import OnboardingSession, get_session
-from aibos_api.modules.proposals.review import open_suggestions
+from aibos_api.modules.proposals.reads import open_suggestions
 
 
 class GroupReadiness(BaseModel):

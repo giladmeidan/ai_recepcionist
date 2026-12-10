@@ -230,12 +230,11 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-snapshots"
-name = "snapshots may import only identity, audit, brain (overview §3)"
+name = "snapshots may import only identity, audit, brain, proposals (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.snapshots"]
 forbidden_modules = [
   "aibos_api.modules.llm",
-  "aibos_api.modules.proposals",
   "aibos_api.modules.sources",
   "aibos_api.modules.onboarding",
   "aibos_api.modules.integrations",
@@ -377,6 +376,23 @@ ignore_imports = [
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Use proposals.suggest.suggest; the rest of proposals is the owner's path (ADR-024)."
+
+# T307 decision D3: of `proposals`, `snapshots` reads `reads.py` (the open suggestions and their
+# conflicts, which the publish gates need) and nothing else: the owner's path, an approval and
+# the Brain's write file are out of reach, and so is every file added to `proposals` later until
+# a contract says otherwise. `reads.py` itself imports none of `owner`, `review` or `brain.writes`,
+# so `owner-path` (indirect imports count) stays kept for whoever reaches `snapshots`.
+[[tool.importlinter.contracts]]
+id = "snapshots-proposals"
+name = "snapshots reaches proposals only through reads.py"
+type = "forbidden"
+source_modules = ["aibos_api.modules.snapshots"]
+forbidden_modules = ["aibos_api.modules.proposals"]
+ignore_imports = [
+  "aibos_api.modules.snapshots.** -> aibos_api.modules.proposals.reads",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Use proposals.reads; the rest of proposals is the owner's path (ADR-024, T307)."
 
 # A module's `router.py` is wired in one place: `aibos_api.app`. No module or job imports
 # another's routes, so a route cannot be reached as a function from code that is not a request.

@@ -10,7 +10,11 @@ from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.snapshots import service
 from aibos_api.modules.snapshots.service import (
     LiveSnapshot,
+    PublishRequest,
     PublishResult,
+    PublishView,
+    RollbackRequest,
+    RollbackResult,
     SnapshotVersions,
 )
 
@@ -33,6 +37,15 @@ async def get_live_snapshot(business_id: UUID, session: UserSessionDep) -> LiveS
     return await service.get_live_summary(session, business_id)
 
 
+@router.get("/publish", responses=BUSINESS_RESPONSES)
+async def get_publish_view(business_id: UUID, session: UserSessionDep) -> PublishView:
+    """What the owner sees before publishing: the draft's hash, each release gate as the
+    server computes it, what changes from the live version (null before the first
+    publish) and the history. Any member. The draft is the compiled Brain and is not
+    stored; publish takes this hash."""
+    return await service.publish_view(session, business_id)
+
+
 @router.post(
     "",
     responses={
@@ -40,11 +53,26 @@ async def get_live_snapshot(business_id: UUID, session: UserSessionDep) -> LiveS
         **ROLE_RESPONSES,
         409: {
             "model": ErrorEnvelope,
-            "description": "publish_refused: one detail per reason, its type the code.",
+            "description": (
+                "publish_refused: one detail per reason, its type the code: a gate "
+                "that is not passed, or draft_changed (the hash is not the draft's)."
+            ),
         },
     },
 )
-async def publish_snapshot(business_id: UUID, session: UserSessionDep) -> PublishResult:
-    """Publish the Brain. `created` is false when nothing changed since the live
-    version."""
-    return await service.publish(session, business_id)
+async def publish_snapshot(
+    business_id: UUID, body: PublishRequest, session: UserSessionDep
+) -> PublishResult:
+    """Publish the draft the owner approved (`approved_hash`). `created` is false when
+    nothing changed since the live version. Owner only."""
+    return await service.publish(session, business_id, body.approved_hash)
+
+
+@router.post("/rollback", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+async def rollback_snapshot(
+    business_id: UUID, body: RollbackRequest, session: UserSessionDep
+) -> RollbackResult:
+    """Make an earlier version live. Never gated. `changed` is false when that version
+    was already live; `not_found` for a version the business does not have. Owner
+    only."""
+    return await service.rollback(session, business_id, body.version)

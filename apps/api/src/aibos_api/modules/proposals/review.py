@@ -41,7 +41,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
-from aibos_api.modules.brain.coverage import OpenSuggestion
 from aibos_api.modules.brain.models import (
     Entry,
     EntryData,
@@ -54,7 +53,6 @@ from aibos_api.modules.brain.service import (
     TABLES,
     DuplicateEntry,
     EntryLimitReached,
-    read_entries,
 )
 from aibos_api.modules.brain.writes import (
     Change,
@@ -72,6 +70,7 @@ from aibos_api.modules.proposals.entries import (
     match_key,
     same_entry,
 )
+from aibos_api.modules.proposals.reads import known_entries, suggested_of
 from aibos_api.modules.proposals.rules import (
     BulkBlock,
     Foreseen,
@@ -156,24 +155,6 @@ def _found(row: RowMapping) -> dict[str, Any]:
     return {name: row[name] for name in _FOUND.split(", ")}
 
 
-def _suggested(row: RowMapping) -> Suggested:
-    return Suggested(
-        id=row["id"],
-        kind=EntryKind(row["kind"]),
-        entry_id=row["entry_id"],
-        match_key=row["match_key"],
-        fields=row["suggested"],
-    )
-
-
-async def _known(
-    session: AsyncSession, business_id: uuid.UUID, kinds: Iterable[EntryKind]
-) -> KnownEntries:
-    return KnownEntries(
-        {kind: await read_entries(session, business_id, kind) for kind in kinds}
-    )
-
-
 async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> int:
     """How many lines wait for a decision: a set of duplicates counts once (T209). Any
     member."""
@@ -186,35 +167,13 @@ async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> int:
         ),
         {"business_id": business_id},
     )
-    waiting = [_suggested(row) for row in result.mappings().all()]
+    waiting = [suggested_of(row) for row in result.mappings().all()]
     if not waiting:
         return 0
-    known = await _known(session, business_id, sorted({one.kind for one in waiting}))
-    return lines(duplicates(known, waiting))
-
-
-async def open_suggestions(
-    session: AsyncSession, business_id: uuid.UUID
-) -> list[OpenSuggestion]:
-    """The waiting suggestions as coverage reads them (T203): the kind, the entry each
-    is about now (found live, as an approval would find it; None for a new one or a
-    one-row kind) and the fields it states. Any member."""
-    await require_role(session, business_id, READERS)
-    known = await _known(session, business_id, TABLES)
-    result = await session.execute(
-        text(
-            "select id, kind, entry_id, match_key, suggested from public.proposals "
-            "where business_id = :business_id and status = 'proposed' "
-            "order by created_at, id"
-        ),
-        {"business_id": business_id},
+    known = await known_entries(
+        session, business_id, sorted({one.kind for one in waiting})
     )
-    found = []
-    for row in result.mappings().all():
-        suggested = _suggested(row)
-        entry = known.target(suggested).entry
-        found.append(OpenSuggestion(suggested.kind, id_of(entry), suggested.fields))
-    return found
+    return lines(duplicates(known, waiting))
 
 
 async def read_proposals(
@@ -230,7 +189,7 @@ async def read_proposals(
     `WAITING_MAX`, the last ones listed may not show a difference with one that is
     not."""
     await require_role(session, business_id, READERS)
-    known = await _known(session, business_id, TABLES)
+    known = await known_entries(session, business_id, TABLES)
     result = await session.execute(
         text(
             f"select id, kind, entry_id, match_key, created_at, note, {_FOUND} "
@@ -241,7 +200,7 @@ async def read_proposals(
         {"business_id": business_id, "limit": WAITING_MAX + 1},
     )
     rows = result.mappings().all()
-    listed = [(row, _suggested(row)) for row in rows[:WAITING_MAX]]
+    listed = [(row, suggested_of(row)) for row in rows[:WAITING_MAX]]
     shown = [suggested for _, suggested in listed]
     differ = disagreements(known, shown)
     same = duplicates(known, shown)
@@ -460,7 +419,7 @@ def _in_the_set(
     nothing written."""
     entry = id_of(known.target(chosen).entry)
     for row in others:
-        then = _suggested(row)
+        then = suggested_of(row)
         about = then.match_key == chosen.match_key or (
             entry is not None and id_of(known.target(then).entry) == entry
         )
@@ -491,9 +450,9 @@ async def approve(
     await begin_write(session, business_id)
     kind = None if edited is None else _kind_of(edited)
     row = await _open_one(session, business_id, proposal_id, kind)
-    suggested = _suggested(row)
+    suggested = suggested_of(row)
     others = await _others(session, business_id, proposal_id, suggested.kind, settle)
-    known = await _known(session, business_id, [suggested.kind])
+    known = await known_entries(session, business_id, [suggested.kind])
     _in_the_set(known, suggested, others)
     now = foresee(known, suggested)
     if seen != (None if now.entry is None else now.entry.updated_at):
@@ -521,7 +480,7 @@ async def approve(
         if change.after is not None:
             known.put(suggested.kind, change.after, also_key=suggested.match_key)
         for other in others:
-            then = _suggested(other)
+            then = suggested_of(other)
             found = foresee(known, then)
             if (
                 found.entry is not None
@@ -567,9 +526,9 @@ async def reject(
         session, business_id, proposal_id, EntryKind(row["kind"]), settle
     )
     if shown is not None or others:
-        known = await _known(session, business_id, [EntryKind(row["kind"])])
-        _in_the_set(known, _suggested(row), others)
-        entry = foresee(known, _suggested(row)).entry
+        known = await known_entries(session, business_id, [EntryKind(row["kind"])])
+        _in_the_set(known, suggested_of(row), others)
+        entry = foresee(known, suggested_of(row)).entry
         if shown is not None and shown.updated_at != (
             None if entry is None else entry.updated_at
         ):
@@ -643,10 +602,10 @@ async def link(
         row,
         *await _others(session, business_id, proposal_id, kind, also),
     ]
-    known = await _known(session, business_id, [kind])
-    _in_the_set(known, _suggested(row), moved[1:])
+    known = await known_entries(session, business_id, [kind])
+    _in_the_set(known, suggested_of(row), moved[1:])
     for one in moved:
-        target = known.target(_suggested(one))
+        target = known.target(suggested_of(one))
         if target.entry is not None or target.candidates:
             raise _not_linkable("It already has an entry of its own name.")
     if entry_id is not None:
@@ -735,9 +694,11 @@ async def approve_many(
     if not rows.keys() >= set(ids):
         raise _not_found()
     waiting = {
-        one: _suggested(row) for one, row in rows.items() if row["status"] == "proposed"
+        one: suggested_of(row)
+        for one, row in rows.items()
+        if row["status"] == "proposed"
     }
-    known = await _known(
+    known = await known_entries(
         session, business_id, sorted({one.kind for one in waiting.values()})
     )
     differ = disagreements(known, list(waiting.values()))

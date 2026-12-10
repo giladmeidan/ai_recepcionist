@@ -33,40 +33,54 @@ accepted: every row is an approved fact, so the snapshot holds only true facts, 
 next publish picks the edit up.
 
 A refusal (`PublishRefused`) is a 409 with one detail per reason, and writes nothing.
+
+THE OWNER PUBLISHES WHAT SHE SAW (T307). The draft is the compiled Brain, named by its
+content hash and never stored. `publish_view` gives its hash, the gates (`gates.py`),
+what changes from the live version (`changes.py`) and the history; `publish` takes the
+hash the owner approved, compiles again under the lock and refuses (`draft_changed`)
+when it is another, then checks the same gates again (one detail per failed gate), and
+only then writes. `rollback` is never gated: it is the way back from a bad publish.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.coverage import coverage
+from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import Role, get_business, require_role
-from aibos_api.modules.snapshots.compiler import compile_document
+from aibos_api.modules.proposals.reads import read_waiting
+from aibos_api.modules.snapshots.changes import Changes, diff_documents
+from aibos_api.modules.snapshots.compiler import CompiledSnapshot, compile_document
 from aibos_api.modules.snapshots.document import (
     SCHEMA_VERSION,
     BusinessFacts,
-    PublishReason,
     SnapshotDocument,
     canonical_text,
     content_hash_of,
-    publish_blockers,
+)
+from aibos_api.modules.snapshots.gates import (
+    GateInputs,
+    GateResult,
+    evaluate,
+    failed,
 )
 
 PUBLISHERS = frozenset({Role.OWNER})
 READERS = frozenset(Role)
 
 _NOT_FOUND = "Not found."
-_REASONS = {
-    PublishReason.NO_SERVICES: "The Brain has no services.",
-    PublishReason.NO_WEEKLY_HOURS: "The Brain has no weekly hours.",
-    PublishReason.DOCUMENT_TOO_LARGE: "The compiled Brain is too long.",
-}
+HASH_PATTERN = r"^[0-9a-f]{64}$"
+DRAFT_CHANGED = "draft_changed"
 
 
 class _Model(BaseModel):
@@ -131,23 +145,85 @@ class LiveSnapshot(_Model):
     live: SnapshotSummary | None
 
 
-class PublishRefused(AppError):
-    """The Brain cannot be published yet. `reasons` are codes (`PublishReason`); a
-    document over the limit also has its `size_chars`. Nothing was written. The message
-    holds codes only."""
+class PublishRequest(_Model):
+    """The hash of the draft the owner was shown (`PublishView.draft_hash`)."""
 
-    def __init__(self, reasons: tuple[PublishReason, ...], size_chars: int) -> None:
+    approved_hash: str = Field(pattern=HASH_PATTERN)
+
+
+class RollbackRequest(_Model):
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
+class LiveVersion(_Model):
+    """The live version as a person sees it: who is "you" or "another member"."""
+
+    version: int
+    published_at: datetime
+    published_by_you: bool
+
+
+class HistoryEntry(_Model):
+    version: int
+    is_live: bool
+    published_at: datetime
+    published_by_you: bool
+
+
+class PublishView(_Model):
+    """What the publish screen shows. `draft_hash` is the compiled Brain's content hash,
+    and is what `publish` must be given. `unchanged` is True when the draft equals the
+    live version (nothing to publish). `changes` is None before the first publish. The
+    history is newest first, at most `MAX_LISTED_VERSIONS` and the live one."""
+
+    draft_hash: str
+    next_version: int
+    live: LiveVersion | None
+    unchanged: bool
+    gates: list[GateResult]
+    changes: Changes | None
+    history: list[HistoryEntry]
+    history_truncated: bool
+
+
+class PublishRefused(AppError):
+    """The draft cannot be published. One detail per reason, its `type` the code: a gate
+    that failed (`GateId`, its `loc` the gate and the codes that stop it) or
+    `draft_changed` (the hash approved is not the draft's any more). Nothing was
+    written. The message holds codes only, never Brain text."""
+
+    def __init__(self, details: list[ErrorDetail]) -> None:
         super().__init__(
             ErrorCode.PUBLISH_REFUSED,
             409,
-            "Publish refused: " + ", ".join(r.value for r in reasons),
-            details=[
-                ErrorDetail(loc=[], msg=_REASONS[reason], type=reason.value)
-                for reason in reasons
-            ],
+            "Publish refused: " + ", ".join(d.type for d in details),
+            details=details,
         )
-        self.reasons = reasons
-        self.size_chars = size_chars
+
+    @classmethod
+    def draft_changed(cls) -> "PublishRefused":
+        return cls(
+            [
+                ErrorDetail(
+                    loc=[],
+                    msg="The draft changed since it was shown.",
+                    type=DRAFT_CHANGED,
+                )
+            ]
+        )
+
+    @classmethod
+    def gates(cls, results: list[GateResult]) -> "PublishRefused":
+        return cls(
+            [
+                ErrorDetail(
+                    loc=[r.id.value, *r.items],
+                    msg="A release gate is not passed.",
+                    type=r.id.value,
+                )
+                for r in results
+            ]
+        )
 
 
 class SnapshotCorrupt(RuntimeError):
@@ -306,24 +382,113 @@ _MOVE_POINTER = (
 )
 
 
-async def publish(session: AsyncSession, business_id: uuid.UUID) -> PublishResult:
-    """Compile the Brain and, unless it equals the live version, store it as the next
-    version, make it live and write `snapshot.published`.
+@dataclass(frozen=True)
+class _Draft:
+    compiled: CompiledSnapshot
+    gates: list[GateResult]
 
-    Owner only. `PublishRefused` (nothing written) when there are no services, no weekly
-    hours, or the document is over `MAX_SIZE_CHARS`. The document that equals the live
-    one is not published again: `created` is False and nothing is written."""
-    await require_role(session, business_id, PUBLISHERS)
-    await take_publish_lock(session, business_id)
+
+async def _draft(session: AsyncSession, business_id: uuid.UUID) -> _Draft:
+    """The compiled Brain and every gate over it, from what the database says now. The
+    view and the publish both call this, so they cannot differ."""
     view = await get_business(session, business_id)
     brain = await read_brain(session, business_id)
     compiled = compile_document(
         BusinessFacts(name=view.name, category=view.category, time_zone=view.time_zone),
         brain,
     )
-    reasons = publish_blockers(compiled.document, compiled.size_chars)
-    if reasons:
-        raise PublishRefused(reasons, compiled.size_chars)
+    nones = await read_nones(session, business_id)
+    waiting = await read_waiting(session, business_id)
+    catalog = salon_catalog()
+    found = coverage(
+        brain, [n.for_coverage() for n in nones], waiting.suggestions, catalog
+    )
+    gates = evaluate(
+        GateInputs(
+            document=compiled.document,
+            size_chars=compiled.size_chars,
+            coverage=found,
+            conflicts=waiting.conflicts,
+            catalog=catalog,
+        )
+    )
+    return _Draft(compiled, gates)
+
+
+async def _history(
+    session: AsyncSession, business_id: uuid.UUID
+) -> tuple[list[HistoryEntry], bool, int]:
+    """The versions newest first (the newest `MAX_LISTED_VERSIONS` and the live one),
+    whether older ones were left out, and the highest version number (0: none)."""
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "select s.version, (a.snapshot_id is not null) as is_live, "
+                    "s.created_at as published_at, "
+                    "(s.published_by = (select auth.uid())) as published_by_you "
+                    f"{_FROM} where s.business_id = :b order by s.version desc"
+                ),
+                {"b": business_id},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    entries = [HistoryEntry.model_validate(dict(r)) for r in rows]
+    kept = [e for i, e in enumerate(entries) if i < MAX_LISTED_VERSIONS or e.is_live]
+    return kept, len(kept) < len(entries), max((e.version for e in entries), default=0)
+
+
+async def publish_view(session: AsyncSession, business_id: uuid.UUID) -> PublishView:
+    """What the owner is shown before publishing: the draft's hash, each gate, what
+    changes from the live version, and the history. Any member (a stranger gets
+    `not_found`); nothing is written and no lock is taken, so the answer is the draft at
+    the moment of the read, which `publish` checks again."""
+    await require_role(session, business_id, READERS)
+    draft = await _draft(session, business_id)
+    live = await _full(session, business_id, "a.snapshot_id is not null")
+    history, truncated, newest = await _history(session, business_id)
+    return PublishView(
+        draft_hash=draft.compiled.content_hash,
+        next_version=newest + 1,
+        live=None
+        if live is None
+        else LiveVersion(
+            version=live.version,
+            published_at=live.created_at,
+            published_by_you=next(h for h in history if h.is_live).published_by_you,
+        ),
+        unchanged=live is not None and live.content_hash == draft.compiled.content_hash,
+        gates=draft.gates,
+        changes=diff_documents(
+            None if live is None else live.document.model_dump(mode="json"),
+            draft.compiled.document.model_dump(mode="json"),
+        ),
+        history=history,
+        history_truncated=truncated,
+    )
+
+
+async def publish(
+    session: AsyncSession, business_id: uuid.UUID, approved_hash: str
+) -> PublishResult:
+    """Compile the Brain and, unless it equals the live version, store it as the next
+    version, make it live and write `snapshot.published`.
+
+    Owner only. `approved_hash` is the draft the owner was shown: compiled again under
+    the lock, another hash is `PublishRefused` (`draft_changed`), and so is any gate
+    that does not pass now (one detail per gate); nothing is written either way. The
+    document that equals the live one is not published again: `created` is False and
+    nothing is written."""
+    await require_role(session, business_id, PUBLISHERS)
+    await take_publish_lock(session, business_id)
+    draft = await _draft(session, business_id)
+    compiled = draft.compiled
+    if compiled.content_hash != approved_hash:
+        raise PublishRefused.draft_changed()
+    if blocked := failed(draft.gates):
+        raise PublishRefused.gates(blocked)
     live = await _summary(session, business_id, "a.snapshot_id is not null")
     if live is not None and live.content_hash == compiled.content_hash:
         return PublishResult(snapshot=live, created=False)

@@ -57,6 +57,7 @@ from tests.integration.test_receptionist_turn import (
     take,
     throwaway_db,
 )
+from tests.support.publishable import complete_critical_facts
 
 __all__ = ["engine", "throwaway", "throwaway_db"]
 
@@ -1144,7 +1145,13 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         assert saved.status_code == 200, saved.text
 
     async def publish() -> int:
-        made = await rig.client.post(f"{rig.base()}/snapshots", headers=head)
+        shown = await rig.client.get(f"{rig.base()}/snapshots/publish", headers=head)
+        assert shown.status_code == 200, shown.text
+        made = await rig.client.post(
+            f"{rig.base()}/snapshots",
+            json={"approved_hash": shown.json()["draft_hash"]},
+            headers=head,
+        )
         assert made.status_code == 200, made.text
         return int(made.json()["snapshot"]["version"])
 
@@ -1191,6 +1198,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         await rig.client.put(f"{brain}/weekly-hours", json=hours, headers=head)
     ).status_code == 200
     await put_preferences(OLD_WISHES)
+    complete_critical_facts(rig.target, rig.a)  # the gates: Friday, a phone, policies
     assert await publish() == 2
     old_chat, greeting, _ = await say("שלום")
     assert greeting == OLD_GREETING

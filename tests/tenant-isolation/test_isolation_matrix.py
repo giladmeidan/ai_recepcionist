@@ -88,6 +88,7 @@ from tests.integration.test_businesses import (
     state,
 )
 from tests.support.migration_window import t207_applied
+from tests.support.publishable import complete_critical_facts
 from tests.support.throwaway_db import psql, run_psql
 
 pytestmark = pytest.mark.anyio
@@ -872,6 +873,8 @@ class RouteCase(NamedTuple):
 
 BUSINESS = "/v1/businesses/{business_id}"
 SEND_KEY = "the key of the message a case sends"  # replaced by a real uuid when called
+# The hash of A's draft, which the owner's call must carry (T307): read from the view.
+DRAFT_HASH = "the hash of the draft A was shown"
 HELD_ID = "the id the path or the body names"  # and this one by the case's own id
 HELD_ENTRY = (
     "the id of A's service"  # replaced by the id of the entry `seed_salon` made
@@ -1006,7 +1009,16 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
-    f"POST {BUSINESS}/snapshots": RouteCase(),
+    # T307: the publish view (any member), the publish of the draft she saw and the
+    # restore of an earlier version (owner only). A has v1 live first, so the restore of
+    # version 1 is a call that works for her.
+    f"GET {BUSINESS}/snapshots/publish": RouteCase(),
+    f"POST {BUSINESS}/snapshots": RouteCase(200, {"approved_hash": DRAFT_HASH}),
+    f"POST {BUSINESS}/snapshots/rollback": RouteCase(
+        200,
+        {"version": 1},
+        first=("POST", "/snapshots", {"approved_hash": DRAFT_HASH}),
+    ),
     # T105: the receptionist's chat. `{conversation_id}` names a row of `conversations`;
     # the message route is also attacked with A's real `message_key`.
     f"POST {BUSINESS}/conversations": RouteCase(201, {}, chat=True),
@@ -1302,7 +1314,7 @@ def seed_salon(target: Target, owner: uuid.UUID, name: str) -> uuid.UUID:
             for table, columns, values in (
                 ("business_locations", "city", "'private'"),
                 ("business_hours", "weekday, is_closed", "1, true"),
-                ("services", "name", "'private'"),
+                ("services", "name, price_kind", "'private', 'on_consultation'"),
                 ("employees", "name", "'private'"),
                 ("policies", "topic, statement", "'deposit', 'private'"),
                 ("faqs", "question, answer", "'private', 'private'"),
@@ -1310,6 +1322,7 @@ def seed_salon(target: Target, owner: uuid.UUID, name: str) -> uuid.UUID:
             )
         )
     )
+    complete_critical_facts(target, business)  # the gates (T307)
     return business
 
 
@@ -1401,6 +1414,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     if case.first is not None:
         verb, where, body = case.first
         url = f"/v1/businesses/{business_a}{where}"
+        if body == {"approved_hash": DRAFT_HASH}:
+            body = {"approved_hash": await draft_hash(http, user_a, business_a)}
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
     seen = {}
@@ -1435,6 +1450,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     def everything_of_a() -> list[str]:
         return everything_of(target, registry_names, business_a)
 
+    a_hash = await draft_hash(http, user_a, business_a)
+
     async def call(
         who: AuthUser, business: uuid.UUID, entry: uuid.UUID
     ) -> httpx.Response:
@@ -1450,6 +1467,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             body = {"proposal_ids": [str(entry)]}
         if body == {"entry_id": HELD_ENTRY}:
             body = {"entry_id": a_service}
+        if body == {"approved_hash": DRAFT_HASH}:
+            body = {"approved_hash": a_hash}
         return await http.request(
             method, url, params=seen, json=body, headers=bearer(who)
         )
@@ -1632,11 +1651,23 @@ class Chat(NamedTuple):
     key: uuid.UUID
 
 
+async def draft_hash(
+    http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
+) -> str:
+    shown = await http.get(
+        f"/v1/businesses/{business}/snapshots/publish", headers=bearer(owner)
+    )
+    assert shown.status_code == 200, shown.text
+    return str(shown.json()["draft_hash"])
+
+
 async def publish(
     http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
 ) -> None:
     done = await http.post(
-        f"/v1/businesses/{business}/snapshots", headers=bearer(owner)
+        f"/v1/businesses/{business}/snapshots",
+        json={"approved_hash": await draft_hash(http, owner, business)},
+        headers=bearer(owner),
     )
     assert done.status_code == 200, done.text
 

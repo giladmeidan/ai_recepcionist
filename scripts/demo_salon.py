@@ -130,6 +130,7 @@ from aibos_api.modules.snapshots.service import (
     SnapshotSummary,
     get_live_snapshot,
     publish,
+    publish_view,
     rollback,
 )
 from dotenv import dotenv_values
@@ -544,11 +545,18 @@ async def publish_brain(
 ) -> tuple[SnapshotSummary, bool]:
     try:
         async with user_session_scope(factory, user) as session:
-            result = await publish(session, business_id)
+            # What the owner does on the publish screen: read the draft, publish it.
+            shown = await publish_view(session, business_id)
+            result = await publish(session, business_id, shown.draft_hash)
     except PublishRefused as refused:
         raise DemoError(
-            "The salon cannot be published: "
-            + ", ".join(r.value for r in refused.reasons)
+            "The salon cannot be published; these release gates are not passed: "
+            + "; ".join(
+                f"{d.type} ({', '.join(str(i) for i in d.loc[1:])})"
+                if d.loc[1:]
+                else d.type
+                for d in refused.details or []
+            )
         ) from None
     return result.snapshot, result.created
 

@@ -1,0 +1,183 @@
+"""The release gates: what must be true before a draft is published (T307 D2).
+
+AN ORDERED LIST, computed on the server. `GATES` names every gate in the order the
+screen shows it; each has one pure check over `GateInputs`, which the service reads (the
+compiled draft, the Brain's coverage and the open conflicts). The same function feeds
+the publish view and the refusal at publish time, after the lock, so what the owner saw
+and what is enforced cannot differ. A result holds codes and requirement ids, never
+Brain text: `items` says what stops the gate, `apart` what the owner said there is none
+of (listed, and not blocking: Q1 of T307). T303, T306 and T318 each add one `GateId`,
+one check and one line of `GATES`.
+
+- `document`: the compiled document can be published at all
+  (`document.publish_blockers`: no services, no weekly hours, too long). Its items are
+  those reason codes.
+- `critical_facts`: every critical requirement that applies is answered, or said to be
+  none by the owner (`apart`). What is only waiting for a suggestion's approval, or is
+  missing, blocks. The handoff rules are the `handoff` gate's, so not repeated here.
+- `critical_conflicts`: no open suggestion conflicts with a fact that a critical
+  requirement reads (D4). Items are those requirements.
+- `handoff`: the draft says when to hand over to a person. "None" does not pass: a
+  receptionist with nobody to hand to must not be published.
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict
+
+from aibos_api.modules.brain.catalog import (
+    Catalog,
+    Check,
+    CheckIs,
+    FieldIs,
+    Requirement,
+    Tier,
+    split_field,
+)
+from aibos_api.modules.brain.coverage import Coverage, Status
+from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.proposals.reads import Conflict
+from aibos_api.modules.snapshots.document import SnapshotDocument, publish_blockers
+
+HANDOFF_REQUIREMENT = "preferences.handoff_rules"
+
+
+class GateId(StrEnum):
+    DOCUMENT = "document"
+    CRITICAL_FACTS = "critical_facts"
+    CRITICAL_CONFLICTS = "critical_conflicts"
+    HANDOFF = "handoff"
+
+
+class GateResult(BaseModel):
+    """`items` are the codes or requirement ids that stop the gate (empty when it
+    passed); `apart` are those the owner said there is none of, which do not stop it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: GateId
+    passed: bool
+    items: list[str]
+    apart: list[str] = []
+
+
+@dataclass(frozen=True)
+class GateInputs:
+    document: SnapshotDocument
+    size_chars: int
+    coverage: Coverage
+    conflicts: Sequence[Conflict]
+    catalog: Catalog
+
+
+# --- critical conflicts (D4) ------------------------------------------------------
+
+
+def _never(_: CheckIs, __: Conflict) -> bool:
+    return False
+
+
+def _fields(kind: EntryKind, *names: str) -> Callable[[CheckIs, Conflict], bool]:
+    def reads(_: CheckIs, conflict: Conflict) -> bool:
+        return conflict.kind == kind and bool(conflict.fields & set(names))
+
+    return reads
+
+
+def _about(kind: EntryKind) -> Callable[[CheckIs, Conflict], bool]:
+    """A weekday or a policy topic: any dispute about that one day or topic."""
+
+    def reads(check: CheckIs, conflict: Conflict) -> bool:
+        return conflict.kind == kind and conflict.about == check.arg
+
+    return reads
+
+
+# What each check reads, for every member of `Check` (a unit test fails until a new one
+# is listed). "Has a service / employee / FAQ" is about presence, which a conflicting
+# suggestion cannot change.
+CHECK_READS: dict[Check, Callable[[CheckIs, Conflict], bool]] = {
+    Check.HAS_SERVICE: _never,
+    Check.HAS_EMPLOYEE: _never,
+    Check.HAS_FAQ: _never,
+    Check.EVERY_SERVICE_PRICED: _fields(
+        EntryKind.SERVICE, "price_kind", "price_amount"
+    ),
+    Check.EVERY_SERVICE_HAS_DURATION: _fields(EntryKind.SERVICE, "duration_minutes"),
+    Check.EVERY_EMPLOYEE_HAS_SPECIALTIES: _fields(EntryKind.EMPLOYEE, "specialties"),
+    Check.WEEKDAY_KNOWN: _about(EntryKind.HOURS),
+    Check.HAS_POLICY: _about(EntryKind.POLICY),
+}
+
+
+def reads(requirement: Requirement, conflict: Conflict) -> bool:
+    """Does the requirement read a fact the conflict is about?"""
+    rule = requirement.satisfied_by
+    if isinstance(rule, FieldIs):
+        kind, name = split_field(rule.field)
+        return conflict.kind == kind and name in conflict.fields
+    return CHECK_READS[rule.check](rule, conflict)
+
+
+def _critical(inputs: GateInputs) -> list[Requirement]:
+    """The critical requirements that apply, in catalog order."""
+    applies = {
+        r.id for r in inputs.coverage.requirements if r.status != Status.NOT_APPLICABLE
+    }
+    return [
+        r
+        for r in inputs.catalog.requirements
+        if r.tier == Tier.CRITICAL and r.id in applies
+    ]
+
+
+# --- the checks ---------------------------------------------------------------------
+
+
+def _document(inputs: GateInputs) -> GateResult:
+    reasons = publish_blockers(inputs.document, inputs.size_chars)
+    return GateResult(
+        id=GateId.DOCUMENT, passed=not reasons, items=[r for r in reasons]
+    )
+
+
+def _critical_facts(inputs: GateInputs) -> GateResult:
+    items = [i for i in inputs.coverage.missing_critical if i != HANDOFF_REQUIREMENT]
+    apart = [i for i in inputs.coverage.critical_by_none if i != HANDOFF_REQUIREMENT]
+    return GateResult(
+        id=GateId.CRITICAL_FACTS, passed=not items, items=items, apart=apart
+    )
+
+
+def _critical_conflicts(inputs: GateInputs) -> GateResult:
+    items = [
+        r.id for r in _critical(inputs) if any(reads(r, c) for c in inputs.conflicts)
+    ]
+    return GateResult(id=GateId.CRITICAL_CONFLICTS, passed=not items, items=items)
+
+
+def _handoff(inputs: GateInputs) -> GateResult:
+    preferences = inputs.document.preferences
+    said = preferences is not None and bool((preferences.handoff_rules or "").strip())
+    return GateResult(
+        id=GateId.HANDOFF, passed=said, items=[] if said else [HANDOFF_REQUIREMENT]
+    )
+
+
+# The order the screen lists them in.
+GATES: tuple[tuple[GateId, Callable[[GateInputs], GateResult]], ...] = (
+    (GateId.DOCUMENT, _document),
+    (GateId.CRITICAL_FACTS, _critical_facts),
+    (GateId.CRITICAL_CONFLICTS, _critical_conflicts),
+    (GateId.HANDOFF, _handoff),
+)
+
+
+def evaluate(inputs: GateInputs) -> list[GateResult]:
+    return [check(inputs) for _, check in GATES]
+
+
+def failed(results: Sequence[GateResult]) -> list[GateResult]:
+    return [r for r in results if not r.passed]

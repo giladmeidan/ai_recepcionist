@@ -159,6 +159,16 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             ],
             "allow_indirect_imports": True,
         },
+        # T307 D3: `snapshots` reads `proposals/reads.py` and no other file of it.
+        "snapshots-proposals": {
+            "type": "forbidden",
+            "source_modules": [f"{MODULES}.snapshots"],
+            "forbidden_modules": [f"{MODULES}.proposals"],
+            "ignore_imports": [
+                f"{MODULES}.snapshots.** -> {MODULES}.proposals.reads",
+            ],
+            "allow_indirect_imports": True,
+        },
         "routers": {
             "type": "protected",
             "protected_modules": [
@@ -285,7 +295,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 12, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 21
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 22
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -614,7 +624,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (21, 0), result.output
+    assert (result.kept, result.broken) == (22, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -952,6 +962,53 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
         ],
         ("routers",),
     ),
+    # T307 D3 (criterion 9): of `proposals`, `snapshots` reads `reads.py` only.
+    "snapshots imports proposals.review": (
+        [("aibos_api", "modules/snapshots/probe.py", REVIEW)],
+        ("snapshots-proposals",),
+    ),
+    "snapshots imports proposals.owner": (
+        [("aibos_api", "modules/snapshots/probe.py", OWNER)],
+        ("snapshots-proposals",),
+    ),
+    "snapshots imports proposals.rules": (
+        [("aibos_api", "modules/snapshots/probe.py", RULES)],
+        ("snapshots-proposals",),
+    ),
+    "snapshots imports a new file of proposals": (
+        [
+            ("aibos_api", "modules/proposals/extra.py", ""),
+            (
+                "aibos_api",
+                "modules/snapshots/probe.py",
+                "import aibos_api.modules.proposals.extra\n",
+            ),
+        ],
+        ("snapshots-proposals",),
+    ),
+    "snapshots imports proposals.reads": (  # the one allowed file
+        [
+            (
+                "aibos_api",
+                "modules/snapshots/probe.py",
+                "import aibos_api.modules.proposals.reads\n",
+            )
+        ],
+        (),
+    ),
+    # `reads.py` is what the worker reaches through `snapshots`: if it ever imported
+    # the owner's path, `owner-path` says so.
+    "the worker reaches owner through snapshots and reads": (
+        [
+            ("aibos_api", "modules/proposals/reads.py", OWNER),
+            (
+                "aibos_workers",
+                "probe.py",
+                "import aibos_api.modules.snapshots.service\n",
+            ),
+        ],
+        ("owner-path",),
+    ),
     "app imports a router": (  # the one importer that may
         [("aibos_api", "app.py", "import aibos_api.modules.sources.router\n")],
         (),
@@ -984,7 +1041,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (21, 0), result.output
+    assert (result.kept, result.broken) == (22, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -1046,7 +1103,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (21, 0), result.output
+    assert (result.kept, result.broken) == (22, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

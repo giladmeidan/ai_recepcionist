@@ -33,6 +33,7 @@ from tests.integration.test_businesses import (
     throwaway,
 )
 from tests.integration.test_snapshots import fill, state, wait_for_a_waiter
+from tests.support.publishable import NOT_THE_DRAFT, publish_over_http
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["sessions", "throwaway"]
@@ -633,7 +634,11 @@ EDITS: list[tuple[str, str, Json | None]] = [
     ),
     *(("DELETE", f"/brain/{path}/{ENTRY}", None) for path in LISTS),
 ]
-PUBLISH: tuple[str, str, Json | None] = ("POST", "/snapshots", None)
+PUBLISH: tuple[str, str, Json | None] = (
+    "POST",
+    "/snapshots",
+    {"approved_hash": NOT_THE_DRAFT},
+)
 READS: list[tuple[str, str, Json | None]] = [
     ("GET", "/brain", None),
     ("GET", "/snapshots/live", None),
@@ -672,6 +677,8 @@ async def test_signed_out_is_401_everywhere(salon: Salon) -> None:
         assert refused(answer) == (401, "unauthenticated", []), (method, path)
 
 
+NEW_SERVICE = {"name": "חדש", "price_kind": "on_consultation"}
+
 # --- publish --------------------------------------------------------------------------
 
 
@@ -684,8 +691,8 @@ async def test_publish_makes_a_version_only_when_something_changed(
     seen = []
     for edit in (False, False, True):
         if edit:
-            await salon.call("POST", "/brain/services", {"name": "חדש"}, ok=201)
-        result = (await salon.call(*PUBLISH, ok=200)).json()
+            await salon.call("POST", "/brain/services", NEW_SERVICE, ok=201)
+        result = (await publish_over_http(salon.call, ok=200)).json()
         seen.append((result["created"], result["snapshot"]["version"]))
         now = (await salon.call("GET", "/snapshots/live", ok=200)).json()
         assert now == {"live": result["snapshot"]}
@@ -703,9 +710,9 @@ async def test_the_version_list_is_newest_first_with_the_live_one_and_nothing_el
         "truncated": False,
     }
     fill(salon.target, salon.id)
-    await salon.call(*PUBLISH, ok=200)
-    await salon.call("POST", "/brain/services", {"name": "חדש"}, ok=201)
-    await salon.call(*PUBLISH, ok=200)
+    await publish_over_http(salon.call, ok=200)
+    await salon.call("POST", "/brain/services", NEW_SERVICE, ok=201)
+    await publish_over_http(salon.call, ok=200)
     audited = salon.events()
     listed = await salon.call("GET", "/snapshots", ok=200)
     body = listed.json()
@@ -722,19 +729,26 @@ async def test_the_version_list_is_newest_first_with_the_live_one_and_nothing_el
         assert word not in listed.text
 
 
-async def test_a_refused_publish_gives_every_reason_and_writes_nothing(
+async def test_a_refused_publish_gives_every_failed_gate_and_writes_nothing(
     salon: Salon,
 ) -> None:
-    nothing = await salon.call(*PUBLISH)
-    assert refused(nothing) == (
-        409,
-        "publish_refused",
-        [([], "no_services"), ([], "no_weekly_hours")],
+    def gates(answer: httpx.Response) -> dict[str, list[Any]]:
+        status, code, details = refused(answer)
+        assert (status, code) == (409, "publish_refused")
+        return {kind: loc for loc, kind in details}
+
+    view = (await salon.call("GET", "/snapshots/publish", ok=200)).json()
+    nothing = await salon.call(
+        "POST", "/snapshots", {"approved_hash": view["draft_hash"]}
     )
+    found = gates(nothing)
+    assert found["document"] == ["document", "no_services", "no_weekly_hours"]
+    assert set(found) == {"document", "critical_facts", "handoff"}
     fill(salon.target, salon.id)
     salon.add_rows("services", "name, description", "'S' || g, repeat('x', 1000)", 70)
-    too_long = await salon.call(*PUBLISH)
-    assert refused(too_long) == (409, "publish_refused", [([], "document_too_large")])
+    view = (await salon.call("GET", "/snapshots/publish", ok=200)).json()
+    too_long = await publish_over_http(salon.call)
+    assert gates(too_long)["document"] == ["document", "document_too_large"]
     assert state(salon.target, salon.id) == ([], [], 0)
 
 
