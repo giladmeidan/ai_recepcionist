@@ -136,9 +136,7 @@ SUNDAY = date(2026, 12, 6)
 # one whose prompt changed, is named here until it is recorded. T301 review: the prompt
 # became `receptionist-v5`, so the three cassettes of v4 were deleted; the orchestrator
 # records them (`make record-receptionist`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset(
-    {"receptionist_booking", "receptionist_message", "receptionist_price"}
-)
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
