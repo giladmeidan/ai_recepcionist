@@ -24,7 +24,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
@@ -41,9 +41,11 @@ from aibos_api.modules.tools.contracts import (
     ToolDefinition,
     ToolDescription,
     ToolOutcome,
+    ToolRefusal,
     ToolResult,
 )
-from aibos_api.modules.tools.validation import normalize_phone, phone_in_texts
+from aibos_api.modules.tools.leads import CAPTURE_LEAD
+from aibos_api.modules.tools.pinned import resolve_phone
 
 # Codes the model is told, each with one fixed hint. They never hold the input.
 HINTS: Mapping[str, str] = {
@@ -69,29 +71,49 @@ HINTS: Mapping[str, str] = {
         "The customer has not written that number in this chat. Ask for it and pass "
         "exactly what they write."
     ),
+    # T301: the booking tools.
+    "no_calendar": (
+        "There is no calendar behind booking in this chat. Do not try again: tell the "
+        "customer plainly and offer to take a message."
+    ),
+    "outside_hours": (
+        "The salon is closed now, and outside its opening hours this chat only takes "
+        "messages. Do not try again: offer to take a message."
+    ),
+    "unknown_service": (
+        "That is not a service on the salon's list. Use the id of a service from the "
+        "list you were given."
+    ),
+    "service_not_bookable": (
+        "This service cannot be booked in the chat. Do not try again: offer to take a "
+        "message."
+    ),
+    "invalid_range": (
+        "The dates must be one day or at most 14 days, and the last day must not be "
+        "before the first."
+    ),
+    "too_far": (
+        "Only the next 14 days can be booked here. Do not try again: tell the customer "
+        "and offer to take a message."
+    ),
+    "not_a_slot": (
+        "That is not one of the salon's free times. Call check_availability and offer "
+        "only times it returns."
+    ),
+    "slot_taken": (
+        "That time is no longer free. Offer the other times in this result, or call "
+        "check_availability again. Do not say it is booked."
+    ),
+    "calendar_unavailable": (
+        "The calendar did not answer, so nothing is known to be booked. Do not say it "
+        "is booked: say plainly that you could not book it now and offer to take a "
+        "message."
+    ),
 }
 
 
-class ToolRefusal(Exception):
-    """A tool's own check said no. `code` is one of `HINTS`."""
-
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
-
-
 def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checked:
-    if context.contact_phone is not None:
-        phone = context.contact_phone  # verified by the channel: the model's is ignored
-    else:
-        if given.phone is None:
-            raise ToolRefusal("phone_missing")
-        normalized = normalize_phone(given.phone)
-        if normalized is None:
-            raise ToolRefusal("phone_invalid")
-        if not phone_in_texts(normalized, context.customer_texts):
-            raise ToolRefusal("phone_unverified")
-        phone = normalized
+    phone = resolve_phone(given.phone, context)
     wanted = json.dumps(
         [given.name, phone, given.message], ensure_ascii=False, separators=(",", ":")
     )
@@ -166,9 +188,15 @@ HANDOFF_TO_HUMAN = ToolDefinition(
     ),
 )
 
+# The tools the model is shown today (T105).
 REGISTRY: Mapping[str, ToolDefinition] = {
     d.name: d for d in (HANDOFF_TO_HUMAN, TAKE_MESSAGE)
 }
+
+# What `execute` can run: the above and the tools of T301 that need no calendar. The
+# receptionist is not shown `capture_lead` until its prompt asks for it, and no chat is
+# given its permission until the configuration allows it (`pinned.booking_permissions`).
+EXECUTABLE: Mapping[str, ToolDefinition] = {**REGISTRY, CAPTURE_LEAD.name: CAPTURE_LEAD}
 
 # The permissions a chat with the receptionist is given by default: the caller's code
 # grants them, so a channel that must not take messages simply does not.
@@ -177,7 +205,7 @@ RECEPTIONIST_PERMISSIONS = frozenset(
 )
 
 
-def _schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
+def schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
     """The input schema as the model should read it: no class name, no docstring and no
     titles (Python's words, not its)."""
     schema = model.model_json_schema()
@@ -195,16 +223,27 @@ def describe_tools() -> list[ToolDescription]:
         ToolDescription(
             name=d.name,
             description=d.description,
-            input_schema=_schema_for_model(d.input_model),
+            input_schema=schema_for_model(d.input_model),
         )
         for d in sorted(REGISTRY.values(), key=lambda d: d.name)
     ]
 
 
-async def _invocation(
+class Named(Protocol):
+    """What a refusal needs of a tool: its name and version (a calendar tool of
+    `booking.py` is not a `ToolDefinition`)."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def version(self) -> int: ...
+
+
+async def invocation(
     session: AsyncSession,
     context: ToolContext,
-    definition: ToolDefinition | None,
+    definition: Named | None,
     *,
     error_code: str | None = None,
     key: str | None = None,
@@ -231,17 +270,20 @@ async def _invocation(
     )
 
 
-async def _refuse(
+async def refuse(
     session: AsyncSession,
     context: ToolContext,
-    definition: ToolDefinition | None,
+    definition: Named | None,
     code: str,
     fields: list[str] | None = None,
+    extra: Mapping[str, Any] | None = None,
 ) -> ToolOutcome:
-    await _invocation(session, context, definition, error_code=code)
+    await invocation(session, context, definition, error_code=code)
     body: dict[str, Any] = {"status": "error", "error": code, "hint": HINTS[code]}
     if fields:
         body["fields"] = fields
+    if extra:
+        body.update(extra)
     return ToolOutcome(
         status="refused",
         content=json.dumps(body, ensure_ascii=False),
@@ -280,13 +322,13 @@ async def execute(
     session: AsyncSession, context: ToolContext, name: str, given: object
 ) -> ToolOutcome:
     """Run one tool call in the caller's transaction. See the module docstring."""
-    definition = REGISTRY.get(name)
+    definition = EXECUTABLE.get(name)
     if definition is None:
-        return await _refuse(session, context, None, "unknown_tool")
+        return await refuse(session, context, None, "unknown_tool")
     if definition.permission not in context.permissions:
-        return await _refuse(session, context, definition, "not_permitted")
+        return await refuse(session, context, definition, "not_permitted")
     if context.simulation and not definition.runs_in_simulation:
-        return await _refuse(session, context, definition, "not_available")
+        return await refuse(session, context, definition, "not_available")
     try:
         parsed = definition.input_model.model_validate(given)
     except ValidationError as error:
@@ -298,11 +340,13 @@ async def execute(
                 if e["loc"] and e["loc"][0] in known
             }
         )
-        return await _refuse(session, context, definition, "invalid_input", fields)
+        return await refuse(session, context, definition, "invalid_input", fields)
     try:
         checked = definition.check(parsed, context)
     except ToolRefusal as refusal:
-        return await _refuse(session, context, definition, refusal.code)
+        return await refuse(
+            session, context, definition, refusal.code, extra=refusal.extra
+        )
     first = (
         await session.execute(
             text(
@@ -329,9 +373,7 @@ async def execute(
             },
         )
     ).scalar_one()
-    await _invocation(
-        session, context, definition, key=checked.key, result_id=result_id
-    )
+    await invocation(session, context, definition, key=checked.key, result_id=result_id)
     await record(
         session,
         business_id=context.business_id,

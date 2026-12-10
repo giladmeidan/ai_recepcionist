@@ -4,6 +4,7 @@ The routes that change the Brain are in `proposals.router` (T201): only that mod
 write the Brain.
 """
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -27,5 +28,5 @@ async def get_brain(
     # What `app.py` wired from the settings, by the port's own capability metadata
     # (IN-2): brain imports no calendar type.
     calendar = getattr(request.app.state, "calendar", None)
-    provider = "none" if calendar is None else calendar.capabilities.provider
+    provider: Any = "none" if calendar is None else calendar.capabilities.provider
     return BrainView(**dict(brain), calendar=provider)

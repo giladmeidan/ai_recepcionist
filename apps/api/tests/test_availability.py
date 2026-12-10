@@ -10,6 +10,7 @@ from aibos_api.modules.integrations.availability import (
     OpenDay,
     OpeningHours,
     free_slots,
+    is_open_at,
     is_open_slot,
 )
 from aibos_api.modules.integrations.zones import business_zone
@@ -312,3 +313,46 @@ def test_availability_dst_a_day_when_clocks_go_back_counts_its_extra_hour(
         item.strftime("%H:%M") for item in slots(hours, duration=331, first=autumn)
     ] == ["00:00"]
     assert slots(hours, duration=361, first=autumn) == []
+
+
+# --- is the business open at an instant (the `message_only` rule) -------------------
+
+
+def test_availability_is_open_at_follows_the_hours_the_break_and_the_edges() -> None:
+    hours = week(
+        tuesday=OpenDay(time(9, 0), time(17, 0), time(12, 0), time(13, 0)),
+        wednesday=None,
+    )
+
+    def at(day: date, hour: int, minute: int = 0) -> bool:
+        return is_open_at(hours=hours, zone=ZONE, now=local(day, hour, minute))
+
+    assert at(TUESDAY, 9)  # the opening time itself is open
+    assert at(TUESDAY, 11, 59)
+    assert not at(TUESDAY, 12)  # a break is closed, from its first minute
+    assert at(TUESDAY, 13)
+    assert at(TUESDAY, 16, 59)
+    assert not at(TUESDAY, 17)  # the closing time is not
+    assert not at(TUESDAY, 8, 59)
+    assert not at(TUESDAY + timedelta(days=1), 10)  # a closed day
+    assert not at(TUESDAY + timedelta(days=3), 10)  # thursday: nobody described it
+
+
+def test_availability_is_open_at_reads_the_local_day_not_the_utc_day() -> None:
+    hours = week(tuesday=OpenDay(time(0, 0), time(1, 0)))
+    # 00:30 on Tuesday in Jerusalem (UTC+3) is still Monday 21:30 in UTC.
+    assert is_open_at(hours=hours, zone=ZONE, now=local(TUESDAY, 0, 30).astimezone(UTC))
+    assert not is_open_at(hours=hours, zone=ZONE, now=local(TUESDAY, 1, 30))
+
+
+def test_availability_is_open_at_a_dated_day_wins_and_a_naive_instant_is_refused() -> (
+    None
+):
+    hours = OpeningHours(
+        weekly={"tuesday": NINE_TO_FIVE},
+        dated={TUESDAY: OpenDay(time(10, 0), time(11, 0))},
+    )
+    assert not is_open_at(hours=hours, zone=ZONE, now=local(TUESDAY, 9, 30))
+    assert is_open_at(hours=hours, zone=ZONE, now=local(TUESDAY, 10, 30))
+    with pytest.raises(ValueError):
+        is_open_at(hours=hours, zone=ZONE, now=datetime(2027, 6, 1, 10, 30))

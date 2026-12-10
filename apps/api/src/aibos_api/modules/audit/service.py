@@ -66,6 +66,9 @@ class AuditAction(StrEnum):
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
     MESSAGE_TAKEN = "message.taken"
     HANDOFF_REQUESTED = "handoff.requested"
+    # T301: the booking tools. Codes and ids only: never a name, a phone or a note.
+    BOOKING_CREATED = "booking.created"
+    LEAD_CAPTURED = "lead.captured"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -93,6 +96,8 @@ class AuditTarget(StrEnum):
     SNAPSHOT = "snapshot"
     MESSAGE_TAKEN = "message_taken"
     HANDOFF = "handoff"
+    BOOKING = "booking"
+    LEAD = "lead"
     ONBOARDING_SESSION = "onboarding_session"  # its id is the business's
     KNOWLEDGE_SOURCE = "knowledge_source"
 

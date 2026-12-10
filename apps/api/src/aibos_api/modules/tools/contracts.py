@@ -11,22 +11,36 @@ models forbid extra keys. Their validation errors never repeat the input
 (`hide_input_in_errors`).
 """
 
+import datetime
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, AuditValue
+from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.validation import clean_text
 
 MAX_NAME_CHARS = 100
 MAX_MESSAGE_CHARS = 1000
 MAX_SUMMARY_CHARS = 500
 
+MAX_NOTE_CHARS = 500
+
 PERMISSION_TAKE_MESSAGE = "messages.take"
 PERMISSION_REQUEST_HANDOFF = "handoffs.request"
+# T301: the two a chat is given only when its pinned configuration allows them (and, for
+# booking, a calendar is there): `tools.pinned.booking_permissions`. The tools check the
+# same rule themselves, so the caller's set is never the only gate.
+PERMISSION_BOOK = "bookings.book"
+PERMISSION_CAPTURE_LEAD = "leads.capture"
+
+# What a tool that `service.execute` runs lets the reply claim once it succeeded
+# (`ToolDefinition.outcome`). `booked` is the calendar tool's (`booking.py`).
+type ToolResultCode = Literal["message_taken", "handed_off", "lead_captured"]
 
 Text = Annotated[str, AfterValidator(clean_text)]
 
@@ -102,12 +116,148 @@ class HandoffInput(_Strict):
     ]
 
 
+_PHONE_DESCRIPTION = (
+    "The phone number exactly as the customer wrote it in this chat; ask for it first. "
+    "null only if you were told the number is already known."
+)
+_SERVICE_ID_DESCRIPTION = (
+    "The id of a service, copied from the list of services you were given."
+)
+
+
+class CheckAvailabilityInput(_Strict):
+    """The input of `check_availability`. Its field descriptions are prompt text."""
+
+    service_id: Annotated[uuid.UUID, Field(description=_SERVICE_ID_DESCRIPTION)]
+    from_date: Annotated[
+        datetime.date,
+        Field(
+            description=(
+                "The first day to look at, as YYYY-MM-DD, a date of the salon's own "
+                "calendar."
+            )
+        ),
+    ]
+    to_date: Annotated[
+        datetime.date | None,
+        Field(
+            description=(
+                "The last day to look at, as YYYY-MM-DD, at most 14 days from "
+                "from_date; null to look at from_date only."
+            )
+        ),
+    ] = None
+
+
+class CreateBookingInput(_Strict):
+    """The input of `create_booking`. Its field descriptions are prompt text."""
+
+    service_id: Annotated[uuid.UUID, Field(description=_SERVICE_ID_DESCRIPTION)]
+    start: Annotated[
+        AwareDatetime,
+        Field(
+            description=(
+                "The start of the time the customer chose, copied exactly as "
+                "check_availability gave it, with its offset."
+            )
+        ),
+    ]
+    name: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_CHARS,
+            description="The customer's name, as they gave it in this chat.",
+        ),
+    ]
+    phone: (
+        Annotated[
+            str, Field(min_length=1, max_length=40, description=_PHONE_DESCRIPTION)
+        ]
+        | None
+    )
+
+
+class CaptureLeadInput(_Strict):
+    """The input of `capture_lead`. Its field descriptions are prompt text."""
+
+    name: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_CHARS,
+            description="The customer's name, as they gave it in this chat.",
+        ),
+    ]
+    phone: (
+        Annotated[
+            str, Field(min_length=1, max_length=40, description=_PHONE_DESCRIPTION)
+        ]
+        | None
+    )
+    service_id: Annotated[
+        uuid.UUID | None,
+        Field(
+            description=(
+                "The id of the service the customer wants, copied from the list of "
+                "services; null if they did not name one."
+            )
+        ),
+    ]
+    note: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NOTE_CHARS,
+            description=(
+                "What the customer wants and why they did not book, in a few clear "
+                "words in Hebrew, for the salon's team: a short noun phrase with no "
+                "customer as its subject. Do not assume the customer's gender."
+            ),
+        ),
+    ]
+
+
 class ToolResult(_Strict):
     """What the model is told when a tool succeeded. Fixed words, never the input."""
 
     status: Literal["ok"] = "ok"
-    result: Literal["message_taken", "handed_off"]
+    result: ToolResultCode
     already_done: bool = False
+
+
+class BookedResult(_Strict):
+    """What the model is told when `create_booking` succeeded: the calendar confirmed
+    it. The times are the salon's own, with their offset."""
+
+    status: Literal["ok"] = "ok"
+    result: Literal["booked"] = "booked"
+    already_done: bool = False
+    service_id: uuid.UUID
+    start: str
+    end: str
+
+
+class AvailabilityResult(_Strict):
+    """What the model is told when `check_availability` succeeded: the free starts,
+    earliest first, as the salon's own times with their offset. `more` is true when
+    later free starts were left out."""
+
+    status: Literal["ok"] = "ok"
+    service_id: uuid.UUID
+    time_zone: str
+    slots: list[str]
+    more: bool = False
+
+
+class ToolRefusal(Exception):
+    """A tool's own check said no. `code` is one of `service.HINTS`. `extra` is more for
+    the model's refusal (codes and times, never the input)."""
+
+    def __init__(self, code: str, extra: Mapping[str, Any] | None = None) -> None:
+        super().__init__(code)
+        self.code = code
+        self.extra = extra
 
 
 @dataclass(frozen=True)
@@ -126,6 +276,13 @@ class ToolContext:
     simulation: bool = False
     contact_phone: str | None = None
     contact_name: str | None = None
+    # T301, for the tools that book or capture a lead (None for the others): the pinned
+    # version's document (its services, hours, zone and configuration), the clock of
+    # this turn (aware; code decides "now", never the model) and the calendar behind
+    # booking, if any.
+    document: SnapshotDocument | None = None
+    now: datetime.datetime | None = None
+    calendar: CalendarPort | None = None
 
 
 @dataclass(frozen=True)
@@ -152,7 +309,7 @@ class ToolDefinition:
     audit_target: AuditTarget
     runs_in_simulation: bool
     # The reply outcome this tool backs: the one the model may claim after it succeeded.
-    outcome: Literal["message_taken", "handed_off"]
+    outcome: ToolResultCode
     check: Callable[[Any, ToolContext], Checked]
     insert_sql: str
 

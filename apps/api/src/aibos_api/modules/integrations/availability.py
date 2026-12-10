@@ -37,6 +37,7 @@ __all__ = [
     "OpenDay",
     "OpeningHours",
     "free_slots",
+    "is_open_at",
     "is_open_slot",
 ]
 
@@ -218,6 +219,23 @@ def is_open_slot(
             step_minutes=step_minutes,
         )
     }
+
+
+def is_open_at(*, hours: OpeningHours, zone: tzinfo, now: datetime) -> bool:
+    """Is the business open at the instant `now`? The same days and breaks as
+    `free_slots` (a dated day wins, a day nobody described is closed, a break is
+    closed; the opening time is open and the closing time is not), read in `zone`.
+    This is the `message_only` rule: code decides "now", never the model."""
+    _check_aware(now, "now")
+    instant = _utc(now)
+    on = now.astimezone(zone).date()
+    day = hours.day(on)
+    if day is None:
+        return False
+    return any(
+        _instant(on, opens, zone) <= instant < _instant(on, closes, zone)
+        for opens, closes in day.parts()
+    )
 
 
 def _utc(value: datetime) -> datetime:

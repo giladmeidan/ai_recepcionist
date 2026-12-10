@@ -1,0 +1,689 @@
+"""`check_availability` and `create_booking`: the two tools that reach a calendar (T301,
+ADR-030, ADR-014, product plan 8.2).
+
+THE TWO-PHASE WRITE. `service.execute` runs a tool inside the caller's one short
+transaction. A booking cannot: the calendar is called in the middle, a call can take
+seconds, and the real one (T303) is a network call. So `execute_calendar_tool` takes a
+SCOPE (a function that opens a short transaction) and runs three steps:
+
+  A. one short transaction: refuse what code can refuse, find a booking this call
+     already made (a retry), then commit;
+  B. NO transaction, no connection and no conversation lock: the calendar is
+     called;
+  C. one short transaction: write the booking, the invocation and the audit event,
+     or the refusal, then commit.
+
+The caller's `enter` runs first in A and C (the receptionist takes the conversation's
+lock there and checks that the turn is still open, which raises) and its `leave` runs
+last in C for a success (the `action` event is written in the same transaction as the
+booking). Nothing is reported to the model before C commits.
+
+WHAT THE CALENDAR CONFIRMED. A booking exists only after the calendar answered for its
+event: `create_event` returned it, or `get_event` read it back by the id made from the
+booking key. A timeout or an unknown answer is read back once; an event that is there is
+confirmed, and one that is not (or a read that fails too) is `calendar_unavailable`,
+never a success. The event id is made from the key, which is made by CODE from
+(conversation, service, start) and never from the model's text, so a retry asks for the
+same event: the first thing a call does is read it back, so a retry after a crash
+between B and C finds its own event and writes the row, and one call makes at most one
+event and one booking.
+
+NO DOUBLE BOOKING. Right before it creates, the call reads live free/busy and checks the
+start with `is_open_slot` (the same function that made the offer), so a time taken since
+the offer, by another chat or by the owner, is `slot_taken` with other times. The
+adapter is the second guard: the fake and the demo calendar refuse an overlapping
+create. An adapter that does not (Google, T303) leaves a window between the read and the
+create that only a claim made before the call can close (ADR-030): T303's.
+
+REFUSED WITH A CODE, NOTHING WRITTEN: booking off or no configuration (`not_permitted`),
+no calendar (`no_calendar`), closed now under `message_only` (`outside_hours`), a
+service not in the pinned version (`unknown_service`) or with no duration
+(`service_not_bookable`), a date too far or a bad range, a start that is not a slot
+(`not_a_slot`) or no longer free (`slot_taken`), a phone the customer never wrote. A
+refusal leaves one `refused` row in `tool_invocations` and is the model's `is_error`
+result with a fixed hint.
+
+AUDIT. `booking.created` carries the tool, its version and the service id. Never a name,
+a phone or a time. The success of `check_availability` is a read and writes nothing."""
+
+import asyncio
+import datetime
+import hashlib
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, replace
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.integrations.availability import (
+    MAX_RANGE_DAYS,
+    Interval,
+    OpeningHours,
+    free_slots,
+    is_open_slot,
+)
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
+    CalendarError,
+    CalendarEvent,
+    CalendarPort,
+    event_id_from_key,
+)
+from aibos_api.modules.snapshots.document import Service, SnapshotDocument
+from aibos_api.modules.tools.contracts import (
+    PERMISSION_BOOK,
+    AvailabilityResult,
+    BookedResult,
+    CheckAvailabilityInput,
+    CreateBookingInput,
+    ToolContext,
+    ToolDescription,
+    ToolOutcome,
+    ToolRefusal,
+)
+from aibos_api.modules.tools.leads import CAPTURE_LEAD
+from aibos_api.modules.tools.pinned import (
+    booking_permissions,
+    opening_hours_of,
+    pinned_service,
+    resolve_phone,
+)
+from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
+from aibos_api.modules.tools.service import invocation, refuse, schema_for_model
+
+__all__ = [
+    "CALENDAR_TOOLS",
+    "CHECK_AVAILABILITY",
+    "CREATE_BOOKING",
+    "HORIZON_DAYS",
+    "MAX_ALTERNATIVES",
+    "MAX_SLOTS",
+    "CalendarTool",
+    "describe_booking_tools",
+    "execute_calendar_tool",
+]
+
+type Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+type Enter = Callable[[AsyncSession], Awaitable[None]]
+type Leave = Callable[[AsyncSession, ToolOutcome], Awaitable[None]]
+
+# Starts a reply to `check_availability` holds, earliest first (the reply offers four).
+MAX_SLOTS = 12
+# Other times a `slot_taken` refusal offers.
+MAX_ALTERNATIVES = 4
+# Days ahead of today (the salon's own) a customer can book (the brief's Q3).
+HORIZON_DAYS = 14
+# One calendar call. Beyond it the call counts as a timeout: its result is unknown.
+CALENDAR_CALL_SECONDS = 10.0
+_SUMMARY_SEPARATOR = " · "
+
+
+@dataclass(frozen=True)
+class CalendarTool:
+    """A tool that reaches a calendar. Not a `ToolDefinition`: it has no single insert
+    around which `service.execute` could work."""
+
+    name: str
+    version: int
+    description: str  # for the model: part of the prompt
+    input_model: type[BaseModel]
+    permission: str
+    runs_in_simulation: bool
+
+    def described(self) -> ToolDescription:
+        return ToolDescription(
+            self.name, self.description, schema_for_model(self.input_model)
+        )
+
+
+CHECK_AVAILABILITY = CalendarTool(
+    name="check_availability",
+    version=1,
+    description=(
+        "Find the free times of the salon's calendar for one service. Pass the id of "
+        "the service and the first day, and the last day if the customer is flexible "
+        "(at most 14 days). It returns the free starts, earliest first, and only those "
+        "may be offered to the customer: offer a few of them as choices and never name "
+        "a time it did not return. If it returns none, say so and offer other days or "
+        "to take a message."
+    ),
+    input_model=CheckAvailabilityInput,
+    permission=PERMISSION_BOOK,
+    runs_in_simulation=True,
+)
+
+CREATE_BOOKING = CalendarTool(
+    name="create_booking",
+    version=1,
+    description=(
+        "Book a time for a customer. Call it only after the customer said yes to "
+        "this exact service, day and time, and has given their name and a phone "
+        "number in this chat: pass the id of the service, the start exactly as "
+        "check_availability gave it, the name, and the number exactly as the "
+        "customer wrote it (null only if you were told the number is already "
+        "known). Never invent or complete a name or a number. It is booked only "
+        "when the result says booked: on an error nothing was booked."
+    ),
+    input_model=CreateBookingInput,
+    permission=PERMISSION_BOOK,
+    # The caller of a simulation hands over its own calendar; a write to a real
+    # business's calendar from a simulated customer stays refused until T306 decides.
+    runs_in_simulation=False,
+)
+
+CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
+    t.name: t for t in (CHECK_AVAILABILITY, CREATE_BOOKING)
+}
+
+
+def describe_booking_tools() -> list[ToolDescription]:
+    """What the model is shown of the three tools of T301, in a fixed order (the order
+    is part of the cached prefix). Not part of `service.describe_tools` until the
+    prompt that uses them (step 4)."""
+    return [
+        ToolDescription(
+            CAPTURE_LEAD.name,
+            CAPTURE_LEAD.description,
+            schema_for_model(CAPTURE_LEAD.input_model),
+        ),
+        *(CALENDAR_TOOLS[name].described() for name in sorted(CALENDAR_TOOLS)),
+    ]
+
+
+# --- what a call found out before it touched the calendar ----------------------------
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """A call that passed every check code can make. `key`, `event_id`, `phone` and
+    the times are set for `create_booking`."""
+
+    tool: CalendarTool
+    given: CheckAvailabilityInput | CreateBookingInput
+    document: SnapshotDocument
+    calendar: CalendarPort
+    zone: ZoneInfo
+    hours: OpeningHours
+    now: datetime.datetime
+    service: Service
+    duration: int
+    today: datetime.date
+    # create_booking
+    key: str = ""
+    event_id: str = ""
+    phone: str = ""
+    start: datetime.datetime | None = None
+    end: datetime.datetime | None = None
+
+
+def _plan(
+    context: ToolContext,
+    tool: CalendarTool,
+    given: CheckAvailabilityInput | CreateBookingInput,
+) -> _Plan:
+    """The checks code makes from the pinned document and the clock. Raises
+    `ToolRefusal`."""
+    document, calendar = context.document, context.calendar
+    configuration = None if document is None else document.configuration
+    if configuration is None or document is None or not configuration.book:
+        raise ToolRefusal("not_permitted")
+    if calendar is None:
+        raise ToolRefusal("no_calendar")
+    if PERMISSION_BOOK not in booking_permissions(document, calendar):
+        raise ToolRefusal("not_permitted")  # not reachable; the rule is one place
+    now = context.now
+    if now is None or now.utcoffset() is None:
+        raise ToolRefusal("not_available")
+    zone = zone_of(document)
+    outside_hours_refusal(document, now)
+    service = pinned_service(document, given.service_id)
+    if service is None:
+        raise ToolRefusal("unknown_service")
+    if service.duration_minutes is None or service.duration_minutes <= 0:
+        raise ToolRefusal("service_not_bookable")
+    plan = _Plan(
+        tool=tool,
+        given=given,
+        document=document,
+        calendar=calendar,
+        zone=zone,
+        hours=opening_hours_of(document.hours),
+        now=now,
+        service=service,
+        duration=service.duration_minutes,
+        today=now.astimezone(zone).date(),
+    )
+    if isinstance(given, CheckAvailabilityInput):
+        last = given.to_date or given.from_date
+        if last < given.from_date or (last - given.from_date).days + 1 > MAX_RANGE_DAYS:
+            raise ToolRefusal("invalid_range")
+        if given.from_date > plan.today + datetime.timedelta(days=HORIZON_DAYS):
+            raise ToolRefusal("too_far")
+        return plan
+    local_day = given.start.astimezone(zone).date()
+    if local_day > plan.today + datetime.timedelta(days=HORIZON_DAYS):
+        raise ToolRefusal("too_far")
+    phone = resolve_phone(given.phone, context)
+    start = given.start.astimezone(datetime.UTC)
+    # By code, from what makes the booking this one: never from the model's words.
+    wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
+    key = "create_booking:" + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
+    return replace(
+        plan,
+        key=key,
+        event_id=event_id_from_key(key),
+        phone=phone,
+        start=start,
+        end=start + datetime.timedelta(minutes=plan.duration),
+    )
+
+
+def _invalid_fields(model: type[BaseModel], error: ValidationError) -> list[str]:
+    known = model.model_fields
+    return sorted(
+        {
+            str(e["loc"][0])
+            for e in error.errors(include_input=False, include_url=False)
+            if e["loc"] and e["loc"][0] in known
+        }
+    )
+
+
+# --- the calendar, with no transaction open -------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Verdict:
+    """What the calendar said. `event` is the confirmed event; else `code` is the
+    refusal, with `slots` (ISO starts) for `slot_taken`."""
+
+    event: CalendarEvent | None = None
+    code: str | None = None
+    slots: tuple[str, ...] = ()
+
+
+async def _call[T](awaited: Awaitable[T]) -> T:
+    """One calendar call, bounded: a call that does not answer in time is a timeout,
+    whose result is unknown (`CalendarError`)."""
+    try:
+        async with asyncio.timeout(CALENDAR_CALL_SECONDS):
+            return await awaited
+    except TimeoutError:
+        raise CalendarError(CalendarCode.TIMEOUT) from None
+
+
+def _window(
+    zone: ZoneInfo, first: datetime.date, last: datetime.date
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """The instants to ask free/busy for, a day wider on each side than the local days
+    `first` to `last`: busy time that crosses midnight, or a clock change, is in."""
+    start = datetime.datetime.combine(
+        first - datetime.timedelta(days=1), datetime.time.min, tzinfo=zone
+    )
+    end = datetime.datetime.combine(
+        last + datetime.timedelta(days=2), datetime.time.min, tzinfo=zone
+    )
+    return start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)
+
+
+def _intervals(busy: list[Any]) -> list[Interval]:
+    return [Interval(item.start, item.end) for item in busy]
+
+
+def _iso(moment: datetime.datetime, zone: ZoneInfo) -> str:
+    return moment.astimezone(zone).isoformat()
+
+
+async def _free_starts(
+    plan: _Plan, first: datetime.date, last: datetime.date
+) -> list[datetime.datetime]:
+    """The free starts from `first` to `last`, from a live read. Raises
+    `CalendarError`."""
+    begin, end = _window(plan.zone, first, last)
+    busy = await _call(plan.calendar.free_busy(begin, end))
+    return free_slots(
+        hours=plan.hours,
+        busy=_intervals(busy),
+        duration_minutes=plan.duration,
+        zone=plan.zone,
+        now=plan.now,
+        first_day=first,
+        last_day=last,
+    )
+
+
+async def _alternatives(plan: _Plan) -> tuple[str, ...]:
+    """Other free times around the one that was taken: the next days, earliest first,
+    without the taken one. No alternatives if the calendar cannot say."""
+    assert plan.start is not None
+    first = max(plan.today, plan.start.astimezone(plan.zone).date())
+    last = min(
+        first + datetime.timedelta(days=6),
+        plan.today + datetime.timedelta(days=HORIZON_DAYS),
+    )
+    try:
+        found = await _free_starts(plan, first, last)
+    except CalendarError:
+        return ()
+    others = [s for s in found if s.astimezone(datetime.UTC) != plan.start]
+    return tuple(_iso(s, plan.zone) for s in others[:MAX_ALTERNATIVES])
+
+
+def _same_event(event: CalendarEvent, plan: _Plan) -> bool:
+    return event.start == plan.start and event.end == plan.end
+
+
+async def _read_back(plan: _Plan) -> _Verdict:
+    """Ask the calendar for the event by its id: the answer to a result that is not
+    known. An event that is there is the booking's own; anything else is no success."""
+    try:
+        found = await _call(plan.calendar.get_event(plan.event_id))
+    except CalendarError:
+        return _Verdict(code="calendar_unavailable")
+    if found is not None and _same_event(found, plan):
+        return _Verdict(event=found)
+    return _Verdict(code="calendar_unavailable")
+
+
+async def _not_bookable(plan: _Plan) -> _Verdict:
+    """The start is not one the availability function offers, with this live busy
+    list. If it would be without the busy times, it was taken."""
+    assert plan.start is not None
+    open_but_busy = is_open_slot(
+        plan.start,
+        hours=plan.hours,
+        busy=(),
+        duration_minutes=plan.duration,
+        zone=plan.zone,
+        now=plan.now,
+    )
+    if not open_but_busy:
+        return _Verdict(code="not_a_slot")
+    return _Verdict(code="slot_taken", slots=await _alternatives(plan))
+
+
+async def _confirm(plan: _Plan, name: str) -> _Verdict:
+    """Steps B of `create_booking`: the calendar, with no transaction open."""
+    assert plan.start is not None and plan.end is not None
+    calendar = plan.calendar
+    # 1. A retry after a crash, or an event this call made before: it is already there.
+    try:
+        own = await _call(calendar.get_event(plan.event_id))
+    except CalendarError:
+        return _Verdict(code="calendar_unavailable")
+    if own is not None:
+        return (
+            _Verdict(event=own)
+            if _same_event(own, plan)
+            else _Verdict(code="calendar_unavailable")
+        )
+    # 2. The live check: the start must still be a free slot (not the offer's memory).
+    local_day = plan.start.astimezone(plan.zone).date()
+    try:
+        begin, end = _window(plan.zone, local_day, local_day)
+        busy = _intervals(await _call(calendar.free_busy(begin, end)))
+    except CalendarError:
+        return _Verdict(code="calendar_unavailable")
+    if not is_open_slot(
+        plan.start,
+        hours=plan.hours,
+        busy=busy,
+        duration_minutes=plan.duration,
+        zone=plan.zone,
+        now=plan.now,
+    ):
+        return await _not_bookable(plan)
+    # 3. The event, under the id made from the key.
+    summary = (plan.service.name + _SUMMARY_SEPARATOR + name)[:200]
+    try:
+        event = await _call(
+            calendar.create_event(
+                event_id=plan.event_id,
+                start=plan.start,
+                end=plan.end,
+                summary=summary,
+            )
+        )
+    except CalendarError as error:
+        if error.code is CalendarCode.SLOT_TAKEN:
+            return _Verdict(code="slot_taken", slots=await _alternatives(plan))
+        if error.code in (
+            CalendarCode.DUPLICATE_ID,
+            CalendarCode.TIMEOUT,
+            CalendarCode.UNAVAILABLE,
+        ):
+            return await _read_back(plan)
+        return _Verdict(code="calendar_unavailable")
+    return _Verdict(event=event)
+
+
+# --- the transactions ------------------------------------------------------------
+
+
+def _booked_row(
+    booking_id: uuid.UUID,
+    service_id: uuid.UUID,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    zone: ZoneInfo,
+    *,
+    repeat: bool,
+    tool_name: str,
+    version: int,
+) -> ToolOutcome:
+    return ToolOutcome(
+        status="succeeded",
+        content=BookedResult(
+            already_done=repeat,
+            service_id=service_id,
+            start=_iso(start, zone),
+            end=_iso(end, zone),
+        ).model_dump_json(),
+        is_error=False,
+        tool=tool_name,
+        version=version,
+        result_id=booking_id,
+        outcome="booked",
+        repeat=repeat,
+        action={
+            "tool": tool_name,
+            "version": version,
+            "result": "booked",
+            "result_id": str(booking_id),
+            "repeat": repeat,
+        },
+    )
+
+
+async def _existing_booking(
+    session: AsyncSession, context: ToolContext, plan: _Plan
+) -> ToolOutcome | None:
+    """The booking this key already made, as a repeat success: the same call again
+    writes nothing and asks no calendar."""
+    row = (
+        await session.execute(
+            text(
+                "select id, starts_at, ends_at from public.bookings "
+                "where business_id = :b and booking_key = :k"
+            ),
+            {"b": context.business_id, "k": plan.key},
+        )
+    ).first()
+    if row is None:
+        return None
+    return _booked_row(
+        row.id,
+        plan.service.id,
+        row.starts_at,
+        row.ends_at,
+        plan.zone,
+        repeat=True,
+        tool_name=plan.tool.name,
+        version=plan.tool.version,
+    )
+
+
+async def _write_booking(
+    session: AsyncSession, context: ToolContext, plan: _Plan, event: CalendarEvent
+) -> ToolOutcome:
+    """Step C of a confirmed booking: the row, the invocation, the audit event."""
+    assert plan.start is not None and plan.end is not None
+    given = plan.given
+    assert isinstance(given, CreateBookingInput)
+    made = (
+        await session.execute(
+            text(
+                "insert into public.bookings (business_id, conversation_id, "
+                "booking_key, event_id, calendar_provider, service_id, service_name, "
+                "starts_at, ends_at, customer_name, phone) values (:business_id, "
+                ":conversation_id, :key, :event_id, :provider, :service_id, "
+                ":service_name, :starts_at, :ends_at, :customer_name, :phone) "
+                "on conflict (business_id, booking_key) do nothing returning id"
+            ),
+            {
+                "business_id": context.business_id,
+                "conversation_id": context.conversation_id,
+                "key": plan.key,
+                "event_id": event.event_id,
+                "provider": plan.calendar.capabilities.provider,
+                "service_id": plan.service.id,
+                "service_name": plan.service.name,
+                "starts_at": plan.start,
+                "ends_at": plan.end,
+                "customer_name": given.name,
+                "phone": plan.phone,
+            },
+        )
+    ).scalar_one_or_none()
+    if made is None:  # a call with the same key got here first: one booking
+        raced = await _existing_booking(session, context, plan)
+        assert raced is not None
+        return raced
+    await invocation(
+        session,
+        context,
+        plan.tool,
+        key=plan.key,
+        result_id=made,
+    )
+    await record(
+        session,
+        business_id=context.business_id,
+        action=AuditAction.BOOKING_CREATED,
+        target_type=AuditTarget.BOOKING,
+        target_id=made,
+        payload={
+            "tool": plan.tool.name,
+            "tool_version": plan.tool.version,
+            "service_id": str(plan.service.id),
+        },
+    )
+    return _booked_row(
+        made,
+        plan.service.id,
+        plan.start,
+        plan.end,
+        plan.zone,
+        repeat=False,
+        tool_name=plan.tool.name,
+        version=plan.tool.version,
+    )
+
+
+def _slots_outcome(plan: _Plan, found: list[datetime.datetime]) -> ToolOutcome:
+    result = AvailabilityResult(
+        service_id=plan.service.id,
+        time_zone=plan.document.business.time_zone,
+        slots=[_iso(s, plan.zone) for s in found[:MAX_SLOTS]],
+        more=len(found) > MAX_SLOTS,
+    )
+    return ToolOutcome(
+        status="succeeded",
+        content=result.model_dump_json(),
+        is_error=False,
+        tool=plan.tool.name,
+        version=plan.tool.version,
+    )
+
+
+async def execute_calendar_tool(
+    scope: Scope,
+    context: ToolContext,
+    name: str,
+    given: object,
+    *,
+    enter: Enter | None = None,
+    leave: Leave | None = None,
+) -> ToolOutcome:
+    """Run one call of `check_availability` or `create_booking`: the three steps of the
+    module docstring. `name` must be one of `CALENDAR_TOOLS`. `enter(session)` runs at
+    the start of each transaction (it may raise to stop the call: nothing is written);
+    `leave(session, outcome)` runs at the end of the one that wrote a success."""
+    tool = CALENDAR_TOOLS[name]
+
+    # --- A: what code can refuse, and a call that was already made ---
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        if tool.permission not in context.permissions:
+            return await refuse(session, context, tool, "not_permitted")
+        if context.simulation and not tool.runs_in_simulation:
+            return await refuse(session, context, tool, "not_available")
+        try:
+            parsed = tool.input_model.model_validate(given)
+        except ValidationError as error:
+            return await refuse(
+                session,
+                context,
+                tool,
+                "invalid_input",
+                _invalid_fields(tool.input_model, error),
+            )
+        assert isinstance(parsed, CheckAvailabilityInput | CreateBookingInput)
+        try:
+            plan = _plan(context, tool, parsed)
+        except ToolRefusal as refusal:
+            return await refuse(
+                session, context, tool, refusal.code, extra=refusal.extra
+            )
+        if isinstance(parsed, CreateBookingInput):
+            already = await _existing_booking(session, context, plan)
+            if already is not None:
+                if leave is not None:
+                    await leave(session, already)
+                return already
+
+    # --- B: the calendar; no transaction, no connection, no lock ---
+    if isinstance(parsed, CheckAvailabilityInput):
+        horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
+        try:
+            found = await _free_starts(
+                plan, parsed.from_date, min(parsed.to_date or parsed.from_date, horizon)
+            )
+        except CalendarError:
+            verdict = _Verdict(code="calendar_unavailable")
+        else:
+            return _slots_outcome(plan, found)
+    else:
+        verdict = await _confirm(plan, parsed.name)
+
+    # --- C: the answer, written ---
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        if verdict.event is None:
+            assert verdict.code is not None
+            extra = (
+                {"slots": list(verdict.slots)} if verdict.code == "slot_taken" else None
+            )
+            return await refuse(session, context, tool, verdict.code, extra=extra)
+        outcome = await _write_booking(session, context, plan, verdict.event)
+        if leave is not None:
+            await leave(session, outcome)
+        return outcome
