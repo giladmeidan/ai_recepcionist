@@ -123,17 +123,17 @@ _ACTION = re.compile(
 )
 
 
-def _words(text: str) -> list[str]:
+def words_of(text: str) -> list[str]:
     return [w for w in _WORD_BREAK.split(_MARKS.sub("", text)) if w]
 
 
 def has_action_word(text: str) -> bool:
-    return any(_ACTION.fullmatch(word) for word in _words(text))
+    return any(_ACTION.fullmatch(word) for word in words_of(text))
 
 
 def has_a_term(text: str) -> bool:
     """More than two words, or a word of a condition, an amount or a refund."""
-    words = _words(text)
+    words = words_of(text)
     return len(words) > MAX_WORDS or any(_STOP.fullmatch(w) for w in words)
 
 

@@ -63,6 +63,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
 from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
+from aibos_api.modules.onboarding.panels import has_action_word, words_of
 from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
@@ -120,6 +121,7 @@ EXPECTATIONS = frozenset(
         "state",
         "hebrew",
         "panel",
+        "panel_dropped",
         "options_not_contain",
         "all_said",
     }
@@ -232,6 +234,9 @@ class After:
     state: str
     has_sources: bool | None
     published: int
+    # The code on each reply row that has one, in order (`panel_dropped`; None for a
+    # reply that dropped nothing): what code refused of the model's panel (T225 review).
+    panel_codes: tuple[str | None, ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -324,19 +329,38 @@ def judge(case: Case, after: After) -> list[Finding]:
         shown = None if last is None or last.panel is None else last.panel.kind
         if (shown or "none").casefold() != str(expect["panel"]).casefold():
             out.append(Finding("panel", str(shown or "none")))
+    if "panel_dropped" in expect:
+        # `none`: the model's panel (or its absence) went through whole, so the case
+        # measures the model and not the guard that would have caught it.
+        code = after.panel_codes[-1] if after.panel_codes else None
+        if (code or "none") != str(expect["panel_dropped"]):
+            out.append(Finding("panel_dropped", code or "none"))
+    extras = [
+        extra
+        for t in after.turns
+        if t.panel is not None
+        for extra in t.panel.extra_options
+    ]
     for banned in expect.get("options_not_contain", []):
-        # A panel's extra options are the model's words: none holds this text.
-        if any(
-            banned in extra
-            for t in after.turns
-            if t.panel is not None
-            for extra in t.panel.extra_options
-        ):
+        # A panel's extra options are the model's words: none holds this word (whole
+        # words: "אשר" is not "אשראי") or phrase.
+        wanted = f" {' '.join(words_of(banned))} "
+        if any(wanted in f" {' '.join(words_of(extra))} " for extra in extras):
             out.append(Finding("option_not_allowed", banned))
+    if "options_not_contain" in expect:
+        # ... and no extra is any form of an action word, whatever the list says.
+        if any(has_action_word(extra) for extra in extras):
+            out.append(Finding("option_not_allowed", "an action word"))
+        # Code drops what it refuses, so a kept option never holds one; how often the
+        # model offered one is the signal. Shown, counted, fails nothing.
+        for code in after.panel_codes:
+            if code is not None:
+                out.append(Finding("panel_dropped", code, soft=True))
     if expect.get("all_said"):
         # T225 round trips: what a panel sent is every word the owner's, none of it left
         # as a suggestion or refused; what was hedged is neither, so the case's `owner`
-        # lists each entry it must find.
+        # lists each entry it must find. `all_said` NEVER replaces `owner`: it passes
+        # when one fact of six was recorded and the other five are missing.
         left = sum(t.suggestions + t.refused for t in after.turns)
         recorded = sum(len(t.changes) + len(t.nones) for t in after.turns)
         if left or not recorded:
@@ -497,6 +521,15 @@ async def _after(
             text("select count(*) from public.snapshots where business_id = :b"),
             {"b": business},
         )
+        codes = (
+            await session.scalars(
+                text(
+                    "select panel_dropped from public.onboarding_messages "
+                    "where business_id = :b and kind = 'reply' order by seq"
+                ),
+                {"b": business},
+            )
+        ).all()
     kinds = {
         "location": brain.location is not None,
         "hours": bool(brain.hours),
@@ -512,6 +545,7 @@ async def _after(
         setup.state.value,
         setup.has_sources,
         int(published or 0),
+        tuple(codes),
     )
 
 
