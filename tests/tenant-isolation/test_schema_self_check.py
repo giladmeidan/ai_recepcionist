@@ -182,6 +182,9 @@ APPEND_ONLY = frozenset(
         "public.tool_invocations",
         "public.messages_taken",
         "public.handoffs",
+        # T301: what the booking and lead tools write.
+        "public.bookings",
+        "public.leads",
         # T203: the setup interview's turns (ADR-023 decision 1, brief decision 8).
         "public.onboarding_messages",
         # T206: the text of one page of an uploaded document.
