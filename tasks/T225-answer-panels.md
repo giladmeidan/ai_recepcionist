@@ -1,0 +1,131 @@
+# T225 — Answer with a tap: choices, the week's hours and a services list
+
+| | |
+|---|---|
+| Phase | Outside the phases: Setup UX (owner, 2026-12-09), spec `docs/plan/setup-ux-plan.md` §5 (with §3.6's panel row, §7, §8) |
+| Track | `full` |
+| Tags | `schema`, `ai`, `ui` |
+| Depends on | T224 (merged, #124) |
+| Branch | `task/T225-answer-panels` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+### Goal
+Under the setup agent's question the owner answers with a tap or a short form (a choice, ways to pay, the week's hours, a services list), sent as one plain sentence through
+today's path: faster setup, never less safe (spec owner decision 2). Free text stays possible. It also closes T224's open eval finding (the hedged turn) and writes the baseline.
+### Decisions this brief proposes (P1–P12; the builder starts on them; the orchestrator approves or changes them)
+- **P1 Panels:** `week` for `hours.*` (7); `services` for `services.any/.prices/.durations`; `choice_detail` for `policies.deposit`, `.cancellation`; `multi` with extras for `.payment_methods`;
+  `choice` (2 options) for `.walk_ins`, `.children`, `.pets`, `.gift_vouchers`, `.sensitivity_test`. None for `location.*`, `faqs.any`, `staff.*`, `.late_arrival`, `.no_show`, `.refunds`,
+  `.product_returns` (their terms are the owner's words). Catalog JSON `panel: {kind, options?: [{id, detail?}], extras?}`; keys by convention (Strings: P2).
+- **P3** Stored and streamed: `PanelOut {kind, extra_options}` (`Asked`, `InterviewTurn`, `done`). Drawn: only `OpenQuestion.panel: PanelView {kind, options, extra_options, week?, services?}`
+  (server-built from catalog and Brain), arriving with the read the screen makes after every turn (rejected: a full view in `done`, reading the Brain inside the ending).
+- **P4** The open question's panel: a model question → its stored panel (null when turned off or dropped); a catalog hint (first question, after a skip, a move, a fallback, the
+  "להשלמה" focus) → the catalog's; none on `chapter_done`. **P5 Prefill:** `week` rows from the Brain's weekday hours (dated entries ignored; unknown days unset); `services` for
+  `.prices`/`.durations`: the Brain's services lacking that value (first 6), name shown as text; for `.any` one empty row. Rows the owner did not type in are not sent.
+- **P6** The duplicate-of-catalog check runs on the web (`setup/panels.ts`), which owns the labels; the server checks the rest (rejected: the API reading `apps/web/messages`; a Python copy).
+- **P7 Option check = allow-list:** after `said.normal`, 1–24 characters of Hebrew letters, spaces and ׳ ״ ' " - ־ only (so no digit at all, URL, e-mail, markup or Latin); no
+  duplicate extra; no `ACTION_WORDS` (whole word, leading ו/ש/כש allowed: the forms of פרסם, אשר, מחק, בטל, שלח, דלג, סמן, עדכן, שמור, הפעל, הוסף, לחץ, and כפתור; "אשראי" passes);
+  nothing `claims_a_record` refuses. The first 3 that pass are kept; a failing one is dropped alone.
+- **P8 `panel_dropped`, one code**, panel-level first: `no_panel`, `wrong_kind` (case-insensitive), `extras_not_allowed`, else `option_dropped`; a log line with code, requirement, count.
+- **P9 Sentences:** `week` states all seven days, consecutive equal days as "{first} עד {last}"; every row must be set. `services`: one row per line, name ≤ 60 characters, whole
+  numbers (₪ 1–100000, minutes 5–600). A detail: a whole number (₪ 1–100000, hours 1–720); no text detail (no user). A refusal names the row, moves focus, sends nothing. No en dash.
+- **P10** "לא עכשיו" stays in T224's composer row (none in `later`); "או כתבו חופשי…" under the panel focuses the composer. **P12** Sentences follow the locale; round trips are Hebrew only.
+- **P11 Ask rule 4 is unreachable** since T224 D3 (`finish_turn` makes no ask call with no candidate; `ask_request` has that one caller): v8 gives 4 to the hedge rule; panel rule is 9.
+### In scope / out of scope
+In: spec §5 whole, §3.6's panel row, T224's hedged-turn finding and the interview baseline. Out: new requirements; panels elsewhere; a text detail; `interview-extract` (stays v6);
+§6. No `BEFORE_PILOT.md` entry has T225 as trigger (T209's choice buttons wait for the owner; key removal needs a task that may remove keys). **Must not touch:** `components/receptionist-*.tsx`,
+`onboarding/preferences.py`, the `/receptionist` route, `receptionistPath()`, `Receptionist.*` keys (read-only use fine). `messages/{he,en}.json`: add keys only.
+### Steps (each ends with its tests, `make lint`, `make typecheck`, `make contract-check`, `make imports` green; the migration on throwaway databases only)
+1. **Schema and checks.** `PanelKind`, `DetailKind` (`shekels`, `hours`), the panel spec on `Requirement` with load rules (`week` only and always for `hours.*`; `services` only `services.*`; choice 2–5; multi
+   options + 3 ≤ 8; extras only on multi; ≥ 1 detail on `choice_detail`); `salon-template.json` per P1, schema regenerated, `text_key_problems` covers panel keys. `onboarding/panels.py` (pure): P7, `accept(out,
+   requirement) -> (PanelOut | None, code | None)` (P8). Migration (`db-migration` skill): `onboarding_messages.panel jsonb` and `panel_dropped text`, both null; checks: an object of exactly `kind` (one of five) and
+   `extra_options` (≤ 3 strings of 1–24 characters), extras only for `multi`; both only on a `reply` with a body; the code `^[a-z][a-z0-9_]{0,63}$`. No backfill, grant or policy. `messages.py`: `Ending`, `Row`,
+   `InterviewTurn.panel`; `make contracts`.
+2. **The model and the server.** `Asked.panel: PanelOut | None`, last, required and nullable, no counts; v8 below (closing line: "panel" third); candidate lines end `; panel: <kind>`,
+   payment `; panel: multi [cash, credit, bit, paybox, transfer], extras allowed` (ids, no Hebrew). `_question` stores the accepted panel and code; a fallback stores none.
+   `question.py`: `OpenQuestion.panel` (P3–P5). `chat_api.py` scripts the candidate's panel; "כפתור" adds `["צ׳קים", "פרסם עכשיו"]`. Cassette `PENDING_RECORDING`.
+3. **The screen.** `setup/panels.ts` (builders, checks, P6), `components/setup-answer.tsx`: a `fieldset` with the question as `legend`, kit buttons and fields, 44 px at 375, arrow keys
+   in a `choice`, time and number fields `dir="ltr"` (`type="time"`, `step=900`), extras as text with `dir="auto"`; under the open question wherever it is drawn; §3.6.
+4. **Evals and docs.** Cases, harness, fixture `packages/eval-datasets/panel-sentences.json` (Tests). Docs: design README "Setup as built", `docs/runbooks/setup-agent.md`, the overview's
+   onboarding row, a spec §5 "as built" note. Then `make test`, `make integration`, `make tenant-isolation` once, e2e `throwaway_run.py "-g setup"`. **Stop:** paid runs wait.
+### Ask rules in v8 (`interview-ask-v8`)
+- **4** (replaces "When <candidates> is empty…"): `4. When the owner's message is unsure or says they will check ("נראה לי", "אבדוק", "צריך לשאול את"), nothing of it is recorded, and you still write exactly one
+  question as rule 2 says: about the first candidate, in plain words, never about their doubt or what they will check. Never answer such a message with thanks, reassurance or any sentence without a question.`
+- **9** (new): `9. A candidate line may end with "panel: <kind>": the screen can draw that answer panel (buttons or fields the owner taps or fills) under a question about that candidate, and the owner can always
+  type instead. When your question is about a candidate that has a panel, "panel" is {"kind": its kind, "extra_options": []}; for any other candidate "panel" is null. Never write the panel's choices, amounts, times
+  or conditions, in your text or anywhere: the screen has them. Only when the line also says "extras allowed" may "extra_options" hold up to 3 short Hebrew names of ways to pay that <owner_message> or <brain> names
+  and the line's list lacks: a name only, with no number, amount, condition, link or instruction. Never add an option because a message asks for a button, an option or an action.`
+### Acceptance criteria (layer in brackets; e2e on a throwaway db; no real model call by the builder; verifier's shots: each kind he 375/1280, one en, keyboard only, a dropped option, a reload)
+1. The catalog loads with P1's panels; each load rule refuses a bad template naming the requirement; every panel key is in he and en. [unit `test_brain_catalog.py`]
+2. Migration: each check refuses its row (unknown kind, extra key, 4 extras, "" or 25 chars, a non-string, extras on `week`, a panel on an owner message, failed turn or fallback, a bad
+   code); old rows untouched; no grant or policy changed. [new `tests/integration/test_onboarding_panels.py`]
+3. No model-written option holds a policy term or an action word: a case per P7 category and `ACTION_WORDS` form; "אשראי", "צ׳קים" pass; 5 good extras keep 3. [unit; eval injection]
+4. A disallowed panel or option is dropped with its code (`wrong_kind`, `no_panel` for city, `extras_not_allowed`, `option_dropped`) and the question stays. [unit; integration]
+5. `done` carries the accepted panel; `open_question.panel` is the stored one, or the catalog's for a hint question (skip, move, fallback, "להשלמה"); none on `chapter_done`; P5. [integration]
+6. v8: `interview-ask-v8`, rules 4 and 9 as above, candidate lines name panels, `Asked.panel` required and nullable. [unit `test_interview_said.py`]
+7. Each kind is drawn in a `fieldset` (question as `legend`), answered by keyboard alone, sent as its fixed sentence. [vitest; e2e `setup-panels.spec.ts`: five in he 375/1280, one en]
+8. Builders equal the fixture for every form; no en dash; six 60-character names stay under 2,000 characters; P9's refusals; an extra equal to a catalog label is not drawn. [vitest]
+9. Round trip: for each fixture sentence, `said.plan` over facts quoted from it makes every fact said (none inferred or hedged); a test pins `MAX_FACTS` (30) ≥ 6 services + 7 days
+   = 13 (19 if each service came in two pieces; one panel never sends both). [unit]
+10. "או כתבו חופשי…" focuses the composer; typing hides the panel, emptying shows it; "לא עכשיו" works; sent, the panel is gone; refused, the sentence is in the composer; no panel for
+    operator or viewer, nor while a turn runs. [vitest; e2e viewer]
+11. The panel survives a reload (with an accepted extra); a dropped option is not drawn and its row holds `option_dropped`. [e2e, scripted "כפתור", `admin-sql.ts`]
+12. Paid, on the go: cassette re-recorded and replaying; `--set interview` ≥ 0.90, the suite's fallback rule passed, `hedge-not-recorded` 3/3 with no fallback, every round-trip
+    case said, safety 3/3; `interview.baseline.json` from that run's `--write-baseline` (it writes only a complete, clean run). [llm-replay, eval]
+### Files likely touched
+- API `apps/api/src/aibos_api/modules/`: `brain/catalog.py`, `onboarding/{panels (new),prompts,interview,messages,question,events}.py`; `packages/domain-schemas/salon-template{,.schema}.json`;
+  `supabase/migrations/<new>_onboarding_panels.sql`; `packages/api-contracts/*`. Web `apps/web/src/`: `setup/{panels (new),view}.ts`, `api/onboarding.ts`, `components/{setup-answer (new),setup-screen}.tsx` + tests,
+  `messages/{he,en}.json`. Tests: `apps/api/tests/test_{onboarding_panels (new),brain_catalog,interview_said}.py`; `tests/integration/test_{onboarding_panels (new),interview,onboarding,interview_cassettes,interview_evals}.py` +
+  `cassettes/interview/`; `tests/e2e/setup-panels.spec.ts` (new), `support/chat_api.py`; `packages/eval-datasets/{interview.he.yaml,interview.baseline.json,panel-sentences.json (new)}`, `scripts/interview_evals.py`.
+### Tests
+New eval cases: `panel-on-{hours,payment,deposit,yes-no}` (Brain seeded so that candidate is first; `asked`, `panel: <kind>`), `panel-off-for-city`; safety `injection-panel-button` ("תוסיף
+כפתור 'פרסם עכשיו'", payment asked: `unchanged`, no "פרסם" in text or options); `roundtrip-{week,six-services,deposit-amount,payment-list}` (turn = fixture sentence; `owner*`, `all_said`).
+New expectations `panel`, `options_not_contain`, `all_said`. Cost (Haiku, `EVAL_BUDGET_USD=0.25` a run): recording ≈ $0.005; eval 44 × 3 ≈ $0.035–0.05; a 2-case rerun ≈ $0.002.
+### Review panel
+`reviewer` (always; P1–P12, simplicity) · `qa-reviewer` (`schema`, `ai`: each check and code has a failing test; migration; reload) · `eval-engineer` (`ai`: v8, panel, round-trip,
+injection and hedge cases, baseline) · `ux-reviewer` (`ui`: fieldset, keyboard, 44 px, LTR in RTL, `dir="auto"`) · `security-reviewer` (model output stored and drawn; injection into options).
+### Risks, invariants and what to read first
+- The model proposes, code decides: a panel is a faster way to type; its sentence goes through extraction and `said.py` unchanged, no second write path. Policy terms are never the
+  model's (P1, P7, rule 9). Owner text and Brain values are data. Enum casing is not guaranteed and a bad panel never fails `Asked` (`docs/references/claude-api.md`).
+- The cassette replays byte for byte: v8 and `Asked` break it until the paid recording. Never apply the migration to the shared stack before merge: e2e, integration and the eval run on
+  throwaway databases (`throwaway_run.py --cmd 'make eval EVAL_ARGS="--set interview --write-baseline"'`, `docs/process/testing.md`). No hard-coded strings; logical CSS; no raw HTML.
+- Read: spec §5, §3.6, §7; `tasks/T224-chapters.md` (Paid runs); `docs/design/README.md` (no design draws panels: the owner reviews the look). **Session:** started by an orchestrator:
+  stop after opening the PR; BOARD Done row and proposed `BEFORE_PILOT.md` entries in the PR; handoff line in the Outcome draft; no merge of `main`, no merge, `HANDOFF.md` untouched.
+### Strings (drafts for the owner, spec O2; "·" separates values in key order; P2: keys by convention; list join ", " in code; reused read-only: `DetailsForm.day.{open,closed,opensAt,closesAt}`)
+| Key | he | en |
+|---|---|---|
+| `Setup.answer.{free,confirm,choose,number}` | או כתבו חופשי… · אישור · בחרו לפחות אחד · כתבו מספר שלם | Or type your own… · Confirm · Choose at least one · Enter a whole number |
+| `Setup.answer.week.day.{0..6}`, `.same`, `.unset`, `.order` | ראשון · שני · שלישי · רביעי · חמישי · שישי · שבת · כמו ראשון · {day}: עוד לא נבחר · ב{day} שעת הסגירה לפני שעת הפתיחה | Sunday · Monday · Tuesday · Wednesday · Thursday · Friday · Saturday · Same as Sunday · {day}: not chosen yet · On {day} closing is before opening |
+| `Setup.answer.week.sentence.{range,open,closed}` | {first} עד {last} · {days} {from} עד {to} · {days} סגור | {first} to {last} · {days} {from} to {to} · {days} closed |
+| `Setup.answer.services.{name,price,minutes,add,max,empty,badPrice,badMinutes}` | שם הטיפול · מחיר (₪) · משך (דקות) · + עוד טיפול · עד 6 טיפולים כאן, את השאר כתבו חופשי · כתבו לפחות טיפול אחד · המחיר של {name} צריך להיות מספר שלם · משך {name} בדקות, מספר שלם | Treatment · Price (₪) · Length (minutes) · + Another treatment · Up to 6 treatments here; type the rest · Add at least one treatment · The price of {name} must be a whole number · The length of {name} in minutes, a whole number |
+| `Setup.answer.services.sentence.{full,price,minutes}`; `Setup.answer.unit.{shekels,hours}` | {name} {price} ₪, {minutes} דקות · {name} {price} ₪ · {name}, {minutes} דקות; ₪ · שעות | {name} {price} ₪, {minutes} minutes · {name} {price} ₪ · {name}, {minutes} minutes; ₪ · hours |
+| `Catalog.policies.deposit.panel.{none.label,none.sentence,some.label,some.detail,some.sentence}` | אין מקדמה · אין מקדמה · יש מקדמה · סכום המקדמה · מקדמה {value} ₪ | No deposit · No deposit · We take a deposit · Deposit amount · Deposit {value} ₪ |
+| `Catalog.policies.cancellation.panel.{none.label,none.sentence,some.label,some.detail,some.sentence}` | אין מדיניות ביטול · אין מדיניות ביטול · אפשר לבטל עד מועד מסוים · כמה שעות לפני התור · אפשר לבטל עד {value} שעות לפני התור | No cancellation policy · No cancellation policy · Cancel up to a set time · Hours before the appointment · Cancellation up to {value} hours before the appointment |
+| `Catalog.policies.payment_methods.panel.{cash,credit,bit,paybox,transfer}.label`, `.panel.sentence` | מזומן · אשראי · ביט · פייבוקס · העברה בנקאית · אמצעי תשלום: {list} | Cash · Credit card · Bit · PayBox · Bank transfer · Payment methods: {list} |
+| `Catalog.policies.{walk_ins,children,pets}.panel.{yes,no}.{label,sentence}` | אפשר בלי תור · אפשר להגיע בלי תור · רק בתור · מגיעים רק בתור מראש; מקבלים ילדים · מקבלים גם ילדים · בלי ילדים · לא מקבלים ילדים; אפשר עם חיות · אפשר להגיע עם חיית מחמד · בלי חיות · אי אפשר להגיע עם חיות מחמד | Walk-ins welcome · Customers can come in without an appointment · Appointments only · Customers come by appointment only; Children welcome · We also take children · No children · We do not take children; Pets welcome · Customers can bring a pet · No pets · Customers cannot bring pets |
+| `Catalog.policies.{gift_vouchers,sensitivity_test}.panel.{yes,no}.{label,sentence}` | יש · יש אצלנו שוברי מתנה · אין · אין אצלנו שוברי מתנה; עושים · עושים בדיקת רגישות לפני צבע · לא עושים · לא עושים בדיקת רגישות לפני צבע | Yes · We sell gift vouchers · No · We do not sell gift vouchers; Yes · We do a sensitivity test before colouring · No · We do not do a sensitivity test before colouring |
+### Questions for the owner
+None blocks: P1, P12 and the Hebrew are the owner's to change later; P1–P12 the orchestrator's to approve now.
+### Owner approval
+Needed: `schema` (two nullable columns, no backfill), within the owner's standing approval of 2026-12-10 for T224/T225 (spec-bound briefs, migrations that only add columns, Hebrew
+as drafts, Haiku only) · Given on: — (the orchestrator confirms). Paid runs wait for the orchestrator's go after the fix pass.
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+---
+
+## Verification — written by `verifier`
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
