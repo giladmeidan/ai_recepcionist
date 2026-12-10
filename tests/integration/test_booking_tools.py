@@ -549,11 +549,12 @@ async def test_names_and_notes_are_bounded_at_the_tool_as_the_tables_bound_them(
     """Review Q4: an oversized or blank name or note is `invalid_input` at the tool, and
     the constants the tool uses are the tables' own CHECKs."""
     conversation = await world.conversation()
-    for field in (
+    fields: list[dict[str, Any]] = [
         {"name": "ש" * 101},
         {"name": "   \n  "},
         {"name": ""},
-    ):
+    ]
+    for field in fields:
         booked = await world.book(conversation, **field)
         assert (booked.error_code, body(booked)["fields"]) == (
             "invalid_input",
@@ -794,7 +795,7 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     calendar (a restart) takes in the business's own rows before it is used, so the time
     that was booked is not offered or booked again."""
     conversation = await world.conversation()
-    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)  # type: ignore[assignment]
+    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)
     start = datetime.fromisoformat(body(await world.look(conversation))["slots"][0])
     assert (await world.book(conversation, start=start)).outcome == "booked"
     # The restart: nothing in memory.
@@ -808,7 +809,7 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
 
     fresh = await directory.prepare(world.business, rows)
     assert isinstance(fresh, DemoCalendar) and len(fresh.events) == 1
-    world.calendar = fresh  # type: ignore[assignment]
+    world.calendar = fresh
     other = await world.conversation()
     offered = [
         datetime.fromisoformat(x) for x in body(await world.look(other))["slots"]
@@ -818,7 +819,7 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     assert (taken.status, taken.error_code) == ("refused", "slot_taken")
     # Without the seeding, the same time would have been booked a second time.
     unseeded = DemoCalendar(lambda: MONDAY_MORNING)
-    world.calendar = unseeded  # type: ignore[assignment]
+    world.calendar = unseeded
     assert (await world.book(other, start=start)).outcome == "booked"
 
 

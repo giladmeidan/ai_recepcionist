@@ -2102,8 +2102,9 @@ def test_a_successful_check_availability_is_counted_on_the_cases_calendar(
 ) -> None:
     """It writes no row, so the harness counts it; a refusal (it has its row), and
     `create_booking`, do not count."""
-    from aibos_api.modules.receptionist import loop as turn_loop
+    from aibos_api.modules.receptionist import loop as loop_module
 
+    turn_loop: Any = loop_module  # the module's own import is patched and called below
     answers = iter(["succeeded", "refused", "succeeded"])
 
     async def tool(
