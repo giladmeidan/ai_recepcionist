@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.6 · **Date:** 9 December 2026 · **Status:** Approved baseline (v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.8 · **Date:** 10 December 2026 · **Status:** Approved baseline (v1.8: Phase 3 scope, the web chat link and the improvement loop leave the MVP, owner decision 2026-12-10; v1.7: setup in chapters, T224; v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -150,7 +150,7 @@ Acceptance: the agent never re-asks a confirmed fact, or what the owner said the
 | BB-8 | Multiple locations with routing rules; semantic retrieval over long-form documents (trigger in 6.3) | Later |
 | PP-1 | Tone, formality, brevity, greeting; supported languages and language-switch behavior | M1 |
 | PP-2 | Topics the receptionist may or may not discuss; rule for unknown questions; handoff conditions | M1 |
-| PP-3 | Outside-hours behavior; explicit list of actions the AI may perform; upselling permission; transcript retention setting | M2 |
+| PP-3 | Outside-hours behavior; explicit list of actions the AI may perform; upselling permission (M2). Transcript retention setting, with the retention and deletion controls of section 11 (M3, v1.8) | M2, M3 |
 | PP-4 | Call recording setting, default off | M4 |
 
 Operational facts come only from approved structured data or a live connected system (9.3). Preferences never override safety constraints, legal obligations, permissions or approved policies.
@@ -163,7 +163,7 @@ Workflows are typed templates with parameters, validation, execution state and a
 |---|---|---|
 | WF-1 | FAQ answer (from the snapshot) | M1 |
 | WF-2 | Take a message (name, phone, message → owner inbox) | M1 |
-| WF-3 | Hand off to a human: text = escalation in the owner inbox with summary and contact; WhatsApp = the same, and the AI pauses on that conversation until the owner resumes it; voice = live transfer (6.5) | M1 text, M2 WhatsApp, M4 voice |
+| WF-3 | Hand off to a human: text = escalation in the owner inbox with summary and contact; WhatsApp = the same, and the AI pauses on that conversation until the owner resumes it; while it is paused the owner answers the customer from the inbox, inside the 24-hour window (v1.8); voice = live transfer (6.5) | M1 text, M2 WhatsApp, M4 voice |
 | WF-4 | Lead capture | M2 |
 | WF-5 | Availability check | M2 |
 | WF-6 | Booking (create only) | M2 |
@@ -191,7 +191,7 @@ Workflows are typed templates with parameters, validation, execution state and a
 | RC-3 | Owner chat playground showing which facts and tools each reply used; transcript and structured outcome record per conversation | M1 |
 | RC-4 | Lead capture and booking against the real calendar; tool execution audit trail | M2 |
 | RC-5 | Fallback to take-a-message on model or integration failure | M2 |
-| RC-6 | Public customer chat link per published receptionist, rate-limited | M2 |
+| RC-6 | Public customer chat link per published receptionist, rate-limited. Moved out of the MVP (v1.8): back if a pilot salon asks for a website chat | Later |
 | RC-7 | Inbound phone calls as a channel adapter; fallback on speech failure | M4 |
 | RC-8 | Outbound messages and callbacks with consent (WhatsApp templates); transcribing WhatsApp voice notes; more workflow templates | Later |
 | RC-9 | WhatsApp channel: messages to the business's number reach the core; replies rendered as text, reply buttons or lists; one turn at a time per conversation; replies only inside the customer-service window; non-text messages get a polite text-only reply and an offer to take a message | M2 |
@@ -210,7 +210,7 @@ Workflows are typed templates with parameters, validation, execution state and a
 | SIM-7 | WhatsApp simulator: signed webhook payloads posted locally, including duplicates, out-of-order messages, bursts and a message after the window | M2 |
 | AN-1 | Owner inbox: conversations, outcomes, messages, escalations, bookings created | M2 |
 | AN-2 | Unanswered questions; failed tools and integration errors; LLM cost per conversation | M2 |
-| AN-3 | Repeated unanswered questions become proposals in the review queue | M2 |
+| AN-3 | Repeated unanswered questions become proposals in the review queue (v1.8: needs real customers' questions) | M3 |
 | AN-4 | Voice call counts, duration, outcome and escalation | M4 |
 | AN-5 | Cost per successful task; pilot metrics (13.2) | M3 |
 | AN-6 | Conversion and recovered-lead reporting; trends; knowledge-gap prioritization | Later |
@@ -271,7 +271,7 @@ None of these is used before M3 (Pilot).
 
 ### 6.4 LLM selection by evaluation
 
-Development uses Claude. Before the pilot (M3), the same versioned Hebrew eval set (12.2) runs through `LLMPort` against at least two LLM candidates, scored on accuracy, abstention, tool-call validity, Hebrew quality, latency and cost. The result is recorded in a new ADR that confirms or supersedes ADR-008. Vendor claims of Hebrew support are not evidence; eval results are.
+Development uses Claude. At the start of the pilot (M3; v1.8, with its own cost estimate for the owner's yes), the same versioned Hebrew eval set (12.2) runs through `LLMPort` against at least two LLM candidates, scored on accuracy, abstention, tool-call validity, Hebrew quality, latency and cost. The result is recorded in a new ADR that confirms or supersedes ADR-008. Vendor claims of Hebrew support are not evidence; eval results are.
 
 ### 6.5 Voice (M4): benchmark and telephony path
 
@@ -524,7 +524,7 @@ Hebrew (RTL) is the default locale from the first screen; English is second. No 
 
 ### 13.1 MVP acceptance (end of M2)
 
-- A non-technical owner goes from sign-up to a published receptionist without developer help, configuring behavior and approving policies along the way.
+- A non-technical owner goes from sign-up to a published receptionist without developer help, configuring behavior and approving policies along the way. Connecting the WhatsApp test number for the M2 demo is a one-time form for Meta's IDs and token; a salon connecting its own number unaided is Embedded Signup, M3 (v1.8).
 - Ingestion creates reviewable proposals; every approved fact has provenance; conflicts are shown.
 - A customer on WhatsApp books a slot that appears in the real Google Calendar; a second request for the same slot is refused; a retried request never double-books. CI proves this against the simulator and fake calendar; the M2 demo does it once with a real test number and calendar.
 - A duplicated or retried WhatsApp message never produces two replies or two bookings.
@@ -634,6 +634,19 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.8 (10 December 2026)
+
+Owner decisions (2026-12-10, [Phase 3 plan](../plan/phase-3-plan.md) §1, Q1 to Q7, every recommendation approved).
+
+| Change | Section |
+|---|---|
+| The public web chat link leaves the MVP (RC-6 → Later); WhatsApp is the only customer channel of M2 | 5.7 (RC-6) |
+| The improvement loop waits for real customers (AN-3 → M3) | 5.8 (AN-3) |
+| The transcript retention setting moves to the pilot with its deletion controls; the rest of PP-3 stays M2 | 5.4 (PP-3) |
+| After a WhatsApp handoff the owner answers from the inbox while the AI is paused | 5.5 (WF-3) |
+| "Without developer help" does not cover connecting the WhatsApp test number for the M2 demo | 13.1 |
+| The two-model quality comparison runs at the start of M3, with its own cost estimate | 6.4 |
 
 ## Changes in v1.6 (9 December 2026)
 
