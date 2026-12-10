@@ -261,10 +261,10 @@ async def test_every_refusal_writes_nothing(salon: Salon) -> None:
 # --- who may do what ----------------------------------------------------------------
 
 
-async def test_an_administrator_and_a_viewer_read_the_view_not_publish_or_restore(
+async def test_every_role_but_the_owner_reads_the_view_not_publish_or_restore(
     http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers
 ) -> None:
-    for role in ("administrator", "viewer"):
+    for role in ("administrator", "operator", "viewer"):
         member = Salon(http, throwaway, auth_users[0], role)
         fill(throwaway, member.id)
         shown = await view(member)
@@ -322,6 +322,73 @@ async def test_a_restore_of_an_unknown_version_is_not_found_and_writes_nothing(
             await salon.call("POST", "/snapshots/rollback", body)
         ).status_code == 422
     assert state(salon.target, salon.id) == before
+
+
+async def test_a_conflict_that_is_rejected_stops_blocking_the_publish(
+    salon: Salon,
+) -> None:
+    fill(salon.target, salon.id)
+    suggest(
+        salon,
+        "service",
+        None,
+        {"name": CUT, "price_kind": "fixed", "price_amount": "250.00"},
+    )
+    shown = await view(salon)
+    assert only_failing(shown) == {"critical_conflicts": ["services.prices"]}
+    refusal = await publish_hash(salon, shown["draft_hash"])
+    assert refused(refusal)[1] == "publish_refused"
+    (waiting,) = salon.target.sql(
+        f"select id from public.proposals where business_id = '{salon.id}'"
+    )
+    await salon.call("POST", f"/proposals/{waiting}/reject", ok=204)
+    cleared = await view(salon)
+    assert only_failing(cleared) == {}
+    made = (await publish_hash(salon, cleared["draft_hash"], ok=200)).json()
+    assert made["created"] is True
+
+
+async def test_the_bounds_of_the_hash_and_the_version_and_the_role_before_the_hash(
+    http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers
+) -> None:
+    owner = Salon(http, throwaway, auth_users[0], "owner")
+    fill(throwaway, owner.id)
+    for approved in ("a" * 63, "a" * 65, "a" * 63 + "G"):
+        answer = await owner.call("POST", "/snapshots", {"approved_hash": approved})
+        assert answer.status_code == 422, approved
+    for version in (0, -1, 2_147_483_648):
+        answer = await owner.call("POST", "/snapshots/rollback", {"version": version})
+        assert answer.status_code == 422, version
+    # The biggest the column holds is a version that is not there, not an error.
+    answer = await owner.call("POST", "/snapshots/rollback", {"version": 2_147_483_647})
+    assert refused(answer) == (404, "not_found", [])
+    # A member who may not publish is told so before the hash is looked at.
+    admin = Salon(http, throwaway, auth_users[0], "administrator")
+    fill(throwaway, admin.id)
+    answer = await admin.call("POST", "/snapshots", {"approved_hash": NOT_THE_DRAFT})
+    assert refused(answer) == (403, "forbidden", [])
+    assert state(throwaway, owner.id) == state(throwaway, admin.id) == ([], [], 0)
+
+
+async def test_a_history_longer_than_the_list_says_it_is_cut_and_keeps_the_live_one(
+    salon: Salon,
+) -> None:
+    fill(salon.target, salon.id)
+    first = (await publish_over_http(salon.call, ok=200)).json()
+    salon.target.sql(
+        "insert into public.snapshots (business_id, version, schema_version, document, "
+        "content_hash, size_chars, published_by) "
+        "select business_id, v, schema_version, document, content_hash, size_chars, "
+        "published_by from public.snapshots, generate_series(2, 55) v "
+        f"where business_id = '{salon.id}' and version = 1"
+    )
+    shown = await view(salon)
+    assert shown["history_truncated"] is True
+    versions = [h["version"] for h in shown["history"]]
+    # The 50 newest, and the live one (version 1) though it is older.
+    assert versions == [*range(55, 5, -1), 1]
+    assert shown["live"]["version"] == 1 and first["snapshot"]["version"] == 1
+    assert shown["next_version"] == 56
 
 
 # --- what changes -------------------------------------------------------------------
@@ -410,6 +477,14 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     ) not in json.dumps(shown)
     assert shown["history_truncated"] is False
 
+    # A conversation opened on v3 (the live one now).
+    third = state(salon.target, salon.id)[1][0]
+    conversation = uuid.uuid4()
+    salon.target.sql(
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values ('{conversation}', '{salon.id}', '{third}', 'playground')"
+    )
+
     # Restore v1 from v3. A restore is never gated: make a gate fail first.
     salon.target.sql(
         f"update public.preferences set handoff_rules = null "
@@ -429,6 +504,11 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
         "snapshot.rolled_back",
         {"from_version": 3, "to_version": 1},
     )
+    # The conversation keeps its version: a restore moves the pointer only.
+    assert salon.target.sql(
+        f"select snapshot_id from public.conversations where id = '{conversation}'"
+    ) == [third]
+    assert third != restored["snapshot"]["id"]
     again = await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
     assert again.json()["changed"] is False
     assert state(salon.target, salon.id)[2] == 4
@@ -442,6 +522,14 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     assert now["next_version"] == 4 and now["live"]["version"] == 1
     made = (await publish_hash(salon, now["draft_hash"], ok=200)).json()
     assert made["snapshot"]["version"] == 4
+    # No response names another member: only whether the caller published it.
+    live = (await salon.call("GET", "/snapshots/live", ok=200)).json()
+    for body in (restored, made, live):
+        text_of = json.dumps(body)
+        assert '"published_by"' not in text_of
+        assert str(auth_users[1].id) not in text_of
+    assert made["snapshot"]["published_by_you"] is True
+    assert restored["snapshot"]["published_by_you"] is True  # version 1: the caller's
 
 
 async def test_a_new_service_with_no_price_is_the_one_thing_the_owner_must_fix(

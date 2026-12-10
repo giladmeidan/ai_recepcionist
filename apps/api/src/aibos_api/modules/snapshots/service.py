@@ -45,7 +45,7 @@ only then writes. `rollback` is never gated: it is the way back from a bad publi
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -90,14 +90,16 @@ class _Model(BaseModel):
 
 
 class SnapshotSummary(_Model):
-    """A snapshot without its document. `is_live` says whether the pointer is on it."""
+    """A snapshot without its document. `is_live` says whether the pointer is on it.
+    `published_by_you` says whether the caller published it: another member's user id
+    never leaves the API (T307)."""
 
     id: uuid.UUID
     version: int
     schema_version: int
     content_hash: str
     size_chars: int
-    published_by: uuid.UUID
+    published_by_you: bool
     created_at: datetime
     is_live: bool
 
@@ -248,7 +250,8 @@ async def take_publish_lock(session: AsyncSession, business_id: uuid.UUID) -> No
 
 _SUMMARY = (
     "s.id, s.version, s.schema_version, s.content_hash, s.size_chars, "
-    "s.published_by, s.created_at, (a.snapshot_id is not null) as is_live"
+    "coalesce(s.published_by = (select auth.uid()), false) as published_by_you, "
+    "s.created_at, (a.snapshot_id is not null) as is_live"
 )
 _FROM = (
     "from public.snapshots s left join public.active_snapshots a "
@@ -350,12 +353,22 @@ async def list_snapshots(
 MAX_LISTED_VERSIONS = 50
 
 
+class _Listed(Protocol):
+    @property
+    def is_live(self) -> bool: ...
+
+
+def _keep[L: _Listed](newest_first: list[L], limit: int) -> list[L]:
+    """The `limit` newest, and the live one even when it is older."""
+    return [x for i, x in enumerate(newest_first) if i < limit or x.is_live]
+
+
 def pick_versions(
     newest_first: list[SnapshotSummary], limit: int = MAX_LISTED_VERSIONS
 ) -> SnapshotVersions:
     """The `limit` newest versions, and the live one even when it is older (a rollback
     can leave the pointer far behind). Nothing else of a summary is kept."""
-    kept = [s for i, s in enumerate(newest_first) if i < limit or s.is_live]
+    kept = _keep(newest_first, limit)
     return SnapshotVersions(
         versions=[
             SnapshotVersion(
@@ -426,7 +439,8 @@ async def _history(
                 text(
                     "select s.version, (a.snapshot_id is not null) as is_live, "
                     "s.created_at as published_at, "
-                    "(s.published_by = (select auth.uid())) as published_by_you "
+                    "coalesce(s.published_by = (select auth.uid()), false) "
+                    "as published_by_you "
                     f"{_FROM} where s.business_id = :b order by s.version desc"
                 ),
                 {"b": business_id},
@@ -436,7 +450,7 @@ async def _history(
         .all()
     )
     entries = [HistoryEntry.model_validate(dict(r)) for r in rows]
-    kept = [e for i, e in enumerate(entries) if i < MAX_LISTED_VERSIONS or e.is_live]
+    kept = _keep(entries, MAX_LISTED_VERSIONS)
     return kept, len(kept) < len(entries), max((e.version for e in entries), default=0)
 
 

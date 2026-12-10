@@ -4029,7 +4029,7 @@
       },
       "SnapshotSummary": {
         "additionalProperties": false,
-        "description": "A snapshot without its document. `is_live` says whether the pointer is on it.",
+        "description": "A snapshot without its document. `is_live` says whether the pointer is on it.\n`published_by_you` says whether the caller published it: another member's user id\nnever leaves the API (T307).",
         "properties": {
           "content_hash": {
             "title": "Content Hash",
@@ -4049,10 +4049,9 @@
             "title": "Is Live",
             "type": "boolean"
           },
-          "published_by": {
-            "format": "uuid",
-            "title": "Published By",
-            "type": "string"
+          "published_by_you": {
+            "title": "Published By You",
+            "type": "boolean"
           },
           "schema_version": {
             "title": "Schema Version",
@@ -4073,7 +4072,7 @@
           "schema_version",
           "content_hash",
           "size_chars",
-          "published_by",
+          "published_by_you",
           "created_at",
           "is_live"
         ],

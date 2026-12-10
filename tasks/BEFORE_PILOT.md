@@ -141,11 +141,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text strips all. (4) A retry after a saved action can write a second row: the booking brief must not take its idempotency key
   from model text
 
-- **Publishing what the owner saw** `security` · *before a second person can edit a business (WS-6)*
-
-  `publish` takes no version of the Brain, so an administrator's edit made after the owner opened the page goes live unseen.
-  Send the hash the owner saw and answer 409 when it differs (with "Stale saves of the Brain")
-
 - **Deleted details in old versions** `security` `owner` · *before real customers or staff details, with retention of chats*
 
   An entry the owner deleted stays readable in older versions, and any member can start a chat on one. `proposals` also keeps the

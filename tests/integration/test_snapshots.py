@@ -25,6 +25,7 @@ from aibos_api.core.db import (
     is_database_unavailable,
 )
 from aibos_api.core.errors import AppError
+from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity import _auth_context
 from aibos_api.modules.identity.service import (
@@ -32,6 +33,7 @@ from aibos_api.modules.identity.service import (
     UserSessionDep,
     user_session_scope,
 )
+from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.service import (
     PublishRefused,
@@ -39,6 +41,8 @@ from aibos_api.modules.snapshots.service import (
     get_live_snapshot,
     get_snapshot,
     list_snapshots,
+    publish,
+    publish_view,
     rollback,
     take_publish_lock,
 )
@@ -967,6 +971,42 @@ async def test_a_publish_that_waited_for_another_checks_the_draft_again_and_is_r
     assert [p.amount for p in amounts if p] == ["180.00", "190.00"]
     rows, pointer, audit = state(throwaway, business)
     assert len(rows) == 2 and pointer == [str(live.id)] and audit == 2
+
+
+async def test_a_publish_that_waited_checks_the_gates_again_and_a_new_conflict_refuses(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The owner was shown a draft that passed every gate; while her publish waits for
+    the lock a source's price for a service arrives. The draft is the same (the hash is
+    still its own) but a gate now fails: nothing is written."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        shown = await publish_view(session, business)
+    assert all(g.passed for g in shown.gates)
+    fields = {"name": CUT, "price_kind": "fixed", "price_amount": "250.00"}
+    async with scope(sessions, owner) as holder:
+        await take_publish_lock(holder, business)
+
+        async def waiting() -> Any:
+            async with scope(sessions, owner) as session:
+                return await publish(session, business, shown.draft_hash)
+
+        task = asyncio.create_task(waiting())
+        await wait_for_a_waiter(throwaway)
+        throwaway.sql(
+            "insert into public.proposals (business_id, kind, source, suggested, "
+            f"match_key, quote) values ('{business}', 'service', 'website', "
+            f"'{json.dumps(fields, ensure_ascii=False)}', "
+            f"'{match_key(EntryKind.SERVICE, fields)}', 'q')"
+        )
+    with pytest.raises(PublishRefused) as refused:
+        await asyncio.wait_for(task, 10)
+    assert [(d.type, d.loc) for d in refused.value.details or []] == [
+        ("critical_conflicts", ["critical_conflicts", "services.prices"])
+    ]
+    assert state(throwaway, business) == ([], [], 0)
 
 
 async def test_a_rollback_waits_for_a_publish_of_the_same_business_and_runs_after_it(

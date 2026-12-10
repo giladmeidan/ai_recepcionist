@@ -2571,6 +2571,8 @@ export interface components {
         /**
          * SnapshotSummary
          * @description A snapshot without its document. `is_live` says whether the pointer is on it.
+         *     `published_by_you` says whether the caller published it: another member's user id
+         *     never leaves the API (T307).
          */
         SnapshotSummary: {
             /** Content Hash */
@@ -2587,11 +2589,8 @@ export interface components {
             id: string;
             /** Is Live */
             is_live: boolean;
-            /**
-             * Published By
-             * Format: uuid
-             */
-            published_by: string;
+            /** Published By You */
+            published_by_you: boolean;
             /** Schema Version */
             schema_version: number;
             /** Size Chars */
