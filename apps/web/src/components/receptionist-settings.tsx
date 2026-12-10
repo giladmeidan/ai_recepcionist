@@ -42,18 +42,18 @@ export function ReceptionistSettings({
         changes={review?.proposals.changes ?? null}
         edits={edits}
       />
+      <ConfigurationForm
+        businessId={business.id}
+        stored={storedValues("configuration", brain)!}
+        readOnly={!edits}
+        calendar={calendar}
+      />
       <ReceptionistSuggestions
         businessId={business.id}
         edits={edits}
         open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
         approved={approved && edits}
         reviewFailed={review === null}
-      />
-      <ConfigurationForm
-        businessId={business.id}
-        stored={storedValues("configuration", brain)!}
-        readOnly={!edits}
-        calendar={calendar}
       />
       <DetailsForm
         form="preferences"

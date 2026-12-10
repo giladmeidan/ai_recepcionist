@@ -86,7 +86,7 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   const save = preferencesForm(main).getByRole("button", { name: he("DetailsForm.save") });
   const english = main.getByRole("switch", { name: r("languages.english") });
   const length = (name: "short" | "balanced" | "detailed") =>
-    main.getByRole("radio", { name: r(`lengths.${name}`) });
+    main.getByRole("radio", { name: r(`lengths.${name}`), exact: true });
   const suggest = main.getByRole("button", { name: r("suggest.button") });
   const cards = main.locator('[data-slot="card"]').filter({
     has: page.getByRole("button", { name: r("suggestion.save") }),

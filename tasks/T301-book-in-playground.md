@@ -91,8 +91,28 @@ Needed: yes (`schema`, `security`). Real Haiku: recordings capped at 0.25 USD an
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1 of 4 (configuration, snapshot v2, settings section); stopped at the owner-look checkpoint. Steps 2-4 not started.**
+
+Built: `receptionist_configuration` (one row per business; owner source only; RLS; jsonb rules closed by CHECKs), Brain kind `configuration` (`ConfigurationData`, `OWNER_ONLY`), `PUT /brain/configuration` through `proposals/owner.py` (one change, undo, audit with codes only), no approve/suggest route, interview and suggestion kinds exclude it (`ReviewKind`), `proposals_configuration_owner_check` and `proposals_insert_job` refuse it. Snapshot `schema_version` 2 (reader reads 1 and 2; v1 file and schema byte-identical; `snapshot-v2.schema.json` generated); no row publishes the defaults, so saving the defaults changes no hash. Screen: a form of four cards above T211's form, own Save, own undo; operator/viewer read.
+
+Decisions and deviations:
+- `ReviewKind` (new enum in `brain/models.py`) types `Origin`, `RecordedChange/None`: keeps the web's exhaustive per-kind maps free of a kind that can never appear there. `OwnerChangeView.kind` stays `EntryKind`.
+- Typed rules are one hidden field `condition:action,...` (one rule per condition, so 4 at most; the API's 10 stays the limit). T211's handoff text stays, relabelled "עוד מקרים, במילים שלכם" (Q2).
+- Calendar line: no API says yet whether a calendar is there, so the page passes `calendar="none"` (the component also has `"demo"`, tested by markup only). Steps 2/4 must feed it. Not a deviation from criterion 1 until then.
+- Outside the brief's file list, needed: `.prettierignore` (the generated v2 schema), `tests/tenant-isolation/test_schema_self_check.py` (the pinned `proposals_insert_job` text now has `kind <> 'configuration'`), `apps/web/src/{setup,sources}/view.ts`, `test-support/brain.ts`, `entry-value`, `changes-card`, `details-*` (the new kind). Not touched: `snapshots/service.py`, `router.py`, publish screens.
+- Not done from the brief's screen list: T212's two ui minors (contradicting banners after approving a preferences suggestion; no marker of where length and greeting came from). Left for after the owner look so they are not built on a layout that may change.
+- Order: profile, what she may do (new form), the agent's suggestions, how she speaks (T211). The new form is above T211's text so the typed rules sit above it (brief); it also keeps the suggestions card directly above the form it fills (T211's e2e checks that gap). The owner may prefer it at the bottom.
+
+Hebrew labels drafted (all `Receptionist.configuration.*` in `messages/he.json`; drafts, English in `en.json`): cards "מה המזכירה רשאית לעשות", "הצעת שירותים נוספים", "מחוץ לשעות הפעילות", "מתי להעביר לאדם"; switches "לקחת הודעה" (badge "תמיד פעיל"), "להעביר שיחה לאדם", "לשמור פרטי לקוח מתעניין", "לקבוע תורים", "להציע שירות נוסף"; "כשהעסק סגור" with "כרגיל" / "הודעה בלבד"; rule rows "כש" / "אז", conditions "לקוח מבקש לדבר עם אדם", "לקוח כועס או מתלונן", "שאלה שאין לה תשובה במידע", "אי אפשר היה לקבוע את התור", actions "להעביר לאדם" / "לקחת הודעה", buttons "הוספת כלל", "הסרה", note "עוד אין כללים." / "יש כלל לכל מקרה."; calendar badges "יומן הדגמה" / "אין יומן" with their lines; every hint under them; the changed label and hint of T211's text ("עוד מקרים, במילים שלכם"); the change-list name "מה המזכירה רשאית לעשות".
+
+Commands (worktree, Node 24):
+- `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync): green.
+- `make test`: apps/web 142 files, 4062 tests passed; packages/ui 277; api-contracts 5; apps/api 2597 passed, 1 skipped (before the last test additions; re-run in `make test`: exit 0).
+- `make integration`: 2238 passed, 5 skipped, then fixed and re-run the 3 that failed (test_job_role 51 passed, test_suggestions 33 passed): the baseline-database tests need the job policy in a migration of its own (`20261210160001_configuration_job_policy.sql`, listed in `T206_SUFFIXES`).
+- `make tenant-isolation`: 1063 passed (self-check pins the new `kind <> 'configuration'` conjunct; matrix has the PUT route, the table, and the job refusal).
+- `make e2e` (whole): 68 passed, 3 failed: 2 mine (two Save buttons; "רגיל" matching "כרגיל"; the agent card's gap), fixed, re-run `-g 'receptionist|documents'`: receptionist 9 passed; `documents.spec.ts:101` fails at the "refused.txt" step because the owner's `make start` worker (pid 6527, main checkout) is running and shares the queue with the e2e's scripted one (support/e2e_worker.py says never to run both). Not caused by this task; re-run with it stopped.
+
+Open questions: (1) the new form above or below T211's (see Order); (2) where the calendar line's truth comes from (step 2 flag vs a read of the API); (3) wording of all labels above. Screenshots: `tasks/evidence/T301/receptionist-configuration-{he-390,he-1280,en-1280}.png` (taken after a save and an undo in `tests/e2e/receptionist-settings.spec.ts`; the viewer's screen is in the same spec's existing shots).
 
 ---
 
