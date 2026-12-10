@@ -7,16 +7,17 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: between 2 and 3.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** planning Phase 3 (`plan-phase`); its rows come here after the owner's yes. The migration slot is free.
+**Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
+**In progress:** T301 (holds the migration slot) beside T307 (no migration).
 
 ## Waiting on the owner
 
 | What | Needed for | Status |
 |---|---|---|
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
-| WhatsApp-first (ADR-021, product plan v1.2): keep the public web chat link (T308, RC-6) in the MVP beside WhatsApp, or move it to Later? | Phase 3 scope | open |
-| A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
+| A Google Cloud project for the calendar: the Calendar API, a consent screen in Testing with your test account, a Web OAuth client; its ID and secret in `.env` (steps in `docs/plan/phase-3-plan.md` §4; the T215 project can serve) | T303's last step | not needed yet |
+| A Meta developer app with a WhatsApp test number, your phone as a recipient, a long-lived token and the app secret in `.env`; `cloudflared` installed (free; T315's step 1 confirms) | T318, T313 | not needed yet |
+| Split the two slow CI legs again (Phase 2 retro: 14 min median, was 3.6 after T096): an Upgrades row? | Faster pull requests in Phase 3 | open |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
 | Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097), and the four new policy labels of T098 (בדיקת רגישות, שוברי מתנה, החזרת מוצרים, בעלי חיים) | Wording only; nothing waits for it | open |
@@ -75,9 +76,31 @@ Redesign (owner, 2026-12-08): done; T216 to T221 merged. No migration, no API ch
 Order: T214 → T215. They touch the same screens and auth code, so they never run side by side. Both may run beside a phase
 task whose files are disjoint (only `messages/{he,en}.json` is shared, which needs a rebase).
 
+## Phase 3 — Receptionist that books, on WhatsApp (MVP)
+
+Planned on 2026-12-10 (owner: "approve all"): the dev plan's nineteen sketched tasks are eight rows. The owner's seven
+decisions, why the tasks were merged, the exit-criteria check and **the notes each brief must take in**:
+[Phase 3 plan](../docs/plan/phase-3-plan.md). Cut: T308 web chat link (Later), T310 improvement loop (pilot), T311's
+model comparison (start of Phase 4). Every row is on the full track; the owner sees each new screen before the next row
+builds on it.
+
+| ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|---|
+| T301 | Book in the playground: choose on "הגדרות מזכירה" what she may do and what happens outside hours; she offers free slots as choices and says "booked" only after the (local demo) calendar confirms; a taken slot is refused (was T301, T302, T304, T305, booking evals of T311) | full | `schema` `security` `ai` `ui` | Phase 2 | `supabase/migrations`, `apps/api`, `apps/web`, `packages`, `tests`, `scripts`, `Makefile` | todo |
+| T307 | "פרסום": the gates, the changes against the live version, history, rollback, an explicit approval | full | `security` `ui` | — | `apps/api` (snapshots), `apps/web`, `packages/api-contracts`, `tests` | todo |
+| T315 | A customer on WhatsApp, simulated on the laptop (`make whatsapp-sim`): WhatsApp-style replies, booking from a list, duplicates, out-of-order and bursts get one reply each, a voice note a text reply (was T314 as step 1, T315, T316, T317, WhatsApp evals of T311) | full | `schema` `security` `ai` | T301 | `supabase/migrations`, `apps/api` (new `channels`), `apps/workers`, `packages`, `docs`, `scripts`, `Makefile`, `tests` | todo |
+| T303 | Connect Google Calendar on "חיבורים"; bookings land in the real calendar; an expired connection asks to reconnect and she takes a message | full | `schema` `security` `ui` `owner` | T301 | `supabase/migrations`, `apps/api` (integrations, tools), `apps/web`, `packages/api-contracts`, `docs`, `tests` | todo |
+| T306 | "סימולציה": scenarios made from the Brain, as text or through the simulator, pass or fail in plain Hebrew; adds the ≥ 90% gate to "פרסום" | full | `schema` `ai` `ui` | T301, T315, T307 | `supabase/migrations`, `apps/api` (simulation), `apps/workers`, `apps/web`, `packages`, `tests` | todo |
+| T309 | "שיחות": every conversation with its outcome, messages taken, handoffs, bookings, unanswered questions and cost; a WhatsApp handoff pauses her, you answer from the inbox and resume her (was T309, T319) | full | `schema` `security` `ai` `ui` | T315 | `supabase/migrations`, `apps/api` (receptionist, channels), `apps/workers`, `apps/web`, `packages/api-contracts`, `tests` | todo |
+| T318 | Connect the WhatsApp test number and chat from your own phone through a tunnel; the booking lands in Google Calendar | full | `security` `ui` `owner` | T315, T303, the owner's Meta app | `apps/api` (channels), `apps/web`, `packages/api-contracts`, `docs/runbooks`, `scripts`, `Makefile`, `tests` | todo |
+| T313 | Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313) | full | `ai` `security` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence` | todo |
+
+Order: T301 beside T307 → T315 → T303 → T306 → T309, one migration at a time; T318 beside any of them once T303 and
+T315 are merged and the Meta app exists; T313 last.
+
 ## Later phases
 
-Phases 3 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
+Phases 4 and 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
 same size as Phase 1's. New IDs outside a phase's own numbers take the next free number (T214 on, 2026-12-07).
 
 ## Done
