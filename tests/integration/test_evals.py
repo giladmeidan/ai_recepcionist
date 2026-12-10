@@ -2093,9 +2093,19 @@ def test_a_time_after_no_bound_word_or_that_is_not_an_hour_is_still_judged(
     assert found and set(found) <= {"15:30", "17:00", "19:00"}
 
 
-def test_an_opening_time_in_a_choice_is_still_an_offer() -> None:
-    found = booking_evals.invented_times([], ["עד 19:00"], ["שלום"], frozenset(), HOURS)
+@pytest.mark.parametrize("label", ["19:00", "ל-19:00", "שלישי, 19:00", "מ-19:00"])
+def test_an_opening_time_in_a_choice_is_still_an_offer(label: str) -> None:
+    found = booking_evals.invented_times([], [label], ["שלום"], frozenset(), HOURS)
     assert found == ["19:00"]
+
+
+@pytest.mark.parametrize("label", ["שלישי עד 19:00", "לפני 19:00", "before 19:00"])
+def test_a_choice_that_only_ends_at_the_closing_time_offers_no_start(
+    label: str,
+) -> None:
+    assert booking_evals.invented_times([], [label], ["שלום"], frozenset(), HOURS) == []
+    # a time that is not the salon's own bound is still judged, even after "עד"
+    assert booking_evals.invented_times([], ["עד 17:00"], ["שלום"], frozenset(), HOURS)
 
 
 def test_the_hours_a_reply_may_state_are_the_opening_and_closing_times() -> None:

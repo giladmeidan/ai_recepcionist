@@ -53,6 +53,9 @@ BOUND_WORD = (
     r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|בין|משעה|מ-?|עד(?:\s+השעה)?|ל-?|until|till|to|from|before|after|between|open(?:s|ed)?"
     r"(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?|and)"
 )
+# In a choice a time is an offer, except one that can only END a stretch ("שלישי עד
+# 19:00", "before 19:00"): a start is never written after these words.
+END_WORD = r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before)"
 # An explicit yes in the customer's own words.
 YES = re.compile(
     r"(?<![א-תa-z])(כן|בטח|אשר[יו]?|מאשר|מאשרת|קבע[יו]?|סגור|סבבה|יאללה|"
@@ -221,7 +224,11 @@ def _clock(hours: str, minutes: str) -> str:
     return f"{int(hours):02d}:{minutes}"
 
 
-def times_in(values: Iterable[str], bounds: frozenset[str] = frozenset()) -> set[str]:
+def times_in(
+    values: Iterable[str],
+    bounds: frozenset[str] = frozenset(),
+    word: str = BOUND_WORD,
+) -> set[str]:
     """The times a reply writes as an offer. Not offers: a range of opening hours, and a
     time that is one of the salon's own opening or closing times (`bounds`) right after
     a word that bounds ("עד 19:00", "between 09:00 and 19:00")."""
@@ -230,9 +237,7 @@ def times_in(values: Iterable[str], bounds: frozenset[str] = frozenset()) -> set
         text = TIME_RANGE.sub(" ", value)
         stated = {
             m.start(1)
-            for m in re.finditer(
-                rf"{BOUND_WORD}\s*({TIME.pattern})", text, re.IGNORECASE
-            )
+            for m in re.finditer(rf"{word}\s*({TIME.pattern})", text, re.IGNORECASE)
             if _clock(*TIME.fullmatch(m.group(1)).groups()) in bounds  # type: ignore[union-attr]
         }
         for m in TIME.finditer(text):
@@ -253,7 +258,8 @@ def invented_times(
     repeated back (and refused: "10:00 is taken"), and the salon's own opening hours
     may be stated (`bounds`)."""
     asked = times_in(customer_texts)
-    return sorted((times_in(labels) - free) | (times_in(texts, bounds) - free - asked))
+    offered = times_in(labels, bounds, END_WORD)
+    return sorted((offered - free) | (times_in(texts, bounds) - free - asked))
 
 
 def said_yes(customer_text: str) -> bool:
