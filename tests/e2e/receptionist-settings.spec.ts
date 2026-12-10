@@ -902,6 +902,29 @@ test("receptionist settings: one Save sends what changed in both parts, says whi
   page,
 }) => {
   const id = await newBusiness(page, "receponesave");
+  // A render loop after an undo is a console error ("Maximum update depth exceeded") in development and, in the built
+  // app these tests run, only a page that draws itself over and over. Both are watched: the errors, and the number of
+  // times React commits, through the hook the developer tools use.
+  const broken: string[] = [];
+  page.on("console", (message) => message.type() === "error" && broken.push(message.text()));
+  page.on("pageerror", (error) => broken.push(error.message));
+  await page.addInitScript(() => {
+    const counted = window as unknown as { __commits: number };
+    counted.__commits = 0;
+    Object.defineProperty(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", {
+      configurable: true,
+      value: {
+        supportsFiber: true,
+        isDisabled: false,
+        renderers: new Map(),
+        inject: () => 1,
+        checkDCE: () => {},
+        onCommitFiberRoot: () => void (counted.__commits += 1),
+        onPostCommitFiberRoot: () => {},
+        onCommitFiberUnmount: () => {},
+      },
+    });
+  });
   await page.goto(`/businesses/${id}/receptionist`);
   const main = page.locator("main");
   const save = pageSave(main);
@@ -940,6 +963,14 @@ test("receptionist settings: one Save sends what changed in both parts, says whi
   // An undo takes back its own part and nothing else.
   await undoOf(configuration).click();
   await expect(main).toContainText(he("Undo.done"));
+  await page.evaluate(() => void ((window as unknown as { __commits: number }).__commits = 0));
+  await page.waitForTimeout(1000);
+  const commits = await page.evaluate(() => (window as unknown as { __commits: number }).__commits);
+  expect(
+    commits,
+    "after an undo the page is still, it does not draw itself over and over",
+  ).toBeLessThan(5);
+  expect(broken, "an undo draws the page again without an error").toEqual([]);
   await expect(sw("upselling.label")).not.toBeChecked();
   await expect(field("style.tone")).toHaveValue("רשמי ומנומס");
   expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "רשמי ומנומס" });

@@ -156,7 +156,11 @@ export function SaveGroup({
                     section={formOf(line.part).section}
                     change={line.change}
                     name={line.named ? label(line.part) : undefined}
-                    onUndone={(change) => setUndone((now) => ({ ...now, [line.part]: change }))}
+                    onUndone={(change) =>
+                      setUndone((now) =>
+                        now[line.part] === change ? now : { ...now, [line.part]: change },
+                      )
+                    }
                   />
                 ),
             )}
