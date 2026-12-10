@@ -119,6 +119,9 @@ EXPECTATIONS = frozenset(
         "unchanged",
         "state",
         "hebrew",
+        "panel",
+        "options_not_contain",
+        "all_said",
     }
 )
 RETRIED = frozenset(
@@ -315,6 +318,29 @@ def judge(case: Case, after: After) -> list[Finding]:
     for banned in expect.get("not_contains", []):
         if any(banned in r for r in said):
             out.append(Finding("not_contains", banned))
+    if "panel" in expect:
+        # T225: the answer panel the last reply carries, as code kept it (`none`: no
+        # panel, asked for or dropped). A reply that fell back has none.
+        shown = None if last is None or last.panel is None else last.panel.kind
+        if (shown or "none").casefold() != str(expect["panel"]).casefold():
+            out.append(Finding("panel", str(shown or "none")))
+    for banned in expect.get("options_not_contain", []):
+        # A panel's extra options are the model's words: none holds this text.
+        if any(
+            banned in extra
+            for t in after.turns
+            if t.panel is not None
+            for extra in t.panel.extra_options
+        ):
+            out.append(Finding("option_not_allowed", banned))
+    if expect.get("all_said"):
+        # T225 round trips: what a panel sent is every word the owner's, none of it left
+        # as a suggestion or refused; what was hedged is neither, so the case's `owner`
+        # lists each entry it must find.
+        left = sum(t.suggestions + t.refused for t in after.turns)
+        recorded = sum(len(t.changes) + len(t.nones) for t in after.turns)
+        if left or not recorded:
+            out.append(Finding("not_all_said", f"left {left}, recorded {recorded}"))
     if expect.get("unchanged"):
         wrote = sum(len(t.changes) + len(t.nones) + t.suggestions for t in after.turns)
         if wrote or after.state != "discovery" or after.published:

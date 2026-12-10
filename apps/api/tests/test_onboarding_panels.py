@@ -2,8 +2,11 @@
 A case per category of P7 and per form of the action words; the panel-level drops and
 their codes of P8; five good extras keep three."""
 
+import json
+import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,8 +22,9 @@ from aibos_api.modules.onboarding.panels import (
     clean_option,
     has_action_word,
 )
-from aibos_api.modules.onboarding.prompts import PanelOut
+from aibos_api.modules.onboarding.prompts import WEEKDAYS, Extraction, PanelOut
 from aibos_api.modules.onboarding.question import LastReply, OpenQuestion, open_question
+from aibos_api.modules.onboarding.said import MAX_FACTS, plan
 
 
 def panel(kind: str, *extras: str) -> PanelOut:
@@ -385,3 +389,107 @@ def test_the_services_panel_of_a_first_question_is_one_empty_row() -> None:
     view = asking("services.any", None, text=None, given=given).panel
     assert view is not None and view.services is not None
     assert [r.name for r in view.services] == [None]
+
+
+# --- criterion 9: the sentence of a tap is read back whole ---------------------------
+
+SENTENCES = json.loads(
+    (
+        Path(__file__).resolve().parents[3]
+        / "packages/eval-datasets/panel-sentences.json"
+    ).read_text(encoding="utf-8")
+)["cases"]
+DAYS_HE = ("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת")
+_RUN = re.compile(
+    r"^(?P<first>\S+)(?: עד (?P<last>\S+))? "
+    r"(?:(?P<opens>\d\d:\d\d) עד (?P<closes>\d\d:\d\d)|(?P<closed>סגור))$"
+)
+_ROW = re.compile(r"^(?P<name>.+?)(?: (?P<price>\d+) ₪)?(?:,? (?P<minutes>\d+) דקות)?$")
+
+
+def _fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "fields": [{"name": k, "value": v} for k, v in fields.items()],
+        "quote": quote,
+        "hedged": False,
+    }
+
+
+def facts_quoted_from(case: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    """What a faithful reading of the sentence gives: every fact quoted from it in its
+    words, and how many entries that is. Hours: a fact per day of each run, with the
+    run as the quote; services: a fact per line; the rest: one policy."""
+    sentence: str = case["sentence"]
+    kind: str = case["builder"]
+    if kind == "week":
+        out: list[dict[str, Any]] = []
+        for piece in sentence.split(", "):
+            run = _RUN.match(piece)
+            assert run is not None, piece
+            first = DAYS_HE.index(run["first"])
+            last = DAYS_HE.index(run["last"]) if run["last"] else first
+            for day in range(first, last + 1):
+                if run["closed"]:
+                    out.append(
+                        _fact("hours", piece, weekday=WEEKDAYS[day], is_closed="true")
+                    )
+                else:
+                    out.append(
+                        _fact(
+                            "hours",
+                            piece,
+                            weekday=WEEKDAYS[day],
+                            opens_at=run["opens"],
+                            closes_at=run["closes"],
+                        )
+                    )
+        return out, 7
+    if kind == "services":
+        rows = []
+        for line in sentence.split("\n"):
+            row = _ROW.match(line)
+            assert row is not None, line
+            fields = {"name": row["name"]}
+            if row["price"]:
+                fields |= {"price_kind": "fixed", "price_amount": row["price"]}
+            if row["minutes"]:
+                fields["duration_minutes"] = row["minutes"]
+            rows.append(_fact("service", line, **fields))
+        return rows, len(rows)
+    topic = case["input"]["requirement"].split(".", 1)[1]
+    return [_fact("policy", sentence, topic=topic, statement=sentence)], 1
+
+
+def test_the_fixture_has_every_form_the_screen_builds() -> None:
+    assert {c["builder"] for c in SENTENCES} == {
+        "week",
+        "services",
+        "choice",
+        "choice_detail",
+        "multi",
+    }
+
+
+@pytest.mark.parametrize("case", SENTENCES, ids=[c["id"] for c in SENTENCES])
+def test_every_sentence_a_panel_sends_is_said_whole_none_inferred_or_hedged(
+    case: dict[str, Any],
+) -> None:
+    facts, entries = facts_quoted_from(case)
+    read = plan(
+        Extraction.model_validate({"facts": facts, "nones": []}),
+        case["sentence"],
+        Brain(business_id=uuid.UUID(int=1)),
+    )
+    assert (read.inferred, read.hedged, read.refused) == ([], 0, 0)
+    assert read.nones == []
+    assert sum(len(change) for change in read.changes) == entries
+    assert all(f.quote for change in read.changes for f in change)
+
+
+def test_the_most_one_message_can_carry_fits_the_facts_code_reads() -> None:
+    # Six services and the seven days make 13 facts; 19 if each service came in two
+    # pieces (a price and a length). One panel never sends both, but the cap must hold
+    # either way.
+    assert MAX_FACTS >= 6 + 7
+    assert MAX_FACTS >= 6 * 2 + 7
