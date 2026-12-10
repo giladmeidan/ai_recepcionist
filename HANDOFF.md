@@ -2,14 +2,14 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-10 (setup UX series T223–T225 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-10 (Phase 2 closed; Phase 3 being planned).
 
 ## Where we are
 
 **Phase 0 and Phase 1 are closed** (2026-12-02, 2026-12-04): sign-up (emailed code, Google, ADR-028), businesses, job queue, audit,
 tenant isolation, `LLMPort`; the Brain as typed tables published as immutable versions (`make demo-salon`, `make demo-versions`);
 "שיחת ניסיון", where the receptionist answers in Hebrew from its pinned version (`make eval`, 20 cases).
-**Phase 2 (the Brain) is built and judged (T212)**, but the owner's demo is still to run: "מוח עסקי" with suggestions, sources and conflicts (T102,
+**Phase 2 (the Brain) is closed** (2026-12-10: the owner's demo went well; retro and security pass in `tasks/T212-judge-and-demo.md`): "מוח עסקי" with suggestions, sources and conflicts (T102,
 T201, T209), documents (T206) and websites (T207) read by the worker, `make eval EVAL_ARGS="--set all"` within one cap.
 **"הגדרות מזכירה"** (`/businesses/<id>/receptionist`): settings (T211), a profile built by code (T226), describe her in words (T227).
 
@@ -34,9 +34,9 @@ Nothing. T223–T225 are done; T226/T227 merged earlier. `docs/product/knowledge
 
 ## Next
 
-1. **The owner's Phase 2 demo** (`docs/runbooks/demo-phase-2.md`), now on the new setup screen; then `phase-demo` to close Phase 2
-   (retro, phase-wide security pass); then `plan-phase` for Phase 3. Paid runs are the orchestrator's, Haiku only.
-2. Before the demo, check `demo-phase-2.md` against T223–T225 (the setup now starts on מקורות and runs in chapters).
+1. **Phase 3 plan** (`plan-phase`): the planner drafts `docs/plan/phase-3-plan.md` on `docs/phase-3-plan`; the rows go on the
+   board after the owner's yes, then `next-task`. The owner's own Phase 2 fixes become rows when the owner names them.
+2. Phase 3 briefs take in `BEFORE_PILOT.md`'s "Phase 1 security pass, chat" and "Phase 2 security pass" entries.
 
 ## Waiting on the owner
 
