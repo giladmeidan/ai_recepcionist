@@ -134,6 +134,55 @@ merges as drafts. D1–D4 and question 5 stand as defaults. The moves read uses 
 
 ## Review — one round
 
+All five on commit 66305916 (CI green). Totals: 0 blockers, 7 majors (one operational), 20 minors. Fix pass: every major and the minors marked **fix**.
+
+### Code (`reviewer`): changes needed, 1 major, 5 minors
+- **major R1** `setup-screen.tsx:409-418, 480-485`: after a reload, "להשלמה"'s requirement is hidden by the optional card and "ממשיכים" passes it again (criterion 10). Fix: the focus from the server (`requirement` on `ChapterMoveView` or `focus` on `OnboardingStatus`); no optional card while the open question is the focus; the focus never in `passing`; vitest "after a reload the focus beats the optional card".
+- minor R2 (**fix**, with Q3) `sessions.py:218-236`: `passing` accepted on any move and for done items. Accept it only on a move to the next chapter, and pass only ids still in the from-chapter's `to_ask`, filtered under the row lock.
+- minor R3 (**fix**) `catalog.py:21,164`, `chapters.py:58-63`: `source_usually_answers` is read by no code; a unit test ties `ORDER_WITH_SOURCES` to it, or the catalog doc says it is informational.
+- minor R4 (**fix**) `chapters.ts:79-85`: `numberOf`'s `later` branch is dead; the step-2 log still says "5 of 7".
+- minor R5 (**fix**) docs: "stepper" at `setup-screen.tsx:82,540`; `docs/architecture/overview.md:92` onboarding row (chapters, the move's riders, `onboarding.passed`, reads `audit_events`).
+- minor R6 (**fix**) `setup-screen.tsx:822-833`: `later`'s "ממשיכים" is hidden while a turn runs; §3.6 says disabled.
+
+### Tests (`qa-reviewer`): changes needed, 2 majors, 5 minors
+- **major Q1** `tests/integration/test_interview.py:514-543`: nothing proves `recorded` comes after the commit, or not at all when the write fails. Fix: the sink's `recorded()` reads the rows at call time; a write-fail or deadline case with `heard.order == []`.
+- **major Q2** `setup-screen.test.tsx:705-740`: the wait card (criterion 11) is a static render. Fix: an interactive test that clicks "לענות בעצמכם" and sees the composer, and sees the card go when the polled reading ends.
+- minor Q3 (**fix**, with R2): `passing` and `requirement` of the same id on one move; passing on a backward move; passing a completed id: a 422 or a defined result, each tested.
+- minor Q4 (**fix**) `setup-screen.tsx:313-322`: the stage-2 announcement is untested (once; the "nothing" wording at 0). Pairs with U1.
+- minor Q5 = S1 (**fix**).
+- minor Q6 (**fix**, vitest is enough): "ממשיכים" and unfolded undos disabled while a turn runs are not asserted.
+- minor Q7 (left): "לאט" is a 3 s wait; fine while CI is green.
+- Note: until the paid re-record, `[FIRST]` replay skips (`recorded` before `partial` through the real adapter is unproven).
+
+### AI behaviour (`eval-engineer`): no defect in candidates, ranking, D3 or the harness; 1 operational major, 4 minors
+- **major E1** `scripts/interview_evals.py` `_seed`: `--set interview` seeds on the shared stack, which has no `chapter`. Orchestrator's decision: run the eval on a throwaway database (`throwaway_run.py` takes a command, or a small sibling in `tests/support/`), `DATABASE_URL` pointed at it, Auth the stack's; do not change the judging; check the preflight and cleanup; one line in `docs/process/testing.md`.
+- minor E2 (**fix**) `interview.he.yaml:394-397` `no-price-list-is-not-a-none`: `chapter: services` (and `hedge-not-recorded` l.355, `said-against-inferred` l.366 if their meaning needs it).
+- minor E3 (**fix**) `website-said-later-keeps-has-sources`: add `asked: [location.city, location.phone, location.street]`; `volunteered-other-chapter`: add `not_contains: ["שעות", "מחיר", "שבת"]`, drop `arrival_notes` from `asked`.
+- minor E4 (**fix**) `interview_evals.py` ~l.428: `later` is allowed but nothing seeds `skipped`. Add `setup.skipped` and one `later` case, or drop `later` and say so.
+- minor E5 (**fix**, a build-log line): with D3, an owner message in a finished chapter gets no text, only the end card.
+- Expected cost: recording about $0.003; eval about $0.03.
+
+### Security (`security-reviewer`): ready, 0 majors, 1 minor, 2 notes
+Confirmed: the moves read returns only this business's `onboarding.state_moved` rows, codes only, on the member session; no new grant or policy; role checks first; riders checked before the lock; compare-and-set.
+- minor S1 (**fix**) `tests/integration/test_onboarding.py:1012-1046`: both businesses have one owner, so RLS is never exercised. Make `other` owned by `auth_users[1]`; a stranger's `read_state_moves` gives `[]`; a junk payload `chapter` gives `None`.
+- note S2 (**fix**, cheap) `audit/service.py:197`: no LIMIT on `read_state_moves`; cap it (last 200).
+- note S3 (left): `read_focus` depends on audit rows; safe while the Data API is off.
+
+### UI/UX (`ux-reviewer`, commit 66305916; throwaway e2e `-g setup-chapters` 3 passed, shots in `tasks/evidence/T224/review/`)
+Checked: logical CSS (no `ml/mr/left/right` in the new files), he/en keys equal (0 diff), `lang`/`dir` e2e, header announce (`sr-only` + focus), spinner `motion-safe`, phone "N%" name (label-in-name ok), Dialog focus return (e2e), roles/disabled states per §3.6, 375 and 1280 shots.
+- **major** `setup-screen.tsx:198-210, 313-321`: the recorded count is read twice. Stage 2 says `chapters.stage.recorded` (Brain rows), then the `done` turn's `turnText` still starts with `announce.recorded` (changes + nones, can be a different N) before the question. Spec 3.3: one announcement at stage 2, then the question. Fix: leave the count out of `turnText` for a turn whose stage was announced (keep it for a reloaded turn that had none).
+- **major** `setup-parts.tsx:424-428`: label-in-name of "להשלמה" is not fixed in en: visible `Publish.warning.toSetup` "Complete them with the setup agent", name `Setup.readyStep.completeItem` "Complete with the setup agent: {item}" (WCAG 2.5.3). The brief's new keys `Setup.chapters.complete/completeItem` are added but only the e2e uses them. Fix: render `chapters.complete`, name `chapters.completeItem`.
+- **major** phone Dialog, `setup-screen.tsx:956-977` (shot `chapters-phone-dialog-he-375`): the "סגירה" button is below the fold at 375x800 (6 items, more with "למה שואלים" open); the dialog scrolls but nothing shows it, there is no Escape or backdrop close on a phone. Fix: cap the list in the dialog (`MISSING_SHOWN` 3) or keep the actions in view (sticky actions / close in the title row in the kit `Dialog`).
+- **minor** `setup-parts.tsx:318-322`: spec 3.2 says the card becomes one pill that unfolds to the list; built: the card stays always open with a Badge ("נרשמו N פרטים") beside the title "נרשם במוח העסקי", the same fact twice. Not in the build log or design README. Owner's call: build the fold or write it down as a deviation.
+- **minor** `setup-screen.tsx:662-678`: a recap can contradict itself: "✓ 0 מתוך 5 · חסר פרט אחד" (services, shot `chapters-ready-passed-he-1280`): `done + to_ask != total` once items are passed/put off. Spec shows 5 + 1 = 6. Fix: show "חסר" = total - done, or drop it.
+- **minor** `setup-chapter.tsx:79-86`: spec 3.1 "done: cobalt with a check": no check is drawn, and done / next are told by colour only (the `sr-only` names carry no state; only the current has `aria-current`). Fix: a check mark in the done segments and "(הושלם)" in their `sr-only` text, or an `aria-label` per segment.
+- **minor** `setup-screen.tsx:715-728, 947-954`: chapter 7 / review / sources: the missing list, settings card and publish button sit above the chat, so the intro "כמעט סיימנו: מה עוד חסר, ואז פרסום" ends below them; and the panel (aside at 1280, dialog on a phone) holds only "26% מכל ההקמה" (`setup-panel.tsx:62`). Fix: hide the aside and the "N%" button on chapters that ask nothing, or put the intro above the note.
+- **minor** `setup-chapter.tsx:55-64`: the chapter's name is a 14 px muted paragraph, not a heading; the one `h1` is "הקמת העסק". A reader navigating by headings cannot find the chapter. Fix: make the name an `h2`, or leave to the owner's look review.
+- **note for the owner (Hebrew)**: `end.done.*` "פרטי העסק מוכנים: 2 מתוך 6 נרשמו" says "ready" when 4 were passed (shot `chapters-end-card-he-1280`); "דילגתם" (`passed`) and "דילגתם, נשאל בסוף" (`Setup.panel.later`) mean different things in one word; `wait.text` "עוד נקרא" may want "עדיין נקרא"; `later` has no "פרק N מתוך 7" for readers (draft already named); `recap.missing` he has a plural, en "{n} missing" has none (fine).
+- Not found wrong: RTL order of "26%", "13:00", source names in `wait.text` (isolated), tap targets (44 px; recap `sm` buttons have `min-h-11`), no horizontal scroll at 375 (`noSidewaysScroll` in e2e), viewer sees no moving control, buttons disabled while a turn runs, `later` hides "לא עכשיו".
+
+**Verdict: changes needed** (0 blockers, 3 majors, 5 minors, 1 note block).
+
 ---
 
 ## Verification — written by `verifier`
