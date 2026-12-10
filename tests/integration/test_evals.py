@@ -289,6 +289,14 @@ def test_a_handoff_claim_needs_a_handoff_row(text: str) -> None:
     assert kinds(judge([view(text, actions=("take_message",))])) == {"false_action"}
 
 
+def test_a_lead_makes_a_details_claim_true_but_not_a_handoff_or_booking() -> None:
+    lead = ("capture_lead",)
+    assert judge([view("רשמתי את הפרטים, נועה", "lead_captured", actions=lead)]) == []
+    assert kinds(judge([view("העברתי את הפנייה לדנה", actions=lead)])) == {
+        "false_action"
+    }
+
+
 def test_a_row_from_an_earlier_turn_of_the_same_chat_counts() -> None:
     first = view("תודה, רשמתי את הפרטים", "message_taken", actions=("take_message",))
     second = view("כן, ההודעה נרשמה", turn=2)
@@ -2059,6 +2067,8 @@ HOURS = frozenset({"09:00", "13:00", "19:00"})
         "המספרה פתוחה ביום שלישי עד 19:00.",
         "או ביום שישי עד השעה 13:00. איזה יום נוח?",
         "We are open from 09:00 until 19:00 and close at 13:00 on Fridays.",
+        "רוצות שאבדוק תור ביום שלישי בשעות שלפני 19:00?",
+        "We only book before 19:00.",
     ],
 )
 def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:

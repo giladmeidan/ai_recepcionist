@@ -45,11 +45,12 @@ TIME_RANGE = re.compile(
     r"(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
 )
 # A time the salon's own hours name, after a word that makes it a bound, not an offer:
-# "בין 09:00 ל-19:00", "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00".
+# "בין 09:00 ל-19:00", "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00",
+# "בשעות שלפני 19:00", "before 19:00".
 # It counts as stated hours only when the time IS an opening or closing time of the
 # salon (see `hour_bounds`), so "ל-10:00" (an offer) is still judged.
 BOUND_WORD = (
-    r"(?<![א-תA-Za-z])ו?(?:בין|משעה|מ-?|עד(?:\s+השעה)?|ל-?|until|till|to|from|between|open(?:s|ed)?"
+    r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|בין|משעה|מ-?|עד(?:\s+השעה)?|ל-?|until|till|to|from|before|after|between|open(?:s|ed)?"
     r"(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?|and)"
 )
 # An explicit yes in the customer's own words.
