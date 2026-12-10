@@ -36,6 +36,7 @@ export function ChapterPanel({
   chapter,
   suggestionsHref,
   level = 2,
+  limit = MISSING_SHOWN,
 }: {
   readiness: OnboardingStatus;
   session: OnboardingSession;
@@ -43,6 +44,8 @@ export function ChapterPanel({
   suggestionsHref: string;
   // The panel's own headings sit one level below the page's, or the dialog's.
   level?: 2 | 3;
+  // How many missing items show before "and N more": the dialog on a phone shows fewer, so its close button stays in view.
+  limit?: number;
 }) {
   const Heading = level === 3 ? "h3" : "h2";
   const t = useTranslations("Setup.panel");
@@ -53,7 +56,7 @@ export function ChapterPanel({
   const missing = missingInOrder(
     itemsOf(readiness, session, chapter).filter((item) => catalog(item.id, "label") !== null),
   );
-  const shown = all ? missing : missing.slice(0, MISSING_SHOWN);
+  const shown = all ? missing : missing.slice(0, limit);
   const { done, total } = chapterProgress(readiness, chapter);
   const tone = groupTone(done, total);
   const width = total === 0 ? 0 : Math.round((done / total) * 100);
@@ -122,7 +125,7 @@ export function ChapterPanel({
               })}
             </ul>
           )}
-          {missing.length > MISSING_SHOWN && (
+          {missing.length > limit && (
             <Button
               type="button"
               variant="ghost"
@@ -132,7 +135,7 @@ export function ChapterPanel({
               className="min-h-11 self-start sm:min-h-8"
               onClick={() => setAll(!all)}
             >
-              {all ? t("less") : t("more", { count: missing.length - MISSING_SHOWN })}
+              {all ? t("less") : t("more", { count: missing.length - limit })}
             </Button>
           )}
         </Card>

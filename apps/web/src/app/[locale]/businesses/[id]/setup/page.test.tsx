@@ -67,6 +67,7 @@ beforeEach(() => {
       chapters: [],
       next_chapter: "hours",
       previous_chapter: "sources",
+      focus: null,
     },
   });
   api.readInterview.mockResolvedValue({

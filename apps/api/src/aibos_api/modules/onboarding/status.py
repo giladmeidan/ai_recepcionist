@@ -76,6 +76,9 @@ class OnboardingStatus(BaseModel):
     chapters: list[ChapterStatus]
     next_chapter: Chapter | None
     previous_chapter: Chapter | None
+    # The requirement a move opened ("להשלמה", D2) while it is still the first question
+    # of the session's chapter; null otherwise. The screen never offers to pass it.
+    focus: str | None
 
 
 MAX_CANDIDATES = 3
@@ -186,6 +189,9 @@ def status_of(
         previous_chapter=chapters.previous_chapter(
             setup.chapter, setup.has_sources, to_ask
         ),
+        focus=picks[0].id
+        if focus is not None and picks and picks[0].id == focus
+        else None,
     )
 
 

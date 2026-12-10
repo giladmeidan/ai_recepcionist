@@ -866,6 +866,12 @@
       "position": "פרק {n} מתוך {total} · {estimate}",
       "announce": "פרק {n} מתוך {total}: {name}",
       "barLabel": "התקדמות בפרקים",
+      "barItem": "{name}: {state}",
+      "state": {
+        "done": "הושלם",
+        "current": "הנוכחי",
+        "upcoming": "בהמשך"
+      },
       "back": "לפרק הקודם",
       "recap": {
         "open": "פתיחה",

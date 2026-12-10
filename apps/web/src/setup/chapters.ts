@@ -76,10 +76,8 @@ export function chapterOf(requirement: string): Chapter | null {
 }
 
 // The 1-based number of a chapter among the seven ("פרק 3 מתוך 7"). `later` is not one of the seven: the header names it
-// with no number and the bar has no segment for it; this keeps its place after the last question chapter for callers
-// that need an order.
+// with no number and the bar has no segment for it, so it has none here either.
 export const TOTAL = 7;
-export function numberOf(chapter: Chapter, hasSources: boolean | null): number {
-  const chapters = sequence(hasSources, false);
-  return chapters.indexOf(chapter === "later" ? order(hasSources).at(-1)! : chapter) + 1 || 1;
+export function numberOf(chapter: Exclude<Chapter, "later">, hasSources: boolean | null): number {
+  return sequence(hasSources, false).indexOf(chapter) + 1;
 }

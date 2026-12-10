@@ -958,6 +958,23 @@ async def test_the_same_chapter_moves_only_with_a_requirement(salon: Salon) -> N
     await salon.call("POST", MOVE, opened, ok=200)
 
 
+async def test_the_status_names_the_requirement_a_move_opened_while_it_is_first(
+    salon: Salon,
+) -> None:
+    """T224 review R1: the screen can tell, after a reload, what "להשלמה" opened: the
+    status says `focus` while it is the first question of the chapter, and not after
+    the owner puts it off or leaves."""
+    in_chapter(salon, Chapter.POLICIES)
+    before = (await salon.call("GET", STATUS, ok=200)).json()
+    assert before["focus"] is None
+    opened = move(Chapter.POLICIES, Chapter.POLICIES, requirement="policies.pets")
+    await salon.call("POST", MOVE, opened, ok=200)
+    status = (await salon.call("GET", STATUS, ok=200)).json()
+    assert (status["focus"], status["candidates"][0]) == ("policies.pets",) * 2
+    await salon.call("POST", SKIP, {"requirement": "policies.pets"}, ok=200)
+    assert (await salon.call("GET", STATUS, ok=200)).json()["focus"] is None
+
+
 @pytest.mark.parametrize(
     ("to", "requirement"),
     [

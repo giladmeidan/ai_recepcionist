@@ -866,6 +866,12 @@
       "position": "Chapter {n} of {total} · {estimate}",
       "announce": "Chapter {n} of {total}: {name}",
       "barLabel": "Chapter progress",
+      "barItem": "{name}: {state}",
+      "state": {
+        "done": "done",
+        "current": "current",
+        "upcoming": "upcoming"
+      },
       "back": "Previous chapter",
       "recap": {
         "open": "Open",

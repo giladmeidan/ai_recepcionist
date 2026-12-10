@@ -2262,6 +2262,17 @@
             "title": "Done",
             "type": "integer"
           },
+          "focus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/GroupReadiness"
@@ -2323,7 +2334,8 @@
           "candidates",
           "chapters",
           "next_chapter",
-          "previous_chapter"
+          "previous_chapter",
+          "focus"
         ],
         "title": "OnboardingStatus",
         "type": "object"
@@ -9213,7 +9225,7 @@
     },
     "/v1/businesses/{business_id}/onboarding/session/state": {
       "post": {
-        "description": "Move the setup from the chapter the caller saw to another. A `requirement`\n(asked by the chapter moved to) opens first there and leaves `skipped` and\n`passed`; `passing` (optional requirements of the chapter moved from) are passed in\nthe same transaction. A requirement outside its chapter, a critical or a settings\none in `passing`: 422, nothing written.",
+        "description": "Move the setup from the chapter the caller saw to another. A `requirement`\n(asked by the chapter moved to) opens first there and leaves `skipped` and\n`passed`; `passing` (optional requirements of the chapter moved from) are passed in\nthe same transaction, on a move forward only, and only those the chapter still asks.\nA requirement outside its chapter, a critical or a settings one in `passing`, or\n`passing` on a move that does not go forward: 422, nothing written.",
         "operationId": "move_onboarding_state",
         "parameters": [
           {

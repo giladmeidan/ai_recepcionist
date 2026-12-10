@@ -16,6 +16,7 @@ vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 vi.mock("../business/publish-action", () => ({ publishAction: vi.fn() }));
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
+import { ChapterPanel } from "./setup-panel";
 import { ThinkingStages } from "./setup-parts";
 
 const CHANGE = "22222222-2222-4222-8222-222222222222";
@@ -64,6 +65,7 @@ const readiness = (over: Partial<OnboardingStatus> = {}): OnboardingStatus => ({
   ],
   next_chapter: "hours",
   previous_chapter: "sources",
+  focus: null,
   ...over,
 });
 const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
@@ -179,7 +181,8 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       .replace("{total}", "7")
       .replace("{name}", ch.name.business);
     expect(out).toContain(`<span class="sr-only">${esc(named)}</span>`);
-    expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
+    // U8: the chapter's name is a heading (the page's one `h1` is the title), and it takes the focus after a move.
+    expect(out).toMatch(/<h2 tabindex="-1"[^>]*><span aria-hidden="true">/);
     const bar = /<ol aria-label="([^"]*)"[^>]*data-testid="chapter-bar">(.*?)<\/ol>/s.exec(out)!;
     expect(bar[1]).toBe(ch.barLabel);
     const items = [...bar[2]!.matchAll(/<li[^>]*>.*?<\/li>/gs)].map((li) => li[0]);
@@ -193,12 +196,29 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       false,
       false,
     ]);
-    // Each segment is named for a screen reader; `later` is not one of the seven.
+    // Each segment is named, with its state in words, for a screen reader (U6: not by colour alone); `later` is not
+    // one of the seven.
+    const states = ["done", "current", "upcoming", "upcoming", "upcoming", "upcoming", "upcoming"];
     expect(items.map((li) => /sr-only">([^<]*)</.exec(li)![1])).toEqual(
-      ["sources", "business", "hours", "services", "policies", "review", "ready"].map((key) =>
-        esc(ch.name[key as "sources"]),
+      ["sources", "business", "hours", "services", "policies", "review", "ready"].map((key, i) =>
+        esc(
+          ch.barItem
+            .replace("{name}", ch.name[key as "sources"])
+            .replace("{state}", ch.state[states[i] as "done"]),
+        ),
       ),
     );
+    expect(items.map((li) => /data-state="(\w+)"/.exec(li)![1])).toEqual(states);
+    // A check mark only in the done segment.
+    expect(items.map((li) => li.includes("<svg"))).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
     expect(items[0]).toContain("bg-brand");
     expect(items[1]).toContain("bg-primary");
     expect(items[2]).toContain("bg-border");
@@ -218,7 +238,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     );
     expect(out).toMatch(
       new RegExp(
-        `<p tabindex="-1"[^>]*><span aria-hidden="true">${esc(ch.name.later)}</span><span class="sr-only">${esc(ch.name.later)}</span>`,
+        `<h2 tabindex="-1"[^>]*><span aria-hidden="true">${esc(ch.name.later)}</span><span class="sr-only">${esc(ch.name.later)}</span>`,
       ),
     );
     const bar = /<ol aria-label="[^"]*"[^>]*data-testid="chapter-bar">(.*?)<\/ol>/s.exec(out)!;
@@ -226,6 +246,15 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(items).toHaveLength(7);
     expect(items.some((li) => li.includes('aria-current="step"'))).toBe(false);
     expect(items.map((li) => li.includes("bg-brand"))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(items.map((li) => li.includes("<svg"))).toEqual([
       true,
       true,
       true,
@@ -483,13 +512,12 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
         esc(m.Catalog.preferences.tone.label),
       ]);
       // Asked by the agent: a button back to the interview.
-      expect(list[0]).toContain(`>${esc(m.Publish.warning.toSetup)}</button>`);
-      // Each button names its item, so two of them are not the same words to a screen reader (U4).
-      expect(list[0]).toContain(
-        `aria-label="${esc(
-          s.readyStep.completeItem.replace("{item}", m.Catalog.location.phone.label),
-        )}"`,
-      );
+      expect(list[0]).toContain(`>${esc(s.chapters.complete)}</button>`);
+      // Each button names its item, so two of them are not the same words to a screen reader (U4), and that name
+      // starts with the visible words (WCAG 2.5.3, review U2).
+      const name = s.chapters.completeItem.replace("{item}", m.Catalog.location.phone.label);
+      expect(list[0]).toContain(`aria-label="${esc(name)}"`);
+      expect(name.startsWith(s.chapters.complete)).toBe(true);
       // Waiting: to "מוח עסקי" (the suggestions).
       expect(list[1]).toContain(`href="${prefix}/businesses/${ID}/details?view=suggestions"`);
       expect(list[1]).toContain(esc(s.panel.waiting));
@@ -510,7 +538,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     it("a reader gets the links and no button to go back", () => {
       const out = ready({ writes: false, publishes: false });
       expect(rows(out)).toHaveLength(5);
-      expect(buttons(out)).not.toContain(m.Publish.warning.toSetup);
+      expect(buttons(out)).not.toContain(s.chapters.complete);
       expect(out).toContain("#receptionist-boundaries");
     });
 
@@ -639,7 +667,11 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   ] as const)("%s opens with its own line and has no composer", (state, chapter) => {
     const out = draw(locale, { session: session({ state }), question: null });
     const line = s.chapters.intro[chapter];
-    expect(out).toContain(`<p>${esc(line)}</p>`);
+    // U7: the line stands above the chapter's own card, not in the chat under it, and the chapter has no panel.
+    expect(out).toContain(`data-testid="chapter-line">${esc(line)}</p>`);
+    expect(out).not.toContain(`<p>${esc(line)}</p>`);
+    expect(out).not.toContain("<aside");
+    expect(allButtons(out).some((words) => /^\d+%$/.test(words))).toBe(false);
     expect(buttons(out)).not.toContain(s.skip);
     expect(out).not.toContain("<textarea");
   });
@@ -843,7 +875,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     });
     const row = /<li class="flex flex-wrap items-center[^>]*>(.*?)<\/li>/s.exec(out)![1]!;
     expect(row).toContain(`>${esc(s.chapters.passed)}<`);
-    expect(row).toContain(`>${esc(m.Publish.warning.toSetup)}</button>`);
+    expect(row).toContain(`>${esc(s.chapters.complete)}</button>`);
   });
 
   it("after 'not now' or a move the server's question is asked in the catalog's words, under the stored one", () => {
@@ -955,6 +987,124 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
         card,
       )!;
     expect(more[1]).toContain("3");
+  });
+
+  // Review R1: "להשלמה" opens a question first; the server says so (`readiness.focus`), so after a reload the optional
+  // card does not hide it, and "ממשיכים" does not pass it.
+  it("after a reload the focus beats the optional card", () => {
+    const useful = (id: string) => ({
+      id,
+      tier: "useful" as const,
+      group: "business",
+      status: "missing" as const,
+      blocked_by: [],
+    });
+    const base = {
+      session: session(),
+      question: { requirement: "location.street", text: null },
+      readiness: readiness({
+        missing: [useful("location.street"), useful("location.website")],
+        missing_critical: [],
+        chapters: [{ chapter: "business", to_ask: 2, to_ask_critical: 0 }],
+      }),
+    };
+    expect(draw(locale, base)).toContain('data-card="optional"');
+    const focused = draw(locale, {
+      ...base,
+      readiness: { ...base.readiness, focus: "location.street" },
+    });
+    expect(focused).not.toContain('data-card="optional"');
+    expect(focused).toContain("<textarea");
+    expect(focused).toContain(esc(m.Catalog.location.street.hint));
+  });
+
+  // Review U3: on a phone the dialog lists three, then "and N more", and scrolls inside, so "סגירה" stays in view.
+  it("the panel lists as many as it is given, and says how many more", () => {
+    const item = (id: string) => ({
+      id,
+      tier: "useful" as const,
+      group: "business",
+      status: "missing" as const,
+      blocked_by: [],
+    });
+    const ids = [
+      "location.phone",
+      "location.city",
+      "location.street",
+      "location.website",
+      "location.email",
+      "location.arrival_notes",
+    ];
+    const render = (limit?: number) =>
+      html(
+        locale,
+        <ChapterPanel
+          readiness={readiness({ missing: ids.map(item) })}
+          session={session({ chapter: "business" })}
+          chapter="business"
+          suggestionsHref="/x"
+          limit={limit}
+        />,
+      );
+    const rows = (out: string) => [...out.matchAll(/<li class="flex flex-col gap-1 border-t/g)];
+    expect(rows(render(3))).toHaveLength(3);
+    expect(rows(render())).toHaveLength(6);
+    const more = s.panel.more.replace(/\{count, plural, one \{.*?\} other \{(.*?)\}\}/, (_, o) =>
+      o.replace("#", "3"),
+    );
+    expect(render(3)).toContain(esc(more));
+  });
+
+  // Review U4, spec 3.2: one pill under the answer, which unfolds to the list with its undos.
+  it("the recorded details are one pill that unfolds to the list", () => {
+    const out = draw(locale, { turns: [turn()], question: PHONE });
+    const echo = /<details[^>]*data-echo="pill"[^>]*>(.*?)<\/details>/s.exec(out)![1]!;
+    const pill = /<summary[^>]*>(.*?)<\/summary>/s.exec(echo)![1]!.replace(/<[^>]*>/g, "");
+    expect(pill).toBe(esc(locale === "he" ? "נרשמו 2 פרטים" : "2 details recorded"));
+    // Folded, the list is inside the fold; not open on its own.
+    expect(echo).toContain("<ul");
+    expect(out).not.toMatch(/<details[^>]*\sopen/);
+    // The title is the region's name, said once: not also as a visible heading beside the pill.
+    expect(out).not.toContain(
+      `<h3 class="text-caption font-medium text-brand">${esc(s.echo.title)}`,
+    );
+  });
+
+  // Review U5: "חסר" is the total less the done, so the line never contradicts its own count.
+  it("a recap's missing count is the total less the done", () => {
+    const out = draw(locale, {
+      session: session({ chapter: "hours" }),
+      readiness: readiness({
+        groups: [
+          { group: "business", done: 2, total: 6 },
+          { group: "hours", done: 1, total: 7 },
+        ],
+        chapters: [
+          { chapter: "business", to_ask: 1, to_ask_critical: 0 },
+          { chapter: "hours", to_ask: 6, to_ask_critical: 6 },
+        ],
+        previous_chapter: "business",
+        next_chapter: "services",
+      }),
+      moves: [{ at: "2026-12-06T10:00:00Z", chapter: "hours" }],
+    });
+    const recap = /<li class="flex flex-col gap-2" data-recap="business">(.*?)<\/li>/s.exec(
+      out,
+    )![1]!;
+    expect(recap).toContain(
+      esc(s.chapters.recap.count.replace("{done}", "2").replace("{total}", "6")),
+    );
+    expect(recap).toContain(esc(locale === "he" ? "חסרים 4 פרטים" : "4 missing"));
+  });
+
+  // Review U7: the sources chapter asks nothing, so it has no panel and no "N%" button either.
+  it("the sources chapter has no panel and no N% button", () => {
+    const out = draw(locale, {
+      session: session({ state: "sources", has_sources: null }),
+      readiness: readiness({ previous_chapter: null, next_chapter: "business" }),
+    });
+    expect(out).not.toContain("<aside");
+    expect(allButtons(out).some((words) => /^\d+%$/.test(words))).toBe(false);
   });
 });
 

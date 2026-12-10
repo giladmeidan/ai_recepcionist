@@ -35,7 +35,6 @@ import { isAsking, sequence, type Chapter } from "../setup/chapters";
 import {
   chapterItems,
   chapterProgress,
-  chapterToAsk,
   changesOf,
   completeMove,
   openBubble,
@@ -85,6 +84,8 @@ import type { UndoProblem } from "../business/undo-action";
 // move the screen reads the session, the readiness and the interview again, so the panel is what the API says.
 // Leaving is the pause (SA-3): a reload or another browser shows the same interview and the next question.
 const MAX_CHARS = 2000;
+// How many missing items the phone's dialog lists before "and N more".
+const PHONE_MISSING_SHOWN = 3;
 type Fresh = Extract<SetupRead, { status: "ok" }>;
 
 export type SetupScreenProps = {
@@ -195,14 +196,15 @@ export function SetupScreen(props: SetupScreenProps) {
     return chapterWords(`intro.${chapter}` as "intro.later", { estimate: length ?? "" });
   }
 
-  function turnText(turn: InterviewTurn): string {
+  // `staged`: the turn's own stage "recorded" was announced while it ran, so the count is not said a second time.
+  function turnText(turn: InterviewTurn, staged: boolean): string {
     if (turn.state === "failed") {
       return t(`failure.${failureWords(turn.failure_code as FailureCode)}`);
     }
     const recorded = changesOf(turn).length + turn.nones.length;
     const question = questionOf(turn);
     return [
-      recorded > 0 ? t("announce.recorded", { count: recorded }) : "",
+      recorded > 0 && !staged ? t("announce.recorded", { count: recorded }) : "",
       question?.kind === "text" ? question.text : "",
     ]
       .filter(Boolean)
@@ -305,9 +307,13 @@ export function SetupScreen(props: SetupScreenProps) {
   // The finished turn is read out once: its question (or failure), and how much it recorded. Taken in the render
   // that sees the reducer's new announcement (state from props of the reducer, not an effect).
   const [heard, setHeard] = useState(state.announcement);
+  const [staged, setStaged] = useState(false);
   if (heard !== state.announcement) {
     setHeard(state.announcement);
-    if (state.announcement !== null) say(turnText(state.announcement.turn));
+    if (state.announcement !== null) {
+      say(turnText(state.announcement.turn, staged));
+      setStaged(false);
+    }
   }
 
   // The stage "recorded" of a running turn is read out once, politely (T224); the other stages only show.
@@ -316,6 +322,7 @@ export function SetupScreen(props: SetupScreenProps) {
   if (heardRecorded !== recordedNow) {
     setHeardRecorded(recordedNow);
     if (recordedNow !== null) {
+      setStaged(true);
       const count = recordedCount(recordedNow);
       say(count > 0 ? t("chapters.stage.recorded", { count }) : t("chapters.stage.nothing"));
     }
@@ -393,10 +400,9 @@ export function SetupScreen(props: SetupScreenProps) {
   async function complete(requirement: string) {
     const target = completeMove(session, requirement);
     if (target === null) return;
-    // The owner asked for this very question: the optional card of that chapter would hide it, so it stays folded.
-    if (await move(target.to_chapter, { requirement })) {
-      setDismissed((before) => [...before, `optional:${target.to_chapter}`]);
-    }
+    // The server remembers what it opened (`readiness.focus`): that question comes before the optional card, also
+    // after a reload.
+    await move(target.to_chapter, { requirement });
   }
 
   // "ממשיכים" and "אין לי, נמשיך" (T223): says whether the owner gave a website or files, and moves on to the
@@ -488,9 +494,12 @@ export function SetupScreen(props: SetupScreenProps) {
     !dismissed.includes(`wait:${chapter}`);
   // The critical questions are answered and some useful ones are left: the optional card, until "לענות עליהן".
   const optional = optionalOf(readiness, session, chapter);
+  // Not while the open question is the one "להשלמה" opened (`readiness.focus`, the server's, so also after a reload):
+  // the owner asked for that one. It is never one of the questions "ממשיכים" passes.
   const optionalCard =
     asking &&
     question !== null &&
+    readiness.focus === null &&
     optional.length > 0 &&
     !dismissed.includes(`optional:${chapter}`);
   // The composer is there while the chapter asks something (or a turn or a notice is on) and no card stands in the way.
@@ -510,18 +519,20 @@ export function SetupScreen(props: SetupScreenProps) {
       title={t("title")}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11 tabular-nums lg:hidden"
-          aria-label={chapterWords("panel.open", { percent: readiness.percent })}
-          aria-haspopup="dialog"
-          onClick={() => setPanelOpen(true)}
-        >
-          <bdi dir="ltr" aria-hidden="true">
-            {readiness.percent}%
-          </bdi>
-        </Button>
+        {asking && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11 tabular-nums lg:hidden"
+            aria-label={chapterWords("panel.open", { percent: readiness.percent })}
+            aria-haspopup="dialog"
+            onClick={() => setPanelOpen(true)}
+          >
+            <bdi dir="ltr" aria-hidden="true">
+              {readiness.percent}%
+            </bdi>
+          </Button>
+        )}
         {writes && started && readiness.previous_chapter !== null && (
           <Button
             type="button"
@@ -668,7 +679,8 @@ export function SetupScreen(props: SetupScreenProps) {
     }
     const { done, total } = chapterProgress(readiness, one);
     if (total === 0) return null;
-    const left = chapterToAsk(readiness, one).all;
+    // What is missing is what the count says it is: the total less the done, passed and put-off ones included.
+    const left = total - done;
     return [
       chapterWords("recap.count", { done, total }),
       left > 0 && chapterWords("recap.missing", { n: left }),
@@ -702,6 +714,9 @@ export function SetupScreen(props: SetupScreenProps) {
   });
 
   const next = readiness.next_chapter;
+  // Review and publish carry their own card above the chat: their agent line stands above that card, not in the chat
+  // under it. They have no panel either (it would hold only the overall percent).
+  const lineAboveNote = chapter === "review" || chapter === "ready";
 
   return (
     <main className="flex flex-col gap-5">
@@ -712,6 +727,11 @@ export function SetupScreen(props: SetupScreenProps) {
         </Alert>
       )}
       {!alertBySources && problemRegion}
+      {lineAboveNote && (
+        <p className="text-sm" data-testid="chapter-line">
+          {introOf(chapter)}
+        </p>
+      )}
       <ChapterNote
         chapter={chapter}
         waiting={props.waiting}
@@ -731,7 +751,7 @@ export function SetupScreen(props: SetupScreenProps) {
       <div className="grid items-start gap-4 lg:grid-cols-5">
         <section
           aria-labelledby={`${ids}-chat`}
-          className="flex min-w-0 flex-col rounded-xl border bg-card shadow-xs lg:col-span-3"
+          className={`flex min-w-0 flex-col rounded-xl border bg-card shadow-xs ${asking ? "lg:col-span-3" : "lg:col-span-5"}`}
         >
           <h2 id={`${ids}-chat`} className="sr-only">
             {t("chatLabel")}
@@ -741,11 +761,13 @@ export function SetupScreen(props: SetupScreenProps) {
           </ChatBar>
           <ol className="flex list-none flex-col gap-3.5 p-4.5">
             {recaps}
-            <li className="flex flex-col">
-              <AgentBubble>
-                {chapter === "sources" ? <p>{t("opening")}</p> : <p>{introOf(chapter)}</p>}
-              </AgentBubble>
-            </li>
+            {!lineAboveNote && (
+              <li className="flex flex-col">
+                <AgentBubble>
+                  {chapter === "sources" ? <p>{t("opening")}</p> : <p>{introOf(chapter)}</p>}
+                </AgentBubble>
+              </li>
+            )}
             {onSources && (
               <li className="flex flex-col">
                 <AgentBubble>
@@ -862,12 +884,12 @@ export function SetupScreen(props: SetupScreenProps) {
                 />
               </li>
             )}
-            {chapter === "later" && question !== null && writes && idle && next !== null && (
+            {chapter === "later" && question !== null && writes && next !== null && (
               <li className="flex">
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={moving}
+                  disabled={moving || running}
                   onClick={() => void move(next)}
                 >
                   {moving ? chapterWords("end.continuing") : chapterWords("end.continue")}
@@ -944,14 +966,16 @@ export function SetupScreen(props: SetupScreenProps) {
           )}
         </section>
         {/* Beside the chat from lg; on a phone it is not under it: the header's "N%" opens it in a dialog. */}
-        <aside aria-label={t("panel.title")} className="hidden min-w-0 lg:col-span-2 lg:block">
-          <ChapterPanel
-            readiness={readiness}
-            session={session}
-            chapter={chapter}
-            suggestionsHref={suggestionsHref}
-          />
-        </aside>
+        {asking && (
+          <aside aria-label={t("panel.title")} className="hidden min-w-0 lg:col-span-2 lg:block">
+            <ChapterPanel
+              readiness={readiness}
+              session={session}
+              chapter={chapter}
+              suggestionsHref={suggestionsHref}
+            />
+          </aside>
+        )}
       </div>
       <Dialog
         open={panelOpen}
@@ -966,13 +990,17 @@ export function SetupScreen(props: SetupScreenProps) {
         }
       >
         {panelOpen && (
-          <ChapterPanel
-            readiness={readiness}
-            session={session}
-            chapter={chapter}
-            suggestionsHref={suggestionsHref}
-            level={3}
-          />
+          // Three items, then "and N more", and the list scrolls inside the dialog: "סגירה" stays in view on a phone.
+          <div className="max-h-[55dvh] overflow-y-auto">
+            <ChapterPanel
+              readiness={readiness}
+              session={session}
+              chapter={chapter}
+              suggestionsHref={suggestionsHref}
+              level={3}
+              limit={PHONE_MISSING_SHOWN}
+            />
+          </div>
         )}
       </Dialog>
       {/* Each announcement is read out once, in the one of two regions whose turn it is; the growing text never. */}

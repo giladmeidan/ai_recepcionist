@@ -76,14 +76,12 @@ describe("the chapters", () => {
     expect(sequence(true, true)).toContain("later");
   });
 
-  it("number seven chapters, `later` with the last question chapter", () => {
+  it("number seven chapters; `later` is none of them", () => {
     expect(TOTAL).toBe(7);
     expect(numberOf("sources", false)).toBe(1);
     expect(numberOf("hours", false)).toBe(3);
     expect(numberOf("hours", true)).toBe(4);
     expect(numberOf("policies", false)).toBe(5);
-    expect(numberOf("later", false)).toBe(5);
-    expect(numberOf("later", true)).toBe(5);
     expect(numberOf("ready", false)).toBe(7);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Button, buttonVariants, cn } from "@aibos/ui";
+import { Badge, Button, buttonVariants, ChevronDownIcon, cn } from "@aibos/ui";
 import type { AnyEntry } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import {
@@ -314,13 +314,11 @@ export function Echo({
       className={cn("flex w-full flex-col gap-2 rounded-xl border bg-card px-3 py-2.5", OWNER_SIDE)}
     >
       {(changes.length > 0 || turn.nones.length > 0) && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="text-caption font-medium text-brand">{t("title")}</h3>
-            <Badge tone="brand">
-              {chapters("pill", { n: changes.length + turn.nones.length })}
-            </Badge>
-          </div>
+        <details className="group flex flex-col gap-2" data-echo="pill">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 self-start rounded-full bg-brand/10 px-3 text-caption font-medium text-brand marker:hidden sm:min-h-8 [&::-webkit-details-marker]:hidden">
+            {chapters("pill", { n: changes.length + turn.nones.length })}
+            <ChevronDownIcon className="size-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+          </summary>
           <ul className="flex list-none flex-col gap-1.5 p-0">
             {changes.map((change) => (
               <ChangeItem key={change.changeId} change={change} undo={undo} />
@@ -329,7 +327,7 @@ export function Echo({
               <NoneItem key={none.id} none={none} undo={undo} />
             ))}
           </ul>
-        </>
+        </details>
       )}
       {turn.suggestions > 0 && (
         <p className="text-small text-warning">
@@ -379,7 +377,6 @@ export function ReadyMissing({
   const chapters = useTranslations("Setup.chapters");
   // T227's own name for the settings screen's main way to fill them, so both screens say the same words.
   const describe = useTranslations("Receptionist.suggest.describe");
-  const publish = useTranslations("Publish.warning");
   const catalog = useCatalog();
   const [all, setAll] = useState(false);
   const listId = useId();
@@ -421,10 +418,10 @@ export function ReadyMissing({
                   size="sm"
                   className="min-h-11 sm:min-h-8"
                   disabled={busy}
-                  aria-label={ready("completeItem", { item: catalog(item.id, "label") ?? "" })}
+                  aria-label={chapters("completeItem", { item: catalog(item.id, "label") ?? "" })}
                   onClick={() => onComplete(item.id)}
                 >
-                  {publish("toSetup")}
+                  {chapters("complete")}
                 </Button>
               )
             )}

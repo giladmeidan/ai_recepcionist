@@ -10,6 +10,8 @@ from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.onboarding.chapters import (
     CHAPTER_GROUPS,
     DISCOVERY,
+    ORDER,
+    ORDER_WITH_SOURCES,
     Chapter,
     chapter_of,
     is_asking,
@@ -38,6 +40,23 @@ def test_every_catalog_group_but_preferences_is_in_exactly_one_chapter() -> None
     )
     assert len(held) == len(set(held))
     assert [(c.value, list(g)) for c, g in CHAPTER_GROUPS.items()] == EXPECTED
+
+
+def test_with_a_source_the_chapters_it_usually_answers_move_last() -> None:
+    """R3 (review): `source_usually_answers` is what ORDER_WITH_SOURCES says, not a
+    second list: the chapters holding such a requirement come after the others and
+    keep their relative order."""
+    flagged = {
+        chapter
+        for requirement in salon_catalog().requirements
+        if requirement.source_usually_answers
+        and (chapter := chapter_of(requirement.id)) is not None
+    }
+    assert flagged == {C.HOURS, C.SERVICES}
+    assert ORDER_WITH_SOURCES == (
+        *(c for c in ORDER if c not in flagged),
+        *(c for c in ORDER if c in flagged),
+    )
 
 
 def test_every_requirement_the_interview_asks_has_a_chapter_and_settings_has_none() -> (

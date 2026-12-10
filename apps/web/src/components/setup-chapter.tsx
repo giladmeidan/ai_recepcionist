@@ -2,7 +2,7 @@
 
 import { useId, useRef, useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Card, cn } from "@aibos/ui";
+import { Button, Card, CheckIcon, cn } from "@aibos/ui";
 import { numberOf, sequence, TOTAL, type Chapter } from "../setup/chapters";
 
 // The chapter pieces of the setup screen (T224): the header with the position and the progress bar, the recap line of a
@@ -38,7 +38,6 @@ export function ChapterHeader({
   useEffect(() => {
     if (focusKey > 0) line.current?.focus();
   }, [focusKey]);
-  const n = numberOf(chapter, hasSources);
   const own = estimate(chapter);
   const bar = sequence(hasSources, false);
   // "עוד כמה פרטים" is not one of the seven (spec 3.1): it has no segment and no number. The bar shows every question
@@ -47,12 +46,17 @@ export function ChapterHeader({
   const at = later ? -1 : bar.indexOf(chapter);
   const done = later ? bar.indexOf("review") : at;
   const name = t(`name.${chapter}`);
+  const n = chapter === "later" ? 0 : numberOf(chapter, hasSources);
   return (
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <h1 className="text-h1">{title}</h1>
-          <p ref={line} tabIndex={-1} className="mt-1 rounded-sm text-sm text-muted-foreground">
+          <h2
+            ref={line}
+            tabIndex={-1}
+            className="mt-1 rounded-sm text-sm font-normal text-muted-foreground"
+          >
             <span aria-hidden="true">
               {own === null
                 ? name
@@ -61,7 +65,7 @@ export function ChapterHeader({
             <span className="sr-only">
               {later ? name : t("announce", { n, total: TOTAL, name })}
             </span>
-          </p>
+          </h2>
         </div>
         {children}
       </div>
@@ -70,22 +74,32 @@ export function ChapterHeader({
         className="flex list-none gap-1.5 p-0"
         data-testid="chapter-bar"
       >
-        {bar.map((one, index) => (
-          <li
-            key={one}
-            aria-current={index === at ? "step" : undefined}
-            className="flex min-w-0 flex-1 flex-col gap-1"
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-1.5 rounded-sm",
-                index < done ? "bg-brand" : index === at ? "bg-primary" : "bg-border",
-              )}
-            />
-            <span className="sr-only">{t(`name.${one}`)}</span>
-          </li>
-        ))}
+        {bar.map((one, index) => {
+          // Not told by colour alone: a check in a done segment, and its state in words for a screen reader.
+          const state = index < done ? "done" : index === at ? "current" : "upcoming";
+          return (
+            <li
+              key={one}
+              aria-current={index === at ? "step" : undefined}
+              data-state={state}
+              className="flex min-w-0 flex-1 flex-col gap-1"
+            >
+              <span aria-hidden="true" className="flex h-3.5 items-center text-brand">
+                {state === "done" && <CheckIcon className="size-3.5" />}
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-1.5 rounded-sm",
+                  state === "done" ? "bg-brand" : state === "current" ? "bg-primary" : "bg-border",
+                )}
+              />
+              <span className="sr-only">
+                {t("barItem", { name: t(`name.${one}`), state: t(`state.${state}`) })}
+              </span>
+            </li>
+          );
+        })}
       </ol>
     </header>
   );

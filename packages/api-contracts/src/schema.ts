@@ -609,8 +609,9 @@ export interface paths {
          * @description Move the setup from the chapter the caller saw to another. A `requirement`
          *     (asked by the chapter moved to) opens first there and leaves `skipped` and
          *     `passed`; `passing` (optional requirements of the chapter moved from) are passed in
-         *     the same transaction. A requirement outside its chapter, a critical or a settings
-         *     one in `passing`: 422, nothing written.
+         *     the same transaction, on a move forward only, and only those the chapter still asks.
+         *     A requirement outside its chapter, a critical or a settings one in `passing`, or
+         *     `passing` on a move that does not go forward: 422, nothing written.
          */
         post: operations["move_onboarding_state"];
         delete?: never;
@@ -1871,6 +1872,8 @@ export interface components {
             critical_by_none: string[];
             /** Done */
             done: number;
+            /** Focus */
+            focus: string | null;
             /** Groups */
             groups: components["schemas"]["GroupReadiness"][];
             /** Missing */
