@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
@@ -397,10 +397,13 @@ async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_tex
 
 
 class Heard:
-    def __init__(self) -> None:
+    def __init__(self, probe: Callable[[], Any] | None = None) -> None:
         self.texts: list[str] = []
         self.counts: list[InterviewRecorded] = []
         self.order: list[str] = []  # "recorded" and "partial", as they came
+        # What `probe` read at the moment `recorded` was called (the database then).
+        self.probe = probe
+        self.at_recorded: list[Any] = []
 
     async def partial(self, text: str) -> None:
         self.texts.append(text)
@@ -409,6 +412,8 @@ class Heard:
     async def recorded(self, counts: InterviewRecorded) -> None:
         self.counts.append(counts)
         self.order.append("recorded")
+        if self.probe is not None:
+            self.at_recorded.append(self.probe())
 
 
 @pytest.mark.parametrize(
@@ -515,7 +520,7 @@ async def test_recorded_comes_once_after_the_write_and_before_the_first_partial(
     rig: Rig,
 ) -> None:
     """T224: the counts the page shows as "רשמתי N פרטים", the same as the ending's."""
-    heard = Heard()
+    heard = Heard(probe=lambda: rig.salon.rows("services"))
     turn = await rig.turn(
         PRICE + ". אין לנו אתר",
         extracted([PRICE_FACT], [NO_SITE]),
@@ -530,8 +535,37 @@ async def test_recorded_comes_once_after_the_write_and_before_the_first_partial(
     assert counts.suggestions == turn.suggestions
     assert heard.order[0] == "recorded" and "partial" in heard.order
     assert heard.order.count("recorded") == 1
-    # Told after the commit: the rows are there when the page hears it.
-    assert rig.salon.rows("services") != []
+    # Told after the commit: the rows were there at the moment of the call, not only
+    # after the turn.
+    assert len(heard.at_recorded) == 1 and heard.at_recorded[0] != []
+
+
+async def test_nothing_is_recorded_to_the_page_when_the_write_fails_or_is_late(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T224 (review Q1): the count comes only from a write that committed. A write that
+    breaks, and one that is past the turn's time, tell the page nothing."""
+
+    async def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(SECRET)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "say_none", broken)
+        heard = Heard()
+        failed = await rig.turn(
+            f"{PRICE}. אין לנו אתר",
+            extracted([PRICE_FACT], [NO_SITE]),
+            asked(),
+            sink=heard,
+        )
+    assert failed.state == "failed"
+    assert (heard.counts, heard.order) == ([], [])
+    late_heard = Heard()
+    late = await rig.turn(
+        "עוד", extracted([PRICE_FACT]), asked(), deadline_seconds=0, sink=late_heard
+    )
+    assert late.state == "failed"
+    assert (late_heard.counts, late_heard.order) == ([], [])
 
 
 async def test_a_turn_that_records_nothing_still_says_so_once(rig: Rig) -> None:
