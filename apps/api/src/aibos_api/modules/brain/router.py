@@ -21,8 +21,11 @@ async def get_brain(
     business_id: UUID, session: UserSessionDep, request: Request
 ) -> BrainView:
     """Everything the business has told us. A null is "not known". `calendar` says
-    whether a calendar is behind booking (`demo`) or not (`none`)."""
+    which calendar is behind booking: its provider (`demo`; `google` from T303) or
+    `none`."""
     brain = await service.read_brain(session, business_id)
-    # Read from what `app.py` wired from the settings; brain imports no calendar type.
-    has_calendar = getattr(request.app.state, "calendar", None) is not None
-    return BrainView(**dict(brain), calendar="demo" if has_calendar else "none")
+    # What `app.py` wired from the settings, by the port's own capability metadata
+    # (IN-2): brain imports no calendar type.
+    calendar = getattr(request.app.state, "calendar", None)
+    provider = "none" if calendar is None else calendar.capabilities.provider
+    return BrainView(**dict(brain), calendar=provider)

@@ -87,7 +87,9 @@ class CalendarEvent:
 class CalendarCapabilities:
     """What an adapter does (IN-2)."""
 
-    provider: str  # "fake", "demo" and, from T303, "google"
+    # What the settings screen shows as the calendar behind booking: "demo" (the fake
+    # reports it too, so a test sees what the owner sees) and, from T303, "google".
+    provider: str
     free_busy: bool = True
     create_event: bool = True
     client_event_ids: bool = True  # create_event keeps the id the caller chose

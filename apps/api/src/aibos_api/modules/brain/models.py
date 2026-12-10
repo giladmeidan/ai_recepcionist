@@ -588,9 +588,9 @@ class Brain(_Model):
 
 class BrainView(Brain):
     """What `GET /brain` answers: the Brain, and what is behind booking (T301). The
-    calendar is not part of the Brain and is never stored or published: it says whether
-    this process has a calendar (the local demo calendar, `"demo"`) or none, so the
-    settings screen can say whether the receptionist can book. A snapshot compiles from
-    `Brain`, never from this."""
+    calendar is not part of the Brain and is never stored or published: it names the
+    provider of the calendar this process has (the local demo calendar, `"demo"`; Google
+    from T303) or `"none"`, so the settings screen can say whether the receptionist can
+    book. A snapshot compiles from `Brain`, never from this."""
 
     calendar: Literal["demo", "none"] = "none"

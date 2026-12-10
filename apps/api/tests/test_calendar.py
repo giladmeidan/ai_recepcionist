@@ -174,7 +174,7 @@ async def test_fake_before_call_sees_every_operation_while_it_is_in_flight() -> 
 
 def test_fake_says_what_it_can_do() -> None:
     caps = FakeCalendar().capabilities
-    assert caps.provider == "fake"
+    assert caps.provider == "demo"
     assert caps.free_busy and caps.create_event and caps.client_event_ids
     assert caps.refuses_overlap
 

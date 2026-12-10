@@ -44,7 +44,7 @@ class FakeCalendar:
     ) -> None:
         self._busy = list(busy)
         self._capabilities = capabilities or CalendarCapabilities(
-            provider="fake", refuses_overlap=True
+            provider="demo", refuses_overlap=True
         )
         self.events: dict[str, CalendarEvent] = {}
         self.calls: list[str] = []
