@@ -953,6 +953,52 @@
       "less": "Show fewer",
       "whyAbout": "Why we ask about {label}"
     },
+    "answer": {
+      "free": "Or type your own…",
+      "confirm": "Confirm",
+      "choose": "Choose at least one",
+      "number": "Enter a whole number",
+      "week": {
+        "day": {
+          "0": "Sunday",
+          "1": "Monday",
+          "2": "Tuesday",
+          "3": "Wednesday",
+          "4": "Thursday",
+          "5": "Friday",
+          "6": "Saturday"
+        },
+        "same": "Same as Sunday",
+        "unset": "{day}: not chosen yet",
+        "order": "On {day} closing is before opening",
+        "pick": "Choose",
+        "sentence": {
+          "range": "{first} to {last}",
+          "open": "{days} {from} to {to}",
+          "closed": "{days} closed"
+        }
+      },
+      "services": {
+        "name": "Treatment",
+        "price": "Price (₪)",
+        "minutes": "Length (minutes)",
+        "add": "+ Another treatment",
+        "max": "Up to 6 treatments here; type the rest",
+        "empty": "Add at least one treatment",
+        "badPrice": "The price of {name} must be a whole number",
+        "badMinutes": "The length of {name} in minutes, a whole number",
+        "badName": "Enter a treatment name for row {row} (up to 60 characters)",
+        "sentence": {
+          "full": "{name} {price} ₪, {minutes} minutes",
+          "price": "{name} {price} ₪",
+          "minutes": "{name}, {minutes} minutes"
+        }
+      },
+      "unit": {
+        "shekels": "₪",
+        "hours": "hours"
+      }
+    },
     "failure": {
       "busy": "The setup agent is busy right now, so no answer came. Your message was kept; try again in a moment.",
       "slow": "The answer took too long. You can try again.",

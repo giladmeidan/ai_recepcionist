@@ -1,0 +1,474 @@
+{
+  "about": "T225: every answer-panel form with the exact sentence the owner's tap becomes (Hebrew). The web's builders (apps/web/src/setup/panels.test.ts) and the API's round-trip test read this file, so the two cannot drift. Inputs: week `days` Sunday first; services `rows` (named: the name is the Brain's); choice and choice_detail the option id (and the detail kind and the typed value); multi the catalog's ids in order, the ticked ones and the model's ticked extras.",
+  "cases": [
+    {
+      "id": "week-sun-thu-fri-sat",
+      "builder": "week",
+      "input": {
+        "days": [
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "19:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "19:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "19:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "19:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "19:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "13:00"
+          },
+          {
+            "state": "closed",
+            "opens": "",
+            "closes": ""
+          }
+        ]
+      },
+      "sentence": "ראשון עד חמישי 09:00 עד 19:00, שישי 09:00 עד 13:00, שבת סגור"
+    },
+    {
+      "id": "week-all-different",
+      "builder": "week",
+      "input": {
+        "days": [
+          {
+            "state": "open",
+            "opens": "09:00",
+            "closes": "17:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "18:00"
+          },
+          {
+            "state": "open",
+            "opens": "09:30",
+            "closes": "19:30"
+          },
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "16:00"
+          },
+          {
+            "state": "open",
+            "opens": "11:00",
+            "closes": "21:00"
+          },
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "13:00"
+          },
+          {
+            "state": "closed",
+            "opens": "",
+            "closes": ""
+          }
+        ]
+      },
+      "sentence": "ראשון 09:00 עד 17:00, שני 10:00 עד 18:00, שלישי 09:30 עד 19:30, רביעי 08:00 עד 16:00, חמישי 11:00 עד 21:00, שישי 08:00 עד 13:00, שבת סגור"
+    },
+    {
+      "id": "week-two-days-closed-in-the-middle",
+      "builder": "week",
+      "input": {
+        "days": [
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "16:00"
+          },
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "16:00"
+          },
+          {
+            "state": "closed",
+            "opens": "",
+            "closes": ""
+          },
+          {
+            "state": "closed",
+            "opens": "",
+            "closes": ""
+          },
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "16:00"
+          },
+          {
+            "state": "open",
+            "opens": "08:00",
+            "closes": "14:00"
+          },
+          {
+            "state": "closed",
+            "opens": "",
+            "closes": ""
+          }
+        ]
+      },
+      "sentence": "ראשון עד שני 08:00 עד 16:00, שלישי עד רביעי סגור, חמישי 08:00 עד 16:00, שישי 08:00 עד 14:00, שבת סגור"
+    },
+    {
+      "id": "week-all-seven-the-same",
+      "builder": "week",
+      "input": {
+        "days": [
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          },
+          {
+            "state": "open",
+            "opens": "10:00",
+            "closes": "20:00"
+          }
+        ]
+      },
+      "sentence": "ראשון עד שבת 10:00 עד 20:00"
+    },
+    {
+      "id": "services-any-six-rows",
+      "builder": "services",
+      "input": {
+        "requirement": "services.any",
+        "rows": [
+          {
+            "name": "תספורת נשים",
+            "price": "120",
+            "minutes": "45"
+          },
+          {
+            "name": "תספורת גברים",
+            "price": "70",
+            "minutes": "30"
+          },
+          {
+            "name": "צבע שורשים",
+            "price": "250",
+            "minutes": "90"
+          },
+          {
+            "name": "החלקה",
+            "price": "600",
+            "minutes": "150"
+          },
+          {
+            "name": "פן",
+            "price": "80",
+            "minutes": "40"
+          },
+          {
+            "name": "מניקור ג׳ל",
+            "price": "110",
+            "minutes": "60"
+          }
+        ]
+      },
+      "sentence": "תספורת נשים 120 ₪, 45 דקות\nתספורת גברים 70 ₪, 30 דקות\nצבע שורשים 250 ₪, 90 דקות\nהחלקה 600 ₪, 150 דקות\nפן 80 ₪, 40 דקות\nמניקור ג׳ל 110 ₪, 60 דקות"
+    },
+    {
+      "id": "services-any-price-only",
+      "builder": "services",
+      "input": {
+        "requirement": "services.any",
+        "rows": [
+          {
+            "name": "תספורת נשים",
+            "price": "120",
+            "minutes": ""
+          },
+          {
+            "name": "פן",
+            "price": "80",
+            "minutes": ""
+          }
+        ]
+      },
+      "sentence": "תספורת נשים 120 ₪\nפן 80 ₪"
+    },
+    {
+      "id": "services-any-skips-an-empty-row",
+      "builder": "services",
+      "input": {
+        "requirement": "services.any",
+        "rows": [
+          {
+            "name": "תספורת נשים",
+            "price": "120",
+            "minutes": "45"
+          },
+          {
+            "name": "",
+            "price": "",
+            "minutes": ""
+          }
+        ]
+      },
+      "sentence": "תספורת נשים 120 ₪, 45 דקות"
+    },
+    {
+      "id": "services-prices",
+      "builder": "services",
+      "input": {
+        "requirement": "services.prices",
+        "rows": [
+          {
+            "name": "תספורת נשים",
+            "price": "120",
+            "minutes": "",
+            "named": true
+          },
+          {
+            "name": "פן",
+            "price": "",
+            "minutes": "",
+            "named": true
+          },
+          {
+            "name": "צבע שורשים",
+            "price": "250",
+            "minutes": "",
+            "named": true
+          }
+        ]
+      },
+      "sentence": "תספורת נשים 120 ₪\nצבע שורשים 250 ₪"
+    },
+    {
+      "id": "services-durations",
+      "builder": "services",
+      "input": {
+        "requirement": "services.durations",
+        "rows": [
+          {
+            "name": "תספורת גברים",
+            "price": "",
+            "minutes": "30",
+            "named": true
+          },
+          {
+            "name": "החלקה",
+            "price": "",
+            "minutes": "150",
+            "named": true
+          }
+        ]
+      },
+      "sentence": "תספורת גברים, 30 דקות\nהחלקה, 150 דקות"
+    },
+    {
+      "id": "deposit-none",
+      "builder": "choice_detail",
+      "input": {
+        "requirement": "policies.deposit",
+        "option": "none"
+      },
+      "sentence": "אין מקדמה"
+    },
+    {
+      "id": "deposit-some",
+      "builder": "choice_detail",
+      "input": {
+        "requirement": "policies.deposit",
+        "option": "some",
+        "detail": "shekels",
+        "value": "50"
+      },
+      "sentence": "מקדמה 50 ₪"
+    },
+    {
+      "id": "cancellation-none",
+      "builder": "choice_detail",
+      "input": {
+        "requirement": "policies.cancellation",
+        "option": "none"
+      },
+      "sentence": "אין מדיניות ביטול"
+    },
+    {
+      "id": "cancellation-some",
+      "builder": "choice_detail",
+      "input": {
+        "requirement": "policies.cancellation",
+        "option": "some",
+        "detail": "hours",
+        "value": "24"
+      },
+      "sentence": "אפשר לבטל עד 24 שעות לפני התור"
+    },
+    {
+      "id": "walk_ins-yes",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.walk_ins",
+        "option": "yes"
+      },
+      "sentence": "אפשר להגיע בלי תור"
+    },
+    {
+      "id": "walk_ins-no",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.walk_ins",
+        "option": "no"
+      },
+      "sentence": "מגיעים רק בתור מראש"
+    },
+    {
+      "id": "children-yes",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.children",
+        "option": "yes"
+      },
+      "sentence": "מקבלים גם ילדים"
+    },
+    {
+      "id": "children-no",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.children",
+        "option": "no"
+      },
+      "sentence": "לא מקבלים ילדים"
+    },
+    {
+      "id": "pets-yes",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.pets",
+        "option": "yes"
+      },
+      "sentence": "אפשר להגיע עם חיית מחמד"
+    },
+    {
+      "id": "pets-no",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.pets",
+        "option": "no"
+      },
+      "sentence": "אי אפשר להגיע עם חיות מחמד"
+    },
+    {
+      "id": "gift_vouchers-yes",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.gift_vouchers",
+        "option": "yes"
+      },
+      "sentence": "יש אצלנו שוברי מתנה"
+    },
+    {
+      "id": "gift_vouchers-no",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.gift_vouchers",
+        "option": "no"
+      },
+      "sentence": "אין אצלנו שוברי מתנה"
+    },
+    {
+      "id": "sensitivity_test-yes",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.sensitivity_test",
+        "option": "yes"
+      },
+      "sentence": "עושים בדיקת רגישות לפני צבע"
+    },
+    {
+      "id": "sensitivity_test-no",
+      "builder": "choice",
+      "input": {
+        "requirement": "policies.sensitivity_test",
+        "option": "no"
+      },
+      "sentence": "לא עושים בדיקת רגישות לפני צבע"
+    },
+    {
+      "id": "payment-three",
+      "builder": "multi",
+      "input": {
+        "requirement": "policies.payment_methods",
+        "order": ["cash", "credit", "bit", "paybox", "transfer"],
+        "picked": ["cash", "credit", "bit"],
+        "extras": []
+      },
+      "sentence": "אמצעי תשלום: מזומן, אשראי, ביט"
+    },
+    {
+      "id": "payment-all-five",
+      "builder": "multi",
+      "input": {
+        "requirement": "policies.payment_methods",
+        "order": ["cash", "credit", "bit", "paybox", "transfer"],
+        "picked": ["transfer", "paybox", "bit", "credit", "cash"],
+        "extras": []
+      },
+      "sentence": "אמצעי תשלום: מזומן, אשראי, ביט, פייבוקס, העברה בנקאית"
+    },
+    {
+      "id": "payment-with-an-extra",
+      "builder": "multi",
+      "input": {
+        "requirement": "policies.payment_methods",
+        "order": ["cash", "credit", "bit", "paybox", "transfer"],
+        "picked": ["credit", "cash"],
+        "extras": ["צ׳קים"]
+      },
+      "sentence": "אמצעי תשלום: מזומן, אשראי, צ׳קים"
+    }
+  ]
+}

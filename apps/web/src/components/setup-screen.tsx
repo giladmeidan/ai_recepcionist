@@ -63,6 +63,7 @@ import {
 } from "./setup-chapter";
 import { ChapterNote, RefusalText, UndoButton } from "./setup-chapter-parts";
 import { ChapterPanel } from "./setup-panel";
+import { SetupAnswer } from "./setup-answer";
 import { SourceBubble } from "./source-bubble";
 import { SourcesPanel } from "./sources-panel";
 import {
@@ -595,6 +596,21 @@ export function SetupScreen(props: SetupScreenProps) {
   const open = state.pending === null ? openBubble(state.turns, question) : null;
   const asked = question?.requirement ?? null;
   const lastTurn = shown.at(-1);
+  // The answer panel (T225) is drawn under the open question, wherever that is drawn: for the owner who can write,
+  // while no turn runs, and not while a card (a reading in progress, the optional questions) stands in the way. It
+  // waits, hidden, while the owner types in the composer. The key is the question, so a new question has a new panel.
+  const answerPanel =
+    composing && !running && question?.panel ? (
+      <SetupAnswer
+        key={`${question.requirement}:${question.text ?? ""}`}
+        requirement={question.requirement}
+        panel={question.panel}
+        legend={question.text ?? catalog(question.requirement, "hint") ?? ""}
+        hidden={state.draft !== ""}
+        onSend={send}
+        onFree={() => composer.current?.focus()}
+      />
+    ) : null;
   // "לא עכשיו" sits in the composer row (spec 3.4): not in `later` (D4: it would loop what was put off), not after a
   // failed turn (its retry is the way on), and off while a turn runs, where the owner sees it held.
   const canSkip =
@@ -648,6 +664,7 @@ export function SetupScreen(props: SetupScreenProps) {
             {question.kind === "nothingLeft" && <p>{t("nothingLeft")}</p>}
           </AgentBubble>
         )}
+        {last && open === null && turn.state === "replied" && turn.asked === asked && answerPanel}
         {turn.state === "failed" && (
           <ChatProblem
             retry={
@@ -810,6 +827,7 @@ export function SetupScreen(props: SetupScreenProps) {
                     </>
                   )}
                 </AgentBubble>
+                {answerPanel}
               </li>
             )}
             {onSources && (
