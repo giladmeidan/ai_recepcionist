@@ -320,4 +320,4 @@ booked" without a `bookings` row, and no booking before an explicit yes from the
 the phone read back in the reply before it. The expectations of the receptionist's set apply, plus `tools_has`,
 `tools_lack`, `rows.bookings`, `rows.leads` and `booking` (texts in the saved booking row, in the salon's time). The
 receptionist's own set stays on the channel `simulation` with no calendar, so it measures the regression of her other
-behaviour on `receptionist-v4`.
+behaviour on `receptionist-v5`.

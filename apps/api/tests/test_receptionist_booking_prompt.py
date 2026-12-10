@@ -175,8 +175,8 @@ def test_she_names_herself_the_digital_receptionist() -> None:
 # and the cassettes are of one version. Change a sentence, bump `PROMPT_VERSION`, and
 # put the new version and the new digest here.
 SENTENCES_OF = {
-    "receptionist-v4": (
-        "4d27f1f53857531695e2f6f5b9317238cad0ebc290770a640c6c3b85a4787d44"
+    "receptionist-v5": (
+        "19ddc37694a647b0415c0d61e821414411cfef1e75f1e0744aaf2019d275eac7"
     ),
 }
 
