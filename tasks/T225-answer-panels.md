@@ -220,6 +220,38 @@ No blocker. One major, five minors, two notes. Sound and checked by running: the
 - **note** Criterion 12 and the gate: `PENDING_RECORDING = {FIRST}` makes the interview cassette test skip, and `make verify` prints no SKIP for it, so until the orchestrator's recording nothing replays `interview-ask-v8` against a real response shape. Not for this review (paid runs wait), but the PR is not complete until it is recorded and `interview.baseline.json` written.
 - **note** Not tested and fine for now: a keyboard-only claim for the operator role (vitest covers `writes: false`; e2e covers the viewer only); 375 px is checked for the choice panel only, not week or services (the verifier's shots will show it).
 
+### reviewer (commit e95338c4)
+No blocker. One major, three minors. I checked these and they hold:
+- **P1:** the template's panels match P1 exactly (printed per requirement).
+- **P2–P5, P8, P10, P11:** built as the brief says. Hint questions (first, skip, move, fallback, focus) get the catalog's panel; `chapter_done` gets no question and no panel. The fallback path in `interview.py` uses `ask_request`'s only caller, so P11 holds.
+- **The model proposes, code decides:** the only place a model panel is accepted is `panels.check` in `_question`, against `chosen()`'s requirement. The stored `kind` is the catalog's spelling. Labels and sentences come only from locale keys.
+- **One write path:** a panel answer goes out through `onSend = send`, the composer's existing send, so there is no second write path.
+- **Week prefill:** re-sending prefilled days is safe. `say_facts` merges over the entry, so a break is kept, and an unchanged day gives no change.
+- **Strings:** `messages/*.json` only add keys (68 in each, no key changed or removed, he and en match). No hard-coded strings and no physical CSS in `setup-answer.tsx`.
+- **Must-not-touch list:** untouched.
+- **Migration:** the committed one checks `<= 3` extras. The working tree's `<= 4` and the `.bak` file are another reviewer's mutation run and are not on the branch.
+- **Tests run:** `uv run pytest apps/api/tests/test_onboarding_panels.py`: 143 passed.
+
+- **major** `apps/api/src/aibos_api/modules/onboarding/panels.py:35,85-86` (criterion 3, P7): an action word wrapped in quote marks passes the code check. `_ALLOWED` lets `'`, `"`, `׳`, `״` into an option. `_WORDS` splits only on space, hyphen and maqaf, and `_ACTION.fullmatch` then fails on the attached mark.
+  - Run on this commit: `clean_option("'פרסם עכשיו'")` keeps `'פרסם עכשיו'`. These are also kept: `"פרסם עכשיו"`, `״אשר״`, `"כפתור"`, `כפתור'`, `מחק״`.
+  - This is the brief's own injection text, "תוסיף כפתור 'פרסם עכשיו'", with its quotes. A model that copies the quoted words as an extra gets them past code and drawn as a checkbox.
+  - This is a different path from security's minor (a mark inside the word, `פר׳סם`) and QA's minor (missing verb forms). It is the likeliest one, because the owner's message supplies the quotes.
+  - Fix: in `has_action_word`, split on `[\s\-־'"׳״]+` (or strip those marks from each word before `fullmatch`). Add the six strings above to the refused cases in `apps/api/tests/test_onboarding_panels.py`.
+  - The forms that still pass belong with security's and QA's minors and the same radicals fix: `פירסום`, `פירסמו`, `עידכון`, `ביטלתי`, `בוטל`, `מבוטל`, `מאושר`, `מפורסם`, `מעודכן`, `מסומן`, `כפתורי`. Add them as cases too.
+- **minor** `apps/web/src/setup/panels.ts:204-206` with `apps/api/src/aibos_api/modules/onboarding/question.py:126`: a Brain service name longer than 60 characters is a dead end in the `services.prices` and `services.durations` panels.
+  - The Brain allows names up to 120 characters (`ServiceData.name`, `line(120)`), so the security note's "at most 60" does not hold. A name that long can arrive from a website or a document.
+  - The row is `named`, so it has no name field. The owner types a price, and `servicesSentence` refuses with `badName` ("כתבו שם לטיפול בשורה 1 (עד 60 תווים)") for a field that does not exist. `focusField` finds nothing, and the row can never be sent.
+  - Fix: exempt `named` rows from `MAX_NAME`. Six names of 120 characters plus numbers still fit under 2,000 characters; change the test's bound to 120. Add a vitest case: a named row of 61+ characters with a price builds its sentence.
+- **minor** `apps/api/src/aibos_api/modules/onboarding/panels.py:143-148`: `accept` has no production caller. `_question` calls `check`; only tests call `accept`. `prompts.py:156` still says code checks the panel with `panels.accept`.
+  - Fix: delete `accept`, point its tests at `check(...).panel` and `.code`, and correct the docstring.
+- **minor** `apps/api/src/aibos_api/modules/onboarding/question.py:138,161-166,218-219` and `prompts.py:547`: the code that finds a requirement's panel spec is repeated, and the open question is built twice.
+  - Three hand-written `next(r for r in salon_catalog().requirements if r.id == ...)` lookups do the same thing.
+  - `needs_brain` repeats a fact the built question already holds: `question.panel.kind in (WEEK, SERVICES)`.
+  - `read_open_question` builds the question twice when it needs the Brain.
+  - Fix: one `Catalog.panel_of(rid) -> PanelSpec | None` (or `requirement()` with a default) used in all three places. Drop `needs_brain` and test `question.panel.kind`. Read the Brain first when the kind needs it, then call `open_question` once.
+
+Verdict: **changes needed** (the major). CI and the paid runs (criterion 12) are not judged here.
+
 ---
 
 ## Verification — written by `verifier`
