@@ -497,6 +497,10 @@
     "pending": "Saving…",
     "saved": "Saved.",
     "unsaved": "You have changes that are not saved.",
+    "group": {
+      "saved": "{part}: saved.",
+      "notSaved": "{part}: not saved. What you changed is still in the form, and you can try again."
+    },
     "contact": {
       "city": "City",
       "street": "Street and number",

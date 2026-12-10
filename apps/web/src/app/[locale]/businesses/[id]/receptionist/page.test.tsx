@@ -328,6 +328,32 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
   );
 });
 
+// The owner's decision of 2026-12-10: the two forms have one Save, at the bottom of the page. What it sends and says is
+// `business/receptionist-save.test.ts`; here is where it is.
+describe("one Save for the page", () => {
+  const save = catalogues.he.DetailsForm.save;
+
+  it("is one button, after both forms and in neither, and starts disabled: nothing is changed", async () => {
+    const out = await draw();
+    const buttons = [...out.matchAll(/<button\b[^>]*>(?:(?!<\/button>)[^])*<\/button>/g)]
+      .map((match) => match[0])
+      .filter((button) => button.includes(`>${save}</span>`));
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain('type="button"');
+    expect(buttons[0]).toContain('aria-disabled="true"');
+    const at = out.indexOf(buttons[0]!);
+    expect(at).toBeGreaterThan(out.lastIndexOf("</form>"));
+    // Not inside a form: every form that opened before it has closed.
+    const before = out.slice(0, at);
+    expect(times(before, "<form")).toBe(times(before, "</form>"));
+    expect(out.indexOf('name="form" value="preferences"')).toBeLessThan(at);
+  });
+
+  it("has no unsaved-changes marker until something is changed", async () => {
+    expect(await draw()).not.toContain(esc(catalogues.he.DetailsForm.unsaved));
+  });
+});
+
 describe("the setup agent's suggestion", () => {
   const m = catalogues.he.Receptionist;
 

@@ -93,11 +93,14 @@ export function UndoOffer({
   section,
   change,
   onUndone,
+  name,
   children,
 }: {
   businessId: string;
   section: Section;
   change: string;
+  // Where more than one is on the page: what the button undoes, in its accessible name.
+  name?: string;
   // Stable: a state's setter.
   onUndone?: (change: string) => void;
   children?: React.ReactNode;
@@ -113,7 +116,13 @@ export function UndoOffer({
       {/* With `children` it is in their box. */}
       <UndoMessage state={state} className={cn(undone && !children && cn(BOX, "w-full"))} />
       {!over(state, change) && (
-        <UndoForm action={action} businessId={businessId} section={section} change={change} />
+        <UndoForm
+          action={action}
+          businessId={businessId}
+          section={section}
+          change={change}
+          name={name}
+        />
       )}
     </div>
   );

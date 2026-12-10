@@ -10,6 +10,7 @@ import { ConfigurationForm, type Calendar } from "./receptionist-configuration";
 import type { Details } from "./details-section";
 import { ReceptionistFields } from "./receptionist-fields";
 import { ReceptionistProfile } from "./receptionist-profile";
+import { SaveGroup } from "./receptionist-save";
 import { ReceptionistSuggestions } from "./receptionist-suggestions";
 
 // "הגדרות מזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
@@ -42,26 +43,28 @@ export function ReceptionistSettings({
         changes={review?.proposals.changes ?? null}
         edits={edits}
       />
-      <ConfigurationForm
-        businessId={business.id}
-        stored={storedValues("configuration", brain)!}
-        readOnly={!edits}
-        calendar={calendar}
-      />
-      <ReceptionistSuggestions
-        businessId={business.id}
-        edits={edits}
-        open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
-        approved={approved && edits}
-        reviewFailed={review === null}
-      />
-      <DetailsForm
-        form="preferences"
-        businessId={business.id}
-        stored={storedValues("preferences", brain)!}
-        readOnly={!edits}
-        fields={ReceptionistFields}
-      />
+      <SaveGroup businessId={business.id} readOnly={!edits}>
+        <ConfigurationForm
+          businessId={business.id}
+          stored={storedValues("configuration", brain)!}
+          readOnly={!edits}
+          calendar={calendar}
+        />
+        <ReceptionistSuggestions
+          businessId={business.id}
+          edits={edits}
+          open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
+          approved={approved && edits}
+          reviewFailed={review === null}
+        />
+        <DetailsForm
+          form="preferences"
+          businessId={business.id}
+          stored={storedValues("preferences", brain)!}
+          readOnly={!edits}
+          fields={ReceptionistFields}
+        />
+      </SaveGroup>
     </main>
   );
 }

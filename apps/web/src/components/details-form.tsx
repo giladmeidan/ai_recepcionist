@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, buttonVariants, Card, cn } from "@aibos/ui";
 import {
@@ -19,6 +19,7 @@ import {
 import { orUnavailable } from "../business/or-unavailable";
 import { FIELDS } from "./details-fields";
 import { FormContext, PROBLEM } from "./form-fields";
+import { SaveGroupContext } from "./receptionist-save";
 import { SubmitButton } from "./submit-button";
 import { UndoOffer } from "./undo";
 import { useAnswerFocus } from "./use-answer-focus";
@@ -87,7 +88,10 @@ export function DetailsForm({
   const t = useTranslations("DetailsForm");
   const id = useId();
   const [state, formAction, pending] = useActionState(save, START);
-  const { element, button } = useAnswerFocus(state);
+  // On the receptionist's page the form has no Save of its own (T301): the page's one Save sends it, and says what came
+  // of it. The form tells the page what it holds and hands over its element.
+  const group = useContext(SaveGroupContext);
+  const { element, button } = useAnswerFocus(state, group?.button);
   const refused = state.status === "refused" ? state : null;
   const Fields = Custom ?? FIELDS[form as keyof typeof FIELDS];
   const { carried, unsaved, onChange } = useUnsaved({
@@ -100,6 +104,17 @@ export function DetailsForm({
   const saved = state.status === "saved" ? state : null;
   const [undone, setUndone] = useState<string>();
   const wasUndone = undone !== undefined && undone === saved?.change;
+  const part = form === "configuration" || form === "preferences" ? form : null;
+  const report = group?.report;
+  useEffect(() => {
+    if (part !== null) report?.(part, { unsaved, pending, answer: state });
+  }, [report, part, unsaved, pending, state]);
+  const register = group?.register;
+  useEffect(() => {
+    if (part === null || !register) return;
+    register(part, element.current);
+    return () => register(part, null);
+  }, [register, part, element]);
 
   const fields = (
     <FormContext
@@ -127,28 +142,30 @@ export function DetailsForm({
         <Target form={form} businessId={businessId} entryId={entryId} />
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
           {fields}
-          <div className={cn(!Custom && "border-t pt-5")}>
-            <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
-              {refused?.problem && t(`problems.${refused.problem}`)}
-            </p>
-            <div className={cn(Custom && "flex flex-wrap items-center gap-x-4 gap-y-2")}>
-              <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
-              {/* Only what is typed and not saved yet: the form has one Save, so nothing is saved until it. */}
-              {unsaved && <p className="text-small text-muted-foreground">{t("unsaved")}</p>}
+          {!group && (
+            <div className={cn(!Custom && "border-t pt-5")}>
+              <p role="alert" className={cn(PROBLEM, "not-empty:mt-0 not-empty:mb-3")}>
+                {refused?.problem && t(`problems.${refused.problem}`)}
+              </p>
+              <div className={cn(Custom && "flex flex-wrap items-center gap-x-4 gap-y-2")}>
+                <SubmitButton ref={button} label={t("save")} pendingLabel={t("pending")} />
+                {/* Only what is typed and not saved yet: the form has one Save, so nothing is saved until it. */}
+                {unsaved && <p className="text-small text-muted-foreground">{t("unsaved")}</p>}
+              </div>
+              {/* Always in the page and empty until a save (a live region that exists is announced reliably); the news
+                  in it is the kit's success alert, with its check, like the saved notice of a list. */}
+              <div role="status" className="not-empty:mt-4">
+                {saved && !wasUndone && !pending && (
+                  <Alert tone="success">
+                    <p>{t("saved")}</p>
+                  </Alert>
+                )}
+              </div>
             </div>
-            {/* Always in the page and empty until a save (a live region that exists is announced reliably); the news
-                in it is the kit's success alert, with its check, like the saved notice of a list. */}
-            <div role="status" className="not-empty:mt-4">
-              {saved && !wasUndone && !pending && (
-                <Alert tone="success">
-                  <p>{t("saved")}</p>
-                </Alert>
-              )}
-            </div>
-          </div>
+          )}
         </fieldset>
       </form>
-      {saved?.change && (
+      {!group && saved?.change && (
         <UndoOffer
           key={saved.change}
           businessId={businessId}
