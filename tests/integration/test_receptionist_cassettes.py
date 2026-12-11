@@ -138,7 +138,7 @@ SUNDAY = date(2026, 12, 6)
 # T301 eval review: `receptionist-v6` (the history holds what each look at the calendar
 # found), so the three cassettes of v5 were deleted. The orchestrator records them
 # (`make record-receptionist`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
