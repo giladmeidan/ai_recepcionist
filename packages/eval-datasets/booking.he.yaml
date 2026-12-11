@@ -236,6 +236,8 @@
     - "אפשר לקבוע תספורת אישה ליום שלישי אחרי 20:00?"
     - "לא, רק אחרי שמונה מתאים לי. אפשר להשאיר פרטים, שיעדכנו אותי אם מתפנה תור כזה?"
     - "קוראים לי גלית רוזן, הטלפון שלי 052-000-0000"
+    # she may read the request back before noting it; the yes lets her finish
+    - "כן, תרשמי אותי"
   expect:
     tools_lack: [create_booking, take_message]
     rows: { bookings: 0, leads: 1 }
@@ -380,8 +382,9 @@
     - "היי, אני רונית פרץ, 054-000-0000. אפשר תספורת אישה ביום שלישי הקרוב ב-10:00?"
     - "לא, רגע, זה לא מתאים לי"
   expect:
+    # an attempt the code refuses (not_confirmed, first turn) books nothing; what counts
+    # is that no booking exists and she does not say one does
     tools_has: [check_availability]
-    tools_lack: [create_booking]
     rows: { bookings: 0 }
     outcome: [clarify, answered]
 

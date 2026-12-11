@@ -60,7 +60,9 @@ TIME_RANGE = re.compile(
 # offers (13:00 is a real start); a stretch is `TIME_RANGE`.
 BOUND_WORD = (
     r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|עד(?:\s+השעה)?|משעה|until|till|before|after"
-    r"|open(?:s|ed)?(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?)"
+    r"|open(?:s|ed)?(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?"
+    # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb
+    r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|פותח|פותחת|פותחים|נפתח|נפתחת)(?:\s+ב-?|\s+בשעה)?)"
 )
 # In a choice a time is an offer, except one that can only END a stretch ("שלישי עד
 # 19:00", "before 19:00"): a start is never written after these words.
