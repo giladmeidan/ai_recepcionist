@@ -14,6 +14,9 @@ export const FormContext = createContext<{
   problems: Record<string, FieldProblem>;
   // A role that may not edit sees the same fields as text.
   readOnly: boolean;
+  // A field that changes the form without a native input event (the rules' hidden field) says so here: React's change
+  // event is not fired for a hidden input, so the form would not see it.
+  edited?: () => void;
 }>({ id: "", values: {}, problems: {}, readOnly: false });
 
 export const PROBLEM = "text-small font-medium text-destructive not-empty:mt-1.5";

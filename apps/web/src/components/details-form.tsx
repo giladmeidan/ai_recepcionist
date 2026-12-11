@@ -123,6 +123,7 @@ export function DetailsForm({
         values: carried ?? refused?.values ?? stored,
         problems: refused?.fields ?? {},
         readOnly,
+        edited: onChange,
       }}
     >
       <Fields key={Custom ? `${undone}|${JSON.stringify(stored)}` : undone} />

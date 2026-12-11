@@ -234,16 +234,15 @@ function RuleRow({
 }
 
 // The typed rules. The form sends one field, `handoff_rules`, the pairs as text; adding or removing a rule is not
-// a change of a field, so the form is told after it (it shows "not saved" and keeps what was typed). The focus goes
+// a change of a field the form can see (React sends no change event for a hidden input), so the form is told after it (it shows "not saved" and keeps what was typed). The focus goes
 // to the new rule, or after a removal to the next one (or the add button), and a status line says what happened.
 function Rules({ handoffOn }: { handoffOn: boolean }) {
   const t = useTranslations("Receptionist.configuration.rules");
-  const { values, readOnly } = useContext(FormContext);
+  const { values, readOnly, edited } = useContext(FormContext);
   const [stored] = useState(() => rulesOf(values[RULES_FIELD]));
   const next = useRef(stored.length);
   const [items, setItems] = useState<Keyed[]>(() => stored.map((rule, key) => ({ key, rule })));
   const [said, setSaid] = useState("");
-  const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
@@ -255,13 +254,13 @@ function Rules({ handoffOn }: { handoffOn: boolean }) {
       first.current = false;
       return;
     }
-    field.current?.dispatchEvent(new Event("change", { bubbles: true }));
+    edited?.();
     const target = focus.current;
     focus.current = null;
     if (target === "add") add.current?.focus();
     else if (target)
       list.current?.querySelector<HTMLElement>(`[data-rule="${target.row}"] select`)?.focus();
-  }, [items]);
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of the rules is an edit
   const taken = rules.map((rule) => rule.condition);
   const free = CONDITIONS.find((c) => !taken.includes(c));
   if (readOnly) {
@@ -286,7 +285,7 @@ function Rules({ handoffOn }: { handoffOn: boolean }) {
   };
   return (
     <div className="flex flex-col gap-3">
-      <input ref={field} type="hidden" name={RULES_FIELD} value={rulesText(rules)} />
+      <input type="hidden" name={RULES_FIELD} value={rulesText(rules)} />
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (

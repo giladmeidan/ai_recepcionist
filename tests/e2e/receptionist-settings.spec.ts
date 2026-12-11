@@ -946,6 +946,51 @@ test("receptionist configuration: the defaults, a save with undo, typed rules, t
   await expect(page.locator("main")).toContainText(c("permissions.title", "en"));
 });
 
+// T301, verifier F1: adding a rule, or removing one, and nothing else is a change: the page says "not saved", the one
+// Save is enabled, and what it saves is what a reload shows. (Adding is not a change of a field the form can see:
+// React's change event does not fire for a hidden input.)
+test("receptionist configuration: adding a rule and nothing else can be saved, and so can removing one", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepruleonly");
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const box = main
+    .locator("form")
+    .filter({ has: page.locator('input[name="form"][value="configuration"]') });
+  const save = pageSave(main);
+  const unsaved = main.getByText(he("DetailsForm.unsaved"));
+  const saved = main.getByRole("status").filter({ hasText: he("DetailsForm.saved") });
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(save).toBeDisabled();
+
+  await box.getByRole("button", { name: c("rules.add") }).click();
+  await expect(box.getByRole("listitem")).toHaveCount(3);
+  await expect(unsaved).toBeVisible();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect((await stored(page, id))?.handoff_rules).toHaveLength(3);
+  await page.reload();
+  await expect(box.getByRole("listitem")).toHaveCount(3);
+  await expect(unsaved).toHaveCount(0);
+  await expect(save).toBeDisabled();
+
+  await box
+    .getByRole("button", {
+      name: r("configuration.rules.remove", { condition: c("rules.conditions.complaint") }),
+    })
+    .click();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(unsaved).toBeVisible();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect((await stored(page, id))?.handoff_rules).toHaveLength(2);
+  await page.reload();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+});
+
 // T301, the owner's decision of 2026-12-10: one Save for the page. It sends the parts that were changed, each by its own
 // request, and says by name what was saved and what was not.
 test("receptionist settings: one Save sends what changed in both parts, says which part failed and keeps its edits", async ({
