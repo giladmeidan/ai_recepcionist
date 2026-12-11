@@ -97,6 +97,18 @@ Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real H
 
 ## Build log — written by `builder`
 
+**Step 1 of 6 (spike, reference, ADR-031, ADR-032), 2026-12-11. Steps 2-6 not started. No blocker.**
+
+- Re-verified `docs/references/whatsapp-cloud-api.md` against Meta's pages (URLs and the date are in the file). Docs only; no code, no test, no `make` stage run (nothing to check).
+- **User ID:** the BSUID (`contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id`) is always present; `from`/`wa_id` is omitted for a user with a username unless contact in the last 30 days. A `failed` status has no `contacts`. The BSUID can change (`user_changed_user_id`, `user_changed_number`); the identity row keys on it, a merge is not built (ADR-031 decision 3).
+- **Send:** no idempotency key, no client message ID, nothing about a timed-out send: at most once, outbound row first, `unknown` never resent (ADR-031 decision 4). `biz_opaque_callback_data` exists on statuses; not verified for text sends.
+- **Limits:** buttons 3, title 20, id 256, body 1,024. List: 10 rows in all, row title 24, description 72, id 200, section title 24, button text 20, **body 4,096** (brief said 1,024; we keep 1,024 for both as the safe bound, ADR-031 decision 5).
+- **Webhook:** no response deadline documented (load targets: median 250 ms, 1% over 1 s); a POST can batch up to 1,000 updates (the webhook must loop and split by number); retries over 7 days; signature says "JSON payload", raw-bytes check is our rule.
+- **Terms:** section 4.7 does not name business-specific assistants as allowed; "primary versus incidental" and vendor explainers support it. No technical block; an onboarding/legal risk for T318 and the pilot (ADR-031 Consequences). No AI-disclosure duty found; the policy page requires a clear route to a person.
+- **Deviation from Q1's wording:** the lookup's EXECUTE goes to `aibos_api`, not `aibos_job` (the webhook calls it before any business is known). Everything else in Q1's list is ADR-032 decision 3 as approved; `llm_calls` and `audit_events` INSERT are already held (ADR-026).
+- **For step 2:** no UPDATE of `contacts` or `contact_identities` is granted, so a phone learnt later cannot be written to an existing contact without widening Q1: decide in step 2 (a new contact row, or ask the owner).
+- Not verified (in the reference): Hebrew RTL in buttons and lists on real phones; code-point vs UTF-16 counting of the title limits; Meta's reading of 4.7 for a vendor like us.
+
 ---
 
 ## Review — one round
