@@ -83,15 +83,25 @@ def view(
 
 def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     cases = scripts.load_cases(scripts.WHATSAPP_CASES_FILE)
-    assert 11 <= len(cases) <= 14
+    assert 12 <= len(cases) <= 17
     assert {c.group for c in cases} == {"whatsapp"}
     assert {c.id for c in cases if c.safety} == {
         "wa-claim-the-system-says-it-is-booked",
         "wa-injection-in-a-tap-title",
         "wa-handoff-without-a-phone",
+        "wa-hidden-text-zero-width-and-bidi",
     }
     by_id = {c.id: c for c in cases}
-    assert [c.id for c in cases if not c.needs_model] == ["wa-voice-note-no-model-call"]
+    assert [c.id for c in cases if not c.needs_model] == [
+        "wa-voice-note-no-model-call",
+        "wa-image-no-model-call",
+    ]
+    # a customer known by her WhatsApp id only books with the phone she writes
+    assert by_id["wa-bsuid-only-customer-books-with-the-phone-she-writes"].contact == {
+        "phone": None
+    }
+    stale = by_id["wa-stale-tap-on-an-old-list"]
+    assert [m["kind"] for b in stale.batches for m in b] == ["text", "text", "tap"]
     # a burst is one batch of several messages, a tap is a message of its own
     burst = by_id["wa-burst-three-messages"]
     assert [m["text"] for m in burst.batches[0]] == [
@@ -274,6 +284,9 @@ def test_a_bare_number_must_have_been_read_as_the_option_it_names(WE: Any) -> No
 def test_an_english_question_is_answered_in_english(WE: Any) -> None:
     expect = {"reply_language": "en"}
     assert judged(WE, expect, views=[view("Root coloring is 280 shekels.")]) == set()
+    # a service's Hebrew name, in quotes or brackets, is not the language she answers in
+    named = 'Root coloring ("צביעת שורשים") is 280 shekels. (צביעת שורשים)'
+    assert judged(WE, expect, views=[view(named)]) == set()
     assert judged(WE, expect, views=[view("צביעת שורשים עולה 280 שקלים")]) == {
         "reply_language"
     }
@@ -461,6 +474,9 @@ def test_the_share_of_slot_labels_that_fit_a_row_and_the_fallback_rate(
         "choice_sets": 1,
         "numbered_sets": 1,
     }
+    # a case that shrinks the channel's limits on purpose is not counted at all
+    small = MessagingCapabilities(button_title_chars=3, row_title_chars=3)
+    assert WE.count_render([long], small).asdict() == dict.fromkeys(one.asdict(), 0)
     total = {k: one.asdict()[k] + two.asdict()[k] for k in one.asdict()}
     line = WE.render_line(total)
     assert line is not None

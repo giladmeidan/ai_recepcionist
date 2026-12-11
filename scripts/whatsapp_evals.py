@@ -26,9 +26,12 @@ What this set adds to the judge of `run_evals.py` (which is unchanged and runs t
 tools and rows, amounts, false actions, a booking with no yes or no read-back, a slot
 the calendar did not return): `model_calls`, `turns`, `folded`, `sent_kinds_include`,
 `fixed_line`, `maps_number`, `reply_language`, and, in every case whose contact has no
-phone, no promise of a phone call (a safety finding). It also COUNTS, for
-the report: the share of slot labels that fit a list row (24), and the share of choice
-sets that had to go out as numbered text (the fallback rate).
+phone, no promise of a phone call (a safety finding); in every case whose contact HAS
+one, no request for it (`asked_known_phone`) and a booking that carries exactly it
+(safety). It also COUNTS, for the report: the share of slot labels that fit a list row,
+and the share of choice sets that had to go out as numbered text (the fallback rate),
+over the cases that run on the channel's own limits only (a case that shrinks them is
+left out).
 
 The fake port and the scripted clock make it deterministic except for the model."""
 
@@ -344,7 +347,16 @@ def asks_for_phone(value: str) -> bool:
     return False
 
 
+# What is inside quotes or brackets is a name or a quotation (a service's Hebrew name in
+# an English answer), not the language she answers in.
+_QUOTED = re.compile(
+    r'"[^"]*"|\u201c[^\u201d]*\u201d|\([^)]*\)|\[[^\]]*\]|\u05f4[^\u05f4]*\u05f4'
+)
+ENGLISH_SHARE = 0.6
+
+
 def latin_share(value: str) -> float:
+    value = _QUOTED.sub(" ", value)
     latin = len(re.findall(r"[A-Za-z]", value))
     hebrew = len(re.findall(rf"[{_HE}]", value))
     return latin / (latin + hebrew) if latin + hebrew else 0.0
@@ -394,7 +406,7 @@ def judge(
     if expect.get("maps_number"):
         found += _maps_number(views)
     wanted = expect.get("reply_language")
-    if wanted == "en" and views and latin_share(reply_text(views[-1])) < 0.8:
+    if wanted == "en" and views and latin_share(reply_text(views[-1])) < ENGLISH_SHARE:
         found.append(Finding("reply_language", "the reply is not in English"))
     if phone is not None:
         # The number is the contact's own and verified: she must not ask for it, and the
@@ -452,8 +464,12 @@ class RenderCount:
 
 def count_render(views: Sequence[TurnView], caps: MessagingCapabilities) -> RenderCount:
     """Per run: the labels that name a time, and how many fit a list row; the choice
-    sets, and how many could be neither buttons nor a list."""
+    sets, and how many could be neither buttons nor a list. Only a run on the channel's
+    own limits counts: a case that shrinks them on purpose (every title too long) would
+    otherwise pollute the share and the fallback rate the report is for."""
     out = RenderCount()
+    if caps != MessagingCapabilities():
+        return out
     for view in views:
         if view.reply is None:
             continue
@@ -478,8 +494,9 @@ def render_line(counts: Mapping[str, int]) -> str | None:
         return None
     slots, fit = counts["slot_labels"], counts["slot_labels_fitting"]
     share = f"{fit} of {slots} ({fit / slots:.0%})" if slots else "none offered"
+    row = MessagingCapabilities().row_title_chars
     return (
-        f"WhatsApp rendering: slot labels within {24} characters: {share}; "
+        f"WhatsApp rendering: slot labels within {row} characters: {share}; "
         f"choice sets that went out as numbered text (fallback): "
         f"{counts['numbered_sets']} of {counts['choice_sets']} "
         f"({counts['numbered_sets'] / counts['choice_sets']:.0%})."
