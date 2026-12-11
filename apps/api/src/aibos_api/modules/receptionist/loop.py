@@ -311,6 +311,7 @@ def _context(
         now=None if world is None else world.clock(),
         calendar=None if world is None else world.calendar,
         previous_reply=previous_reply_text(rows, turn.turn),
+        channel=turn.channel,
     )
 
 

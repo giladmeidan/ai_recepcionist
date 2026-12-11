@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     whatsapp_webhook_enabled: bool = False
     whatsapp_app_secret: SecretStr = SecretStr("")
     whatsapp_verify_token: SecretStr = SecretStr("")
+    # T315 (owner's Q2 and Q3, 2026-12-11): what one business's WhatsApp turns may cost
+    # in a day (the last 24 hours, summed from `llm_calls`; at the cap there is no model
+    # call), and how long a customer is quiet before the receptionist answers, so a
+    # burst of messages is one turn. Read by the worker.
+    whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
 
     @model_validator(mode="after")
     def _check_whatsapp_webhook(self) -> Self:

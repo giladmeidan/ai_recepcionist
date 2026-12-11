@@ -87,8 +87,10 @@ web_pid=$!
 # It also reads the websites (`sources.read_website`, T207). On this local stack, and only on the worker, the
 # invented `.example` sites of the demo (`https://dana-salon.example`) are read from files with no network:
 # `WEBSITE_DEMO_SITES=1` with an explicit `APP_ENV=local` (any other APP_ENV, and the worker refuses to start).
-# Every other address is read through the guarded fetcher. The API process never gets either.
-APP_ENV=local WEBSITE_DEMO_SITES=1 uv run --locked --all-packages python -m aibos_workers &
+# Every other address is read through the guarded fetcher. The API process never gets WEBSITE_DEMO_SITES.
+# T315: the worker also gets `CALENDAR_DEMO=1`, so a WhatsApp turn books in the same local demo calendar as the
+# playground (each read takes in the `bookings` rows, so the two refuse each other's slots).
+APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 
 printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  worker running  (Ctrl-C stops all)\n\n' \

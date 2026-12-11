@@ -224,6 +224,10 @@ class ToolResult(_Strict):
     status: Literal["ok"] = "ok"
     result: ToolResultCode
     already_done: bool = False
+    # Our own sentence, when a result needs one (a handoff in a chat with no phone to
+    # call back): written by code from fixed text, absent otherwise, so no other result
+    # changes by a byte.
+    note: str | None = None
 
 
 class BookedResult(_Strict):
@@ -289,6 +293,9 @@ class ToolContext:
     # last reply before the current turn; its text parts, never its choices), None on
     # the first turn. `create_booking` is refused unless it names the time booked.
     previous_reply: str | None = None
+    # T315: where the chat is (`playground`, `simulation`, `whatsapp`), for the few
+    # results that say something only some channels need.
+    channel: str | None = None
 
 
 @dataclass(frozen=True)

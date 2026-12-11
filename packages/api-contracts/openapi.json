@@ -786,7 +786,8 @@
           "channel": {
             "enum": [
               "playground",
-              "simulation"
+              "simulation",
+              "whatsapp"
             ],
             "title": "Channel",
             "type": "string"
@@ -820,7 +821,8 @@
           "channel": {
             "enum": [
               "playground",
-              "simulation"
+              "simulation",
+              "whatsapp"
             ],
             "title": "Channel",
             "type": "string"

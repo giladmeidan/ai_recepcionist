@@ -28,7 +28,10 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
-from aibos_api.modules.integrations.calendars import CalendarDirectory
+from aibos_api.modules.integrations.calendars import (
+    CalendarDirectory,
+    FollowingCalendar,
+)
 from aibos_api.modules.integrations.demo_calendar import DemoCalendar
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist import start_conversation
@@ -815,8 +818,9 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
             return await booked_events(session, world.business)
 
     fresh = await directory.prepare(world.business, rows)
-    assert isinstance(fresh, DemoCalendar) and len(fresh.events) == 1
-    world.calendar = fresh
+    # The demo calendar comes wrapped: it takes the rows in again before every read.
+    assert isinstance(fresh, FollowingCalendar) and len(fresh.demo.events) == 1
+    world.calendar = fresh.demo
     other = await world.conversation()
     offered = [
         datetime.fromisoformat(x) for x in body(await world.look(other))["slots"]

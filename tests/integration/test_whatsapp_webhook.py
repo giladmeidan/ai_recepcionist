@@ -540,7 +540,7 @@ async def test_a_queue_that_cannot_take_the_job_is_503_and_the_retry_stores_it_o
     try:
         app = create_app(
             webhook_settings(throwaway.settings),
-            jobs=RefusingQueue(),  # type: ignore[arg-type]
+            jobs=RefusingQueue(),
             webhook_door=DatabaseDoor(engine, job_role=built[1].role),
         )
         async with httpx.AsyncClient(

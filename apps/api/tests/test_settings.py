@@ -75,6 +75,8 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_webhook_enabled",
         "whatsapp_app_secret",
         "whatsapp_verify_token",
+        "whatsapp_daily_cap_usd",
+        "whatsapp_quiet_gap_seconds",
     }
     assert "sentinel" not in repr(settings)
 

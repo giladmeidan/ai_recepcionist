@@ -1489,7 +1489,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "playground" | "simulation";
+            channel: "playground" | "simulation" | "whatsapp";
             /**
              * Conversation Id
              * Format: uuid
@@ -1506,7 +1506,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "playground" | "simulation";
+            channel: "playground" | "simulation" | "whatsapp";
             /**
              * Conversation Id
              * Format: uuid

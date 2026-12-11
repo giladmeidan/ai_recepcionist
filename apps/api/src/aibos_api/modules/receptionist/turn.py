@@ -67,11 +67,16 @@ from aibos_api.modules.receptionist.models import (
     FactView,
     FailureCode,
     Inbound,
+    TextPart,
     TurnView,
 )
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
-from aibos_api.modules.snapshots.service import Snapshot, get_snapshot
+from aibos_api.modules.snapshots.service import (
+    Snapshot,
+    get_snapshot,
+    get_snapshot_for_job,
+)
 from aibos_api.modules.tools import CalendarPort, chat_permissions
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
@@ -120,7 +125,7 @@ def failure_code(error: BaseException) -> FailureCode:
 
 
 async def read_context(
-    scope: SessionScope, turn: BegunTurn
+    scope: SessionScope, turn: BegunTurn, *, as_job: bool = False
 ) -> tuple[Snapshot, list[TurnView]]:
     """The pinned snapshot and the turns before this one, in one short transaction.
     Raises `TurnClosed` when the turn is not open (S3): its own customer message is not
@@ -130,7 +135,9 @@ async def read_context(
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
             raise TurnClosed
-        snapshot = await get_snapshot(session, turn.business_id, turn.snapshot_id)
+        snapshot = await (get_snapshot_for_job if as_job else get_snapshot)(
+            session, turn.business_id, turn.snapshot_id
+        )
     return snapshot, [v for v in turn_views(rows) if v.turn < turn.turn]
 
 
@@ -143,11 +150,13 @@ async def _ask(
     sink: TurnSink | None,
     extra_sinks: Sequence[CallSink],
     calendar: CalendarPort | None,
+    as_job: bool,
+    extra_text: str | None,
 ) -> tuple[dict[str, object], list[FactView]]:
     """Everything between the claim and the ending: read, prompt, model and tools,
     reply. Returns the payload of a `reply` event and the entries its facts point at
     (read from the pinned snapshot, never stored). Raises whatever fails."""
-    snapshot, history = await read_context(scope, turn)
+    snapshot, history = await read_context(scope, turn, as_job=as_job)
     document = snapshot.document
     prompt = build_prompt(document, history, turn.text, now=clock(), calendar=calendar)
     # What the pinned configuration allows, with the calendar there is. A caller may
@@ -166,6 +175,12 @@ async def _ask(
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})
+    if extra_text:
+        # A line the channel adds after her words (T315: "I read written messages
+        # only"): stored with the reply, so what the customer saw is what the log says.
+        reply = reply.model_copy(
+            update={"parts": [*reply.parts, TextPart(text=extra_text)]}
+        )
     return reply.model_dump(mode="json"), found
 
 
@@ -180,15 +195,19 @@ async def finish_turn(
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
     calendar: CalendarPort | None = None,
+    as_job: bool = False,
+    extra_text: str | None = None,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored, with the
     entries its facts point at (`facts_used`) when it replied. With a `sink` the model
     is streamed and the sink hears the text and the actions as they happen.
     `extra_sinks` hear every model call's record (a harness reads tokens, cost and
     latency per call there); they come after the one that writes `llm_calls`, which is
-    always there. `permissions` None is what the pinned configuration allows; a set is
-    what the caller grants, cut to that. `calendar` is the one behind booking, if any
-    (none: booking is off at run time and she takes a message).
+    always there. `as_job` is for a session scope of the job principal (T315): the
+    pinned version is read without a member check. `extra_text` is a fixed line a
+    channel adds after the reply. `permissions` None is what the pinned configuration
+    allows; a set is what the caller grants, cut to that. `calendar` is the one behind
+    booking, if any (none: booking is off at run time and she takes a message).
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
@@ -198,7 +217,16 @@ async def finish_turn(
     try:
         async with asyncio.timeout(deadline_seconds):
             payload, found = await _ask(
-                scope, llm, turn, clock, permissions, sink, extra_sinks, calendar
+                scope,
+                llm,
+                turn,
+                clock,
+                permissions,
+                sink,
+                extra_sinks,
+                calendar,
+                as_job,
+                extra_text,
             )
     except asyncio.CancelledError:
         await asyncio.shield(

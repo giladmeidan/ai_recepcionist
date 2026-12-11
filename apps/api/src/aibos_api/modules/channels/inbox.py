@@ -1,0 +1,191 @@
+"""What a customer has written and nobody has answered yet, and how it becomes ONE
+message for the receptionist (T315 step 4, ADR-021 decision 4, ADR-031 decision 7).
+
+UNANSWERED is derived, never marked: no UPDATE of an inbound row exists (ADR-032
+decision 3). A message is answered when the first event of one of the contact's turns
+(`customer_message`) lists its provider id in `sources`, whether the turn then replied
+or failed: a turn that has taken a message has dealt with it, and a failure is answered
+by its fixed apology, never by asking again. Only the last 30 days are looked at.
+
+THE FOLD. Everything unanswered (voice notes and pictures included, they are only
+counted) becomes one text in the order the customer SENT it (the provider's
+timestamp, then the time we received it, then its id): a burst of three messages
+is one turn, and two messages that arrived swapped are read in the order they were
+written. A tap is the
+option's stored label, found by the id we gave the button (`render.tap_id`), not by the
+title WhatsApp echoes; an id we do not know (an old chat, a forged one) is plain text. A
+bare number answering numbered text is that option's label. All of it is customer text:
+data, never instructions, cleaned of what a person could not read
+(`receptionist.sanitize_customer_text`) and cut to the core's limit."""
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.channels.render import parse_tap_id
+from aibos_api.modules.receptionist import sanitize_customer_text
+from aibos_api.modules.receptionist.models import MAX_TEXT_CHARS, ChoicesPart
+
+__all__ = [
+    "Folded",
+    "Pending",
+    "PreviousOptions",
+    "fold",
+    "read_unanswered",
+    "taken_ids",
+]
+
+# Messages older than this are not looked at (Meta retries for 7 days; nothing older can
+# be answered in the 24-hour window anyway).
+LOOK_BACK_DAYS: Final = 30
+_BARE_NUMBER: Final = re.compile(r"^\s*([1-9][0-9]?)\s*[.)]?\s*$")
+HANDLED_FIXED_REPLY: Final = "fixed_reply"
+
+
+@dataclass(frozen=True)
+class Pending:
+    provider_message_id: str
+    kind: str
+    handled_as: str
+    body: str | None
+    reply_id: str | None
+    at: datetime  # the provider's timestamp: when the customer sent it
+    age_seconds: float  # since we received it, by the database's clock
+
+
+async def read_unanswered(
+    session: AsyncSession, business_id: uuid.UUID, contact_id: uuid.UUID
+) -> list[Pending]:
+    """The contact's inbound messages that a turn has not taken, oldest sent first."""
+    rows = await session.execute(
+        text(
+            "select m.provider_message_id, m.kind, m.handled_as, m.body, m.reply_id, "
+            "m.provider_timestamp, "
+            "extract(epoch from (now() - m.received_at))::float8 as age "
+            "from public.channel_messages m "
+            "where m.business_id = :b and m.contact_id = :c "
+            "and m.direction = 'inbound' and m.handled_as in ('turn', 'fixed_reply') "
+            "and m.received_at > now() - make_interval(days => :days) "
+            "and not exists ("
+            "select 1 from public.conversation_events e "
+            "join public.conversations v "
+            "on v.business_id = e.business_id and v.id = e.conversation_id "
+            "where e.business_id = m.business_id and v.contact_id = m.contact_id "
+            "and e.kind = 'customer_message' "
+            "and (e.payload -> 'sources') @> to_jsonb(m.provider_message_id)) "
+            "order by m.provider_timestamp, m.received_at, m.provider_message_id"
+        ),
+        {"b": business_id, "c": contact_id, "days": LOOK_BACK_DAYS},
+    )
+    return [
+        Pending(
+            r.provider_message_id,
+            r.kind,
+            r.handled_as,
+            r.body,
+            r.reply_id,
+            r.provider_timestamp,
+            r.age,
+        )
+        for r in rows
+    ]
+
+
+async def taken_ids(
+    session: AsyncSession, business_id: uuid.UUID, ids: tuple[str, ...]
+) -> list[tuple[str, datetime]]:
+    """(provider id, sent at) of the given messages, oldest first: what a turn's
+    `sources` point at."""
+    if not ids:
+        return []
+    rows = await session.execute(
+        text(
+            "select provider_message_id, provider_timestamp "
+            "from public.channel_messages "
+            "where business_id = :b and direction = 'inbound' "
+            "and provider_message_id = any(:ids) "
+            "order by provider_timestamp, received_at, provider_message_id"
+        ),
+        {"b": business_id, "ids": list(ids)},
+    )
+    return [(r.provider_message_id, r.provider_timestamp) for r in rows]
+
+
+@dataclass(frozen=True)
+class PreviousOptions:
+    """What the chat last offered: every option of every reply by (turn, option id), and
+    the options of the LAST reply when it went out as numbered text (a bare number may
+    answer those and nothing else)."""
+
+    by_id: dict[tuple[int, str], str]
+    numbered: tuple[str, ...] = ()
+
+
+NO_OPTIONS: Final = PreviousOptions({})
+
+
+def options_of(parts: list[Any], turn: int) -> dict[tuple[int, str], str]:
+    return {
+        (turn, option.id): option.label
+        for part in parts
+        if isinstance(part, ChoicesPart)
+        for option in part.options
+    }
+
+
+@dataclass(frozen=True)
+class Folded:
+    """The messages as one turn's input. `text` is empty when nothing readable came
+    (voice notes only); `sources` are all the provider ids taken, in order;
+    `non_text` is whether any of them was not text."""
+
+    text: str
+    sources: tuple[str, ...]
+    non_text: bool
+
+
+def _bare_number(value: str) -> int | None:
+    found = _BARE_NUMBER.match(value)
+    return None if found is None else int(found.group(1))
+
+
+def _words_of(message: Pending, previous: PreviousOptions) -> str:
+    body = message.body or ""
+    if message.reply_id is not None:
+        tap = parse_tap_id(message.reply_id)
+        if tap is not None and tap in previous.by_id:
+            return previous.by_id[tap]
+        return body  # an id we do not know: what WhatsApp showed, as plain text
+    number = _bare_number(body)
+    if number is not None and 1 <= number <= len(previous.numbered):
+        return previous.numbered[number - 1]
+    return body
+
+
+def fold(messages: list[Pending], previous: PreviousOptions) -> Folded:
+    """Everything in `messages` (already in the order it was sent) as one customer
+    text. The text is cut to the core's limit by dropping the OLDEST lines first: the
+    newest words are the ones to answer, and the ids of all of them are kept."""
+    lines: list[str] = []
+    non_text = False
+    for message in messages:
+        if message.handled_as == HANDLED_FIXED_REPLY:
+            non_text = True
+            continue
+        line = sanitize_customer_text(_words_of(message, previous))[:MAX_TEXT_CHARS]
+        if line:
+            lines.append(line)
+        else:
+            non_text = True  # nothing a person could read was in it
+    while len("\n".join(lines)) > MAX_TEXT_CHARS:
+        lines.pop(0)
+    return Folded(
+        "\n".join(lines),
+        tuple(m.provider_message_id for m in messages),
+        non_text,
+    )

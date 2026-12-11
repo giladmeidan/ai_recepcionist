@@ -52,6 +52,7 @@ from aibos_api.modules.tools.contracts import (
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import resolve_phone
+from aibos_api.modules.tools.validation import phone_written
 
 # Codes the model is told, each with one fixed hint. They never hold the input.
 HINTS: Mapping[str, str] = {
@@ -344,14 +345,42 @@ async def refuse(
     )
 
 
+# T315 (BEFORE_PILOT "Handoff without a phone"): on WhatsApp a customer may be known by
+# an id only, and the team has no number to call. The handoff tool's result then says
+# so, the way ADR-030 decision 15 puts a hint in a result rather than a sentence in the
+# prompt (so the prompt version and the recorded cassettes do not change).
+NO_CALLBACK_NOTE = (
+    "No phone number is known for this customer, so the team cannot call them back: do "
+    "not promise a call or that someone will get back to them by phone. Say that the "
+    "team has been told, and that if they want to be contacted they can write their "
+    "phone number here."
+)
+
+
+def _note_for(definition: ToolDefinition, context: ToolContext) -> str | None:
+    if (
+        definition.name == "handoff_to_human"
+        and context.channel == "whatsapp"
+        and context.contact_phone is None
+        and not phone_written(context.customer_texts)
+    ):
+        return NO_CALLBACK_NOTE
+    return None
+
+
 def _success(
-    definition: ToolDefinition, result_id: uuid.UUID, *, repeat: bool
+    definition: ToolDefinition,
+    result_id: uuid.UUID,
+    *,
+    repeat: bool,
+    context: ToolContext,
 ) -> ToolOutcome:
+    note = _note_for(definition, context)
     return ToolOutcome(
         status="succeeded",
         content=ToolResult(
-            result=definition.outcome, already_done=repeat
-        ).model_dump_json(),
+            result=definition.outcome, already_done=repeat, note=note
+        ).model_dump_json(exclude_none=True),
         is_error=False,
         tool=definition.name,
         version=definition.version,
@@ -412,7 +441,7 @@ async def execute(
         )
     ).scalar_one_or_none()
     if first is not None:
-        return _success(definition, first, repeat=True)
+        return _success(definition, first, repeat=True, context=context)
     if (
         definition.per_chat_limit is not None
         and await succeeded_count(session, context, definition.name)
@@ -442,4 +471,4 @@ async def execute(
             **checked.audit,
         },
     )
-    return _success(definition, result_id, repeat=False)
+    return _success(definition, result_id, repeat=False, context=context)

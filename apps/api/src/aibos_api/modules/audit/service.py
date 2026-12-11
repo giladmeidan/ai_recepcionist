@@ -69,6 +69,9 @@ class AuditAction(StrEnum):
     # T301: the booking tools. Codes and ids only: never a name, a phone or a note.
     BOOKING_CREATED = "booking.created"
     LEAD_CAPTURED = "lead.captured"
+    # T315: a customer's WhatsApp message that was not answered on purpose (outside the
+    # 24-hour window). A code only, never the text.
+    CHANNEL_MESSAGE_SKIPPED = "channel.message_skipped"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"

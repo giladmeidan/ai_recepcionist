@@ -1,0 +1,596 @@
+"""The worker's turn for a WhatsApp customer (T315 step 4; ADR-021 decisions 4 to 6,
+ADR-023, ADR-031, ADR-032 decision 6): everything the job `channels.whatsapp_turn` does,
+with every outside thing handed in (`TurnDeps`), so a test drives it with the fake port,
+a scripted model, a fixed clock and no real wait. The worker (`aibos_workers.whatsapp`)
+only builds the deps.
+
+THE ROUND. For the contact the job names, until nothing is left (at most `MAX_ROUNDS`):
+
+1. wait out the QUIET GAP: a reply starts when the customer has been quiet for
+   `quiet_gap_seconds` (3), by the database's clock, so a burst is one turn;
+2. CLAIM, in ONE transaction that holds the CONTACT's lock: read what is unanswered
+   (`inbox`), start or continue the chat, fold the messages into one text, apply the
+   guards and write the turn's first event, with the folded provider ids in it. The lock
+   is what makes two jobs for one contact take turns: the second finds nothing left. A
+   chat that is answering (ADR-023's open-turn rule) is waited for, polled, up to
+   `wait_for_turn_seconds`; a message that arrives during a turn is therefore taken by
+   the next one, never lost and never taken twice;
+3. ask the model (`receptionist.finish_turn`, as the job principal, no transaction open
+   while it works) or, for the guards below, write the ending directly;
+4. DELIVER (`deliver_turn`): render what the turn stored and send it, at most once
+   (`outbox`).
+
+THE GUARDS, in the order they apply, each leaving a record:
+- the 24-hour window: nothing is answered when the newest message is older than the
+  window (a 7-day retry), and nothing is SENT when the turn finishes past it: an audit
+  event with a code, no model call (the first) and no message (the second);
+- the daily spend cap (Q2): the business's WhatsApp turns of the last 24 hours have cost
+  `daily_cap_usd`: no model call; the turn is written closed (`budget_exhausted`) and
+  the fixed "not available" line goes out once per chat per day;
+- a message that is not text: no model call, one fixed line, written as a closed turn so
+  the log says it happened; mixed with text, the line is added after her answer.
+
+NEW CHAT: the contact's last chat is idle over 24 hours or has 40 turns: a new one on
+the version live now (ADR-005). With no live version the messages stay stored and
+nothing is answered.
+
+THE PHONE the core is given is the contact's VERIFIED phone, only (`contact_for_core`).
+
+A LOST SEND IS RECOVERED, A SENT ONE NEVER REPEATED: delivery is a pure function of what
+the turn stored, and each part has its own row first, so running it again sends only the
+parts that never had a row. The recovery of a turn whose process died between the ending
+and the send is the same call at the start of the next job (`recover`), for a turn that
+ended over a minute ago. Nothing here logs a message's text, a name or a number."""
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Final
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.jobs.port import JobError, SideScope
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.channels.inbox import (
+    PreviousOptions,
+    fold,
+    options_of,
+    read_unanswered,
+    taken_ids,
+)
+from aibos_api.modules.channels.jobs import WhatsappTurnPayload
+from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
+from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
+from aibos_api.modules.channels.render import (
+    Outgoing,
+    choice_style,
+    render_reply,
+)
+from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.receptionist import (
+    BegunTurn,
+    ContactChat,
+    Inbound,
+    SinkBinder,
+    StoredReply,
+    begin_turn_as_job,
+    contact_for_core,
+    finish_turn,
+    latest_contact_chat,
+    read_events,
+    start_contact_conversation,
+    turn_views,
+    write_closed_turn,
+)
+from aibos_api.modules.receptionist import whatsapp_texts as texts
+from aibos_api.modules.receptionist.contacts import ContactRecord
+from aibos_api.modules.receptionist.conversations import (
+    EventRow,
+    append_ending,
+    ending_of,
+    message_of,
+)
+from aibos_api.modules.receptionist.models import MAX_TURNS, TextPart
+
+__all__ = [
+    "MAX_ROUNDS",
+    "SOURCES_PER_TURN",
+    "TurnDeps",
+    "TurnReport",
+    "TurnStillRunning",
+    "cap_reached",
+    "chat_reusable",
+    "run_whatsapp_turn",
+    "window_open",
+]
+
+_log = logging.getLogger("aibos_api.modules.channels")
+
+CHANNEL: Final = "whatsapp"
+WINDOW: Final = timedelta(hours=24)
+IDLE_SECONDS: Final = 24 * 3600.0
+# How many rounds one job answers, and how many messages one turn takes (the first
+# event's payload is bounded at 32 KB; a provider id is up to 256 characters, in
+# practice 60).
+MAX_ROUNDS: Final = 5
+SOURCES_PER_TURN: Final = 100
+# A turn that ended less than this long ago may still be sending: not recovered yet.
+RECOVER_AFTER_SECONDS: Final = 60.0
+MAX_QUIET_CHECKS: Final = 10
+_KEY_NAMESPACE: Final = uuid.UUID("7d2c1a5e-4b3f-4f0e-9a1c-2b6e5d8f9a10")
+
+type Clock = Callable[[], datetime]
+type Sleep = Callable[[float], Awaitable[None]]
+
+
+class TurnStillRunning(JobError):
+    """The chat's turn did not finish in `wait_for_turn_seconds`: the job is retried."""
+
+
+@dataclass(frozen=True)
+class TurnDeps:
+    """Everything a turn needs from outside. `side` opens a short transaction of the job
+    principal for the one business; `calendar` gives this business's calendar (or none)
+    when asked, once per turn."""
+
+    side: SideScope
+    messaging: MessagingPort
+    llm: SinkBinder | None
+    calendar: Callable[[], Awaitable[CalendarPort | None]]
+    clock: Clock
+    sleep: Sleep = asyncio.sleep
+    quiet_gap_seconds: float = 3.0
+    daily_cap_usd: Decimal = Decimal("1.00")
+    turn_deadline_seconds: float = 90.0
+    wait_for_turn_seconds: float = 150.0
+    poll_seconds: float = 2.0
+
+
+@dataclass
+class TurnReport:
+    """What a job did, for a test and for the one log line: counts only."""
+
+    turns: int = 0
+    closed_turns: int = 0
+    skipped: int = 0
+    sent: SendReport = field(default_factory=SendReport)
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """What a claim wrote: the turn's destination, and for a model turn the claimed turn
+    to answer (None: a closed turn, already written) and the line added after her
+    answer."""
+
+    destination: Destination
+    begun: BegunTurn | None
+    extra_text: str | None
+
+
+# --- the job -----------------------------------------------------------------------
+
+
+async def run_whatsapp_turn(
+    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
+) -> TurnReport:
+    report = TurnReport()
+    await recover(deps, business_id, payload, report)
+    for _ in range(MAX_ROUNDS):
+        if not await _quiet(deps, business_id, payload.contact_id):
+            break
+        claim = await _claim_waiting(deps, business_id, payload)
+        if claim is None:
+            break
+        if claim.begun is not None:
+            report.turns += 1
+            await _ask(deps, claim)
+        else:
+            report.closed_turns += 1
+        _add(report.sent, await deliver_turn(deps, claim.destination, report))
+    return report
+
+
+def _add(total: SendReport, more: SendReport) -> None:
+    total.sent += more.sent
+    total.failed += more.failed
+    total.unknown += more.unknown
+    total.skipped += more.skipped
+
+
+async def _quiet(deps: TurnDeps, business_id: uuid.UUID, contact: uuid.UUID) -> bool:
+    """Wait until the newest unanswered message is `quiet_gap_seconds` old; False when
+    there is nothing unanswered. Bounded: a customer who types for ever is answered
+    after `MAX_QUIET_CHECKS` waits."""
+    for _ in range(MAX_QUIET_CHECKS):
+        async with deps.side() as session:
+            pending = await read_unanswered(session, business_id, contact)
+        if not pending:
+            return False
+        newest = min(m.age_seconds for m in pending)
+        if newest >= deps.quiet_gap_seconds:
+            return True
+        await deps.sleep(deps.quiet_gap_seconds - newest)
+    return True
+
+
+async def _claim_waiting(
+    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
+) -> _Claim | None:
+    waited = 0.0
+    while True:
+        try:
+            return await _claim(deps, business_id, payload)
+        except AppError as error:
+            if error.code != ErrorCode.TURN_IN_PROGRESS:
+                raise
+        if waited >= deps.wait_for_turn_seconds:
+            raise TurnStillRunning("the chat's turn is still running")
+        await deps.sleep(deps.poll_seconds)
+        waited += deps.poll_seconds
+
+
+# --- the claim ---------------------------------------------------------------------
+
+_LOAD = text(
+    "select c.provider_account_id, c.status, i.provider_user_id, k.phone, "
+    "k.phone_verified from public.channel_connections c "
+    "join public.contacts k on k.business_id = c.business_id and k.id = :contact "
+    "join public.contact_identities i on i.business_id = c.business_id "
+    "and i.contact_id = k.id and i.channel = 'whatsapp' "
+    "where c.business_id = :b and c.id = :connection "
+    "order by i.created_at limit 1"
+)
+_SPENT = text(
+    "select coalesce(sum(l.cost_usd), 0) from public.llm_calls l "
+    "join public.conversations v on v.business_id = l.business_id "
+    "and v.id = l.conversation_id "
+    "where l.business_id = :b and v.channel = 'whatsapp' "
+    "and l.created_at > now() - interval '24 hours'"
+)
+_CAP_TOLD = text(
+    "select exists (select 1 from public.conversation_events e "
+    "where e.business_id = :b and e.conversation_id = :c and e.kind = 'turn_failed' "
+    "and e.payload ->> 'code' = 'budget_exhausted' "
+    "and e.created_at > now() - interval '24 hours')"
+)
+
+
+def window_open(now: datetime, sent_at: datetime) -> bool:
+    """A message is answerable for 24 hours after the customer sent it (the provider's
+    customer-service window, ADR-021 decision 11)."""
+    return now - sent_at <= WINDOW
+
+
+def chat_reusable(chat: ContactChat | None) -> bool:
+    """The contact's last chat goes on unless it is idle over 24 hours or full."""
+    return (
+        chat is not None
+        and chat.turns < MAX_TURNS
+        and chat.idle_seconds <= IDLE_SECONDS
+    )
+
+
+def cap_reached(spent: Decimal, cap: Decimal) -> bool:
+    return spent >= cap
+
+
+def _key(conversation: uuid.UUID, sources: tuple[str, ...]) -> uuid.UUID:
+    """The turn's idempotency key, made from the folded messages' provider ids."""
+    return uuid.uuid5(_KEY_NAMESPACE, f"{conversation}|" + "|".join(sources))
+
+
+async def _skip(session: AsyncSession, business_id: uuid.UUID, reason: str) -> None:
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.CHANNEL_MESSAGE_SKIPPED,
+        target_type=AuditTarget.BUSINESS,
+        target_id=business_id,
+        payload={"channel": CHANNEL, "reason": reason},
+    )
+
+
+def _previous_options(
+    rows: list[EventRow], caps: MessagingCapabilities
+) -> PreviousOptions:
+    views = [v for v in turn_views(rows) if v.reply is not None]
+    by_id: dict[tuple[int, str], str] = {}
+    for view in views:
+        assert view.reply is not None
+        by_id |= options_of(list(view.reply.parts), view.turn)
+    numbered: tuple[str, ...] = ()
+    if rows and views and views[-1].turn == rows[-1].turn:
+        reply = views[-1].reply
+        assert reply is not None
+        labels = list(options_of(list(reply.parts), views[-1].turn).values())
+        if labels and choice_style(labels, caps) == "numbered":
+            numbered = tuple(labels)
+    return PreviousOptions(by_id, numbered)
+
+
+def _chat_texts(rows: list[EventRow]) -> list[str]:
+    return [
+        str(r.payload["text"])
+        for r in rows
+        if r.kind == "customer_message" and r.payload["text"] != texts.NON_TEXT_MARKER
+    ]
+
+
+async def _claim(
+    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
+) -> _Claim | None:
+    caps = deps.messaging.capabilities
+    async with deps.side() as session:
+        await session.execute(
+            text(
+                "select pg_advisory_xact_lock(hashtext('channels.contact'), "
+                "hashtext(:c))"
+            ),
+            {"c": str(payload.contact_id)},
+        )
+        row = (
+            await session.execute(
+                _LOAD,
+                {
+                    "b": business_id,
+                    "contact": payload.contact_id,
+                    "connection": payload.connection_id,
+                },
+            )
+        ).first()
+        if row is None or row.status != "active":
+            return None
+        pending = await read_unanswered(session, business_id, payload.contact_id)
+        if not pending:
+            return None
+        now = deps.clock()
+        fresh = [m for m in pending if window_open(now, m.at)]
+        if not fresh:
+            await _skip(session, business_id, "window_closed")
+            return None
+        batch = fresh[:SOURCES_PER_TURN]
+
+        chat = await latest_contact_chat(
+            session, business_id, payload.contact_id, CHANNEL
+        )
+        rows: list[EventRow] = []
+        if chat is not None and chat_reusable(chat):
+            conversation = chat.conversation_id
+            rows = await read_events(session, business_id, conversation)
+        else:
+            started = await start_contact_conversation(
+                session, business_id, payload.contact_id, channel=CHANNEL
+            )
+            if started is None:  # no live version: stored, not answered
+                return None
+            conversation = started.conversation_id
+
+        folded = fold(batch, _previous_options(rows, caps))
+        destination = Destination(
+            business_id=business_id,
+            connection_id=payload.connection_id,
+            contact_id=payload.contact_id,
+            conversation_id=conversation,
+            turn=0,
+            account_id=row.provider_account_id,
+            to=row.provider_user_id,
+        )
+        contact = contact_for_core(
+            ContactRecord(payload.contact_id, row.phone, row.phone_verified)
+        )
+        language_texts = [*_chat_texts(rows), folded.text]
+
+        async def closed(
+            text_: str, kind: str, ending: dict[str, object]
+        ) -> _Claim | None:
+            inbound = Inbound(
+                conversation_id=conversation,
+                channel=CHANNEL,
+                message_key=_key(conversation, folded.sources),
+                text=text_,
+                contact=contact,
+                sources=folded.sources,
+            )
+            begun = await write_closed_turn(
+                session, business_id, conversation, inbound, kind, ending
+            )
+            if begun is None:
+                return None
+            return _Claim(_with_turn(destination, begun.turn), None, None)
+
+        if not folded.text:
+            # Nothing a model can read: one fixed line, no model call.
+            line = texts.fixed(texts.NON_TEXT, language_texts)
+            reply = StoredReply(
+                outcome="declined", parts=[TextPart(text=line)], facts=[]
+            )
+            return await closed(
+                texts.NON_TEXT_MARKER, "reply", reply.model_dump(mode="json")
+            )
+
+        spent = Decimal(
+            (await session.execute(_SPENT, {"b": business_id})).scalar_one()
+        )
+        if cap_reached(spent, deps.daily_cap_usd):
+            told = bool(
+                (
+                    await session.execute(
+                        _CAP_TOLD, {"b": business_id, "c": conversation}
+                    )
+                ).scalar_one()
+            )
+            return await closed(
+                folded.text,
+                "turn_failed",
+                {"code": "budget_exhausted", "notify": not told},
+            )
+
+        inbound = Inbound(
+            conversation_id=conversation,
+            channel=CHANNEL,
+            message_key=_key(conversation, folded.sources),
+            text=folded.text,
+            contact=contact,
+            sources=folded.sources,
+        )
+        begun = await begin_turn_as_job(session, business_id, inbound)
+        extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
+        return _Claim(_with_turn(destination, begun.turn), begun, extra)
+
+
+def _with_turn(destination: Destination, turn: int) -> Destination:
+    return Destination(
+        destination.business_id,
+        destination.connection_id,
+        destination.contact_id,
+        destination.conversation_id,
+        turn,
+        destination.account_id,
+        destination.to,
+    )
+
+
+# --- the model ---------------------------------------------------------------------
+
+
+async def _ask(deps: TurnDeps, claim: _Claim) -> None:
+    begun = claim.begun
+    assert begun is not None
+    if deps.llm is None:
+        # No key in this process: the turn ends honestly, the customer is told.
+        await append_ending(
+            deps.side, begun, "turn_failed", {"code": "model_unavailable"}
+        )
+        return
+    try:
+        calendar = await deps.calendar()
+    except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
+        _log.warning(
+            "calendar could not be prepared",
+            extra={"fields": {"error": type(error).__name__}},
+        )
+        calendar = None
+    await finish_turn(
+        deps.side,
+        deps.llm,
+        begun,
+        clock=deps.clock,
+        deadline_seconds=deps.turn_deadline_seconds,
+        calendar=calendar,
+        as_job=True,
+        extra_text=claim.extra_text,
+    )
+
+
+# --- delivery ----------------------------------------------------------------------
+
+
+async def deliver_turn(
+    deps: TurnDeps,
+    destination: Destination,
+    report: TurnReport | None = None,
+    *,
+    min_age_seconds: float = 0.0,
+) -> SendReport:
+    """Send what turn `destination.turn` stored, at most once per part. Nothing when the
+    turn has no ending (yet), ended less than `min_age_seconds` ago, or has nothing to
+    say (an interrupted turn, a cap line already told today)."""
+    caps = deps.messaging.capabilities
+    async with deps.side() as session:
+        rows = await read_events(
+            session, destination.business_id, destination.conversation_id
+        )
+        ending = ending_of(rows, destination.turn)
+        first = message_of(rows, destination.turn)
+        if ending is None or first is None or ending.age_seconds < min_age_seconds:
+            return SendReport()
+        sources = tuple(first.payload.get("sources", ()))
+        sent_at = [
+            t for _, t in await taken_ids(session, destination.business_id, sources)
+        ]
+        if sent_at and not window_open(deps.clock(), max(sent_at)):
+            # The window closed while she worked (or the turn is a very old one): no
+            # message, a record. A recovery looks again quietly, one record is enough.
+            if min_age_seconds == 0.0:
+                await _skip(session, destination.business_id, "window_closed_at_send")
+            if report is not None:
+                report.skipped += 1
+            return SendReport()
+        language_texts = _chat_texts(rows)
+    outgoing = _outgoing(ending, destination.turn, caps, language_texts)
+    if not outgoing:
+        return SendReport()
+    return await send_outgoing(deps.side, deps.messaging, destination, outgoing)
+
+
+def _outgoing(
+    ending: EventRow,
+    turn: int,
+    caps: MessagingCapabilities,
+    language_texts: list[str],
+) -> list[Outgoing]:
+    language = texts.language_of(language_texts)
+    if ending.kind == "reply":
+        reply = StoredReply.model_validate(ending.payload)
+        return render_reply(reply.parts, turn, caps, language)
+    code = ending.payload.get("code")
+    if code == "interrupted":
+        return []  # another turn answers, or nobody does: never a guess
+    if code == "budget_exhausted":
+        if not ending.payload.get("notify", True):
+            return []
+        return render_reply(
+            [TextPart(text=texts.CAP_REACHED[language])], turn, caps, language
+        )
+    return render_reply([TextPart(text=texts.FAILURE[language])], turn, caps, language)
+
+
+async def recover(
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    report: TurnReport,
+) -> None:
+    """Send what the contact's newest chat's last turn stored and never sent (the
+    process died between the ending and the send). Parts that have a row are never
+    sent again."""
+    async with deps.side() as session:
+        chat = await latest_contact_chat(
+            session, business_id, payload.contact_id, CHANNEL
+        )
+        if chat is None:
+            return
+        rows = await read_events(session, business_id, chat.conversation_id)
+        row = (
+            await session.execute(
+                _LOAD,
+                {
+                    "b": business_id,
+                    "contact": payload.contact_id,
+                    "connection": payload.connection_id,
+                },
+            )
+        ).first()
+    if not rows or row is None or row.status != "active":
+        return
+    destination = Destination(
+        business_id,
+        payload.connection_id,
+        payload.contact_id,
+        chat.conversation_id,
+        rows[-1].turn,
+        row.provider_account_id,
+        row.provider_user_id,
+    )
+    _add(
+        report.sent,
+        await deliver_turn(
+            deps, destination, report, min_age_seconds=RECOVER_AFTER_SECONDS
+        ),
+    )

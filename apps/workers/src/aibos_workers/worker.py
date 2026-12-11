@@ -56,6 +56,7 @@ from pydantic import ValidationError
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
+from aibos_workers.whatsapp import WHATSAPP_TURN, configure, handle_whatsapp_turn
 
 __all__ = [
     "DEFINITIONS",
@@ -75,6 +76,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(PING, handle_ping),
     Binding(EXTRACT, handle_extract),
     Binding(READ_WEBSITE, handle_read_website),
+    Binding(WHATSAPP_TURN, handle_whatsapp_turn),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -215,6 +217,8 @@ def run_process(
         # T207: the invented demo sites, for a local stack that says so; the worker
         # does not start with them on anywhere else.
         enable_demo_sites(settings)
+        # T315: the WhatsApp turn's cap, quiet gap, calendars and (later) adapter.
+        configure(settings)
         asyncio.run(
             _serve(
                 settings,
