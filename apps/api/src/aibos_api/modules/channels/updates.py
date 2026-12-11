@@ -20,6 +20,7 @@ video, sticker, document, location, contacts, `unsupported` and any type we do n
 one fixed text-only line, no model call) or `ignored` (a reaction, a system notice: no
 reply). Nothing here logs: a body holds what a customer wrote."""
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -87,11 +88,23 @@ class NumberBatch:
     statuses: tuple[StatusUpdate, ...]
 
 
-def _text(value: Any, limit: int) -> str | None:
-    """A non-empty string of at most `limit` characters, else None."""
-    if isinstance(value, str) and 1 <= len(value) <= limit:
-        return value
-    return None
+# A NUL (Postgres text cannot hold one) and a lone UTF-16 surrogate (a JSON `\ud800` is
+# valid JSON, but its Python string cannot be encoded to UTF-8): either one would turn
+# a signed delivery into a 500, and Meta would retry it for days (T315 review S2).
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def _text(value: Any, limit: int, *, drop: bool = True) -> str | None:
+    """A non-empty string of at most `limit` characters, else None. A NUL or a lone
+    surrogate is dropped from a text a customer wrote (`drop`); an id that holds one is
+    refused, since a changed id would no longer be the provider's."""
+    if not isinstance(value, str):
+        return None
+    if _UNSTORABLE.search(value):
+        if not drop:
+            return None
+        value = _UNSTORABLE.sub("", value)
+    return value if 1 <= len(value) <= limit else None
 
 
 def _when(value: Any) -> datetime | None:
@@ -118,8 +131,8 @@ def _phones_by_user(contacts: list[Any]) -> dict[str, str]:
     found: dict[str, str] = {}
     for item in contacts:
         contact = _dict(item)
-        user = _text(contact.get("user_id"), _USER_MAX)
-        phone = _text(contact.get("wa_id"), _USER_MAX)
+        user = _text(contact.get("user_id"), _USER_MAX, drop=False)
+        phone = _text(contact.get("wa_id"), _USER_MAX, drop=False)
         if user is not None and phone is not None:
             found[user] = phone
     return found
@@ -138,7 +151,7 @@ def _classify(message: dict[str, Any]) -> tuple[str, str, str | None, str | None
         tap_type = interactive.get("type")
         if tap_type in ("button_reply", "list_reply"):
             tap = _dict(interactive.get(tap_type))
-            reply_id = _text(tap.get("id"), _ID_MAX)
+            reply_id = _text(tap.get("id"), _ID_MAX, drop=False)
             title = _text(tap.get("title"), BODY_MAX_CHARS)
             if reply_id is not None and title is not None:
                 return str(tap_type), HANDLED_TURN, title, reply_id
@@ -154,13 +167,13 @@ def _classify(message: dict[str, Any]) -> tuple[str, str, str | None, str | None
 
 def _message(item: Any, phones: dict[str, str]) -> InboundMessage | None:
     message = _dict(item)
-    message_id = _text(message.get("id"), _ID_MAX)
-    user = _text(message.get("from_user_id"), _USER_MAX)
+    message_id = _text(message.get("id"), _ID_MAX, drop=False)
+    user = _text(message.get("from_user_id"), _USER_MAX, drop=False)
     at = _when(message.get("timestamp"))
     if message_id is None or user is None or at is None:
         return None
     kind, handled_as, body, reply_id = _classify(message)
-    phone = phones.get(user) or _text(message.get("from"), _USER_MAX)
+    phone = phones.get(user) or _text(message.get("from"), _USER_MAX, drop=False)
     return InboundMessage(
         provider_message_id=message_id,
         user_id=user,
@@ -175,7 +188,7 @@ def _message(item: Any, phones: dict[str, str]) -> InboundMessage | None:
 
 def _status(item: Any) -> StatusUpdate | None:
     status = _dict(item)
-    message_id = _text(status.get("id"), _ID_MAX)
+    message_id = _text(status.get("id"), _ID_MAX, drop=False)
     state = status.get("status")
     at = _when(status.get("timestamp"))
     if message_id is None or state not in _STATUSES or at is None:
@@ -203,7 +216,9 @@ def parse_body(body: Any) -> list[NumberBatch]:
                 continue
             value = _dict(change_element.get("value"))
             number = _text(
-                _dict(value.get("metadata")).get("phone_number_id"), _ACCOUNT_MAX
+                _dict(value.get("metadata")).get("phone_number_id"),
+                _ACCOUNT_MAX,
+                drop=False,
             )
             if number is None:
                 continue

@@ -9,6 +9,7 @@ applied to the shared stack. The turn itself (the worker's handler) is step 4: h
 stored message is proven to wake exactly one `channels.whatsapp_turn` job and the
 handler is not run."""
 
+import asyncio
 import json
 import logging
 import uuid
@@ -275,6 +276,48 @@ async def test_a_customer_who_writes_every_two_seconds_has_one_waiting_job_only(
     await rig.post(sender.deliver(sender.text("אחרונה")))
     await rig.post(sender.deliver(sender.text("עוד אחת")))
     assert len(rig.jobs()) == 2
+
+
+@pytest.mark.parametrize("bad", ["a\u0000b", "a\ud800b", "\u0000", "\ud83d"])
+async def test_a_nul_or_a_lone_surrogate_is_dropped_and_never_a_500(
+    rig: Rig, bad: str
+) -> None:
+    """T315 review S2: both are valid JSON; neither can be stored as text. The
+    delivery is signed and 200, the clean message beside it is stored."""
+    sender = rig.sender(escape=True)
+    delivery = sender.deliver(sender.text(bad), sender.text(HEBREW))
+    assert b"\\u0000" in delivery.body or b"\\ud8" in delivery.body
+
+    response = await rig.post(delivery)
+
+    assert response.status_code == 200
+    bodies = rig.rows(rig.world.a, "coalesce(body, '-')", "handled_as = 'turn'")
+    assert HEBREW in bodies and not any("\x00" in b for b in bodies)
+    # "a\u0000b" is kept without its NUL; a text that was only the bad character is a
+    # message we cannot read (the fixed line), never a crash
+    if bad.startswith("a"):
+        assert "ab" in bodies
+    else:
+        assert rig.rows(rig.world.a, "kind", "handled_as = 'fixed_reply'") == [
+            "unsupported"
+        ]
+
+
+async def test_two_simultaneous_identical_posts_store_one_row_and_never_a_500(
+    rig: Rig,
+) -> None:
+    """T315 review QA 7: the same delivery twice at the same moment (Meta's retry
+    racing the first). One row, one waiting job, both answered 200."""
+    sender = rig.sender()
+    delivery = sender.deliver(sender.text(HEBREW))
+
+    responses = await asyncio.gather(
+        rig.post(delivery), rig.post(sender.duplicate(delivery))
+    )
+
+    assert [r.status_code for r in responses] == [200, 200]
+    assert len(rig.rows(rig.world.a, "id", "direction = 'inbound'")) == 1
+    assert len(rig.jobs()) == 1
 
 
 async def test_two_customers_have_each_their_own_waiting_job_under_their_business(

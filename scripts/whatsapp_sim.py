@@ -66,7 +66,12 @@ from aibos_api.core.db import (
     create_session_factory,
     session_scope,
 )
-from aibos_api.core.settings import Settings, load_settings
+from aibos_api.core.settings import (
+    LOCAL_TEST_APP_SECRET,
+    LOCAL_TEST_VERIFY_TOKEN,
+    Settings,
+    load_settings,
+)
 from aibos_api.modules.channels import (
     Customer,
     PayloadBuilder,
@@ -82,8 +87,8 @@ demo_salon: Any = importlib.import_module("demo_salon")
 
 # The platform's two test values (no real secret exists before T318). `scripts/start.sh`
 # gives the API and the worker the same two; a test pins that they agree.
-LOCAL_APP_SECRET = "local-test-app-secret"
-LOCAL_VERIFY_TOKEN = "local-test-verify-token"
+LOCAL_APP_SECRET = LOCAL_TEST_APP_SECRET
+LOCAL_VERIFY_TOKEN = LOCAL_TEST_VERIFY_TOKEN
 API_ADDRESS = "http://127.0.0.1:8010"
 WEBHOOK_PATH = "/v1/webhooks/whatsapp"
 DEFAULT_PHONE = "972501234567"

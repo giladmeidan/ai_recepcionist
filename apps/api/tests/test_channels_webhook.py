@@ -15,7 +15,11 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.errors import ErrorCode
 from aibos_api.core.jobs.fake import InMemoryJobQueue
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import (
+    LOCAL_TEST_APP_SECRET,
+    LOCAL_TEST_VERIFY_TOKEN,
+    Settings,
+)
 from aibos_api.modules.channels import (
     WHATSAPP_TURN,
     ConnectionRef,
@@ -345,6 +349,39 @@ def test_the_webhook_enabled_with_an_empty_secret_or_token_refuses_to_start(
         )
     assert "WHATSAPP_APP_SECRET" in str(error.value)
     assert TOKEN not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("secret", "token"),
+    [
+        (LOCAL_TEST_APP_SECRET, TOKEN),
+        (SECRET, LOCAL_TEST_VERIFY_TOKEN),
+        (LOCAL_TEST_APP_SECRET, LOCAL_TEST_VERIFY_TOKEN),
+    ],
+)
+def test_the_committed_test_values_are_accepted_only_with_an_explicit_local_app_env(
+    make_settings: Callable[..., Settings], secret: str, token: str
+) -> None:
+    """T315 review S3: the values in `.env.example` are public."""
+    values: dict[str, Any] = {
+        "whatsapp_webhook_enabled": True,
+        "whatsapp_app_secret": SecretStr(secret),
+        "whatsapp_verify_token": SecretStr(token),
+    }
+    for env in ("staging", "production"):
+        with pytest.raises(ValidationError) as error:
+            make_settings(app_env=env, **values)
+        assert "APP_ENV=local" in str(error.value)
+        assert secret not in str(error.value)
+    # The default `app_env` is "local" but was not SAID: refused too.
+    with pytest.raises(ValidationError):
+        make_settings(**values)
+    assert make_settings(app_env="local", **values).whatsapp_webhook_enabled
+    # a real secret and token work anywhere
+    real = {**values}
+    real["whatsapp_app_secret"] = SecretStr("a-real-secret-value")
+    real["whatsapp_verify_token"] = SecretStr("a-real-token-value")
+    assert make_settings(app_env="production", **real).whatsapp_webhook_enabled
 
 
 def test_the_webhook_off_needs_no_secret_and_defaults_to_off(

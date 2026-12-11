@@ -44,6 +44,15 @@ _WHATSAPP_SIM_REFUSED = (
     "WHATSAPP_SIM is on, and the WhatsApp simulator is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
 )
+_WHATSAPP_TEST_VALUES_REFUSED = (
+    "WHATSAPP_APP_SECRET or WHATSAPP_VERIFY_TOKEN is the committed local test value, "
+    "which anyone who can read the repository knows: it is accepted only with "
+    "APP_ENV=local set explicitly. Use the real values, or turn the webhook off."
+)
+# The two committed test values (`.env.example`, `make start`, the simulator window):
+# they sign a webhook for the local stack and nothing else.
+LOCAL_TEST_APP_SECRET = "local-test-app-secret"
+LOCAL_TEST_VERIFY_TOKEN = "local-test-verify-token"
 _SUPABASE_MISSING = (
     "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
 )
@@ -102,6 +111,19 @@ class Settings(BaseSettings):
             and self.whatsapp_verify_token.get_secret_value().strip()
         ):
             raise ValueError(_WHATSAPP_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_whatsapp_test_values(self) -> Self:
+        # T315 review S3: the committed values are public, so a webhook that runs on
+        # them anywhere but a local stack that says so would accept anyone's request.
+        test_value = (
+            self.whatsapp_app_secret.get_secret_value() == LOCAL_TEST_APP_SECRET
+            or self.whatsapp_verify_token.get_secret_value() == LOCAL_TEST_VERIFY_TOKEN
+        )
+        local = "app_env" in self.model_fields_set and self.app_env == "local"
+        if self.whatsapp_webhook_enabled and test_value and not local:
+            raise ValueError(_WHATSAPP_TEST_VALUES_REFUSED)
         return self
 
     @model_validator(mode="after")
