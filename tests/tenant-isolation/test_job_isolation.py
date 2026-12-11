@@ -72,8 +72,41 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.faqs": {"SELECT"},
     "public.preferences": {"SELECT"},
     "public.proposals": {"SELECT", "INSERT", "UPDATE"},
-    "public.llm_calls": {"INSERT"},
+    "public.llm_calls": {"SELECT", "INSERT"},
     "public.audit_events": {"INSERT"},
+    # T315 (owner, 2026-12-11, question 1 and two follow-ups; ADR-032 decision 3): the
+    # webhook and the worker write a chat.
+    "public.channel_messages": {"SELECT", "INSERT", "UPDATE"},
+    "public.contacts": {"SELECT", "INSERT", "UPDATE"},
+    "public.contact_identities": {"SELECT", "INSERT"},
+    "public.conversations": {"SELECT", "INSERT"},
+    "public.conversation_events": {"SELECT", "INSERT"},
+    "public.tool_invocations": {"SELECT", "INSERT"},
+    "public.messages_taken": {"SELECT", "INSERT"},
+    "public.handoffs": {"SELECT", "INSERT"},
+    "public.bookings": {"SELECT", "INSERT"},
+    "public.leads": {"SELECT", "INSERT"},
+    "public.snapshots": {"SELECT"},
+    "public.active_snapshots": {"SELECT"},
+    "public.channel_connections": {"SELECT"},
+}
+# What T315's migration added, by table: a database without it (`real`, until the merge
+# window) holds JOB_HOLDS minus these.
+T315_ADDS: dict[str, set[str]] = {
+    "public.llm_calls": {"SELECT"},
+    "public.channel_messages": {"SELECT", "INSERT", "UPDATE"},
+    "public.contacts": {"SELECT", "INSERT", "UPDATE"},
+    "public.contact_identities": {"SELECT", "INSERT"},
+    "public.conversations": {"SELECT", "INSERT"},
+    "public.conversation_events": {"SELECT", "INSERT"},
+    "public.tool_invocations": {"SELECT", "INSERT"},
+    "public.messages_taken": {"SELECT", "INSERT"},
+    "public.handoffs": {"SELECT", "INSERT"},
+    "public.bookings": {"SELECT", "INSERT"},
+    "public.leads": {"SELECT", "INSERT"},
+    "public.snapshots": {"SELECT"},
+    "public.active_snapshots": {"SELECT"},
+    "public.channel_connections": {"SELECT"},
 }
 # The write privileges that have a granted-branch case in
 # `test_the_job_roles_writes_stay_inside_its_business_and_its_columns`.
@@ -83,6 +116,17 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.proposals": {"INSERT", "UPDATE"},
     "public.llm_calls": {"INSERT"},
     "public.audit_events": {"INSERT"},
+    # T315: `test_the_job_roles_chat_writes_stay_inside_its_business`.
+    "public.channel_messages": {"INSERT", "UPDATE"},
+    "public.contacts": {"INSERT", "UPDATE"},
+    "public.contact_identities": {"INSERT"},
+    "public.conversations": {"INSERT"},
+    "public.conversation_events": {"INSERT"},
+    "public.tool_invocations": {"INSERT"},
+    "public.messages_taken": {"INSERT"},
+    "public.handoffs": {"INSERT"},
+    "public.bookings": {"INSERT"},
+    "public.leads": {"INSERT"},
 }
 
 
@@ -348,6 +392,14 @@ def sources_applied(target: Target) -> bool:
     ]
 
 
+def channels_applied(target: Target) -> bool:
+    """T315's tables and grants are on this database (not yet on `real` before the merge
+    window)."""
+    return target.sql(
+        "select to_regclass('public.channel_connections') is not null"
+    ) == ["t"]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -357,6 +409,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     present_or_skip(target, entry)
     held = held_by_job(target, job_principal, entry.table, PRIVILEGES)
     expected = JOB_HOLDS.get(entry.table, set())
+    if not channels_applied(target):
+        expected = expected - T315_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -818,13 +872,18 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
         for insert in (LLM_CALL_INSERT, AUDIT_INSERT):
             assert job(insert, business=a) == ([], None)
             assert job(insert, business=b) == ([], "42501")
-        for table in ("llm_calls", "audit_events"):
-            for sql in (
-                f"select business_id from public.{table}",
-                f"update public.{table} set created_at = created_at",
-                f"delete from public.{table}",
-            ):
-                assert job(sql) == ([], "42501"), sql
+        for sql in (
+            "select business_id from public.audit_events",
+            "update public.audit_events set created_at = created_at",
+            "delete from public.audit_events",
+            "update public.llm_calls set created_at = created_at",
+            "delete from public.llm_calls",
+        ):
+            assert job(sql) == ([], "42501"), sql
+        if channels_applied(
+            target
+        ):  # T315: the daily spend sums it (the matrix reads it)
+            assert job("select business_id from public.llm_calls")[1] is None
         # No person: what the job writes and commits carries no actor and no creator
         # (the defaults are `auth.uid()`, which a job has none of), read back as
         # postgres.
@@ -844,3 +903,189 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
         f"select count(*), count(created_by), count(decided_by) from public.proposals "
         f"where business_id = '{a}' and source = 'file' and status = 'proposed'"
     ) == ["2|0|0"]
+
+
+# --- T315: the job role's chat writes (owner, 2026-12-11, question 1) -----------------
+
+# One insert per table the job role may write, for `%(business)s`. A's seeded
+# conversation, contact and connection all have the business's own id (`seed_chat`), so
+# every row names a parent that exists for A and, for B, one that exists for B.
+CHAT_INSERTS: dict[str, str] = {
+    "public.contacts": (
+        "insert into public.contacts (business_id) values (%(business)s)"
+    ),
+    "public.contact_identities": (
+        "insert into public.contact_identities (business_id, channel, "
+        "provider_user_id, contact_id) values (%(business)s, 'whatsapp', "
+        "'u' || gen_random_uuid(), "
+        "%(business)s)"
+    ),
+    "public.conversations": (
+        "insert into public.conversations (business_id, snapshot_id, channel, "
+        "contact_id) values (%(business)s, %(business)s, 'whatsapp', %(business)s)"
+    ),
+    "public.channel_messages": (
+        "insert into public.channel_messages (business_id, connection_id, contact_id, "
+        "direction, provider_message_id, kind, provider_timestamp) values "
+        "(%(business)s, %(business)s, %(business)s, 'inbound', "
+        "'wamid.' || gen_random_uuid(), 'text', now())"
+    ),
+    "public.conversation_events": (
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        "turn, kind, payload, message_key) values (%(business)s, %(business)s, 2, 2, "
+        "'customer_message', cast('{}' as jsonb), gen_random_uuid())"
+    ),
+    "public.tool_invocations": (
+        "insert into public.tool_invocations (business_id, conversation_id, turn, "
+        "status, error_code) values (%(business)s, %(business)s, 1, 'refused', 'x')"
+    ),
+    "public.messages_taken": (
+        "insert into public.messages_taken (business_id, conversation_id, "
+        "customer_name, phone, message) values (%(business)s, %(business)s, 'Dana', "
+        "'+972501234567', 'call me')"
+    ),
+    "public.handoffs": (
+        "insert into public.handoffs (business_id, conversation_id, reason, summary) "
+        "values (%(business)s, %(business)s, 'asked_for_person', 'wants a person')"
+    ),
+    "public.bookings": (
+        "insert into public.bookings (business_id, conversation_id, booking_key, "
+        "event_id, calendar_provider, service_id, service_name, starts_at, ends_at, "
+        "customer_name, phone) values (%(business)s, %(business)s, "
+        "'create_booking:' || gen_random_uuid(), "
+        "'e' || replace(gen_random_uuid()::text, '-', ''), 'demo', gen_random_uuid(), "
+        "'Haircut', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'Dana', "
+        "'+972501234567')"
+    ),
+    "public.leads": (
+        "insert into public.leads (business_id, conversation_id, customer_name, "
+        "phone, note) values (%(business)s, %(business)s, 'Dana', '+972501234567', "
+        "'wants a colour')"
+    ),
+}
+
+
+def seed_chat(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    """A snapshot, a conversation, a contact, a connection, one inbound and one outbound
+    message, all with the business's own id (or fixed ones)."""
+    target.sql(
+        "insert into public.snapshots (id, business_id, version, schema_version, "
+        "document, content_hash, size_chars, published_by) values "
+        f"('{business}', '{business}', 1, 1, cast('{{}}' as jsonb), repeat('a', 64), "
+        f"2, '{owner}'); "
+        "insert into public.contacts (id, business_id) values "
+        f"('{business}', '{business}'); "
+        "insert into public.conversations (id, business_id, snapshot_id, channel, "
+        f"contact_id) values ('{business}', '{business}', '{business}', 'whatsapp', "
+        f"'{business}'); "
+        "insert into public.channel_connections (id, business_id, channel, provider, "
+        f"provider_account_id) values ('{business}', '{business}', 'whatsapp', "
+        f"'whatsapp_cloud', 'job-{business}'); "
+        "insert into public.channel_messages (business_id, connection_id, contact_id, "
+        "conversation_id, direction, kind, turn, part, delivery_status) values "
+        f"('{business}', '{business}', '{business}', '{business}', 'outbound', 'text', "
+        "1, 1, 'pending')"
+    )
+
+
+def test_the_job_roles_chat_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """Each grant of T315 in its granted branch: the job for A inserts A's rows, B's
+    business is refused by `with check`, nothing is changed or removed but the columns
+    the owner named, and no one else's row is reachable."""
+    if not channels_applied(target):
+        pytest.skip(f"T315's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_chat(target, a, user_a.id)
+    seed_chat(target, b, user_b.id)
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table, insert in CHAT_INSERTS.items():
+            assert job(insert, business=a) == ([], None), table
+            assert job(insert, business=b) == ([], "42501"), table
+            assert job(f"delete from {table}") == ([], "42501"), table
+            # Reading: A's rows only (the matrix has the positive control per table).
+            rows, refused = job(f"select business_id from {table}")
+            assert refused is None and {r[0] for r in rows} <= {a}, table
+        for table in (
+            "public.channel_connections",
+            "public.snapshots",
+            "public.active_snapshots",
+        ):
+            rows, refused = job(f"select business_id from {table}")
+            assert refused is None and {r[0] for r in rows} <= {a}, table
+            assert job(f"delete from {table}") == ([], "42501"), table
+            assert job(f"update {table} set business_id = business_id") == (
+                [],
+                "42501",
+            ), table
+        assert job("select business_id from public.channel_connections")[0] == [(a,)]
+        # A connection is never written by a job.
+        assert job(
+            "insert into public.channel_connections (business_id, channel, provider, "
+            "provider_account_id) values (%(business)s, 'whatsapp', 'p', 'x1')",
+            business=a,
+        ) == ([], "42501")
+        # The four columns of a sent message, and the two of a contact; no others.
+        sent = (
+            "update public.channel_messages set provider_message_id = 'wamid.sent', "
+            "delivery_status = 'sent', delivery_status_at = now(), "
+            "delivery_error_code = null where direction = 'outbound'"
+        )
+        assert job(f"{sent} and business_id = %(a)s returning business_id", a=a) == (
+            [(a,)],
+            None,
+        )
+        assert job(f"{sent} and business_id = %(b)s returning business_id", b=b) == (
+            [],
+            None,
+        )  # B's row matches nothing under A's policy
+        for column in (
+            "kind",
+            "direction",
+            "turn",
+            "part",
+            "business_id",
+            "contact_id",
+            "conversation_id",
+            "received_at",
+        ):
+            assert job(f"update public.channel_messages set {column} = {column}") == (
+                [],
+                "42501",
+            ), column
+        phone = (
+            "update public.contacts set phone = '+972501234567', phone_verified = true"
+        )
+        assert job(f"{phone} where business_id = %(a)s returning business_id", a=a) == (
+            [(a,)],
+            None,
+        )
+        assert job(f"{phone} where business_id = %(b)s returning business_id", b=b) == (
+            [],
+            None,
+        )
+        for column in ("business_id", "created_at", "id"):
+            assert job(f"update public.contacts set {column} = {column}") == (
+                [],
+                "42501",
+            ), column
+        # A row cannot be handed to B by an UPDATE either.
+        assert job(
+            "update public.contacts set phone = '+972501234568' "
+            "where business_id = %(a)s",
+            a=a,
+        ) == ([], None)
+    # What the job wrote and committed carries no person: it commits nothing here, and
+    # the conversation's `started_by` default is spelled with `pg_catalog` names.
+    assert target.sql(
+        "select pg_get_expr(d.adbin, d.adrelid) not like '%auth.uid%' "
+        "from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid "
+        "and a.attnum = d.adnum where d.adrelid = 'public.conversations'::regclass "
+        "and a.attname = 'started_by'"
+    ) == ["t"]

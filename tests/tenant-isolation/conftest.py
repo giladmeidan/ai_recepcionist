@@ -468,6 +468,33 @@ LEAD_INSERT = (
 )
 
 
+CONNECTION_INSERT = (
+    "insert into public.channel_connections (business_id, channel, provider, "
+    "provider_account_id) values (:business, 'whatsapp', 'whatsapp_cloud', "
+    "'p' || replace(gen_random_uuid()::text, '-', ''))"
+)
+CONTACT_INSERT = "insert into public.contacts (business_id) values (:business)"
+SEED_CONTACT = (
+    "insert into public.contacts (id, business_id) "
+    "values ('{business}', '{business}'); "
+)
+IDENTITY_INSERT = (
+    "insert into public.contact_identities (business_id, channel, provider_user_id, "
+    "contact_id) values (:business, 'whatsapp', 'forged', gen_random_uuid())"
+)
+CHANNEL_MESSAGE_INSERT = (
+    "insert into public.channel_messages (business_id, connection_id, contact_id, "
+    "direction, provider_message_id, kind, provider_timestamp) values (:business, "
+    "gen_random_uuid(), gen_random_uuid(), 'inbound', 'wamid.forged', 'text', now())"
+)
+
+
+def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
+    """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
+    worker write it as the job role): there is no row a user makes."""
+    return []
+
+
 def own_conversation_rows(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
     """`own_insert` for a table that hangs off a conversation: the user's business and
     membership, a snapshot, a conversation, then `sql` (with `:conv`) for it."""
@@ -857,6 +884,66 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "customer_name, phone, note) values (:business, :id, :business, "
             "'N{n}', '+972501234567', 'x')"
         ),
+    ),
+    # T315 (ADR-031, ADR-032): the WhatsApp channel. `authenticated` reads all four and
+    # inserts `channel_connections` only; the webhook and the worker write the rest as
+    # the job role (`test_job_isolation.py`). Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.channel_connections",
+        "business_id",
+        forging(CONNECTION_INSERT),
+        owning(CONNECTION_INSERT),
+        seed_row=seeded(
+            "insert into public.channel_connections (id, business_id, channel, "
+            "provider, provider_account_id) values ('{business}', '{business}', "
+            "'whatsapp', 'whatsapp_cloud', 'seed-{business}')"
+        ),
+        id_insert=with_id(
+            "insert into public.channel_connections (business_id, id, channel, "
+            "provider, provider_account_id) values (:business, :id, 'whatsapp', "
+            "'whatsapp_cloud', 'n{n}-' || gen_random_uuid())"
+        ),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.contacts",
+        "business_id",
+        forging(CONTACT_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_CONTACT),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.contact_identities",
+        "business_id",
+        forging(IDENTITY_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_CONTACT + "insert into public.contact_identities (business_id, "
+            "channel, provider_user_id, contact_id) values ('{business}', 'whatsapp', "
+            "'seed-user', '{business}');"
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.channel_messages",
+        "business_id",
+        forging(CHANNEL_MESSAGE_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_CONTACT
+            + "insert into public.channel_connections (id, business_id, channel, "
+            "provider, provider_account_id) values ('{business}', '{business}', "
+            "'whatsapp', 'whatsapp_cloud', 'seed-{business}'); "
+            "insert into public.channel_messages (business_id, connection_id, "
+            "contact_id, direction, provider_message_id, kind, provider_timestamp) "
+            "values ('{business}', '{business}', '{business}', 'inbound', "
+            "'wamid.seed', 'text', now());"
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
     ),
     # T201: the suggestions and the owner's changes. UPDATE but never DELETE.
     IsolationEntry(

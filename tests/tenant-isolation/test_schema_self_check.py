@@ -319,10 +319,14 @@ OWNER = "postgres"
 # REFERENCES, TRIGGER, MAINTAIN) are never held by a user role. UPDATE and DELETE pass
 # here: the matrix's own guard makes the first table granting them add its own case.
 USER_PRIVILEGES = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
-DEFINERS = {
+DEFINERS_BASE = {
     "private.is_business_member(uuid)": "authenticated",
     "procrastinate.aibos_enqueue_v1(text, jsonb)": "aibos_api",
 }
+# T315 (ADR-032 decision 1): the webhook's lookup, executable by `aibos_api` only.
+# Expected where `job["channels"]` (the migration is applied); allowed nowhere else.
+LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
+DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api"}
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -345,12 +349,44 @@ BRAIN_TABLES = (
     "public.preferences",
 )
 JOB_GRANTS_T047: dict[str, tuple[str, ...]] = {"public.businesses": ("SELECT",)}
-JOB_GRANTS: dict[str, tuple[str, ...]] = {
+JOB_GRANTS_T206: dict[str, tuple[str, ...]] = {
     **JOB_GRANTS_T047,
     "public.knowledge_sources": ("SELECT",),
     "public.documents": ("SELECT",),
     "public.proposals": ("SELECT",),
     **{table: ("SELECT",) for table in BRAIN_TABLES},
+}
+# T315 (owner, 2026-12-11, question 1 and two follow-ups; ADR-032 decision 3): the
+# webhook and the worker write a chat: INSERT on ten tables, SELECT on those and on four
+# more, and
+# the column-level UPDATEs of `JOB_COLUMN_GRANTS` (a table that holds only those has no
+# table-level UPDATE here). Required only where `job["channels"]`, allowed everywhere.
+T315_WRITTEN = (
+    "public.channel_messages",
+    "public.contacts",
+    "public.contact_identities",
+    "public.conversations",
+    "public.conversation_events",
+    "public.tool_invocations",
+    "public.messages_taken",
+    "public.handoffs",
+    "public.bookings",
+    "public.leads",
+)
+JOB_GRANTS_T315: dict[str, tuple[str, ...]] = {
+    **{table: ("SELECT", "INSERT") for table in T315_WRITTEN},
+    "public.snapshots": ("SELECT",),
+    "public.active_snapshots": ("SELECT",),
+    "public.channel_connections": ("SELECT",),
+    "public.llm_calls": ("SELECT",),
+}
+JOB_GRANTS: dict[str, tuple[str, ...]] = {
+    table: tuple(
+        sorted(
+            set(JOB_GRANTS_T206.get(table, ())) | set(JOB_GRANTS_T315.get(table, ()))
+        )
+    )
+    for table in sorted(set(JOB_GRANTS_T206) | set(JOB_GRANTS_T315))
 }
 # Column-level privileges of the job role: table -> privilege -> its columns, as a
 # literal, so a column given to the job is a reviewed edit of this file. A job INSERT
@@ -404,7 +440,24 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "public.llm_calls": {"INSERT": LLM_CALL_INSERT_COLUMNS},
     "public.audit_events": {"INSERT": AUDIT_INSERT_COLUMNS},
+    # T315 (owner, 2026-12-11): the provider's id and the delivery status of a message
+    # she sent, and the phone of a contact learnt later. Nothing else of either row
+    # changes.
+    "public.channel_messages": {
+        "UPDATE": (
+            "delivery_error_code",
+            "delivery_status",
+            "delivery_status_at",
+            "provider_message_id",
+        )
+    },
+    "public.contacts": {"UPDATE": ("phone", "phone_verified")},
 }
+# Required only where `job["channels"]` (T315's migration is applied), allowed on
+# every one.
+T315_COLUMN_KEYS = frozenset(
+    {("public.channel_messages", "UPDATE"), ("public.contacts", "UPDATE")}
+)
 # What T207's migration added to the list above: required only on a database that has
 # `knowledge_sources.address` (`job["websites"]`), allowed on every one.
 T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -530,6 +583,7 @@ select jsonb_build_object(
     'exists', exists (select from pg_roles where rolname = {{JOB_ROLE_LITERAL}}),
     'applied', to_regprocedure('private.job_business_id()') is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
+    'channels', to_regclass('public.channel_connections') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -735,6 +789,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "applied": False,
         "sources": False,
         "websites": False,
+        "channels": False,
     }
 
 
@@ -919,6 +974,8 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
             )
     if job["applied"] and job.get("sources"):
         for privilege, wanted in sorted(allowed.items()):
+            if (name, privilege) in T315_COLUMN_KEYS:
+                continue
             later = (
                 ()
                 if job.get("websites")
@@ -930,7 +987,28 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                     f"{name}: the job role {role} lacks {privilege} on column(s) "
                     f"{', '.join(missing)}, which JOB_COLUMN_GRANTS lists [T4r]"
                 )
+    if job["applied"] and job.get("channels"):
+        for privilege, wanted in sorted(allowed.items()):
+            if (name, privilege) not in T315_COLUMN_KEYS:
+                continue
+            missing = sorted(set(wanted) - held.get(privilege, set()))
+            if missing:
+                found.append(
+                    f"{name}: the job role {role} lacks {privilege} on column(s) "
+                    f"{', '.join(missing)}, which JOB_COLUMN_GRANTS lists [T4r]"
+                )
     return found
+
+
+# T3b, T315 (ADR-032 decision 1): the one unique index of a tenant table that does not
+# start with `business_id`: the webhook resolves a provider's account id to one
+# business, so it must be unique across businesses. Pinned by table, name and columns.
+GLOBAL_UNIQUE: dict[tuple[str, str], list[str]] = {
+    ("public.channel_connections", "channel_connections_provider_account_key"): [
+        "provider",
+        "provider_account_id",
+    ]
+}
 
 
 def unique_index_findings(rel: Mapping[str, Any]) -> list[str]:
@@ -948,6 +1026,7 @@ def unique_index_findings(rel: Mapping[str, Any]) -> list[str]:
         for index in rel["unique_indexes"]
         if index["columns"][:1] != ["business_id"]
         and not (len(index["columns"]) == 1 and index["columns"][0] in server_made)
+        and GLOBAL_UNIQUE.get((name, index["name"])) != index["columns"]
     ]
 
 
@@ -1030,9 +1109,14 @@ def tenant_findings(
         found += [
             f"{name}: the job role {job_role} lacks {privilege}, which JOB_GRANTS "
             "lists [T4]"
-            for privilege in (
-                JOB_GRANTS if job.get("sources") else JOB_GRANTS_T047
-            ).get(name, ())
+            for privilege in sorted(
+                set(
+                    (JOB_GRANTS_T206 if job.get("sources") else JOB_GRANTS_T047).get(
+                        name, ()
+                    )
+                )
+                | set(JOB_GRANTS_T315.get(name, ()) if job.get("channels") else ())
+            )
             if privilege not in held
         ]
     # The job role's column grants are read against `JOB_COLUMN_GRANTS`; what is left is
@@ -1205,27 +1289,28 @@ def function_findings(facts: Facts) -> list[str]:
     functions = facts["functions"]
     job = job_of(facts)
     found: list[str] = []
+    wanted = DEFINERS if job.get("channels") else DEFINERS_BASE
     # F1: every definer we can see (our schemas, and any owned by postgres elsewhere).
     # The job helper is not one, and F3 reports it if it is.
     definers = {f["sig"] for f in functions if f["definer"]}
     found += [
         f"{sig}: SECURITY DEFINER function that is not on the allowed list [F1]"
-        for sig in sorted(definers - set(DEFINERS) - {HELPER_SIG})
+        for sig in sorted(definers - set(wanted) - {HELPER_SIG})
     ]
     found += [
         f"{sig}: the expected SECURITY DEFINER function is missing [F1]"
-        for sig in sorted(set(DEFINERS) - definers)
+        for sig in sorted(set(wanted) - definers)
     ]
     # F2 (the two are outside `public` by F3, which covers every function in it)
     for function in functions:
         sig = function["sig"]
-        if sig not in DEFINERS:
+        if sig not in wanted:
             continue
         if function["config"] != ['search_path=""']:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
-        expected = {(OWNER, "EXECUTE"), (DEFINERS[sig], "EXECUTE")}
+        expected = {(OWNER, "EXECUTE"), (wanted[sig], "EXECUTE")}
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
             expected.add((job["role"], "EXECUTE"))  # T047, owner decision Q5
         entries = {(e[0], e[1]) for e in function["acl"]}
@@ -1279,6 +1364,8 @@ def schema_acl_findings(facts: Facts) -> list[str]:
             }
             if job_of(facts)["applied"]:
                 expected.add((job_of(facts)["role"], "USAGE"))  # T047: the helper
+            if job_of(facts).get("channels"):
+                expected.add(("aibos_api", "USAGE"))  # T315: the webhook's lookup
             if owned != expected:
                 found.append(f"schema private: ACL is {sorted(owned)} [F3]")
         elif name == "public":
@@ -1524,12 +1611,13 @@ def test_the_registry_check_reports_a_missing_and_a_stale_entry() -> None:
     assert len(registry_findings(names, marked, "throwaway")) == 1
 
 
-def test_the_definer_functions_are_exactly_the_two_expected(
+def test_the_definer_functions_are_exactly_the_expected(
     target: Target, job_role: str
 ) -> None:
     facts = take_inventory(target, job_role).facts
     definers = sorted(f["sig"] for f in facts["functions"] if f["definer"])
-    assert definers == sorted(DEFINERS)
+    wanted = DEFINERS if facts["job"].get("channels") else DEFINERS_BASE
+    assert definers == sorted(wanted)
     assert [f for f in function_findings(facts) if "[F1]" in f or "[F2]" in f] == []
 
 
@@ -1543,6 +1631,8 @@ def test_public_and_private_hold_no_other_function(
     expected = {"private.is_business_member(uuid)"}
     if facts["job"]["applied"]:
         expected.add(HELPER_SIG)
+    if facts["job"].get("channels"):
+        expected.add(LOOKUP_SIG)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -2548,7 +2638,10 @@ def doctored_relation(**changes: Any) -> dict[str, Any]:
 
 
 def job_facts(
-    applied: bool = True, sources: bool = False, websites: bool = False
+    applied: bool = True,
+    sources: bool = False,
+    websites: bool = False,
+    channels: bool = False,
 ) -> dict[str, Any]:
     return {
         "role": "aibos_job",
@@ -2556,6 +2649,7 @@ def job_facts(
         "applied": applied,
         "sources": sources,
         "websites": websites,
+        "channels": channels,
     }
 
 

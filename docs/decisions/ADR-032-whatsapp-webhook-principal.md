@@ -21,8 +21,10 @@ pool that interview turns share (BEFORE_PILOT, Phase 2 security pass, item 2).
    `stable`, `search_path = ''`, every name `pg_catalog`-qualified, no dynamic SQL, owned by the migration role. It returns
    at most one row of exactly `(business_id uuid, connection_id uuid)` for a connection whose `status = 'active'`, else
    nothing; it returns no status, no credential, no name. EXECUTE is revoked from `public` and granted to `aibos_api` only
-   (the login: the webhook runs before any business is known, so the lookup cannot be run by `aibos_job`). The self-check
-   pins the file by name and hash and the grant list exactly, like ADR-018's function. Residual: code on an `aibos_api`
+   (the login: the webhook runs before any business is known, so the lookup cannot be run by `aibos_job`), which needs
+   USAGE on schema `private` (the one schema grant the migration makes; the self-check's `private` ACL lists it). The
+   self-check pins the function's shape and grant list exactly, like ADR-018's function, and `channel_connections`' one
+   unique index that does not start with `business_id` (`provider`, `provider_account_id`: one account, one business). Residual: code on an `aibos_api`
    connection can ask which business owns a provider account ID; it learns a business ID, not data.
 2. **The principal after the lookup.** In one transaction, `business_scope(engine, job_role=JOB_ROLE)` for the business the
    lookup returned (ADR-020 decisions 2 and 4: the marker, the role switch, the end-of-attempt check). The webhook stores
@@ -31,10 +33,13 @@ pool that interview turns share (BEFORE_PILOT, Phase 2 security pass, item 2).
    nothing is stored. **No webhook path uses the service role, `authenticated` or a user's claims.**
 3. **Grants to `aibos_job` (owner's Q1, 11 December 2026; exactly this list).** INSERT on `channel_messages`, `contacts`,
    `contact_identities`, `conversations`, `conversation_events`, `tool_invocations`, `messages_taken`, `handoffs`,
-   `bookings` and `leads`. UPDATE of the delivery-status columns of `channel_messages` only (column-level). SELECT on those
+   `bookings` and `leads`. UPDATE of four columns of `channel_messages` only (column-level: the provider's id of a message she sent, which is
+   unknown when its row is written before the send, and the delivery status, its time and its error code), and UPDATE of
+   the phone and phone-verified columns of `contacts` only (the owner's follow-up of 11 December: a phone learnt later
+   stays on the same contact). SELECT on those
    tables plus `snapshots`, `active_snapshots`, `channel_connections` and `llm_calls` (the daily spend cap sums it). Already
    held from ADR-026, and used, not widened: INSERT on `llm_calls` and on `audit_events` with a NULL actor. No DELETE
-   anywhere, no UPDATE of a contact or an identity, no grant to `aibos_api` or `authenticated` beyond the member policies
+   anywhere, no other UPDATE of a contact, none of an identity, no grant to `aibos_api` or `authenticated` beyond the member policies
    below. Each job policy keeps ADR-020 decision 2's one shape (`business_id = (select private.job_business_id())`); a
    user policy never names the helper. The job matrix forces a case per table and per write privilege.
 4. **User-side policies.** Members SELECT every new table; an owner or administrator INSERTs a `channel_connections` row;

@@ -8,7 +8,7 @@ T206, 6 December 2026 (ADR-026): the first write grants to `aibos_job`, with the
 
 T207, 7 December 2026 (ADR-027): a second set of write grants to `aibos_job`, with the owner's yes (2026-12-07, residual accepted until T043): INSERT of the pages of a website into `documents` (named columns, one policy of Decision 2's shape) and UPDATE of `pages`, `characters`, `pages_without_text`, `pages_not_read` and `suggested_kinds` on `knowledge_sources`. Decision 6's residual grows by exactly this; still no UPDATE or DELETE of a document.
 
-T315, 11 December 2026 (ADR-032): a third set of write grants to `aibos_job`, with the owner's yes (2026-12-11, residual accepted until T043): INSERT on ten tables of the WhatsApp channel (messages, contacts, identities, conversations and their events, tool invocations, messages taken, handoffs, bookings, leads) and UPDATE of the delivery-status columns of `channel_messages`, so a public webhook and a worker turn can run as the job principal for the business one narrow lookup names. Decision 6's residual grows by exactly this list.
+T315, 11 December 2026 (ADR-032): a third set of write grants to `aibos_job`, with the owner's yes (2026-12-11, residual accepted until T043): INSERT on ten tables of the WhatsApp channel (messages, contacts, identities, conversations and their events, tool invocations, messages taken, handoffs, bookings, leads) UPDATE of four columns of `channel_messages` (the provider's id of a sent message and the delivery status) and of the phone columns of `contacts`, so a public webhook and a worker turn can run as the job principal for the business one narrow lookup names. Decision 6's residual grows by exactly this list.
 
 ## Context
 

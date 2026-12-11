@@ -206,3 +206,30 @@ def t207_applied(database: str) -> bool:
     if not applied and t207_required():
         pytest.fail(T207_ABSENT + " (CI or REQUIRE_T207 is set)")
     return applied
+
+
+# --- T315: the WhatsApp channel's tables, the job role's chat writes, the lookup -----
+
+T315_ABSENT = (
+    "the T315 migration is not applied to this database (a skip is not a pass)"
+)
+
+
+def t315_required() -> bool:
+    """True where an unapplied T315 migration is a failure, not a pass or a skip: CI,
+    and the merge window (`REQUIRE_T315=1`), as T206's and T207's gates are."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_T315")
+
+
+def t315_applied(database: str) -> bool:
+    """T315's migration (`channel_connections` and the three tables with it, the job
+    role's chat writes, `conversations.contact_id`, the lookup and its schema grant) is
+    on `database`. It applies in one transaction, so one table says it. Tests that pin
+    a shape it changed accept the older one where it is not applied: `real` until the
+    merge window. Where `t315_required()`, an unapplied database FAILS the test."""
+    applied = psql(
+        database, "select to_regclass('public.channel_connections') is not null"
+    ) == ["t"]
+    if not applied and t315_required():
+        pytest.fail(T315_ABSENT + " (CI or REQUIRE_T315 is set)")
+    return applied

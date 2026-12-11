@@ -300,6 +300,16 @@ async def test_b_cannot_insert_into_a_s_business(
     user_a, user_b = auth_users
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
+    if "INSERT" not in entry.grants:
+        # A table only the webhook and the worker write (T315): a user's INSERT is
+        # refused for the missing privilege, whichever business it names.
+        for business, owner in ((business_a, user_a.id), (uuid.uuid4(), uuid.uuid4())):
+            sql, params = entry.forged_insert(business, owner, user_b.id)
+            refused = await trial(factory, user_b.id, sql, **params)
+            assert refused.sqlstate == "42501", business
+            assert "permission denied" in (refused.message or ""), refused.message
+        assert snapshot(target, entry, [business_a, business_b]) == before
+        return
     # The positive control: B can insert its own row. Without it, 42501 below could be
     # a revoked INSERT grant or a `with check (false)` policy that stops everybody.
     # The id is made by the server: the first statement returns it, later ones use it.

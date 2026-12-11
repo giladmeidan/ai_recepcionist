@@ -93,18 +93,14 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash, never stored (T307). Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
-| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023); `contacts`, `contact_identities` (T315, `contacts.py`: found by the channel's user id, a phone verified only when the channel sent it, ADR-021 decision 5) | identity, audit, llm, snapshots (read), tools |
+| channels | Messaging providers behind `MessagingPort` (T315, ADR-021 decision 7, ADR-031): the port with its capability metadata, its fake and the signature checks (`port.py`, `fake.py`, `signature.py`); the webhook's one lookup from a provider account to a business (`connections.py`, ADR-032). The webhook, the worker turn and the simulator come in later steps of T315. `receptionist` never imports it, so the core stays channel-agnostic by contract. Contacts are the receptionist's | `channel_connections`, `channel_messages` (T315) | identity, audit, integrations, receptionist |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`; T201, `make demo-proposals`) is not a module and is not in
 this table or analysed by `make imports`: it calls the `identity`, `brain`, `proposals` and `snapshots` services as the
 demo user, through `user_session_scope`, like a route would, and only on a local stack. Its data is
 `packages/domain-schemas/demo-salon.he.json`, and `demo-suggestions.he.json` for the sample suggestions.
-
-Planned (ADR-021), not in the table until T315 adds its folder and contract in the same change:
-a `channels` module owning `channel_connections` and `channel_messages`, which may import
-identity, audit, integrations and receptionist. `receptionist` will own `contacts` (with their channel identities) and must
-never import `channels`, so the core stays channel-agnostic by contract, not by habit.
 
 ## 4. Ports
 
@@ -115,7 +111,7 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 | `FetchPort` | Read one public web page for an owner-given address: one GET, no redirect followed, 2 MB, 10 s, no proxy or cookie; the guarded adapter checks every address a name resolves to at connect time (T207, ADR-027) | `GuardedFetcher` (httpcore, `core/fetch.py`) | `FakeFetcher`: URL to canned answer, records every request |
 | `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
-| `MessagingPort` (M2) | Send replies (text, choice lists), fetch media, verify webhook signatures, capability metadata | Chosen by the T314 spike; default candidate Meta's WhatsApp Cloud API | In-memory outbox, plus a simulator that posts signed webhook payloads |
+| `MessagingPort` (T315, ADR-031) | Send text, up to three reply buttons and a list; verify webhook signatures; capability metadata (limits, 24 h window). A send takes no idempotency key and is never resent after an unknown result (ADR-031 decision 4). Fetching media is out of scope for T315 | Meta's WhatsApp Cloud API, direct (the Graph adapter is T318) | `FakeMessaging`, in memory (scriptable failures); a local-only simulator adapter (step 5) |
 | `STTPort` (M4) | Speech to text | Chosen by the M4 benchmark (ADR-015) | Canned transcripts |
 | `TTSPort` (M4) | Text to speech | Chosen by the M4 benchmark | Records text, returns silent audio |
 | `TelephonyPort` (M4) | Inbound calls, transfer, forwarding | Chosen at M4 | Scripted call events |
@@ -226,7 +222,7 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
    through the same core as (d). A conversation idle longer than the gap starts a new one on the
    then-active snapshot.
 4. The channel renders the structured reply (text, reply buttons or a list) and sends it through
-   `MessagingPort` with an idempotency key, only inside the customer-service window.
+   `MessagingPort` (at most once, ADR-031 decision 4), only inside the customer-service window.
 5. Delivery status arrives on the same webhook and is recorded on the outbound message.
 
 ## 6. Invariants
