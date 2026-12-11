@@ -122,7 +122,7 @@ SCENARIOS: dict[str, list[Any]] = {
 }
 # The cassettes that are not recorded yet: both, until the orchestrator records them
 # (`make record-whatsapp`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset({BURST, LIST_BOOKING})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 
