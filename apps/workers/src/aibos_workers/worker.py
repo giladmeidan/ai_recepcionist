@@ -57,7 +57,12 @@ from pydantic import ValidationError
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
-from aibos_workers.whatsapp import WHATSAPP_TURN, configure, handle_whatsapp_turn
+from aibos_workers.whatsapp import (
+    WHATSAPP_TURN,
+    configure,
+    handle_whatsapp_turn,
+    use_queue,
+)
 
 __all__ = [
     "DEFINITIONS",
@@ -315,6 +320,7 @@ async def _run(
         settings, definitions, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
+    use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         try:

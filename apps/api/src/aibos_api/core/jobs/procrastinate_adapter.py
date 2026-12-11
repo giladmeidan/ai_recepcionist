@@ -78,6 +78,7 @@ from aibos_api.core.jobs.port import (
     execute_job,
     should_retry,
     validate_enqueue,
+    validate_once,
 )
 from aibos_api.core.settings import Settings
 
@@ -291,6 +292,10 @@ class ProcrastinateJobQueue:
         self._enqueue_sql = text(
             f'select "{schema}".aibos_enqueue_v1(:task_name, cast(:payload as jsonb))'
         )
+        self._enqueue_once_sql = text(
+            f'select "{schema}".aibos_enqueue_v2(:task_name, cast(:payload as jsonb), '
+            ":lock, cast(:delay as double precision))"
+        )
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.
         self._connector: procrastinate.PsycopgConnector | None = None
         # The open pool's guard, kept so a refusal while running can be read (T053).
@@ -311,19 +316,56 @@ class ProcrastinateJobQueue:
         payload: P,
     ) -> JobId:
         stored = validate_enqueue(self._known, job, business_id, payload)
+        job_id = await self._run_enqueue(
+            session,
+            job,
+            business_id,
+            self._enqueue_sql,
+            {"task_name": job.name, "payload": json.dumps(stored[PAYLOAD_KEY])},
+        )
+        assert job_id is not None  # the plain function never answers NULL
+        return job_id
+
+    async def enqueue_once[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: UUID,
+        payload: P,
+        queueing_lock: str,
+        delay_seconds: float = 0.0,
+    ) -> JobId | None:
+        stored = validate_enqueue(self._known, job, business_id, payload)
+        validate_once(job, queueing_lock, delay_seconds)
+        return await self._run_enqueue(
+            session,
+            job,
+            business_id,
+            self._enqueue_once_sql,
+            {
+                "task_name": job.name,
+                "payload": json.dumps(stored[PAYLOAD_KEY]),
+                "lock": queueing_lock,
+                "delay": float(delay_seconds),
+            },
+        )
+
+    async def _run_enqueue(
+        self,
+        session: AsyncSession,
+        job: JobDefinition[Any],
+        business_id: UUID,
+        statement: Any,
+        parameters: dict[str, Any],
+    ) -> JobId | None:
         failure: DBAPIError | None = None
-        job_id = 0
+        job_id: int | None = None
         try:
             await _check_business_name(session, job, business_id)
             # A savepoint, so a refusal leaves the caller's transaction usable.
             async with session.begin_nested():
-                result = await session.execute(
-                    self._enqueue_sql,
-                    {
-                        "task_name": job.name,
-                        "payload": json.dumps(stored[PAYLOAD_KEY]),
-                    },
-                )
+                result = await session.execute(statement, parameters)
                 job_id = result.scalar_one()
         except DBAPIError as error:
             failure = error
@@ -342,7 +384,7 @@ class ProcrastinateJobQueue:
                 f"job {job.name!r}: the job queue could not take the job "
                 f"({type(failure.orig).__name__})"
             )
-        return JobId(job_id)
+        return None if job_id is None else JobId(job_id)
 
     # Worker side --------------------------------------------------------------
 

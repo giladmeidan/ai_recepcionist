@@ -557,12 +557,17 @@ class Play:
         async def calendar() -> CalendarPort | None:
             return self.calendar
 
+        async def never_waits(_seconds: float) -> None:
+            # With no quiet gap a turn never asks to be run again.
+            raise AssertionError("the eval's turn asked to wait")
+
         deps = TurnDeps(
             side=lambda: world.scope.side(world.business_id),
             messaging=self.port,
             llm=llm,
             calendar=calendar,
             clock=lambda: self.now,
+            defer=never_waits,
             quiet_gap_seconds=0.0,  # the burst is already one batch: no waiting here
             daily_cap_usd=Decimal(1000),  # the eval's own budget is the cap
         )

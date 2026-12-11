@@ -373,6 +373,12 @@ grant update (provider_message_id, delivery_status, delivery_status_at, delivery
   on public.channel_messages to aibos_job;
 grant update (phone, phone_verified) on public.contacts to aibos_job;
 
+-- Review fix S1: the same EXECUTE the job role already holds on `aibos_enqueue_v1`
+-- (`job_principal.sql` section 3), on the delayed, deduplicated variant the quiet gap uses
+-- (`..._procrastinate_enqueue_once.sql`). Nothing else is added to the job role.
+grant execute on function procrastinate.aibos_enqueue_v2(
+  text, jsonb, text, double precision) to aibos_job;
+
 -- Decision 7: the webhook's lookup. It returns an active connection's business and connection
 -- ids and nothing else.
 create function private.channel_connection_for_webhook(

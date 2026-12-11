@@ -15,7 +15,6 @@ session. THROWAWAY ONLY (`t315_*`)."""
 import asyncio
 import json
 import os
-import socket
 import time
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -92,39 +91,45 @@ def offering(text: str, choices: list[str]) -> Any:
     )
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
 class Worker:
     """What the worker process does for this business, as a task: run the WhatsApp turn
-    again and again (a turn with nothing unanswered is a no-op) with the simulator's
-    adapter, a clock that starts on Monday morning and runs in real time, and a quiet
-    gap short enough for a test."""
+    again and again (a turn with nothing unanswered is a no-op; a turn that wants to
+    wait is simply run again, which is what the queue's delay is) with the
+    simulator's adapter, a clock that starts on Monday morning and runs in real time,
+    and a quiet gap short enough for a test but twenty times the pause between a
+    burst's messages. The window listens on any free port (`port=0`) and tells the
+    worker which (`listening`).
+    """
 
-    def __init__(self, chat: Chat, port: int) -> None:
+    QUIET_GAP = 0.4
+
+    def __init__(self, chat: Chat) -> None:
         self.chat = chat
-        self.port = port
-        self.adapter = SimulatorMessaging(SECRET, port=port)
+        self.port = 0
+        self.adapter: SimulatorMessaging | None = None
         self.started = time.monotonic()
         self.errors: list[BaseException] = []
         self._stop = asyncio.Event()
+        self._ready = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+
+    def listening(self, port: int) -> None:
+        self.port = port
+        self.adapter = SimulatorMessaging(SECRET, port=port)
+        self._ready.set()
 
     def clock(self) -> Any:
         return MONDAY_MORNING + timedelta(seconds=time.monotonic() - self.started)
 
     async def _loop(self) -> None:
+        await self._ready.wait()
         while not self._stop.is_set():
             try:
                 await run_whatsapp_turn(
                     self.chat.deps(
                         messaging=self.adapter,
                         clock=self.clock,
-                        sleep=asyncio.sleep,
-                        quiet_gap_seconds=0.4,
+                        quiet_gap_seconds=self.QUIET_GAP,
                     ),
                     self.chat.business,
                     self.chat.payload(),
@@ -139,13 +144,14 @@ class Worker:
 
     async def __aexit__(self, *exc: object) -> None:
         self._stop.set()
+        self._ready.set()
         assert self._task is not None
         await self._task
 
 
 @pytest.fixture
 async def worker(chat: Chat) -> AsyncIterator[Worker]:
-    async with Worker(chat, free_port()) as running:
+    async with Worker(chat) as running:
         yield running
 
 
@@ -184,7 +190,8 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         user_id=USER_ID,
         script=script,
         html=page,
-        port=worker.port,
+        port=0,
+        on_listening=worker.listening,
         app_secret=SECRET,
         verify_token=TOKEN,
         clock=worker.clock,
@@ -192,8 +199,8 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
             status_gap=0.15,
             reply_timeout=20,
             settle=0.8,
-            silent_wait=2.5,
-            burst_gap=0.2,
+            silent_wait=1.5,
+            burst_gap=0.02,
         ),
     )
 
@@ -229,10 +236,9 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         chat.model.requests[6].messages[-1].content
     )
     assert "ראשונה\nשנייה" in str(chat.model.requests[7].messages[-1].content)
-    # The message older than the window was recorded, not answered.
-    # (this worker polls, so it may note the same skip more than once; a real job wakes
-    # once per delivery.)
-    assert set(chat.audited()) == {"window_closed"}
+    # The message older than the window was recorded once, not answered, though this
+    # worker polls and runs the turn many times after it.
+    assert chat.audited() == ["window_closed"]
     # Every reply she sent was answered with sent, delivered and read by the window.
     states = chat.table(
         "select distinct delivery_status from public.channel_messages where "
@@ -257,7 +263,7 @@ async def test_the_window_stops_and_says_what_to_start_when_the_api_is_not_there
             raise httpx.ConnectError("no api", request=request)
 
     shown: list[str] = []
-    options = sim.Options(business="A", port=free_port(), script=None)
+    options = sim.Options(business="A", port=0, script=None)
     with pytest.raises(sim.SimError, match="make start"):
         await sim.command(
             throwaway.settings,

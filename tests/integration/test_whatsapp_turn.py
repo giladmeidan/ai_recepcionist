@@ -18,7 +18,7 @@ booking tool; and the demo calendar shared by the API and the worker."""
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -95,7 +95,8 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 class Chat:
     """One business with a salon, a WhatsApp connection and (when asked) a contact, and
     everything the turn is handed: the job principal's scope, the fake port, a scripted
-    model, a clock that only a test moves and a sleep that moves the messages' ages."""
+    model, a clock that only a test moves and a `defer` that records how long the turn
+    asked to be scheduled again (nothing waits; `pass_time` is the queue's delay)."""
 
     def __init__(
         self,
@@ -136,7 +137,6 @@ class Chat:
         self.port = FakeMessaging()
         self.now = MONDAY_MORNING
         self.delays: list[float] = []
-        self.on_sleep: Callable[[], None] | None = None
         self.calendar: CalendarPort | None = FakeCalendar()
         self.count = 0
 
@@ -177,13 +177,11 @@ class Chat:
 
     # --- the turn ---
 
-    async def sleep(self, seconds: float) -> None:
+    async def defer(self, seconds: float) -> None:
         self.delays.append(seconds)
-        if self.on_sleep is not None:
-            hook, self.on_sleep = self.on_sleep, None
-            hook()
-        self.age_everything(seconds + 1)
-        await asyncio.sleep(0)
+
+    def pass_time(self, seconds: float) -> None:
+        self.age_everything(seconds)
 
     def deps(self, **changes: Any) -> TurnDeps:
         async def calendar() -> CalendarPort | None:
@@ -195,7 +193,7 @@ class Chat:
             "llm": self.model.runner(),
             "calendar": calendar,
             "clock": lambda: self.now,
-            "sleep": self.sleep,
+            "defer": self.defer,
         }
         return TurnDeps(**{**values, **changes})
 
@@ -208,6 +206,17 @@ class Chat:
         return await run_whatsapp_turn(
             self.deps(**changes), self.business, self.payload()
         )
+
+    async def run_through(self, **changes: Any) -> TurnReport:
+        """Run, and run again after each wait the turn asked for, as the queue would:
+        the time it asked for passes (a little more), until a run ends without one."""
+        report = await self.run(**changes)
+        for _ in range(60):
+            if report.deferred_seconds is None:
+                return report
+            self.pass_time(report.deferred_seconds + 0.2)
+            report = await self.run(**changes)
+        raise AssertionError("the turn kept asking to wait")
 
     # --- what happened ---
 
@@ -297,11 +306,17 @@ async def test_a_signed_message_becomes_a_job_then_one_reply_and_a_repeat_is_not
             "select args::text from procrastinate.procrastinate_jobs "
             "where task_name = 'channels.whatsapp_turn'"
         )
+        # One waiting job for the contact, a quiet gap from now, under its lock.
+        assert chat.table(
+            "select queueing_lock || '|' || (scheduled_at > now())::text "
+            "from procrastinate.procrastinate_jobs "
+            "where task_name = 'channels.whatsapp_turn'"
+        ) == [f"{chat.business}:whatsapp_turn:{chat.contact}|true"]
         payload = WhatsappTurnPayload.model_validate(json.loads(line)["payload"])
         assert payload.contact_id == chat.contact  # the identity found the contact
         chat.model.queue.append(said("תספורת אישה עולה 120 שקלים", outcome="answered"))
 
-        report = await chat.run()
+        report = await chat.run_through()  # the quiet gap passes, then she answers
 
         assert (report.turns, report.sent.sent) == (1, 1)
         assert chat.bodies() == ["תספורת אישה עולה 120 שקלים"]
@@ -371,16 +386,21 @@ async def test_she_waits_until_the_customer_is_quiet_and_takes_what_came_meanwhi
     chat: Chat,
 ) -> None:
     chat.inbound("היי", age=1.0)
-
-    def more() -> None:
-        chat.inbound("עוד דבר", age=0.0)
-
-    chat.on_sleep = more
     chat.model.queue.append(said("כן?"))
 
+    waiting = await chat.run()
+
+    # 3 seconds of quiet, 1 passed: she asks to be woken in 2, and has asked nothing.
+    assert waiting.deferred_seconds is not None
+    assert 1.9 < waiting.deferred_seconds <= 2.0 and chat.asked() == 0
+    chat.pass_time(1.0)
+    chat.inbound("עוד דבר", age=0.0)  # written while she waited
+    still = await chat.run()
+    assert still.deferred_seconds is not None and 0 < still.deferred_seconds <= 3.0
+    assert chat.asked() == 0
+    chat.pass_time(3.2)
     await chat.run()
 
-    assert chat.delays and 0 < chat.delays[0] <= 2.0  # 3 seconds of quiet, 1 passed
     assert chat.asked() == 1
     assert "היי\nעוד דבר" in str(chat.model.requests[0].messages[-1].content)
     assert chat.events() == ["1:customer_message", "1:reply"]
@@ -429,13 +449,14 @@ async def test_a_message_that_arrives_during_a_turn_is_answered_once_by_the_next
     await chat.model.entered.wait()
     chat.inbound("שאלה שנייה")
 
-    async def waiting(seconds: float) -> None:  # the second job's poll lets her finish
-        chat.model.hold = False
-        chat.model.release.set()
-        await asyncio.sleep(0.05)
-
-    second = await chat.run(sleep=waiting)
+    # The second job finds her turn running: it schedules itself and ends, no wait.
+    chat.pass_time(5.0)
+    waiting = await chat.run()
+    assert waiting.deferred_seconds == 3.0 and waiting.turns == 0
+    chat.model.hold = False
+    chat.model.release.set()
     await first
+    second = await chat.run()
 
     assert chat.asked() == 2
     assert "שאלה ראשונה" in str(chat.model.requests[0].messages[-1].content)
@@ -484,7 +505,34 @@ async def test_a_message_older_than_a_day_is_stored_and_not_answered_and_it_is_r
     report = await chat.run()
     assert report.turns == 0 and chat.asked() == 0 and chat.port.sent == []
     assert chat.audited() == ["window_closed"]
-    assert chat.chats() == []  # no chat was started for it
+    # It is TAKEN, once: later jobs find nothing, so nothing is recorded again.
+    for _ in range(3):
+        await chat.run()
+    assert chat.audited() == ["window_closed"]
+    assert chat.events() == ["1:customer_message", "1:turn_failed"]
+    assert chat.asked() == 0 and chat.port.sent == [] and chat.outbound() == []
+
+
+async def test_a_late_message_is_taken_by_the_turn_of_the_fresh_one_after_it(
+    chat: Chat,
+) -> None:
+    late = chat.inbound("ישנה", sent_ago=3 * 24 * 3600, age=60)
+    chat.inbound("חדשה", sent_ago=30, age=30)
+    chat.model.queue.append(said("שלום"))
+    await chat.run()
+    await chat.run()
+    assert chat.audited() == ["window_closed"]
+    assert chat.asked() == 1
+    last = str(chat.model.requests[0].messages[-1].content)
+    assert "חדשה" in last and "ישנה" not in last  # never read
+    assert chat.events() == ["1:customer_message", "1:reply"]
+    assert (
+        chat.number(
+            "select count(*) from public.conversation_events where kind = "
+            f"'customer_message' and payload -> 'sources' @> to_jsonb('{late}'::text)"
+        )
+        == 1
+    )
 
 
 async def test_a_reply_that_finishes_after_the_window_closed_is_not_sent(

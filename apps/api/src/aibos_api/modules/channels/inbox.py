@@ -5,7 +5,12 @@ UNANSWERED is derived, never marked: no UPDATE of an inbound row exists (ADR-032
 decision 3). A message is answered when the first event of one of the contact's turns
 (`customer_message`) lists its provider id in `sources`, whether the turn then replied
 or failed: a turn that has taken a message has dealt with it, and a failure is answered
-by its fixed apology, never by asking again. Only the last 30 days are looked at.
+by its fixed apology, never by asking again. TWO exceptions, both turns that stored no
+answer and said nothing: a turn that ended `interrupted` (a crash, a restart: nobody
+answered, and the customer must not be left waiting, so the next turn takes its messages
+again), unless it is the record of messages that arrived after the 24-hour window, which
+ended `interrupted` with `skipped` set on purpose (they are taken, once). Only the last
+30 days are looked at.
 
 THE FOLD. Everything unanswered (voice notes and pictures included, they are only
 counted) becomes one text in the order the customer SENT it (the provider's
@@ -77,7 +82,12 @@ async def read_unanswered(
             "on v.business_id = e.business_id and v.id = e.conversation_id "
             "where e.business_id = m.business_id and v.contact_id = m.contact_id "
             "and e.kind = 'customer_message' "
-            "and (e.payload -> 'sources') @> to_jsonb(m.provider_message_id)) "
+            "and (e.payload -> 'sources') @> to_jsonb(m.provider_message_id) "
+            "and not exists (select 1 from public.conversation_events x "
+            "where x.business_id = e.business_id "
+            "and x.conversation_id = e.conversation_id and x.turn = e.turn "
+            "and x.kind = 'turn_failed' and x.payload ->> 'code' = 'interrupted' "
+            "and x.payload ->> 'skipped' is null)) "
             "order by m.provider_timestamp, m.received_at, m.provider_message_id"
         ),
         {"b": business_id, "c": contact_id, "days": LOOK_BACK_DAYS},

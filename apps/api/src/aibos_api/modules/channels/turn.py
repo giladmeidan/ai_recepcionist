@@ -6,24 +6,35 @@ only builds the deps.
 
 THE ROUND. For the contact the job names, until nothing is left (at most `MAX_ROUNDS`):
 
-1. wait out the QUIET GAP: a reply starts when the customer has been quiet for
-   `quiet_gap_seconds` (3), by the database's clock, so a burst is one turn;
-2. CLAIM, in ONE transaction that holds the CONTACT's lock: read what is unanswered
-   (`inbox`), start or continue the chat, fold the messages into one text, apply the
-   guards and write the turn's first event, with the folded provider ids in it. The lock
-   is what makes two jobs for one contact take turns: the second finds nothing left. A
-   chat that is answering (ADR-023's open-turn rule) is waited for, polled, up to
-   `wait_for_turn_seconds`; a message that arrives during a turn is therefore taken by
-   the next one, never lost and never taken twice;
-3. ask the model (`receptionist.finish_turn`, as the job principal, no transaction open
+1. CLAIM, in ONE transaction that holds the CONTACT's lock (the webhook takes the same
+   lock before it wakes the contact, so a message and its wake-up are never apart):
+   - a chat whose last turn is still running (ADR-023's open-turn rule) is WAITED FOR; a
+     dead one is closed as `interrupted`, which hands its messages back;
+   - read what is unanswered (`inbox`); nothing: done;
+   - the QUIET GAP: a reply starts when the customer has been quiet for
+     `quiet_gap_seconds` (3), by the database's clock, so a burst is one turn; one who
+     goes on writing is answered after `max_quiet_seconds` (20) all the same;
+   - start or continue the chat, fold the messages into one text, apply the guards and
+     write the turn's first event, with the folded provider ids in it. The lock is what
+     makes two jobs for one contact take turns: the second finds nothing left.
+   A WAIT (the quiet gap, a running turn) NEVER SLEEPS in the job: the worker is one
+   process for every business, so the job schedules ITSELF again after the wait
+   (`deps.defer`, one waiting job per contact, `JobQueuePort.enqueue_once`) and ends. A
+   message that arrives during a turn is therefore taken by the next one, never lost and
+   never taken twice;
+2. ask the model (`receptionist.finish_turn`, as the job principal, no transaction open
    while it works) or, for the guards below, write the ending directly;
-4. DELIVER (`deliver_turn`): render what the turn stored and send it, at most once
+3. DELIVER (`deliver_turn`): render what the turn stored and send it, at most once
    (`outbox`).
+After `MAX_ROUNDS` turns in one job the job schedules itself again at once, so one
+chatty customer never keeps the worker from another business.
 
 THE GUARDS, in the order they apply, each leaving a record:
-- the 24-hour window: nothing is answered when the newest message is older than the
-  window (a 7-day retry), and nothing is SENT when the turn finishes past it: an audit
-  event with a code, no model call (the first) and no message (the second);
+- the 24-hour window: a message older than the window (a 7-day retry) is not answered
+  and no model is asked: it is TAKEN ONCE, listed in the `sources` of the turn that
+  finds it (or, when nothing else is waiting, of a closed record), with one audit event
+  with a code; and nothing is SENT when a turn finishes past the window: an audit
+  event, no message;
 - the daily spend cap (Q2): the business's WhatsApp turns of the last 24 hours have cost
   `daily_cap_usd`: no model call; the turn is written closed (`budget_exhausted`) and
   the fixed "not available" line goes out once per chat per day;
@@ -40,9 +51,12 @@ A LOST SEND IS RECOVERED, A SENT ONE NEVER REPEATED: delivery is a pure function
 the turn stored, and each part has its own row first, so running it again sends only the
 parts that never had a row. The recovery of a turn whose process died between the ending
 and the send is the same call at the start of the next job (`recover`), for a turn that
-ended over a minute ago. Nothing here logs a message's text, a name or a number."""
+ended over `RECOVER_AFTER_SECONDS` ago: the job's own retry waits longer than that
+(`jobs.py`), so a crash between the ending and the send is repaired by the retry. A
+stored reply is sent late only while it is still the last word: when the customer has
+written since, the new answer replaces it. Nothing here logs a message's text, a name or
+a number."""
 
-import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -55,7 +69,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
-from aibos_api.core.jobs.port import JobError, SideScope
+from aibos_api.core.jobs.port import SideScope
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.channels.inbox import (
     PreviousOptions,
@@ -64,7 +78,7 @@ from aibos_api.modules.channels.inbox import (
     read_unanswered,
     taken_ids,
 )
-from aibos_api.modules.channels.jobs import WhatsappTurnPayload
+from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS, WhatsappTurnPayload
 from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
 from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
 from aibos_api.modules.channels.render import (
@@ -84,6 +98,7 @@ from aibos_api.modules.receptionist import (
     finish_turn,
     latest_contact_chat,
     read_events,
+    settle_open_turn,
     start_contact_conversation,
     turn_views,
     write_closed_turn,
@@ -100,10 +115,11 @@ from aibos_api.modules.receptionist.models import MAX_TURNS, TextPart
 
 __all__ = [
     "MAX_ROUNDS",
+    "RECOVER_AFTER_SECONDS",
     "SOURCES_PER_TURN",
     "TurnDeps",
     "TurnReport",
-    "TurnStillRunning",
+    "burst_ages",
     "cap_reached",
     "chat_reusable",
     "run_whatsapp_turn",
@@ -120,36 +136,32 @@ IDLE_SECONDS: Final = 24 * 3600.0
 # practice 60).
 MAX_ROUNDS: Final = 5
 SOURCES_PER_TURN: Final = 100
-# A turn that ended less than this long ago may still be sending: not recovered yet.
-RECOVER_AFTER_SECONDS: Final = 60.0
-MAX_QUIET_CHECKS: Final = 10
+# `RECOVER_AFTER_SECONDS` (`jobs.py`): a turn that ended less ago may still be sending.
+# A messaging adapter's own timeout must stay under it; the job's retry waits over it.
 _KEY_NAMESPACE: Final = uuid.UUID("7d2c1a5e-4b3f-4f0e-9a1c-2b6e5d8f9a10")
 
 type Clock = Callable[[], datetime]
-type Sleep = Callable[[float], Awaitable[None]]
-
-
-class TurnStillRunning(JobError):
-    """The chat's turn did not finish in `wait_for_turn_seconds`: the job is retried."""
+# Schedule this contact's turn job again after that many seconds (and end this one).
+type Defer = Callable[[float], Awaitable[None]]
 
 
 @dataclass(frozen=True)
 class TurnDeps:
     """Everything a turn needs from outside. `side` opens a short transaction of the job
     principal for the one business; `calendar` gives this business's calendar (or none)
-    when asked, once per turn."""
+    when asked, once per turn; `defer` schedules the contact's turn job again."""
 
     side: SideScope
     messaging: MessagingPort
     llm: SinkBinder | None
     calendar: Callable[[], Awaitable[CalendarPort | None]]
     clock: Clock
-    sleep: Sleep = asyncio.sleep
+    defer: Defer
     quiet_gap_seconds: float = 3.0
+    max_quiet_seconds: float = 20.0
     daily_cap_usd: Decimal = Decimal("1.00")
     turn_deadline_seconds: float = 90.0
-    wait_for_turn_seconds: float = 150.0
-    poll_seconds: float = 2.0
+    poll_seconds: float = 3.0
 
 
 @dataclass
@@ -159,6 +171,7 @@ class TurnReport:
     turns: int = 0
     closed_turns: int = 0
     skipped: int = 0
+    deferred_seconds: float | None = None  # the job scheduled itself again, after this
     sent: SendReport = field(default_factory=SendReport)
 
 
@@ -171,6 +184,14 @@ class _Claim:
     destination: Destination
     begun: BegunTurn | None
     extra_text: str | None
+    silent: bool = False  # a record only: nothing to send
+
+
+@dataclass(frozen=True)
+class _Wait:
+    """Nothing to do yet: the customer is still writing, or the chat's turn runs."""
+
+    seconds: float
 
 
 # --- the job -----------------------------------------------------------------------
@@ -182,17 +203,23 @@ async def run_whatsapp_turn(
     report = TurnReport()
     await recover(deps, business_id, payload, report)
     for _ in range(MAX_ROUNDS):
-        if not await _quiet(deps, business_id, payload.contact_id):
-            break
-        claim = await _claim_waiting(deps, business_id, payload)
+        claim = await _claim(deps, business_id, payload)
         if claim is None:
-            break
+            return report
+        if isinstance(claim, _Wait):
+            report.deferred_seconds = claim.seconds
+            await deps.defer(claim.seconds)
+            return report
         if claim.begun is not None:
             report.turns += 1
             await _ask(deps, claim)
         else:
             report.closed_turns += 1
-        _add(report.sent, await deliver_turn(deps, claim.destination, report))
+        if not claim.silent:
+            _add(report.sent, await deliver_turn(deps, claim.destination, report))
+    # Rounds used up: whatever is left is the next job's, so others get the worker.
+    report.deferred_seconds = 0.0
+    await deps.defer(0.0)
     return report
 
 
@@ -201,38 +228,6 @@ def _add(total: SendReport, more: SendReport) -> None:
     total.failed += more.failed
     total.unknown += more.unknown
     total.skipped += more.skipped
-
-
-async def _quiet(deps: TurnDeps, business_id: uuid.UUID, contact: uuid.UUID) -> bool:
-    """Wait until the newest unanswered message is `quiet_gap_seconds` old; False when
-    there is nothing unanswered. Bounded: a customer who types for ever is answered
-    after `MAX_QUIET_CHECKS` waits."""
-    for _ in range(MAX_QUIET_CHECKS):
-        async with deps.side() as session:
-            pending = await read_unanswered(session, business_id, contact)
-        if not pending:
-            return False
-        newest = min(m.age_seconds for m in pending)
-        if newest >= deps.quiet_gap_seconds:
-            return True
-        await deps.sleep(deps.quiet_gap_seconds - newest)
-    return True
-
-
-async def _claim_waiting(
-    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
-) -> _Claim | None:
-    waited = 0.0
-    while True:
-        try:
-            return await _claim(deps, business_id, payload)
-        except AppError as error:
-            if error.code != ErrorCode.TURN_IN_PROGRESS:
-                raise
-        if waited >= deps.wait_for_turn_seconds:
-            raise TurnStillRunning("the chat's turn is still running")
-        await deps.sleep(deps.poll_seconds)
-        waited += deps.poll_seconds
 
 
 # --- the claim ---------------------------------------------------------------------
@@ -276,13 +271,29 @@ def chat_reusable(chat: ContactChat | None) -> bool:
     )
 
 
+def burst_ages(ages: list[float], gap: float) -> tuple[float, float]:
+    """(how long since the newest message, how long since the burst began), from the
+    messages' ages in seconds. A burst is a run of messages no further apart than `gap`,
+    ending at the newest: older messages (kept while no version was live, say) are not
+    part of what the customer is writing now."""
+    ordered = sorted(ages)
+    start = ordered[0]
+    for age in ordered[1:]:
+        if age - start > gap:
+            break
+        start = age
+    return ordered[0], start
+
+
 def cap_reached(spent: Decimal, cap: Decimal) -> bool:
     return spent >= cap
 
 
-def _key(conversation: uuid.UUID, sources: tuple[str, ...]) -> uuid.UUID:
-    """The turn's idempotency key, made from the folded messages' provider ids."""
-    return uuid.uuid5(_KEY_NAMESPACE, f"{conversation}|" + "|".join(sources))
+def _key(conversation: uuid.UUID, turn: int, sources: tuple[str, ...]) -> uuid.UUID:
+    """The turn's idempotency key, made from the turn's number and the folded messages'
+    provider ids. The number is there because the same messages can be taken again by a
+    LATER turn (the first one ended `interrupted`) and must not find that turn's key."""
+    return uuid.uuid5(_KEY_NAMESPACE, f"{conversation}|{turn}|" + "|".join(sources))
 
 
 async def _skip(session: AsyncSession, business_id: uuid.UUID, reason: str) -> None:
@@ -318,13 +329,14 @@ def _chat_texts(rows: list[EventRow]) -> list[str]:
     return [
         str(r.payload["text"])
         for r in rows
-        if r.kind == "customer_message" and r.payload["text"] != texts.NON_TEXT_MARKER
+        if r.kind == "customer_message"
+        and r.payload["text"] not in (texts.NON_TEXT_MARKER, texts.WINDOW_CLOSED_MARKER)
     ]
 
 
 async def _claim(
     deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
-) -> _Claim | None:
+) -> _Claim | _Wait | None:
     caps = deps.messaging.capabilities
     async with deps.side() as session:
         await session.execute(
@@ -346,19 +358,30 @@ async def _claim(
         ).first()
         if row is None or row.status != "active":
             return None
-        pending = await read_unanswered(session, business_id, payload.contact_id)
-        if not pending:
-            return None
-        now = deps.clock()
-        fresh = [m for m in pending if window_open(now, m.at)]
-        if not fresh:
-            await _skip(session, business_id, "window_closed")
-            return None
-        batch = fresh[:SOURCES_PER_TURN]
-
         chat = await latest_contact_chat(
             session, business_id, payload.contact_id, CHANNEL
         )
+        if chat is not None and await settle_open_turn(
+            session, business_id, chat.conversation_id
+        ):
+            return _Wait(deps.poll_seconds)  # her last turn is still running
+        pending = await read_unanswered(session, business_id, payload.contact_id)
+        if not pending:
+            return None
+        newest, burst = burst_ages(
+            [m.age_seconds for m in pending], deps.quiet_gap_seconds
+        )
+        if newest < deps.quiet_gap_seconds and burst < deps.max_quiet_seconds:
+            return _Wait(deps.quiet_gap_seconds - newest)  # still writing
+        now = deps.clock()
+        fresh = [m for m in pending if window_open(now, m.at)]
+        stale = [m for m in pending if not window_open(now, m.at)]
+        batch = fresh[:SOURCES_PER_TURN]
+        # Messages past the window are taken (once, by this turn) and never read.
+        late = tuple(
+            m.provider_message_id for m in stale[: SOURCES_PER_TURN - len(batch)]
+        )
+
         rows: list[EventRow] = []
         if chat is not None and chat_reusable(chat):
             conversation = chat.conversation_id
@@ -370,8 +393,12 @@ async def _claim(
             if started is None:  # no live version: stored, not answered
                 return None
             conversation = started.conversation_id
+        if late:
+            await _skip(session, business_id, "window_closed")
 
         folded = fold(batch, _previous_options(rows, caps))
+        sources = (*late, *folded.sources)
+        turn_number = (rows[-1].turn if rows else 0) + 1
         destination = Destination(
             business_id=business_id,
             connection_id=payload.connection_id,
@@ -387,23 +414,35 @@ async def _claim(
         language_texts = [*_chat_texts(rows), folded.text]
 
         async def closed(
-            text_: str, kind: str, ending: dict[str, object]
+            text_: str,
+            kind: str,
+            ending: dict[str, object],
+            *,
+            silent: bool = False,
         ) -> _Claim | None:
             inbound = Inbound(
                 conversation_id=conversation,
                 channel=CHANNEL,
-                message_key=_key(conversation, folded.sources),
+                message_key=_key(conversation, turn_number, sources),
                 text=text_,
                 contact=contact,
-                sources=folded.sources,
+                sources=sources,
             )
             begun = await write_closed_turn(
                 session, business_id, conversation, inbound, kind, ending
             )
             if begun is None:
                 return None
-            return _Claim(_with_turn(destination, begun.turn), None, None)
+            return _Claim(_with_turn(destination, begun.turn), None, None, silent)
 
+        if not batch:
+            # Only messages past the window: a record that they were taken, no answer.
+            return await closed(
+                texts.WINDOW_CLOSED_MARKER,
+                "turn_failed",
+                {"code": "interrupted", "skipped": "window_closed"},
+                silent=True,
+            )
         if not folded.text:
             # Nothing a model can read: one fixed line, no model call.
             line = texts.fixed(texts.NON_TEXT, language_texts)
@@ -434,12 +473,19 @@ async def _claim(
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
-            message_key=_key(conversation, folded.sources),
+            message_key=_key(conversation, turn_number, sources),
             text=folded.text,
             contact=contact,
-            sources=folded.sources,
+            sources=sources,
         )
-        begun = await begin_turn_as_job(session, business_id, inbound)
+        try:
+            begun = await begin_turn_as_job(session, business_id, inbound)
+        except AppError as error:
+            if error.code != ErrorCode.TURN_IN_PROGRESS:
+                raise
+            # Not reachable under the contact's lock, unless a writer outside it (the
+            # same chat from another door) holds the turn: wait like for a running one.
+            return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
         return _Claim(_with_turn(destination, begun.turn), begun, extra)
 
@@ -559,7 +605,9 @@ async def recover(
 ) -> None:
     """Send what the contact's newest chat's last turn stored and never sent (the
     process died between the ending and the send). Parts that have a row are never
-    sent again."""
+    sent again. Only while that reply is still the last word: when the customer has
+    written since (something is unanswered), the answer to that replaces it and the old
+    one is not sent ahead of it."""
     async with deps.side() as session:
         chat = await latest_contact_chat(
             session, business_id, payload.contact_id, CHANNEL
@@ -577,7 +625,10 @@ async def recover(
                 },
             )
         ).first()
-    if not rows or row is None or row.status != "active":
+        superseded = bool(
+            await read_unanswered(session, business_id, payload.contact_id)
+        )
+    if not rows or row is None or row.status != "active" or superseded:
         return
     destination = Destination(
         business_id,

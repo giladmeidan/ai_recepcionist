@@ -607,6 +607,40 @@ async def latest_contact_chat(
     return None if row is None else ContactChat(row.id, row.turns, row.idle)
 
 
+async def settle_open_turn(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    stale_seconds: float = STALE_TURN_SECONDS,
+) -> bool:
+    """The open-turn rule (ADR-023 decision 4) for a caller that must not raise: True
+    when the chat's last turn is still running (no ending, younger than `stale_seconds`:
+    wait for it), False when there is none, or when it was dead and is now closed as
+    `interrupted` (a crash, a restart). Under the conversation's lock."""
+    await lock_conversation(session, conversation_id)
+    rows = await read_events(session, business_id, conversation_id)
+    if not rows:
+        return False
+    last_turn = rows[-1].turn
+    if ending_of(rows, last_turn) is not None:
+        return False
+    message = message_of(rows, last_turn)
+    assert message is not None
+    if message.age_seconds < stale_seconds:
+        return True
+    await write_event(
+        session,
+        business_id,
+        conversation_id,
+        seq=rows[-1].seq + 1,
+        turn=last_turn,
+        kind="turn_failed",
+        payload={"code": "interrupted"},
+    )
+    return False
+
+
 async def write_closed_turn(
     session: AsyncSession,
     business_id: uuid.UUID,

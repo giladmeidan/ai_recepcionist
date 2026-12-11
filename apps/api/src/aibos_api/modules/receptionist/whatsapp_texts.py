@@ -53,6 +53,11 @@ CHOOSE: Final = {"he": "אפשר לבחור:", "en": "You can choose:"}
 # that was not text, so the next turn's history reads true.
 NON_TEXT_MARKER: Final = "[The customer sent a message that is not text.]"
 
+# The same, for messages that arrived after the provider's 24-hour window closed.
+WINDOW_CLOSED_MARKER: Final = (
+    "[The customer's message arrived after the window closed.]"
+)
+
 _CODES = ("he", "en")
 
 

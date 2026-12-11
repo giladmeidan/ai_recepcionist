@@ -156,7 +156,12 @@ async def receive_whatsapp_webhook(request: Request) -> WebhookAck:
     if door is None or queue is None:
         raise AppError(ErrorCode.UNAVAILABLE, 503, "The channel is not available.")
     try:
-        outcome = await handle_body(door, queue, body)
+        outcome = await handle_body(
+            door,
+            queue,
+            body,
+            wake_delay_seconds=settings.whatsapp_quiet_gap_seconds,
+        )
     except JobQueueUnavailable:
         raise AppError(
             ErrorCode.UNAVAILABLE, 503, "The job queue is unavailable."

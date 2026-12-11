@@ -11,6 +11,9 @@ settings it loaded; a handler never reads settings itself):
 - the business calendars, the SAME local demo calendar the API has when `CALENDAR_DEMO`
   is on (`demo_directory`), so a slot booked here is busy in the playground and the
   reverse (each read takes in the `bookings` rows, `FollowingCalendar`);
+- the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
+  that must wait (the quiet gap, a running turn) schedules ITSELF again through it
+  instead of sleeping, because the worker is one process for every business;
 - the messaging port: the simulator's (`WHATSAPP_SIM=1`, local only; `make start`) or,
   from T318, Meta's, plugged in here by `worker.py`. With none, the job fails
   permanently BEFORE it claims anything, so the customer's messages stay unanswered and
@@ -23,16 +26,16 @@ tool call and each event is written in a side transaction of the job
 (`JobContext.side_transaction`): the attempt's own transaction stays idle while the
 model works and is never held by it."""
 
-import asyncio
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from aibos_api.core.jobs.port import JobContext, PermanentJobError
+from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import WHATSAPP_TURN, MessagingPort, WhatsappTurnPayload
+from aibos_api.modules.channels.jobs import turn_lock_name
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
 from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
@@ -45,6 +48,7 @@ __all__ = [
     "WhatsappConfig",
     "configure",
     "handle_whatsapp_turn",
+    "use_queue",
 ]
 
 _NO_ADAPTER = (
@@ -64,6 +68,7 @@ class WhatsappConfig:
     calendars: CalendarDirectory
     messaging: MessagingPort | None
     clock: Callable[[], datetime] = _utc_now
+    queue: JobQueuePort | None = None
 
 
 _config: list[WhatsappConfig] = []
@@ -84,15 +89,34 @@ def configure(
     return made
 
 
+def use_queue(queue: JobQueuePort) -> None:
+    """The queue the process runs jobs from, so a turn can schedule itself again."""
+    if _config:
+        _config[0] = replace(_config[0], queue=queue)
+
+
 async def handle_whatsapp_turn(
     context: JobContext, payload: WhatsappTurnPayload
 ) -> None:
     if not _config:
         raise PermanentJobError(_NO_ADAPTER)
     config = _config[0]
-    if config.messaging is None:
+    if config.messaging is None or config.queue is None:
         raise PermanentJobError(_NO_ADAPTER)
+    queue = config.queue
     business_id: uuid.UUID = context.business_id
+
+    async def defer(seconds: float) -> None:
+        # The same lock the webhook uses: a message that comes meanwhile joins this job.
+        async with context.side_transaction() as session:
+            await queue.enqueue_once(
+                session,
+                WHATSAPP_TURN,
+                business_id=business_id,
+                payload=payload,
+                queueing_lock=turn_lock_name(payload.contact_id),
+                delay_seconds=seconds,
+            )
 
     async def calendar() -> CalendarPort | None:
         async def load() -> list[CalendarEvent]:
@@ -107,7 +131,7 @@ async def handle_whatsapp_turn(
         llm=process_llm(),
         calendar=calendar,
         clock=config.clock,
-        sleep=asyncio.sleep,
+        defer=defer,
         quiet_gap_seconds=config.quiet_gap_seconds,
         daily_cap_usd=config.daily_cap_usd,
     )

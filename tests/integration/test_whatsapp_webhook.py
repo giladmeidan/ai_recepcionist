@@ -249,12 +249,49 @@ async def test_a_burst_in_one_body_is_three_rows_and_one_job_and_one_by_one_thre
     await rig.post(sender.deliver(*burst))
     assert len(rig.rows(rig.world.a, "id")) == 3
     assert len(rig.jobs()) == 1
-    # Delivered one by one, each wakes the handler; the handler answers once (step 4).
+    # Delivered one by one, each finds the job that is already waiting for this
+    # customer and joins it: the one job reads all five when it runs.
     more = sender.burst(["ב", "ג"])
     for update in more:
         await rig.post(sender.deliver(update))
     assert len(rig.rows(rig.world.a, "id")) == 5
-    assert len(rig.jobs()) == 3
+    assert len(rig.jobs()) == 1
+
+
+async def test_a_customer_who_writes_every_two_seconds_has_one_waiting_job_only(
+    rig: Rig,
+) -> None:
+    sender = rig.sender()
+    for number in range(30):
+        await rig.post(sender.deliver(sender.text(f"הודעה {number}")))
+    assert len(rig.rows(rig.world.a, "id")) == 30
+    assert len(rig.jobs()) == 1  # one waiting job for the contact, not thirty
+    # The job is fetched (running): the next message must wake a NEW one, or the
+    # message the running job has already looked past would be lost.
+    rig.world.target.sql(
+        "update procrastinate.procrastinate_jobs set status = 'doing' "
+        "where task_name = 'channels.whatsapp_turn'"
+    )
+    await rig.post(sender.deliver(sender.text("אחרונה")))
+    await rig.post(sender.deliver(sender.text("עוד אחת")))
+    assert len(rig.jobs()) == 2
+
+
+async def test_two_customers_have_each_their_own_waiting_job_under_their_business(
+    rig: Rig,
+) -> None:
+    first = rig.sender(customer=Customer("IL.1111", None))
+    second = rig.sender(customer=Customer("IL.2222", None), id_prefix="wamid.second")
+    await rig.post(first.deliver(first.text("היי")))
+    await rig.post(second.deliver(second.text("היי")))
+    await rig.post(first.deliver(first.text("עוד")))
+    assert len(rig.jobs()) == 2
+    locks = rig.world.target.sql(
+        "select queueing_lock from procrastinate.procrastinate_jobs "
+        "where task_name = 'channels.whatsapp_turn'"
+    )
+    # The business id is in front of the lock: another business cannot block it.
+    assert all(lock.startswith(f"{rig.world.a}:whatsapp_turn:") for lock in locks)
 
 
 async def test_two_messages_swapped_in_delivery_are_stored_with_their_sent_times(
@@ -527,6 +564,18 @@ class RefusingQueue:
         business_id: uuid.UUID,
         payload: P,
     ) -> JobId:
+        raise JobQueueUnavailable("the queue is down")
+
+    async def enqueue_once[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: uuid.UUID,
+        payload: P,
+        queueing_lock: str,
+        delay_seconds: float = 0.0,
+    ) -> JobId | None:
         raise JobQueueUnavailable("the queue is down")
 
 

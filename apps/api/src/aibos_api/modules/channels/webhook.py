@@ -7,9 +7,19 @@ checked, and for each business number in it, in order:
    connection is skipped: nothing is stored for it and the answer is still 200 (a
    refusal would be retried for a week);
 2. opens ONE transaction as the job principal of that business and, in it, stores each
-   message once, moves each status forward, and queues one `channels.whatsapp_turn` per
-   contact that now has something to answer. The stored rows and the queued jobs commit
-   together, or neither does.
+   message once, moves each status forward, and wakes each contact that now has
+   something to answer: ONE `channels.whatsapp_turn` per contact, delayed by the quiet
+   gap, and at most one WAITING per contact (a queueing lock, so a customer who writes
+   every two seconds never piles up jobs: the waiting one reads everything when it
+   runs). The stored rows and the queued jobs commit together, or neither does.
+
+   THE WAKE-UP RACE. A message that finds a waiting job relies on it to read the
+   message. The job reads under the CONTACT's advisory lock (`turn._claim`); this
+   transaction takes the same lock, in the contact's id order so two bodies cannot
+   deadlock, before it asks for the job and keeps it until it commits. So a job that
+   started before the lock is already running (it no longer holds the queueing lock, and
+   this transaction queues a new one), and a job that starts after waits for the commit
+   and reads the message.
 
 One transaction per number, not per body: a body can name several businesses, and a
 business's transaction must never hold another's write (ADR-032 decision 2). If a later
@@ -23,10 +33,16 @@ caller logs the counts of `Outcome` only."""
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import text
+
 from aibos_api.core.jobs.port import JobQueuePort
 from aibos_api.modules.channels.connections import SIMULATED_PROVIDER
 from aibos_api.modules.channels.door import WebhookDoor
-from aibos_api.modules.channels.jobs import WHATSAPP_TURN, WhatsappTurnPayload
+from aibos_api.modules.channels.jobs import (
+    WHATSAPP_TURN,
+    WhatsappTurnPayload,
+    turn_lock_name,
+)
 from aibos_api.modules.channels.store import apply_status, store_message
 from aibos_api.modules.channels.updates import (
     HANDLED_FIXED_REPLY,
@@ -53,6 +69,7 @@ class Outcome:
     duplicates: int = 0
     statuses_moved: int = 0
     turns_queued: int = 0
+    turns_joined: int = 0  # woke a job that was already waiting
 
     def add(self, other: "Outcome") -> None:
         self.numbers += other.numbers
@@ -61,6 +78,7 @@ class Outcome:
         self.duplicates += other.duplicates
         self.statuses_moved += other.statuses_moved
         self.turns_queued += other.turns_queued
+        self.turns_joined += other.turns_joined
 
 
 async def handle_body(
@@ -69,15 +87,22 @@ async def handle_body(
     body: object,
     *,
     provider: str = PROVIDER,
+    wake_delay_seconds: float = 3.0,
 ) -> Outcome:
     total = Outcome()
     for batch in parse_body(body):
-        total.add(await _handle_number(door, queue, batch, provider))
+        total.add(
+            await _handle_number(door, queue, batch, provider, wake_delay_seconds)
+        )
     return total
 
 
 async def _handle_number(
-    door: WebhookDoor, queue: JobQueuePort, batch: NumberBatch, provider: str
+    door: WebhookDoor,
+    queue: JobQueuePort,
+    batch: NumberBatch,
+    provider: str,
+    wake_delay_seconds: float,
 ) -> Outcome:
     outcome = Outcome(numbers=1)
     ref = await door.connection_for(provider, batch.phone_number_id)
@@ -100,14 +125,26 @@ async def _handle_number(
         for status in batch.statuses:
             if await apply_status(session, ref.business_id, status):
                 outcome.statuses_moved += 1
-        for contact_id in to_wake:
-            await queue.enqueue(
+        for contact_id in sorted(to_wake, key=str):
+            await session.execute(
+                text(
+                    "select pg_advisory_xact_lock(hashtext('channels.contact'), "
+                    "hashtext(:c))"
+                ),
+                {"c": str(contact_id)},
+            )
+            queued = await queue.enqueue_once(
                 session,
                 WHATSAPP_TURN,
                 business_id=ref.business_id,
                 payload=WhatsappTurnPayload(
                     contact_id=contact_id, connection_id=ref.connection_id
                 ),
+                queueing_lock=turn_lock_name(contact_id),
+                delay_seconds=wake_delay_seconds,
             )
-            outcome.turns_queued += 1
+            if queued is None:
+                outcome.turns_joined += 1
+            else:
+                outcome.turns_queued += 1
     return outcome

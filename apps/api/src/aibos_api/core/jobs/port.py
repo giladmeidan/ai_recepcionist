@@ -189,6 +189,48 @@ class JobQueuePort(Protocol):
         """
         ...
 
+    async def enqueue_once[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: UUID,
+        payload: P,
+        queueing_lock: str,
+        delay_seconds: float = 0.0,
+    ) -> JobId | None:
+        """`enqueue`, but at most one waiting job holds `queueing_lock` (per business: a
+        lock never reaches another business's job), and the job is not run before
+        `delay_seconds` have passed on the DATABASE's clock. None, and nothing written,
+        when a waiting job already holds the lock: that job will do the work (a handler
+        must therefore read what is to be done when it runs, not take it from its
+        payload). A job that is running does not hold the lock. Same errors as
+        `enqueue`; `JobRejected` too for a lock over 128 characters or a delay outside
+        0 to 86400 seconds.
+        """
+        ...
+
+
+MAX_QUEUEING_LOCK = 128
+MAX_DELAY_SECONDS = 86400.0
+
+
+def validate_once(
+    job: JobDefinition[Any], queueing_lock: object, delay: object
+) -> None:
+    """The extra checks of `enqueue_once`, shared by both queues."""
+    if (
+        not isinstance(queueing_lock, str)
+        or not 1 <= len(queueing_lock) <= MAX_QUEUEING_LOCK
+    ):
+        raise JobRejected(f"job {job.name!r}: the queueing lock is not valid")
+    if (
+        isinstance(delay, bool)
+        or not isinstance(delay, int | float)
+        or not 0 <= delay <= MAX_DELAY_SECONDS
+    ):
+        raise JobRejected(f"job {job.name!r}: the delay is not valid")
+
 
 def validate_enqueue[P: BaseModel](
     known: Mapping[str, JobDefinition[Any]],

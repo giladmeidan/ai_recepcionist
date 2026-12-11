@@ -607,8 +607,10 @@ class Options:
     app_secret: str = LOCAL_APP_SECRET
     verify_token: str = LOCAL_VERIFY_TOKEN
     timing: Timing = Timing()
-    # Tests only: the clock the customer's messages are stamped with.
+    # Tests only: the clock the customer's messages are stamped with, and a call with
+    # the window's port once it listens (`port=0` takes any free one).
     clock: Callable[[], datetime] | None = None
+    on_listening: Callable[[int], None] | None = None
 
 
 async def tables_exist(factory: SessionFactory) -> bool:
@@ -684,6 +686,8 @@ async def play(
             raise SimError(
                 f"Port {options.port} is busy (is another make whatsapp-sim open?)."
             ) from None
+        if options.on_listening is not None:
+            options.on_listening(window.port)
         try:
             await converse(customer, out, options, read_line)
         finally:
