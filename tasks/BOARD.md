@@ -14,23 +14,21 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 
 | What | Needed for | Status |
 |---|---|---|
-| Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
-| A Google Cloud project for the calendar: the Calendar API, a consent screen in Testing with your test account, a Web OAuth client; its ID and secret in `.env` (steps in `docs/plan/phase-3-plan.md` §4; the T215 project can serve) | T303's last step | not needed yet |
-| A Meta developer app with a WhatsApp test number, your phone as a recipient, a long-lived token and the app secret in `.env`; `cloudflared` installed (free; T315's step 1 confirms) | T318, T313 | not needed yet |
-| Split the two slow CI legs again (Phase 2 retro: 14 min median, was 3.6 after T096): an Upgrades row? | Faster pull requests in Phase 3 | open |
+| A Google Cloud project for the calendar: the Calendar API, a consent screen in Testing with your test account, a Web OAuth client; its ID and secret in `.env` (steps in `docs/plan/phase-3-plan.md` §4; the T215 project can serve) | T303's last step | not yet: the owner has until T303 (2026-12-11) |
+| A Meta developer app with a WhatsApp test number, your phone as a recipient, a long-lived token and the app secret in `.env`; `cloudflared` installed (free; T315's step 1 confirms) | T318, T313 | open: the owner takes it once the small tasks are closed (2026-12-11) |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
-| Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
-| Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097), and the four new policy labels of T098 (בדיקת רגישות, שוברי מתנה, החזרת מוצרים, בעלי חיים) | Wording only; nothing waits for it | open |
-| Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
-| Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
-| May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
-| Phase 2: approve each task's brief; optionally a real salon website to try T207 with locally; optionally a few real salon documents to try T206 with locally; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
-| Upgrades: T214's Hebrew texts and email, its look and its defaults (sign in only, 10-minute code, a mail a minute), from [PR #102](https://github.com/giladmeidan/ai_recepcionist/pull/102) and `tasks/evidence/T214/`; for T215, create a free Google Cloud OAuth client (steps in [T215's brief](T215-google-sign-in.md)) | T214, T215 | open |
-| Redesign (T216–T221): the Hebrew and English of the new pages, marked in each task's build log: the sign-in headline ("מונע בבינה מלאכותית" can read as "prevents"), the playground's empty title, the Brain's empty lines and the hours form's two "הערה"; and whether a signed-in owner on `/` goes to the businesses list (today: "המערכת בבנייה" with sign-in buttons), the raw time zone and user ID; keep or drop the lock icon in the password field (the mockup has none) | Wording and one redirect; nothing waits for it | open |
-| T209: the Hebrew of the conflict cards (the `Conflicts` block, and the notes under Review, UI/UX); try uploading `packages/eval-datasets/samples/dana-price-list.txt` on the demo salon after `make start` | Wording only (thresholds approved 2026-12-08, T212) | open |
-| T211: the Hebrew drafts of "הגדרות מזכירה" (Build log: page title, hints, button, setup card, the two fixed defaults "כשלקוח מבקש לדבר עם אדם, או כשהוא מתלונן" and "ייעוץ רפואי, והמלצות על עסקים אחרים", the unsaved and busy lines); the sidebar says "הגדרות מזכירה", the title "הגדרות המזכירה": pick one (Q5 decided 2026-12-08: the demo salon's `topics_to_avoid` stays) | Wording only | open |
-| T226, T227: the Hebrew drafts of "הגדרות מזכירה" (build logs of both tasks); T227 U5 ("הצעה מהסוכן" beside "ההצעה של הסוכן"), U6 ("כתוב עכשיו", "הצעה רגילה"/"טקסט רגיל", "ניחוש של הסוכן"), and "הסוכן" meaning both the setup agent and the suggester | Wording only | open |
-| Phase 2: the fixes you saw in the demo ("some stuff to fix but not for now") | Board rows when you name them | open, when you choose |
+| The account page shows the raw time zone and user ID (from T216–T221): keep or change? | One screen; nothing waits for it | open |
+| Optional: a real salon website (T207) and real salon documents (T206) to try locally | Nothing waits for it | not now (2026-12-11) |
+| Phase 2: the fixes you saw in the demo ("some stuff to fix but not for now") | Board rows when you name them | not now (2026-12-11) |
+
+Decided by the owner on 2026-12-11:
+- The monthly API spend limit is 10 USD (to revisit before deploy and real users). Google sign-in tried: it works.
+- Every Hebrew and English draft up to and including T307 is approved, with the choices marked in the build logs.
+- The two slow CI legs are not split for now.
+- Every team member, a viewer included, may try the receptionist and read the others' test chats (as built).
+- The screen is called "הגדרות המזכירה" everywhere, and a signed-in owner on `/` goes to the businesses list (T228).
+- The lock icon in the password field stays.
+- The old screens with no canvas design (T063, T092, T075) need no look: the redesign replaced them.
 
 ## Phase 1 — Walking skeleton
 
@@ -66,6 +64,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
+| T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
 
 Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one
 after another (each writes a migration and builds on the screen before it). T226 is the receptionist-settings upgrade's
