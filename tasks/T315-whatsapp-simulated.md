@@ -157,7 +157,7 @@ Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real H
 
 ## Review — one round
 
-Panel on e760082a: `reviewer`, `security-reviewer`, `qa-reviewer`, `eval-engineer`. Findings in short; full text in the PR's review notes of the orchestrator. Status filled in after the fix pass.
+Panel on e760082a: `reviewer`, `security-reviewer`, `qa-reviewer`, `eval-engineer`. Findings in short. Status filled in after the fix pass.
 
 | # | Who | Sev | Where | What is wrong | Status |
 |---|---|---|---|---|---|
