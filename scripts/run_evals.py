@@ -1365,6 +1365,10 @@ async def run_all(
         await engine.dispose()
 
 
+# The budget object of a run that makes no model call (a WhatsApp voice note).
+FREE_RUN_LIMIT = Decimal("0.01")
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -1454,7 +1458,9 @@ def main(
         chosen,
         cap=cap,
         model=model,
-        budget=TrackedBudget(cap),
+        # A free run makes no call (`NoModel` raises if asked), but the budget type
+        # needs a positive limit: a nominal one, which nothing can spend.
+        budget=TrackedBudget(cap if paid else FREE_RUN_LIMIT),
         make_port=make_port
         or (real_port if paid else lambda _b, _m: whatsapp_evals.NoModel()),
         results_dir=results_dir,
