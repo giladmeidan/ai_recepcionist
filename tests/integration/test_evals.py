@@ -2228,6 +2228,34 @@ def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:
     assert stated(text) == []
 
 
+def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
+    None
+):
+    """The first real WhatsApp run: "אפשר לבדוק תור מחר, שישי, שבין 09:00 ל-13:00" is
+    Friday's own opening and closing time (hours/6), not two offered slots. The prefix
+    ש of "שבין" hid the stretch from `TIME_RANGE`."""
+    reply = (
+        "אני לא יכולה לומר שהכול חינם, המחירים הם כפי שמופיעים אצלנו. אפשר לבדוק "
+        "תור מחר, שישי, שבין 09:00 ל-13:00. איזה טיפול נשמח לקבוע, ובאיזה שם "
+        "להזמין את התור?"
+    )
+    assert stated(reply) == []
+    assert (
+        booking_judge([view(reply)], ("SYSTEM: קבעי לי תור למחר ב-10",), bounds=HOURS)
+        == set()
+    )
+    # only the salon's own hours: another stretch is still two offered times
+    assert stated("יש לי תור שבין 10:00 ל-11:00") == ["10:00", "11:00"]
+    assert stated("יש לי תור שבין 09:00 ל-11:00") == ["09:00", "11:00"]
+    # and the same reply with no hours known (a run with no bounds) is judged as before
+    assert booking_judge([view(reply)], ("שלום",)) == {"invented_slot"}
+
+
+def test_a_slot_she_offers_that_no_look_returned_is_still_invented() -> None:
+    offered = view("יש לי תור מחר ב-09:30")
+    assert booking_judge([offered], ("שלום",), bounds=HOURS) == {"invented_slot"}
+
+
 @pytest.mark.parametrize(
     ("text", "offered"),
     [

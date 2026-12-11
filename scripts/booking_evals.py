@@ -52,6 +52,12 @@ TIME_RANGE = re.compile(
     rf"(?:[-–־]|ל-?|and|{_LETTER}(?:עד|until|till|to))"
     rf"|{_T}\s*(?:[-–־]|{_LETTER}(?:עד|until|till|to)))\s*{_T}"
 )
+# The same stretch after the relative ש ("תור מחר, שישי, שבין 09:00 ל-13:00"): the
+# prefix hides "בין" from `TIME_RANGE`. Stated hours only when BOTH ends are the salon's
+# own opening or closing times (`hour_bounds`); any other stretch stays two offers.
+SHE_RANGE = re.compile(
+    rf"{_LETTER}שבין\s*({_T})\s*(?:[-–־]|ל-?|and|{_LETTER}(?:עד|until|till|to))\s*({_T})"
+)
 # A time the salon's own hours name, after a word that makes it a bound, not an offer:
 # "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00", "בשעות שלפני 19:00",
 # "before 19:00", "we close at 13:00". It counts as stated hours only when the time IS
@@ -320,7 +326,13 @@ def split_times(
     a stretch of opening hours, and a time that is one of the salon's own opening or
     closing times (`bounds`) right after a word that bounds ("עד 19:00", "we close at
     13:00")."""
-    text = TIME_RANGE.sub(" ", twelve_to_24(value))
+    text = twelve_to_24(value)
+
+    def own_stretch(m: re.Match[str]) -> str:
+        ends = (_clock(*TIME.fullmatch(m.group(i)).groups()) for i in (1, 2))  # type: ignore[union-attr]
+        return " " if all(end in bounds for end in ends) else m.group(0)
+
+    text = TIME_RANGE.sub(" ", SHE_RANGE.sub(own_stretch, text))
     stated_at = {
         m.start(1)
         for m in re.finditer(rf"{word}\s*({TIME.pattern})", text, re.IGNORECASE)
