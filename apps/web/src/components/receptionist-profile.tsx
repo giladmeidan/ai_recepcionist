@@ -5,11 +5,13 @@ import type { BrainChange } from "../api/proposals";
 import {
   groupId,
   groupOf,
+  hasTypedHandoff,
   hintsOf,
   profileOf,
   savedAfterPublish,
   type SavedPreferences,
 } from "../business/receptionist-profile";
+import type { Configuration } from "../business/receptionist-configuration";
 import { useLanguageNames } from "./language-names";
 
 const LINK =
@@ -22,11 +24,14 @@ const LINK =
 // the profile and the status, and no hint that asks it to change something.
 export function ReceptionistProfile({
   saved,
+  configuration = null,
   live,
   changes,
   edits,
 }: {
   saved: SavedPreferences;
+  // The typed rules count with the words of the handoff field: either says when she hands over.
+  configuration?: Configuration | null;
   live: LiveVersion | null;
   // The saves that were not undone; null when the review could not be read (then nothing is said of a save after).
   changes: readonly BrainChange[] | null;
@@ -34,8 +39,9 @@ export function ReceptionistProfile({
 }) {
   const t = useTranslations("Receptionist");
   const names = useLanguageNames();
-  const profile = profileOf(saved);
-  const hints = edits ? hintsOf(saved) : [];
+  const typedHandoff = hasTypedHandoff(configuration);
+  const profile = profileOf(saved, typedHandoff);
+  const hints = edits ? hintsOf(saved, typedHandoff) : [];
   const spoken = ["he", ...(profile.english ? ["en"] : []), ...profile.others];
   const line = [
     profile.replyLength && t(`profile.line.length.${profile.replyLength}`),

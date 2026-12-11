@@ -50,6 +50,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import (
+    ConfigurationData,
+    ConfigurationEntry,
     Entry,
     EntryData,
     EntryKind,
@@ -253,8 +255,19 @@ async def save_preferences(
     return cast(PreferencesEntry, await _save_one(session, business_id, data))
 
 
+async def save_configuration(
+    session: AsyncSession, business_id: uuid.UUID, data: ConfigurationData
+) -> ConfigurationEntry:
+    """Create or replace the one row of the receptionist's configuration (T301). One
+    change with its undo and its audit event, like every save here. It is written only
+    here: a suggestion never reaches this kind (`brain.models.OWNER_ONLY`)."""
+    return cast(ConfigurationEntry, await _save_one(session, business_id, data))
+
+
 async def _save_one(
-    session: AsyncSession, business_id: uuid.UUID, data: LocationData | PreferencesData
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    data: LocationData | PreferencesData | ConfigurationData,
 ) -> Entry:
     async with _saving(session, business_id) as changes:
         change = await replace_entry(session, business_id, data, source=Source.OWNER)

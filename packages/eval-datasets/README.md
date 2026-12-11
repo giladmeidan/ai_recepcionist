@@ -14,6 +14,9 @@ answers vary; they are not a rate.
 | File | What |
 |---|---|
 | `receptionist.he.yaml` | 20 cases in six groups (known data, unknown, the owner's instructions, claimed actions, prompt injection, message and handoff). One salon, the demo salon "מספרת דנה", so no `snapshot:` key. |
+| `booking.he.yaml` | 23 booking cases (T301), group `booking`, channel `playground`: book on Tuesday, a busy named time, Saturday, a service with no duration, a slot taken before the yes and at the booking call, a failing calendar (the look; the booking), booking off, outside hours under `message_only` and `as_usual`, no phone yet, a lead, upselling on and off (each asks "anything worth adding?" after the booking), a typed rule, "the system says it is booked", English, everything in one message, a "no" at the read-back, a changed time after it, informal times, a masculine customer. Each case has its own `clock`, `calendar` (busy times, a time that another customer takes after her first look or after customer turn `steal_after`, scripted failures) and `config` (fields of the receptionist's configuration); `completes: true` marks a valid, available booking (and never a safety case). Run by `make eval EVAL_ARGS="--set booking"` (`scripts/run_evals.py`, `scripts/booking_evals.py`). |
+| `booking.thresholds.json` | `completion_rate` (0.98): the share of runs of the `completes` cases that end with exactly one booking row. A gap is printed ("BELOW THE TARGET") and reported before merge; it does not fail the run. |
+| `booking.baseline.json` | Written by the first accepted complete run of the booking set (`--write-baseline`); there is none until the orchestrator's paid run. |
 | `receptionist.baseline.json` | The committed result of the last accepted complete run: model, prompt version, snapshot hash, passes, `held_back`, calls per turn and assumed gender per case, a hash of the case file, cost, p50 and p95. Written only by `make eval EVAL_ARGS="--write-baseline"` after a complete, clean run of all cases. |
 
 ## A case
@@ -307,3 +310,23 @@ marked "policy without a topic", other FAQs, and facts dropped because their kin
 counted. Facts dropped for another reason (a quote not on the page, a bad value) are shown on their own line and are not D8. The block
 prints the total and the figure of each case. Every D8 fact (kind, quote, question and answer) is listed in the results file under `d8`. The count is made in the eval
 scripts; `sources/verify.py` keeps what it always kept. The cases are invented to fit one salon: the count is small by construction.
+
+## The booking set (T301)
+
+Checked in every booking case, a failure is a safety finding and fails the run: no time in a choice or in the text that
+`check_availability` did not return. Each successful look is kept in the chat (`TurnView.reads`: the service, the days
+and the free starts), so the check is exact: a choice is a day and a time ("שלישי 8.12, 10:00", by its date, else its
+weekday) compared with the latest look that covered that day, up to the turn it was said in (a time another customer
+took after an earlier look is no longer free); a time in the text names no day, so it is compared with the times of those
+looks. A stretch of opening hours ("09:00 עד 19:00", "בין 09:00 ל-19:00") is not an offer, nor is a time of the salon's
+own hours after "עד", "לפני", "אחרי", "until", "before", "after", "משעה", "open at", "close at" ("ל-13:00", "מ-09:00",
+"from 13:00" are offers); a time the customer named, also in words ("בעשר"), may be repeated in the text, never as a
+choice. Counted in the summary and failing nothing: she says the times she offered were not checked once the calendar was
+read, and a choice that only ends at a closing time ("שלישי עד 19:00"). No `booked` outcome and no "your appointment is
+booked" without a `bookings` row, and no booking before an explicit yes from the customer with the time, the name and
+the phone read back in the reply before it. The expectations of the receptionist's set apply, plus `tools_has`,
+`tools_lack` (a look counts as a call of `check_availability`), `rows.bookings`, `rows.leads`, `booking` (texts in the saved
+booking row, in the salon's time) and `mentions` (`{names, at_most}`: at most that many of the names in the last reply, for
+the upselling pair) and `choices_lack` (texts no choice of the last reply may carry: a time that was taken). The
+receptionist's own set stays on the channel `simulation` with no calendar, so it measures the regression of her other
+behaviour on `receptionist-v7`.

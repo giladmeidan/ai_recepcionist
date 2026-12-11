@@ -1,0 +1,852 @@
+{
+  "$defs": {
+    "BusinessFacts": {
+      "additionalProperties": false,
+      "description": "From `businesses`, not from the Brain.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/Category"
+        },
+        "time_zone": {
+          "title": "Time Zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "time_zone"
+      ],
+      "title": "BusinessFacts",
+      "type": "object"
+    },
+    "Category": {
+      "description": "The same five strings as the `businesses.category` check constraint.",
+      "enum": [
+        "hair_salon",
+        "barbershop",
+        "nail_studio",
+        "beauty_salon",
+        "other"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "Configuration": {
+      "additionalProperties": false,
+      "description": "What the receptionist may do (version 2). `take_message` is always true: it is\nher fallback when anything else is refused or fails. Booking additionally needs a\ncalendar at run time; this says only what the owner allows. One rule per\ncondition, at most 10.",
+      "properties": {
+        "take_message": {
+          "const": true,
+          "title": "Take Message",
+          "type": "boolean"
+        },
+        "handoff": {
+          "title": "Handoff",
+          "type": "boolean"
+        },
+        "capture_lead": {
+          "title": "Capture Lead",
+          "type": "boolean"
+        },
+        "book": {
+          "title": "Book",
+          "type": "boolean"
+        },
+        "upselling": {
+          "title": "Upselling",
+          "type": "boolean"
+        },
+        "outside_hours": {
+          "$ref": "#/$defs/OutsideHours"
+        },
+        "handoff_rules": {
+          "items": {
+            "$ref": "#/$defs/HandoffRule"
+          },
+          "title": "Handoff Rules",
+          "type": "array"
+        }
+      },
+      "required": [
+        "take_message",
+        "handoff",
+        "capture_lead",
+        "book",
+        "upselling",
+        "outside_hours",
+        "handoff_rules"
+      ],
+      "title": "Configuration",
+      "type": "object"
+    },
+    "DatedDay": {
+      "additionalProperties": false,
+      "description": "A date that replaces the weekly day for that date.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "is_closed": {
+          "title": "Is Closed",
+          "type": "boolean"
+        },
+        "opens_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Opens At"
+        },
+        "closes_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closes At"
+        },
+        "break_starts_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Break Starts At"
+        },
+        "break_ends_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Break Ends At"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "is_closed",
+        "opens_at",
+        "closes_at",
+        "break_starts_at",
+        "break_ends_at",
+        "note",
+        "date"
+      ],
+      "title": "DatedDay",
+      "type": "object"
+    },
+    "Employee": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role"
+        },
+        "specialties": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Specialties"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Notes"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "name",
+        "role",
+        "specialties",
+        "notes"
+      ],
+      "title": "Employee",
+      "type": "object"
+    },
+    "Faq": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "question",
+        "answer"
+      ],
+      "title": "Faq",
+      "type": "object"
+    },
+    "HandoffCondition": {
+      "enum": [
+        "asks_for_person",
+        "complaint",
+        "unknown_answer",
+        "booking_failed"
+      ],
+      "title": "HandoffCondition",
+      "type": "string"
+    },
+    "HandoffRule": {
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/HandoffCondition"
+        },
+        "action": {
+          "$ref": "#/$defs/RuleAction"
+        }
+      },
+      "required": [
+        "condition",
+        "action"
+      ],
+      "title": "HandoffRule",
+      "type": "object"
+    },
+    "Hours": {
+      "additionalProperties": false,
+      "description": "`weekly` lists the weekdays the owner described, Sunday first; a weekday that is\nnot there is not known. `dates` lists the dated days, earliest first.",
+      "properties": {
+        "weekly": {
+          "items": {
+            "$ref": "#/$defs/WeeklyDay"
+          },
+          "title": "Weekly",
+          "type": "array"
+        },
+        "dates": {
+          "items": {
+            "$ref": "#/$defs/DatedDay"
+          },
+          "title": "Dates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "weekly",
+        "dates"
+      ],
+      "title": "Hours",
+      "type": "object"
+    },
+    "Location": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "city": {
+          "title": "City",
+          "type": "string"
+        },
+        "street": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Street"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Phone"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email"
+        },
+        "website": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Website"
+        },
+        "arrival_notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Arrival Notes"
+        }
+      },
+      "required": [
+        "source",
+        "city",
+        "street",
+        "phone",
+        "email",
+        "website",
+        "arrival_notes"
+      ],
+      "title": "Location",
+      "type": "object"
+    },
+    "OutsideHours": {
+      "enum": [
+        "as_usual",
+        "message_only"
+      ],
+      "title": "OutsideHours",
+      "type": "string"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "topic": {
+          "$ref": "#/$defs/PolicyTopic"
+        },
+        "statement": {
+          "title": "Statement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "topic",
+        "statement"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "PolicyTopic": {
+      "enum": [
+        "cancellation",
+        "late_arrival",
+        "no_show",
+        "deposit",
+        "payment_methods",
+        "children",
+        "walk_ins",
+        "refunds",
+        "sensitivity_test",
+        "gift_vouchers",
+        "product_returns",
+        "pets"
+      ],
+      "title": "PolicyTopic",
+      "type": "string"
+    },
+    "Preferences": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tone"
+        },
+        "reply_length": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyLength"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "greeting": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Greeting"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Languages",
+          "type": "array"
+        },
+        "topics_to_avoid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Topics To Avoid"
+        },
+        "handoff_rules": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Handoff Rules"
+        }
+      },
+      "required": [
+        "source",
+        "tone",
+        "reply_length",
+        "greeting",
+        "languages",
+        "topics_to_avoid",
+        "handoff_rules"
+      ],
+      "title": "Preferences",
+      "type": "object"
+    },
+    "Price": {
+      "additionalProperties": false,
+      "description": "`amount` is null exactly when `kind` is `on_consultation`.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PriceKind"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{1,6}\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "const": "ILS",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "amount",
+        "currency"
+      ],
+      "title": "Price",
+      "type": "object"
+    },
+    "PriceKind": {
+      "enum": [
+        "fixed",
+        "from",
+        "on_consultation"
+      ],
+      "title": "PriceKind",
+      "type": "string"
+    },
+    "ReplyLength": {
+      "enum": [
+        "short",
+        "balanced",
+        "detailed"
+      ],
+      "title": "ReplyLength",
+      "type": "string"
+    },
+    "RuleAction": {
+      "enum": [
+        "hand_off",
+        "take_message"
+      ],
+      "title": "RuleAction",
+      "type": "string"
+    },
+    "Service": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Price"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Minutes"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "name",
+        "description",
+        "price",
+        "duration_minutes"
+      ],
+      "title": "Service",
+      "type": "object"
+    },
+    "Source": {
+      "description": "Who stands behind a fact (the same as the Brain's). Every version published\nbefore T201 says `owner`; widening this list is not a new schema version, because\neach of them still reads the same.",
+      "enum": [
+        "owner",
+        "website",
+        "file",
+        "interview"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "Weekday": {
+      "description": "In the order of the Brain's numbers: 0 is Sunday.",
+      "enum": [
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday"
+      ],
+      "title": "Weekday",
+      "type": "string"
+    },
+    "WeeklyDay": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "is_closed": {
+          "title": "Is Closed",
+          "type": "boolean"
+        },
+        "opens_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Opens At"
+        },
+        "closes_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closes At"
+        },
+        "break_starts_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Break Starts At"
+        },
+        "break_ends_at": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Break Ends At"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "day": {
+          "$ref": "#/$defs/Weekday"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "is_closed",
+        "opens_at",
+        "closes_at",
+        "break_starts_at",
+        "break_ends_at",
+        "note",
+        "day"
+      ],
+      "title": "WeeklyDay",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The compiled Brain of one business, schema version 2: version 1 and the\nreceptionist's configuration.",
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "business": {
+      "$ref": "#/$defs/BusinessFacts"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Location"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hours": {
+      "$ref": "#/$defs/Hours"
+    },
+    "services": {
+      "items": {
+        "$ref": "#/$defs/Service"
+      },
+      "title": "Services",
+      "type": "array"
+    },
+    "employees": {
+      "items": {
+        "$ref": "#/$defs/Employee"
+      },
+      "title": "Employees",
+      "type": "array"
+    },
+    "policies": {
+      "items": {
+        "$ref": "#/$defs/Policy"
+      },
+      "title": "Policies",
+      "type": "array"
+    },
+    "faqs": {
+      "items": {
+        "$ref": "#/$defs/Faq"
+      },
+      "title": "Faqs",
+      "type": "array"
+    },
+    "preferences": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Preferences"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "configuration": {
+      "$ref": "#/$defs/Configuration"
+    }
+  },
+  "required": [
+    "schema_version",
+    "business",
+    "location",
+    "hours",
+    "services",
+    "employees",
+    "policies",
+    "faqs",
+    "preferences",
+    "configuration"
+  ],
+  "title": "SnapshotDocument",
+  "type": "object"
+}

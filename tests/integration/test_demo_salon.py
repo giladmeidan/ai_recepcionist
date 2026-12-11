@@ -540,8 +540,9 @@ async def test_make_demo_salon_prints_the_sign_in_the_live_version_and_the_salon
     faq = next(e for e in demo.entries if type(e).__name__ == "FaqData")
     for hebrew in (policy.statement, faq.question, faq.answer):
         assert f"      {hebrew}\n" in out
-    # What the salon does not know says so: an unpriced service, a policy left out.
-    assert re.search(r"תוספות שיער +price not known", out)
+    # What the salon does not know says so: a service priced by consultation, and a
+    # policy left out.
+    assert re.search(r"תוספות שיער +price on consultation", out)
     assert "Refunds: not in the salon; the receptionist says it does not know." in out
     assert re.search(r"תספורת אישה +price ₪120,", out)
     assert state(throwaway)["snapshots"] == 1

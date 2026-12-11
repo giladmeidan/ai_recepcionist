@@ -20,6 +20,7 @@ from aibos_api.modules.brain import service as brain_service
 from aibos_api.modules.brain import writes as brain_writes
 from aibos_api.modules.brain.models import PolicyTopic, WeeklyHoursData
 from aibos_api.modules.identity import _auth_context
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.proposals import owner
 
 from tests.integration.test_brain import counts, events, scope, sessions
@@ -107,6 +108,28 @@ class Salon:
             f"insert into public.{table} (business_id, {columns}) "
             f"select '{self.id}', {values} from generate_series(1, {count}) g"
         )
+
+
+async def test_the_brain_says_whether_a_calendar_is_behind_booking(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    # T301: the settings screen asks the API; the answer follows what `app.py` wired
+    # (a calendar handed over or the demo calendar), never anything the browser sends.
+    seen: dict[str, str] = {}
+    for name, calendar in (("none", None), ("demo", FakeCalendar())):
+        app = create_app(throwaway.settings, calendar=calendar)
+        engine = create_engine(throwaway.settings)
+        app.state.session_factory = create_session_factory(engine)
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        try:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://t"
+            ) as client:
+                one = Salon(client, throwaway, auth_users[0], "owner")
+                seen[name] = (await one.brain())["calendar"]
+        finally:
+            await engine.dispose()
+    assert seen == {"none": "none", "demo": "demo"}
 
 
 @pytest.fixture

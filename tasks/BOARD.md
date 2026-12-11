@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** T301 (holds the migration slot) beside T307 (no migration).
+**In progress:** T307 (no migration). T301 merged 2026-12-11; the migration slot is free for T315.
 
 ## Waiting on the owner
 
@@ -86,7 +86,6 @@ builds on it.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T301 | Book in the playground: choose on "הגדרות מזכירה" what she may do and what happens outside hours; she offers free slots as choices and says "booked" only after the (local demo) calendar confirms; a taken slot is refused (was T301, T302, T304, T305, booking evals of T311) | full | `schema` `security` `ai` `ui` | Phase 2 | `supabase/migrations`, `apps/api`, `apps/web`, `packages`, `tests`, `scripts`, `Makefile` | todo |
 | T307 | "פרסום": the gates, the changes against the live version, history, rollback, an explicit approval | full | `security` `ui` | — | `apps/api` (snapshots), `apps/web`, `packages/api-contracts`, `tests` | todo |
 | T315 | A customer on WhatsApp, simulated on the laptop (`make whatsapp-sim`): WhatsApp-style replies, booking from a list, duplicates, out-of-order and bursts get one reply each, a voice note a text reply (was T314 as step 1, T315, T316, T317, WhatsApp evals of T311) | full | `schema` `security` `ai` | T301 | `supabase/migrations`, `apps/api` (new `channels`), `apps/workers`, `packages`, `docs`, `scripts`, `Makefile`, `tests` | todo |
 | T303 | Connect Google Calendar on "חיבורים"; bookings land in the real calendar; an expired connection asks to reconnect and she takes a message | full | `schema` `security` `ui` `owner` | T301 | `supabase/migrations`, `apps/api` (integrations, tools), `apps/web`, `packages/api-contracts`, `docs`, `tests` | todo |
@@ -188,3 +187,4 @@ How each task went is in its task file and pull request.
 | T223 | Setup starts on מקורות: the website field and the drop zone in the chat, "ממשיכים" / "אין לי, נמשיך" (the only writer of `has_sources`); the agent never asks how the receptionist speaks, and the ready step's "מה עוד חסר" links those to "הגדרות מזכירה"; four states, one migration that moves old sessions with an audit row each; prompts `interview-ask-v7`, `interview-extract-v6` | 2026-12-09, pull request #121 |
 | T224 | Setup in short chapters: a chapter header and bar, a clean chat per chapter with recaps whose undos work, thinking stages moved by a real `recorded` event, end cards with "ממשיכים", optional questions passed, "לפרק הקודם", "להשלמה" asks the clicked item first, a smaller readiness panel and the phone "N%" `Dialog`; one migration (`chapter`, `passed`, backfill); prompts unchanged, cassette re-recorded | 2026-12-10, pull request #124 |
 | T225 | Answer with a tap under the setup agent's question: two-button choices, a choice with an amount (deposit, cancellation), ways to pay with up to 3 checked extras the owner named, the week's hours and a services list, each sent as one fixed sentence through the existing extraction; free text always open; model options checked by code (no action words, no conditions); prompt `interview-ask-v8`; one migration (`panel`, `panel_dropped`) | 2026-12-10, pull request #125 |
+| T301 | Book in the playground: "הגדרות מזכירה" sets what she may do (booking, leads, upselling, outside hours, typed handoff rules, one Save); she offers the demo calendar's free slots as choices, reads back and books only after a yes (checked in code), says "booked" only after the calendar confirmed, takes a lead when nothing suits; snapshot schema v2, `bookings` and `leads`, prompt `receptionist-v7`, ADR-030 | 2026-12-11, pull request #130 |

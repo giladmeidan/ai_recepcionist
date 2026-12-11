@@ -4,9 +4,9 @@ memory (T105 step 3).
 The same data file `make demo-salon` publishes
 (`packages/domain-schemas/demo-salon.he.json`) is read through that script's own loader,
 turned into a Brain with made-up ids and compiled by the real compiler. No database, no
-sign-in. The prompt names entries by their position (`services/2`), never by id, so the
-ids made here cannot change a request: a cassette recorded from this document replays
-from any run of it.
+sign-in. The ids are made in a fixed order, 1, 2, 3 ...: the prompt holds a
+service's id (the tools take it), so a cassette recorded from this document
+replays only if every run makes the same ones.
 """
 
 import datetime
@@ -20,6 +20,7 @@ from typing import Any
 from aibos_api.modules.brain import models as m
 from aibos_api.modules.brain.models import (
     Brain,
+    ConfigurationEntry,
     EmployeeEntry,
     FaqEntry,
     HoursEntry,
@@ -58,8 +59,14 @@ def demo_document() -> tuple[SnapshotDocument, int]:
     def of(kind: type) -> list[Any]:
         return [e for e in demo.entries if isinstance(e, kind)]
 
+    counter = iter(range(1, 10_000))
+
     def with_id() -> dict[str, Any]:
-        return {"id": uuid.uuid4(), "source": "owner", "updated_at": stamp}
+        return {
+            "id": uuid.UUID(int=next(counter)),
+            "source": "owner",
+            "updated_at": stamp,
+        }
 
     one = {"source": "owner", "updated_at": stamp}
     brain = Brain(
@@ -71,6 +78,7 @@ def demo_document() -> tuple[SnapshotDocument, int]:
         policies=[made(PolicyEntry, e, with_id()) for e in of(m.PolicyData)],
         faqs=[made(FaqEntry, e, with_id()) for e in of(m.FaqData)],
         preferences=made(PreferencesEntry, of(m.PreferencesData)[0], one),
+        configuration=made(ConfigurationEntry, of(m.ConfigurationData)[0], one),
     )
     facts = BusinessFacts(
         name=demo.business.name,

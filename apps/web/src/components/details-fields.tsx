@@ -214,7 +214,11 @@ function Preferences() {
   );
 }
 
-export const FIELDS: Record<FormName | SuggestionFormName, React.ComponentType> = {
+// The configuration form (T301) brings its own fields (`receptionist-configuration.tsx`).
+export const FIELDS: Record<
+  Exclude<FormName, "configuration"> | SuggestionFormName,
+  React.ComponentType
+> = {
   contact: Contact,
   services: Services,
   staff: Staff,

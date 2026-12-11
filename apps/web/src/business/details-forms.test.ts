@@ -29,6 +29,7 @@ describe("what a form starts with is what it sends", () => {
     ],
     ["policies", { method: "PUT", section: "policies" }, { policies: BRAIN.policies.map(data) }],
     ["preferences", { method: "PUT", section: "preferences" }, data(BRAIN.preferences!)],
+    ["configuration", { method: "PUT", section: "configuration" }, data(BRAIN.configuration!)],
   ] as const)("%s", (name, target, body) => {
     const entryId = entryOf(name);
     const values = storedValues(name, BRAIN, entryId)!;
@@ -64,20 +65,57 @@ describe("what a form starts with is what it sends", () => {
 
 // Criterion 13: empty is "not known", and never 0, "free" or "closed".
 describe("an empty field is sent as null", () => {
-  it.each(NAMES.filter((name) => !["week", "policies", "preferences"].includes(name)))(
-    "%s",
-    (name) => {
-      const required = ["city", "name", "question", "answer", "is_closed"];
-      const body = sent(name, {});
-      const optional = Object.entries(body!).filter(([key]) => !required.includes(key));
-      expect(optional.map(([, value]) => value)).toEqual(optional.map(() => null));
-    },
-  );
+  it.each(
+    NAMES.filter((name) => !["week", "policies", "preferences", "configuration"].includes(name)),
+  )("%s", (name) => {
+    const required = ["city", "name", "question", "answer", "is_closed"];
+    const body = sent(name, {});
+    const optional = Object.entries(body!).filter(([key]) => !required.includes(key));
+    expect(optional.map(([, value]) => value)).toEqual(optional.map(() => null));
+  });
 
   it("a weekday or a topic that is empty is not sent, and the languages are Hebrew", () => {
     expect(sent("week", {})).toEqual({ days: [] });
     expect(sent("policies", { deposit: " ‏ " })).toEqual({ policies: [] });
     expect(sent("preferences", {})).toMatchObject({ reply_length: null, languages: ["he"] });
+  });
+
+  // T301: nothing typed is the safe side. The message is on whatever the form says, and no rule is sent for a text
+  // that is not a rule of the lists.
+  it("a configuration form with nothing in it switches everything off, as usual outside hours", () => {
+    expect(formOf("configuration").write({}, null)).toEqual({
+      method: "PUT",
+      section: "configuration",
+      body: {
+        take_message: true,
+        handoff: false,
+        capture_lead: false,
+        book: false,
+        upselling: false,
+        outside_hours: "as_usual",
+        handoff_rules: [],
+      },
+    });
+    expect(
+      sent("configuration", {
+        outside_hours: "x",
+        handoff_rules: "complaint:x,nope:hand_off,complaint:hand_off,complaint:take_message",
+      }),
+    ).toMatchObject({
+      outside_hours: "as_usual",
+      handoff_rules: [{ condition: "complaint", action: "hand_off" }],
+    });
+  });
+
+  it("no configuration row starts the form from the defaults the compiler publishes", () => {
+    expect(storedValues("configuration", EMPTY_BRAIN)).toEqual({
+      handoff: "true",
+      capture_lead: "",
+      book: "",
+      upselling: "",
+      outside_hours: "as_usual",
+      handoff_rules: "asks_for_person:hand_off,complaint:hand_off",
+    });
   });
 
   it("spaces and invisible marks are empty too", () => {

@@ -28,6 +28,12 @@ from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
+from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.integrations.calendars import (
+    CalendarDirectory,
+    demo_directory,
+    same_calendar_for_all,
+)
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.onboarding.router import router as onboarding_router
 from aibos_api.modules.proposals.router import brain_router as brain_writes_router
@@ -66,6 +72,8 @@ def create_app(
     storage: StoragePort | None = None,
     jobs: JobQueuePort | None = None,
     clock: Callable[[], datetime] | None = None,
+    calendar: CalendarPort | None = None,
+    calendars: CalendarDirectory | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, one budget); an app given settings gets the `llm` it is handed, or
@@ -108,6 +116,21 @@ def create_app(
     # the clock is injected so a test can say what day it is.
     app.state.upload_gate = UploadGate()
     app.state.clock = clock or (lambda: datetime.now(UTC))
+    # The calendar behind booking (T301), one for each business (review S1): what the
+    # caller handed over for every business (a test), else the local demo calendar, a
+    # separate one per business, when `CALENDAR_DEMO` is on (`Settings` already refused
+    # it outside an explicit `APP_ENV=local`), else none: booking is off at run time
+    # and she takes a message. Real business calendars arrive with T303, one for each
+    # business from its own connection.
+    app.state.calendars = (
+        calendars
+        if calendars is not None
+        else (
+            same_calendar_for_all(calendar)
+            if calendar is not None
+            else demo_directory(settings, app.state.clock)
+        )
+    )
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
     app.add_middleware(RequestContextMiddleware)

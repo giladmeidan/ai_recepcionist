@@ -28,6 +28,7 @@ none is not an entry, and undoing one is deleting it. The caller (`proposals.own
 begun the write.
 """
 
+import json
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -118,14 +119,16 @@ def _cast(spec: Table, column: str) -> str:
     return f"cast(:{column} as {spec.types.get(column, 'text')})"
 
 
-def _params(business_id: uuid.UUID, data: EntryData, source: Source) -> dict[str, Any]:
+def _params(
+    spec: Table, business_id: uuid.UUID, data: EntryData, source: Source
+) -> dict[str, Any]:
     # JSON mode makes every value a str, int, bool, None or list, and each is cast in
-    # the statement to its column's type.
-    return {
-        "business_id": business_id,
-        "source": source.value,
-        **data.model_dump(mode="json"),
-    }
+    # the statement to its column's type. A `jsonb` column takes the JSON text.
+    values = data.model_dump(mode="json")
+    for column, kind in spec.types.items():
+        if kind == "jsonb" and values.get(column) is not None:
+            values[column] = json.dumps(values[column], ensure_ascii=False)
+    return {"business_id": business_id, "source": source.value, **values}
 
 
 def _row(
@@ -208,7 +211,7 @@ async def insert_entry(
         )
         if count is None or count >= spec.limit:
             raise EntryLimitReached(spec.kind, spec.limit)
-    params = _params(business_id, data, source)
+    params = _params(spec, business_id, data, source)
     columns = ["business_id", "source", *spec.columns]
     values = [":business_id", ":source", *(_cast(spec, c) for c in spec.columns)]
     if entry_id is not None:
@@ -267,7 +270,7 @@ async def replace_entry(
         f"updated_by = (select auth.uid()), updated_at = now() "
         f"where {where} returning {spec.returning}"
     )
-    params = {**_params(business_id, data, source), **keys}
+    params = {**_params(spec, business_id, data, source), **keys}
     try:
         async with session.begin_nested():
             row = (await session.execute(text(sql), params)).mappings().one()

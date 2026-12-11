@@ -83,6 +83,21 @@ export const BRAIN: Brain = {
     topics_to_avoid: null,
     handoff_rules: null,
   },
+  // Chosen, not the defaults: so that a form that starts from it and sends it back is seen to change nothing.
+  configuration: {
+    ...meta,
+    take_message: true,
+    handoff: true,
+    capture_lead: true,
+    book: true,
+    upselling: false,
+    outside_hours: "message_only",
+    handoff_rules: [
+      { condition: "complaint", action: "take_message" },
+      { condition: "asks_for_person", action: "hand_off" },
+    ],
+  },
+  calendar: "none",
 };
 
 export const EMPTY_BRAIN: Brain = {
@@ -94,4 +109,6 @@ export const EMPTY_BRAIN: Brain = {
   hours: [],
   policies: [],
   preferences: null,
+  configuration: null,
+  calendar: "none",
 };

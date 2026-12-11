@@ -1216,6 +1216,7 @@ T206_SUFFIXES = (
     "_knowledge_sources.sql",
     "_documents_storage.sql",
     "_website_sources.sql",  # T207's: it needs T206's tables
+    "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
 )
 
 

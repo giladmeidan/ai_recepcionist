@@ -310,6 +310,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "snapshot.rolled_back",
         "message.taken",
         "handoff.requested",
+        "booking.created",
+        "lead.captured",
         "onboarding.started",
         "onboarding.state_moved",
         "onboarding.sources_said",
@@ -330,6 +332,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "snapshot",
         "message_taken",
         "handoff",
+        "booking",
+        "lead",
         "onboarding_session",
         "knowledge_source",
     }

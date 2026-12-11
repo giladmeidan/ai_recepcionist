@@ -9,6 +9,7 @@ import {
   chat,
   lastText,
   playgroundUrl,
+  publishBookingSalon,
   publishSalon,
   RELAY,
   republish,
@@ -17,6 +18,7 @@ import {
   t,
 } from "./support/chat";
 import { newBusiness } from "./support/details";
+import { shot } from "./support/shots";
 
 // T105 step 4, the playground: a chat with the receptionist, in a real browser. The API behind it runs with a
 // scripted model (`support/chat_api.py`): it answers by a few words of what is asked, streams in small
@@ -426,4 +428,68 @@ test("playground: a phone, no sideways scroll even for a long word; and the Engl
   await expect(page.getByLabel(en("Playground.composerLabel"))).toBeVisible();
   await expect(page.getByText(en("Playground.facts.summary", { count: "1" }))).toBeVisible();
   await expect(page.getByText(en("Playground.chatOnLive", { version: "1" }))).toBeVisible();
+});
+
+// T301: she books and keeps a lead, in the playground, with the demo-less calendar of the e2e API (empty, in memory).
+// What the page shows is the action line of what was DONE: a booking, then a lead; the words and the status pill, the
+// technical details folded. The scripted model offers the first free times, asks for the yes, then books.
+test("playground: a booking and a lead, each with its action line, he 390 and 1280, en 1280", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "booking");
+  await publishBookingSalon(page, id);
+  const { transcript } = chat(page);
+
+  await page.goto(playgroundUrl(id));
+  const first = await startChat(page);
+  await say(page, "היי, אפשר לקבוע תור?");
+  const choices = page.getByRole("group", { name: t("choices") });
+  await expect(choices.getByRole("button")).toHaveCount(3);
+  // Nothing was done yet: no action line, no booking.
+  await expect(transcript.getByText(t("actions.booked"))).toHaveCount(0);
+
+  // A choice is the time; then the name and the phone; then the yes.
+  const time = await choices.getByRole("button").first().innerText();
+  await choices.getByRole("button").first().click();
+  await expect(transcript.getByText("מה השם והטלפון")).toBeVisible();
+  await say(page, "קוראים לי דנה כהן, 050-123-4567");
+  await expect(transcript.getByText("לאשר תספורת אישה")).toBeVisible();
+  await expect(transcript.getByText(t("actions.booked"))).toHaveCount(0);
+  await choices.getByRole("button", { name: "כן, לקבוע" }).click();
+  const line = transcript.getByText(t("actions.booked"));
+  await expect(line).toBeVisible();
+  await expect(transcript.getByText(t("actions.status.booked"), { exact: true })).toBeVisible();
+  await expect(transcript.getByText("התור נקבע")).toBeVisible();
+  await transcript.getByText(t("actions.technical")).last().click();
+  await expect(transcript.getByText("create_booking.v1 → booked")).toBeVisible();
+  expect(time).toMatch(/\d\d\.\d\d \d\d:\d\d/);
+  await expectNoToken(page);
+  await shot(page, "playground-booking-he-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(line).toBeVisible();
+  await shot(page, "playground-booking-he-390");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/en/businesses/${id}/playground?chat=${first}`);
+  await expect(page.getByText(en("Playground.actions.booked"))).toBeVisible();
+  await expect(
+    page.getByText(en("Playground.actions.status.booked"), { exact: true }),
+  ).toBeVisible();
+  await shot(page, "playground-booking-en-1280");
+
+  // A second chat: nothing suits, so she keeps the customer's details as a lead. Never a booking.
+  await page.goto(playgroundUrl(id));
+  const second = await startChat(page);
+  await say(page, "אין זמן שמתאים לי, אפשר שיחזרו אליי? דנה כהן, 050-123-4567");
+  await expect(transcript.getByText(t("actions.lead_captured"))).toBeVisible();
+  await expect(
+    transcript.getByText(t("actions.status.lead_captured"), { exact: true }),
+  ).toBeVisible();
+  await expect(transcript.getByText(t("actions.booked"))).toHaveCount(0);
+  await shot(page, "playground-lead-he-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, "playground-lead-he-390");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/en/businesses/${id}/playground?chat=${second}`);
+  await expect(page.getByText(en("Playground.actions.lead_captured"))).toBeVisible();
+  await shot(page, "playground-lead-en-1280");
 });

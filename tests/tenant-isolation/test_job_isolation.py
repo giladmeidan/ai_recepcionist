@@ -754,6 +754,15 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
         # a job's suggestion is from a file or a website, nothing else.
         for source in ("owner", "interview"):
             assert job(PROPOSAL_INSERT, business=a, source=source) == ([], "42501")
+        # T301: the receptionist's configuration is never suggested: the kind is shut
+        # to a job whatever the source (the policy, and the table's own check).
+        for source in ("file", "website"):
+            sql = (
+                "insert into public.proposals (business_id, kind, source, suggested, "
+                f"match_key) values (%(a)s, 'configuration', '{source}', "
+                "cast('{\"book\": true}' as jsonb), 'configuration')"
+            )
+            assert job(sql) == ([], "42501"), source
         for column in ("status", "decided_by", "decided_at", "before", "after"):
             sql = (
                 f"insert into public.proposals (business_id, kind, source, suggested, "

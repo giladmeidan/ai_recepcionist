@@ -1,0 +1,413 @@
+"""`CalendarPort`, its fake and the local demo calendar (T301)."""
+
+import json
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from aibos_api.core.settings import Settings
+from aibos_api.modules.integrations.calendar_port import (
+    BusyInterval,
+    CalendarCode,
+    CalendarError,
+    CalendarEvent,
+    event_id_from_key,
+    valid_event_id,
+)
+from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
+from aibos_api.modules.integrations.demo_calendar import (
+    DEMO_CALENDAR_FILE,
+    DemoCalendar,
+    build_demo_calendar,
+)
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
+from aibos_api.modules.integrations.zones import business_zone
+
+pytestmark = pytest.mark.anyio
+
+START = datetime(2027, 6, 1, 7, 0, tzinfo=UTC)
+END = START + timedelta(hours=1)
+EVENT = event_id_from_key("conversation|service|start")
+
+
+def at(hours: float) -> datetime:
+    return START + timedelta(hours=hours)
+
+
+# --- the event id ---
+
+
+def test_calendar_event_id_is_a_google_id_made_from_the_key() -> None:
+    event_id = event_id_from_key("conversation|service|start")
+    assert valid_event_id(event_id)
+    assert len(event_id) == 52
+    assert event_id == event_id_from_key("conversation|service|start")
+    assert event_id != event_id_from_key("conversation|service|start2")
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "abc", "ABCDE12345", "has space 123", "w" * 10, "a" * 1025]
+)
+def test_calendar_event_id_refuses_what_google_refuses(bad: str) -> None:
+    assert not valid_event_id(bad)
+
+
+# --- the fake ---
+
+
+async def test_fake_free_busy_returns_scripted_busy_that_overlaps_the_range() -> None:
+    fake = FakeCalendar(busy=[BusyInterval(at(1), at(2)), BusyInterval(at(5), at(6))])
+    found = await fake.free_busy(at(0), at(3))
+    assert found == [BusyInterval(at(1), at(2))]
+    assert await fake.free_busy(at(2), at(3)) == []  # ends as the range starts: free
+    assert fake.calls == ["free_busy", "free_busy"]
+
+
+async def test_fake_create_then_get_gives_the_event_back_and_it_is_busy_after() -> None:
+    fake = FakeCalendar()
+    event = await fake.create_event(
+        event_id=EVENT, start=START, end=END, summary="Haircut"
+    )
+    assert await fake.get_event(EVENT) == event
+    assert await fake.get_event(event_id_from_key("other")) is None
+    assert await fake.free_busy(at(-1), at(3)) == [BusyInterval(START, END)]
+
+
+async def test_fake_refuses_an_overlapping_create_and_writes_nothing() -> None:
+    fake = FakeCalendar(busy=[BusyInterval(at(3), at(4))])
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    for start in (START, at(0.5), at(-0.5), at(3.5)):
+        with pytest.raises(CalendarError) as caught:
+            await fake.create_event(
+                event_id=event_id_from_key(f"x{start}"),
+                start=start,
+                end=start + timedelta(hours=1),
+                summary="b",
+            )
+        assert caught.value.code is CalendarCode.SLOT_TAKEN
+    assert list(fake.events) == [EVENT]
+    # Touching times are free.
+    await fake.create_event(
+        event_id=event_id_from_key("next"), start=END, end=at(2), summary="c"
+    )
+
+
+async def test_fake_the_same_id_twice_is_a_duplicate_and_keeps_one_event() -> None:
+    fake = FakeCalendar()
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    with pytest.raises(CalendarError) as caught:
+        await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    assert caught.value.code is CalendarCode.DUPLICATE_ID
+    assert len(fake.events) == 1
+
+
+async def test_fake_refuses_what_google_refuses() -> None:
+    fake = FakeCalendar()
+    bad = [
+        {"event_id": "no", "start": START, "end": END, "summary": "a"},
+        {"event_id": EVENT, "start": END, "end": START, "summary": "a"},
+        {"event_id": EVENT, "start": START, "end": START, "summary": "a"},
+        {
+            "event_id": EVENT,
+            "start": datetime(2027, 6, 1, 9),
+            "end": END,
+            "summary": "a",
+        },
+        {"event_id": EVENT, "start": START, "end": END, "summary": "x" * 201},
+    ]
+    for kwargs in bad:
+        with pytest.raises(CalendarError) as caught:
+            await fake.create_event(**kwargs)  # type: ignore[arg-type]
+        assert caught.value.code is CalendarCode.BAD_REQUEST
+    assert fake.events == {}
+
+
+async def test_fake_a_scripted_failure_happens_once_and_writes_nothing() -> None:
+    fake = FakeCalendar()
+    fake.fail("create_event", CalendarCode.UNAVAILABLE)
+    with pytest.raises(CalendarError) as caught:
+        await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    assert caught.value.code is CalendarCode.UNAVAILABLE
+    assert fake.events == {}
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    assert EVENT in fake.events
+
+
+async def test_fake_a_timeout_after_the_effect_leaves_the_event_to_read_back() -> None:
+    fake = FakeCalendar()
+    fake.fail("create_event", CalendarCode.TIMEOUT, after_effect=True)
+    with pytest.raises(CalendarError) as caught:
+        await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    assert caught.value.code is CalendarCode.TIMEOUT
+    # The retry with the same id is a duplicate, and the event is there: one event.
+    with pytest.raises(CalendarError) as again:
+        await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    assert again.value.code is CalendarCode.DUPLICATE_ID
+    assert (await fake.get_event(EVENT)) is not None
+    assert len(fake.events) == 1
+
+
+async def test_fake_scripted_failures_of_the_reads_and_a_count() -> None:
+    fake = FakeCalendar()
+    fake.fail("free_busy", CalendarCode.TIMEOUT, times=2)
+    fake.fail("get_event", CalendarCode.UNAVAILABLE)
+    for _ in range(2):
+        with pytest.raises(CalendarError):
+            await fake.free_busy(START, END)
+    assert await fake.free_busy(START, END) == []
+    with pytest.raises(CalendarError):
+        await fake.get_event(EVENT)
+    assert await fake.get_event(EVENT) is None
+
+
+async def test_fake_before_call_sees_every_operation_while_it_is_in_flight() -> None:
+    seen: list[str] = []
+
+    async def hook(operation: str) -> None:
+        seen.append(operation)
+
+    fake = FakeCalendar(before_call=hook)
+    await fake.free_busy(START, END)
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="a")
+    await fake.get_event(EVENT)
+    assert seen == ["free_busy", "create_event", "get_event"]
+
+
+def test_fake_says_what_it_can_do() -> None:
+    caps = FakeCalendar().capabilities
+    assert caps.provider == "demo"
+    assert caps.free_busy and caps.create_event and caps.client_event_ids
+    assert caps.refuses_overlap
+
+
+async def test_calendar_errors_carry_the_code_and_nothing_else() -> None:
+    fake = FakeCalendar()
+    with pytest.raises(CalendarError) as caught:
+        await fake.create_event(
+            event_id=EVENT, start=END, end=START, summary="Dana 050-1234567"
+        )
+    assert str(caught.value) == "bad_request"
+
+
+# --- the demo calendar ---
+
+ZONE = business_zone("Asia/Jerusalem")
+
+
+def clock_at(moment: datetime) -> Callable[[], datetime]:
+    return lambda: moment
+
+
+async def test_demo_busy_times_follow_today() -> None:
+    first = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    demo = DemoCalendar(clock_at(first))
+    busy = await demo.free_busy(first, first + timedelta(days=1))
+    assert busy, "the file has busy times for day 0"
+    local = [item.start.astimezone(ZONE) for item in busy]
+    assert all(item.date() == first.astimezone(ZONE).date() for item in local)
+    later = DemoCalendar(clock_at(first + timedelta(days=10)))
+    assert await later.free_busy(first, first + timedelta(days=1)) == []
+    moved = await later.free_busy(
+        first + timedelta(days=10), first + timedelta(days=11)
+    )
+    assert [(b.start, b.end) for b in moved] == [
+        (b.start + timedelta(days=10), b.end + timedelta(days=10)) for b in busy
+    ]
+
+
+async def test_demo_busy_times_keep_their_wall_clock_across_a_clock_change() -> None:
+    # Day 1 is 2027-03-26, the day the clocks go forward: the file's day 1 has a
+    # "16:00" busy time, which stays 16:00 on the wall (13:00 UTC, after the change).
+    today = datetime(2027, 3, 25, 6, 0, tzinfo=UTC)
+    demo = DemoCalendar(clock_at(today))
+    busy = await demo.free_busy(today, today + timedelta(days=3))
+    spring = [
+        b
+        for b in busy
+        if b.start.astimezone(ZONE).strftime("%m-%d %H:%M") == "03-26 16:00"
+    ]
+    assert [b.start for b in spring] == [datetime(2027, 3, 26, 13, 0, tzinfo=UTC)]
+
+
+async def test_demo_books_in_memory_and_refuses_an_overlap() -> None:
+    now = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    demo = DemoCalendar(clock_at(now))
+    free = await demo.free_busy(now, now + timedelta(hours=12))
+    first_busy = free[0]
+    with pytest.raises(CalendarError) as caught:
+        await demo.create_event(
+            event_id=EVENT,
+            start=first_busy.start,
+            end=first_busy.start + timedelta(minutes=30),
+            summary="a",
+        )
+    assert caught.value.code is CalendarCode.SLOT_TAKEN
+    assert demo.capabilities.provider == "demo"
+
+
+def test_demo_calendar_is_built_only_when_the_setting_is_on(
+    make_settings: Callable[..., Settings],
+) -> None:
+    now = datetime(2027, 6, 1, tzinfo=UTC)
+    assert build_demo_calendar(make_settings(), clock_at(now)) is None
+    on = make_settings(app_env="local", calendar_demo=True)
+    assert isinstance(build_demo_calendar(on, clock_at(now)), DemoCalendar)
+
+
+def test_demo_file_is_valid() -> None:
+    data = json.loads(Path(DEMO_CALENDAR_FILE).read_text(encoding="utf-8"))
+    days = {row["day"] for row in data["busy"]}
+    assert days == set(range(21))
+    assert all(row["from"] < row["to"] for row in data["busy"])
+    DemoCalendar(clock_at(datetime(2027, 6, 1, tzinfo=UTC)))
+
+
+# --- the flag's gate ---
+
+
+def test_settings_calendar_demo_is_off_by_default(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert make_settings().calendar_demo is False
+
+
+def test_settings_calendar_demo_needs_an_explicit_local_app_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from aibos_api.core.settings import load_settings
+    from pydantic import ValidationError
+
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("APP_ENV", "CALENDAR_DEMO", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("CALENDAR_DEMO=1\nAPP_ENV=local\n").calendar_demo is True
+    for extra in (
+        "CALENDAR_DEMO=1\n",  # APP_ENV left at its default: hosted stacks never set it
+        "CALENDAR_DEMO=1\nAPP_ENV=staging\n",
+        "CALENDAR_DEMO=1\nAPP_ENV=production\n",
+    ):
+        with pytest.raises(ValidationError) as caught:
+            load(extra)
+        assert "APP_ENV=local" in str(caught.value)
+    assert load("APP_ENV=production\n").calendar_demo is False
+    # The environment counts the same as the file.
+    monkeypatch.setenv("CALENDAR_DEMO", "1")
+    with pytest.raises(ValidationError):
+        load("")
+    monkeypatch.setenv("APP_ENV", "local")
+    assert load("").calendar_demo is True
+
+
+# --- the app's wiring ---
+
+
+def test_app_wires_no_calendar_the_demo_calendar_or_the_one_it_is_given(
+    make_settings: Callable[..., Settings],
+) -> None:
+    from aibos_api.app import create_app
+
+    one = uuid.UUID(int=1)
+    assert create_app(make_settings()).state.calendars.calendar_for(one) is None
+    demo = create_app(make_settings(app_env="local", calendar_demo=True))
+    assert isinstance(demo.state.calendars.calendar_for(one), DemoCalendar)
+    fake = FakeCalendar()
+    given = create_app(
+        make_settings(app_env="local", calendar_demo=True), calendar=fake
+    )
+    assert given.state.calendars.calendar_for(one) is fake
+
+
+# --- one calendar for each business (review S1), seeded after a start (R3) ---
+
+
+A, B = uuid.UUID(int=10), uuid.UUID(int=11)
+
+
+def demo_directory_at(
+    make_settings: Callable[..., Settings], now: datetime
+) -> "CalendarDirectory":
+    return demo_directory(
+        make_settings(app_env="local", calendar_demo=True), clock_at(now)
+    )
+
+
+async def test_each_business_has_a_demo_calendar_of_its_own(
+    make_settings: Callable[..., Settings],
+) -> None:
+    now = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    directory = demo_directory_at(make_settings, now)
+    a, b = directory.calendar_for(A), directory.calendar_for(B)
+    assert a is not None and b is not None and a is not b
+    assert directory.calendar_for(A) is a  # the same one each time
+    # A free time of the demo file: A books it, and for B it is still free.
+    window = (now, now + timedelta(days=2))
+    taken_before = len(await b.free_busy(*window))
+    start = datetime(2027, 6, 1, 18, 0, tzinfo=UTC)
+    await a.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(minutes=30), summary="a"
+    )
+    assert len(await a.free_busy(*window)) == taken_before + 1
+    assert len(await b.free_busy(*window)) == taken_before
+    await b.create_event(  # B can book the very same time
+        event_id=EVENT, start=start, end=start + timedelta(minutes=30), summary="b"
+    )
+
+
+def test_no_calendar_for_any_business_when_the_demo_is_off(
+    make_settings: Callable[..., Settings],
+) -> None:
+    from aibos_api.modules.integrations.calendars import same_calendar_for_all
+
+    assert demo_directory(make_settings(), clock_at(START)).calendar_for(A) is None
+    fake = FakeCalendar()
+    shared = same_calendar_for_all(fake)
+    assert shared.calendar_for(A) is fake and shared.calendar_for(B) is fake
+
+
+async def test_a_demo_calendar_is_seeded_once_from_its_own_booking_rows(
+    make_settings: Callable[..., Settings],
+) -> None:
+    now = datetime(2027, 6, 1, 6, 0, tzinfo=UTC)
+    directory = demo_directory_at(make_settings, now)
+    start = datetime(2027, 6, 1, 18, 0, tzinfo=UTC)
+    loads: list[str] = []
+
+    async def rows_of_a() -> list[CalendarEvent]:
+        loads.append("a")
+        return [CalendarEvent(EVENT, start, start + timedelta(minutes=30), "x")]
+
+    async def no_rows() -> list[CalendarEvent]:
+        loads.append("b")
+        return []
+
+    a = await directory.prepare(A, rows_of_a)
+    await directory.prepare(A, rows_of_a)  # once only
+    b = await directory.prepare(B, no_rows)
+    assert loads == ["a", "b"]
+    assert a is not None and b is not None
+    # After a restart the time that was booked is not free again, and it is A's alone.
+    with pytest.raises(CalendarError) as caught:
+        await a.create_event(
+            event_id=event_id_from_key("other"),
+            start=start,
+            end=start + timedelta(minutes=30),
+            summary="again",
+        )
+    assert caught.value.code is CalendarCode.SLOT_TAKEN
+    await b.create_event(
+        event_id=event_id_from_key("other"),
+        start=start,
+        end=start + timedelta(minutes=30),
+        summary="b",
+    )

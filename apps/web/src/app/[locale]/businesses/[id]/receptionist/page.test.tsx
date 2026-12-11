@@ -181,7 +181,96 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
     const out = await draw(locale);
     expect(control(out, "languages")).toContain('value="he"');
     expect(out).not.toMatch(/<input[^>]*name="reply_length"[^>]*checked/);
-    expect(out).not.toMatch(/role="switch"[^>]*checked=""/);
+    // The English switch is off (the others are the configuration's: the message is on and locked).
+    expect(control(out, "languages")).not.toContain("he_en");
+    const english = /<input[^>]*role="switch"[^>]*english-hint[^>]*>/.exec(out);
+    expect(english?.[0]).toBeTruthy();
+    expect(english![0]).not.toContain(`checked=""`);
+  });
+
+  // T301: what the receptionist may do, its own form with one Save.
+  describe("what she may do", () => {
+    const c = m.configuration;
+    const form = (out: string) => out.slice(out.indexOf('name="form" value="configuration"'));
+    const on = (out: string, name: string) => /checked=""/.test(control(out, name));
+
+    it("starts with what is stored: the switches, outside hours, the rules and a locked message", async () => {
+      const out = form(await draw(locale));
+      expect(out).toContain(esc(c.permissions.title));
+      expect(["handoff", "capture_lead", "book", "upselling"].map((n) => on(out, n))).toEqual([
+        true,
+        true,
+        true,
+        false,
+      ]);
+      expect(control(out, "handoff")).toContain('value="true"');
+      expect(/<input[^>]*value="message_only"[^>]*>/.exec(out)![0]).toContain('checked=""');
+      expect(/<input[^>]*value="as_usual"[^>]*>/.exec(out)![0]).not.toContain("checked");
+      expect(control(out, "handoff_rules")).toContain(
+        'value="complaint:take_message,asks_for_person:hand_off"',
+      );
+      // The message is on and locked, and sends nothing.
+      expect(out).toContain(esc(c.message.hint));
+      expect(out).toContain(esc(c.always));
+      expect(control(out, "take_message")).toBe("");
+      // Locked, not dimmed: `aria-disabled` and not `disabled`, which the kit draws at half strength (review M1).
+      const locked = /<input[^>]*aria-label="[^"]*"[^>]*>/.exec(
+        out.slice(out.indexOf('role="switch"') - 200),
+      )![0];
+      expect(locked).toContain('aria-disabled="true"');
+      expect(locked).toContain('checked=""');
+      expect(locked).not.toContain('disabled=""');
+    });
+
+    it("says no calendar is there, so that booking cannot be mistaken for possible", async () => {
+      const out = await draw(locale);
+      expect(out).toContain(esc(c.calendar.none.line));
+      expect(out).toContain('data-calendar="none"');
+    });
+
+    it("says the demo calendar is there when the API says so", async () => {
+      shows("owner", { ...BRAIN, calendar: "demo" });
+      const out = await draw(locale);
+      expect(out).toContain(esc(c.calendar.demo.line));
+      expect(out).toContain('data-calendar="demo"');
+      expect(out).not.toContain(esc(c.calendar.none.line));
+    });
+
+    it("with no row stored starts from the defaults", async () => {
+      shows("owner", EMPTY_BRAIN);
+      const out = form(await draw(locale));
+      expect(["handoff", "capture_lead", "book", "upselling"].map((n) => on(out, n))).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(/<input[^>]*value="as_usual"[^>]*>/.exec(out)![0]).toContain('checked=""');
+      expect(control(out, "handoff_rules")).toContain(
+        'value="asks_for_person:hand_off,complaint:hand_off"',
+      );
+    });
+
+    it("a viewer reads the values and has no control of it", async () => {
+      shows("viewer");
+      const out = await draw(locale);
+      expect(out).toContain(esc(c.book.label));
+      expect(out).toContain(esc(c.rules.conditions.complaint));
+      expect(out).toContain(esc(c.rules.actions.take_message));
+      expect(out).toContain(esc(c.outside.options.message_only));
+      expect(out).not.toContain('name="form" value="configuration"');
+      for (const name of ["handoff", "capture_lead", "book", "upselling", "handoff_rules"]) {
+        expect(control(out, name), name).toBe("");
+      }
+    });
+
+    it("has a label for every condition, action and outside-hours choice", () => {
+      expect(Object.keys(c.rules.conditions).sort()).toEqual(
+        ["asks_for_person", "booking_failed", "complaint", "unknown_answer"].sort(),
+      );
+      expect(Object.keys(c.rules.actions).sort()).toEqual(["hand_off", "take_message"]);
+      expect(Object.keys(c.outside.options).sort()).toEqual(["as_usual", "message_only"]);
+    });
   });
 
   it("keeps and says another language that is stored", async () => {
@@ -243,6 +332,32 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).toContain(esc(m.suggest.textReadOnly));
     },
   );
+});
+
+// The owner's decision of 2026-12-10: the two forms have one Save, at the bottom of the page. What it sends and says is
+// `business/receptionist-save.test.ts`; here is where it is.
+describe("one Save for the page", () => {
+  const save = catalogues.he.DetailsForm.save;
+
+  it("is one button, after both forms and in neither, and starts disabled: nothing is changed", async () => {
+    const out = await draw();
+    const buttons = [...out.matchAll(/<button\b[^>]*>(?:(?!<\/button>)[^])*<\/button>/g)]
+      .map((match) => match[0])
+      .filter((button) => button.includes(`>${save}</span>`));
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain('type="button"');
+    expect(buttons[0]).toContain('aria-disabled="true"');
+    const at = out.indexOf(buttons[0]!);
+    expect(at).toBeGreaterThan(out.lastIndexOf("</form>"));
+    // Not inside a form: every form that opened before it has closed.
+    const before = out.slice(0, at);
+    expect(times(before, "<form")).toBe(times(before, "</form>"));
+    expect(out.indexOf('name="form" value="preferences"')).toBeLessThan(at);
+  });
+
+  it("has no unsaved-changes marker until something is changed", async () => {
+    expect(await draw()).not.toContain(esc(catalogues.he.DetailsForm.unsaved));
+  });
 });
 
 describe("the setup agent's suggestion", () => {
@@ -586,7 +701,8 @@ describe("the profile of the saved settings", () => {
   });
 
   it("a partly filled Brain names only what is empty, and says what the values point at", async () => {
-    shows("owner", BRAIN);
+    // No typed rules saved: the defaults are not the owner's words, so the handoff hint stands.
+    shows("owner", { ...BRAIN, configuration: null });
     const out = await draw();
     const names = links(out)
       .slice(0, 3)
@@ -597,6 +713,20 @@ describe("the profile of the saved settings", () => {
     expect(out).toContain(esc(m.profile.hints.handoff));
     expect(out).toContain(esc(m.profile.hints.greeting));
     expect(out).not.toContain(esc(m.profile.hints.englishGreeting));
+  });
+
+  it("typed handoff rules count as the owner having said when to hand over (review U5)", async () => {
+    // BRAIN has a saved configuration with a rule that hands over, and no handoff words.
+    shows("owner", BRAIN);
+    const out = await draw();
+    expect(out).toContain(`>${m.profile.handoffSet}</span>`);
+    expect(out).toContain(esc(m.profile.line.handoff));
+    expect(out).not.toContain(esc(m.profile.hints.handoff));
+    // With handing over switched off, the same rules do not count.
+    shows("owner", { ...BRAIN, configuration: { ...BRAIN.configuration!, handoff: false } });
+    const off = await draw();
+    expect(off).toContain(`>${m.profile.handoffNotSet}</span>`);
+    expect(off).toContain(esc(m.profile.hints.handoff));
   });
 
   it("English on and a greeting with no English asks for an English line", async () => {

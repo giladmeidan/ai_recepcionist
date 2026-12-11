@@ -27,6 +27,7 @@ from aibos_api.modules.brain import service as brain_service
 from aibos_api.modules.brain import writes as brain_writes
 from aibos_api.modules.brain.models import (
     Brain,
+    ConfigurationData,
     EmployeeData,
     EntryData,
     EntryKind,
@@ -65,6 +66,9 @@ BRAIN_TABLES = (
     "faqs",
     "preferences",
 )
+# T301: the eighth, with its own rules (`test_receptionist_configuration.py`): its
+# source is only `owner`, so the tests of the four sources are not about it.
+CONFIGURATION_TABLE = "receptionist_configuration"
 CHECK, UNIQUE = "23514", "23505"
 
 
@@ -715,6 +719,7 @@ def sample() -> list[EntryData]:
         make(PolicyData, topic="deposit", statement="אין צורך במקדמה"),
         make(FaqData, question="יש חניה?", answer="כן, ברחוב ליד."),
         make(PreferencesData, tone="חם", languages=["he", "en"], reply_length="short"),
+        make(ConfigurationData, book=True, outside_hours="message_only"),
     ]
 
 
@@ -747,7 +752,7 @@ async def test_every_kind_is_created_read_back_and_audited(
     # The model's values come back as they were written: the times and the exact amount.
     assert (hours.closes_at, hours.break_ends_at) == ("23:59", "14:00")
     assert (str(colour.price_amount), colour.duration_minutes) == ("250.50", 90)
-    assert [e.source for e in created] == ["owner"] * 7
+    assert [e.source for e in created] == ["owner"] * 8
     # `updated_by` is the caller; the audit event has the same actor, kind and target.
     assert throwaway.sql(
         f"select count(*) from public.services where updated_by = '{owner}'"

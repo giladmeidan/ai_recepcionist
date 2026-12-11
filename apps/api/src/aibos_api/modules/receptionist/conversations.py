@@ -37,6 +37,7 @@ from aibos_api.modules.receptionist import texts
 from aibos_api.modules.receptionist.models import (
     MAX_TURNS,
     ActionRecord,
+    AvailabilityRead,
     Channel,
     ConversationStart,
     ConversationView,
@@ -265,7 +266,12 @@ def turn_views(
                 actions=[
                     ActionRecord.model_validate(r.payload)
                     for r in mine
-                    if r.kind == "action"
+                    if r.kind == "action" and "read" not in r.payload
+                ],
+                reads=[
+                    AvailabilityRead.model_validate(r.payload["read"])
+                    for r in mine
+                    if r.kind == "action" and "read" in r.payload
                 ],
             )
         )

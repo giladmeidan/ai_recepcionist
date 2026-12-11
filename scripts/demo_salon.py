@@ -91,6 +91,7 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.brain.models import (
     Brain,
+    ConfigurationData,
     EmployeeData,
     EntryData,
     EntryKind,
@@ -205,6 +206,9 @@ def load_demo(path: Path = DATA_FILE) -> Demo:
     entries += [PolicyData.model_validate(item) for item in raw["policies"]]
     entries += [FaqData.model_validate(item) for item in raw["faqs"]]
     entries.append(PreferencesData.model_validate(raw["preferences"]))
+    # What the receptionist may do (T301): booking and keeping a lead are on, so the
+    # playground can book in the local demo calendar.
+    entries.append(ConfigurationData.model_validate(raw["configuration"]))
     change = PriceChange(
         service=raw["demo_price_change"]["service"],
         new_price=Decimal(raw["demo_price_change"]["new_price"]),
@@ -257,6 +261,8 @@ def key_of(entry: EntryData) -> tuple[Any, ...]:
         return ("faq", entry.question)
     if isinstance(entry, LocationData):
         return ("location",)
+    if isinstance(entry, ConfigurationData):
+        return ("configuration",)
     return ("preferences",)  # one row per business, like the location
 
 
@@ -535,7 +541,8 @@ async def add_missing(
 def existing_entries_of(brain: Brain) -> list[Any]:
     found: list[Any] = [*brain.hours, *brain.services, *brain.employees]
     found += [*brain.policies, *brain.faqs]
-    found += [e for e in (brain.location, brain.preferences) if e is not None]
+    one_row = (brain.location, brain.preferences, brain.configuration)
+    found += [e for e in one_row if e is not None]
     return found
 
 

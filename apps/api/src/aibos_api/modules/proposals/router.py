@@ -19,6 +19,9 @@ from fastapi import APIRouter, Query
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.brain.models import (
+    OWNER_ONLY,
+    ConfigurationData,
+    ConfigurationEntry,
     EntryKind,
     LocationData,
     LocationEntry,
@@ -69,6 +72,15 @@ async def save_preferences(
 ) -> PreferencesEntry:
     """Create or replace how the receptionist speaks."""
     return await owner.save_preferences(session, business_id, data)
+
+
+@brain_router.put("/configuration", responses=_WRITE)
+async def save_configuration(
+    business_id: UUID, data: ConfigurationData, session: UserSessionDep
+) -> ConfigurationEntry:
+    """Create or replace what the receptionist may do and when she hands over (T301).
+    Owner and administrator. One change, with an undo."""
+    return await owner.save_configuration(session, business_id, data)
 
 
 @brain_router.put("/weekly-hours", responses={**_WRITE, **_CONFLICT})
@@ -380,5 +392,7 @@ def _add_edited(kind: EntryKind) -> None:
     )
 
 
+# A kind that is never suggested has no approval to edit (`OWNER_ONLY`).
 for _kind in EntryKind:
-    _add_edited(_kind)
+    if _kind not in OWNER_ONLY:
+        _add_edited(_kind)

@@ -123,7 +123,7 @@ def test_only_outcome_and_the_presence_of_a_text_are_strict() -> None:
     # `build_reply` still refuses to store one.
     assert output(text="").text == ""
     for bad in (
-        {"outcome": "booked"},
+        {"outcome": "rebooked"},
         {"text": None},
     ):
         with pytest.raises(ValidationError):

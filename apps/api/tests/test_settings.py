@@ -71,6 +71,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "log_level",
         "database_url",
         "supabase_url",
+        "calendar_demo",
     }
     assert "sentinel" not in repr(settings)
 

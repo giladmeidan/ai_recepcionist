@@ -25,7 +25,7 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.settings import load_settings
 from aibos_api.modules.brain import service as brain_service
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import OWNER_ONLY, EntryKind
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -51,7 +51,9 @@ DB_PREFIX = "t201_"
 MIGRATION = MIGRATIONS / "20261204120000_proposals.sql"
 CHECK, NOT_NULL, NO_PRIVILEGE = "23514", "23502", "42501"
 SOURCES = ("owner", "website", "file", "interview")
-KINDS = tuple(kind.value for kind in EntryKind)
+# Every kind a source other than the owner may be about; the configuration of T301 is
+# the owner's alone (below: `proposals_configuration_owner_check`).
+KINDS = tuple(kind.value for kind in EntryKind if kind not in OWNER_ONLY)
 JSON_BOUND = 32768
 
 
@@ -473,6 +475,21 @@ def refusals(me: uuid.UUID) -> dict[str, Refused]:
             {"kind": "preferences"},
             "proposals_entry_check",
         )
+    # T301: the receptionist's configuration is never a suggestion, from any source, and
+    # it is a one-row kind like the preferences.
+    for source in SOURCES[1:]:
+        add(
+            f"{source}_configuration",
+            "suggestion",
+            {"kind": "configuration", "source": source},
+            "proposals_configuration_owner_check",
+        )
+    add(
+        "owner_configuration_with_entry_id",
+        "owner",
+        {"kind": "configuration"},
+        "proposals_entry_check",
+    )
     add(
         "owner_undone_without_entry_id",
         "owner",
@@ -626,6 +643,13 @@ def accepted(world: World) -> dict[str, dict[str, Any]]:
             "source_name": "interview",
         },
         "owner_one_row_kind": {**owner, "kind": "preferences", "entry_id": None},
+        "owner_configuration": {**owner, "kind": "configuration", "entry_id": None},
+        "owner_undone_configuration": {
+            **owner,
+            "kind": "configuration",
+            "entry_id": None,
+            "status": "undone",
+        },
         "owner_undone_one_row_kind": {
             **owner,
             "kind": "location",
@@ -849,7 +873,16 @@ async def test_the_largest_legal_entry_of_every_kind_fits_as_suggested_before_an
             if kind is EntryKind.PREFERENCES:
                 entry["languages"] = ["he", "en", "fr", "ar", "ru", "es", "de", "it"]
             base = bases(world.owner, world.business)
-            one_row = kind in (EntryKind.LOCATION, EntryKind.PREFERENCES)
+            if kind is EntryKind.CONFIGURATION:
+                entry["handoff_rules"] = [
+                    {"condition": c, "action": "take_message"}
+                    for c in ("asks_for_person", "complaint", "unknown_answer")
+                ]
+            one_row = kind in (
+                EntryKind.LOCATION,
+                EntryKind.PREFERENCES,
+                EntryKind.CONFIGURATION,
+            )
             owner = {
                 **base["owner"],
                 "kind": kind.value,
@@ -859,6 +892,8 @@ async def test_the_largest_legal_entry_of_every_kind_fits_as_suggested_before_an
             }
             suggestion = {**base["suggestion"], "kind": kind.value, "suggested": entry}
             for label, columns in (("owner", owner), ("suggestion", suggestion)):
+                if label == "suggestion" and kind in OWNER_ONLY:
+                    continue
                 sql, params = insert(columns)
                 assert await attempt(db, sql, params) is None, (kind, label)
             sizes[kind.value] = len(json.dumps(entry).encode())

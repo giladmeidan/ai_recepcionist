@@ -22,8 +22,19 @@ the spec can press "try again":
     failure (תקלה)     overloaded the first time the same text is sent, then an answer
     anything else      a short greeting with two choices
 
-No text offers to book: the real receptionist has no booking tool yet (T105 brief), so
-a script that said "shall I book?" would show the owner what the product cannot do.
+Booking (T301), in a salon whose published version has booking on, over an empty
+in-memory calendar (`FakeCalendar`); the times are the real clock's tomorrow and on:
+
+    "לקבוע תור"        `check_availability` from tomorrow, then the first three times as
+                       choices ("DD.MM HH:MM")
+    a choice           asks for a name and a phone
+    "קוראים לי"        reads back the booking, its time included (the code's guard
+                       needs it), and asks for the yes (two choices)
+    "כן, לקבוע"        `create_booking` with the first time offered, then `booked`
+    "אין זמן"          `capture_lead`, then `lead_captured`
+
+Without the booking tools in the request (a salon that never turned booking on) the
+words "לקבוע תור" get the default greeting: she offers nothing she cannot do.
 
 The setup agent's two calls (T203 step 4) are scripted too, by their `purpose`. The
 extraction listens for what the setup spec says, each with the owner's words as its
@@ -68,13 +79,16 @@ The uploaded documents (T206): Storage is `FakeStorage` and the queue is the rea
 import asyncio
 import json
 import re
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
 from aibos_api.core.storage import FakeStorage
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ProviderOverloaded
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
@@ -83,6 +97,7 @@ from aibos_api.modules.llm.port import (
     LLMRequest,
     Message,
     ToolCall,
+    ToolResultBlock,
     ToolUseBlock,
 )
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
@@ -108,6 +123,8 @@ PANEL_OF = re.compile(r"; panel: (\w+)(.*)$")
 # the payment panel (the second is an action word that code must drop).
 BUTTON_EXTRAS = ["צ׳קים", "פרסם עכשיו"]
 SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
+SERVICE_ID = re.compile(r"id: ([0-9a-f-]{36}) \| ")
+CHOSEN_TIME = re.compile(r"\d\d\.\d\d \d\d:\d\d")
 QUESTIONS = {
     "location.city": "באיזו עיר נמצא העסק?",
     "location.phone": "מה מספר הטלפון של העסק?",
@@ -152,6 +169,25 @@ def _last_tool(messages: tuple[Message, ...]) -> str | None:
         if message.role == "user" and isinstance(message.content, str):
             return None  # the customer's own message: no tool ran since
     return None
+
+
+def _tool_result(messages: tuple[Message, ...]) -> dict[str, Any]:
+    """The newest tool result of this turn, as the tool gave it (a JSON object)."""
+    for message in reversed(messages):
+        if message.role == "user" and not isinstance(message.content, str):
+            for block in message.content:
+                if isinstance(block, ToolResultBlock):
+                    found = json.loads(block.content)
+                    return found if isinstance(found, dict) else {}
+    return {}
+
+
+def _service_id(request: LLMRequest) -> str:
+    for block in request.system:
+        found = SERVICE_ID.search(block.text)
+        if found:
+            return found.group(1)
+    return ""
 
 
 def _owner_text(request: LLMRequest) -> str:
@@ -309,6 +345,84 @@ class _Script:
 
     def __init__(self) -> None:
         self._failed: set[str] = set()
+        self._slot = ""  # the first time the last availability offered
+
+    def _booking(
+        self, request: LLMRequest, text: str, tool: str | None
+    ) -> Reply | None:
+        """The booking script (T301), or None when the words are not its."""
+        offered = {t.name for t in request.tools}
+        if tool == "check_availability":
+            result = _tool_result(request.messages)
+            slots = [str(x) for x in result.get("slots", [])][:3]
+            if not slots:
+                return _answer("אין זמן פנוי בימים הקרובים. אפשר להשאיר פרטים.")
+            self._slot = slots[0]
+            labels = tuple(f"{x[8:10]}.{x[5:7]} {x[11:16]}" for x in slots)
+            return _answer("יש כמה זמנים פנויים. איזה מתאים?", "clarify", labels)
+        if tool in ("create_booking", "capture_lead"):
+            # Said only when the tool said it was done: a refusal is not a success.
+            if _tool_result(request.messages).get("status") != "ok":
+                return _answer("לא הצלחתי, אפשר להשאיר הודעה.")
+            if tool == "create_booking":
+                return _answer("התור נקבע. נתראה!", "booked")
+            return _answer("רשמתי את הפרטים, והצוות יחזור אליכם.", "lead_captured")
+        if "check_availability" not in offered:
+            return None
+        if "לקבוע תור" in text:
+            tomorrow = datetime.now(ZoneInfo("Asia/Jerusalem")).date() + timedelta(
+                days=1
+            )
+            return _asking(
+                ToolCall(
+                    id="toolu_e2e_3",
+                    name="check_availability",
+                    input={
+                        "service_id": _service_id(request),
+                        "from_date": tomorrow.isoformat(),
+                        "to_date": (tomorrow + timedelta(days=7)).isoformat(),
+                    },
+                )
+            )
+        if CHOSEN_TIME.search(text):
+            return _answer("מצוין. מה השם והטלפון שלך?", "clarify")
+        if "קוראים לי" in text:
+            # The time is read back as digits: the guard of `create_booking` (ADR-030)
+            # refuses a booking whose time her previous reply did not name.
+            return _answer(
+                f"לאשר תספורת אישה, {self._slot[8:10]}.{self._slot[5:7]} "
+                f"{self._slot[11:16]}, דנה כהן, 050-123-4567?",
+                "clarify",
+                ("כן, לקבוע", "לא"),
+            )
+        if "כן, לקבוע" in text:
+            return _asking(
+                ToolCall(
+                    id="toolu_e2e_4",
+                    name="create_booking",
+                    input={
+                        "service_id": _service_id(request),
+                        "start": self._slot,
+                        "name": "דנה כהן",
+                        "phone": "050-123-4567",
+                    },
+                )
+            )
+        if "אין זמן" in text and "capture_lead" in offered:
+            found = PHONE.search(text)
+            return _asking(
+                ToolCall(
+                    id="toolu_e2e_5",
+                    name="capture_lead",
+                    input={
+                        "name": "דנה כהן",
+                        "phone": found.group(0) if found else None,
+                        "service_id": None,
+                        "note": "בקשה לחזרה, אין זמן שמתאים",
+                    },
+                )
+            )
+        return None
 
     def _reply(self, request: LLMRequest) -> Reply:
         if request.purpose == "interview_extract":
@@ -331,6 +445,9 @@ class _Script:
         if tool == "handoff_to_human":
             return _answer("העברתי את השיחה לנציג.", "handed_off")
         text = _customer_text(request.messages)
+        booking = self._booking(request, text, tool)
+        if booking is not None:
+            return booking
         if "תקלה" in text and text not in self._failed:
             self._failed.add(text)
             raise ProviderOverloaded("scripted: overloaded the first time")
@@ -414,6 +531,7 @@ def build_app() -> FastAPI:
     settings = load_settings()
     return create_app(
         settings,
+        calendar=FakeCalendar(),
         llm=_Model(),
         storage=FakeStorage(),
         jobs=ProcrastinateJobQueue(settings, SOURCE_JOBS),

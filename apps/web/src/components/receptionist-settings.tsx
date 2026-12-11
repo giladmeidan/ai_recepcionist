@@ -6,9 +6,11 @@ import type { Review } from "../business/load";
 import { openSuggestions } from "../business/receptionist-view";
 import { storedValues } from "../business/details-forms";
 import { DetailsForm } from "./details-form";
+import { ConfigurationForm, type Calendar } from "./receptionist-configuration";
 import type { Details } from "./details-section";
 import { ReceptionistFields } from "./receptionist-fields";
 import { ReceptionistProfile } from "./receptionist-profile";
+import { SaveGroup } from "./receptionist-save";
 import { ReceptionistSuggestions } from "./receptionist-suggestions";
 
 // "הגדרות מזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
@@ -20,11 +22,14 @@ export function ReceptionistSettings({
   review,
   defaults,
   approved,
+  calendar = details.brain.calendar,
 }: {
   details: Details;
   review: Review | null;
   defaults: PreferenceDefaults | null;
   approved: boolean;
+  // What is behind booking (T301): the API says (`brain.calendar`); a test of the markup can name it.
+  calendar?: Calendar;
 }) {
   const t = useTranslations("Receptionist");
   const { business, brain, live } = details;
@@ -34,24 +39,33 @@ export function ReceptionistSettings({
       <PageHeader title={t("title")} description={edits ? t("intro") : t("readOnly")} />
       <ReceptionistProfile
         saved={brain.preferences}
+        configuration={brain.configuration}
         live={live}
         changes={review?.proposals.changes ?? null}
         edits={edits}
       />
-      <ReceptionistSuggestions
-        businessId={business.id}
-        edits={edits}
-        open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
-        approved={approved && edits}
-        reviewFailed={review === null}
-      />
-      <DetailsForm
-        form="preferences"
-        businessId={business.id}
-        stored={storedValues("preferences", brain)!}
-        readOnly={!edits}
-        fields={ReceptionistFields}
-      />
+      <SaveGroup businessId={business.id} readOnly={!edits}>
+        <ConfigurationForm
+          businessId={business.id}
+          stored={storedValues("configuration", brain)!}
+          readOnly={!edits}
+          calendar={calendar}
+        />
+        <ReceptionistSuggestions
+          businessId={business.id}
+          edits={edits}
+          open={openSuggestions(review?.proposals.waiting ?? [], brain, defaults)}
+          approved={approved && edits}
+          reviewFailed={review === null}
+        />
+        <DetailsForm
+          form="preferences"
+          businessId={business.id}
+          stored={storedValues("preferences", brain)!}
+          readOnly={!edits}
+          fields={ReceptionistFields}
+        />
+      </SaveGroup>
     </main>
   );
 }

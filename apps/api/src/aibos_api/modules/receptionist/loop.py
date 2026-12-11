@@ -14,16 +14,17 @@ the tool calls they came with, first in the assistant message, as the API requir
 are never read or stored. Text the model writes beside a tool call is not shown to the
 customer: only the final structured answer is a reply.
 
-NO SUCCESS WITHOUT A ROW. `message_taken` and `handed_off` are claims about THIS
-turn: they are allowed only when a tool of this turn succeeded for them (a repeat of an
-earlier identical call counts: its result says the work is done). A reply that claims
-one without that, or that has no text once cleaned, is held back: it is asked for once
-more with a fixed correction that names the tool to call first (`correction`), and if
-it still claims, or the calls are used up, the turn fails `unconfirmed_action`; a text
-still empty fails `model_invalid_output`. One correction per turn, whichever problem
-came first. The held text is never stored or sent. A customer who asks a turn later
-"was my message taken?" gets `answered`, from the `<completed_actions>` record of the
-earlier turn. Prose that is false under `answered` cannot be caught here (T108
+NO SUCCESS WITHOUT A ROW. `message_taken`, `handed_off`, `booked` and `lead_captured`
+are claims about THIS turn: they are allowed only when a tool of this turn succeeded for
+them (a repeat of an earlier identical call counts: its result says the work is done;
+`booked` is only ever the calendar's confirmed booking: `tools.booking`). A reply that
+claims one without that, or that has no text once cleaned, is held back: it is asked for
+once more with a fixed correction that names the tool to call first (`correction`), and
+if it still claims, or the calls are used up, the turn fails `unconfirmed_action`; a
+text still empty fails `model_invalid_output`. One correction per turn, whichever
+problem came first. The held text is never stored or sent. A customer who asks a turn
+later "was my message taken?" gets `answered`, from the `<completed_actions>` record of
+the earlier turn. Prose that is false under `answered` cannot be caught here (T108
 measures it).
 
 STREAMING (step 3). With a `TurnSink` the model is asked through `port.stream`, and the
@@ -36,14 +37,24 @@ stripped, length cut). Text from a call that then turns out to ask for a tool, o
 fails, has been seen by the page; the next `partial`, `done` or `failed` replaces it
 (`events.py`). An `action` event goes out right after `run_tool_call` returned, so after
 its commit.
+
+THE CALENDAR TOOLS (T301). `check_availability` and `create_booking` reach a calendar,
+so they do not run inside one transaction around the call (ADR-030): `run_tool_call`
+hands them to `tools.execute_calendar_tool`, which opens the short transactions
+itself. In each of them `enter` takes the conversation's lock and checks the turn is
+still open, and in the one that wrote the booking `leave` writes the `action` event. No
+connection and no lock is held while the calendar answers. The turn's document, clock
+and calendar are in the tool's context; code decides "now", never the model.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import get_args
+from datetime import datetime
+from typing import Any, get_args
 
 from pydantic_core import from_json
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.llm import (
     InvalidOutput,
@@ -59,6 +70,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
+    EventRow,
     SessionScope,
     is_open,
     lock_conversation,
@@ -70,11 +82,21 @@ from aibos_api.modules.receptionist.models import (
     MAX_REPLY_CHARS,
     ActionRecord,
     Outcome,
+    StoredReply,
+    TextPart,
     TurnOutput,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
 from aibos_api.modules.receptionist.replies import shown_text
-from aibos_api.modules.tools import ToolContext, ToolOutcome, execute
+from aibos_api.modules.snapshots.document import SnapshotDocument
+from aibos_api.modules.tools import (
+    CALENDAR_TOOLS,
+    CalendarPort,
+    ToolContext,
+    ToolOutcome,
+    execute,
+    execute_calendar_tool,
+)
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -90,8 +112,8 @@ PURPOSE = "receptionist_turn"
 # `MAX_REPLY_CHARS`; the rest is the other fields and escapes).
 MAX_RAW_CHARS = 8 * MAX_REPLY_CHARS
 
-# The two outcomes that say an action was done.
-ACTION_OUTCOMES = frozenset({"message_taken", "handed_off"})
+# The outcomes that say an action was done.
+ACTION_OUTCOMES = frozenset({"message_taken", "handed_off", "booked", "lead_captured"})
 
 # Written by code, so they can never hold the customer's words. A correction is the
 # parts that apply to the held answer, then `CORRECTION_END`.
@@ -107,13 +129,23 @@ CORRECTION_NEED_NAME_AND_PHONE = (
     "It needs the customer's name and phone: if you do not have them, do not call it, "
     "ask for what is missing. "
 )
+CORRECTION_NEED_YES = (
+    "A booking also needs the customer's explicit yes to the service, the day, the "
+    "time, the name and the phone: if you do not have it, ask for it and do not call "
+    "it. "
+)
 CORRECTION_EMPTY = (
     "Your reply had no text for the customer: the text field must hold what you say to "
     "them, in their language. "
 )
 CORRECTION_END = "Reply again with the same JSON format."
 # The tool that backs each outcome that says an action was done.
-TOOL_OF_OUTCOME = {"message_taken": "take_message", "handed_off": "handoff_to_human"}
+TOOL_OF_OUTCOME = {
+    "message_taken": "take_message",
+    "handed_off": "handoff_to_human",
+    "booked": "create_booking",
+    "lead_captured": "capture_lead",
+}
 TOO_MANY_CALLS = (
     '{"status": "error", "error": "too_many_calls", "hint": "Only the first '
     f"{MAX_TOOL_CALLS_PER_REPLY} calls of a reply are run. This one was not run and "
@@ -219,7 +251,11 @@ def correction(output: TurnOutput, confirmed: set[str]) -> str | None:
     parts: list[str] = []
     if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
         tool = TOOL_OF_OUTCOME[output.outcome]
-        need = CORRECTION_NEED_NAME_AND_PHONE if tool == "take_message" else ""
+        need = {
+            "take_message": CORRECTION_NEED_NAME_AND_PHONE,
+            "capture_lead": CORRECTION_NEED_NAME_AND_PHONE,
+            "create_booking": CORRECTION_NEED_NAME_AND_PHONE + CORRECTION_NEED_YES,
+        }.get(tool, "")
         parts.append(
             CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
         )
@@ -230,32 +266,123 @@ def correction(output: TurnOutput, confirmed: set[str]) -> str | None:
     return CORRECTION_START + "".join(parts) + CORRECTION_END
 
 
+@dataclass(frozen=True)
+class Surroundings:
+    """What the tools that book or keep a lead read besides the call: the pinned
+    version's document (services, hours, zone, configuration), the clock (code decides
+    "now") and the calendar behind booking, if there is one. A turn without it (a test
+    of the older tools) gives those tools no document, so they refuse."""
+
+    document: SnapshotDocument
+    clock: Callable[[], datetime]
+    calendar: CalendarPort | None = None
+
+
+def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
+    """The text of her last reply before turn `turn` (its text parts, in order: never
+    the choices, which only offer), None when she has not replied yet. The booking guard
+    reads it (`tools.confirmation`): code, not the model, decides that she asked."""
+    replies = (r for r in reversed(rows) if r.kind == "reply" and r.turn < turn)
+    last = next(replies, None)
+    if last is None:
+        return None
+    stored = StoredReply.model_validate(last.payload)
+    return "\n".join(p.text for p in stored.parts if isinstance(p, TextPart))
+
+
+def _context(
+    turn: BegunTurn,
+    rows: Sequence[EventRow],
+    permissions: frozenset[str],
+    world: Surroundings | None,
+) -> ToolContext:
+    return ToolContext(
+        business_id=turn.business_id,
+        conversation_id=turn.conversation_id,
+        turn=turn.turn,
+        customer_texts=tuple(
+            str(r.payload["text"]) for r in rows if r.kind == "customer_message"
+        ),
+        permissions=permissions,
+        simulation=turn.channel == "simulation",
+        contact_phone=turn.contact_phone,
+        contact_name=turn.contact_name,
+        document=None if world is None else world.document,
+        now=None if world is None else world.clock(),
+        calendar=None if world is None else world.calendar,
+        previous_reply=previous_reply_text(rows, turn.turn),
+    )
+
+
+def _read_event(outcome: ToolOutcome) -> dict[str, Any] | None:
+    return None if outcome.read is None else {"read": outcome.read}
+
+
+async def _run_calendar_call(
+    scope: SessionScope,
+    turn: BegunTurn,
+    call: ToolCall,
+    permissions: frozenset[str],
+    world: Surroundings | None,
+) -> ToolOutcome:
+    """A call of `check_availability` or `create_booking`: the tool opens its own short
+    transactions (before and after the calendar call, never during it). In each of them
+    `enter` takes the conversation's lock and checks the turn is still open, and in the
+    one that writes a success `leave` writes the `action` event with it."""
+    async with scope() as session:
+        first = await read_events(session, turn.business_id, turn.conversation_id)
+        if not is_open(first, turn.turn):
+            raise TurnClosed
+    context = _context(turn, first, permissions, world)
+    held: list[Sequence[EventRow]] = [first]
+
+    async def enter(session: AsyncSession) -> None:
+        await lock_conversation(session, turn.conversation_id)
+        rows = await read_events(session, turn.business_id, turn.conversation_id)
+        if not is_open(rows, turn.turn):
+            raise TurnClosed
+        held[0] = rows
+
+    async def leave(session: AsyncSession, outcome: ToolOutcome) -> None:
+        # A booking is an `action`; what a look at the calendar found is kept as an
+        # event of the same kind that reads as a `read` (`turn_views`): the next turn
+        # shows it to the model, and no claim and no page rests on it.
+        payload = outcome.action if outcome.action is not None else _read_event(outcome)
+        if payload is not None:
+            await write_event(
+                session,
+                turn.business_id,
+                turn.conversation_id,
+                seq=held[0][-1].seq + 1,
+                turn=turn.turn,
+                kind="action",
+                payload=payload,
+            )
+
+    return await execute_calendar_tool(
+        scope, context, call.name, call.input, enter=enter, leave=leave
+    )
+
+
 async def run_tool_call(
     scope: SessionScope,
     turn: BegunTurn,
     call: ToolCall,
     permissions: frozenset[str],
+    world: Surroundings | None = None,
 ) -> ToolOutcome:
-    """One tool call in one transaction, as the module docstring says. Raises
-    `TurnClosed` when the turn is not open (it has an ending, or its message is not
-    there); the transaction then wrote nothing."""
+    """One tool call in one transaction, as the module docstring says (the two calendar
+    tools in the three steps of `tools.booking`, each of them a short transaction of
+    this kind). Raises `TurnClosed` when the turn is not open (it has an ending, or its
+    message is not there); the transaction then wrote nothing."""
+    if call.name in CALENDAR_TOOLS:
+        return await _run_calendar_call(scope, turn, call, permissions, world)
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
             raise TurnClosed
-        context = ToolContext(
-            business_id=turn.business_id,
-            conversation_id=turn.conversation_id,
-            turn=turn.turn,
-            customer_texts=tuple(
-                str(r.payload["text"]) for r in rows if r.kind == "customer_message"
-            ),
-            permissions=permissions,
-            simulation=turn.channel == "simulation",
-            contact_phone=turn.contact_phone,
-            contact_name=turn.contact_name,
-        )
+        context = _context(turn, rows, permissions, world)
         outcome = await execute(session, context, call.name, call.input)
         if outcome.action is not None:
             await write_event(
@@ -292,6 +419,7 @@ async def _run_tools(
     permissions: frozenset[str],
     confirmed: set[str],
     sink: TurnSink | None = None,
+    world: Surroundings | None = None,
 ) -> Message:
     results: list[ToolResultBlock] = []
     for position, call in enumerate(calls):
@@ -303,7 +431,7 @@ async def _run_tools(
             )
             continue
         try:
-            outcome = await run_tool_call(scope, turn, call, permissions)
+            outcome = await run_tool_call(scope, turn, call, permissions, world)
         except TurnClosed:
             raise
         except Exception as error:  # noqa: BLE001 - the model gets a fixed failure
@@ -344,6 +472,7 @@ async def converse(
     *,
     permissions: frozenset[str],
     sink: TurnSink | None = None,
+    world: Surroundings | None = None,
 ) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions."""
@@ -374,7 +503,13 @@ async def converse(
             messages.append(_assistant(response, with_tools=True))
             messages.append(
                 await _run_tools(
-                    scope, turn, response.tool_calls, permissions, confirmed, sink
+                    scope,
+                    turn,
+                    response.tool_calls,
+                    permissions,
+                    confirmed,
+                    sink,
+                    world,
                 )
             )
             continue
@@ -408,6 +543,7 @@ __all__ = [
     "PURPOSE",
     "Answer",
     "ReplyStreamer",
+    "Surroundings",
     "TooManySteps",
     "TurnClosed",
     "UnconfirmedAction",

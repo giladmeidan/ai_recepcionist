@@ -13,6 +13,27 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T301** `security` · *T303 (a real calendar)*
+
+  Before a real calendar is connected: the playground books only into the demo calendar, or only the owner or an administrator
+  may book from it (T301 review S3). Reconcile orphan events: a process that dies between the calendar's create and the row
+  leaves an event that blocks the slot until the same customer retries; list events by our id prefix and write or remove them
+  (ADR-030). The claim row for an adapter that does not refuse an overlap (still true).
+
+- **T301** `ui` · *T309*
+
+  The lead's "הצוות יחזור אליך אם יתפנה תור" promises a waitlist that does not exist; the owner words it.
+
+- **T301** `ai` · *the next receptionist prompt change*
+
+  A receptionist eval case with a priceless service (a case-level snapshot override). The confirmation guard (ADR-030
+  decision 15) checks only that her previous reply named the time: not the service, day, name or phone, nor that the next
+  message is a yes; a time in words ("עשר") is not seen.
+
+- **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
+
+  "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).
+
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
 
   A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
@@ -37,8 +58,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T212** `ui` · *the next task that touches "מוח עסקי" or "הגדרות מזכירה"*
 
   From the Phase 2 screen review (T212 ux 2–5): the near-name question drawn under both rows and naming the other value without
-  its price or source, and no "שירות נפרד"; after approving the preferences suggestion, two banners that contradict each other,
-  and length and greeting with no marker of where they came from; `?view=facts` opens on an empty section, and at 390 the
+  its price or source, and no "שירות נפרד"; `?view=facts` opens on an empty section, and at 390 the
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
@@ -56,14 +76,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
   the source's counts; residual accepted until here.
-
-- **T061** · *before the first scheduling code (T302)*
-
-  tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the
-  system `TZPATH` first, so DST rules can differ between laptop, CI and a container; load rules from the
-  declared `tzdata` package, with a test like T050 AC 3 (a planted system zone is not used); also (T050 Q2)
-  the first task whose SQL uses a business's zone adds an integration test that every `known_time_zones()`
-  name is in `pg_timezone_names`; before the first scheduling code
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -111,11 +123,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **`website` as a link** `security` · *before anything renders it as a link*
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
-
-- **Her name in the prompt** `ai` · *the next prompt change*
-
-  Asked whether she is a person, the prompt has her say "the salon's digital assistant"; the name is "המזכירה הדיגיטלית" (T097).
-  It needs a new prompt version, recordings and an eval run, so it goes with the next change
 
 - **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
 
@@ -418,9 +425,3 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11,
   or fold into T108)
 
-- **`&` is not escaped in the receptionist's prompt** `security` `ai` · *the next receptionist prompt change*
-
-  `receptionist/prompt.py` `escape` (lines 183 and 389: Brain values and the customer's message) encodes `<` as `&lt;` but not `&`, and the
-  prompt tells the model that "&lt;" stands for "<": a customer who types a literal `&lt;/customer_message>` sends the same bytes as an
-  escaped tag. The setup agent's new prompt (T211, `onboarding/preferences.py`) escapes `&` first (`&amp;`). Do the same here with the prompt's
-  rule 4 ("&lt;" and "&amp;"); it changes the receptionist's prompt version, its two cassettes and its eval baseline (T211 review S4)

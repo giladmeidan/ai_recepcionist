@@ -18,7 +18,7 @@ import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.core.errors import AppError
 from aibos_api.modules.brain import writes
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import OWNER_ONLY, EntryKind
 from aibos_api.modules.proposals import review
 from aibos_api.modules.proposals.suggest import Suggestion, SuggestResult, suggest
 from sqlalchemy.exc import IntegrityError
@@ -154,7 +154,10 @@ async def test_a_suggestion_of_every_kind_and_source_waits_and_changes_nothing(
 ) -> None:
     fill(salon)
     bytes_before, tables = await compiled(salon, sessions), everything(salon)[0][:-1]
-    assert set(EVERY_KIND) == {kind.value for kind in EntryKind}
+    # T301: the configuration is the owner's alone, never a suggestion.
+    assert set(EVERY_KIND) == {
+        kind.value for kind in EntryKind if kind not in OWNER_ONLY
+    }
     read_on = {"source_date": "2026-12-04", "source_date_kind": "read"}
     facts = [
         fact(kind, fields, source=source, **read_on)

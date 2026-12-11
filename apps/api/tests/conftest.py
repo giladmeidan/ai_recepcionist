@@ -2,7 +2,9 @@
 
 import json
 import logging
+import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from aibos_api.app import create_app
@@ -10,6 +12,10 @@ from aibos_api.core.health import check_database
 from aibos_api.core.settings import Settings
 from fastapi import FastAPI
 from pydantic import SecretStr
+
+# The repository root, so a unit test can share `tests/support` (the salon the booking
+# tools read) with the integration tests (`--import-mode=importlib` adds no path).
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 _ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL", "SUPABASE_URL")
 # Port 1 refuses connections, so a unit test that reaches for the database fails fast

@@ -6,7 +6,7 @@ import type { RelayErrorCode } from "../chat/failure";
 // checks that every key is in both catalogues.
 type Schemas = components["schemas"];
 export type SourceView = Schemas["SourceView"];
-export type EntryKind = Schemas["EntryKind"];
+export type EntryKind = Schemas["ReviewKind"];
 export type SourceStatus = Schemas["SourceStatus"];
 type ApiErrorCode = Schemas["ErrorCode"];
 

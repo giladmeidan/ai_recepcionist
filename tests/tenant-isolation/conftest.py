@@ -369,6 +369,9 @@ FAQ_INSERT = (
     "values (:business, 'q', 'a')"
 )
 PREFERENCES_INSERT = "insert into public.preferences (business_id) values (:business)"
+CONFIGURATION_INSERT = (
+    "insert into public.receptionist_configuration (business_id) values (:business)"
+)
 # `published_by` defaults to the caller (auth.uid()), so a user names no column for it;
 # `postgres` has no caller, so the seeds name it.
 SNAPSHOT_COLUMNS = (
@@ -448,6 +451,20 @@ MESSAGE_INSERT = (
 HANDOFF_INSERT = (
     "insert into public.handoffs (business_id, conversation_id, reason, summary) "
     "values (:business, :conv, 'asked_for_person', 'wants to talk')"
+)
+
+
+BOOKING_INSERT = (
+    "insert into public.bookings (business_id, conversation_id, booking_key, event_id, "
+    "calendar_provider, service_id, service_name, starts_at, ends_at, customer_name, "
+    "phone) values (:business, :conv, 'create_booking:' || gen_random_uuid(), "
+    "'e' || replace(gen_random_uuid()::text, '-', ''), 'demo', gen_random_uuid(), "
+    "'Haircut', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'Dana', '+972501234567')"
+)
+LEAD_INSERT = (
+    "insert into public.leads (business_id, conversation_id, customer_name, phone, "
+    "service_id, service_name, note) values (:business, :conv, 'Dana', "
+    "'+972501234567', null, null, 'wants a colour')"
 )
 
 
@@ -702,6 +719,17 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         grants=ALL_FOUR,
     ),
     IsolationEntry(
+        "public.receptionist_configuration",
+        "business_id",
+        forging(CONFIGURATION_INSERT),
+        owning(CONFIGURATION_INSERT),
+        seed_row=seeded(
+            "insert into public.receptionist_configuration (business_id) "
+            "values ('{business}')"
+        ),
+        grants=ALL_FOUR,
+    ),
+    IsolationEntry(
         "public.snapshots",
         "business_id",
         forging(SNAPSHOT_INSERT),
@@ -790,6 +818,44 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         id_insert=with_id(
             "insert into public.handoffs (business_id, id, conversation_id, reason, "
             "summary) values (:business, :id, :business, 'r{n}', 'x')"
+        ),
+    ),
+    # T301: what the booking and lead tools write. Append-only, like the tool tables.
+    IsolationEntry(
+        "public.bookings",
+        "business_id",
+        forging_conversation(BOOKING_INSERT),
+        own_conversation_rows(BOOKING_INSERT),
+        seed_row=conversation_child(
+            "insert into public.bookings (business_id, conversation_id, booking_key, "
+            "event_id, calendar_provider, service_id, service_name, starts_at, "
+            "ends_at, customer_name, phone) values (:business, :conv, "
+            "'create_booking:seed', "
+            "'seed1', 'demo', gen_random_uuid(), 'Seed', '2027-03-02 08:00+00', "
+            "'2027-03-02 08:30+00', 'Noa', '+972509999999')"
+        ),
+        id_insert=with_id(
+            "insert into public.bookings (business_id, id, conversation_id, "
+            "booking_key, event_id, calendar_provider, service_id, service_name, "
+            "starts_at, ends_at, customer_name, phone) values (:business, :id, "
+            ":business, 'create_booking:k{n}', 'e{n}abc', 'demo', gen_random_uuid(), "
+            "'S', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'N{n}', "
+            "'+972501234567')"
+        ),
+    ),
+    IsolationEntry(
+        "public.leads",
+        "business_id",
+        forging_conversation(LEAD_INSERT),
+        own_conversation_rows(LEAD_INSERT),
+        seed_row=conversation_child(
+            "insert into public.leads (business_id, conversation_id, customer_name, "
+            "phone, note) values (:business, :conv, 'Noa', '+972509999999', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.leads (business_id, id, conversation_id, "
+            "customer_name, phone, note) values (:business, :id, :business, "
+            "'N{n}', '+972501234567', 'x')"
         ),
     ),
     # T201: the suggestions and the owner's changes. UPDATE but never DELETE.

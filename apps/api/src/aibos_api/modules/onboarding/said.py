@@ -54,7 +54,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from aibos_api.modules.brain.models import Brain, EntryKind
+from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
 from aibos_api.modules.brain.service import TABLES
 from aibos_api.modules.onboarding.prompts import (
@@ -179,7 +179,7 @@ _CONTRAST_WORD = re.compile(
 )
 _CLAUSE_END = re.compile(r"[,.;:!?\n،–—]")
 NEGATION_REACH = 3  # words back from the channel in which a negator still counts
-_KIND = {kind.value: kind for kind in EntryKind}
+_KIND = {kind.value: kind for kind in EntryKind if kind not in OWNER_ONLY}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")

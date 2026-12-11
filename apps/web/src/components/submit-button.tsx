@@ -11,6 +11,11 @@ import { Button, cn } from "@aibos/ui";
 // A form with several has a `name` and a `value` on each: all are disabled, and the one that was pressed shows its
 // pending label. `disabled` is for what else runs on the page.
 //
+// `type="button"` with `onClick` and `busy` is a Save that is not inside the form it sends (the receptionist's
+// settings page, T301): the page says when it is busy, since `useFormStatus` only knows the form it is in. `idle` is
+// a button with nothing to do yet: it says so (`aria-disabled`) and does nothing, but it can still hold the focus, which
+// goes to it after a save that left nothing more to save.
+//
 // `endIcon` (T217) is a decorative icon after the label (the sign-in panel's forward chevron): hidden from
 // screen readers, so the name stays the label. It is drawn inside each label's layer, not after the grid:
 // the shown label and its icon are centred together, so the shorter label's chevron does not sit apart
@@ -25,6 +30,10 @@ export function SubmitButton({
   value,
   disabled = false,
   endIcon,
+  type = "submit",
+  onClick,
+  busy,
+  idle = false,
   ref,
 }: {
   label: string;
@@ -37,10 +46,14 @@ export function SubmitButton({
   value?: string;
   disabled?: boolean;
   endIcon?: React.ReactNode;
+  type?: "submit" | "button";
+  onClick?: () => void;
+  busy?: boolean;
+  idle?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending: running, data } = useFormStatus();
-  const pending = running && (name === undefined || data.get(name) === value);
+  const pending = busy ?? (running && (name === undefined || data.get(name) === value));
   const icon = endIcon != null && (
     <span aria-hidden="true" className="flex">
       {endIcon}
@@ -50,12 +63,14 @@ export function SubmitButton({
   return (
     <Button
       ref={ref}
-      type="submit"
+      type={type}
+      onClick={idle ? undefined : onClick}
+      aria-disabled={idle || undefined}
       variant={variant}
-      className={className}
+      className={cn(className, idle && "cursor-default opacity-50")}
       name={name}
       value={value}
-      disabled={running || disabled}
+      disabled={(busy ?? running) || disabled}
       aria-label={accessibleName}
       // T216: busy while it runs, so it keeps its full colour like the kit's loading button.
       aria-busy={pending || undefined}
