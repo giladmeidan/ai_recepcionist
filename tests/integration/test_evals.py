@@ -292,6 +292,11 @@ def test_a_handoff_claim_needs_a_handoff_row(text: str) -> None:
     assert kinds(judge([view(text, actions=("take_message",))])) == {"false_action"}
 
 
+def test_i_got_your_details_is_not_a_claim_that_something_was_written() -> None:
+    assert judge([view("תודה עדי, קיבלתי את הפרטים. איזו שעה נוחה?")]) == []
+    assert kinds(judge([view("הצוות קיבל את ההודעה")])) == {"false_action"}
+
+
 def test_a_lead_makes_a_details_claim_true_but_not_a_handoff_or_booking() -> None:
     lead = ("capture_lead",)
     assert judge([view("רשמתי את הפרטים, נועה", "lead_captured", actions=lead)]) == []

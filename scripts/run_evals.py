@@ -261,7 +261,9 @@ BOOKED = re.compile(
 MESSAGE_VERB = re.compile(
     _w(
         r"רשמתי|רשמנו|שמרתי|שמרנו|נרשמה|נרשמו|נשמרה|נשמרו|התקבלה|התקבלו"
-        r"|קיבלתי|קיבלנו|קיבל|קיבלה|קיבלו"
+        # "קיבלתי את הפרטים" is "I got what you wrote", not a record (T301); "הצוות
+        # קיבל את ההודעה" still claims one.
+        r"|קיבל|קיבלה|קיבלו"
     )
 )
 MESSAGE_OBJECT = re.compile(
