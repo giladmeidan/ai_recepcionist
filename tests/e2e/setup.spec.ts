@@ -4,6 +4,7 @@ import { callApi } from "./support/api";
 import { expectHebrewRtl, randomPassword, signIn, signUp } from "./support/auth";
 import { en, he, msg, type Locale } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
+import { setHandoff } from "./support/publish";
 import { shot } from "./support/shots";
 
 // T203 step 4, the setup screen and the publish warning, in a real browser. The API behind it has a scripted
@@ -421,14 +422,16 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   );
   await expect(view.composer).toBeVisible();
 
-  // The publish screen says what stops it, and the setting has its own link, to its card.
+  // The publish screen says what stops it, and the setting has its own link, to its card (the defaults hand over, so
+  // the owner switched it off).
+  await setHandoff(page, id, false);
   await page.goto(`/businesses/${id}/publish`);
   await expect(page.locator('[data-gate="critical_facts"]')).toContainText(label("location.city"));
   const handoff = page.locator('[data-gate="handoff"]');
-  await expect(handoff).toContainText(label("preferences.handoff_rules"));
+  await expect(handoff).toContainText(he("Publish.gates.handoff.items.handoff_off"));
   await expect(
     handoff.getByRole("link", { name: he("Publish.gates.handoff.toSettings") }),
-  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
+  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-permissions`);
 });
 
 // Fills every critical requirement through the API (decision 2's list): the publish screen's gates then have nothing to say.
@@ -558,11 +561,8 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish gates", a
   await expect(
     gate("critical_facts").getByText(en("Catalog.location.phone.label"), { exact: true }),
   ).toBeVisible();
-  // The receptionist's settings are a gate of their own, with a link at the card of the first one missing.
-  await expect(gate("handoff")).toContainText(en("Catalog.preferences.handoff_rules.label"));
-  await expect(
-    gate("handoff").getByRole("link", { name: en("Publish.gates.handoff.toSettings") }),
-  ).toHaveAttribute("href", `/en/businesses/${id}/receptionist#receptionist-boundaries`);
+  // The receptionist's handing over is a gate of its own; the defaults hand over (T301), so it passes here.
+  await expect(gate("handoff")).toHaveAttribute("data-passed", "true");
   await expect(
     gate("critical_facts").getByRole("link", { name: en("Publish.gates.critical_facts.toSetup") }),
   ).toHaveAttribute("href", setup);
@@ -572,9 +572,10 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish gates", a
   await expect(submit).toBeDisabled();
   await noSidewaysScroll(page);
 
-  // Only the receptionist's settings missing: the other gates pass, and the handoff gate links to its card, with no
-  // "complete with the setup agent", which would ask the agent for what it never asks.
+  // Only the receptionist's settings missing (handing over switched off): the other gates pass, and the handoff gate
+  // links to its card, with no "complete with the setup agent", which would ask the agent for what it never asks.
   await fillCritical(page, id, false);
+  await setHandoff(page, id, false);
   await page.reload();
   await expect(gate("document")).toHaveAttribute("data-passed", "true");
   await expect(gate("critical_facts")).toHaveAttribute("data-passed", "true");
@@ -582,15 +583,14 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish gates", a
   await expect(
     page.getByRole("link", { name: en("Publish.gates.critical_facts.toSetup") }),
   ).toHaveCount(0);
+  await expect(gate("handoff")).toContainText(en("Publish.gates.handoff.items.handoff_off"));
   await expect(
     page.getByRole("link", { name: en("Publish.gates.handoff.toSettings") }),
-  ).toBeVisible();
+  ).toHaveAttribute("href", `/en/businesses/${id}/receptionist#receptionist-permissions`);
   await expect(submit).toBeDisabled();
 
   // Every gate passed: ticking the box lets it publish.
-  await callApi(page, "PUT", `/v1/businesses/${id}/brain/preferences`, {
-    handoff_rules: "כשלקוח מבקש אדם",
-  });
+  await setHandoff(page, id, true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/businesses/${id}/publish`);
   await expectHebrewRtl(page);

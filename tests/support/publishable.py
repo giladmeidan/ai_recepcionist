@@ -1,14 +1,15 @@
 """Publishing in tests, now that publishing has gates and takes the hash (T307).
 
 `complete_critical_facts` writes, as `postgres` and only where missing, what every gate
-needs besides services: the seven weekdays, a city and phone and a policy of each
-critical topic (the Brain's critical requirements, `salon-template.json`). The handoff
-gate reads T301's typed rules, whose defaults (a person asked for, a complaint) hand
-over, so there is nothing to write for it; a test that wants it blocked saves a
-configuration (`handoff_off_sql`). A price is the caller's: a service with no price is
-left alone, so a test that wants one blocked can have it. `publish_draft` and
-`publish_over_http` do what the screen does: read the draft's hash, then publish it. A
-test of a refusal calls `publish` itself, with the hash it means to refuse.
+needs besides services: the seven weekdays, a city and phone, a policy of each critical
+topic (the Brain's critical requirements, `salon-template.json`) and the owner's words
+about handing over. The handoff gate reads T301's typed rules first (their defaults
+hand over for a person asked for and a complaint), and the words are its other "when",
+so the helper's words also cover a configuration saved with no rule; a test that wants
+the gate blocked saves one (`handoff_off_sql`). A price is the caller's: a service with
+no price is left alone, so a test that wants one blocked can have it. `publish_draft`
+and `publish_over_http` do what the screen does: read the draft's hash, then publish it.
+A test of a refusal calls `publish` itself, with the hash it means to refuse.
 """
 
 import uuid
@@ -62,7 +63,15 @@ def complete_critical_facts_sql(business: uuid.UUID) -> str:
         "where not exists (select 1 from public.policies p "
         f"where p.business_id = {b} and p.topic = t)"
     )
-    return f"{hours}; {location}; {phone}; {policies}"
+    preferences = (
+        f"insert into public.preferences (business_id) select {b} where not exists "
+        f"(select 1 from public.preferences where business_id = {b})"
+    )
+    handoff = (
+        "update public.preferences set handoff_rules = 'מעבירים לבעלת העסק' "
+        f"where business_id = {b} and handoff_rules is null"
+    )
+    return f"{hours}; {location}; {phone}; {policies}; {preferences}; {handoff}"
 
 
 def handoff_off_sql(business: uuid.UUID) -> str:

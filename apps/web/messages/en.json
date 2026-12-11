@@ -510,7 +510,7 @@
         "toSettings": "Go to Receptionist settings",
         "items": {
           "handoff_off": "Handing a conversation to a person is switched off.",
-          "no_handoff_rule": "No rule hands a conversation to a person, only rules that take a message."
+          "no_handoff_rule": "It is not set when to hand a conversation to a person: no rule hands over, and there are no cases in your own words."
         }
       },
       "more": "{count, plural, one {and one more item} other {and # more items}}"

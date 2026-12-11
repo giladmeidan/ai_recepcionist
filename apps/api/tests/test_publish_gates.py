@@ -22,6 +22,7 @@ from aibos_api.modules.brain.models import (
     PolicyEntry,
     PriceKind,
     ServiceEntry,
+    Source,
 )
 from aibos_api.modules.identity.businesses import Category
 from aibos_api.modules.proposals.reads import Conflict, conflicts_of
@@ -132,56 +133,57 @@ def test_a_critical_fact_said_to_be_none_passes_and_is_listed_apart() -> None:
     assert (unsaid.passed, unsaid.items) == (False, ["location.phone"])
 
 
-def with_configuration(**fields: Any) -> Brain:
+def with_configuration(*, words: str | None, **fields: Any) -> Brain:
+    """The demo salon with a chosen configuration and the owner's words for handing over
+    (None: no words)."""
     base = complete()
-    stored = ConfigurationEntry(source="owner", updated_at=STAMP, **fields)
-    return base.model_copy(update={"configuration": stored})
-
-
-def test_the_handoff_gate_reads_the_typed_rules_and_the_defaults_pass() -> None:
-    # Nothing chosen: the defaults hand over for a person asked for and a complaint
-    # (T301 Q4), the same document as saving them. The free "more cases" text is not
-    # read.
-    assert gates_of(complete())[GateId.HANDOFF].passed
-    unsaid = complete().model_copy(
-        update={
-            "preferences": complete().preferences.model_copy(  # type: ignore[union-attr]
-                update={"handoff_rules": None}
-            )
-        }
+    stored = ConfigurationEntry(source=Source.OWNER, updated_at=STAMP, **fields)
+    preferences = base.preferences.model_copy(  # type: ignore[union-attr]
+        update={"handoff_rules": words}
     )
-    assert gates_of(unsaid)[GateId.HANDOFF].passed
+    return base.model_copy(update={"configuration": stored, "preferences": preferences})
 
 
-def test_the_handoff_gate_fails_with_no_hand_off_rule_or_with_handoff_off() -> None:
+def test_the_handoff_gate_passes_on_the_defaults_with_or_without_the_words() -> None:
+    # Nothing chosen is T301's defaults (a person asked for, a complaint: hand over).
+    assert gates_of(complete())[GateId.HANDOFF].passed
+    for words in (None, "   "):
+        brain = with_configuration(words=words)
+        assert gates_of(brain)[GateId.HANDOFF].passed, words
+
+
+def test_the_handoff_gate_needs_handing_over_on_and_a_when_to_do_it() -> None:
     only_messages = [
         {"condition": "complaint", "action": "take_message"},
         {"condition": "unknown_answer", "action": "take_message"},
     ]
-    cases: dict[str, tuple[dict[str, Any], list[str]]] = {
-        "no rule": ({"handoff_rules": []}, [NO_HANDOFF_RULE]),
+    words = "מעבירים כשמבקשים"
+    cases: dict[str, tuple[dict[str, Any], str | None, list[str]]] = {
+        "no rule, no words": ({"handoff_rules": []}, None, [NO_HANDOFF_RULE]),
         "rules that only take a message": (
             {"handoff_rules": only_messages},
+            "  ",
             [NO_HANDOFF_RULE],
         ),
-        "handing over switched off": ({"handoff": False}, [HANDOFF_OFF]),
-        "off and no rule": (
+        "no typed rule but the owner's words": ({"handoff_rules": []}, words, []),
+        "switched off": ({"handoff": False}, words, [HANDOFF_OFF]),
+        "off and no when": (
             {"handoff": False, "handoff_rules": []},
+            None,
             [HANDOFF_OFF, NO_HANDOFF_RULE],
         ),
     }
-    for name, (fields, items) in cases.items():
-        results = gates_of(with_configuration(**fields))
-        assert (results[GateId.HANDOFF].passed, results[GateId.HANDOFF].items) == (
-            False,
-            items,
-        ), name
-        # The facts gate is not the one that stops it, and the old requirement (the
-        # words) is neither a blocker nor listed apart there.
+    for name, (fields, text, items) in cases.items():
+        results = gates_of(with_configuration(words=text, **fields))
+        found = results[GateId.HANDOFF]
+        assert (found.passed, found.items) == (not items, items), name
+        # The facts gate is not the one that stops it: the words' requirement is the
+        # handoff gate's, blocking or listed apart there.
         assert results[GateId.CRITICAL_FACTS].passed, name
     said = OwnerSaidNone(EntryKind.PREFERENCES, "handoff_rules", None)
-    results = gates_of(with_configuration(handoff_rules=[]), nones=(said,))
-    assert not results[GateId.HANDOFF].passed
+    brain = with_configuration(words=None, handoff_rules=[])
+    results = gates_of(brain, nones=(said,))
+    assert not results[GateId.HANDOFF].passed  # a none is not a when
     assert results[GateId.CRITICAL_FACTS].apart == []
 
 

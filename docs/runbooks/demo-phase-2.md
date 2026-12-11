@@ -178,6 +178,8 @@ Nothing here reaches customers until step 6's publish.
 2. **The gates (T307).** "תנאים לפרסום" lists four conditions. Some critical details are probably still missing: the
    screen names each, with a link to where it is put right ("לשעות הפעילות", "מוח עסקי", "להגדרות מזכירה", "להשלמה עם סוכן ההקמה").
    Fill them (the setup agent, or "מוח עסקי", or "הגדרות מזכירה") until all four say "עבר"; nothing can be published before.
+   The fourth ("כללי ההעברה לאדם מוגדרים") passes on the defaults (a person asked for, a complaint: hand over); it fails only if
+   you switch "להעביר שיחה לאדם" off or leave no rule that hands over and no words of your own.
    "אמרתם שאין:" appears apart, **only if you said at some point that there is none of something** and the agent recorded it.
    A price on the website that differs from the price list is a conflict and blocks "אין סתירה בעובדה קריטית": decide it in "מוח עסקי" first.
    Then tick "קראתי את הטיוטה ואני מאשר/ת שהמזכירה תענה לפיה" and press "פרסום גרסה 1". (The demo salon of `make demo-salon` is made through

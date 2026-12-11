@@ -13,6 +13,8 @@ T307, 10 December 2026: the publish gates use the catalog. A critical fact the o
 `brain_nones`) passes the `critical_facts` gate and is listed apart on the publish screen ("אמרתם שאין"); this is the
 "T307 decides what a critical none means" of the revisit list. A conflict blocks only when it is about a critical fact
 (the `critical_conflicts` gate); the handoff rules are the `handoff` gate's alone, and a none does not satisfy it.
+After T301 (ADR-030) the `handoff` gate reads the typed configuration: handing over on, and a typed rule that hands over or
+the owner's words (the catalog's `preferences.handoff_rules` stays a critical requirement of readiness, not of the facts gate).
 
 ## Context
 

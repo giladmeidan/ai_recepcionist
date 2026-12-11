@@ -5,7 +5,7 @@ import { expectHebrewRtl } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
-import { completeCriticalFacts } from "./support/publish";
+import { completeCriticalFacts, setHandoff } from "./support/publish";
 import { shot } from "./support/shots";
 import { suggestFacts } from "./support/suggestions";
 
@@ -26,6 +26,8 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   const id = await newBusiness(page, "publish");
   const api = `/v1/businesses/${id}`;
   const publishUrl = `${webUrl}/businesses/${id}/publish`;
+  // The defaults hand over (T301), so the handoff gate passes on an empty draft: the owner switches it off to see it fail.
+  await setHandoff(page, id, false);
 
   // From the sidebar: "פרסום" is the last item of its group, and the current one on the page.
   await page.goto(`/businesses/${id}`);
@@ -54,14 +56,14 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await expect(gate("document")).toContainText(he("Publish.gates.document.no_services"));
   await expect(gate("document")).toContainText(he("Publish.gates.document.no_weekly_hours"));
   await expect(gate("critical_facts")).toContainText(he("Catalog.location.phone.label"));
-  await expect(gate("handoff")).toContainText(he("Catalog.preferences.handoff_rules.label"));
+  await expect(gate("handoff")).toContainText(he("Publish.gates.handoff.items.handoff_off"));
   await expect(gate("critical_conflicts")).toHaveAttribute("data-passed", "true");
   await expect(
     gate("document").getByRole("link", { name: he("Publish.gates.document.toHours") }),
   ).toHaveAttribute("href", `/businesses/${id}/details/hours`);
   await expect(
     gate("handoff").getByRole("link", { name: he("Publish.gates.handoff.toSettings") }),
-  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-boundaries`);
+  ).toHaveAttribute("href", `/businesses/${id}/receptionist#receptionist-permissions`);
   await expect(approve).toBeDisabled();
   await expect(submit(1)).toBeDisabled();
   await expect(submit(1)).toHaveAccessibleDescription(he("Publish.action.blocked"));
@@ -85,6 +87,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
     duration_minutes: 45,
   });
   await completeCriticalFacts(page, id);
+  await setHandoff(page, id, true);
   await page.reload();
   await expect(main).toContainText(he("Publish.gates.summary", { passed: "4", total: "4" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(0);

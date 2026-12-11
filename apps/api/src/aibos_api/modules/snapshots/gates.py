@@ -17,11 +17,12 @@ one check and one line of `GATES`.
   missing, blocks. The handoff rules are the `handoff` gate's, so not repeated here.
 - `critical_conflicts`: no open suggestion conflicts with a fact that a critical
   requirement reads (D4). Items are those requirements.
-- `handoff`: the draft's typed configuration (T301) hands a conversation to a person:
-  handing over is on and at least one rule hands over. What the owner has not chosen is
-  T301's defaults (a person asked for and a complaint hand over), the same document as
-  saving them, so it passes; a receptionist with nobody to hand to must not be
-  published. The free text "more cases, in your own words" is not read here. Items are
+- `handoff`: the draft says when to hand a conversation to a person (T301). Handing over
+  is on, and there is a WHEN: a typed rule that hands over, or the owner's own words
+  ("more cases", T211). What the owner has not chosen is T301's defaults (a person asked
+  for and a complaint hand over), the same document as saving them, so it passes; with
+  handing over on and no typed rule the words are the only when (the prompt says so),
+  so a receptionist with nobody to hand to, or no when, is not published. Items are
   `handoff_off` and `no_handoff_rule`.
 """
 
@@ -45,8 +46,8 @@ from aibos_api.modules.brain.models import EntryKind, RuleAction
 from aibos_api.modules.proposals.reads import Conflict
 from aibos_api.modules.snapshots.document import SnapshotDocument, publish_blockers
 
-# The catalog's critical requirement for the words about handing over (T211). Since T301
-# the `handoff` gate reads the typed rules instead, so the facts gate leaves it out.
+# The catalog's critical requirement for the owner's words about handing over (T211).
+# The `handoff` gate owns it (with T301's typed rules), so the facts gate leaves it out.
 HANDOFF_REQUIREMENT = "preferences.handoff_rules"
 HANDOFF_OFF = "handoff_off"
 NO_HANDOFF_RULE = "no_handoff_rule"
@@ -171,12 +172,15 @@ def _handoff(inputs: GateInputs) -> GateResult:
     configuration = getattr(inputs.document, "configuration", None)
     if configuration is None:
         return GateResult(id=GateId.HANDOFF, passed=True, items=[])
+    preferences = inputs.document.preferences
+    words = preferences is not None and bool((preferences.handoff_rules or "").strip())
     items = []
     if not configuration.handoff:
         items.append(HANDOFF_OFF)
-    if not any(
+    typed = any(
         rule.action == RuleAction.HAND_OFF for rule in configuration.handoff_rules
-    ):
+    )
+    if not typed and not words:
         items.append(NO_HANDOFF_RULE)
     return GateResult(id=GateId.HANDOFF, passed=not items, items=items)
 

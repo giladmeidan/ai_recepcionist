@@ -201,9 +201,16 @@ document (the table shows the fields that differ).
 - **The four gates** (the server decides; the screen only shows): "המסמך שהמזכירה תענה ממנו תקין", "כל העובדות הקריטיות מולאו",
   "אין סתירה בעובדה קריטית" and "כללי ההעברה לאדם מוגדרים". A critical fact the owner said there is none of passes and is
   listed apart under "אמרתם שאין:". A conflict about a critical fact (a price, hours, a policy) fails the third gate and
-  names it; a conflict about anything else does not.
-- **The changes table:** kind (נוסף, שונה, הוסר), the item (section and name), the field, before and after. Raw values the
-  catalog has no label for show as they are. At 390 px the table scrolls inside its card; the page never does.
+  names it; a conflict about anything else does not. The fourth gate reads the receptionist's typed configuration (T301,
+  ADR-030): handing over is on, and there is a "when" to do it, a typed rule that hands over or the owner's own words. The
+  defaults (a person asked for, a complaint) hand over, so it passes until the owner switches handing over off or leaves
+  only rules that take a message. Its two items, "ההעברה של שיחה לאדם כבויה" and "לא נקבע מתי להעביר שיחה לאדם", link to the
+  settings card (`#receptionist-permissions`, `#receptionist-rules`).
+- **The changes table:** kind (נוסף, שונה, הוסר), the item (section and name), the field, before and after. The
+  receptionist's configuration (schema version 2) is worded as its own screen words it: section "מה המזכירה רשאית לעשות",
+  the switch labels with "פעיל / כבוי" ("תמיד פעיל" for the message), each handoff rule by its case and its action, "כרגיל /
+  הודעה בלבד"; the strings are `Receptionist.configuration.*`. A version published before it has none, so the first
+  publish after T301 lists all of it as added. Raw values the catalog has no label for show as they are. At 390 px the table scrolls inside its card; the page never does.
 - **The publish card:** a checkbox "קראתי את השינויים ואני מאשר/ת שהמזכירה תענה לפיהם" (the first version: "קראתי את הטיוטה ..."),
   then "פרסום גרסה N". The button waits for the gates, for something to change, and for the box. The box belongs to
   the draft and the live version it was ticked on: a draft that changed, or a restore, and the box is empty again; and

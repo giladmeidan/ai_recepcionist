@@ -26,7 +26,9 @@ const HOURS_FIELDS = [
 const clock = (value: unknown) => (typeof value === "string" ? value.slice(0, 5) : null);
 
 // Adds what the gates need besides a service with a price: a city and a phone, the seven weekdays (a day nobody
-// said anything about is closed), a policy of each critical topic, and the handoff rules. Whatever is there stays.
+// said anything about is closed), a policy of each critical topic, and the owner's words about handing over. The
+// handoff gate reads T301's typed rules first (their defaults hand over for a person asked for and a complaint); the
+// words are its other "when", so they also cover a configuration saved with no rule. Whatever is there stays.
 export async function completeCriticalFacts(page: Page, businessId: string): Promise<void> {
   const base = `/v1/businesses/${businessId}/brain`;
   const brain = await callApi<Brain>(page, "GET", base);
@@ -86,4 +88,21 @@ export async function publishDraft(page: Page, businessId: string): Promise<void
   const base = `/v1/businesses/${businessId}/snapshots`;
   const view = await callApi<{ draft_hash: string }>(page, "GET", `${base}/publish`);
   await callApi(page, "POST", base, { approved_hash: view.draft_hash });
+}
+
+// The typed rules as they are before the owner chooses (T301 Q4): handing over on, a person asked for and a complaint
+// hand over. `setHandoff(page, id, false)` switches handing over off, which the handoff gate does not accept.
+export async function setHandoff(page: Page, businessId: string, on: boolean): Promise<void> {
+  await callApi(page, "PUT", `/v1/businesses/${businessId}/brain/configuration`, {
+    take_message: true,
+    handoff: on,
+    capture_lead: false,
+    book: false,
+    upselling: false,
+    outside_hours: "as_usual",
+    handoff_rules: [
+      { condition: "asks_for_person", action: "hand_off" },
+      { condition: "complaint", action: "hand_off" },
+    ],
+  });
 }

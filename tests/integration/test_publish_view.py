@@ -191,33 +191,25 @@ async def test_a_conflict_about_the_email_or_a_service_description_does_not_bloc
     assert only_failing(await view(salon)) == {}
 
 
-async def test_the_handoff_gate_reads_the_typed_rules_not_the_words(
+async def test_the_handoff_gate_needs_handing_over_on_and_a_when_to_do_it(
     salon: Salon,
 ) -> None:
-    fill(salon.target, salon.id)
-    # Nothing chosen is T301's defaults, and the free "more cases" text is not read.
+    fill(salon.target, salon.id)  # the words are there, and no configuration: defaults
     assert only_failing(await view(salon)) == {}
-    salon.target.sql(
-        "insert into public.preferences (business_id, tone) "
-        f"values ('{salon.id}', 'חם')"
-    )
-    assert only_failing(await view(salon)) == {}
-    # Handing over switched off: it blocks, though the words say when she hands over.
-    salon.target.sql(
-        "update public.preferences set handoff_rules = 'מעבירים לבעלת העסק' "
-        f"where business_id = '{salon.id}'"
-    )
+    # Handing over switched off blocks, though the words say when she hands over.
     salon.target.sql(handoff_off_sql(salon.id))
     assert only_failing(await view(salon)) == {"handoff": ["handoff_off"]}
-    # On again, but only rules that take a message: nobody to hand to.
+    # On again with only rules that take a message and no words: no when.
     salon.target.sql(handoff_on_sql(salon.id))
     salon.target.sql(
         "update public.receptionist_configuration set handoff_rules = "
         """'[{"condition":"complaint","action":"take_message"}]'::jsonb """
+        f"where business_id = '{salon.id}'; "
+        "update public.preferences set handoff_rules = null "
         f"where business_id = '{salon.id}'"
     )
     assert only_failing(await view(salon)) == {"handoff": ["no_handoff_rule"]}
-    # A none said for the words changes nothing here, and is not listed apart.
+    # A none said for the words is not a when, and is not listed apart on the facts.
     salon.target.sql(
         "insert into public.brain_nones (business_id, kind, field, quote) "
         f"values ('{salon.id}', 'preferences', 'handoff_rules', 'אין')"
@@ -225,6 +217,12 @@ async def test_the_handoff_gate_reads_the_typed_rules_not_the_words(
     shown = await view(salon)
     assert only_failing(shown) == {"handoff": ["no_handoff_rule"]}
     assert gates_of(shown)["critical_facts"]["apart"] == []
+    # The owner's words are a when.
+    salon.target.sql(
+        "update public.preferences set handoff_rules = 'מעבירים לבעלת העסק' "
+        f"where business_id = '{salon.id}'"
+    )
+    assert only_failing(await view(salon)) == {}
 
 
 # --- publishing what was shown ------------------------------------------------------
@@ -432,10 +430,6 @@ async def test_the_changes_show_what_the_owner_edited_with_before_and_after(
     salon: Salon,
 ) -> None:
     fill(salon.target, salon.id)
-    salon.target.sql(  # the live version already has the receptionist's settings
-        "insert into public.preferences (business_id, tone) "
-        f"values ('{salon.id}', 'חם')"
-    )
     salon.target.sql(
         f"insert into public.faqs (business_id, question, answer) "
         f"values ('{salon.id}', 'יש חניה?', 'כן')"
