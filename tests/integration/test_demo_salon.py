@@ -280,6 +280,58 @@ async def test_demo_salon_puts_back_what_an_interrupted_versions_left_raised(
     assert not again.repaired and not again.published and again.live.version == 3
 
 
+async def test_a_salon_made_before_a_field_was_in_the_file_is_brought_up_to_it(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The salon of T101 had no price kind on "תוספות שיער" (T301 added it to the file):
+    the release gates refused it. `demo-salon` fills what is empty, only in the file's
+    own services, and never an edited value."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    name = "תוספות שיער"
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+
+    async def row(service: str) -> dict[str, Any]:
+        found = demo_salon.service_of(
+            await demo_salon.read_the_brain(sessions, user, business.id), service
+        )
+        return {n: getattr(found, n) for n in ServiceData.model_fields}
+
+    async def edit(service: str, **fields: Any) -> None:
+        brain = await demo_salon.read_the_brain(sessions, user, business.id)
+        entry_id = demo_salon.service_of(brain, service).id
+        async with user_session_scope(sessions, user) as session:
+            await update_entry(
+                session,
+                business.id,
+                ServiceData.model_validate({**await row(service), **fields}),
+                entry_id,
+            )
+
+    # An old salon: no price kind, no description; and an owner's own price and detail.
+    await edit(name, price_kind=None, description=None)
+    mine = "חצי יום"
+    await edit("עיצוב גבות", description=mine, price_amount=Decimal(55))
+    owner_row = await row("עיצוב גבות")
+    stale = await row(name)
+    assert stale["price_kind"] is None
+    with pytest.raises(
+        demo_salon.DemoError, match=r"critical_facts \(services.prices\)"
+    ):
+        await demo_salon.publish_brain(sessions, user, business.id)
+
+    done = await demo_salon.seed_salon(sessions, user, demo)
+    assert done.counts.completed == 1 and done.counts.created == 0
+    assert done.published
+    fixed = await row(name)
+    assert fixed["price_kind"].value == "on_consultation"
+    assert fixed["description"] == demo.service(name).description
+    assert await row("עיצוב גבות") == owner_row  # the owner's edit is not touched
+
+    again = await demo_salon.seed_salon(sessions, user, demo)
+    assert again.counts.completed == 0 and not again.published
+
+
 async def test_demo_salon_leaves_the_owners_own_edit_of_the_service_alone(
     throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:
