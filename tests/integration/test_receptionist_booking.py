@@ -332,6 +332,54 @@ async def test_a_conversation_to_a_booking_is_one_row_one_event_and_one_action(
     ]
 
 
+async def test_what_a_look_returned_is_kept_and_shown_to_her_in_the_next_turns(
+    world: World,
+) -> None:
+    """Eval review MAJOR 1: she told customers the times she had offered "were not
+    checked in the calendar", because a look left nothing in her history. Now it is an
+    event of the turn, read back as `reads` (never an action, never sent to a page) and
+    written into the history of every later request, and only there."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(
+            answer("יש שלישי 1.6 ב-10:00", outcome="clarify", facts=("services/1",))
+        ),
+        scripted_reply(answer("מצוין", outcome="clarify", facts=())),
+    ]
+    first = await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    assert world.events(conversation) == ["1:customer_message", "1:action", "1:reply"]
+    assert first.actions == [] and len(first.reads) == 1
+    read = first.reads[0]
+    assert read.service == "תספורת אישה" and read.service_id == HAIRCUT
+    assert (read.first_day, read.last_day) == (TUESDAY, TUESDAY)
+    assert "2027-06-01T10:00:00+03:00" in read.slots
+    assert "reads" not in first.model_dump(mode="json")  # no page sees it
+    # Nothing in the first request's history (the look has not happened); the second
+    # request of the same turn is the tool loop, and has no record yet either.
+    await world.say(conversation, "שלישי 1.6, 10:00")
+    history = str(world.model.requests[-1].messages[0].content)
+    assert "<calendar_checks>" in history
+    assert "- check_availability for תספורת אישה, 2027-06-01 to 2027-06-01:" in history
+    assert "Tuesday 2027-06-01 09:00, 09:30, 10:00" in history
+    assert "<calendar_checks>" not in str(world.model.requests[-1].messages[-1].content)
+    # The system text and the tools do not change with it (the cache prefix).
+    assert world.model.system_texts[-1] == world.model.system_texts[0]
+    assert shown(world, -1) == shown(world, 0)
+
+
+async def test_a_look_that_failed_or_was_refused_keeps_nothing(world: World) -> None:
+    conversation = await world.start()
+    world.calendar.fail("free_busy", CalendarCode.UNAVAILABLE, times=5)
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(answer("לא הצלחתי לבדוק", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, "אפשר תספורת ביום שלישי?")
+    assert turn.reads == []
+    assert world.events(conversation) == ["1:customer_message", "1:reply"]
+
+
 async def test_no_connection_is_held_while_the_calendar_is_called_on_the_turn_path(
     world: World,
 ) -> None:

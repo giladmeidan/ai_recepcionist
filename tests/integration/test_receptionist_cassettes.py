@@ -134,9 +134,11 @@ SCENARIOS: dict[str, tuple[str, ...]] = {
 SUNDAY = date(2026, 12, 6)
 # The cassettes that are not recorded yet: none since 2026-12-03. A new conversation, or
 # one whose prompt changed, is named here until it is recorded. T301 review: the prompt
-# became `receptionist-v5`, so the three cassettes of v4 were deleted; the orchestrator
-# records them (`make record-receptionist`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# became `receptionist-v5`, so the three cassettes of v4 were deleted and re-recorded;
+# T301 eval review: `receptionist-v6` (the history holds what each look at the calendar
+# found), so the three cassettes of v5 were deleted. The orchestrator records them
+# (`make record-receptionist`) and empties this set in the same change.
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 

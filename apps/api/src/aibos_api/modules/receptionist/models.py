@@ -11,7 +11,7 @@ channel.
 
 import unicodedata
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -196,6 +196,23 @@ class ActionRecord(_Frozen):
     repeat: bool = False
 
 
+class AvailabilityRead(_Frozen):
+    """What one successful `check_availability` found, as kept in the chat's events (an
+    `action` event whose payload is `{"read": ...}`): the service and the days asked
+    about, and the free starts it returned (the salon's own times with their offset).
+    Code wrote it from the tool's result, never the model. Shown to the model in later
+    turns (`prompt.checks_block`), never to a page."""
+
+    tool: str
+    version: int
+    service_id: uuid.UUID
+    service: str
+    first_day: date
+    last_day: date
+    slots: list[str]
+    more: bool = False
+
+
 class FactView(_Frozen):
     """A fact a reply used, as the page shows it: the entry read from the pinned
     snapshot (never copied into a turn), with its fields in the order of the prompt.
@@ -219,6 +236,9 @@ class TurnView(_Frozen):
     reply: StoredReply | None = None
     failure_code: FailureCode | None = None
     actions: list[ActionRecord] = Field(default_factory=list)
+    # The calendar looks of the turn (not actions: they back no claim). Kept for the
+    # model's next turns; never sent to a page.
+    reads: list[AvailabilityRead] = Field(default_factory=list, exclude=True)
     facts_used: list[FactView] = Field(default_factory=list)
 
 

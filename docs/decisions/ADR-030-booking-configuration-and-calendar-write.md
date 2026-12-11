@@ -92,8 +92,9 @@ Bad:
 - The event summary holds the service and the customer's name, in the business's own calendar; T303 must tell the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of
-  `receptionist-v5` (v4 plus two sentences after the first real run: availability is checked again for a time, and a
-  message is "noted", not "passed on").
+  `receptionist-v6` (v4 plus: availability is checked again for a time, a message is "noted", not "passed on", and the
+  history holds what each look at the calendar returned). A look is kept as an `action` event whose payload is
+  `{"read": ...}` (no migration: the table's kinds are unchanged); it is not an action, backs no claim, and no page sees it.
 
 ## Alternatives considered
 

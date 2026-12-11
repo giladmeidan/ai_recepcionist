@@ -51,7 +51,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import get_args
+from typing import Any, get_args
 
 from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -299,6 +299,10 @@ def _context(
     )
 
 
+def _read_event(outcome: ToolOutcome) -> dict[str, Any] | None:
+    return None if outcome.read is None else {"read": outcome.read}
+
+
 async def _run_calendar_call(
     scope: SessionScope,
     turn: BegunTurn,
@@ -325,7 +329,11 @@ async def _run_calendar_call(
         held[0] = rows
 
     async def leave(session: AsyncSession, outcome: ToolOutcome) -> None:
-        if outcome.action is not None:
+        # A booking is an `action`; what a look at the calendar found is kept as an
+        # event of the same kind that reads as a `read` (`turn_views`): the next turn
+        # shows it to the model, and no claim and no page rests on it.
+        payload = outcome.action if outcome.action is not None else _read_event(outcome)
+        if payload is not None:
             await write_event(
                 session,
                 turn.business_id,
@@ -333,7 +341,7 @@ async def _run_calendar_call(
                 seq=held[0][-1].seq + 1,
                 turn=turn.turn,
                 kind="action",
-                payload=outcome.action,
+                payload=payload,
             )
 
     return await execute_calendar_tool(

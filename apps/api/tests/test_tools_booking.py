@@ -26,7 +26,12 @@ from aibos_api.modules.tools import (
     describe_booking_tools,
     opening_hours_of,
 )
-from aibos_api.modules.tools.booking import _confirm, _free_starts, _plan
+from aibos_api.modules.tools.booking import (
+    _confirm,
+    _free_starts,
+    _plan,
+    _slots_outcome,
+)
 from aibos_api.modules.tools.contracts import ToolRefusal
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from pydantic import ValidationError
@@ -437,6 +442,39 @@ def test_the_inputs_are_strict_and_their_schemas_say_what_is_required() -> None:
 def test_a_simulated_customer_cannot_book_but_can_look() -> None:
     assert CALENDAR_TOOLS["check_availability"].runs_in_simulation
     assert not CALENDAR_TOOLS["create_booking"].runs_in_simulation
+
+
+# --- what a successful look leaves for the next turn (T301 eval review, MAJOR 1) -----
+
+
+def test_a_successful_look_carries_what_it_read_so_the_chat_can_keep_it() -> None:
+    plan = _plan(context(), CALENDAR_TOOLS["check_availability"], look())
+    outcome = _slots_outcome(
+        plan,
+        [at(TUESDAY, 10), at(TUESDAY + timedelta(days=1), 9, 30)],
+        TUESDAY,
+        TUESDAY + timedelta(days=1),
+    )
+    # A read is no action: no claim rests on it, and no page shows it as one.
+    assert outcome.action is None and outcome.outcome is None
+    assert outcome.read == {
+        "tool": "check_availability",
+        "version": 1,
+        "service_id": str(HAIRCUT),
+        "service": "תספורת אישה",
+        "first_day": "2027-06-01",
+        "last_day": "2027-06-02",
+        "slots": ["2027-06-01T10:00:00+03:00", "2027-06-02T09:30:00+03:00"],
+        "more": False,
+    }
+
+
+def test_a_look_that_was_cut_says_so_in_what_it_keeps() -> None:
+    plan = _plan(context(), CALENDAR_TOOLS["check_availability"], look())
+    many = [at(TUESDAY, 9) + timedelta(minutes=5 * i) for i in range(20)]
+    outcome = _slots_outcome(plan, many, TUESDAY, TUESDAY)
+    assert outcome.read is not None
+    assert len(outcome.read["slots"]) == 12 and outcome.read["more"] is True
 
 
 # --- one calendar for each business (T301 review S1) ----------------------------------

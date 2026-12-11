@@ -1,4 +1,4 @@
-"""The receptionist's prompt, version `receptionist-v5` (T105 decision, criterion 10).
+"""The receptionist's prompt, version `receptionist-v6` (T105 decision, criterion 10).
 
 Layout, in the order the model sees it, and why:
 
@@ -28,7 +28,10 @@ A past turn is written from its own stored data only, so it reads the same in ev
 later turn: the earlier messages of a prompt are byte for byte the earlier messages
 of the next one. The actions of a turn come from `<completed_actions>`, written by
 code from the stored `action` events (never from the model's words), inside the
-turn's user message; a repeat of an earlier action is not listed again.
+turn's user message; a repeat of an earlier action is not listed again. The looks at
+the calendar of a turn (what `check_availability` returned: the service, the days and
+the free starts) come from `<calendar_checks>`, from the stored `read` events, the same
+way: per-turn facts go into the history, never into the system text or the tools.
 
 Everything we did not write (the snapshot, the wishes, a customer's text) has `&`
 replaced by `&amp;` and `<` by `&lt;`, so nothing in it can close or open a delimiter
@@ -46,6 +49,9 @@ choices never offer a booking. `receptionist-v4` (T301): the booking rules and t
 configuration block. `receptionist-v5` (T301, after the first real run): she calls
 `check_availability` again for a time instead of commenting on earlier offers, and after
 `take_message` says she noted the message, never that she passed it on.
+`receptionist-v6` (T301 eval review): what each earlier `check_availability` returned is
+in the history (`<calendar_checks>`), so she no longer tells a customer that the times
+she offered "were not checked".
 """
 
 import json
@@ -69,6 +75,7 @@ from aibos_api.modules.receptionist.models import (
     MAX_FACTS,
     MAX_REPLY_CHARS,
     ActionRecord,
+    AvailabilityRead,
     ChoicesPart,
     FactRef,
     FactView,
@@ -83,7 +90,7 @@ from aibos_api.modules.tools import (
     is_open_now,
 )
 
-PROMPT_VERSION = "receptionist-v5"
+PROMPT_VERSION = "receptionist-v6"
 NOT_KNOWN = "not known"
 
 RULES = f"""You are the receptionist of a salon, chatting with one of its customers. \
@@ -144,9 +151,11 @@ line in <salon_data>) and the day, or a range of at most 14 days if the customer
 flexible. Offer up to {MAX_CHOICES} of the times it returned as choices, each a short \
 label with the weekday, the date and the time as returned (for example "שלישי 8.12, \
 10:00"; the result names the weekday of each date). If it returns none, say so and \
-offer another day or to take a message. Times you offered earlier in this chat came \
-from it too: never say or doubt whether they were checked, and when the customer picks \
-or asks about a time, call check_availability again before you answer about it.
+offer another day or to take a message. Inside an earlier customer turn, \
+<calendar_checks> is our own record of what check_availability returned then: the \
+times you offered came from it. When the customer picks or asks about a time, call \
+check_availability again before you answer about it, because the calendar may have \
+changed.
 (b) Before create_booking you need the customer's explicit yes to exactly this: the \
 service, the day, the time, their name and their phone. Ask for a missing name or \
 phone first. Then write all five in one message, with a yes and \
@@ -454,6 +463,32 @@ def actions_block(actions: Sequence[ActionRecord]) -> str:
     return "<completed_actions>\n" + "\n".join(lines) + "\n</completed_actions>"
 
 
+def checks_block(reads: Sequence[AvailabilityRead]) -> str:
+    """What `check_availability` returned in a past turn, from its stored `read` events:
+    one line per look (the service, the days asked about, the free starts by day). Only
+    code's own data: the service's name is escaped like any text we did not write. An
+    empty string when the turn looked at nothing."""
+    lines = []
+    for read in reads:
+        days: dict[str, list[str]] = {}
+        for slot in read.slots:
+            moment = datetime.fromisoformat(slot)
+            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}"
+            days.setdefault(label, []).append(f"{moment:%H:%M}")
+        found = (
+            "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())
+            or "no free start"
+        )
+        more = " (more, later starts were left out)" if read.more else ""
+        lines.append(
+            f"- {_flat(read.tool)} for {_flat(read.service)}, "
+            f"{read.first_day:%Y-%m-%d} to {read.last_day:%Y-%m-%d}: {found}{more}"
+        )
+    if not lines:
+        return ""
+    return "<calendar_checks>\n" + "\n".join(lines) + "\n</calendar_checks>"
+
+
 # Fixed names, never the machine's locale: a recorded prompt must not depend on it.
 WEEKDAYS = (
     "Monday",
@@ -547,10 +582,14 @@ def build_prompt(
     )
     messages: list[Message] = []
     for turn in history:
-        done = actions_block(turn.actions)
+        record = "\n".join(
+            block
+            for block in (checks_block(turn.reads), actions_block(turn.actions))
+            if block
+        )
         said = customer_block(turn.customer_text)
         messages.append(
-            Message(role="user", content=f"{said}\n{done}" if done else said)
+            Message(role="user", content=f"{said}\n{record}" if record else said)
         )
         if turn.state == "replied" and turn.reply is not None:
             messages.append(Message(role="assistant", content=_assistant_json(turn)))

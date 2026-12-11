@@ -333,7 +333,10 @@ class ToolDescription:
 class ToolOutcome:
     """What a call came to. `content` is the text of the tool result for the model.
     `action` is the payload of the `action` event the caller stores in the same
-    transaction (None for a refusal). `outcome` is set for a success."""
+    transaction (None for a refusal). `outcome` is set for a success. `read` is what a
+    successful look at a calendar found, for the caller to keep as an `action` event of
+    its own kind (the chat shows it to the model in later turns): a read backs no claim
+    and is never an `action`."""
 
     status: Literal["succeeded", "refused"]
     content: str
@@ -345,3 +348,4 @@ class ToolOutcome:
     outcome: str | None = None
     repeat: bool = False
     action: dict[str, Any] | None = None
+    read: dict[str, Any] | None = None

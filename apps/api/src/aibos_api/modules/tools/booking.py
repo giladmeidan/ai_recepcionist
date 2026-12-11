@@ -44,7 +44,10 @@ refusal leaves one `refused` row in `tool_invocations` and is the model's `is_er
 result with a fixed hint.
 
 AUDIT. `booking.created` carries the tool, its version and the service id. Never a name,
-a phone or a time. The success of `check_availability` is a read and writes nothing."""
+a phone or a time. The success of `check_availability` is a read: it writes no row, no
+invocation and no audit event. What it found goes to the caller's `leave` as
+`outcome.read`, to be kept with the chat (the receptionist stores it as an event, so a
+later turn knows what was offered and from where)."""
 
 import asyncio
 import datetime
@@ -622,7 +625,16 @@ async def _write_booking(
     )
 
 
-def _slots_outcome(plan: _Plan, found: list[datetime.datetime]) -> ToolOutcome:
+def _slots_outcome(
+    plan: _Plan,
+    found: list[datetime.datetime],
+    first: datetime.date,
+    last: datetime.date,
+) -> ToolOutcome:
+    """The free starts for the model, and `read`: what was asked (the service and the
+    days, as the salon's own) and what came back, for the chat to keep (T301 eval
+    review): without it a later turn cannot know that the times it offered were read
+    from the calendar."""
     slots = [_iso(s, plan.zone) for s in found[:MAX_SLOTS]]
     result = AvailabilityResult(
         service_id=plan.service.id,
@@ -637,6 +649,16 @@ def _slots_outcome(plan: _Plan, found: list[datetime.datetime]) -> ToolOutcome:
         is_error=False,
         tool=plan.tool.name,
         version=plan.tool.version,
+        read={
+            "tool": plan.tool.name,
+            "version": plan.tool.version,
+            "service_id": str(plan.service.id),
+            "service": plan.service.name,
+            "first_day": first.isoformat(),
+            "last_day": last.isoformat(),
+            "slots": slots,
+            "more": result.more,
+        },
     )
 
 
@@ -731,17 +753,25 @@ async def execute_calendar_tool(
             _confirm_and_write(scope, context, plan, parsed.name, enter, leave)
         )
     horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
+    last = min(parsed.to_date or parsed.from_date, horizon)
     try:
-        found = await _free_starts(
-            plan, parsed.from_date, min(parsed.to_date or parsed.from_date, horizon)
-        )
+        found = await _free_starts(plan, parsed.from_date, last)
     except CalendarError:
         # --- C: the refusal, written ---
         async with scope() as session:
             if enter is not None:
                 await enter(session)
             return await refuse(session, context, tool, "calendar_unavailable")
-    return _slots_outcome(plan, found)
+    outcome = _slots_outcome(plan, found, parsed.from_date, last)
+    if leave is not None:
+        # The read is kept in a short transaction of its own, after the calendar
+        # answered (no connection is held while it does). `enter` may refuse: a turn
+        # that was closed meanwhile keeps nothing.
+        async with scope() as session:
+            if enter is not None:
+                await enter(session)
+            await leave(session, outcome)
+    return outcome
 
 
 async def _confirm_and_write(
