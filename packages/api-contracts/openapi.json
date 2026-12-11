@@ -56,6 +56,62 @@
         "title": "ActionRecord",
         "type": "object"
       },
+      "AvailabilityRead": {
+        "additionalProperties": false,
+        "description": "What one successful `check_availability` found, as kept in the chat's events (an\n`action` event whose payload is `{\"read\": ...}`): the service and the days asked\nabout, and the free starts it returned (the salon's own times with their offset).\nCode wrote it from the tool's result, never the model. Shown to the model in later\nturns (`prompt.checks_block`), never to a page.",
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "version",
+          "service_id",
+          "service",
+          "first_day",
+          "last_day",
+          "slots"
+        ],
+        "title": "AvailabilityRead",
+        "type": "object"
+      },
       "BrainView": {
         "additionalProperties": false,
         "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\nprovider of the calendar this process has (the local demo calendar, `\"demo\"`; Google\nfrom T303) or `\"none\"`, so the settings screen can say whether the receptionist can\nbook. A snapshot compiles from `Brain`, never from this.",

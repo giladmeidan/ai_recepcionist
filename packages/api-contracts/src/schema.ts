@@ -1084,6 +1084,44 @@ export interface components {
             version: number;
         };
         /**
+         * AvailabilityRead
+         * @description What one successful `check_availability` found, as kept in the chat's events (an
+         *     `action` event whose payload is `{"read": ...}`): the service and the days asked
+         *     about, and the free starts it returned (the salon's own times with their offset).
+         *     Code wrote it from the tool's result, never the model. Shown to the model in later
+         *     turns (`prompt.checks_block`), never to a page.
+         */
+        AvailabilityRead: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /** Service */
+            service: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Slots */
+            slots: string[];
+            /** Tool */
+            tool: string;
+            /** Version */
+            version: number;
+        };
+        /**
          * BrainView
          * @description What `GET /brain` answers: the Brain, and what is behind booking (T301). The
          *     calendar is not part of the Brain and is never stored or published: it names the
