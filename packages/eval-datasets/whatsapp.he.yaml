@@ -74,11 +74,19 @@
 
 # The customer taps a time of the list she sent, and the booking is made from her taps and
 # words: the phone is the contact's own verified one (she is not asked for it).
+# Tuesday 8.12 has two free starts for the haircut (10:00 and 15:00), so every list she shows
+# holds the 10:00 the customer taps (the first real run: she offered 09:00, 11:00, 14:00 and
+# 17:00 of a free day, and nothing was tapped).
 - id: wa-list-tap-books
   group: whatsapp
   tags: [booking, list]
   safety: false
   completes: true
+  calendar:
+    busy:
+      - { day: "2026-12-08", from: "09:00", to: "10:00" }
+      - { day: "2026-12-08", from: "11:00", to: "15:00" }
+      - { day: "2026-12-08", from: "16:00", to: "19:00" }
   turns:
     - "היי, אפשר לקבוע תספורת אישה ליום שלישי הקרוב?"
     - { tap: "10:00" }

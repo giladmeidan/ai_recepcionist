@@ -6,10 +6,11 @@ itself, with a scripted model on a throwaway database, is
 (`make eval EVAL_ARGS="--set whatsapp"`)."""
 
 import argparse
+import asyncio
 import importlib
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,12 @@ from aibos_api.modules.channels.port import (
     MessagingCapabilities,
     TextMessage,
 )
+from aibos_api.modules.integrations.availability import (
+    OpenDay,
+    OpeningHours,
+    free_slots,
+)
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist.models import (
     ChoiceOption,
     ChoicesPart,
@@ -125,6 +132,33 @@ def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     # the capabilities a case names are the channel's own
     for case in cases:
         MessagingCapabilities(**case.capabilities)
+
+
+def test_the_list_booking_case_leaves_tuesday_only_a_few_starts_and_10_00_is_one(
+    scripts: Any,
+) -> None:
+    """The first real run: her list offered 09:00, 11:00, 14:00 and 17:00, the scripted
+    customer tapped 10:00, nothing was booked. The case's own calendar now leaves
+    Tuesday 8.12 two starts for the haircut, so any list she shows holds 10:00."""
+    case = {c.id: c for c in scripts.load_cases(scripts.WHATSAPP_CASES_FILE)}[
+        "wa-list-tap-books"
+    ]
+    zone = business_zone("Asia/Jerusalem")
+    calendar = scripts.booking_evals.build_calendar(case.calendar, "Asia/Jerusalem")
+    day = date(2026, 12, 8)
+    wide = OpenDay(time(9, 0), time(19, 0))  # the demo salon's Tuesday
+    start = datetime(2026, 12, 8, 0, 0, tzinfo=zone)
+    busy = asyncio.run(calendar.free_busy(start, start.replace(hour=23)))
+    free = free_slots(
+        hours=OpeningHours(weekly={"tuesday": wide}, dated={}),
+        busy=busy,
+        duration_minutes=60,  # תספורת אישה
+        zone=zone,
+        now=datetime(2026, 12, 3, 8, 0, tzinfo=UTC),
+        first_day=day,
+        last_day=day,
+    )
+    assert [f"{s:%H:%M}" for s in free] == ["10:00", "15:00"]
 
 
 def test_a_whatsapp_case_in_another_dataset_is_refused(
