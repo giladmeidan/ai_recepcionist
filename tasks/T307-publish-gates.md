@@ -237,6 +237,8 @@ Definition of done (from `docs/process/definition_of_done.md`, lines that apply)
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #129, merged 2026-12-11 on green `verify`, after T301 (merged in at ea5c7bdd, never rebased).
+- Works: "פרסום" blocks a publish while the Brain lacks a document, critical facts, has an open critical conflict, or hands over to a person with no "when" (T301's typed rules or the owner's words); shows what changed against the live version in owner words; publishes only the draft the owner saw (`approved_hash`, 409 `draft_changed`); history newest first and restore. `make demo-salon` fills empty fields of the demo's own services.
+- Evidence: CI green; verifier 7 of 11 met, 2 met with F1 (fixed in fdb28d39, screenshots retaken), AC4 live roles only by tenant-isolation (1127 passed) and route tests, AC10 shown with own suggestions; e2e `documents` failed locally beside the main checkout's worker, green in CI.
+- Added to `BEFORE_PILOT.md`: comparing any two versions, names on the history, the draft status in the sidebar, an unpublished-changes banner on "מוח עסקי" (one entry); T307's own "Publishing what the owner saw" removed.
+- Docs, rules or skills changed because of what we learned: ADR-025 note, design README, runbooks. Lesson: a task that waits for another's typed data merges `main` in at the end as a planned step; it worked, with four conflicts.

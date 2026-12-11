@@ -34,6 +34,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).
 
+- **T307** `ui` · *the first task or owner request that needs them*
+
+  Left out of "פרסום": comparing any two versions ("השוואה"), member names on the history (today "אתם" or nothing), the draft's
+  status in the sidebar, an unpublished-changes banner on "מוח עסקי", a gate on restoring an old version. Gate inputs are read
+  across several statements, not one snapshot (T307 S3).
+
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
 
   A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
