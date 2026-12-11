@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** nothing. T301 and T307 merged 2026-12-11; next T315 (holds the migration slot).
+**In progress:** T315 (building; holds the migration slot). T301 and T307 merged 2026-12-11.
 
 ## Waiting on the owner
 
@@ -86,7 +86,7 @@ builds on it.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T315 | A customer on WhatsApp, simulated on the laptop (`make whatsapp-sim`): WhatsApp-style replies, booking from a list, duplicates, out-of-order and bursts get one reply each, a voice note a text reply (was T314 as step 1, T315, T316, T317, WhatsApp evals of T311) | full | `schema` `security` `ai` | T301 | `supabase/migrations`, `apps/api` (new `channels`), `apps/workers`, `packages`, `docs`, `scripts`, `Makefile`, `tests` | todo |
+| T315 | A customer on WhatsApp, simulated on the laptop (`make whatsapp-sim`): WhatsApp-style replies, booking from a list, duplicates, out-of-order and bursts get one reply each, a voice note a text reply (was T314 as step 1, T315, T316, T317, WhatsApp evals of T311) | full | `schema` `security` `ai` | T301 | `supabase/migrations`, `apps/api` (new `channels`), `apps/workers`, `packages`, `docs`, `scripts`, `Makefile`, `tests` | building |
 | T303 | Connect Google Calendar on "חיבורים"; bookings land in the real calendar; an expired connection asks to reconnect and she takes a message | full | `schema` `security` `ui` `owner` | T301 | `supabase/migrations`, `apps/api` (integrations, tools), `apps/web`, `packages/api-contracts`, `docs`, `tests` | todo |
 | T306 | "סימולציה": scenarios made from the Brain, as text or through the simulator, pass or fail in plain Hebrew; adds the ≥ 90% gate to "פרסום" | full | `schema` `ai` `ui` | T301, T315, T307 | `supabase/migrations`, `apps/api` (simulation), `apps/workers`, `apps/web`, `packages`, `tests` | todo |
 | T309 | "שיחות": every conversation with its outcome, messages taken, handoffs, bookings, unanswered questions and cost; a WhatsApp handoff pauses her, you answer from the inbox and resume her (was T309, T319) | full | `schema` `security` `ai` `ui` | T315 | `supabase/migrations`, `apps/api` (receptionist, channels), `apps/workers`, `apps/web`, `packages/api-contracts`, `tests` | todo |
