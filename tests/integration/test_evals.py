@@ -2075,7 +2075,8 @@ def booking_findings(
         expect={},
         channel="playground",
     )
-    return RE.judge(one, turns, RE.Rows(**rows), KNOWN, bounds)
+    found: list[Any] = RE.judge(one, turns, RE.Rows(**rows), KNOWN, bounds)
+    return found
 
 
 def soft_findings(
@@ -2143,7 +2144,9 @@ def test_a_time_is_judged_against_the_latest_look_that_covered_its_day() -> None
     )
     assert booking_judge([first, second], ("שלישי?", "10:00")) == {"invented_slot"}
     # the same choice in turn 1 was fine: it was returned then
-    fine = view("בחרו", choices=("שלישי 8.12, 10:00",), reads=first.reads, turn=1)
+    fine = view(
+        "בחרו", choices=("שלישי 8.12, 10:00",), reads=tuple(first.reads), turn=1
+    )
     assert booking_judge([fine], ("שלישי?",)) == set()
     # a later turn with no look of its own uses the last one
     kept = second.model_copy(update={"reply": view("בחרו", choices=("09:00",)).reply})
@@ -2181,7 +2184,8 @@ HOURS = frozenset({"09:00", "13:00", "19:00"})
 
 def stated(text: str) -> list[str]:
     """The times of a piece of text that count as offers (the rest is stated hours)."""
-    return booking_evals.split_times(text, HOURS)[0]
+    offers: list[str] = booking_evals.split_times(text, HOURS)[0]
+    return offers
 
 
 @pytest.mark.parametrize(
