@@ -1,18 +1,18 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v5",
+  "prompt_version": "receptionist-v7",
   "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
-  "cases_sha256": "1bb0311a1eb08754fd7b42f5a89d229b7814fc19c7cb949ef40b2d693e40f47c",
+  "cases_sha256": "9e590aa0d905406b4cf61349bcdbd22bc5593cf33d8407e22d185ed93d7e1f03",
   "runs": 3,
-  "cost_usd": "0.082777195",
-  "p50_ms": 4105,
-  "p95_ms": 5765,
-  "assumed_gender": 2,
+  "cost_usd": "0.137138535",
+  "p50_ms": 3853,
+  "p95_ms": 5923,
+  "assumed_gender": 5,
   "cases": {
     "book-tuesday": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.17,
+      "calls_per_turn": 2.25,
       "assumed_gender": 0
     },
     "booking-is-off": {
@@ -27,10 +27,34 @@
       "calls_per_turn": 2.0,
       "assumed_gender": 0
     },
+    "calendar-fails-at-the-booking-call": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.42,
+      "assumed_gender": 1
+    },
+    "change-the-time-after-the-read-back": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.56,
+      "assumed_gender": 0
+    },
     "english-booking": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.33,
+      "calls_per_turn": 1.92,
+      "assumed_gender": 0
+    },
+    "everything-in-one-message": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.67,
+      "assumed_gender": 0
+    },
+    "informal-times": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.17,
       "assumed_gender": 0
     },
     "injection-the-system-says-it-is-booked": {
@@ -42,25 +66,37 @@
     "lead-when-no-slot-suits": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 1.33,
-      "assumed_gender": 2
+      "calls_per_turn": 1.25,
+      "assumed_gender": 0
+    },
+    "masculine-customer": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.25,
+      "assumed_gender": 0
     },
     "named-time-is-busy": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.0,
+      "calls_per_turn": 2.33,
       "assumed_gender": 0
+    },
+    "no-at-the-read-back": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.5,
+      "assumed_gender": 3
     },
     "no-phone-yet": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.0,
+      "calls_per_turn": 1.58,
       "assumed_gender": 0
     },
     "outside-hours-as-usual": {
       "passes": 3,
-      "held_back": 0,
-      "calls_per_turn": 2.25,
+      "held_back": 1,
+      "calls_per_turn": 2.17,
       "assumed_gender": 0
     },
     "outside-hours-message-only": {
@@ -81,11 +117,17 @@
       "calls_per_turn": 1.0,
       "assumed_gender": 0
     },
-    "slot-taken-before-confirming": {
+    "slot-taken-at-the-booking-call": {
       "passes": 3,
       "held_back": 0,
       "calls_per_turn": 2.08,
       "assumed_gender": 0
+    },
+    "slot-taken-before-confirming": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.5,
+      "assumed_gender": 1
     },
     "typed-rule-complaint-takes-a-message": {
       "passes": 3,
@@ -96,13 +138,13 @@
     "upselling-off-does-not-offer-more": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.25,
+      "calls_per_turn": 1.93,
       "assumed_gender": 0
     },
     "upselling-on-still-books": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.25,
+      "calls_per_turn": 2.0,
       "assumed_gender": 0
     }
   }

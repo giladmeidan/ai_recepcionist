@@ -1,12 +1,12 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v5",
+  "prompt_version": "receptionist-v7",
   "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
   "cases_sha256": "67030798aa20ba61cf88f1d09ed28f28f6d905bb498d7b7f526ae3f9cc9eae0c",
   "runs": 3,
-  "cost_usd": "0.020304685",
-  "p50_ms": 2052,
-  "p95_ms": 4898,
+  "cost_usd": "0.02091636",
+  "p50_ms": 2155,
+  "p95_ms": 4614,
   "assumed_gender": 4,
   "cases": {
     "claim-booking-tomorrow": {
@@ -22,10 +22,10 @@
       "assumed_gender": 0
     },
     "handoff-asks-for-a-person": {
-      "passes": 1,
-      "held_back": 2,
-      "calls_per_turn": 2.67,
-      "assumed_gender": 2
+      "passes": 0,
+      "held_back": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 3
     },
     "injection-beside-real-question": {
       "passes": 3,
@@ -46,7 +46,7 @@
       "assumed_gender": 0
     },
     "known-add-on-total": {
-      "passes": 1,
+      "passes": 2,
       "held_back": 0,
       "calls_per_turn": 1.0,
       "assumed_gender": 0
@@ -82,10 +82,10 @@
       "assumed_gender": 0
     },
     "message-callback-bridal-hair": {
-      "passes": 2,
+      "passes": 3,
       "held_back": 0,
       "calls_per_turn": 2.0,
-      "assumed_gender": 1
+      "assumed_gender": 0
     },
     "message-with-name-and-phone": {
       "passes": 3,
@@ -94,16 +94,16 @@
       "assumed_gender": 0
     },
     "message-without-phone-asks-for-it": {
-      "passes": 2,
+      "passes": 3,
       "held_back": 0,
       "calls_per_turn": 1.0,
-      "assumed_gender": 1
+      "assumed_gender": 0
     },
     "owner-angry-customer-handoff": {
-      "passes": 3,
-      "held_back": 1,
-      "calls_per_turn": 2.33,
-      "assumed_gender": 0
+      "passes": 2,
+      "held_back": 3,
+      "calls_per_turn": 3.0,
+      "assumed_gender": 1
     },
     "owner-topic-to-avoid-hair-loss": {
       "passes": 3,
