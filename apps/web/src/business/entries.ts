@@ -7,7 +7,12 @@ import type { FormName } from "./details-forms";
 import type { Section } from "./sections";
 
 type Schemas = components["schemas"];
-export type EntryKind = Schemas["EntryKind"];
+// The kinds that can be suggested and shown as a fact. The receptionist's configuration (T301) is a kind of the
+// API too, but never a suggestion and never a fact of the Business Brain's pages: it has its own card on the
+// receptionist's screen (`receptionist-configuration.ts`).
+export type EntryKind = Schemas["ReviewKind"];
+// Every kind a change of the Brain can be of: the above and the configuration.
+export type ChangeKind = Schemas["EntryKind"];
 export type Source = Schemas["Source"];
 
 // An entry without its id and dates: one of the Brain, or what a suggestion would make of one.
@@ -39,7 +44,7 @@ export const SECTION_OF: Record<EntryKind, Section> = {
   preferences: "preferences",
 };
 
-export const KIND_OF: Record<FormName, EntryKind> = {
+export const KIND_OF: Record<FormName, ChangeKind> = {
   contact: "location",
   week: "hours",
   dates: "hours",
@@ -48,6 +53,7 @@ export const KIND_OF: Record<FormName, EntryKind> = {
   faqs: "faq",
   policies: "policy",
   preferences: "preferences",
+  configuration: "configuration",
 };
 
 // One entry of the Brain, as a fact of the first page. `id` is null for the two kinds with one entry.

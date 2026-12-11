@@ -226,8 +226,21 @@ with only what the Brain holds built; what is not built is left out, not drawn d
   length as a `SegmentedControl` קצר / רגיל / מפורט, greeting), card "שפות" (Hebrew always, "שפה ראשית"; English as a `Switch`; any other
   stored code is kept on save), card "מתי להעביר לאדם" (one text field) and a card "נושאים שהמזכירה לא מדברת עליהם" (one text field; the
   canvas has none). Each field has a hint saying what it means: topics are subjects the owner does not want discussed, not rules about
-  prices or data; handoff is when to pass a customer to a person, and who is told comes later (T301). One Save for the form is one change
+  prices or data; handoff is when to pass a customer to a person, and who is told comes later (IN-4). One Save for the form is one change
   of the Brain with an undo (the existing `PUT /brain/preferences`).
+- **What she may do (T301, above the agent's suggestion):** a form of four cards, the page's Config canvas in the kit: "מה המזכירה
+  רשאית לעשות" (a `Switch` each: take a message, always on and locked; hand over to a person; keep a lead; book, with a line saying
+  what is behind it: "יומן הדגמה" or "אין יומן", then she takes a message), "הצעת שירותים נוספים" (one `Switch`), "מחוץ לשעות
+  הפעילות" (a `SegmentedControl`: כרגיל / הודעה בלבד) and "מתי להעביר לאדם" with the typed rules ("כש ... אז ...", one per condition,
+  "הוספת כלל", "הסרה") above T211's text, relabelled "עוד מקרים, במילים שלכם". It is the Brain's `configuration` (ADR-030),
+  written only here. **One Save for the page** (the owner's choice, 2026-12-10): the two forms stay two forms with their own
+  `PUT`s; the page's Save at the bottom sends only the parts that changed, says "נשמר." for one part or "{part}: נשמר." for two, a
+  failed part keeps its edits and says "לא נשמר" while the other's "נשמר" stays true, and there is one undo for each part saved. An
+  operator and a viewer read it. A change reaches customers at the next publish, in a new chat.
+- **In the playground (T301):** a booking and a lead are action lines like a message: "המזכירה קבעה תור ביומן" with the pill "נקבע",
+  and "המזכירה רשמה פנייה של לקוח פוטנציאלי לבעל העסק" with "נרשמה"; the details (service, time, name, phone) are not on the line
+  (the stored record holds none), and the folded technical line reads `create_booking.v1 → booked`. The times she offers are
+  choice buttons.
 - **The agent's suggestion (T211, changed by T227):** a card "הצעה מהסוכן" holds the box "תארו את המזכירה שאתם רוצים" with
   the primary button "הצעה מהתיאור" (no design exists for it: the kit's label, textarea and hint), and below a line, "הצעה מתוך
   הראיון" as the secondary button (owner, administrator). One press makes one open `preferences` suggestion, in the card under it.
@@ -247,8 +260,8 @@ with only what the Brain holds built; what is not built is left out, not drawn d
   description, a failed model, a busy agent, no permission and a lost network each say so in words, keep the typed text and leave
   the button usable; "nothing to suggest" and "all set" are information. Two suggestions that disagree are shown with a link to
   "מוח עסקי" and settled there. The suggestion page of T201 is still there for the Business Brain's list.
-- **Left out** (not drawn disabled): voice (קול), "מה המזכירה רשאית לעשות", "מה המזכירה יודעת לטפל בו", Arabic, "מחוץ לשעות
-  הפעילות", typed handoff rules with "הוספת כלל" and "מעבירים אל" with its contact (T301), "הרצת סימולציה", the header's "בטל שינויים" /
+- **Left out** (not drawn disabled): voice (קול), "מה המזכירה יודעת לטפל בו", Arabic, "מעבירים אל" with its contact (IN-4, `BEFORE_PILOT`),
+  "הרצת סימולציה", the header's "בטל שינויים" /
   "שמירה" draft model and "4 שינויים" (we save at once, with an undo), the sidebar's status and version line, the tone's three segments
   and the greeting's "הלקוח תמיד שומע שמדובר במזכירה דיגיטלית" line (owner Q1, Q2: tone is free text; the agent's greeting always says
   so, and an owner's own greeting is not checked).

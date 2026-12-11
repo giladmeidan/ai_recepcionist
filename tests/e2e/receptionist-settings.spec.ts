@@ -29,6 +29,11 @@ const r = (key: string, values?: Record<string, string>, locale: Locale = "he") 
 const INTERVIEW = ["היי, אנחנו מספרה קטנה בחיפה. הרבה תיירים דוברי אנגלית.", "תלונות תעבירו אליי"];
 const EDITED_GREETING = "שלום, כאן המזכירה הדיגיטלית של הסלון. נשמח לעזור!";
 
+// T301: the screen has two forms and one Save, at the bottom of the page (the owner's decision of 2026-12-10); it sends
+// the parts that were changed, each by its own request.
+const pageSave = (main: Locator) =>
+  main.getByRole("button", { name: he("DetailsForm.save"), exact: true });
+
 type Stored = { preferences: { languages: string[]; tone?: string; reply_length?: string } };
 const brainOf = (page: Page, id: string) =>
   callApi<Stored>(page, "GET", `/v1/businesses/${id}/brain`);
@@ -57,6 +62,10 @@ async function look(page: Page, id: string, locale: Locale, width: number, name:
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(r("title", {}, locale));
   await expect(page.locator("html")).toHaveAttribute("dir", locale === "en" ? "ltr" : "rtl");
   await noSidewaysScroll(page);
+  // The page's Save is stuck to the foot of the window: the whole-page picture is taken from the foot, where it rests,
+  // and the picture of the window as the owner first sees it (the bar over the cards) is its own file.
+  await shot(page, `receptionist-${name}-${locale}-${width}-window`, false);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await shot(page, `receptionist-${name}-${locale}-${width}`);
 }
 
@@ -87,10 +96,10 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   const main = page.locator("main");
   const said = page.locator(":focus");
   const field = (key: string) => main.getByLabel(r(key), { exact: true });
-  const save = main.getByRole("button", { name: he("DetailsForm.save") });
+  const save = pageSave(main);
   const english = main.getByRole("switch", { name: r("languages.english") });
   const length = (name: "short" | "balanced" | "detailed") =>
-    main.getByRole("radio", { name: r(`lengths.${name}`) });
+    main.getByRole("radio", { name: r(`lengths.${name}`), exact: true });
   const suggest = main.getByRole("button", { name: r("suggest.button") });
   const cards = main.locator('[data-slot="card"]').filter({
     has: page.getByRole("button", { name: r("suggestion.save") }),
@@ -373,7 +382,7 @@ test("receptionist settings: unsaved changes survive an approval, and a refused 
   const main = page.locator("main");
   const said = page.locator(":focus");
   const field = (key: string) => main.getByLabel(r(key), { exact: true });
-  const save = main.getByRole("button", { name: he("DetailsForm.save") });
+  const save = pageSave(main);
   const unsaved = main.getByText(he("DetailsForm.unsaved"));
   const english = main.getByRole("switch", { name: r("languages.english") });
   const approve = main.getByRole("button", { name: r("suggestion.approveAll"), exact: true });
@@ -457,7 +466,7 @@ test("receptionist settings: a save that was refused does not undo a suggestion 
   const main = page.locator("main");
   const said = page.locator(":focus");
   const field = (key: string) => main.getByLabel(r(key), { exact: true });
-  const save = main.getByRole("button", { name: he("DetailsForm.save") });
+  const save = pageSave(main);
   const saved = main.getByRole("status").filter({ hasText: he("DetailsForm.saved") });
 
   await main.getByRole("button", { name: r("suggest.button") }).click();
@@ -486,7 +495,7 @@ test("receptionist settings: a save that was refused does not undo a suggestion 
   });
 });
 
-test("receptionist settings: a viewer sees the values and a waiting suggestion and has no control", async ({
+test("receptionist settings: a viewer and an operator see the values and a waiting suggestion and have no control", async ({
   page,
   browser,
 }) => {
@@ -509,38 +518,47 @@ test("receptionist settings: a viewer sees the values and a waiting suggestion a
     },
   ]);
 
-  const other = await browser.newContext({ baseURL: webUrl });
-  const viewer = await other.newPage();
-  await viewer.goto("/sign-up");
-  await signUp(viewer, emailOf("receptviewer"));
-  await expect(viewer).toHaveURL(`${webUrl}/businesses`);
-  addMember(id, emailOf("receptviewer"), "viewer");
+  // A viewer and an operator read it the same way: the owner and an administrator edit, nobody else (review Q7).
+  for (const role of ["viewer", "operator"] as const) {
+    const other = await browser.newContext({ baseURL: webUrl });
+    const viewer = await other.newPage();
+    await viewer.goto("/sign-up");
+    await signUp(viewer, emailOf(`recept${role}`));
+    await expect(viewer).toHaveURL(`${webUrl}/businesses`);
+    addMember(id, emailOf(`recept${role}`), role);
 
-  await viewer.goto(`/businesses/${id}/receptionist`);
-  const main = viewer.locator("main");
-  await expect(main).toContainText(r("readOnly"));
-  await expect(main).toContainText("חם וידידותי");
-  await expect(main).toContainText("ייעוץ רפואי");
-  await expect(main).toContainText(r("lengths.short"));
-  await expect(main.locator("dt").getByText(r("languages.english"), { exact: true })).toBeVisible();
-  // The profile is there to read, with no hint that asks to edit.
-  await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
-  await expect(main).not.toContainText(r("profile.hintsTitle"));
-  // The suggestion is shown with its source and reason, with no way to decide it, no box to describe the receptionist
-  // in, no button to ask for one, no field, no save.
-  await expect(main).toContainText("רשמי ומנומס");
-  await expect(main).toContainText(he("Sources.interview"));
-  await expect(main).toContainText(r("suggestion.reason.replaces"));
-  await expect(main.getByRole("button")).toHaveCount(0);
-  await expect(main.getByRole("textbox")).toHaveCount(0);
-  await expect(main.getByRole("switch")).toHaveCount(0);
-  await expect(main.getByRole("radio")).toHaveCount(0);
-  await noSidewaysScroll(viewer);
-  await shot(viewer, "receptionist-viewer-he-1280");
-  await viewer.setViewportSize({ width: 390, height: 900 });
-  await noSidewaysScroll(viewer);
-  await shot(viewer, "receptionist-viewer-he-390");
-  await other.close();
+    await viewer.goto(`/businesses/${id}/receptionist`);
+    const main = viewer.locator("main");
+    await expect(main).toContainText(r("readOnly"));
+    await expect(main).toContainText("חם וידידותי");
+    await expect(main).toContainText("ייעוץ רפואי");
+    await expect(main).toContainText(r("lengths.short"));
+    await expect(
+      main.locator("dt").getByText(r("languages.english"), { exact: true }),
+    ).toBeVisible();
+    // The profile is there to read, with no hint that asks to edit.
+    await expect(main.getByRole("heading", { level: 2, name: "חם וידידותי" })).toBeVisible();
+    await expect(main).not.toContainText(r("profile.hintsTitle"));
+    // The suggestion is shown with its source and reason, with no way to decide it, no box to describe the receptionist
+    // in, no button to ask for one, no field, no save.
+    await expect(main).toContainText("רשמי ומנומס");
+    await expect(main).toContainText(he("Sources.interview"));
+    await expect(main).toContainText(r("suggestion.reason.replaces"));
+    await expect(main.getByRole("button")).toHaveCount(0);
+    await expect(main.getByRole("textbox")).toHaveCount(0);
+    await expect(main.getByRole("switch")).toHaveCount(0);
+    await expect(main.getByRole("radio")).toHaveCount(0);
+    // What she may do is there to read as well (T301): the values, no control.
+    await expect(main).toContainText(r("configuration.permissions.title"));
+    await expect(main).toContainText(r("configuration.rules.conditions.complaint"));
+    await expect(main).toContainText(r("configuration.outside.options.as_usual"));
+    await noSidewaysScroll(viewer);
+    if (role === "viewer") await shot(viewer, "receptionist-viewer-he-1280");
+    await viewer.setViewportSize({ width: 390, height: 900 });
+    await noSidewaysScroll(viewer);
+    if (role === "viewer") await shot(viewer, "receptionist-viewer-he-390");
+    await other.close();
+  }
 });
 
 // T227: the owner describes the receptionist. The scripted model (`support/chat_api.py`) listens to the words of the
@@ -557,7 +575,7 @@ const screenOf = (page: Page) => {
     box: main.getByLabel(r("suggest.describe.label")),
     describe: main.getByRole("button", { name: r("suggest.describe.button") }),
     interview: main.getByRole("button", { name: r("suggest.button") }),
-    save: main.getByRole("button", { name: he("DetailsForm.save"), exact: true }),
+    save: pageSave(main),
     cards: main.locator('[data-slot="card"]').filter({
       has: page.getByRole("button", { name: r("suggestion.save") }),
     }),
@@ -763,8 +781,8 @@ test("receptionist settings: every way the box can fail says so, writes nothing 
     "true",
   );
   await expect(cards.first().getByRole("button", { name: r("suggestion.save") })).toBeEnabled();
-  await expect(save).toBeEnabled();
   await field("style.greeting").fill("שלום מהסלון, כאן המזכירה הדיגיטלית");
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible({
     timeout: 20_000,
@@ -809,4 +827,274 @@ test("receptionist settings: with no model the agent says so as information, and
   await save.click();
   await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
   expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "חם וידידותי" });
+});
+
+// T301 step 1: what the receptionist may do. Nothing is stored at first: the defaults show, with the message on and locked
+// and the line that says no calendar is there. A save is one change with its undo, and the screen shows what is stored.
+const stored = (page: Page, id: string) =>
+  callApi<{
+    configuration: null | {
+      book: boolean;
+      capture_lead: boolean;
+      outside_hours: string;
+      handoff_rules: { condition: string; action: string }[];
+    };
+  }>(page, "GET", `/v1/businesses/${id}/brain`).then((brain) => brain.configuration);
+const c = (key: string, locale: Locale = "he") => r(`configuration.${key}`, {}, locale);
+
+test("receptionist configuration: the defaults, a save with undo, typed rules, the owner's look in he and en", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepconfig");
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const box = main
+    .locator("form")
+    .filter({ has: page.locator('input[name="form"][value="configuration"]') });
+  const save = pageSave(main);
+  const sw = (key: string) => box.getByRole("switch", { name: c(key) });
+  await expectHebrewRtl(page);
+
+  // The defaults: the message on and locked, the handoff on, the rest off, as usual, two rules; the e2e API has an in-memory calendar (T301 step 4), so the demo line.
+  await expect(box.getByRole("switch", { name: c("message.label") })).toBeChecked();
+  const locked = box.getByRole("switch", { name: c("message.label") });
+  await expect(locked).toBeDisabled();
+  await expect(locked).toHaveAttribute("aria-disabled", "true");
+  // Locked is not dimmed (review M1): it is on, and it looks on, at full strength.
+  expect(await locked.evaluate((el) => getComputedStyle(el.closest("label")!).opacity)).toBe("1");
+  await locked.click({ force: true });
+  await expect(locked, "a click does not turn it off").toBeChecked();
+  await expect(sw("handoff.label")).toBeChecked();
+  for (const key of ["lead.label", "book.label", "upselling.label"]) {
+    await expect(sw(key)).not.toBeChecked();
+  }
+  await expect(box.getByRole("radio", { name: c("outside.options.as_usual") })).toBeChecked();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(box).toContainText(c("calendar.demo.line"));
+  expect(await stored(page, id), "nothing is stored until the first save").toBeNull();
+  await expect(save, "nothing is changed, so there is nothing to save").toBeDisabled();
+
+  // Choose, add the rule for a question with no answer, remove the complaint's, save.
+  await sw("book.label").check();
+  await sw("lead.label").check();
+  await box.getByRole("radio", { name: c("outside.options.message_only") }).check();
+  await box.getByRole("button", { name: c("rules.add") }).click();
+  await expect(box.getByRole("listitem")).toHaveCount(3);
+  // The new rule has the focus, and the page says so (review U2).
+  await expect(box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"))).toBeFocused();
+  await expect(box.getByRole("status")).toHaveText(c("rules.added"));
+  // Changing "when" in a row keeps the focus on it: the row is not drawn again (review M2).
+  const when = box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"));
+  await when.selectOption({ label: c("rules.conditions.booking_failed") });
+  await expect(when).toBeFocused();
+  await when.selectOption({ label: c("rules.conditions.unknown_answer") });
+  await expect(when).toBeFocused();
+  // The remove button is named by its visible word first (review U1, WCAG 2.5.3).
+  const complaint = box.getByRole("button", {
+    name: r("configuration.rules.remove", { condition: c("rules.conditions.complaint") }),
+  });
+  await expect(complaint).toHaveText(c("rules.removeShort"));
+  await expect(complaint).toHaveAccessibleName(new RegExp(`^${c("rules.removeShort")}`));
+  // Handing over off: a rule that hands over says it is not in effect (review U3).
+  await sw("handoff.label").uncheck();
+  await expect(box.getByText(c("rules.handoffOff")).first()).toBeVisible();
+  await sw("handoff.label").check();
+  await expect(box.getByText(c("rules.handoffOff"))).toHaveCount(0);
+  await complaint.click();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(box.getByRole("status")).toHaveText(c("rules.removed"));
+  // After a removal the focus goes to a rule that is left, not to the top of the page.
+  await expect(box.getByRole("listitem").last().getByLabel(c("rules.whenLabel"))).toBeFocused();
+  await expect(main.getByText(he("DetailsForm.unsaved"))).toBeVisible();
+  await save.click();
+  await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
+  expect(await stored(page, id)).toMatchObject({
+    book: true,
+    capture_lead: true,
+    outside_hours: "message_only",
+    handoff_rules: [
+      { condition: "asks_for_person", action: "hand_off" },
+      { condition: "unknown_answer", action: "hand_off" },
+    ],
+  });
+
+  // It is what the screen starts with after a reload.
+  await page.reload();
+  await expect(sw("book.label")).toBeChecked();
+  await expect(box.getByRole("radio", { name: c("outside.options.message_only") })).toBeChecked();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+
+  // Undo takes the save back: the defaults again, and a row that says so.
+  await page.goto(`/businesses/${id}/receptionist`);
+  await sw("book.label").uncheck();
+  await save.click();
+  await expect(main.getByRole("status").filter({ hasText: he("DetailsForm.saved") })).toBeVisible();
+  await main.getByRole("button", { name: he("Undo.submit") }).click();
+  await expect(main).toContainText(he("Undo.done"));
+  expect(await stored(page, id)).toMatchObject({ book: true });
+
+  // The one Save stays in view where the page is long (review M3): at the top of the page, at both widths.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/businesses/${id}/receptionist`);
+    await sw("upselling.label").check();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(save, `Save is in view at ${width}`).toBeInViewport({ ratio: 1 });
+    await expect(
+      main.getByText(he("DetailsForm.unsaved")),
+      `the unsaved marker too`,
+    ).toBeInViewport({
+      ratio: 1,
+    });
+  }
+  await page.goto(`/businesses/${id}/receptionist`);
+
+  // The owner's look: chosen values at the two widths in Hebrew and at one in English.
+  await look(page, id, "he", 390, "configuration");
+  await look(page, id, "he", 1280, "configuration");
+  await look(page, id, "en", 1280, "configuration");
+  await expect(page.locator("main")).toContainText(c("permissions.title", "en"));
+});
+
+// T301, verifier F1: adding a rule, or removing one, and nothing else is a change: the page says "not saved", the one
+// Save is enabled, and what it saves is what a reload shows. (Adding is not a change of a field the form can see:
+// React's change event does not fire for a hidden input.)
+test("receptionist configuration: adding a rule and nothing else can be saved, and so can removing one", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "recepruleonly");
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const box = main
+    .locator("form")
+    .filter({ has: page.locator('input[name="form"][value="configuration"]') });
+  const save = pageSave(main);
+  const unsaved = main.getByText(he("DetailsForm.unsaved"));
+  const saved = main.getByRole("status").filter({ hasText: he("DetailsForm.saved") });
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(save).toBeDisabled();
+
+  await box.getByRole("button", { name: c("rules.add") }).click();
+  await expect(box.getByRole("listitem")).toHaveCount(3);
+  await expect(unsaved).toBeVisible();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect((await stored(page, id))?.handoff_rules).toHaveLength(3);
+  await page.reload();
+  await expect(box.getByRole("listitem")).toHaveCount(3);
+  await expect(unsaved).toHaveCount(0);
+  await expect(save).toBeDisabled();
+
+  await box
+    .getByRole("button", {
+      name: r("configuration.rules.remove", { condition: c("rules.conditions.complaint") }),
+    })
+    .click();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+  await expect(unsaved).toBeVisible();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect((await stored(page, id))?.handoff_rules).toHaveLength(2);
+  await page.reload();
+  await expect(box.getByRole("listitem")).toHaveCount(2);
+});
+
+// T301, the owner's decision of 2026-12-10: one Save for the page. It sends the parts that were changed, each by its own
+// request, and says by name what was saved and what was not.
+test("receptionist settings: one Save sends what changed in both parts, says which part failed and keeps its edits", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "receponesave");
+  // A render loop after an undo is a console error ("Maximum update depth exceeded") in development and, in the built
+  // app these tests run, only a page that draws itself over and over. Both are watched: the errors, and the number of
+  // times React commits, through the hook the developer tools use.
+  const broken: string[] = [];
+  page.on("console", (message) => message.type() === "error" && broken.push(message.text()));
+  page.on("pageerror", (error) => broken.push(error.message));
+  await page.addInitScript(() => {
+    const counted = window as unknown as { __commits: number };
+    counted.__commits = 0;
+    Object.defineProperty(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", {
+      configurable: true,
+      value: {
+        supportsFiber: true,
+        isDisabled: false,
+        renderers: new Map(),
+        inject: () => 1,
+        checkDCE: () => {},
+        onCommitFiberRoot: () => void (counted.__commits += 1),
+        onPostCommitFiberRoot: () => {},
+        onCommitFiberUnmount: () => {},
+      },
+    });
+  });
+  await page.goto(`/businesses/${id}/receptionist`);
+  const main = page.locator("main");
+  const save = pageSave(main);
+  const field = (key: string) => main.getByLabel(r(key), { exact: true });
+  const sw = (key: string) => main.getByRole("switch", { name: c(key) });
+  // The page's own news, under its Save (the page has other live regions).
+  const said = (text: string) => main.getByRole("status").filter({ hasText: text });
+  const configuration = he("DetailsForm.group.part.configuration");
+  const speech = he("DetailsForm.group.part.preferences");
+  const undoOf = (name: string) =>
+    main.getByRole("button", { name: he("Undo.submitOf", { name }) });
+  expect(main.getByRole("button", { name: he("DetailsForm.save"), exact: true })).toHaveCount(1);
+  await expect(save).toBeDisabled();
+
+  // One part changed: only it is sent, and the news is the plain one, with the one undo.
+  await sw("book.label").check();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(said(he("DetailsForm.saved"))).toBeVisible();
+  await expect(said(configuration)).toHaveCount(0);
+  expect(await stored(page, id)).toMatchObject({ book: true });
+  expect((await brainOf(page, id)).preferences, "the other part was not sent").toBeNull();
+  await expect(save).toBeDisabled();
+
+  // Both changed: both are sent; each is said by name and has its own undo.
+  await sw("upselling.label").check();
+  await field("style.tone").fill("רשמי ומנומס");
+  await save.click();
+  await expect(said(he("DetailsForm.group.saved", { part: configuration }))).toBeVisible();
+  await expect(said(he("DetailsForm.group.saved", { part: speech }))).toBeVisible();
+  expect(await stored(page, id)).toMatchObject({ book: true });
+  expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "רשמי ומנומס" });
+  await expect(undoOf(configuration)).toBeVisible();
+  await expect(undoOf(speech)).toBeVisible();
+
+  // An undo takes back its own part and nothing else.
+  await undoOf(configuration).click();
+  await expect(main).toContainText(he("Undo.done"));
+  await page.evaluate(() => void ((window as unknown as { __commits: number }).__commits = 0));
+  await page.waitForTimeout(1000);
+  const commits = await page.evaluate(() => (window as unknown as { __commits: number }).__commits);
+  expect(
+    commits,
+    "after an undo the page is still, it does not draw itself over and over",
+  ).toBeLessThan(5);
+  expect(broken, "an undo draws the page again without an error").toEqual([]);
+  await expect(sw("upselling.label")).not.toBeChecked();
+  await expect(field("style.tone")).toHaveValue("רשמי ומנומס");
+  expect((await brainOf(page, id)).preferences).toMatchObject({ tone: "רשמי ומנומס" });
+
+  // One fails: a greeting of 301 characters is refused. The other part is saved, the page says which was not, and the
+  // greeting is still in its field.
+  await sw("lead.label").check();
+  await field("style.greeting").fill("ש".repeat(301));
+  await save.click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: he("DetailsForm.group.notSaved", { part: speech }) }),
+  ).toBeVisible();
+  await expect(said(he("DetailsForm.group.saved", { part: configuration }))).toBeVisible();
+  await expect(said(he("DetailsForm.group.saved", { part: speech }))).toHaveCount(0);
+  await expect(field("style.greeting")).toHaveAttribute("aria-invalid", "true");
+  await expect(field("style.greeting")).toHaveValue("ש".repeat(301));
+  expect(await stored(page, id)).toMatchObject({ capture_lead: true });
+  expect((await brainOf(page, id)).preferences).not.toMatchObject({ greeting: "ש".repeat(301) });
+  await expect(main.getByText(he("DetailsForm.unsaved"))).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await shot(page, "receptionist-onesave-he-1280", false);
 });

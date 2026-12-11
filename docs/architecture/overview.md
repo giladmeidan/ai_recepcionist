@@ -92,8 +92,8 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | onboarding | Setup session, states, chapters (`sessions.py`, `states.py`, `chapters.py`: `created → sources → discovery → review → ready`; the stored `chapter` agrees with the state; a chapter move is a compare-and-set that carries questions passed (`onboarding.passed`, forward only) and a requirement opened, read back from `audit_events`; the sources step writes `has_sources`); readiness (`status.py`); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, said to the owner's path, inferred to suggestions (ADR-025); answer panels (T225: the catalog's per-requirement `panel`, the model's `Asked.panel` checked by `panels.py`, stored on the reply row, drawn from `question.py`'s `OpenQuestion.panel`; a panel's answer is plain text through the same path) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash, never stored (T307). Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
-| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (Phase 2) | identity, audit, snapshots (read), integrations |
-| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
+| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`; T201, `make demo-proposals`) is not a module and is not in
@@ -199,14 +199,21 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 
 **(e) Booking**
 
+0. The tools the model is shown follow the pinned configuration and whether a calendar exists
+   (`tools/chat.py`): booking off or no calendar, no booking tool. `message_only` refuses all three
+   booking tools outside opening hours, in code, from the turn's clock.
 1. The model requests `check_availability` for a service and date range.
 2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,
    and returns open slots.
-3. The customer picks a slot; the model requests `create_booking` with an idempotency key.
+3. The customer picks a slot; the model requests `create_booking`. Code makes the idempotency key
+   from (conversation, service, start), never the model, and no database transaction is open
+   while the calendar is called (steps 4 and 5; ADR-030).
 4. `tools` validates the slot again against snapshot rules and live free/busy.
 5. It calls `CalendarPort` to create the event; on timeout or conflict it records the failure,
-   returns no success, and the receptionist offers other times or takes a message.
-6. Only after a confirmed event reference is the booking stored and the customer told it succeeded.
+   returns no success, and the receptionist offers other times or takes a message. After a timeout
+   or an unknown failure the event is read back once by its id: one that is there was confirmed.
+6. Only after a confirmed event reference is the booking stored and the customer told it succeeded:
+   the outcome `booked` is held back unless `create_booking` succeeded in the same turn.
 
 **(f) A WhatsApp message (M2, planned in ADR-021)**
 

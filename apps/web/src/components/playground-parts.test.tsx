@@ -201,6 +201,20 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
             repeat: true,
           },
           {
+            tool: "create_booking",
+            version: 1,
+            result: "booked",
+            result_id: ENTRY_ID,
+            repeat: false,
+          },
+          {
+            tool: "capture_lead",
+            version: 1,
+            result: "lead_captured",
+            result_id: ENTRY_ID,
+            repeat: false,
+          },
+          {
             tool: "from_the_future",
             version: 3,
             result: "something_new",
@@ -212,14 +226,19 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     ]);
     expect(out).toContain(m.actions.message_taken);
     expect(out).toContain(m.actions.handed_off);
+    expect(out).toContain(m.actions.booked);
+    expect(out).toContain(m.actions.lead_captured);
     expect(out).toContain(m.actions.repeat);
     expect(out).toContain(m.actions.other);
-    expect(out.match(new RegExp(m.actions.technical, "g"))).toHaveLength(3);
+    expect(out.match(new RegExp(m.actions.technical, "g"))).toHaveLength(5);
     expect(out).toContain("take_message.v1 → message_taken");
-    // A small status pill for the two actions it knows, none for the unknown one.
+    expect(out).toContain("create_booking.v1 → booked");
+    // A small status pill for the four actions it knows, none for the unknown one.
     expect(out).toContain(`>${m.actions.status.message_taken}</span>`);
     expect(out).toContain(`>${m.actions.status.handed_off}</span>`);
-    expect(out.match(/inline-flex h-5\.5/g)).toHaveLength(2);
+    expect(out).toContain(`>${m.actions.status.booked}</span>`);
+    expect(out).toContain(`>${m.actions.status.lead_captured}</span>`);
+    expect(out.match(/inline-flex h-5\.5/g)).toHaveLength(4);
     // The line before the reply, the technical part in its own left-to-right block.
     expect(out.indexOf(m.actions.message_taken)).toBeLessThan(out.indexOf("תספורת אישה עולה"));
     expect(out).toContain('dir="ltr"');

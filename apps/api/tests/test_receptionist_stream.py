@@ -84,7 +84,7 @@ async def test_the_text_grows_to_the_whole_and_nothing_goes_before_the_outcome()
 
 
 async def test_a_claim_of_an_action_nobody_confirmed_is_held_back_whole() -> None:
-    for outcome in ("message_taken", "handed_off"):
+    for outcome in ("message_taken", "handed_off", "booked", "lead_captured"):
         heard = Heard()
         streamer = ReplyStreamer(heard, set())
         await feed(streamer, reply_json("רשמתי את ההודעה שלך", outcome), 3)
@@ -94,10 +94,16 @@ async def test_a_claim_of_an_action_nobody_confirmed_is_held_back_whole() -> Non
     confirmed = {"message_taken"}
     await feed(ReplyStreamer(heard, confirmed), reply_json("רשמתי", "message_taken"), 3)
     assert heard.texts[-1] == "רשמתי"
-    # A confirmed taking does not confirm a handoff.
-    heard = Heard()
-    await feed(ReplyStreamer(heard, confirmed), reply_json("הועבר", "handed_off"), 3)
-    assert heard.texts == []
+    # A confirmed taking does not confirm a handoff, a booking or a lead (review Q6).
+    for other in ("handed_off", "booked", "lead_captured"):
+        heard = Heard()
+        await feed(ReplyStreamer(heard, confirmed), reply_json("בוצע", other), 3)
+        assert heard.texts == [], other
+    # And each of the four goes out once its own tool confirmed it.
+    for outcome in ("handed_off", "booked", "lead_captured"):
+        heard = Heard()
+        await feed(ReplyStreamer(heard, {outcome}), reply_json("בוצע", outcome), 3)
+        assert heard.texts[-1] == "בוצע", outcome
 
 
 async def test_the_outcome_is_judged_when_the_word_is_whole_not_before() -> None:

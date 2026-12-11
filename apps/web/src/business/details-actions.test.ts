@@ -84,6 +84,32 @@ describe("saveDetailsAction", () => {
     expect(jar.set).not.toHaveBeenCalled();
   });
 
+  // T301: what the receptionist may do is saved whole, as one change of the configuration kind, to undo.
+  it("the configuration form sends the typed body to its own route and names its change", async () => {
+    changes([], [change({ kind: "configuration" })]);
+    const sent = await save("configuration", {
+      book: "true",
+      handoff: "true",
+      outside_hours: "message_only",
+      handoff_rules: "complaint:take_message",
+      take_message: "",
+    });
+    expect(sent).toEqual({ status: "saved", change: CHANGE });
+    expect(api.saveBrain).toHaveBeenCalledWith("tok", ID, {
+      method: "PUT",
+      section: "configuration",
+      body: {
+        take_message: true,
+        handoff: true,
+        capture_lead: false,
+        book: true,
+        upselling: false,
+        outside_hours: "message_only",
+        handoff_rules: [{ condition: "complaint", action: "take_message" }],
+      },
+    });
+  });
+
   it("an entry's change goes with the redirect, to the page it ends on only", async () => {
     const edited = [{ entry_id: ENTRY.services, what: "changed" }];
     changes([], [change({ entries: edited })]);

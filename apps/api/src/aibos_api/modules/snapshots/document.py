@@ -1,4 +1,5 @@
-"""The snapshot document (schema version 1): the typed shape of what is published.
+"""The snapshot document (schema versions 1 and 2): the typed shape of what is
+published.
 
 A snapshot is the Brain compiled into one self-contained document. This module holds
 only the document's own types and the rules about its bytes; it imports no `brain`
@@ -29,8 +30,15 @@ types for as long as they exist, so a change to them that a stored version-1 doc
 no longer fits (a new required field, a renamed one, a narrower pattern) is a new
 `schema_version` with its own types, never an edit of version 1 plus a regenerated
 JSON Schema. `packages/domain-schemas/snapshot-v1.frozen.json` is one such stored
-document; `test_snapshot_document.py` fails when it stops reading. (Reading several
-versions side by side is built when version 2 exists.)
+document; `test_snapshot_document.py` fails when it stops reading.
+
+VERSION 2 (T301) adds one required section, `configuration`: what the receptionist may
+do, upselling, what happens outside opening hours and the typed handoff rules. What is
+published now is version 2 (`SCHEMA_VERSION`); every stored version-1 document keeps
+reading through `SnapshotDocument`, which reads both: for a version 1 `configuration` is
+`None`, and a reader treats that as "no booking, no lead; message and handoff as in
+Phase 2". `SnapshotDocumentV1` and `SnapshotDocumentV2` are the strict shapes of each
+version, the ones the committed JSON Schemas are made from.
 
 Each entry keeps the id of its Brain row and its `source`, so a later task can show the
 facts an answer used. The two one-row sections (`location`, `preferences`) have no id.
@@ -42,13 +50,14 @@ import json
 import uuid
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from aibos_api.modules.identity.businesses import Category
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+READABLE_VERSIONS = (1, 2)
 # The most characters a document may have. The same number as the `snapshots.size_chars`
 # check in the migration (a unit test compares them); the service refuses first.
 MAX_SIZE_CHARS = 60_000
@@ -91,6 +100,23 @@ class ReplyLength(StrEnum):
     SHORT = "short"
     BALANCED = "balanced"
     DETAILED = "detailed"
+
+
+class OutsideHours(StrEnum):
+    AS_USUAL = "as_usual"
+    MESSAGE_ONLY = "message_only"
+
+
+class HandoffCondition(StrEnum):
+    ASKS_FOR_PERSON = "asks_for_person"
+    COMPLAINT = "complaint"
+    UNKNOWN_ANSWER = "unknown_answer"
+    BOOKING_FAILED = "booking_failed"
+
+
+class RuleAction(StrEnum):
+    HAND_OFF = "hand_off"
+    TAKE_MESSAGE = "take_message"
 
 
 class Weekday(StrEnum):
@@ -216,10 +242,31 @@ class Preferences(_Model):
     handoff_rules: str | None
 
 
-class SnapshotDocument(_Model):
-    """The compiled Brain of one business, schema version 1."""
+class HandoffRule(_Model):
+    condition: HandoffCondition
+    action: RuleAction
 
-    schema_version: Literal[1]
+
+class Configuration(_Model):
+    """What the receptionist may do (version 2). `take_message` is always true: it is
+    her fallback when anything else is refused or fails. Booking additionally needs a
+    calendar at run time; this says only what the owner allows. One rule per
+    condition, at most 10."""
+
+    take_message: Literal[True]
+    handoff: bool
+    capture_lead: bool
+    book: bool
+    upselling: bool
+    outside_hours: OutsideHours
+    handoff_rules: list[HandoffRule]
+
+
+class _Document(_Model):
+    """The sections both versions have. `schema_version` is first so that the committed
+    JSON Schemas keep it first; each class below narrows it."""
+
+    schema_version: int
     business: BusinessFacts
     location: Location | None
     hours: Hours
@@ -228,6 +275,43 @@ class SnapshotDocument(_Model):
     policies: list[Policy]
     faqs: list[Faq]
     preferences: Preferences | None
+
+
+class SnapshotDocumentV1(_Document):
+    """The compiled Brain of one business, schema version 1."""
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, hide_input_in_errors=True, title="SnapshotDocument"
+    )
+
+    schema_version: Literal[1]
+
+
+class SnapshotDocumentV2(_Document):
+    """The compiled Brain of one business, schema version 2: version 1 and the
+    receptionist's configuration."""
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, hide_input_in_errors=True, title="SnapshotDocument"
+    )
+
+    schema_version: Literal[2]
+    configuration: Configuration
+
+
+class SnapshotDocument(_Document):
+    """The compiled Brain of one business, as a reader sees it: version 1 or 2.
+    `configuration` is None exactly for a version 1 (it has none), and is there for a
+    version 2."""
+
+    schema_version: Literal[1, 2]
+    configuration: Configuration | None = None
+
+    @model_validator(mode="after")
+    def _configuration_follows_the_version(self) -> Self:
+        if (self.schema_version == 2) != (self.configuration is not None):
+            raise ValueError("configuration is in a version 2 document and only there")
+        return self
 
 
 # The bytes -------------------------------------------------------------------------

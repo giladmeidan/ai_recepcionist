@@ -24,7 +24,7 @@ from aibos_api.modules.identity.businesses import Category
 from aibos_api.modules.snapshots import document as doc
 from aibos_api.modules.snapshots import service as snapshot_service
 from aibos_api.modules.snapshots.compiler import compile_document
-from aibos_api.modules.snapshots.json_schema import REGENERATE, SCHEMA_PATH, render
+from aibos_api.modules.snapshots.json_schema import REGENERATE, SCHEMA_PATHS, render
 
 NOW = datetime.datetime(2026, 12, 2, 12, 0, tzinfo=datetime.UTC)
 LATER = NOW + datetime.timedelta(days=30)
@@ -223,7 +223,15 @@ def test_the_services_limit_is_the_databases() -> None:
 def test_a_document_the_model_refuses_is_not_built() -> None:
     good = json.loads(compile_document(BUSINESS, sample()).text)
     changes: list[Callable[[dict[str, Any]], object]] = [
-        lambda d: d.update(schema_version=2),
+        lambda d: d.update(schema_version=3),
+        lambda d: d.update(schema_version=1),  # a version 1 has no configuration
+        lambda d: d.pop("configuration"),
+        lambda d: d["configuration"].update(take_message=False),
+        lambda d: d["configuration"].update(outside_hours="whenever"),
+        lambda d: d["configuration"]["handoff_rules"].append(
+            {"condition": "nobody", "action": "hand_off"}
+        ),
+        lambda d: d["configuration"].update(extra=1),
         lambda d: d.update(extra=1),
         lambda d: d["services"][0]["price"].update(amount="180"),
         lambda d: d["services"][0]["price"].update(currency="USD"),
@@ -300,8 +308,10 @@ def test_a_stored_version_one_document_still_reads() -> None:
     frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
     stored = frozen["document"]
     assert stored["schema_version"] == 1
+    reader = doc.SnapshotDocument.model_validate(stored)
+    assert reader.schema_version == 1 and reader.configuration is None
     try:
-        parsed = doc.SnapshotDocument.model_validate(stored)
+        parsed = doc.SnapshotDocumentV1.model_validate(stored)
     except ValueError as error:
         pytest.fail(
             "A stored version-1 snapshot no longer parses, so the document's shape "
@@ -330,21 +340,111 @@ def test_a_version_one_document_may_name_the_sources_of_t201(source: str) -> Non
     """Each fact keeps the source it was approved with, through a store and a read."""
     stored = json.loads(FROZEN.read_text(encoding="utf-8"))["document"]
     stored["location"]["source"] = stored["services"][0]["source"] = source
-    parsed = doc.SnapshotDocument.model_validate(stored)
+    parsed = doc.SnapshotDocumentV1.model_validate(stored)
     assert parsed.model_dump(mode="json") == stored
+    assert doc.SnapshotDocument.model_validate(stored).location is not None
     with pytest.raises(ValueError):
         stored["location"]["source"] = "model"
         doc.SnapshotDocument.model_validate(stored)
 
 
-def test_the_committed_json_schema_is_the_models() -> None:
-    committed = SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
-    assert committed == render(), (
-        f"{SCHEMA_PATH.name} is stale: regenerate it with\n  {REGENERATE}\n"
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_committed_json_schemas_are_the_models(version: int) -> None:
+    path = SCHEMA_PATHS[version]
+    committed = path.read_text(encoding="utf-8") if path.exists() else ""
+    assert committed == render(version), (
+        f"{path.name} is stale: regenerate it with\n  {REGENERATE}\n"
         "But if test_a_stored_version_one_document_still_reads failed too, the model "
         "changed a published shape: that needs a new schema_version, not a regenerate."
     )
     schema = json.loads(committed)
     assert schema["properties"]["schema_version"] == {
-        "const": 1, "title": "Schema Version", "type": "integer",
+        "const": version, "title": "Schema Version", "type": "integer",
     }  # fmt: skip
+    # Version 2 is version 1 and a required configuration (T301).
+    assert ("configuration" in schema["required"]) == (version == 2)
+
+
+def test_the_published_version_is_two_and_the_reader_takes_both() -> None:
+    assert doc.SCHEMA_VERSION == 2 and doc.READABLE_VERSIONS == (1, 2)
+    compiled = compile_document(BUSINESS, sample())
+    assert compiled.document.schema_version == 2
+    assert compiled.document.configuration is not None
+    # Strictly a version 2, and the reader reads the same bytes back.
+    assert doc.SnapshotDocumentV2.model_validate_json(compiled.text) == (
+        doc.SnapshotDocumentV2.model_validate(compiled.document.model_dump(mode="json"))
+    )
+    assert doc.SnapshotDocument.model_validate_json(compiled.text) == compiled.document
+
+
+def test_a_brain_with_no_configuration_publishes_the_defaults() -> None:
+    """No row is Q4's defaults, and saving the defaults changes nothing published."""
+    empty = compile_document(BUSINESS, sample())
+    configuration = empty.document.configuration
+    assert configuration is not None
+    assert configuration.model_dump(mode="json") == {
+        "take_message": True,
+        "handoff": True,
+        "capture_lead": False,
+        "book": False,
+        "upselling": False,
+        "outside_hours": "as_usual",
+        "handoff_rules": [
+            {"condition": "asks_for_person", "action": "hand_off"},
+            {"condition": "complaint", "action": "hand_off"},
+        ],
+    }
+    saved = sample().model_copy(
+        update={
+            "configuration": brain.ConfigurationEntry(
+                source=brain.Source.OWNER, updated_at=LATER
+            )
+        }
+    )
+    assert compile_document(BUSINESS, saved).content_hash == empty.content_hash
+
+
+def test_a_chosen_configuration_is_compiled_whole_and_changes_the_hash() -> None:
+    chosen = brain.ConfigurationEntry(
+        source=brain.Source.OWNER,
+        updated_at=NOW,
+        book=True,
+        capture_lead=True,
+        upselling=True,
+        handoff=False,
+        outside_hours=brain.OutsideHours.MESSAGE_ONLY,
+        handoff_rules=[
+            brain.HandoffRule(
+                condition=brain.HandoffCondition.BOOKING_FAILED,
+                action=brain.RuleAction.TAKE_MESSAGE,
+            )
+        ],
+    )
+    base = compile_document(BUSINESS, sample())
+    made = compile_document(
+        BUSINESS, sample().model_copy(update={"configuration": chosen})
+    )
+    assert made.content_hash != base.content_hash
+    configuration = json.loads(made.text)["configuration"]
+    assert configuration == {
+        "take_message": True,
+        "handoff": False,
+        "capture_lead": True,
+        "book": True,
+        "upselling": True,
+        "outside_hours": "message_only",
+        "handoff_rules": [{"condition": "booking_failed", "action": "take_message"}],
+    }
+    # No source, time or user: only what she may do.
+    assert "updated_at" not in made.text.split('"configuration"')[1]
+
+
+def test_the_documents_configuration_enums_are_the_brains() -> None:
+    for mine, theirs in (
+        (doc.OutsideHours, brain.OutsideHours),
+        (doc.HandoffCondition, brain.HandoffCondition),
+        (doc.RuleAction, brain.RuleAction),
+    ):
+        assert [(m.name, m.value) for m in mine] == [
+            (t.name, t.value) for t in theirs
+        ], mine.__name__

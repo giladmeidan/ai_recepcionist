@@ -1,5 +1,5 @@
 import { useFormatter, useTranslations } from "next-intl";
-import type { AnyEntry, EntryKey, EntryKind } from "../business/entries";
+import type { AnyEntry, ChangeKind, EntryKey } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import { dayValues, hasAmount, POLICY_TOPICS } from "../business/details-forms";
 import { useDayName } from "./day-name";
@@ -15,8 +15,10 @@ import { useLanguageNames } from "./language-names";
 export function useEntryName() {
   const t = useTranslations();
   const dayName = useDayName();
-  return (kind: EntryKind, key: EntryKey): string => {
+  return (kind: ChangeKind, key: EntryKey): string => {
     switch (kind) {
+      case "configuration":
+        return t("Receptionist.configuration.changeTitle");
       case "hours":
         return dayName(key);
       case "policy": {

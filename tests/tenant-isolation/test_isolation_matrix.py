@@ -928,6 +928,7 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"GET {BUSINESS}/brain": RouteCase(),
     f"PUT {BUSINESS}/brain/location": RouteCase(200, {"city": "x"}, writes=True),
     f"PUT {BUSINESS}/brain/preferences": RouteCase(200, {"tone": "x"}, writes=True),
+    f"PUT {BUSINESS}/brain/configuration": RouteCase(200, {"book": True}, writes=True),
     f"PUT {BUSINESS}/brain/weekly-hours": RouteCase(200, {"days": []}, writes=True),
     f"PUT {BUSINESS}/brain/policies": RouteCase(200, {"policies": []}, writes=True),
     **list_cases("services", "public.services", {"name": "x"}),
@@ -1319,6 +1320,7 @@ def seed_salon(target: Target, owner: uuid.UUID, name: str) -> uuid.UUID:
                 ("policies", "topic, statement", "'deposit', 'private'"),
                 ("faqs", "question, answer", "'private', 'private'"),
                 ("preferences", "tone", "'private'"),
+                ("receptionist_configuration", "book", "true"),
             )
         )
     )

@@ -647,6 +647,14 @@
     "pending": "Saving…",
     "saved": "Saved.",
     "unsaved": "You have changes that are not saved.",
+    "group": {
+      "saved": "{part}: saved.",
+      "notSaved": "{part}: not saved. What you changed is still in the form, and you can try again.",
+      "part": {
+        "configuration": "What the receptionist may do",
+        "preferences": "How she speaks, opening a chat and boundaries"
+      }
+    },
     "contact": {
       "city": "City",
       "street": "Street and number",
@@ -853,12 +861,16 @@
     "actions": {
       "message_taken": "The receptionist took a message for the owner",
       "handed_off": "The receptionist handed the chat to a person",
+      "booked": "The receptionist booked an appointment in the calendar",
+      "lead_captured": "The receptionist saved a lead for the owner",
       "other": "The receptionist did something",
       "repeat": "(already recorded earlier, not recorded again)",
       "technical": "Technical details",
       "status": {
         "message_taken": "Recorded",
-        "handed_off": "Handed off"
+        "handed_off": "Handed off",
+        "booked": "Booked",
+        "lead_captured": "Recorded"
       }
     },
     "facts": {
@@ -1769,8 +1781,8 @@
       "off": "Off"
     },
     "handoff": {
-      "label": "When to hand over",
-      "hint": "In which situations the receptionist passes a customer to a person, for example a complaint, or a request to speak to a member of staff. Who receives the handover will come later."
+      "label": "More cases, in your own words",
+      "hint": "Other cases where the receptionist passes a customer to a person, that have no rule above. Who receives the handover will come later."
     },
     "topics": {
       "label": "Topics to avoid",
@@ -1864,6 +1876,85 @@
     "setupCard": {
       "text": "How the receptionist speaks: tone, length of answers, opening line, languages and when to hand over to a person. You can fill it in yourself or ask the agent to suggest it from the interview.",
       "link": "Receptionist settings"
+    },
+    "configuration": {
+      "changeTitle": "What the receptionist may do",
+      "on": "On",
+      "off": "Off",
+      "always": "Always on",
+      "permissions": {
+        "title": "What the receptionist may do",
+        "hint": "The actions she can take in a conversation with a customer. A change reaches customers only at the next publish."
+      },
+      "message": {
+        "label": "Take a message",
+        "hint": "Always on: when the receptionist does not know or cannot help, she takes a message. This cannot be switched off."
+      },
+      "handoff": {
+        "label": "Hand a conversation to a person",
+        "hint": "When a customer asks, or by the rules below, the receptionist marks the conversation for someone on the team."
+      },
+      "lead": {
+        "label": "Save details of an interested customer",
+        "hint": "A customer who wants a service and did not book: she saves the name, phone and service so you can get back to them."
+      },
+      "book": {
+        "label": "Book appointments",
+        "hint": "She offers free times and books one only after the customer confirmed."
+      },
+      "calendar": {
+        "demo": {
+          "badge": "Demo calendar",
+          "line": "A demo calendar is connected: appointments can be booked in the playground, without touching a real calendar."
+        },
+        "none": {
+          "badge": "No calendar",
+          "line": "No calendar is connected, so the receptionist will not book appointments. She takes a message."
+        }
+      },
+      "upselling": {
+        "title": "Suggesting more services",
+        "hint": "You can ask the receptionist to suggest a service that fits what the customer asks for.",
+        "label": "Suggest another service",
+        "switchHint": "Once in a conversation, and only a service from your list, with the price saved there. Off: she does not suggest."
+      },
+      "outside": {
+        "title": "Outside opening hours",
+        "hint": "What the receptionist does when a customer writes while the business is closed.",
+        "label": "When closed",
+        "options": {
+          "as_usual": "As usual",
+          "message_only": "Message only"
+        },
+        "hints": {
+          "as_usual": "As usual: she answers as always and says the business is closed.",
+          "message_only": "Message only: she says the business is closed and takes a message. She does not look at free times, book, or keep an interested customer's details."
+        }
+      },
+      "rules": {
+        "title": "When to hand over to a person",
+        "hint": "One rule per case: hand the conversation to a person, or take a message. A case with no rule is handled as usual.",
+        "none": "No rules yet.",
+        "add": "Add a rule",
+        "allUsed": "Every case has a rule.",
+        "whenLabel": "When",
+        "thenLabel": "Then",
+        "removeShort": "Remove",
+        "remove": "Remove the rule: {condition}",
+        "added": "A new rule was added.",
+        "removed": "The rule was removed.",
+        "handoffOff": "Not in effect while handing over to a person is off: she takes a message instead.",
+        "conditions": {
+          "asks_for_person": "A customer asks for a person",
+          "complaint": "A customer is angry or complains",
+          "unknown_answer": "A question the data does not answer",
+          "booking_failed": "The appointment could not be booked"
+        },
+        "actions": {
+          "hand_off": "Hand to a person",
+          "take_message": "Take a message"
+        }
+      }
     }
   }
 }

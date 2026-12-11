@@ -36,6 +36,8 @@ from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.brain.models import (
     STORED,
     Brain,
+    ConfigurationData,
+    ConfigurationEntry,
     EmployeeData,
     EmployeeEntry,
     Entry,
@@ -93,7 +95,7 @@ class EntryLimitReached(AppError):
 
 @dataclass(frozen=True)
 class Table:
-    """What differs between the seven tables; everything else is shared code. `table`,
+    """What differs between the eight tables; everything else is shared code. `table`,
     the column names and the types below are ours, never a caller's, so they may be
     written into SQL text; every value is a bound parameter."""
 
@@ -215,6 +217,23 @@ TABLES: dict[EntryKind, Table] = {
             {"preferences_pkey": "business"},
             keyed_by_id=False,
         ),
+        Table(
+            EntryKind.CONFIGURATION,
+            "receptionist_configuration",
+            ConfigurationData,
+            ConfigurationEntry,
+            "business_id",
+            {
+                "take_message": "boolean",
+                "handoff": "boolean",
+                "capture_lead": "boolean",
+                "book": "boolean",
+                "upselling": "boolean",
+                "handoff_rules": "jsonb",
+            },
+            {"receptionist_configuration_pkey": "business"},
+            keyed_by_id=False,
+        ),
     )
 }
 
@@ -274,5 +293,6 @@ async def read_brain(session: AsyncSession, business_id: uuid.UUID) -> Brain:
             "policies": rows[EntryKind.POLICY],
             "faqs": rows[EntryKind.FAQ],
             "preferences": singles[EntryKind.PREFERENCES],
+            "configuration": singles[EntryKind.CONFIGURATION],
         }
     )

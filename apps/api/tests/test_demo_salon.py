@@ -127,13 +127,17 @@ def test_the_demo_file_loads_compiles_and_is_the_salon_the_brief_describes() -> 
 
     services = brain.services
     assert len(services) == 15
+    # Every service has a price kind (T301, Q5: the hair extensions are "by
+    # consultation" so the salon passes the critical-facts gate of T307), and the one
+    # service with no duration is the bridal trial, which a consultation comes first.
     assert {s.price_kind for s in services} == {
         PriceKind.FIXED,
         PriceKind.FROM,
         PriceKind.ON_CONSULTATION,
-        None,
     }
-    assert [s.name for s in services if s.price_kind is None] == ["תוספות שיער"]
+    assert [s.name for s in services if s.duration_minutes is None] == [
+        "תסרוקת כלה וניסיון"
+    ]
 
     weekly = {h.weekday: h for h in brain.hours if h.weekday is not None}
     assert sorted(weekly) == list(range(7))  # Sunday 0 to Saturday 6

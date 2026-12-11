@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import StateMoveEvent, read_state_moves
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import ReviewKind
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
@@ -85,7 +85,7 @@ class RecordedChange(_View):
     it (`after`), the owner's words, and whether the change was undone since."""
 
     change_id: uuid.UUID
-    kind: EntryKind
+    kind: ReviewKind
     entry_id: uuid.UUID | None
     after: dict[str, Any] | None
     quote: str | None
@@ -96,7 +96,7 @@ class RecordedNone(_View):
     """A none this turn wrote. `undone`: it is gone (its kind and field with it)."""
 
     id: uuid.UUID
-    kind: EntryKind | None
+    kind: ReviewKind | None
     field: str | None
     entry_id: uuid.UUID | None
     quote: str | None
@@ -304,7 +304,7 @@ async def _with_records(
         recorded = [
             RecordedChange(
                 change_id=c.change_id,
-                kind=c.kind,
+                kind=ReviewKind(c.kind.value),
                 entry_id=c.entry_id,
                 after=c.after,
                 quote=c.quote,
@@ -319,7 +319,7 @@ async def _with_records(
             nones.append(
                 RecordedNone(
                     id=none_id,
-                    kind=None if found is None else found.kind,
+                    kind=None if found is None else ReviewKind(found.kind.value),
                     field=None if found is None else found.field,
                     entry_id=None if found is None else found.entry_id,
                     quote=None if found is None else found.quote,

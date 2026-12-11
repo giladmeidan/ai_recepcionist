@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from aibos_api.modules.brain.models import Brain
+from aibos_api.modules.brain.models import Brain, ConfigurationData
 from aibos_api.modules.snapshots.document import (
     CURRENCY,
     SCHEMA_VERSION,
@@ -53,6 +53,27 @@ def _day(entry: Any) -> dict[str, Any]:
         "break_starts_at": entry.break_starts_at,
         "break_ends_at": entry.break_ends_at,
         "note": entry.note,
+    }
+
+
+def _configuration(brain: Brain) -> dict[str, Any]:
+    """The receptionist's configuration, or what she does before the owner chooses (the
+    defaults of `ConfigurationData`, Q4): the same document either way, so a business
+    that saves the defaults publishes nothing new. No source and no time: only what
+    she may do."""
+    chosen = brain.configuration
+    configuration = ConfigurationData() if chosen is None else chosen
+    return {
+        "take_message": True,
+        "handoff": configuration.handoff,
+        "capture_lead": configuration.capture_lead,
+        "book": configuration.book,
+        "upselling": configuration.upselling,
+        "outside_hours": configuration.outside_hours.value,
+        "handoff_rules": [
+            {"condition": rule.condition.value, "action": rule.action.value}
+            for rule in configuration.handoff_rules
+        ],
     }
 
 
@@ -147,6 +168,7 @@ def compile_document(business: BusinessFacts, brain: Brain) -> CompiledSnapshot:
             "topics_to_avoid": preferences.topics_to_avoid,
             "handoff_rules": preferences.handoff_rules,
         },
+        "configuration": _configuration(brain),
     }
     document = SnapshotDocument.model_validate(data)
     text = canonical_text(document.model_dump(mode="json"))

@@ -25,7 +25,7 @@ from aibos_api.core.db import (
     is_database_unavailable,
 )
 from aibos_api.core.errors import AppError
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import ConfigurationData, EntryKind, OutsideHours
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity import _auth_context
 from aibos_api.modules.identity.service import (
@@ -34,6 +34,7 @@ from aibos_api.modules.identity.service import (
     user_session_scope,
 )
 from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.proposals.owner import save_configuration
 from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.service import (
     PublishRefused,
@@ -437,7 +438,7 @@ async def test_publish_makes_version_one_live_and_audits_codes_only(
     assert event[4] == {
         "version": 1,
         "previous_version": None,
-        "schema_version": 1,
+        "schema_version": 2,
         "size_chars": live.size_chars,
     }
     assert all(isinstance(v, int | type(None)) for v in event[4].values())
@@ -493,6 +494,50 @@ async def test_publishing_again_with_nothing_changed_returns_the_live_version(
         again = await publish_draft(session, business)
     assert not again.created and again.snapshot == first.snapshot
     assert state(throwaway, business) == before
+
+
+async def test_publish_writes_a_version_two_document_with_the_configuration(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """T301: no configuration row publishes the defaults; saving the defaults changes
+    nothing; a chosen configuration is the next version, whole, and the older version
+    stays as it was."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        first = await publish(session, business)
+        live = await get_live_snapshot(session, business)
+    assert live is not None and first.snapshot.schema_version == 2
+    assert live.document.schema_version == 2
+    assert live.document.configuration is not None
+    assert live.document.configuration.book is False
+    assert live.document.configuration.handoff_rules[0].condition == "asks_for_person"
+    assert throwaway.sql(
+        f"select document->>'schema_version', document->'configuration'->>'book' "
+        f"from public.snapshots where business_id = '{business}'"
+    ) == ["2|false"]
+    # The defaults saved are the same document: nothing new to publish.
+    async with scope(sessions, owner) as session:
+        await save_configuration(session, business, ConfigurationData())
+        same = await publish(session, business)
+    assert not same.created and same.snapshot == first.snapshot
+    # A chosen configuration is the next version.
+    async with scope(sessions, owner) as session:
+        await save_configuration(
+            session,
+            business,
+            ConfigurationData(book=True, outside_hours=OutsideHours.MESSAGE_ONLY),
+        )
+        second = await publish(session, business)
+        newest = await get_snapshot(session, business, second.snapshot.id)
+        older = await get_snapshot(session, business, first.snapshot.id)
+    assert second.created and second.snapshot.version == 2
+    assert newest.document.configuration is not None
+    assert newest.document.configuration.book is True
+    assert newest.document.configuration.outside_hours == "message_only"
+    assert older.document.configuration is not None
+    assert older.document.configuration.book is False
 
 
 async def test_an_old_version_stays_as_it_was_and_the_new_one_has_the_new_price(
@@ -740,6 +785,9 @@ async def test_a_stored_version_one_snapshot_is_read_back_whatever_the_code_beca
     )
     assert live.document.business.name == "מספרת דנה"
     assert len(live.document.services) == 4
+    # T301: a version 1 has no configuration; the reader says so and nothing else.
+    assert (live.schema_version, live.document.schema_version) == (1, 1)
+    assert live.document.configuration is None
 
 
 async def test_a_member_of_two_businesses_cannot_reach_a_snapshot_through_the_other(

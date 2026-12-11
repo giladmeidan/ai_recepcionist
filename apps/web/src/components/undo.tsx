@@ -93,27 +93,41 @@ export function UndoOffer({
   section,
   change,
   onUndone,
+  name,
   children,
 }: {
   businessId: string;
   section: Section;
   change: string;
-  // Stable: a state's setter.
+  // Where more than one is on the page: what the button undoes, in its accessible name.
+  name?: string;
+  // Told once when this change was undone. It may be an inline function: only the latest one is kept and it does not
+  // restart the effect (a setter that makes a new object on each call, with a new function each render, looped).
   onUndone?: (change: string) => void;
   children?: React.ReactNode;
 }) {
   const [state, action] = useActionState(undo, START);
   const undone = state.status === "undone";
+  const told = useRef(onUndone);
   useEffect(() => {
-    if (undone) onUndone?.(change);
-  }, [undone, change, onUndone]);
+    told.current = onUndone;
+  });
+  useEffect(() => {
+    if (undone) told.current?.(change);
+  }, [undone, change]);
   return (
     <div className="flex flex-col items-start gap-3">
       {!undone && children}
       {/* With `children` it is in their box. */}
       <UndoMessage state={state} className={cn(undone && !children && cn(BOX, "w-full"))} />
       {!over(state, change) && (
-        <UndoForm action={action} businessId={businessId} section={section} change={change} />
+        <UndoForm
+          action={action}
+          businessId={businessId}
+          section={section}
+          change={change}
+          name={name}
+        />
       )}
     </div>
   );

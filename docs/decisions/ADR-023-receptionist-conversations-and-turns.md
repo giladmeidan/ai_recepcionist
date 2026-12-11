@@ -45,7 +45,7 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
    turns each fact key (`services/7`) into a section and an optional id with the entry from the pinned version; a key
    the version does not have is dropped and counted on the turn. Fact keys are positions in the immutable document.
    Prose that states a false price under `answered` cannot be caught in code; the eval measures it (T108).
-7. **The prompt** is versioned in code (`receptionist-v1`, now `receptionist-v3`): fixed rules, then the owner's four wishes as delimited data, then the
+7. **The prompt** is versioned in code (`receptionist-v1`, now `receptionist-v7`: T301 adds a fourth system block, the pinned configuration, and a service line holds its id): fixed rules, then the owner's four wishes as delimited data, then the
    rest of the snapshot as delimited data with the cache breakpoint at its end; only then the past turns, the time now
    in the salon's zone and the customer's text. The system text is byte for byte the same for every turn of a chat.
    Everything we did not write has `<` escaped.

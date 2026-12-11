@@ -538,4 +538,71 @@ def test_every_kind_has_one_table_and_one_model_pair() -> None:
         "policies",
         "faqs",
         "preferences",
+        "receptionist_configuration",
+    }
+
+
+# The receptionist's configuration (T301) ---------------------------------------
+
+
+def _rule(condition: str, action: str = "hand_off") -> dict[str, str]:
+    return {"condition": condition, "action": action}
+
+
+def test_the_configuration_defaults_are_what_the_owner_gets_before_choosing() -> None:
+    config = models.ConfigurationData()
+    assert (config.take_message, config.handoff) == (True, True)
+    assert (config.capture_lead, config.book, config.upselling) == (False, False, False)
+    assert config.outside_hours is models.OutsideHours.AS_USUAL
+    assert [(r.condition.value, r.action.value) for r in config.handoff_rules] == [
+        ("asks_for_person", "hand_off"),
+        ("complaint", "hand_off"),
+    ]
+    # Each caller gets its own list: one save never changes another's defaults.
+    assert models.ConfigurationData().handoff_rules is not config.handoff_rules
+
+
+CONFIGURATION_REFUSED: dict[str, dict[str, Any]] = {
+    "message_off": {"take_message": False},
+    "message_a_string": {"take_message": "true"},
+    "unknown_outside_hours": {"outside_hours": "closed"},
+    "a_switch_that_is_text": {"book": "yes"},
+    "a_switch_that_is_a_number": {"capture_lead": 1},
+    "unknown_condition": {"handoff_rules": [_rule("whenever")]},
+    "unknown_action": {"handoff_rules": [_rule("complaint", "ignore")]},
+    "a_rule_without_action": {"handoff_rules": [{"condition": "complaint"}]},
+    "a_rule_with_more": {"handoff_rules": [{**_rule("complaint"), "note": "x"}]},
+    "one_condition_twice": {
+        "handoff_rules": [_rule("complaint"), _rule("complaint", "take_message")]
+    },
+    "eleven_rules": {"handoff_rules": [_rule("complaint")] * 11},
+    "an_unknown_field": {"voice": True},
+}
+
+
+@pytest.mark.parametrize("name", list(CONFIGURATION_REFUSED))
+def test_a_configuration_the_database_would_refuse_is_refused_first(name: str) -> None:
+    with pytest.raises(ValidationError):
+        models.ConfigurationData.model_validate(CONFIGURATION_REFUSED[name])
+
+
+def test_every_condition_may_have_its_one_rule_and_none_is_allowed() -> None:
+    every = [_rule(c.value, "take_message") for c in models.HandoffCondition]
+    assert len(models.ConfigurationData(handoff_rules=every).handoff_rules) == 4  # type: ignore[arg-type]
+    assert models.ConfigurationData(handoff_rules=[]).handoff_rules == []
+
+
+def test_a_configuration_error_names_the_rule_and_never_carries_its_value() -> None:
+    with pytest.raises(ValidationError) as refused:
+        models.ConfigurationData.model_validate(
+            CONFIGURATION_REFUSED["one_condition_twice"]
+        )
+    assert refused.value.errors()[0]["loc"] == ("handoff_rules", 1, "condition")
+
+
+def test_a_configuration_is_owner_only() -> None:
+    assert models.OWNER_ONLY == {EntryKind.CONFIGURATION}
+    # The kinds a suggestion or the interview can be about are the others, no more.
+    assert {kind.value for kind in models.ReviewKind} == {
+        kind.value for kind in EntryKind if kind not in models.OWNER_ONLY
     }

@@ -4,6 +4,7 @@
 // speaks of the live version, and only on proof.
 import type { LiveVersion } from "../api/brain";
 import type { BrainChange } from "../api/proposals";
+import type { Configuration } from "./receptionist-configuration";
 import { PREFERENCE_FIELDS, type PreferenceField } from "./receptionist-view";
 
 export type ReplyLength = "short" | "balanced" | "detailed";
@@ -31,6 +32,16 @@ const GROUP_OF: Record<PreferenceField, Group> = {
 export const groupOf = (field: PreferenceField): Group => GROUP_OF[field];
 
 const text = (value: string | null | undefined) => (value ?? "").trim();
+
+// Whether the owner's typed rules (T301) say when to hand over to a person: a saved configuration with handing over on
+// and at least one rule that hands over. Nothing saved is the defaults, which the owner has not chosen: not "set".
+export function hasTypedHandoff(configuration: Configuration | null | undefined): boolean {
+  return (
+    !!configuration &&
+    configuration.handoff &&
+    (configuration.handoff_rules ?? []).some((rule) => rule.action === "hand_off")
+  );
+}
 const LENGTHS: readonly string[] = ["short", "balanced", "detailed"];
 
 export type Profile = {
@@ -48,7 +59,7 @@ export type Profile = {
   empty: boolean;
 };
 
-export function profileOf(saved: SavedPreferences): Profile {
+export function profileOf(saved: SavedPreferences, typedHandoff = false): Profile {
   const stored = saved?.languages ?? [];
   const filled: Record<PreferenceField, boolean> = {
     tone: text(saved?.tone) !== "",
@@ -66,7 +77,8 @@ export function profileOf(saved: SavedPreferences): Profile {
     replyLength: filled.reply_length ? (saved!.reply_length as ReplyLength) : null,
     english,
     others,
-    handoffSet: filled.handoff_rules,
+    // The typed rules count as much as the words: either says when she hands over.
+    handoffSet: filled.handoff_rules || typedHandoff,
     missing,
     empty: missing.length === PREFERENCE_FIELDS.length - 1 && !english && others.length === 0,
   };
@@ -76,7 +88,7 @@ export function profileOf(saved: SavedPreferences): Profile {
 export type Hint = "englishGreeting" | "handoff" | "greeting";
 export type HintView = { hint: Hint; group: Group };
 
-export function hintsOf(saved: SavedPreferences): HintView[] {
+export function hintsOf(saved: SavedPreferences, typedHandoff = false): HintView[] {
   const greeting = text(saved?.greeting);
   const hints: HintView[] = [];
   // English is on and the greeting is written, but has no Latin letter: an English customer is opened with Hebrew only.
@@ -88,7 +100,9 @@ export function hintsOf(saved: SavedPreferences): HintView[] {
   ) {
     hints.push({ hint: "englishGreeting", group: "greeting" });
   }
-  if (text(saved?.handoff_rules) === "") hints.push({ hint: "handoff", group: "boundaries" });
+  if (text(saved?.handoff_rules) === "" && !typedHandoff) {
+    hints.push({ hint: "handoff", group: "boundaries" });
+  }
   // The runtime opens a chat with its standard line when the greeting is empty (`receptionist/conversations.py`).
   if (greeting === "") hints.push({ hint: "greeting", group: "greeting" });
   return hints;

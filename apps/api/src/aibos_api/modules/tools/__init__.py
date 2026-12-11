@@ -2,12 +2,32 @@
 
 The registry holds the receptionist's two tools, `take_message` and `handoff_to_human`.
 `execute` runs one call in the caller's session; the receptionist's turn owns the
-transaction around it (see `service.py`). This module never imports `receptionist`.
+transaction around it (see `service.py`). T301 adds `capture_lead` (also run by
+`execute`), and `check_availability` and `create_booking`, which reach a calendar and so
+run in three steps with no transaction open during the calendar call
+(`execute_calendar_tool`, see `booking.py`). The model is shown them by
+`chat_tools`, only when the pinned configuration (and a calendar) allow it. This
+module never imports `receptionist`.
 """
 
+from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendars import CalendarDirectory
+from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.tools.booking import (
+    CALENDAR_TOOLS,
+    booked_events,
+    describe_booking_tools,
+    execute_calendar_tool,
+)
+from aibos_api.modules.tools.chat import chat_permissions, chat_tools
 from aibos_api.modules.tools.contracts import (
+    PERMISSION_BOOK,
+    PERMISSION_CAPTURE_LEAD,
     PERMISSION_REQUEST_HANDOFF,
     PERMISSION_TAKE_MESSAGE,
+    CaptureLeadInput,
+    CheckAvailabilityInput,
+    CreateBookingInput,
     HandoffInput,
     TakeMessageInput,
     ToolContext,
@@ -16,7 +36,10 @@ from aibos_api.modules.tools.contracts import (
     ToolOutcome,
     ToolResult,
 )
+from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
+from aibos_api.modules.tools.policy import is_open_now
 from aibos_api.modules.tools.service import (
+    EXECUTABLE,
     HINTS,
     RECEPTIONIST_PERMISSIONS,
     REGISTRY,
@@ -30,11 +53,21 @@ from aibos_api.modules.tools.validation import (
 )
 
 __all__ = [
+    "CALENDAR_TOOLS",
+    "EXECUTABLE",
     "HINTS",
+    "PERMISSION_BOOK",
+    "PERMISSION_CAPTURE_LEAD",
     "PERMISSION_REQUEST_HANDOFF",
     "PERMISSION_TAKE_MESSAGE",
     "RECEPTIONIST_PERMISSIONS",
     "REGISTRY",
+    "CalendarDirectory",
+    "CalendarEvent",
+    "CalendarPort",
+    "CaptureLeadInput",
+    "CheckAvailabilityInput",
+    "CreateBookingInput",
     "HandoffInput",
     "TakeMessageInput",
     "ToolContext",
@@ -42,9 +75,18 @@ __all__ = [
     "ToolDescription",
     "ToolOutcome",
     "ToolResult",
+    "booked_events",
+    "booking_permissions",
+    "business_zone",
+    "chat_permissions",
+    "chat_tools",
+    "describe_booking_tools",
     "describe_tools",
     "execute",
+    "execute_calendar_tool",
+    "is_open_now",
     "is_unsafe_character",
     "normalize_phone",
+    "opening_hours_of",
     "phone_in_texts",
 ]

@@ -25,17 +25,21 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
+from aibos_api.modules.integrations.calendars import same_calendar_for_all
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
     Capabilities,
     LLMError,
     LLMRequest,
     ProviderUnavailable,
     Reply,
+    ToolCall,
     scripted_reply,
 )
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.receptionist import events
 from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
+from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import (
@@ -57,6 +61,7 @@ from tests.integration.test_receptionist_turn import (
     take,
     throwaway_db,
 )
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
 from tests.support.publishable import complete_critical_facts
 
 __all__ = ["engine", "throwaway", "throwaway_db"]
@@ -295,6 +300,59 @@ async def test_the_action_event_comes_after_the_commit_and_before_the_text_that_
     assert first_partial > kinds.index("action")
     texts = [data["text"] for name, data in found if name == "partial"]
     assert texts[-1] == "רשמתי את ההודעה"
+
+
+async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_streams(
+    rig: Rig,
+) -> None:
+    """T301: the route hands the app's calendar and clock to the turn; the booking is
+    committed before its action is announced, and `booked` streams only after it."""
+    typed = document(book=True)
+    written = canonical_text(typed.model_dump(mode="json"))
+    rig.sql(
+        "insert into public.snapshots (id, business_id, version, schema_version, "
+        "document, content_hash, size_chars, published_by) values "
+        f"('{uuid.uuid4()}', '{rig.a}', 2, 2, $doc${written}$doc$::jsonb, "
+        f"'{content_hash_of(written)}', {len(written)}, '{rig.user_a.id}'); "
+        "update public.active_snapshots set snapshot_id = (select id from "
+        f"public.snapshots where business_id = '{rig.a}' and version = 2) "
+        f"where business_id = '{rig.a}'"
+    )
+    calendar = FakeCalendar()
+    rig.app.state.calendars = same_calendar_for_all(calendar)
+    rig.app.state.clock = lambda: MONDAY_MORNING
+    conversation = await rig.start()
+    # Her previous reply reads the time back: the guard of `create_booking` (ADR-030).
+    rig.model.queue += [
+        scripted_reply(
+            answer("לאשר תספורת, שלישי ב-10:00, דנה כהן?", outcome="clarify", facts=())
+        )
+    ]
+    await rig.send(conversation, "אפשר תספורת בשלישי בעשר? דנה כהן, 050-1234567")
+    rig.model.queue += [
+        asking(
+            ToolCall(
+                id="toolu_1",
+                name="create_booking",
+                input={
+                    "service_id": str(HAIRCUT),
+                    "start": at(TUESDAY, 10).isoformat(),
+                    "name": "דנה כהן",
+                    "phone": "050-1234567",
+                },
+            )
+        ),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    answered = await rig.send(conversation, "כן. דנה כהן, 050-1234567")
+    found, _ = parse(answered.text)
+    kinds = names(found)
+    assert kinds.index("action") < kinds.index("partial") < kinds.index("done")
+    action = next(data for name, data in found if name == "action")["action"]
+    assert (action["tool"], action["result"]) == ("create_booking", "booked")
+    assert found[-1][1]["turn"]["reply"]["outcome"] == "booked"
+    assert rig.sql("select count(*) from public.bookings") == ["1"]
+    assert len(calendar.events) == 1
 
 
 async def test_a_claim_with_no_row_never_reaches_the_stream_not_even_in_part(

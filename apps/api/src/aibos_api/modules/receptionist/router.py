@@ -35,7 +35,8 @@ ends the body quietly (the class name is logged), and the turn's own failure is 
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -76,6 +77,12 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.receptionist.turn import finish_turn
+from aibos_api.modules.tools import (
+    CalendarDirectory,
+    CalendarEvent,
+    CalendarPort,
+    booked_events,
+)
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -213,7 +220,17 @@ async def send_chat_message(
         channel.put(_closing(begun.stored))
         channel.close()
     else:
-        runner.start(_run(scope, llm, begun, channel), slot)
+        runner.start(
+            _run(
+                scope,
+                llm,
+                begun,
+                channel,
+                clock=request.app.state.clock,
+                calendars=request.app.state.calendars,
+            ),
+            slot,
+        )
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -258,13 +275,22 @@ def _closing(view: TurnView) -> DoneEvent | FailedEvent:
 
 
 async def _run(
-    scope: Any, llm: SinkBinder, begun: BegunTurn, channel: EventChannel
+    scope: Any,
+    llm: SinkBinder,
+    begun: BegunTurn,
+    channel: EventChannel,
+    *,
+    clock: Callable[[], datetime],
+    calendars: CalendarDirectory,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed."""
     closing: DoneEvent | FailedEvent
     try:
-        view = await finish_turn(scope, llm, begun, sink=ChannelSink(channel))
+        calendar = await _calendar_of(scope, calendars, begun.business_id)
+        view = await finish_turn(
+            scope, llm, begun, sink=ChannelSink(channel), clock=clock, calendar=calendar
+        )
         closing = _closing(view)
     except asyncio.CancelledError:
         # Shutdown: `finish_turn` stored `interrupted` before it re-raised.
@@ -287,6 +313,33 @@ async def _run(
         closing = _failed(begun, "internal_error")
     channel.put(closing)
     channel.close()
+
+
+async def _calendar_of(
+    scope: Any, calendars: CalendarDirectory, business_id: uuid.UUID
+) -> CalendarPort | None:
+    """This business's calendar, with its in-memory events seeded from its booking rows
+    the first time after a start (review R3). A database that cannot be read leaves no
+    calendar for this turn: booking is off and she takes a message, rather than offering
+    a time that may already be booked."""
+
+    async def load() -> list[CalendarEvent]:
+        async with scope() as session:
+            return await booked_events(session, business_id)
+
+    try:
+        return await calendars.prepare(business_id, load)
+    except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
+        _log.warning(
+            "calendar could not be prepared",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(business_id),
+                }
+            },
+        )
+        return None
 
 
 def _failed(begun: BegunTurn, code: Any) -> FailedEvent:

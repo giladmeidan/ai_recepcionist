@@ -148,7 +148,7 @@ tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs ma
 # (`make up`; the tool loop writes to a throwaway database). It refuses when a cassette
 # exists. The budget is set here and the test refuses any value above 0.25.
 .PHONY: record-receptionist
-record-receptionist: ## Record the receptionist's cassettes: 5 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+record-receptionist: ## Record the receptionist's cassettes: about 14 real Haiku calls (three conversations), cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_receptionist_cassettes.py -k test_record_receptionist_cassettes -rs -s
 
 # T203: the one recording session of the setup interview's cassette. NOT a stage of

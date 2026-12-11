@@ -122,12 +122,12 @@
     {
       "name": "תסרוקת כלה וניסיון",
       "description": "ניסיון תסרוקת וליווי ביום החתונה. המחיר נקבע אחרי פגישת היכרות.",
-      "price_kind": "on_consultation",
-      "duration_minutes": 120
+      "price_kind": "on_consultation"
     },
     {
       "name": "תוספות שיער",
       "description": "התקנת תוספות שיער טבעי, אחרי התאמת גוון.",
+      "price_kind": "on_consultation",
       "duration_minutes": 120
     },
     {
@@ -234,6 +234,19 @@
     "languages": ["he", "en"],
     "topics_to_avoid": "ייעוץ רפואי, כמו טיפול בנשירת שיער או בבעיות עור. הבטחות לתוצאה. השוואה למספרות אחרות. מחיר או שירות שלא מופיעים כאן.",
     "handoff_rules": "מעבירים לדנה כשלקוח מבקש לדבר עם אדם, כשיש תלונה או לקוח כועס, ובביטול פחות מ-24 שעות לפני התור. כשיש שאלה בלי תשובה ידועה, רושמים הודעה ודנה חוזרת ללקוח."
+  },
+  "configuration": {
+    "take_message": true,
+    "handoff": true,
+    "capture_lead": true,
+    "book": true,
+    "upselling": false,
+    "outside_hours": "as_usual",
+    "handoff_rules": [
+      { "condition": "asks_for_person", "action": "hand_off" },
+      { "condition": "complaint", "action": "hand_off" },
+      { "condition": "booking_failed", "action": "take_message" }
+    ]
   },
   "demo_price_change": {
     "service": "תספורת אישה",

@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -40,6 +40,7 @@ from pydantic import (
     ConfigDict,
     Field,
     GetCoreSchemaHandler,
+    StrictBool,
     StrictStr,
     StringConstraints,
     ValidationError,
@@ -51,6 +52,29 @@ from pydantic_core import InitErrorDetails, PydanticCustomError, core_schema
 
 class EntryKind(StrEnum):
     """One value per Brain table."""
+
+    LOCATION = "location"
+    HOURS = "hours"
+    SERVICE = "service"
+    EMPLOYEE = "employee"
+    POLICY = "policy"
+    FAQ = "faq"
+    PREFERENCES = "preferences"
+    # The receptionist's typed configuration (T301). The owner's path only: it is never
+    # suggested, so no suggestion, review or interview code handles it (`OWNER_ONLY`).
+    CONFIGURATION = "configuration"
+
+
+# The kinds an extracted fact can never be about, and that have no suggestion, review or
+# interview path: the database refuses a proposal of them from any source but the owner.
+OWNER_ONLY = frozenset({EntryKind.CONFIGURATION})
+
+
+class ReviewKind(StrEnum):
+    """The kinds a suggestion, an origin or the setup interview can be about:
+    `EntryKind` without `OWNER_ONLY`. A wire model that can never hold the
+    configuration says so with this type, so the screens' types leave it out too (a
+    test keeps the two lists the same)."""
 
     LOCATION = "location"
     HOURS = "hours"
@@ -99,6 +123,33 @@ class ReplyLength(StrEnum):
     SHORT = "short"
     BALANCED = "balanced"
     DETAILED = "detailed"
+
+
+class OutsideHours(StrEnum):
+    """What she does when the business is closed: answer as usual (booking takes the
+    next free slot), or only take a message. The list is also a check in the
+    migration `receptionist_configuration`."""
+
+    AS_USUAL = "as_usual"
+    MESSAGE_ONLY = "message_only"
+
+
+class HandoffCondition(StrEnum):
+    """When a typed handoff rule applies: a closed list, one rule per condition (also
+    checked by the migration)."""
+
+    ASKS_FOR_PERSON = "asks_for_person"
+    COMPLAINT = "complaint"
+    UNKNOWN_ANSWER = "unknown_answer"
+    BOOKING_FAILED = "booking_failed"
+
+
+class RuleAction(StrEnum):
+    """What a handoff rule does: hand the conversation to a person, or take a
+    message."""
+
+    HAND_OFF = "hand_off"
+    TAKE_MESSAGE = "take_message"
 
 
 # Text -----------------------------------------------------------------------------
@@ -395,6 +446,41 @@ class PoliciesData(_Model):
     ]
 
 
+class HandoffRule(_Model):
+    condition: HandoffCondition
+    action: RuleAction
+
+
+# Before the owner chooses (also for versions published before this existed): a person
+# who is asked for, and a complaint, are handed over (today's behaviour, Q4).
+DEFAULT_HANDOFF_RULES = (
+    HandoffRule(condition=HandoffCondition.ASKS_FOR_PERSON, action=RuleAction.HAND_OFF),
+    HandoffRule(condition=HandoffCondition.COMPLAINT, action=RuleAction.HAND_OFF),
+)
+MAX_HANDOFF_RULES = 10
+
+
+class ConfigurationData(_Model):
+    """What the receptionist may do and when she hands over (T301). One row per
+    business. Every field has the default of "the owner has not chosen" (Q4): taking a
+    message and handing off on, booking, leads and upselling off, outside hours as
+    usual. `take_message` can only be true: it is the fallback of every refusal and
+    failure and cannot be switched off (`Literal[True]`, and a check in the database).
+    Handoff rules: one per condition, at most 10."""
+
+    take_message: Literal[True] = True
+    handoff: StrictBool = True
+    capture_lead: StrictBool = False
+    book: StrictBool = False
+    upselling: StrictBool = False
+    outside_hours: OutsideHours = OutsideHours.AS_USUAL
+    handoff_rules: Annotated[
+        list[HandoffRule],
+        Field(max_length=MAX_HANDOFF_RULES),
+        AfterValidator(_one_row_each("condition")),
+    ] = Field(default_factory=lambda: list(DEFAULT_HANDOFF_RULES))
+
+
 EntryData = (
     LocationData
     | HoursData
@@ -403,6 +489,7 @@ EntryData = (
     | PolicyData
     | FaqData
     | PreferencesData
+    | ConfigurationData
 )
 
 
@@ -452,6 +539,10 @@ class PreferencesEntry(PreferencesData, _Single):
     pass
 
 
+class ConfigurationEntry(ConfigurationData, _Single):
+    pass
+
+
 Entry = (
     LocationEntry
     | HoursEntry
@@ -460,6 +551,7 @@ Entry = (
     | PolicyEntry
     | FaqEntry
     | PreferencesEntry
+    | ConfigurationEntry
 )
 
 
@@ -491,3 +583,14 @@ class Brain(_Model):
     policies: list[PolicyEntry] = Field(default_factory=list)
     faqs: list[FaqEntry] = Field(default_factory=list)
     preferences: PreferencesEntry | None = None
+    configuration: ConfigurationEntry | None = None
+
+
+class BrainView(Brain):
+    """What `GET /brain` answers: the Brain, and what is behind booking (T301). The
+    calendar is not part of the Brain and is never stored or published: it names the
+    provider of the calendar this process has (the local demo calendar, `"demo"`; Google
+    from T303) or `"none"`, so the settings screen can say whether the receptionist can
+    book. A snapshot compiles from `Brain`, never from this."""
+
+    calendar: Literal["demo", "none"] = "none"

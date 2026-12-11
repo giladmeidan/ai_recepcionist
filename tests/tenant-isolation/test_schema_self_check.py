@@ -182,6 +182,9 @@ APPEND_ONLY = frozenset(
         "public.tool_invocations",
         "public.messages_taken",
         "public.handoffs",
+        # T301: what the booking and lead tools write.
+        "public.bookings",
+        "public.leads",
         # T203: the setup interview's turns (ADR-023 decision 1, brief decision 8).
         "public.onboarding_messages",
         # T206: the text of one page of an uploaded document.
@@ -427,7 +430,8 @@ JOB_POLICY_EXPRESSION = (
 )
 # T206 (owner, 2026-12-06; review R2, S3; ADR-020 note, ADR-026): the one table whose
 # job policies are NARROWER than the one shape. A job's suggestion is from a file or a
-# website, `proposed`, with no person and no before or after; it may close only such an
+# website (never of T301's configuration, which is the owner's alone), `proposed`, with
+# no person and no before or after; it may close only such an
 # open one, and only as `superseded` with no person. Pinned literally, as `pg_get_expr`
 # prints them ((table, policy) -> (command, qual, check)); every other job policy keeps
 # the one shape.
@@ -438,7 +442,8 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         "a",
         None,
         (
-            f"({_JOB} AND {_FROM} AND (status = 'proposed'::text) AND "
+            f"({_JOB} AND {_FROM} AND (kind <> 'configuration'::text) AND "
+            "(status = 'proposed'::text) AND "
             "(created_by IS NULL) AND (decided_by IS NULL) AND (before IS NULL) AND "
             "(after IS NULL))"
         ),
@@ -2676,6 +2681,15 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
             "a",
             None,
             insert_check.replace("'website'::text", "'interview'::text"),
+        )
+    )
+    # T301: the job may not insert the owner's configuration.
+    assert found(
+        job_policy(
+            "proposals_insert_job",
+            "a",
+            None,
+            insert_check.replace(" AND (kind <> 'configuration'::text)", ""),
         )
     )
     assert found(

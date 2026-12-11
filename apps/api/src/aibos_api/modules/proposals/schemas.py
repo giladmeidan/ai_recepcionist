@@ -24,6 +24,7 @@ from aibos_api.modules.brain.models import (
     PolicyEntry,
     PreferencesData,
     PreferencesEntry,
+    ReviewKind,
     ServiceData,
     ServiceEntry,
     Source,
@@ -180,7 +181,7 @@ class Origin(_Found):
     that changed it. `edited`: a person changed the entry while approving it or since,
     so its present values are theirs."""
 
-    kind: EntryKind
+    kind: ReviewKind
     entry_id: uuid.UUID | None
     proposal_id: uuid.UUID
     edited: bool

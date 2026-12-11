@@ -224,9 +224,9 @@ def test_the_demo_salon_s_numbers() -> None:
         "preferences": (3, 3),
     }
     assert (result.done, result.total, result.percent) == (28, 34, 82)
-    assert result.missing_critical == ("services.prices",)
+    assert result.missing_critical == ()
     assert result.candidates == (
-        "services.prices",
+        "services.durations",
         "policies.refunds",
         "policies.sensitivity_test",
         "policies.gift_vouchers",

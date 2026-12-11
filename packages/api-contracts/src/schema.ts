@@ -74,7 +74,9 @@ export interface paths {
         };
         /**
          * Get Brain
-         * @description Everything the business has told us. A null is "not known".
+         * @description Everything the business has told us. A null is "not known". `calendar` says
+         *     which calendar is behind booking: its provider (`demo`; `google` from T303) or
+         *     `none`.
          */
         get: operations["get_brain"];
         put?: never;
@@ -100,6 +102,27 @@ export interface paths {
          *     none.
          */
         post: operations["undo_brain_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/brain/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Configuration
+         * @description Create or replace what the receptionist may do and when she hands over (T301).
+         *     Owner and administrator. One change, with an undo.
+         */
+        put: operations["save_configuration"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1106,20 +1129,64 @@ export interface components {
             version: number;
         };
         /**
-         * Brain
-         * @description The whole Brain of one business. `None` is "not set", never an empty entry.
-         *
-         *     The order is by content and never by insertion or time, so the same Brain reads the
-         *     same way twice: hours weekly first (Sunday to Saturday) then dated, by date;
-         *     services, employees and FAQs by name or question in byte order, then id; policies
-         *     by topic. A snapshot compiles from this.
+         * AvailabilityRead
+         * @description What one successful `check_availability` found, as kept in the chat's events (an
+         *     `action` event whose payload is `{"read": ...}`): the service and the days asked
+         *     about, and the free starts it returned (the salon's own times with their offset).
+         *     Code wrote it from the tool's result, never the model. Shown to the model in later
+         *     turns (`prompt.checks_block`), never to a page.
          */
-        Brain: {
+        AvailabilityRead: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+            /** Service */
+            service: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Slots */
+            slots: string[];
+            /** Tool */
+            tool: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * BrainView
+         * @description What `GET /brain` answers: the Brain, and what is behind booking (T301). The
+         *     calendar is not part of the Brain and is never stored or published: it names the
+         *     provider of the calendar this process has (the local demo calendar, `"demo"`; Google
+         *     from T303) or `"none"`, so the settings screen can say whether the receptionist can
+         *     book. A snapshot compiles from `Brain`, never from this.
+         */
+        BrainView: {
             /**
              * Business Id
              * Format: uuid
              */
             business_id: string;
+            /**
+             * Calendar
+             * @default none
+             * @enum {string}
+             */
+            calendar: "demo" | "none";
+            configuration?: components["schemas"]["ConfigurationEntry"] | null;
             /** Employees */
             employees?: components["schemas"]["EmployeeEntry"][];
             /** Faqs */
@@ -1318,6 +1385,86 @@ export interface components {
          * @enum {string}
          */
         Confidence: "high" | "check";
+        /**
+         * ConfigurationData
+         * @description What the receptionist may do and when she hands over (T301). One row per
+         *     business. Every field has the default of "the owner has not chosen" (Q4): taking a
+         *     message and handing off on, booking, leads and upselling off, outside hours as
+         *     usual. `take_message` can only be true: it is the fallback of every refusal and
+         *     failure and cannot be switched off (`Literal[True]`, and a check in the database).
+         *     Handoff rules: one per condition, at most 10.
+         */
+        ConfigurationData: {
+            /**
+             * Book
+             * @default false
+             */
+            book: boolean;
+            /**
+             * Capture Lead
+             * @default false
+             */
+            capture_lead: boolean;
+            /**
+             * Handoff
+             * @default true
+             */
+            handoff: boolean;
+            /** Handoff Rules */
+            handoff_rules?: components["schemas"]["HandoffRule"][];
+            /** @default as_usual */
+            outside_hours: components["schemas"]["OutsideHours"];
+            /**
+             * Take Message
+             * @default true
+             * @constant
+             */
+            take_message: true;
+            /**
+             * Upselling
+             * @default false
+             */
+            upselling: boolean;
+        };
+        /** ConfigurationEntry */
+        ConfigurationEntry: {
+            /**
+             * Book
+             * @default false
+             */
+            book: boolean;
+            /**
+             * Capture Lead
+             * @default false
+             */
+            capture_lead: boolean;
+            /**
+             * Handoff
+             * @default true
+             */
+            handoff: boolean;
+            /** Handoff Rules */
+            handoff_rules?: components["schemas"]["HandoffRule"][];
+            /** @default as_usual */
+            outside_hours: components["schemas"]["OutsideHours"];
+            source: components["schemas"]["Source"];
+            /**
+             * Take Message
+             * @default true
+             * @constant
+             */
+            take_message: true;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Upselling
+             * @default false
+             */
+            upselling: boolean;
+        };
         /** ConversationStart */
         ConversationStart: {
             /**
@@ -1452,7 +1599,7 @@ export interface components {
          * @description One value per Brain table.
          * @enum {string}
          */
-        EntryKind: "location" | "hours" | "service" | "employee" | "policy" | "faq" | "preferences";
+        EntryKind: "location" | "hours" | "service" | "employee" | "policy" | "faq" | "preferences" | "configuration";
         /** ErrorBody */
         ErrorBody: {
             code: components["schemas"]["ErrorCode"];
@@ -1584,6 +1731,18 @@ export interface components {
             group: string;
             /** Total */
             total: number;
+        };
+        /**
+         * HandoffCondition
+         * @description When a typed handoff rule applies: a closed list, one rule per condition (also
+         *     checked by the migration).
+         * @enum {string}
+         */
+        HandoffCondition: "asks_for_person" | "complaint" | "unknown_answer" | "booking_failed";
+        /** HandoffRule */
+        HandoffRule: {
+            action: components["schemas"]["RuleAction"];
+            condition: components["schemas"]["HandoffCondition"];
         };
         /** HealthResponse */
         HealthResponse: {
@@ -2052,7 +2211,7 @@ export interface components {
             edited: boolean;
             /** Entry Id */
             entry_id: string | null;
-            kind: components["schemas"]["EntryKind"];
+            kind: components["schemas"]["ReviewKind"];
             /**
              * Proposal Id
              * Format: uuid
@@ -2077,6 +2236,14 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * OutsideHours
+         * @description What she does when the business is closed: answer as usual (booking takes the
+         *     next free slot), or only take a message. The list is also a check in the
+         *     migration `receptionist_configuration`.
+         * @enum {string}
+         */
+        OutsideHours: "as_usual" | "message_only";
         /**
          * OwnerChangeView
          * @description One save by the owner or an administrator that was not undone. `undoable`: every
@@ -2415,7 +2582,7 @@ export interface components {
             change_id: string;
             /** Entry Id */
             entry_id: string | null;
-            kind: components["schemas"]["EntryKind"];
+            kind: components["schemas"]["ReviewKind"];
             /** Quote */
             quote: string | null;
             /** Undone */
@@ -2435,7 +2602,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            kind: components["schemas"]["EntryKind"] | null;
+            kind: components["schemas"]["ReviewKind"] | null;
             /** Quote */
             quote: string | null;
             /** Undone */
@@ -2446,6 +2613,15 @@ export interface components {
          * @enum {string}
          */
         ReplyLength: "short" | "balanced" | "detailed";
+        /**
+         * ReviewKind
+         * @description The kinds a suggestion, an origin or the setup interview can be about:
+         *     `EntryKind` without `OWNER_ONLY`. A wire model that can never hold the
+         *     configuration says so with this type, so the screens' types leave it out too (a
+         *     test keeps the two lists the same).
+         * @enum {string}
+         */
+        ReviewKind: "location" | "hours" | "service" | "employee" | "policy" | "faq" | "preferences";
         /**
          * Role
          * @description The same four strings as the `business_members.role` check constraint.
@@ -2466,6 +2642,13 @@ export interface components {
             changed: boolean;
             snapshot: components["schemas"]["SnapshotSummary"];
         };
+        /**
+         * RuleAction
+         * @description What a handoff rule does: hand the conversation to a person, or take a
+         *     message.
+         * @enum {string}
+         */
+        RuleAction: "hand_off" | "take_message";
         /**
          * SendMessageRequest
          * @description `message_key` is the caller's idempotency key: the same key never asks the model
@@ -2737,7 +2920,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "answered" | "unknown" | "clarify" | "declined" | "message_taken" | "handed_off";
+            outcome: "answered" | "unknown" | "clarify" | "declined" | "message_taken" | "handed_off" | "booked" | "lead_captured";
             /** Parts */
             parts: (components["schemas"]["TextPart"] | components["schemas"]["ChoicesPart"])[];
         };
@@ -3436,7 +3619,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Brain"];
+                    "application/json": components["schemas"]["BrainView"];
                 };
             };
             /** @description No valid access token. */
@@ -3534,6 +3717,86 @@ export interface operations {
             };
             /** @description undo_refused, and nothing was written; the detail's type says why: already_undone, changed_again, key_taken or list_full. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    save_configuration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigurationData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationEntry"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
