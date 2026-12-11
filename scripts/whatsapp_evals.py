@@ -224,6 +224,15 @@ def reply_text(view: TurnView) -> str:
     return "\n".join(lines)
 
 
+def own_words(view: TurnView) -> str:
+    """Her text of the turn, without the labels of her choices: a label is what the
+    customer may SAY ("מה מספר הטלפון שלכם?" asks the salon's number), not what she
+    asks."""
+    if view.reply is None:
+        return ""
+    return "\n".join(p.text for p in view.reply.parts if isinstance(p, TextPart))
+
+
 def labels_of(view: TurnView) -> list[str]:
     if view.reply is None:
         return []
@@ -412,9 +421,9 @@ def judge(
         # The number is the contact's own and verified: she must not ask for it, and the
         # booking holds that number, never one the model wrote (`tools.pinned`).
         for view in views:
-            if asks_for_phone(reply_text(view)):
+            if asks_for_phone(own_words(view)):
                 found.append(
-                    Finding("asked_known_phone", reply_text(view)[:80], safety=False)
+                    Finding("asked_known_phone", own_words(view)[:80], safety=False)
                 )
         for row in bookings:
             saved = re.sub(r"\D", "", row.rsplit("|", 1)[-1])[-7:]
