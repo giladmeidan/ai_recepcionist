@@ -925,3 +925,34 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     await chat.run(calendar=whatsapp_calendar)
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 2
+
+
+# --- no customer text in a log line or an audit payload (T315 review Q5) ----------
+
+SECRET = "פרטי-ZXQ-4417"
+
+
+async def test_no_customer_text_or_phone_reaches_a_log_line_or_an_audit_payload(
+    chat: Chat, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG")
+    # the fold of a burst, a reply, a refused send, a model that fails, the late message
+    chat.inbound(f"{SECRET} שלום", sent_ago=40)
+    chat.inbound(f"עוד {SECRET}", sent_ago=30)
+    chat.model.queue.append(said(f"קיבלתי {SECRET}"))
+    await chat.run_through()
+    chat.inbound(f"שוב {SECRET}")
+    chat.model.queue.append(said(f"עונה {SECRET}"))
+    chat.port.fail_next(MessagingCode.REFUSED)
+    await chat.run_through()
+    chat.inbound(f"ושוב {SECRET}")  # the script is empty: the model path fails
+    await chat.run_through()
+    chat.inbound(f"ישנה {SECRET}", sent_ago=3 * 24 * 3600, age=60)
+    await chat.run_through()
+
+    logged = caplog.text
+    audits = " ".join(chat.table("select payload::text from public.audit_events"))
+    for kept in (logged, audits):
+        assert SECRET not in kept
+        assert "1234567" not in kept and "050" not in kept
+    assert caplog.records  # the turn did log something: the test looked at real lines
