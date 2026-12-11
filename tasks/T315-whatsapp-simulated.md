@@ -91,7 +91,7 @@ Non-text: "אני יכולה לקרוא רק הודעות כתובות. אפשר
 - Read: phase-3-plan §1 (Q2, Q5, Q6), §3, §5; ADR-005, 020, 021, 023, 030; `docs/references/{whatsapp-cloud-api,job-queue}.md`; `tasks/T301-book-in-playground.md`; `docs/process/{testing,gotchas}.md`; `.claude/rules/database.md`. No screen design (no `ui` tag).
 
 ### Owner approval
-Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real Haiku as in the Questions. Given on: 2026-12-11, "Yes, approve all": Q1–Q5 as recommended (job grants accepted until T043; 1.00 USD a day cap on WhatsApp turns; 3 s quiet gap; no snapshot v3; Hebrew texts as drafts).
+Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real Haiku as in the Questions. Given on: 2026-12-11, "Yes, approve all": Q1–Q5 as recommended (job grants accepted until T043; 1.00 USD a day cap on WhatsApp turns; 3 s quiet gap; no snapshot v3; Hebrew texts as drafts). Step 1 follow-ups, 2026-12-11: the webhook lookup's EXECUTE goes to `aibos_api` (it runs before any business is known; returns only business and connection id) — "Allow it"; `aibos_job` gets UPDATE of `contacts`' phone and verified columns only, so a phone learnt later stays on the same contact — "Update phone only".
 
 ---
 
