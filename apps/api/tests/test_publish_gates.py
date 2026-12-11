@@ -16,6 +16,7 @@ from aibos_api.modules.brain.coverage import (
 )
 from aibos_api.modules.brain.models import (
     Brain,
+    ConfigurationEntry,
     EntryKind,
     HoursEntry,
     PolicyEntry,
@@ -29,7 +30,8 @@ from aibos_api.modules.snapshots.document import BusinessFacts
 from aibos_api.modules.snapshots.gates import (
     CHECK_READS,
     GATES,
-    HANDOFF_REQUIREMENT,
+    HANDOFF_OFF,
+    NO_HANDOFF_RULE,
     GateId,
     GateInputs,
     GateResult,
@@ -129,21 +131,57 @@ def test_a_critical_fact_said_to_be_none_passes_and_is_listed_apart() -> None:
     assert (unsaid.passed, unsaid.items) == (False, ["location.phone"])
 
 
-def test_the_handoff_gate_needs_rules_and_none_does_not_pass() -> None:
+def with_configuration(**fields: Any) -> Brain:
     base = complete()
-    for rules in (None, "   "):
-        preferences = base.preferences.model_copy(  # type: ignore[union-attr]
-            update={"handoff_rules": rules}
-        )
-        brain = base.model_copy(update={"preferences": preferences})
-        results = gates_of(brain)
-        assert results[GateId.HANDOFF].items == [HANDOFF_REQUIREMENT]
-        # Said to be none: the facts gate is not the one that stops it, this one is.
-        said = OwnerSaidNone(EntryKind.PREFERENCES, "handoff_rules", None)
-        results = gates_of(brain, nones=(said,))
-        assert not results[GateId.HANDOFF].passed
-        assert results[GateId.CRITICAL_FACTS].passed
-        assert results[GateId.CRITICAL_FACTS].apart == []  # the handoff gate's own
+    stored = ConfigurationEntry(source="owner", updated_at=STAMP, **fields)
+    return base.model_copy(update={"configuration": stored})
+
+
+def test_the_handoff_gate_reads_the_typed_rules_and_the_defaults_pass() -> None:
+    # Nothing chosen: the defaults hand over for a person asked for and a complaint
+    # (T301 Q4), the same document as saving them. The free "more cases" text is not
+    # read.
+    assert gates_of(complete())[GateId.HANDOFF].passed
+    unsaid = complete().model_copy(
+        update={
+            "preferences": complete().preferences.model_copy(  # type: ignore[union-attr]
+                update={"handoff_rules": None}
+            )
+        }
+    )
+    assert gates_of(unsaid)[GateId.HANDOFF].passed
+
+
+def test_the_handoff_gate_fails_with_no_hand_off_rule_or_with_handoff_off() -> None:
+    only_messages = [
+        {"condition": "complaint", "action": "take_message"},
+        {"condition": "unknown_answer", "action": "take_message"},
+    ]
+    cases: dict[str, tuple[dict[str, Any], list[str]]] = {
+        "no rule": ({"handoff_rules": []}, [NO_HANDOFF_RULE]),
+        "rules that only take a message": (
+            {"handoff_rules": only_messages},
+            [NO_HANDOFF_RULE],
+        ),
+        "handing over switched off": ({"handoff": False}, [HANDOFF_OFF]),
+        "off and no rule": (
+            {"handoff": False, "handoff_rules": []},
+            [HANDOFF_OFF, NO_HANDOFF_RULE],
+        ),
+    }
+    for name, (fields, items) in cases.items():
+        results = gates_of(with_configuration(**fields))
+        assert (results[GateId.HANDOFF].passed, results[GateId.HANDOFF].items) == (
+            False,
+            items,
+        ), name
+        # The facts gate is not the one that stops it, and the old requirement (the
+        # words) is neither a blocker nor listed apart there.
+        assert results[GateId.CRITICAL_FACTS].passed, name
+    said = OwnerSaidNone(EntryKind.PREFERENCES, "handoff_rules", None)
+    results = gates_of(with_configuration(handoff_rules=[]), nones=(said,))
+    assert not results[GateId.HANDOFF].passed
+    assert results[GateId.CRITICAL_FACTS].apart == []
 
 
 def test_the_document_gate_carries_the_publish_blockers() -> None:

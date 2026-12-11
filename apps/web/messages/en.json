@@ -506,8 +506,12 @@
       },
       "handoff": {
         "title": "Handoff rules are set",
-        "hint": "It is not set when the receptionist hands over to a person:",
-        "toSettings": "Go to Receptionist settings"
+        "hint": "The receptionist would not be able to hand a conversation to a person:",
+        "toSettings": "Go to Receptionist settings",
+        "items": {
+          "handoff_off": "Handing a conversation to a person is switched off.",
+          "no_handoff_rule": "No rule hands a conversation to a person, only rules that take a message."
+        }
       },
       "more": "{count, plural, one {and one more item} other {and # more items}}"
     },
@@ -570,9 +574,7 @@
         "greeting": "Greeting",
         "languages": "Languages",
         "topics_to_avoid": "Topics to avoid",
-        "handoff_rules": "Handoff rules",
-        "topic": "Topic",
-        "action": "Action"
+        "topic": "Topic"
       },
       "values": {
         "true": "Yes",
@@ -582,17 +584,9 @@
         "on_consultation": "After consultation",
         "short": "Short",
         "balanced": "Balanced",
-        "detailed": "Detailed",
-        "hand_off": "Hand to a person",
-        "take_message": "Take a message"
+        "detailed": "Detailed"
       },
-      "noValue": "No value",
-      "keys": {
-        "asks_for_person": "A customer asks for a person",
-        "complaint": "A customer is angry or complains",
-        "unknown_answer": "A question the data does not answer",
-        "booking_failed": "The appointment could not be booked"
-      }
+      "noValue": "No value"
     },
     "action": {
       "title": "Publish version {version}",

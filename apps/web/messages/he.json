@@ -506,8 +506,12 @@
       },
       "handoff": {
         "title": "כללי ההעברה לאדם מוגדרים",
-        "hint": "לא הוגדר מתי המזכירה מעבירה לאדם:",
-        "toSettings": "להגדרות מזכירה"
+        "hint": "המזכירה לא תוכל להעביר שיחה לאדם:",
+        "toSettings": "להגדרות מזכירה",
+        "items": {
+          "handoff_off": "ההעברה של שיחה לאדם כבויה.",
+          "no_handoff_rule": "אין כלל שמעביר שיחה לאדם, רק כללים של לקיחת הודעה."
+        }
       },
       "more": "{count, plural, one {ועוד פרט אחד} other {ועוד # פרטים}}"
     },
@@ -570,9 +574,7 @@
         "greeting": "פתיח",
         "languages": "שפות",
         "topics_to_avoid": "נושאים להימנע מהם",
-        "handoff_rules": "כללי העברה לאדם",
-        "topic": "נושא",
-        "action": "פעולה"
+        "topic": "נושא"
       },
       "values": {
         "true": "כן",
@@ -582,17 +584,9 @@
         "on_consultation": "אחרי ייעוץ",
         "short": "קצר",
         "balanced": "רגיל",
-        "detailed": "מפורט",
-        "hand_off": "להעביר לאדם",
-        "take_message": "לקחת הודעה"
+        "detailed": "מפורט"
       },
-      "noValue": "אין ערך",
-      "keys": {
-        "asks_for_person": "לקוח מבקש לדבר עם אדם",
-        "complaint": "לקוח כועס או מתלונן",
-        "unknown_answer": "שאלה שאין לה תשובה במידע",
-        "booking_failed": "אי אפשר היה לקבוע את התור"
-      }
+      "noValue": "אין ערך"
     },
     "action": {
       "title": "פרסום גרסה {version}",

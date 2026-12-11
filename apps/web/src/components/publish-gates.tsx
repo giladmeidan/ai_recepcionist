@@ -6,7 +6,6 @@ import type { Gate, GateId } from "../api/snapshots";
 import { detailsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { setupPath } from "../setup/paths";
-import { settingsAnchor } from "../setup/view";
 import { useCatalog } from "./setup-parts";
 
 // The conditions to publish (T307), as the server computes them (`snapshots/gates.py`): each is passed or not, a
@@ -14,6 +13,12 @@ import { useCatalog } from "./setup-parts";
 // the codes the API sends. A code it does not know is "an item this screen does not know", never the raw id.
 
 const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
+const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
+// Where each is put right on "הגדרות מזכירה" (T301's cards): the switch, or the rules.
+const HANDOFF_ANCHOR = {
+  handoff_off: "receptionist-permissions",
+  no_handoff_rule: "receptionist-rules",
+};
 
 // The first few, then "and N more" (the setup panel's way): a draft that lacks a dozen facts is not a screen of bullets.
 const SHOWN = 8;
@@ -34,7 +39,8 @@ function Items({ names }: { names: string[] }) {
   );
 }
 
-// What a gate's items are called: the catalog's label of a requirement, the document's own sentences for its codes.
+// What a gate's items are called: the catalog's label of a requirement, the document's own sentences for its codes
+// (the document's and the handoff's).
 function useItemNames(gate: GateId) {
   const t = useTranslations("Publish.gates");
   const catalog = useCatalog();
@@ -43,6 +49,10 @@ function useItemNames(gate: GateId) {
       if (gate === "document") {
         const code = DOCUMENT_CODES.find((known) => known === item);
         return code ? t(`document.${code}`) : t("unknownItem");
+      }
+      if (gate === "handoff") {
+        const code = HANDOFF_CODES.find((known) => known === item);
+        return code ? t(`handoff.items.${code}`) : t("unknownItem");
       }
       return catalog(item, "label") ?? t("unknownItem");
     });
@@ -90,7 +100,8 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
         });
         break;
       case "handoff": {
-        const anchor = settingsAnchor(gate.items[0] ?? "");
+        const first = HANDOFF_CODES.find((known) => known === gate.items[0]);
+        const anchor = first ? HANDOFF_ANCHOR[first] : null;
         fixes.push({
           label: t("handoff.toSettings"),
           href: href(receptionistPath(businessId)) + (anchor ? `#${anchor}` : ""),

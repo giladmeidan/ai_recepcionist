@@ -211,6 +211,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       after,
       ...over,
     });
+    const cfg = { section: "configuration" };
     shows({
       changes: {
         rows: [
@@ -220,8 +221,12 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
           row("category", "hair_salon", "barbershop", { section: "business" }),
           row("languages", "he", "he, en"),
           row("price_kind", "from", "on_consultation", { section: "services", item: "צבע" }),
-          row("handoff_rules[complaint].action", "hand_off", "take_message"),
-          row("handoff_rules[booking_failed].action", null, "hand_off", { kind: "added" }),
+          row("handoff_rules[complaint].action", "hand_off", "take_message", cfg),
+          row("handoff_rules[booking_failed].action", null, "hand_off", { ...cfg, kind: "added" }),
+          row("book", "false", "true", cfg),
+          row("take_message", "true", "true", cfg),
+          row("outside_hours", "as_usual", "message_only", cfg),
+          row("handoff_rules", "x", "more words", { section: "preferences" }),
         ],
       },
     });
@@ -232,15 +237,23 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     );
     const text = section.replace(/<[^>]*>/g, " ");
     expect(text).not.toMatch(
-      /is_closed|price_kind|handoff_rules|hand_off|take_message|complaint|booking_failed|on_consultation|hair_salon|barbershop|cancellation|\[|\]|{|2027-04-22/,
+      /is_closed|price_kind|handoff_rules|hand_off|take_message|outside_hours|message_only|as_usual|complaint|booking_failed|on_consultation|hair_salon|barbershop|cancellation|\[|\]|{|2027-04-22/,
     );
     for (const word of [
       m.Playground.facts.topics.pets,
       m.Playground.facts.topics.cancellation,
       m.Categories.barbershop,
-      m.Publish.changes.values.take_message,
-      m.Publish.changes.keys.complaint,
-      m.Publish.changes.fields.handoff_rules,
+      // T301's own words of the rule screen: the case, the action, the switch, "message only", the section.
+      m.Receptionist.configuration.rules.actions.take_message,
+      m.Receptionist.configuration.rules.conditions.complaint,
+      m.Receptionist.configuration.rules.conditions.booking_failed,
+      m.Receptionist.configuration.book.label,
+      m.Receptionist.configuration.on,
+      m.Receptionist.configuration.always,
+      m.Receptionist.configuration.outside.label,
+      m.Receptionist.configuration.outside.options.message_only,
+      m.Receptionist.configuration.changeTitle,
+      m.Receptionist.handoff.label,
       m.Publish.changes.values.on_consultation,
     ]) {
       expect(text).toContain(esc(word));
@@ -313,7 +326,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
           apart: ["policies.deposit"],
         }),
         gate("critical_conflicts", { passed: false, items: ["services.prices"] }),
-        gate("handoff", { passed: false, items: ["preferences.handoff_rules"] }),
+        gate("handoff", { passed: false, items: ["handoff_off", "no_handoff_rule"] }),
       ],
     });
     const out = await draw(locale);
@@ -327,7 +340,8 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       m.Catalog.location.phone.label,
       m.Catalog.hours.friday.label,
       m.Catalog.services.prices.label,
-      m.Catalog.preferences.handoff_rules.label,
+      m.Publish.gates.handoff.items.handoff_off,
+      m.Publish.gates.handoff.items.no_handoff_rule,
       // Said to be none: passes, and is listed apart.
       m.Publish.gates.apartTitle,
       m.Catalog.policies.deposit.label,
@@ -342,7 +356,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       `${prefix}/businesses/${ID}/details/hours`,
       `${prefix}/businesses/${ID}/setup`,
       `${prefix}/businesses/${ID}/details`,
-      `${prefix}/businesses/${ID}/receptionist#receptionist-boundaries`,
+      `${prefix}/businesses/${ID}/receptionist#receptionist-permissions`,
     ]) {
       expect(links).toContain(target);
     }

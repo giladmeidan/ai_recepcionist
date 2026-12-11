@@ -17,8 +17,12 @@ one check and one line of `GATES`.
   missing, blocks. The handoff rules are the `handoff` gate's, so not repeated here.
 - `critical_conflicts`: no open suggestion conflicts with a fact that a critical
   requirement reads (D4). Items are those requirements.
-- `handoff`: the draft says when to hand over to a person. "None" does not pass: a
-  receptionist with nobody to hand to must not be published.
+- `handoff`: the draft's typed configuration (T301) hands a conversation to a person:
+  handing over is on and at least one rule hands over. What the owner has not chosen is
+  T301's defaults (a person asked for and a complaint hand over), the same document as
+  saving them, so it passes; a receptionist with nobody to hand to must not be
+  published. The free text "more cases, in your own words" is not read here. Items are
+  `handoff_off` and `no_handoff_rule`.
 """
 
 from collections.abc import Callable, Sequence
@@ -37,11 +41,15 @@ from aibos_api.modules.brain.catalog import (
     split_field,
 )
 from aibos_api.modules.brain.coverage import Coverage, Status
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import EntryKind, RuleAction
 from aibos_api.modules.proposals.reads import Conflict
 from aibos_api.modules.snapshots.document import SnapshotDocument, publish_blockers
 
+# The catalog's critical requirement for the words about handing over (T211). Since T301
+# the `handoff` gate reads the typed rules instead, so the facts gate leaves it out.
 HANDOFF_REQUIREMENT = "preferences.handoff_rules"
+HANDOFF_OFF = "handoff_off"
+NO_HANDOFF_RULE = "no_handoff_rule"
 
 
 class GateId(StrEnum):
@@ -159,11 +167,18 @@ def _critical_conflicts(inputs: GateInputs) -> GateResult:
 
 
 def _handoff(inputs: GateInputs) -> GateResult:
-    preferences = inputs.document.preferences
-    said = preferences is not None and bool((preferences.handoff_rules or "").strip())
-    return GateResult(
-        id=GateId.HANDOFF, passed=said, items=[] if said else [HANDOFF_REQUIREMENT]
-    )
+    # A version-1 document has no configuration: it is what the defaults say.
+    configuration = getattr(inputs.document, "configuration", None)
+    if configuration is None:
+        return GateResult(id=GateId.HANDOFF, passed=True, items=[])
+    items = []
+    if not configuration.handoff:
+        items.append(HANDOFF_OFF)
+    if not any(
+        rule.action == RuleAction.HAND_OFF for rule in configuration.handoff_rules
+    ):
+        items.append(NO_HANDOFF_RULE)
+    return GateResult(id=GateId.HANDOFF, passed=not items, items=items)
 
 
 # The order the screen lists them in.
