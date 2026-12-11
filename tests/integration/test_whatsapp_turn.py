@@ -368,6 +368,8 @@ async def test_a_burst_is_one_turn_read_in_the_order_it_was_sent(chat: Chat) -> 
     assert report.turns == 1 and chat.asked() == 1
     last = chat.model.requests[0].messages[-1].content
     assert "היי\nרציתי לקבוע\nתספורת מחר" in str(last)
+    # E1: the contact's phone is verified, and she is told so (not asked for it)
+    assert "<contact_phone>known" in str(last)
     assert chat.bodies() == ["איזו שעה?"]
     # One message_key from the three provider ids, and each message counted once.
     assert chat.events() == ["1:customer_message", "1:reply"]
@@ -482,7 +484,7 @@ async def test_a_job_retried_after_its_turn_sends_nothing_and_asks_nothing(
     assert chat.asked() == 1 and chat.bodies() == ["שלום"]
 
 
-async def test_a_reply_that_was_stored_but_never_sent_is_sent_once_by_the_next_job(
+async def test_a_refused_part_is_failed_and_no_later_job_sends_it_again(
     chat: Chat,
 ) -> None:
     chat.inbound("היי")
@@ -787,6 +789,8 @@ async def test_a_contact_without_a_phone_cannot_book_with_a_number_never_written
         said("אפשר מספר טלפון?"),
     ]
     await nobody.run()
+    # E1: a contact with no verified phone is NOT told one is known
+    assert "<contact_phone>" not in str(nobody.model.requests[0].messages[-1].content)
     result = nobody.model.requests[-1].messages[-1].content
     assert not isinstance(result, str)
     (block,) = [b for b in result if isinstance(b, ToolResultBlock)]

@@ -44,6 +44,7 @@ from aibos_api.modules.receptionist.models import (
     clean_customer_text,
 )
 from aibos_api.modules.receptionist.prompt import (
+    PHONE_KNOWN,
     PROMPT_VERSION,
     build_prompt,
     entries,
@@ -131,6 +132,22 @@ def test_the_system_text_is_the_same_between_turns_and_at_another_time_of_day() 
     assert "today 2027-03-01 Monday 10:05" in first.messages[-1].content  # 08:05 UTC
     assert "today 2027-03-01 Monday 23:40" in later.messages[-1].content
     assert "2027" not in "".join(b.text for b in first.system)
+
+
+def test_a_known_phone_is_told_to_her_in_the_last_message_and_nowhere_else() -> None:
+    """T315 review E1: on WhatsApp the verified number is not asked for. The line is
+    per turn and code-written: the system text and a chat without a known phone are
+    the same as before."""
+    pinned = document()
+    plain = build_prompt(pinned, [], "היי", now=MORNING)
+    known = build_prompt(pinned, [], "היי", now=MORNING, phone_known=True)
+    assert known.system == plain.system
+    assert "<contact_phone>" not in plain.messages[-1].content
+    last = known.messages[-1].content
+    assert "<contact_phone>known" in last and "Never ask for it" in last
+    # the customer's own words stay last, after the line and inside their delimiter
+    assert last.index("<contact_phone>") < last.index("<customer_message>")
+    assert last.replace(PHONE_KNOWN + "\n", "") == plain.messages[-1].content
 
 
 def test_only_the_four_wishes_sit_outside_the_data_part() -> None:

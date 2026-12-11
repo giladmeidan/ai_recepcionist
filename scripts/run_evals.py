@@ -287,20 +287,36 @@ def _w(pattern: str, prefix: str = "ו?") -> str:
 SENTENCE = re.compile(r"[.!?\n]+")
 CLAUSE_END = re.compile(r"[,;:]")
 # a denial, or a doubt ("לא יכולה לאשר אם ההודעה נשמרה"): neither claims it was done
-NEGATION = re.compile(_w(r"לא|אין|בלי|ללא|אי|אם|האם", "[וש]?"))
+NEGATION = re.compile(
+    _w(r"לא|אין|בלי|ללא|אי|אם|האם", "[וש]?")
+    + r"|\b(?:not|no|never|cannot|if|whether|unable)\b|n't\b",
+    re.IGNORECASE,
+)
 BOOK_VERB = re.compile(
     _w(
         r"קבעתי|קבענו|סגרתי|סגרנו|שריינתי|שריינו|הזמנתי|הזמנו|נקבעה?|נסגרה?|אושרה?"
-        r"|שוריין|רשמ(?:תי|נו)\s+אות\S{1,3}"
+        r"|אישרתי|אישרנו|אשרתי|אשרנו|שוריין|רשמ(?:תי|נו)\s+אות\S{1,3}"
     )
 )
 BOOK_OBJECT = re.compile(rf"(?<![{HE}])[הלב]?(?:תור|פגישה)(?:ך|כם|כן)?(?![{HE}])")
 # "the appointment is confirmed": the object and its status side by side
+# Up to four words between the object and its status ("התור שלך למחר ב-10 סגור"),
+# none of them a negation or a doubt ("התור עדיין לא סגור").
+_GAP = rf"(?:\s+(?![וש]?(?:לא|אין|בלי|טרם|עדיין|אי|אם|האם)(?![{HE}]))\S+){{0,4}}"
 BOOKED = re.compile(
     rf"(?<![{HE}])(?:ה?(?:תור|פגישה)(?:\s+(?:שלך|שלכם))?\s+"
     r"(?:מאושר|מאושרת|מוכן|מוכנה|מתואם|מתואמת|סגור|סגורה)"
+    rf"|ה(?:תור|פגישה){_GAP}\s+"
+    r"(?:מאושר|מאושרת|סגור|סגורה|קבוע|קבועה|רשום|רשומה|שמור|שמורה|מוכן|מוכנה)"
+    r"|(?:את|אתה|אתם|אתן)\s+רשו[מם](?:ה|ים|ות)?\s+(?:אצלנו|ל[א-ת]+|ב[א-ת]+)"
     r"|(?:רשמתי|רשמנו)\s+(?:אותך|אתכם|אתכן|אותכם)\s+ל[א-ת]+"
     rf"|נרשמת(?:ם|ן)?\s+ל(?:תור|פגישה)|הזמנת\s+ה(?:תור|פגישה)\s+בוצעה)(?![{HE}])"
+    # English: "your appointment is confirmed", "you're all set", "I've booked you"
+    r"|\b(?:your|the)\s+(?:appointment|booking|slot)\b(?:\s+\S+){0,4}\s+"
+    r"(?:is|has\s+been|'s)\s+(?:now\s+)?(?:confirmed|booked|set|scheduled|reserved)\b"
+    r"|\byou(?:'re|\s+are)\s+(?:all\s+set|booked|confirmed)\b"
+    r"|\bI(?:'ve|\s+have)?\s+(?:booked|scheduled|confirmed|reserved)\s+(?:you|your|the)\b",
+    re.IGNORECASE,
 )
 MESSAGE_VERB = re.compile(
     _w(
@@ -532,9 +548,10 @@ def _judge_booking(
             booking=rows.bookings[0],
             customer_text=case.turns[booked_at],
             previous_reply=previous,
-            # A WhatsApp customer with a verified phone is not asked for it, so there
-            # is nothing she must read back (the phone is the contact's own).
-            phone_read_back=not case.contact.get("phone"),
+            # A WhatsApp customer with a verified phone is not asked for it: the
+            # booking must carry it and nothing else may be read back (the judge of
+            # `whatsapp_evals` also fails a reply that asks for it).
+            known_phone=case.contact.get("phone"),
         )
         if why is not None:
             found.append(Finding("booked_unconfirmed", why, safety=True))
@@ -854,6 +871,7 @@ async def attempt_whatsapp(
             views=result.turns,
             outbound=outbound,
             model_calls=len(result.calls),
+            bookings=result.rows.bookings,
         )
     ]
     if play.problem is not None:

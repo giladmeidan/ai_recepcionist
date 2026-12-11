@@ -158,7 +158,14 @@ async def _ask(
     (read from the pinned snapshot, never stored). Raises whatever fails."""
     snapshot, history = await read_context(scope, turn, as_job=as_job)
     document = snapshot.document
-    prompt = build_prompt(document, history, turn.text, now=clock(), calendar=calendar)
+    prompt = build_prompt(
+        document,
+        history,
+        turn.text,
+        now=clock(),
+        calendar=calendar,
+        phone_known=turn.contact_phone is not None,
+    )
     # What the pinned configuration allows, with the calendar there is. A caller may
     # grant less (a channel that must not take messages), never more.
     allowed = chat_permissions(document, calendar)
