@@ -552,12 +552,10 @@ async def add_missing(
     counts = Counts()
     for entry in demo.entries:
         if key_of(entry) in have:
-            current = (
-                service_of(brain, entry.name)
-                if isinstance(entry, ServiceData)
-                else None
-            )
-            fixed = None if current is None else completed_service(current, entry)
+            current = fixed = None
+            if isinstance(entry, ServiceData):
+                current = service_of(brain, entry.name)
+                fixed = completed_service(current, entry)
             if current is None or fixed is None:
                 counts.unchanged += 1
                 continue
