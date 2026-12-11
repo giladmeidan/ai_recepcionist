@@ -1,12 +1,14 @@
 """Publishing in tests, now that publishing has gates and takes the hash (T307).
 
 `complete_critical_facts` writes, as `postgres` and only where missing, what every gate
-needs besides services: the seven weekdays, a city and phone, a policy of each critical
-topic, and handoff rules (the Brain's critical requirements, `salon-template.json`). A
-price is the caller's: a service with no price is left alone, so a test that wants one
-blocked can have it. `publish_draft` and `publish_over_http` do what the screen does:
-read the draft's hash, then publish it. A test of a refusal calls `publish` itself, with
-the hash it means to refuse.
+needs besides services: the seven weekdays, a city and phone and a policy of each
+critical topic (the Brain's critical requirements, `salon-template.json`). The handoff
+gate reads T301's typed rules, whose defaults (a person asked for, a complaint) hand
+over, so there is nothing to write for it; a test that wants it blocked saves a
+configuration (`handoff_off_sql`). A price is the caller's: a service with no price is
+left alone, so a test that wants one blocked can have it. `publish_draft` and
+`publish_over_http` do what the screen does: read the draft's hash, then publish it. A
+test of a refusal calls `publish` itself, with the hash it means to refuse.
 """
 
 import uuid
@@ -60,15 +62,25 @@ def complete_critical_facts_sql(business: uuid.UUID) -> str:
         "where not exists (select 1 from public.policies p "
         f"where p.business_id = {b} and p.topic = t)"
     )
-    preferences = (
-        f"insert into public.preferences (business_id) select {b} where not exists "
-        f"(select 1 from public.preferences where business_id = {b})"
+    return f"{hours}; {location}; {phone}; {policies}"
+
+
+def handoff_off_sql(business: uuid.UUID) -> str:
+    """The owner's switch "hand a conversation to a person" off: the `handoff` gate
+    fails with `handoff_off`. (The rules stay as the defaults.)"""
+    return (
+        "insert into public.receptionist_configuration (business_id, handoff) "
+        f"values ('{business}', false) on conflict (business_id) do update "
+        "set handoff = false"
     )
-    handoff = (
-        "update public.preferences set handoff_rules = 'מעבירים לבעלת העסק' "
-        f"where business_id = {b} and handoff_rules is null"
+
+
+def handoff_on_sql(business: uuid.UUID) -> str:
+    """The way back: the switch on again."""
+    return (
+        "update public.receptionist_configuration set handoff = true "
+        f"where business_id = '{business}'"
     )
-    return f"{hours}; {location}; {phone}; {policies}; {preferences}; {handoff}"
 
 
 def complete_critical_facts(target: Sql, business: uuid.UUID) -> None:

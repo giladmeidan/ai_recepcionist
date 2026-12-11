@@ -27,7 +27,12 @@ from tests.integration.test_brain_routes import (
 )
 from tests.integration.test_businesses import AuthUsers, Target, bearer, throwaway
 from tests.integration.test_snapshots import CUT, fill, set_price, state
-from tests.support.publishable import NOT_THE_DRAFT, publish_over_http
+from tests.support.publishable import (
+    NOT_THE_DRAFT,
+    handoff_off_sql,
+    handoff_on_sql,
+    publish_over_http,
+)
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["http", "salon", "throwaway"]
@@ -186,22 +191,40 @@ async def test_a_conflict_about_the_email_or_a_service_description_does_not_bloc
     assert only_failing(await view(salon)) == {}
 
 
-async def test_no_handoff_rules_or_handoff_rules_said_none_block_the_handoff_gate(
+async def test_the_handoff_gate_reads_the_typed_rules_not_the_words(
     salon: Salon,
 ) -> None:
     fill(salon.target, salon.id)
+    # Nothing chosen is T301's defaults, and the free "more cases" text is not read.
+    assert only_failing(await view(salon)) == {}
     salon.target.sql(
-        f"update public.preferences set handoff_rules = null "
+        "insert into public.preferences (business_id, tone) "
+        f"values ('{salon.id}', 'חם')"
+    )
+    assert only_failing(await view(salon)) == {}
+    # Handing over switched off: it blocks, though the words say when she hands over.
+    salon.target.sql(
+        "update public.preferences set handoff_rules = 'מעבירים לבעלת העסק' "
         f"where business_id = '{salon.id}'"
     )
-    assert only_failing(await view(salon)) == {"handoff": ["preferences.handoff_rules"]}
+    salon.target.sql(handoff_off_sql(salon.id))
+    assert only_failing(await view(salon)) == {"handoff": ["handoff_off"]}
+    # On again, but only rules that take a message: nobody to hand to.
+    salon.target.sql(handoff_on_sql(salon.id))
+    salon.target.sql(
+        "update public.receptionist_configuration set handoff_rules = "
+        """'[{"condition":"complaint","action":"take_message"}]'::jsonb """
+        f"where business_id = '{salon.id}'"
+    )
+    assert only_failing(await view(salon)) == {"handoff": ["no_handoff_rule"]}
+    # A none said for the words changes nothing here, and is not listed apart.
     salon.target.sql(
         "insert into public.brain_nones (business_id, kind, field, quote) "
         f"values ('{salon.id}', 'preferences', 'handoff_rules', 'אין')"
     )
     shown = await view(salon)
-    assert only_failing(shown) == {"handoff": ["preferences.handoff_rules"]}
-    assert gates_of(shown)["critical_facts"]["apart"] == []  # it is the handoff gate's
+    assert only_failing(shown) == {"handoff": ["no_handoff_rule"]}
+    assert gates_of(shown)["critical_facts"]["apart"] == []
 
 
 # --- publishing what was shown ------------------------------------------------------
@@ -409,6 +432,10 @@ async def test_the_changes_show_what_the_owner_edited_with_before_and_after(
     salon: Salon,
 ) -> None:
     fill(salon.target, salon.id)
+    salon.target.sql(  # the live version already has the receptionist's settings
+        "insert into public.preferences (business_id, tone) "
+        f"values ('{salon.id}', 'חם')"
+    )
     salon.target.sql(
         f"insert into public.faqs (business_id, question, answer) "
         f"values ('{salon.id}', 'יש חניה?', 'כן')"
@@ -486,11 +513,8 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     )
 
     # Restore v1 from v3. A restore is never gated: make a gate fail first.
-    salon.target.sql(
-        f"update public.preferences set handoff_rules = null "
-        f"where business_id = '{salon.id}'"
-    )
-    assert only_failing(await view(salon)) == {"handoff": ["preferences.handoff_rules"]}
+    salon.target.sql(handoff_off_sql(salon.id))
+    assert only_failing(await view(salon)) == {"handoff": ["handoff_off"]}
     snapshots_before = state(salon.target, salon.id)[0]
     restored = (
         await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
@@ -513,11 +537,8 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     assert again.json()["changed"] is False
     assert state(salon.target, salon.id)[2] == 4
 
-    # Put the handoff rules back: the next publish takes version 4 (never reused).
-    salon.target.sql(
-        f"update public.preferences set handoff_rules = 'מעבירים' "
-        f"where business_id = '{salon.id}'"
-    )
+    # Put handing over back on: the next publish takes version 4 (never reused).
+    salon.target.sql(handoff_on_sql(salon.id))
     now = await view(salon)
     assert now["next_version"] == 4 and now["live"]["version"] == 1
     made = (await publish_hash(salon, now["draft_hash"], ok=200)).json()

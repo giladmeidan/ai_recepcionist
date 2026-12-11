@@ -357,7 +357,8 @@ async def test_versions_keeps_a_kind_that_has_no_amount_and_a_from_price(
     for kind, amount, start, raised in (
         ("on_consultation", None, "on consultation", "₪140"),  # only a fixed one can
         ("from", Decimal(90), "from ₪90", "from ₪140"),
-        (None, None, "not known", "₪140"),
+        # A service with no price kind at all is not publishable any more (T307: the
+        # critical-facts gate), so "not known" is no case here.
     ):
         await edit_service(
             sessions, user, publish_it=True, price_kind=kind, price_amount=amount
@@ -847,17 +848,31 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
     assert "Already waiting, left as they are: 15" in out
     assert state(throwaway) == after
 
-    # Criterion 12, with the real fifteen open: both commands write nothing, twice, and
-    # a versions run ends with the Brain equal to the live version.
+    # Criterion 12, with the real fifteen open: `make demo` writes nothing, twice.
     for _ in range(2):
         assert not (await run_demo(sessions, user)).unpublished
-        again = await demo_salon.seed_salon(sessions, user, demo)
-        assert not again.repaired and not again.published
     assert state(throwaway) == after and brain_bytes(throwaway) == brain
-    await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+
+    # T307, criterion 10: the fifteen include a website price that replaces the live
+    # one, so a publish is refused and names the gate and the requirement. Nothing is
+    # written, not even for a Brain that is the live version.
+    shown = await demo_salon.live_snapshot(sessions, user, business.id)
+    with pytest.raises(demo_salon.DemoError) as refused:
+        await demo_salon.publish_brain(sessions, user, business.id)
+    assert "critical_conflicts (services.prices)" in str(refused.value)
+    assert state(throwaway) == after and brain_bytes(throwaway) == brain
+    # So does `make demo-salon` (its publish step), though it would create no version.
+    with pytest.raises(demo_salon.DemoError, match="critical_conflicts"):
+        await demo_salon.seed_salon(sessions, user, demo)
+    assert state(throwaway) == after and brain_bytes(throwaway) == brain
+    # `make demo-versions` stops the same way and leaves the salon as it found it.
+    with pytest.raises(demo_salon.DemoError, match="critical_conflicts"):
+        await demo_salon.run_versions(sessions, user, demo, lambda _: None)
     live = await demo_salon.live_snapshot(sessions, user, business.id)
     now = await demo_salon.read_the_brain(sessions, user, business.id)
+    assert live.content_hash == shown.content_hash
     assert demo_salon.brain_hash(business, now) == live.content_hash
+    assert await versions_of(sessions, user) == [1]
     assert throwaway.sql(
         "select count(*) from public.proposals where status = 'proposed'"
     ) == ["15"]

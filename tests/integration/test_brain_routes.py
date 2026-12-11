@@ -766,7 +766,8 @@ async def test_a_refused_publish_gives_every_failed_gate_and_writes_nothing(
     )
     found = gates(nothing)
     assert found["document"] == ["document", "no_services", "no_weekly_hours"]
-    assert set(found) == {"document", "critical_facts", "handoff"}
+    # The handoff gate passes on T301's default rules, an empty Brain included.
+    assert set(found) == {"document", "critical_facts"}
     fill(salon.target, salon.id)
     salon.add_rows("services", "name, description", "'S' || g, repeat('x', 1000)", 70)
     view = (await salon.call("GET", "/snapshots/publish", ok=200)).json()

@@ -350,8 +350,8 @@ def fill(target: Target, business: uuid.UUID, *, services: bool = True) -> None:
     """A complete Brain, as `postgres` (the Brain services are step 2's tests): weekly
     hours Sunday to Thursday, a closed Saturday, four services (one priced fixed, one
     `from`, one on consultation, one `from` with no duration), a location, and what
-    the gates need besides (`complete_critical_facts`: Friday, a phone, five policies
-    and handoff rules)."""
+    the gates need besides (`complete_critical_facts`: Friday, a phone and five
+    policies; the handoff gate passes on T301's default rules)."""
     sql = [
         (
             "insert into public.business_hours "
@@ -506,7 +506,7 @@ async def test_publish_writes_a_version_two_document_with_the_configuration(
     (business,) = seed(throwaway, Seed(owner))
     fill(throwaway, business)
     async with scope(sessions, owner) as session:
-        first = await publish(session, business)
+        first = await publish_draft(session, business)
         live = await get_live_snapshot(session, business)
     assert live is not None and first.snapshot.schema_version == 2
     assert live.document.schema_version == 2
@@ -520,7 +520,7 @@ async def test_publish_writes_a_version_two_document_with_the_configuration(
     # The defaults saved are the same document: nothing new to publish.
     async with scope(sessions, owner) as session:
         await save_configuration(session, business, ConfigurationData())
-        same = await publish(session, business)
+        same = await publish_draft(session, business)
     assert not same.created and same.snapshot == first.snapshot
     # A chosen configuration is the next version.
     async with scope(sessions, owner) as session:
@@ -529,7 +529,7 @@ async def test_publish_writes_a_version_two_document_with_the_configuration(
             business,
             ConfigurationData(book=True, outside_hours=OutsideHours.MESSAGE_ONLY),
         )
-        second = await publish(session, business)
+        second = await publish_draft(session, business)
         newest = await get_snapshot(session, business, second.snapshot.id)
         older = await get_snapshot(session, business, first.snapshot.id)
     assert second.created and second.snapshot.version == 2

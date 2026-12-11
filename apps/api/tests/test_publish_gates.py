@@ -20,6 +20,7 @@ from aibos_api.modules.brain.models import (
     EntryKind,
     HoursEntry,
     PolicyEntry,
+    PriceKind,
     ServiceEntry,
 )
 from aibos_api.modules.identity.businesses import Category
@@ -182,6 +183,24 @@ def test_the_handoff_gate_fails_with_no_hand_off_rule_or_with_handoff_off() -> N
     results = gates_of(with_configuration(handoff_rules=[]), nones=(said,))
     assert not results[GateId.HANDOFF].passed
     assert results[GateId.CRITICAL_FACTS].apart == []
+
+
+def test_a_price_on_consultation_is_a_price_and_no_price_kind_is_not() -> None:
+    """The demo salon's "תוספות שיער" (T301) is priced `on_consultation`, with no
+    amount: `every_service_priced` reads the kind, so it counts."""
+    base = complete()
+    first, *rest = base.services
+
+    def with_first(**fields: Any) -> Brain:
+        changed = first.model_copy(update=fields)
+        return base.model_copy(update={"services": [changed, *rest]})
+
+    on_consultation = with_first(
+        price_kind=PriceKind.ON_CONSULTATION, price_amount=None
+    )
+    assert gates_of(on_consultation)[GateId.CRITICAL_FACTS].passed
+    unknown = gates_of(with_first(price_kind=None, price_amount=None))
+    assert unknown[GateId.CRITICAL_FACTS].items == ["services.prices"]
 
 
 def test_the_document_gate_carries_the_publish_blockers() -> None:
