@@ -87,7 +87,7 @@ U unit · I integration (real Postgres, fake Google) · T tenant isolation · C 
 6. **Playground on a real calendar:** recommended only owner and administrator book (ADR-030 S3).
 
 ### Owner approval
-Needed: yes (`schema`, `security`, `owner`). Owner's Google steps, after approval: (1) Google Auth Platform → Data Access: add `…/auth/calendar.events.freebusy` and `…/auth/calendar.events.owned` (Testing needs no verification); (2) Clients: per Q1 create the Web client, or edit the sign-in one; Authorized redirect URI exactly `http://127.0.0.1:3000/auth/google-calendar`; (3) its ID and secret in the main checkout's root `.env` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`, never committed or pasted in a chat; (4) the test account stays a test user; (5) after the merge, criterion 16. Cost: nothing. Given on: —
+Needed: yes (`schema`, `security`, `owner`). Owner's Google steps, after approval: (1) Google Auth Platform → Data Access: add `…/auth/calendar.events.freebusy` and `…/auth/calendar.events.owned` (Testing needs no verification); (2) Clients: per Q1 create the Web client, or edit the sign-in one; Authorized redirect URI exactly `http://127.0.0.1:3000/auth/google-calendar`; (3) its ID and secret in the main checkout's root `.env` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`, never committed or pasted in a chat; (4) the test account stays a test user; (5) after the merge, criterion 16. Cost: nothing. Given on: 2026-12-11, as written (all six recommendations).
 
 ---
 
