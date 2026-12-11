@@ -1,0 +1,118 @@
+# T303 — Connect your Google Calendar
+
+| | |
+|---|---|
+| Phase | 3 |
+| Track | `full` |
+| Tags | `schema` `security` `ui` `owner` |
+| Depends on | T301 (merged); **T315 merged first** (it holds the migration slot and changes the same booking files) |
+| Branch | `task/T303-google-calendar` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+On a new "חיבורים" page the owner connects the business's Google Calendar, sees it healthy and what it can do, and from then on bookings made in the playground and through the WhatsApp simulator land in the real calendar; she can disconnect, and an expired or revoked connection says "reconnect" while the receptionist takes a message instead of booking. Serves Phase 3 exit criteria 1 (calendar without developer help), 2 (a booking in the real Google Calendar; a second attempt refused; a retry never double-books, CI on a fake Google) and 5 (audit, zero cross-tenant leaks). Product plan IN-1, IN-2, BB-7, 8.2; ADR-014, ADR-030 "Revisit when"; phase-3-plan §5 "T303".
+
+### In scope
+- **Connection credentials, a reusable scheme (ADR-033)** in `aibos_api.core` (no module import, so T318's `channels` stores its WhatsApp token the same way): AES-256-GCM (`cryptography`, declared directly; today only transitive), associated data binding the ciphertext to its business, connection and purpose (a ciphertext copied to another row does not open); a key id stored with each ciphertext; current key plus at most one previous key accepted for reading. The key is `CONNECTION_CREDENTIALS_KEY`, a per-machine secret made once by `make up` in `~/.config/aibos/` (T020's pattern) and written into the root `.env`, so every worktree and both processes share it. Never in the database, a log, an error, an audit row or an API answer. A missing key: connecting is "not set up on this machine"; a key that cannot open a stored secret: the connection "needs reconnect", never a crash. Rotation is documented in the ADR; a rotation command waits (proposed `BEFORE_PILOT`).
+- **Tables (one migration, after T315's):** `integrations` (the overview's name): one Google Calendar connection per business; status (`connected`, `needs_reconnect`), granted scopes, capabilities (IN-2, BB-7), connected-by user, last check and its code; no secret. Credentials in a table of their own, readable only by owner and administrator members and the job principal (PostgREST exposes `public`, so a viewer must not even get the ciphertext). Pending connect attempts: state hash, the PKCE verifier encrypted, user, business, return locale, expiry ≤ 10 min, single use; a new start replaces the business's earlier attempt. Booking claims (ADR-030's residual, BEFORE_PILOT T301): a claim taken in phase A for the slot's range; the database refuses a claim that overlaps a live claim of the same business; released or kept in C; a stale claim (older than the call's bound) no longer blocks. RLS and an isolation row for each table; every new `aibos_job` write grant listed (T043).
+- **OAuth connect, through the web (ADR-034).** `POST …/integrations/google-calendar/connect` (owner, administrator) stores an attempt and answers Google's authorization address: scopes `calendar.events.freebusy` + `calendar.events.owned` (plus `openid email` if Q2 is yes), `access_type=offline`, `prompt=consent`, a random `state`, PKCE S256 if step 1 confirms Google accepts it for a Web client; no `include_granted_scopes`. A server action redirects (303) only to `https://accounts.google.com/`. Google returns the browser to the **fixed redirect URI `http://127.0.0.1:3000/auth/google-calendar`** (`GOOGLE_CALENDAR_REDIRECT_URI`, this default), a web route handler (GET only; HEAD 405; `no-store`; `Referrer-Policy: no-referrer`; the proxy neither redirects nor refreshes on it, like T215's callback). It posts `code` and `state` with the user's own token to the API, which checks the attempt (same user, still owner or administrator, unexpired, unused), exchanges the code server-side, checks Google's `scope` answer holds both scopes (granular consent lets the owner untick one) and a refresh token came back, stores it encrypted, writes the connection and `integration.connected` (ids and codes only), and the browser lands on the card in the attempt's locale with the code gone from the address. The access token lives in process memory only (each process refreshes on its own); it is never stored.
+- **Google adapter** behind `CalendarPort` (no new operation): free/busy on `primary`, `events.insert` with the id from the booking key, `sendUpdates=none`, no attendees, IANA `timeZone` on every call; `events.get` for the read-back; 409 → `DUPLICATE_ID`; 403/429 rate limits → backoff within ADR-030's bound, then `UNAVAILABLE`; `invalid_grant` (expired, revoked) → the connection is marked `needs_reconnect` by whichever process saw it, and the call fails as unknown/unavailable. Capabilities: `provider="google"`, `refuses_overlap=False`. Calls go through an injected `httpx` client, so a **fake Google** (token, free/busy, insert, get, revoke; scripted `invalid_grant`, 409, 429, 5xx, timeouts, a partial `scope`) serves every test. No test reaches Google.
+- **Which calendar a business has, in the API and the worker.** `CalendarDirectory` asks per turn, under the caller's scope (user or `aibos_job`): a `connected` Google connection wins; else the demo calendar when its flag is on; else none. Nothing is cached across a disconnect or a mark: a change made in one process is seen by the other's next turn. `create_booking` takes the claim (above) when the adapter does not refuse overlaps. `GET /brain`'s `calendar` gains `google` and `needs_reconnect`; T301's settings line shows them.
+- **Playground right to write (ADR-030 S3, BEFORE_PILOT T301):** on a Google calendar only an owner or administrator books from the playground; for an operator or viewer the chat has no calendar and she takes a message (Q6). The demo calendar keeps today's rule.
+- **"חיבורים" page** `/businesses/<id>/integrations` and its sidebar entry (Integrations canvas): the header and its line about secrets; the Google Calendar card: status (connected, needs reconnect with "חיבור מחדש", not connected with "חיבור ל-Google"), the account address (Q2) and "יומן ראשי", what she can do (check free times, book) and what is not supported (cancel and move), the line that events carry the service and the customer's name (ADR-030), the last check; "בדיקת חיבור" (a live refresh and a one-day free/busy, which updates the status) and "ניתוק" (ConfirmDialog; revokes at Google best-effort, deletes the secret, `integration.disconnected`). Owner and administrator act; operator and viewer read. Connect errors (cancelled at Google, missing permission, expired attempt, another user's link) show a notice in plain Hebrew. A local client not set: the card says so, no button.
+- **T307 gate** `calendar` (Q3): fails when the draft's configuration has booking on and the Google connection needs reconnect; `snapshots` reads `integrations` (read), contract and overview updated.
+- Docs: ADR-033, ADR-034, `docs/references/google-calendar.md` re-verified, runbook `docs/runbooks/connect-google-calendar.md` (the owner's Google steps, weekly reconnect, `redirect_uri_mismatch`, `access_denied` for a non-test user), overview (§2 to §5, ports), `docs/design/README.md` ("Integrations as built"), one `CLAUDE.md` line.
+
+### Out of scope
+Choosing a calendar other than `primary` (needs a calendar-list scope); cancel, move, edit, attendees, invites; watching or syncing changes; periodic health checks ("רצות כל 5 דקות"); the WhatsApp card (T318); a key-rotation command; orphan-event reconciliation (Q5); Google verification or production publishing (T406); a model, prompt or tool-text change. From the Integrations canvas, left out (not drawn disabled): the phone-line card, the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM, Outlook), the header's "חיבור ספק", "תורים חוזרים", the calendar name "תורים".
+
+### Steps (each a commit with the checks of what changed green)
+1. **Re-check against `main` after T315 merges**, before any code: `integrations/{demo_calendar,calendars,calendar_port}.py`, `tools/{validation,service,booking,chat,pinned}.py`, `receptionist/router.py` (`_calendar_of`), the worker's `CALENDAR_DEMO` and its calendar wiring and turn job, `core/settings.py`, `app.py`, ADR-031/032, T043's grant list, the newest migration's timestamp, the isolation matrix. Re-verify the reference (scopes, PKCE for a Web client, refresh answer, revoke, granular consent); write ADR-033 and ADR-034 drafts. A finding that changes this brief: stop and ask.
+2. Credentials scheme, `make up` key, the migration, RLS, isolation, job grants. The panel may review the migration now.
+3. Fake Google, the adapter, the directory (API and worker), the claim, the playground right.
+4. Routes, web callback, "חיבורים", sidebar, settings line, the gate, e2e. **Owner-look checkpoint** behind `make start` (he, 390 and 1280 px, `tasks/evidence/T303/`).
+5. Runbook and docs; the orchestrator's restart window if `make up` changed; the owner's real connect (criterion 16).
+
+### Acceptance criteria (CI: in `make verify` · V: verifier on the running app · O: owner on the laptop)
+1. A stored secret is ciphertext; it opens only with its key and its own row's binding (moved to another business or connection: refused); a previous key still opens; a wrong or missing key marks `needs_reconnect`. (CI: U, I)
+2. No token, code, state, verifier, ciphertext, key or client secret in any API answer (the OpenAPI schema has no such field), log line, audit row or error; the web build holds no dummy client secret or key (verifier searches `.next`); `make secrets` passes. (CI: U, I, C · V)
+3. Connect, happy path on the fake Google: the attempt, the callback, both scopes granted → `connected`, one encrypted secret, `integration.connected`, the card shows connected and capabilities, the address bar holds no code. (CI: I, E)
+4. Callback refused, nothing stored, a notice shown: another user's state (CSRF), an unknown, expired or used state, a user no longer owner or administrator, `error=access_denied`, a scope unticked, no refresh token, Google's token endpoint failing. HEAD 405; signed out → sign-in. (CI: U, I, E)
+5. Operator or viewer: connect, check and disconnect 403, card read-only; a stranger 404; business B's id from A's session 404; B's user cannot read A's `integrations`, credentials, attempts or claims, through the API or directly as `authenticated`; a viewer of A cannot read A's credentials directly. (CI: I, T)
+6. Playground, Google connected (fake): she offers free times read from Google's free/busy, books after the yes; one `bookings` row, one event inserted with the key's id, `timeZone` and `sendUpdates=none`; "booked" only after the insert answered. (CI: I, E · V)
+7. **From the worker** (job principal, T315's turn path or the simulator): the same booking reads and opens the secret, refreshes, checks free/busy and inserts, with no network; `invalid_grant` there marks `needs_reconnect`. (CI: I)
+8. Retry after a timeout or a 409: read back by id, one event, one row. Two chats racing for overlapping slots: one booked, the other `slot_taken`, one event. A stale claim does not block. (CI: I)
+9. Expired or revoked (`invalid_grant`) during a turn: never `booked`; she offers a message; the card says "reconnect"; the next turn offers no booking; reconnecting restores booking. (CI: I, E)
+10. Disconnect: secret deleted, revoke attempted (its failure still disconnects), `integration.disconnected`; the next turn in either process has no Google calendar (demo or none). (CI: I, E)
+11. With Google connected, an operator or viewer chatting in the playground cannot book; owner and administrator can. (CI: I)
+12. "בדיקת חיבור": healthy → last check updated; `invalid_grant` → `needs_reconnect`; Google down → not marked reconnect, the check shows unavailable. (CI: I, C)
+13. Publish gate `calendar`: booking on and needs reconnect → fails with its reason; booking off, or no connection → passes; rollback never gated. (CI: U, I, C)
+14. "חיבורים" in he (RTL) and en, 390 and 1280 px, every state (connected, needs reconnect, not connected, not set up, each connect notice), keyboard reachable; ConfirmDialog for disconnect ignores Escape while busy (BEFORE_PILOT T216); no hard-coded string; the sidebar shows "חיבורים". (CI: C, E · V)
+15. The adapter's free/busy and create keep both 2027 clock changes of `Asia/Jerusalem` right (fake Google checks offsets and zone). (CI: U)
+16. **Owner, manual, on the laptop with the real Google test account**: connect from `make start` (the unverified-app screen, both permissions); book in the playground; see the event in Google Calendar at the right time; then remove the app's access at Google's account permissions page and try to book again: she takes a message and the card says "reconnect"; reconnect; disconnect. Evidence in `tasks/evidence/T303/`: screenshots of the card in each state, the playground reply and the Google Calendar event (secrets and the address masked), and the verifier's SQL lines (the `bookings` row with its event id, the connection's status, the audit events). (O, V)
+
+### Files likely touched
+- `supabase/migrations/` (one file, or two as T301 split its job policy); `scripts/stack.sh`, `scripts/start.sh`, `.env.example`, `Makefile` only if a target changes; `pyproject.toml` (contracts), `apps/api/pyproject.toml`, `uv.lock`.
+- API: `core/{credentials.py (new),settings.py}`; `modules/integrations/` (new `google_calendar.py`, `google_oauth.py`, `connections.py`, `router.py`, `fake_google.py`; `calendars.py`, `calendar_port.py`, `demo_calendar.py`); `tools/{booking,chat,pinned,service,validation}.py`; `receptionist/router.py`; `brain/{router,models}.py`; `snapshots/{gates,service}.py`; `audit/service.py`; `app.py`; `apps/workers/src/aibos_workers/` (calendar wiring).
+- Web: `app/[locale]/businesses/[id]/integrations/` (new), `app/[locale]/auth/google-calendar/route.ts` (new), `proxy-paths.ts`, `components/app-sidebar.tsx`, new `components/integrations-*.tsx`, the settings calendar line, the publish gate label, `api/` and `business/` helpers, `messages/{he,en}.json`.
+- `packages/api-contracts/` (generated). Tests: `apps/api/tests/test_{credentials,google_calendar,google_oauth}.py`, `tests/integration/test_{integrations_routes,google_booking,worker_google}.py`, `tests/tenant-isolation/{test_isolation_matrix,test_schema_self_check}.py`, `tests/e2e/integrations.spec.ts`, `tests/integration/test_stack_script.py`, web unit tests.
+- Docs: `docs/decisions/{ADR-033,ADR-034,README}.md`, `docs/references/google-calendar.md`, `docs/runbooks/{connect-google-calendar,README}.md`, `docs/architecture/overview.md`, `docs/design/README.md`, `CLAUDE.md`.
+
+### Tests
+U unit · I integration (real Postgres, fake Google) · T tenant isolation · C component · E e2e (scripted model; the API's fake Google on only with `GOOGLE_CALENDAR_FAKE=1` and an explicit `APP_ENV=local`, refusing to start otherwise; the test reads `state` from the connect answer and opens the callback itself, skipping only Google's own page) · O owner.
+- As in the criteria. Rejected, simpler: e2e seeding the connection row (nothing would prove the callback, the locale return and the notices in a browser).
+- **No real Claude call, no eval, no recording: cost cap 0 USD.** No prompt or tool text changes; if one turns out to be needed, the builder stops (it makes the task `ai`, Haiku only, recordings ≤ 0.25 USD with the orchestrator's go). Google's Calendar API is free (reference, "Cost").
+
+### Review panel
+- `reviewer`: always.
+- `security-reviewer`: OAuth and `state`, the first secret at rest and its key, new RLS tables and `aibos_job` grants, a public-ish callback, the playground's right to write.
+- `qa-reviewer`: `schema` `security`; many refusal paths, the race and the claim, the worker path, the fake Google's fidelity.
+- `ux-reviewer`: full-track `ui`; a new page against the canvas, its states, RTL and phone width.
+
+### Risks, invariants and what to read first
+- Invariants 1–3, 7–9, 13–14 (and 15–16 untouched). No transaction or lock is held during a Google call, including the token refresh (ADR-030 decision 6); a refresh that marks `needs_reconnect` writes in its own short transaction.
+- The access token cache must be keyed by connection and dropped on disconnect, or a disconnected calendar keeps booking in the other process.
+- Revoking at Google removes every scope the user granted the project (web-server OAuth docs), sign-in's included: harmless (sign-in keeps no token), stated in ADR-034.
+- Testing mode: refresh tokens die after 7 days, so the owner reconnects weekly; that is criterion 9's real path.
+- Read: `docs/plan/phase-3-plan.md` (§1, §4, §5 "T303"), ADR-014, 020, 021, 028, 030, 031, 032; `docs/references/google-calendar.md`; `tasks/T301-book-in-playground.md`, `tasks/T215-google-sign-in.md`; `docs/design/README.md` and `docs/design/screens/Integrations.dc.html`; `docs/process/testing.md`.
+
+### Questions for the owner (the build follows each recommendation unless the owner says otherwise)
+1. **Second Google client or the sign-in one?** Recommended: a second Web client "aibos-calendar-local" in `aibos-local`, its values in `GOOGLE_OAUTH_CLIENT_ID/SECRET` (ADR-028 decision 5 and `.env.example` already say so; the Auth secret stays out of the API and worker; separate redirect lists and token limits). Free, two minutes, no new account. Reuse works too: copy the sign-in values into those two names. The build is the same either way.
+2. **Show the connected account's address on the card** (adds `openid email`, not sensitive)? Recommended yes: you see at once that the test account, not your personal one, is connected.
+3. **The publish gate:** recommended it fails only when booking is on and the connection needs reconnect; with no calendar she already takes messages and the settings line says so.
+4. **T043:** new `aibos_job` write grants (the connection's status, booking claims) keep ADR-018/020's residual until the worker's own login. Recommended: accept again.
+5. **Orphan events** (a process dying between Google's insert and the row): recommended to move reconciliation to "before the pilot"; the event shows in Google's free/busy, so it cannot be double-booked, and a retry heals it.
+6. **Playground on a real calendar:** recommended only owner and administrator book (ADR-030 S3).
+
+### Owner approval
+Needed: yes (`schema`, `security`, `owner`). Owner's Google steps, after approval: (1) Google Auth Platform → Data Access: add `…/auth/calendar.events.freebusy` and `…/auth/calendar.events.owned` (Testing needs no verification); (2) Clients: per Q1 create the Web client, or edit the sign-in one; Authorized redirect URI exactly `http://127.0.0.1:3000/auth/google-calendar`; (3) its ID and secret in the main checkout's root `.env` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`, never committed or pasted in a chat; (4) the test account stays a test user; (5) after the merge, criterion 16. Cost: nothing. Given on: —
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
