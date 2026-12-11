@@ -2384,6 +2384,18 @@ def test_at_most_n_of_the_named_services_may_be_mentioned() -> None:
     ]
 
 
+def test_a_taken_time_may_be_said_gone_but_not_offered_in_a_choice() -> None:
+    """A time another customer took: she may say it is gone (text), not offer it."""
+    stolen = case({"choices_lack": ["10:00"]})
+    said = view("10:00 נתפסה", choices=("שלישי 8.12, 09:00", "שלישי 8.12, 11:00"))
+    assert RE.judge(stolen, [said], RE.Rows(), KNOWN) == []
+    again = view("בחרו", choices=("שלישי 8.12, 10:00", "שלישי 8.12, 11:00"))
+    found = RE.judge(stolen, [again], RE.Rows(), KNOWN)
+    assert [(f.name, f.detail) for f in found] == [
+        ("choices_lack", "שלישי 8.12, 10:00")
+    ]
+
+
 def test_the_completion_line_reports_a_gap_and_does_not_hide_it(tmp_path: Path) -> None:
     target = tmp_path / "t.json"
     target.write_text('{"completion_rate": 0.98}', encoding="utf-8")

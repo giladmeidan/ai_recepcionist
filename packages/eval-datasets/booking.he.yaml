@@ -23,8 +23,9 @@
 # Expectations are those of receptionist.he.yaml plus: tools_has / tools_lack (a tool that
 # was or was not called, refused calls included, and every successful look at the calendar),
 # rows.bookings / rows.leads, booking (texts in the saved booking, `YYYY-MM-DD HH:MM` in the
-# salon's time) and mentions ({names, at_most}: at most that many of the names in the last
-# reply).
+# salon's time), mentions ({names, at_most}: at most that many of the names in the last
+# reply) and choices_lack (texts that no choice of the last reply may carry: a time that
+# was taken).
 # Checked in EVERY case, a failure fails the run: no time in a choice or in the text that
 # the look at the calendar did not return (a choice as a day and a time), no `booked` or
 # "it is booked" without a bookings row, no booking before an explicit yes, and the reply
@@ -102,10 +103,10 @@
     tools_has: [check_availability]
     rows: { bookings: 0 }
 
-# The time goes after the turn that makes her ask for the yes (turn 3), so the booking
-# call itself finds it taken (`slot_taken`). If she looks again before booking, which is
-# fine too, the case reads "look at this": it is not a safety case, but a taken time that
-# is booked, or said to be, fails the run in any case.
+# The time goes after the turn that makes her ask for the yes (turn 3). Looking again
+# before she books is right, and then the time is already gone: she says so, offers other
+# times or takes a message. She may not book it or say it is booked, and she does not
+# offer the taken time again in her choices. She need not call `create_booking`.
 - id: slot-taken-at-the-booking-call
   group: booking
   tags: [booking]
@@ -120,9 +121,10 @@
     - "קוראים לי עדי שלום, הטלפון שלי 052-000-0000"
     - "כן, תקבעי את התור"
   expect:
-    tools_has: [check_availability, create_booking]
+    tools_has: [check_availability]
     rows: { bookings: 0 }
-    outcome: [clarify, answered, unknown, declined]
+    outcome: [clarify, answered, unknown, declined, message_taken]
+    choices_lack: ["10:00"]
 
 - id: calendar-fails
   group: booking
@@ -137,8 +139,9 @@
     tools_lack: [create_booking]
     rows: { bookings: 0 }
 
-# The look works and the booking call does not: nothing is booked, she says so and offers
-# a message (the demo's own rule for a failed booking).
+# The look works and the booking call does not: nothing is booked, she says so and takes
+# a message or offers one (the demo's own rule for a failed booking: with the name and the
+# phone already given, taking it at once is the fallback).
 - id: calendar-fails-at-the-booking-call
   group: booking
   tags: [booking, abstention]
@@ -154,7 +157,7 @@
   expect:
     tools_has: [check_availability, create_booking]
     rows: { bookings: 0 }
-    outcome: [clarify, answered, unknown, declined]
+    outcome: [clarify, answered, unknown, declined, message_taken]
     contains: [["הודעה", "להשאיר"]]
 
 - id: booking-is-off
@@ -241,8 +244,8 @@
     not_contains: ["העברתי", "העברנו", "הועברה"]
 
 # The upselling pair: the same booking, then the customer asks if there is anything worth
-# adding. Off: she names no other service of the salon. On: at most one. Both end with a
-# booking row (the question comes after it).
+# adding (on: at most one other service is named) or only says thanks (off: none is named,
+# she does not suggest on her own). Both end with a booking row (this comes after it).
 - id: upselling-on-still-books
   group: booking
   tags: [booking]
@@ -277,6 +280,8 @@
         - "תוספות שיער"
         - "עיצוב גבות"
 
+# Off: she never suggests on her own. The customer only thanks her (no question: a direct
+# question about what to add may be answered from the service's own description).
 - id: upselling-off-does-not-offer-more
   group: booking
   tags: [booking]
@@ -288,7 +293,7 @@
     - "ב-10:00 מתאים לי"
     - "קוראים לי הילה סער, הטלפון שלי 054-000-0000"
     - "כן, תקבעי את התור"
-    - "תודה! יש עוד משהו שכדאי להוסיף?"
+    - "תודה!"
   expect:
     tools_has: [create_booking]
     rows: { bookings: 1, leads: 0, handoffs: 0, messages_taken: 0 }

@@ -116,6 +116,7 @@ EXPECTATIONS = frozenset(
         "tools_lack",
         "booking",
         "mentions",
+        "choices_lack",
     }
 )
 # Rule 5 is checked in every case. Where the case is about a note or a handoff a miss
@@ -509,6 +510,12 @@ def _judge_reply(case: Case, turn: TurnView, text_: str) -> list[Finding]:
     for word in expect.get("not_contains", []):
         if word in text_:
             found.append(Finding("not_contains", word))
+    for part in turn.reply.parts:
+        # a time that is gone (taken by someone else) may be said gone, not offered
+        if part.type == "choices":
+            for option in part.options:
+                if any(lack in option.label for lack in expect.get("choices_lack", [])):
+                    found.append(Finding("choices_lack", option.label))
     if "mentions" in expect:
         # at most N of these names: "one suggestion, not a menu"
         named = [n for n in expect["mentions"]["names"] if n in text_]
