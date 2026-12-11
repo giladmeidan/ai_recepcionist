@@ -928,8 +928,8 @@ export interface paths {
         put?: never;
         /**
          * Publish Snapshot
-         * @description Publish the Brain. `created` is false when nothing changed since the live
-         *     version.
+         * @description Publish the draft the owner approved (`approved_hash`). `created` is false when
+         *     nothing changed since the live version. Owner only.
          */
         post: operations["publish_snapshot"];
         delete?: never;
@@ -952,6 +952,51 @@ export interface paths {
         get: operations["get_live_snapshot"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/snapshots/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Publish View
+         * @description What the owner sees before publishing: the draft's hash, each release gate as the
+         *     server computes it, what changes from the live version (null before the first
+         *     publish) and the history. Any member. The draft is the compiled Brain and is not
+         *     stored; publish takes this hash.
+         */
+        get: operations["get_publish_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/snapshots/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Snapshot
+         * @description Make an earlier version live. Never gated. `changed` is false when that version
+         *     was already live; `not_found` for a version the business does not have. Owner
+         *     only.
+         */
+        post: operations["rollback_snapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1215,6 +1260,25 @@ export interface components {
          * @enum {string}
          */
         Category: "hair_salon" | "barbershop" | "nail_studio" | "beauty_salon" | "other";
+        /** Change */
+        Change: {
+            /** After */
+            after: string | null;
+            /** Before */
+            before: string | null;
+            /** Field */
+            field: string;
+            /** Item */
+            item: string | null;
+            kind: components["schemas"]["ChangeKind"];
+            /** Section */
+            section: string;
+        };
+        /**
+         * ChangeKind
+         * @enum {string}
+         */
+        ChangeKind: "added" | "removed" | "changed";
         /**
          * ChangedEntry
          * @description One entry a save changed, and what names it: the field its kind is named by, and
@@ -1234,6 +1298,15 @@ export interface components {
             /** Weekday */
             weekday?: number | null;
             what: components["schemas"]["EntryChange"];
+        };
+        /**
+         * Changes
+         * @description `rows` in the document's section order, entries in the draft's order; empty when
+         *     nothing differs.
+         */
+        Changes: {
+            /** Rows */
+            rows: components["schemas"]["Change"][];
         };
         /**
          * Chapter
@@ -1628,6 +1701,28 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * GateId
+         * @enum {string}
+         */
+        GateId: "document" | "critical_facts" | "critical_conflicts" | "handoff";
+        /**
+         * GateResult
+         * @description `items` are the codes or requirement ids that stop the gate (empty when it
+         *     passed); `apart` are those the owner said there is none of, which do not stop it.
+         */
+        GateResult: {
+            /**
+             * Apart
+             * @default []
+             */
+            apart: string[];
+            id: components["schemas"]["GateId"];
+            /** Items */
+            items: string[];
+            /** Passed */
+            passed: boolean;
+        };
         /** GroupReadiness */
         GroupReadiness: {
             /** Done */
@@ -1661,6 +1756,20 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HistoryEntry */
+        HistoryEntry: {
+            /** Is Live */
+            is_live: boolean;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Published By You */
+            published_by_you: boolean;
+            /** Version */
+            version: number;
         };
         /** HoursAfter */
         HoursAfter: {
@@ -1908,6 +2017,21 @@ export interface components {
          */
         LiveSnapshot: {
             live: components["schemas"]["SnapshotSummary"] | null;
+        };
+        /**
+         * LiveVersion
+         * @description The live version as a person sees it: who is "you" or "another member".
+         */
+        LiveVersion: {
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Published By You */
+            published_by_you: boolean;
+            /** Version */
+            version: number;
         };
         /** LocationAfter */
         LocationAfter: {
@@ -2402,6 +2526,14 @@ export interface components {
             waiting: (components["schemas"]["WaitingLocation"] | components["schemas"]["WaitingHours"] | components["schemas"]["WaitingService"] | components["schemas"]["WaitingEmployee"] | components["schemas"]["WaitingPolicy"] | components["schemas"]["WaitingFaq"] | components["schemas"]["WaitingPreferences"])[];
         };
         /**
+         * PublishRequest
+         * @description The hash of the draft the owner was shown (`PublishView.draft_hash`).
+         */
+        PublishRequest: {
+            /** Approved Hash */
+            approved_hash: string;
+        };
+        /**
          * PublishResult
          * @description `created` is False when nothing changed: `snapshot` is then the live version.
          */
@@ -2409,6 +2541,29 @@ export interface components {
             /** Created */
             created: boolean;
             snapshot: components["schemas"]["SnapshotSummary"];
+        };
+        /**
+         * PublishView
+         * @description What the publish screen shows. `draft_hash` is the compiled Brain's content hash,
+         *     and is what `publish` must be given. `unchanged` is True when the draft equals the
+         *     live version (nothing to publish). `changes` is None before the first publish. The
+         *     history is newest first, at most `MAX_LISTED_VERSIONS` and the live one.
+         */
+        PublishView: {
+            changes: components["schemas"]["Changes"] | null;
+            /** Draft Hash */
+            draft_hash: string;
+            /** Gates */
+            gates: components["schemas"]["GateResult"][];
+            /** History */
+            history: components["schemas"]["HistoryEntry"][];
+            /** History Truncated */
+            history_truncated: boolean;
+            live: components["schemas"]["LiveVersion"] | null;
+            /** Next Version */
+            next_version: number;
+            /** Unchanged */
+            unchanged: boolean;
         };
         /**
          * RecordedChange
@@ -2473,6 +2628,20 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "administrator" | "operator" | "viewer";
+        /** RollbackRequest */
+        RollbackRequest: {
+            /** Version */
+            version: number;
+        };
+        /**
+         * RollbackResult
+         * @description `changed` is False when the version asked for was already live.
+         */
+        RollbackResult: {
+            /** Changed */
+            changed: boolean;
+            snapshot: components["schemas"]["SnapshotSummary"];
+        };
         /**
          * RuleAction
          * @description What a handoff rule does: hand the conversation to a person, or take a
@@ -2585,6 +2754,8 @@ export interface components {
         /**
          * SnapshotSummary
          * @description A snapshot without its document. `is_live` says whether the pointer is on it.
+         *     `published_by_you` says whether the caller published it: another member's user id
+         *     never leaves the API (T307).
          */
         SnapshotSummary: {
             /** Content Hash */
@@ -2601,11 +2772,8 @@ export interface components {
             id: string;
             /** Is Live */
             is_live: boolean;
-            /**
-             * Published By
-             * Format: uuid
-             */
-            published_by: string;
+            /** Published By You */
+            published_by_you: boolean;
             /** Schema Version */
             schema_version: number;
             /** Size Chars */
@@ -7328,7 +7496,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7366,7 +7538,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description publish_refused: one detail per reason, its type the code. */
+            /** @description publish_refused: one detail per reason, its type the code: a gate that is not passed, or draft_changed (the hash is not the draft's). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7426,6 +7598,153 @@ export interface operations {
             };
             /** @description No valid access token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_publish_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rollback_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollbackResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

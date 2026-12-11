@@ -19,7 +19,6 @@ import {
   nextStep,
   openBubble,
   questionAfter,
-  publishWarning,
   questionOf,
   skippable,
   sourcesAnswer,
@@ -137,37 +136,6 @@ describe("what a turn recorded", () => {
     expect(echo[0]!.entries).toHaveLength(2);
     expect(echo[0]!.quotes).toEqual(["א׳–ה׳ 9–19"]);
     expect(echo[0]!.undone).toBe(true);
-  });
-});
-
-describe("the publish warning", () => {
-  it("lists the missing critical ones, and apart the ones said to be none; nothing missing: none", () => {
-    expect(
-      publishWarning({
-        missing_critical: ["location.phone"],
-        critical_by_none: ["policies.deposit"],
-      }),
-    ).toEqual({ missing: ["location.phone"], settings: [], saidNone: ["policies.deposit"] });
-    expect(publishWarning({ missing_critical: [], critical_by_none: ["policies.deposit"] })).toBe(
-      null,
-    );
-    expect(publishWarning(null)).toBe(null);
-  });
-
-  it("gives the receptionist's settings apart: they are never among what the agent asks", () => {
-    expect(
-      publishWarning({
-        missing_critical: ["location.phone", "preferences.handoff_rules"],
-        critical_by_none: [],
-      }),
-    ).toEqual({
-      missing: ["location.phone"],
-      settings: ["preferences.handoff_rules"],
-      saidNone: [],
-    });
-    expect(
-      publishWarning({ missing_critical: ["preferences.handoff_rules"], critical_by_none: [] }),
-    ).toEqual({ missing: [], settings: ["preferences.handoff_rules"], saidNone: [] });
   });
 });
 

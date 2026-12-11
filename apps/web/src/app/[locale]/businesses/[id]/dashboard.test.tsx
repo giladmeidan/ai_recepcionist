@@ -78,6 +78,8 @@ beforeEach(() => {
   api.getBusiness.mockResolvedValue({ status: "ok", business: view() });
   onboardingApi.readSession.mockReset();
   onboardingApi.readSession.mockResolvedValue({ status: "error" });
+  onboardingApi.readStatus.mockReset();
+  onboardingApi.readStatus.mockResolvedValue({ status: "error" });
   brainApi.readLiveVersion.mockReset();
   brainApi.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
 });
@@ -255,7 +257,9 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     );
     const out = html(locale, await page(locale, ID));
     // T218: the setup agent also has a link row for everyone, so the action is the setup link that is a button.
-    const link = `href="${prefix}/businesses/${ID}/setup" class="${esc(buttonVariants())}"`;
+    // At READY with nothing published it is the publish screen's (T307).
+    const target = words === "publishLink" ? "publish" : "setup";
+    const link = `href="${prefix}/businesses/${ID}/${target}" class="${esc(buttonVariants())}"`;
     expect(out.includes(link)).toBe(words !== null);
     if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
   });

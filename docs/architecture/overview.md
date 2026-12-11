@@ -90,7 +90,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, which also records and takes back what the owner said there is none of, and the facts said in the interview, T203), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup session, states, chapters (`sessions.py`, `states.py`, `chapters.py`: `created → sources → discovery → review → ready`; the stored `chapter` agrees with the state; a chapter move is a compare-and-set that carries questions passed (`onboarding.passed`, forward only) and a requirement opened, read back from `audit_events`; the sources step writes `has_sources`); readiness (`status.py`); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, said to the owner's path, inferred to suggestions (ADR-025); answer panels (T225: the catalog's per-requirement `panel`, the model's `Asked.panel` checked by `panels.py`, stored on the reply row, drawn from `question.py`'s `OpenQuestion.panel`; a panel's answer is plain text through the same path) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
-| snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
+| snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash, never stored (T307). Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
@@ -163,7 +163,11 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 2. It compiles one JSON document with `schema_version`, content hash and size in characters
    (at most 60,000; a token count needs a provider call, ADR-009 note). The same Brain gives the
    same bytes and hash, and publishing it again returns the live version and writes nothing.
-3. It validates required facts and configuration, and checks simulations required for release.
+3. It runs the publish gates (T307, `snapshots/gates.py`: `document`, `critical_facts`, `critical_conflicts`, `handoff`;
+   a gate is a pure check, and the same list feeds the publish screen and the refusal) after taking the lock. The owner's
+   request carries the content hash of the draft she read (`approved_hash`); another hash is refused as `draft_changed`
+   and nothing is written. A failing gate refuses with one detail per gate. Rollback is never gated. Simulations required
+   for release come with T303.
 4. It inserts the immutable snapshot (next version = `max + 1`), inserts or moves the active
    pointer and writes the audit event, all in one transaction. The pointer's foreign key keeps
    it inside its business.

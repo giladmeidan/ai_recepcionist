@@ -72,6 +72,13 @@ A price that disagrees with its own description (a description that says ₪50 u
 An approval or a rejection has no undo: edit or delete the fact, or type it in. Your own edits do have one
 (the "שינויים אחרונים" tab). An operator or a viewer sees all of it, with no buttons.
 
+## Publishing with them waiting (T307)
+
+Some of the sample suggestions disagree with a fact that customers get (a website price that replaces a service's price,
+two Sunday hours, a cancellation policy). While one of those is open, "פרסום" fails "אין סתירה בעובדה קריטית" and names the
+fact, and `make demo-salon` and `make demo-versions` stop at their publish with `critical_conflicts (services.prices)`;
+`make demo` (which only reads) is not affected. Decide the conflict cards in "מוח עסקי" and publishing is open again.
+
 ## Get them back
 
 Run `make demo-proposals` again. A suggestion that is still waiting is not added twice. One the

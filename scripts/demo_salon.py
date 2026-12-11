@@ -131,6 +131,7 @@ from aibos_api.modules.snapshots.service import (
     SnapshotSummary,
     get_live_snapshot,
     publish,
+    publish_view,
     rollback,
 )
 from dotenv import dotenv_values
@@ -493,6 +494,7 @@ async def check_database(factory: SessionFactory) -> None:
 class Counts:
     created: int = 0
     unchanged: int = 0
+    completed: int = 0  # a service of the demo that lacked a field the file now has
 
 
 @dataclass
@@ -516,21 +518,50 @@ async def find_salon(
     return None
 
 
+def completed_service(current: Any, wanted: ServiceData) -> ServiceData | None:
+    """The Brain's service with each field it lacks (null) filled from the demo's own
+    definition of it; None when it lacks nothing the file has, or when the result would
+    not be a valid service. A field that has a value is never touched: the owner's edit
+    stays. A salon made before a field was in the file (T301's price kind) is brought up
+    to it this way."""
+    values = {name: getattr(current, name) for name in ServiceData.model_fields}
+    filled = {
+        name: getattr(wanted, name)
+        for name, value in values.items()
+        if value is None and getattr(wanted, name) is not None
+    }
+    if not filled:
+        return None
+    try:
+        return ServiceData.model_validate({**values, **filled})
+    except ValidationError:
+        return None
+
+
 async def add_missing(
     factory: SessionFactory, user: UserContext, business_id: Any, demo: Demo
 ) -> Counts:
-    """Create the file's entries the Brain does not have. One transaction per entry (a
-    user transaction is short), so a stop leaves whole entries, and the next run
-    carries on. Entries that are there are left as they are, the owner's edits too."""
+    """Create the file's entries the Brain does not have, and fill the empty fields of
+    the file's own services that are there. One transaction per entry (a user
+    transaction is short), so a stop leaves whole entries, and the next run carries on.
+    Entries that are there are left as they are, the owner's edits too: only a field
+    that has no value at all is filled, from the file."""
     async with user_session_scope(factory, user) as session:
-        have = {
-            key_of(e)
-            for e in existing_entries_of(await read_brain(session, business_id))
-        }
+        brain = await read_brain(session, business_id)
+    have = {key_of(e) for e in existing_entries_of(brain)}
     counts = Counts()
     for entry in demo.entries:
         if key_of(entry) in have:
-            counts.unchanged += 1
+            current = fixed = None
+            if isinstance(entry, ServiceData):
+                current = service_of(brain, entry.name)
+                fixed = completed_service(current, entry)
+            if current is None or fixed is None:
+                counts.unchanged += 1
+                continue
+            async with user_session_scope(factory, user) as session:
+                await update_entry(session, business_id, fixed, current.id)
+            counts.completed += 1
             continue
         async with user_session_scope(factory, user) as session:
             await create_entry(session, business_id, entry)
@@ -551,11 +582,18 @@ async def publish_brain(
 ) -> tuple[SnapshotSummary, bool]:
     try:
         async with user_session_scope(factory, user) as session:
-            result = await publish(session, business_id)
+            # What the owner does on the publish screen: read the draft, publish it.
+            shown = await publish_view(session, business_id)
+            result = await publish(session, business_id, shown.draft_hash)
     except PublishRefused as refused:
         raise DemoError(
-            "The salon cannot be published: "
-            + ", ".join(r.value for r in refused.reasons)
+            "The salon cannot be published; these release gates are not passed: "
+            + "; ".join(
+                f"{d.type} ({', '.join(str(i) for i in d.loc[1:])})"
+                if d.loc[1:]
+                else d.type
+                for d in refused.details or []
+            )
         ) from None
     return result.snapshot, result.created
 
@@ -1038,12 +1076,18 @@ async def command_salon(
     if (
         outcome.business_created
         or outcome.counts.created
+        or outcome.counts.completed
         or outcome.published
         or outcome.repaired
     ):
         term.say(
             f"Done. Added {outcome.counts.created} entries "
             f"({outcome.counts.unchanged} were already there)."
+            + (
+                f" Filled in what {outcome.counts.completed} services were missing."
+                if outcome.counts.completed
+                else ""
+            )
         )
     else:
         term.say("Everything was already in place. Nothing was changed.")

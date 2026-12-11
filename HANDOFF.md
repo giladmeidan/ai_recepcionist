@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-11 (T301 merged; T307 finishing).
+`docs/process/gotchas.md`. Last updated: 2026-12-11 (T301 and T307 merged).
 
 ## Where we are
 
@@ -24,20 +24,25 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   `20261210160001`, `20261210170000` are applied to the shared local stack.
 - Earlier: setup UX T223–T225 (2026-12-10), guide `docs/runbooks/setup-agent.md`.
 
+- **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by four gates (document, critical facts, an open critical
+  conflict, a handoff with no "when"); the changes against the live version in owner words; only the draft the owner saw is
+  published (409 `draft_changed`); history and restore. Try it: `make start`, "פרסום" in the sidebar.
+
 ## In flight
 
-- **T307 publish gates** (#129, worktree `../ai_recepcionist-T307`): reviewed, fixes in; left: merge `origin/main` (no rebase),
-  move the handoff gate onto T301's typed rules, the AC10 test, regenerate contracts, verifier, ship.
+- Nothing. The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
+  haircut 85, reply length detailed, upselling on); live is v23. Undo them on "מוח עסקי" before `make demo-versions`.
 - `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.
 
 ## Next
 
-1. Finish T307. 2. T315 (WhatsApp simulated) takes the migration slot, then T303 (Google Calendar; needs the owner's Google project).
+1. T315 (WhatsApp simulated) takes the migration slot, then T303 (Google Calendar; needs the owner's Google project).
 
 ## Waiting on the owner
 
 - **T301 Hebrew drafts** (merged as drafts): the settings and playground strings, the slot choice's weekday, the booking line,
-  "רק הבעלים…", and the lead's promise (BEFORE_PILOT, T309).
+  "רק הבעלים…", and the lead's promise (BEFORE_PILOT, T309). T307's "פרסום" strings (gates, changes, history) and the
+  dashboard's "ready to publish" while a gate may block (T307 U7).
 - **Setup Hebrew drafts** (merged as drafts, owner's call 2026-12-10): the Strings tables in `tasks/T223-sources-first.md`,
   `tasks/T224-chapters.md` (55 under `Setup.chapters.*`) and `tasks/T225-answer-panels.md` (`Setup.answer.*`, `Catalog.policies.*.panel.*`);
   T224's open D1–D4 and `later`'s unnumbered header; which policies get panels (T225 P1).

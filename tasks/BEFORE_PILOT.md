@@ -34,6 +34,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).
 
+- **T307** `ui` · *the first task or owner request that needs them*
+
+  Left out of "פרסום": comparing any two versions ("השוואה"), member names on the history (today "אתם" or nothing), the draft's
+  status in the sidebar, an unpublished-changes banner on "מוח עסקי", a gate on restoring an old version. Gate inputs are read
+  across several statements, not one snapshot (T307 S3).
+
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
 
   A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
@@ -147,11 +153,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   customer text keeps direction overrides and the Unicode tag letters, tool text keeps tag letters and zero-width ones, Brain
   text strips all. (4) A retry after a saved action can write a second row: the booking brief must not take its idempotency key
   from model text
-
-- **Publishing what the owner saw** `security` · *before a second person can edit a business (WS-6)*
-
-  `publish` takes no version of the Brain, so an administrator's edit made after the owner opened the page goes live unseen.
-  Send the hash the owner saw and answer 409 when it differs (with "Stale saves of the Brain")
 
 - **Deleted details in old versions** `security` `owner` · *before real customers or staff details, with retention of chats*
 

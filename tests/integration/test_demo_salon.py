@@ -280,6 +280,58 @@ async def test_demo_salon_puts_back_what_an_interrupted_versions_left_raised(
     assert not again.repaired and not again.published and again.live.version == 3
 
 
+async def test_a_salon_made_before_a_field_was_in_the_file_is_brought_up_to_it(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The salon of T101 had no price kind on "תוספות שיער" (T301 added it to the file):
+    the release gates refused it. `demo-salon` fills what is empty, only in the file's
+    own services, and never an edited value."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    name = "תוספות שיער"
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+
+    async def row(service: str) -> dict[str, Any]:
+        found = demo_salon.service_of(
+            await demo_salon.read_the_brain(sessions, user, business.id), service
+        )
+        return {n: getattr(found, n) for n in ServiceData.model_fields}
+
+    async def edit(service: str, **fields: Any) -> None:
+        brain = await demo_salon.read_the_brain(sessions, user, business.id)
+        entry_id = demo_salon.service_of(brain, service).id
+        async with user_session_scope(sessions, user) as session:
+            await update_entry(
+                session,
+                business.id,
+                ServiceData.model_validate({**await row(service), **fields}),
+                entry_id,
+            )
+
+    # An old salon: no price kind, no description; and an owner's own price and detail.
+    await edit(name, price_kind=None, description=None)
+    mine = "חצי יום"
+    await edit("עיצוב גבות", description=mine, price_amount=Decimal(55))
+    owner_row = await row("עיצוב גבות")
+    stale = await row(name)
+    assert stale["price_kind"] is None
+    with pytest.raises(
+        demo_salon.DemoError, match=r"critical_facts \(services.prices\)"
+    ):
+        await demo_salon.publish_brain(sessions, user, business.id)
+
+    done = await demo_salon.seed_salon(sessions, user, demo)
+    assert done.counts.completed == 1 and done.counts.created == 0
+    assert done.published
+    fixed = await row(name)
+    assert fixed["price_kind"].value == "on_consultation"
+    assert fixed["description"] == demo.service(name).description
+    assert await row("עיצוב גבות") == owner_row  # the owner's edit is not touched
+
+    again = await demo_salon.seed_salon(sessions, user, demo)
+    assert again.counts.completed == 0 and not again.published
+
+
 async def test_demo_salon_leaves_the_owners_own_edit_of_the_service_alone(
     throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:
@@ -357,7 +409,8 @@ async def test_versions_keeps_a_kind_that_has_no_amount_and_a_from_price(
     for kind, amount, start, raised in (
         ("on_consultation", None, "on consultation", "₪140"),  # only a fixed one can
         ("from", Decimal(90), "from ₪90", "from ₪140"),
-        (None, None, "not known", "₪140"),
+        # A service with no price kind at all is not publishable any more (T307: the
+        # critical-facts gate), so "not known" is no case here.
     ):
         await edit_service(
             sessions, user, publish_it=True, price_kind=kind, price_amount=amount
@@ -847,17 +900,31 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
     assert "Already waiting, left as they are: 15" in out
     assert state(throwaway) == after
 
-    # Criterion 12, with the real fifteen open: both commands write nothing, twice, and
-    # a versions run ends with the Brain equal to the live version.
+    # Criterion 12, with the real fifteen open: `make demo` writes nothing, twice.
     for _ in range(2):
         assert not (await run_demo(sessions, user)).unpublished
-        again = await demo_salon.seed_salon(sessions, user, demo)
-        assert not again.repaired and not again.published
     assert state(throwaway) == after and brain_bytes(throwaway) == brain
-    await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+
+    # T307, criterion 10: the fifteen include a website price that replaces the live
+    # one, so a publish is refused and names the gate and the requirement. Nothing is
+    # written, not even for a Brain that is the live version.
+    shown = await demo_salon.live_snapshot(sessions, user, business.id)
+    with pytest.raises(demo_salon.DemoError) as refused:
+        await demo_salon.publish_brain(sessions, user, business.id)
+    assert "critical_conflicts (services.prices)" in str(refused.value)
+    assert state(throwaway) == after and brain_bytes(throwaway) == brain
+    # So does `make demo-salon` (its publish step), though it would create no version.
+    with pytest.raises(demo_salon.DemoError, match="critical_conflicts"):
+        await demo_salon.seed_salon(sessions, user, demo)
+    assert state(throwaway) == after and brain_bytes(throwaway) == brain
+    # `make demo-versions` stops the same way and leaves the salon as it found it.
+    with pytest.raises(demo_salon.DemoError, match="critical_conflicts"):
+        await demo_salon.run_versions(sessions, user, demo, lambda _: None)
     live = await demo_salon.live_snapshot(sessions, user, business.id)
     now = await demo_salon.read_the_brain(sessions, user, business.id)
+    assert live.content_hash == shown.content_hash
     assert demo_salon.brain_hash(business, now) == live.content_hash
+    assert await versions_of(sessions, user) == [1]
     assert throwaway.sql(
         "select count(*) from public.proposals where status = 'proposed'"
     ) == ["15"]

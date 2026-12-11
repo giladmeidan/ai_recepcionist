@@ -4,6 +4,7 @@ import { callApi } from "./support/api";
 import { field, newBusiness } from "./support/details";
 import { he } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
+import { completeCriticalFacts } from "./support/publish";
 import { suggestFacts, type SuggestedFact } from "./support/suggestions";
 
 const t = (key: string, values?: Record<string, string>) => he(`Suggestions.${key}`, values);
@@ -35,8 +36,20 @@ const FACTS: SuggestedFact[] = [
   },
   { ...SITE, kind: "service", fields: price("קיצוץ קצוות", "70.00"), quote: "קיצוץ קצוות – 70 ₪" },
   { ...SITE, kind: "service", fields: price("תספורת פעוטות", "50.00") },
-  { ...SITE, kind: "service", fields: price("קראטין", "550.00"), quote: "קראטין 550" },
-  { ...PRICE_LIST, kind: "service", fields: price("קראטין", "600.00"), quote: "קראטין 600" },
+  // Two sources that disagree about a service, but not about its price (T307: a disagreement about a price blocks the
+  // publish, which `publish.spec.ts` shows; this one is still a conflict card, and the publish below goes through).
+  {
+    ...SITE,
+    kind: "service",
+    fields: { ...price("קראטין", "550.00"), description: "טיפול החלקה" },
+    quote: "קראטין 550",
+  },
+  {
+    ...PRICE_LIST,
+    kind: "service",
+    fields: { ...price("קראטין", "550.00"), description: "טיפול החלקה וחיזוק" },
+    quote: "קראטין 550 – החלקה וחיזוק",
+  },
   { ...SITE, kind: "policy", fields: { topic: "pets", statement: "אפשר להגיע עם כלב קטן." } },
   { ...SITE, kind: "policy", fields: { topic: "deposit", statement: "אין צורך במקדמה." } },
   {
@@ -199,13 +212,16 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await section("policies");
   await expect(facts.filter({ hasText: "אין צורך במקדמה." })).toContainText("salon.example");
 
-  // Published; what waits still waits, also after a reload.
+  // Published, from the screen of its own (T307), once what the gates want besides is there; what waits still waits,
+  // also after a reload.
+  await completeCriticalFacts(page, id);
+  await page.goto(`${webUrl}/businesses/${id}/publish`);
+  await page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") }).check();
+  await page.getByRole("button", { name: he("Publish.action.submit", { version: "1" }) }).click();
+  await expect(main.getByRole("status").filter({ hasText: /./ })).toHaveText(
+    he("Publish.result.done", { version: "1" }),
+  );
   await page.goto(details);
-  await main.getByRole("button", { name: he("Publish.submit") }).click();
-  // Critical facts are missing: the warning first (T203).
-  await main.getByRole("button", { name: he("Publish.warning.anyway") }).click();
-  await expect(main.getByRole("status")).toHaveText(he("Publish.done", { version: "1" }));
-  await page.reload();
   await expect(badge).toContainText("3");
   await expect(rejects).toHaveCount(1);
   const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");

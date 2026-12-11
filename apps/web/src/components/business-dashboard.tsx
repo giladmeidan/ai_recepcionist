@@ -4,6 +4,7 @@ import { Badge, buttonVariants, Card, PageHeader } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { canEdit, ROLE_LABEL_KEY } from "../business/labels";
 import { getPathname } from "../i18n/navigation";
+import { publishPath } from "../business/sections";
 import { setupPath } from "../setup/paths";
 import { isStep, nextStep, setupCard, STEPS, type OnboardingState, type Step } from "../setup/view";
 import { LinkRow } from "./link-row";
@@ -40,10 +41,13 @@ export function BusinessDashboard({
   business,
   setup = null,
   published = null,
+  percent = null,
 }: {
   business: BusinessView;
   setup?: OnboardingState | null;
   published?: boolean | null;
+  // How much of the Brain the readiness has (0 to 100); null when it could not be read.
+  percent?: number | null;
 }) {
   const t = useTranslations("Dashboard");
   const steps = useTranslations("Setup");
@@ -56,8 +60,10 @@ export function BusinessDashboard({
   const linksId = useId();
   const card = setup === null ? null : setupCard(setup, published, canEdit(business.role));
   const progress = setup === null ? null : setupProgress(setup);
-  // At READY with a version published, the setup is done: no "step 5 of 5: ready to publish".
-  const done = setup === "ready" && published === true;
+  // At READY with a version published, the setup is done: no "step 5 of 5: ready to publish". "Done" is said only at
+  // 100%; under it (or not known) the line says how far the Brain is, or nothing.
+  const afterPublish = setup === "ready" && published === true;
+  const done = afterPublish && percent === 100;
   const words = {
     start: { title: "setupTitle", text: "setupText", link: "setupStart" },
     continue: { title: "setupTitle", text: "setupText", link: "setupLink" },
@@ -95,13 +101,17 @@ export function BusinessDashboard({
                 <span className="font-medium text-foreground">
                   {done
                     ? t("setupDone")
-                    : progress.step === 0
-                      ? t("setupNotStarted")
-                      : steps("announce.step", {
-                          step: progress.step,
-                          total: progress.total,
-                          name: steps(`steps.${setup as Step}`),
-                        })}
+                    : afterPublish
+                      ? percent === null
+                        ? null
+                        : t("brainPercent", { percent })
+                      : progress.step === 0
+                        ? t("setupNotStarted")
+                        : steps("announce.step", {
+                            step: progress.step,
+                            total: progress.total,
+                            name: steps(`steps.${setup as Step}`),
+                          })}
                 </span>
                 {progress.next !== null && (
                   <span className="text-muted-foreground">
@@ -119,7 +129,10 @@ export function BusinessDashboard({
             </div>
             {card !== null && (
               <a
-                href={getPathname({ href: setupPath(business.id), locale })}
+                href={getPathname({
+                  href: card === "publish" ? publishPath(business.id) : setupPath(business.id),
+                  locale,
+                })}
                 className={buttonVariants()}
               >
                 {t(words[card].link)}

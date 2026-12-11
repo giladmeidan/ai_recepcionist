@@ -174,13 +174,16 @@ Nothing here reaches customers until step 6's publish.
 ### Step 6 — Publish, and ask her (exit criterion 5)
 
 **Do.**
-1. In the setup, go to פרסום ("ממשיכים" from בדיקה; it lists "מה עוד חסר" first), or use the publish bar at the top of "מוח עסקי". Press "פרסום".
-2. **The warning.** Some critical details are probably still missing. The screen shows "חסרים פרטים חשובים", "המזכירה לא תדע
-   לענות על אלה:" with the list. In the screen review it listed the city (asked, never answered), the phone, lateness and
-   no-shows ("איחורים", "אי הגעה לתור"); yours depends on what you answered. If tone, greeting or handoff are still empty, they are listed apart ("את אלה מגדירים בהגדרות מזכירה:") with a link to that page. "אמרתם שאין:" appears apart, **only if you said at some
-   point that there is none of something** and the agent recorded it; if you did not, there is no such list. Choices: "לפרסם בכל זאת", "להשלמה עם סוכן ההקמה" (goes back to the step that asks the first missing item) or "לא עכשיו".
-   For the demo press "לפרסם בכל זאת". (If services or opening hours are missing altogether, the publish refuses with
-   "אי אפשר לפרסם עדיין" and links to the page that fills them: approve the hours and services of step 4 first.)
+1. Open "פרסום" in the side menu (the setup's ready step and the bar of "מוח עסקי" link there too).
+2. **The gates (T307).** "תנאים לפרסום" lists four conditions. Some critical details are probably still missing: the
+   screen names each, with a link to where it is put right ("לשעות הפעילות", "מוח עסקי", "להגדרות מזכירה", "להשלמה עם סוכן ההקמה").
+   Fill them (the setup agent, or "מוח עסקי", or "הגדרות מזכירה") until all four say "עבר"; nothing can be published before.
+   The fourth ("כללי ההעברה לאדם מוגדרים") passes on the defaults (a person asked for, a complaint: hand over); it fails only if
+   you switch "להעביר שיחה לאדם" off or leave no rule that hands over and no words of your own.
+   "אמרתם שאין:" appears apart, **only if you said at some point that there is none of something** and the agent recorded it.
+   A price on the website that differs from the price list is a conflict and blocks "אין סתירה בעובדה קריטית": decide it in "מוח עסקי" first.
+   Then tick "קראתי את הטיוטה ואני מאשר/ת שהמזכירה תענה לפיה" and press "פרסום גרסה 1". (The demo salon of `make demo-salon` is made through
+   the same gates.)
 3. "גרסה 1 פורסמה. מעכשיו המזכירה עונה לפיה." Open "שיחת ניסיון" in the side menu, and press "שיחה חדשה על גרסה 1".
 4. Ask, as a customer, one line each (a new chat for each):
    - A fact she has: `היי, כמה עולה תספורת נשים?` Expected: ₪120 and about 45 minutes, and the panel "פרטים שהמזכירה השתמשה בהם: 1" opens to the fact (service, name,

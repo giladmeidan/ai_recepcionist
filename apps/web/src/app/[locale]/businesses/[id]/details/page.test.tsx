@@ -31,14 +31,11 @@ vi.mock("../../../../../api/proposals", () => reviewApi);
 const sourcesApi = vi.hoisted(() => ({ readSources: vi.fn() }));
 vi.mock("../../../../../api/sources", () => sourcesApi);
 vi.mock("../../../../../sources/actions", () => ({ readSourcesAction: vi.fn() }));
-const onboardingApi = vi.hoisted(() => ({ readStatus: vi.fn(), readSession: vi.fn() }));
-vi.mock("../../../../../api/onboarding", () => onboardingApi);
 const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useActionState: () => [form.state, "ACTION"],
 }));
-vi.mock("../../../../../business/publish-action", () => ({ publishAction: vi.fn() }));
 vi.mock("../../../../../business/undo-action", () => ({ undoAction: vi.fn() }));
 vi.mock("../../../../../business/suggestion-actions", () => ({ decideAction: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
@@ -124,25 +121,8 @@ beforeEach(() => {
   form.state = { status: "idle" };
   session.requireUser.mockResolvedValue({ claims: { sub: ME }, accessToken: "tok" });
   reviews({});
-  readiness([], []);
   sourcesApi.readSources.mockResolvedValue({ status: "ok", sources: [] });
 });
-
-// How ready the Brain is (T203): what critical requirements are missing, and which were said to be none.
-const readiness = (missing: string[], saidNone: string[]) =>
-  onboardingApi.readStatus.mockResolvedValue({
-    status: "ok",
-    readiness: {
-      percent: 50,
-      done: 17,
-      total: 34,
-      groups: [],
-      missing: [],
-      missing_critical: missing,
-      critical_by_none: saidNone,
-      candidates: [],
-    },
-  });
 
 describe.each(["he", "en"] as const)("the details landing page in %s", (locale) => {
   const m = catalogues[locale];
@@ -184,13 +164,19 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     ["administrator", false, "intro"],
     ["operator", false, "readOnly"],
     ["viewer", false, "readOnly"],
-  ] as const)("%s: publish button %s", async (role, button, line) => {
-    shows(role);
-    const out = await draw(locale);
-    expect(out.includes("<button")).toBe(button);
-    expect(out.includes(m.Publish.ownerOnly)).toBe(!button);
-    expect(out).toContain(esc(m.Details[line]));
-  });
+  ] as const)(
+    "%s: the link to publishing, the owner-only line unless owner (%s)",
+    async (role, owner, line) => {
+      shows(role);
+      const out = await draw(locale);
+      // Publishing is its own screen (T307): this page publishes nothing, so it has no form of its own.
+      expect(out).not.toContain("<form");
+      expect(out).toContain(`href="${details.replace("/details", "/publish")}"`);
+      expect(out).toContain(`>${m.Publish.link}</a>`);
+      expect(out.includes(m.Publish.ownerOnly)).toBe(!owner);
+      expect(out).toContain(esc(m.Details[line]));
+    },
+  );
 
   it.each(["readBrain", "readLiveVersion"] as const)(
     "%s fails: the error state, named after this page, with a retry of it",
@@ -205,61 +191,8 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     },
   );
 
-  it("a refusal says each reason and links to where it is put right", async () => {
-    shows("owner");
-    form.state = {
-      status: "refused",
-      reasons: ["no_services", "no_weekly_hours", "document_too_large"],
-    };
-    const alert = /<div role="alert".*?<\/ul><\/div>/s.exec(await draw(locale))![0];
-    expect([...alert.matchAll(/<li>/g)]).toHaveLength(3);
-    expect([...alert.matchAll(/href="([^"]*)"/g)].map((link) => link[1])).toEqual([
-      `${details}/services`,
-      `${details}/hours`,
-    ]);
-    expect(alert).toContain(esc(m.Publish.reasons.document_too_large));
-  });
-
-  it.each([
-    [{ status: "published", version: 2 }, "status", m.Publish.done.replace("{version}", "2")],
-    [{ status: "unchanged", version: 2 }, "status", m.Publish.unchanged.replace("{version}", "2")],
-    [{ status: "forbidden" }, "alert", m.Publish.ownerOnly],
-    [{ status: "unavailable" }, "alert", m.Publish.errorUnavailable],
-    [{ status: "error" }, "alert", m.Publish.errorGeneric],
-  ])("after %j the %s region says so, and the other is empty", async (state, role, text) => {
-    shows("owner");
-    form.state = state;
-    const regions = [
-      // T221: a status message has the cue's decorative info icon before its words.
-      ...(await draw(locale)).matchAll(
-        /<(?:div|p) role="(alert|status)"[^>]*>(?:<svg aria-hidden="true".*?<\/svg>)?(.*?)<\//g,
-      ),
-    ].map((region) => [region[1], region[2]]);
-    expect(regions).toEqual(
-      ["alert", "status"].map((name) => [name, name === role ? esc(text) : ""]),
-    );
-  });
-
   it("has its own page title", async () => {
     expect(await generateMetadata(params(locale))).toEqual({ title: m.Details.pageTitle });
-  });
-
-  // T203 criterion 13: with critical facts missing the button opens the warning first; with none (or when how ready
-  // the Brain is could not be read) it publishes at once.
-  it.each([
-    ["critical facts missing", () => readiness(["location.phone"], []), false],
-    ["none missing", () => readiness([], ["location.phone"]), true],
-    [
-      "readiness unreadable",
-      () => onboardingApi.readStatus.mockResolvedValue({ status: "error" }),
-      true,
-    ],
-  ] as const)("%s: the publish button submits at once: %s", async (_name, arrange, submits) => {
-    shows("owner");
-    arrange();
-    const button = /<button[^>]*>/.exec(await draw(locale))![0];
-    expect(button.includes('type="submit"')).toBe(submits);
-    expect(button.includes('aria-expanded="false"')).toBe(!submits);
   });
 });
 
@@ -659,11 +592,13 @@ describe("the tabs", () => {
     expect(broken).toContain(`>${d.retry}<`);
   });
 
-  it("the version bar: the live version, and the publish button beside it", async () => {
+  it("the version bar: the live version, and the link to publishing beside it", async () => {
     shows("owner", BRAIN, { version: 3, created_at: "2026-12-03T10:00:00Z" });
-    const bar = /<div data-slot="card"[^>]*role="group".*?<\/form>/s.exec(await draw("en"))![0];
+    const bar = /<div data-slot="card"[^>]*role="group".*?<\/a><\/div><\/div>/s.exec(
+      await draw("en"),
+    )![0];
     expect(bar).toContain('aria-label="Publish"');
     expect(bar).toContain(catalogues.en.Publish.liveVersion.replace("{version}", "3"));
-    expect(bar).toContain(`>${catalogues.en.Publish.submit}<`);
+    expect(bar).toContain(`>${catalogues.en.Publish.link}</a>`);
   });
 });

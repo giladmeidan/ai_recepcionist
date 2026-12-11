@@ -45,7 +45,6 @@ vi.mock("react", async (original) => ({
     false,
   ],
 }));
-vi.mock("../../../../../business/publish-action", () => ({ publishAction: vi.fn() }));
 vi.mock("../../../../../business/undo-action", () => ({ undoAction: vi.fn() }));
 vi.mock("../../../../../business/details-actions", () => ({
   saveDetailsAction: vi.fn(),

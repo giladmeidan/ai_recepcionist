@@ -4,18 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import type { RefusalKind } from "../chat/failure";
-import { receptionistPath } from "../business/sections";
+import { publishPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import type { UndoProblem } from "../business/undo-action";
-import {
-  publishWarning,
-  settingsAnchor,
-  type OnboardingSession,
-  type OnboardingStatus,
-} from "../setup/view";
+import { settingsAnchor, type OnboardingSession, type OnboardingStatus } from "../setup/view";
 import type { Refused } from "../setup/state";
 import type { Chapter } from "../setup/chapters";
-import { PublishForm } from "./publish-form";
 import { ReadyMissing } from "./setup-parts";
 
 // The setup screen's smaller parts (T224, split from `setup-screen.tsx`): one undo of what an answer recorded, what a
@@ -203,9 +197,15 @@ export function ChapterNote({
           </Card>
           <Card className="text-sm">
             {publishes ? (
-              <PublishForm businessId={businessId} warning={publishWarning(readiness)}>
-                <p className="min-w-0 flex-1">{t("ready")}</p>
-              </PublishForm>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="min-w-0 flex-1 basis-80">{t("ready")}</p>
+                <a
+                  href={getPathname({ href: publishPath(businessId), locale })}
+                  className={buttonVariants()}
+                >
+                  {publish("link")}
+                </a>
+              </div>
             ) : (
               <p>
                 {t("ready")} {publish("ownerOnly")}

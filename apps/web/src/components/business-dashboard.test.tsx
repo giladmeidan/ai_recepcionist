@@ -52,12 +52,23 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
 
   // T218 review (code #5, UX #6): published at READY is a finished setup, not "ready to publish".
   it("ready and published: the setup is complete, with a full bar and no step line", () => {
-    const out = draw({ setup: "ready", published: true });
+    const out = draw({ setup: "ready", published: true, percent: 100 });
     expect(out).toContain(`>${esc(m.Dashboard.setupDone)}</span>`);
     expect(bar(out)).toBe("100%");
     expect(out).not.toContain(esc(stepOf(4, m.Setup.steps.ready)));
     expect(out).not.toContain(esc(m.Dashboard.setupNext.split("{")[0]!));
   });
+
+  // T307: "complete" is for a Brain that is, not for a version that was published once.
+  it.each([72, null] as const)(
+    "ready and published with the Brain at %s%%: never says the setup is complete",
+    (percent) => {
+      const out = draw({ setup: "ready", published: true, percent });
+      expect(out).not.toContain(esc(m.Dashboard.setupDone));
+      if (percent === null) expect(out).not.toContain(esc(m.Dashboard.brainPercent.split("{")[0]!));
+      else expect(out).toContain(esc(m.Dashboard.brainPercent.replace("{percent}", "72")));
+    },
+  );
 
   it.each([false, null] as const)(
     "ready, published %s: still step 4 of 4, not complete",

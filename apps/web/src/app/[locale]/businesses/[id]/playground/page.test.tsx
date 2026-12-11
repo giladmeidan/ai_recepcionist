@@ -79,7 +79,7 @@ beforeEach(() => {
 
 describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
   const m = catalogues[locale].Playground;
-  const details = `${locale === "he" ? "" : "/en"}/businesses/${ID}/details`;
+  const publish = `${locale === "he" ? "" : "/en"}/businesses/${ID}/publish`;
 
   it("with no chat in the address: the picker (the live version first selected, others listed), the button, and the empty state", async () => {
     const out = await draw(locale);
@@ -145,11 +145,11 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(out.match(/<div role="status" class="sr-only"><\/div>/g)).toHaveLength(2);
   });
 
-  it("never published: says what to do and links to where the publish button is, and has no picker", async () => {
+  it("never published: says what to do and links to the publish screen, and has no picker", async () => {
     api.readVersions.mockResolvedValue({ ...VERSIONS, versions: [] });
     const out = await draw(locale);
     expect(out).toContain(m.neverPublished);
-    expect(out).toContain(`href="${details}"`);
+    expect(out).toContain(`href="${publish}"`);
     expect(out).not.toContain("<select");
     expect(out).not.toContain("<textarea");
   });

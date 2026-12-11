@@ -17,7 +17,7 @@ def made(count: int, live: int) -> list[SnapshotSummary]:
             schema_version=1,
             content_hash="h" * 64,
             size_chars=10,
-            published_by=uuid.uuid4(),
+            published_by_you=False,
             created_at=START + timedelta(days=v),
             is_live=v == live,
         )

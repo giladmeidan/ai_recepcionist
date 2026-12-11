@@ -105,7 +105,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 4   | Receptionist settings: tone, permissions, skills, languages, handoff rules     | [Config](screens/Config.dc.html)             | brain preferences, policy | T211 builds the part that exists today at `/businesses/<id>/receptionist` (below, "The receptionist settings screen as built"); the rest is later                                                                                                                                                                                                                                                                                                                                                                           |
 | 5   | Integrations: calendar, phone line, health checks                              | [Integrations](screens/Integrations.dc.html) | integrations              | Phase 3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 6   | Simulation: scenarios, transcript with tool calls, checks, fix proposal        | [Simulation](screens/Simulation.dc.html)     | simulation                | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest                                                                                                                                                      |
-| 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (T101 builds the publish and rollback services and the version data it shows; T102 adds the plain publish button)                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (built: see "Publish as built"; T101 built the services and the version data it shows; T102 had the plain button)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046 (dashboard), later phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 9   | Call detail: call list, transcript with actions, outcome, metadata             | [Calls](screens/Calls.dc.html)               | conversations             | Phase 3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -184,11 +184,44 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
 - **The ready step (T223):** "מה עוד חסר" (the critical first), each item with its fix: "להשלמה עם סוכן ההקמה" for what the agent asks,
   "מוח עסקי" for what waits there, "הגדרות מזכירה" (at the field's card) for tone, greeting and handoff; then the settings card
   and the publish button. No design draws the list; the owner reviews the look.
-- **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
-  lists the critical requirements still missing, apart the three the receptionist's settings hold (with "להגדרות מזכירה"), and apart what the owner said there is none of, with "לפרסם בכל זאת",
-  "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
-  moves the setup back to the step that asks the first critical item still missing (from מוכן לפרסום), and opens
-  the setup screen there.
+- **The publish warning is gone (T307).** The publish button no longer opens a box; the publish is its own screen,
+  "פרסום", described next.
+
+## Publish as built (T307)
+
+"פרסום" (`/businesses/<id>/publish`, the last item of the setup group of the sidebar, after "שיחת ניסיון") is design row 7 with
+what the server holds built: gates, the changes since the live version, the history with a restore. Not built, on
+purpose: an approval flow with a second person, a scheduled publish, a "send for review" state, a diff of the whole
+document (the table shows the fields that differ).
+
+- **Top to bottom:** the title and the line "שום שינוי לא מגיע ללקוחות עד שאתם מאשרים במפורש."; the live bar (version, "חיה",
+  when, "הטיוטה תהיה גרסה N", or "עוד לא פורסמה גרסה"); "תנאים לפרסום" (one row per gate: its title, "עבר" or "לא עבר",
+  and when it fails what is missing, with a link to where it is put right); "מה משתנה מגרסה N" (or "מה יפורסם" for the
+  first version); "היסטוריית גרסאות"; and the publish card.
+- **The four gates** (the server decides; the screen only shows): "המסמך שהמזכירה תענה ממנו תקין", "כל העובדות הקריטיות מולאו",
+  "אין סתירה בעובדה קריטית" and "כללי ההעברה לאדם מוגדרים". A critical fact the owner said there is none of passes and is
+  listed apart under "אמרתם שאין:". A conflict about a critical fact (a price, hours, a policy) fails the third gate and
+  names it; a conflict about anything else does not. The fourth gate reads the receptionist's typed configuration (T301,
+  ADR-030): handing over is on, and there is a "when" to do it, a typed rule that hands over or the owner's own words. The
+  defaults (a person asked for, a complaint) hand over, so it passes until the owner switches handing over off or leaves
+  only rules that take a message. Its two items, "ההעברה של שיחה לאדם כבויה" and "לא נקבע מתי להעביר שיחה לאדם", link to the
+  settings card (`#receptionist-permissions`, `#receptionist-rules`).
+- **The changes table:** kind (נוסף, שונה, הוסר), the item (section and name), the field, before and after. The
+  receptionist's configuration (schema version 2) is worded as its own screen words it: section "מה המזכירה רשאית לעשות",
+  the switch labels with "פעיל / כבוי" ("תמיד פעיל" for the message), each handoff rule by its case and its action, "כרגיל /
+  הודעה בלבד"; the strings are `Receptionist.configuration.*`. A version published before it has none, so the first
+  publish after T301 lists all of it as added. Raw values the catalog has no label for show as they are. At 390 px the table scrolls inside its card; the page never does.
+- **The publish card:** a checkbox "קראתי את השינויים ואני מאשר/ת שהמזכירה תענה לפיהם" (the first version: "קראתי את הטיוטה ..."),
+  then "פרסום גרסה N". The button waits for the gates, for something to change, and for the box. The box belongs to
+  the draft and the live version it was ticked on: a draft that changed, or a restore, and the box is empty again; and
+  any answer empties it. A draft that changed since the page was read is refused ("הטיוטה השתנתה ...") and shown again.
+- **The history:** version, "חיה" or "לא חיה", when, and "אתם" or "חבר צוות אחר". The owner gets "שחזור" on every version
+  but the live one; it opens a dialog ("לשחזר את גרסה N?") that Escape and the backdrop cannot close while it runs.
+  Restoring copies nothing: the pointer moves, and the next version is still numbered after the highest. A reader of
+  the business sees the table and no control.
+- **Elsewhere:** the version bar of "מוח עסקי" and the setup's ready step link here instead of publishing; the dashboard
+  says "המוח העסקי מלא ב-N%" until the setup is complete, and "ההקמה הושלמה" only at 100%.
+- Screenshots: `tasks/evidence/T307/` (he at 390 and 1280 px, en at 1280 px, a failing gate, the changes, the restore dialog).
 
 ## The receptionist settings screen as built (T211)
 

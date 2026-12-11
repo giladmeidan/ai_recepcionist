@@ -1,7 +1,7 @@
 import "server-only";
 import type { components } from "@aibos/api-contracts";
 import { UUID_PATTERN } from "../business/id";
-import { isRecord, logShape, read, send, type ReadFailure, type WriteFailure } from "./call";
+import { isRecord, read, send, type ReadFailure, type WriteFailure } from "./call";
 import type { Options } from "./request";
 
 // The Business Brain and its published versions. Types come from the generated contract; the guards
@@ -12,7 +12,6 @@ export type Brain = Required<Schemas["BrainView"]>;
 // Of a version the screens show its number and when it was published, and nothing else of it leaves
 // the server.
 export type LiveVersion = Pick<Schemas["SnapshotSummary"], "version" | "created_at">;
-export type PublishRefusal = "no_services" | "no_weekly_hours" | "document_too_large";
 
 // The lists, whose entries are added, replaced and deleted one by one, and the sections that are saved
 // whole. The keys are the API's own path segments.
@@ -43,19 +42,6 @@ export type BrainWrite =
     }[keyof SectionBodies];
 
 export type SaveResult = { status: "ok" } | WriteFailure;
-export type PublishResult =
-  // `created` is false when nothing changed since `version` was published.
-  | { status: "ok"; created: boolean; version: number }
-  // 409: the Brain cannot be published as it is. Never empty.
-  | { status: "refused"; reasons: PublishRefusal[] }
-  | WriteFailure;
-
-const REFUSALS = {
-  no_services: true,
-  no_weekly_hours: true,
-  document_too_large: true,
-} satisfies Record<PublishRefusal, true>;
-
 function toBrain(value: unknown, businessId: string): Brain | null {
   if (!isRecord(value) || value.business_id !== businessId) return null;
   const { services, employees, faqs, hours, policies } = value;
@@ -136,29 +122,4 @@ export async function saveBrain(
   const result = await send(write.method, route, accessToken, options, expected, body);
   if (result.status === "ok") return { status: "ok" };
   return result.status === "refused" ? { status: "error" } : result;
-}
-
-// Publishes the Brain as it is now.
-export async function publishBrain(
-  accessToken: string,
-  businessId: string,
-  options: Options = {},
-): Promise<PublishResult> {
-  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
-  const route = `/v1/businesses/${businessId}/snapshots`;
-  const result = await send("POST", route, accessToken, options, 200);
-  if (result.status === "refused") {
-    const reasons = (Object.keys(REFUSALS) as PublishRefusal[]).filter((reason) =>
-      result.types.includes(reason),
-    );
-    return reasons.length > 0 ? { status: "refused", reasons } : { status: "error" };
-  }
-  if (result.status !== "ok") return result;
-  const answer = isRecord(result.body) ? result.body : {};
-  const snapshot = toLiveVersion(answer.snapshot);
-  if (snapshot && typeof answer.created === "boolean") {
-    return { status: "ok", created: answer.created, version: snapshot.version };
-  }
-  logShape("POST", route, 200);
-  return { status: "error" };
 }

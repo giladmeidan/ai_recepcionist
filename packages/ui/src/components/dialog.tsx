@@ -136,6 +136,7 @@ function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   tone = "primary",
+  focusCancel = false,
   loading = false,
   children,
 }: {
@@ -147,6 +148,8 @@ function ConfirmDialog({
   confirmLabel: React.ReactNode;
   cancelLabel: React.ReactNode;
   tone?: "primary" | "destructive";
+  // The focus starts on cancel without the destructive colours (an action that is safe to undo but costs a step).
+  focusCancel?: boolean;
   // The confirmed action runs: the confirm button spins and cannot be pressed twice.
   loading?: boolean;
   children?: React.ReactNode;
@@ -165,7 +168,7 @@ function ConfirmDialog({
             variant="secondary"
             onClick={onCancel}
             disabled={loading}
-            data-autofocus={tone === "destructive" ? "" : undefined}
+            data-autofocus={tone === "destructive" || focusCancel ? "" : undefined}
           >
             {cancelLabel}
           </Button>

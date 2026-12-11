@@ -1,0 +1,171 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { Badge, buttonVariants, Card } from "@aibos/ui";
+import type { Gate, GateId } from "../api/snapshots";
+import { detailsPath, receptionistPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
+import { setupPath } from "../setup/paths";
+import { useCatalog } from "./setup-parts";
+
+// The conditions to publish (T307), as the server computes them (`snapshots/gates.py`): each is passed or not, a
+// failing one names what stops it and links to where it is put right. The screen decides nothing here; it words
+// the codes the API sends. A code it does not know is "an item this screen does not know", never the raw id.
+
+const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
+const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
+// Where each is put right on "הגדרות מזכירה" (T301's cards): the switch, or the rules.
+const HANDOFF_ANCHOR = {
+  handoff_off: "receptionist-permissions",
+  no_handoff_rule: "receptionist-rules",
+};
+
+// The first few, then "and N more" (the setup panel's way): a draft that lacks a dozen facts is not a screen of bullets.
+const SHOWN = 8;
+
+function Items({ names }: { names: string[] }) {
+  const t = useTranslations("Publish.gates");
+  return (
+    <ul className="mt-1 list-disc ps-5">
+      {names.slice(0, SHOWN).map((name, index) => (
+        <li key={`${index}-${name}`}>{name}</li>
+      ))}
+      {names.length > SHOWN && (
+        <li className="list-none text-muted-foreground">
+          {t("more", { count: names.length - SHOWN })}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+// What a gate's items are called: the catalog's label of a requirement, the document's own sentences for its codes
+// (the document's and the handoff's).
+function useItemNames(gate: GateId) {
+  const t = useTranslations("Publish.gates");
+  const catalog = useCatalog();
+  return (items: readonly string[]): string[] =>
+    items.map((item) => {
+      if (gate === "document") {
+        const code = DOCUMENT_CODES.find((known) => known === item);
+        return code ? t(`document.${code}`) : t("unknownItem");
+      }
+      if (gate === "handoff") {
+        const code = HANDOFF_CODES.find((known) => known === item);
+        return code ? t(`handoff.items.${code}`) : t("unknownItem");
+      }
+      return catalog(item, "label") ?? t("unknownItem");
+    });
+}
+
+function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
+  const t = useTranslations("Publish.gates");
+  const locale = useLocale();
+  const names = useItemNames(gate.id)(gate.items);
+  const apart = useItemNames(gate.id)(gate.apart ?? []);
+  const href = (path: string) => getPathname({ href: path, locale });
+  const fixes: { label: string; href: string }[] = [];
+  if (!gate.passed) {
+    switch (gate.id) {
+      case "document":
+        if (gate.items.includes("no_services")) {
+          fixes.push({
+            label: t("document.toServices"),
+            href: href(detailsPath(businessId, "services")),
+          });
+        }
+        if (gate.items.includes("no_weekly_hours")) {
+          fixes.push({
+            label: t("document.toHours"),
+            href: href(detailsPath(businessId, "hours")),
+          });
+        }
+        if (gate.items.includes("document_too_large")) {
+          fixes.push({
+            label: t("document.toDetails"),
+            href: href(detailsPath(businessId)),
+          });
+        }
+        break;
+      case "critical_facts":
+        fixes.push(
+          { label: t("critical_facts.toSetup"), href: href(setupPath(businessId)) },
+          { label: t("critical_facts.toDetails"), href: href(detailsPath(businessId)) },
+        );
+        break;
+      case "critical_conflicts":
+        fixes.push({
+          label: t("critical_conflicts.toSuggestions"),
+          href: href(detailsPath(businessId)),
+        });
+        break;
+      case "handoff": {
+        const first = HANDOFF_CODES.find((known) => known === gate.items[0]);
+        const anchor = first ? HANDOFF_ANCHOR[first] : null;
+        fixes.push({
+          label: t("handoff.toSettings"),
+          href: href(receptionistPath(businessId)) + (anchor ? `#${anchor}` : ""),
+        });
+        break;
+      }
+    }
+  }
+  return (
+    <li
+      data-gate={gate.id}
+      data-passed={gate.passed}
+      className="flex flex-col gap-2 border-t px-5 py-4 first:border-t-0"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="min-w-0 text-sm font-medium text-foreground">{t(`${gate.id}.title`)}</h3>
+        {/* The words say it, not the colour alone. */}
+        <Badge tone={gate.passed ? "success" : "danger"} check={gate.passed}>
+          {gate.passed ? t("passed") : t("failed")}
+        </Badge>
+      </div>
+      {!gate.passed && gate.id !== "document" && (
+        <p className="text-sm text-muted-foreground">{t(`${gate.id}.hint`)}</p>
+      )}
+      {!gate.passed && names.length > 0 && <Items names={names} />}
+      {apart.length > 0 && (
+        <div className="text-sm text-muted-foreground">
+          <p>{t("apartTitle")}</p>
+          <Items names={apart} />
+        </div>
+      )}
+      {fixes.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {fixes.map((fix) => (
+            <a key={fix.href} href={fix.href} className={buttonVariants({ variant: "secondary" })}>
+              {fix.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function PublishGates({ gates, businessId }: { gates: Gate[]; businessId: string }) {
+  const t = useTranslations("Publish.gates");
+  const passed = gates.filter((gate) => gate.passed).length;
+  return (
+    <section aria-labelledby="publish-gates">
+      <Card className="p-0">
+        <div className="px-5 pt-4.5 pb-3.5">
+          <h2 id="publish-gates" className="text-h3">
+            {t("title")}
+          </h2>
+          <p className="text-small text-muted-foreground">
+            {t("summary", { passed, total: gates.length })}
+          </p>
+        </div>
+        <ul className="border-t">
+          {gates.map((gate) => (
+            <GateRow key={gate.id} gate={gate} businessId={businessId} />
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}

@@ -68,7 +68,6 @@ vi.mock("../setup/actions", () => ({
   undoRecordedAction: vi.fn(),
 }));
 vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
-vi.mock("../business/publish-action", () => ({ publishAction: vi.fn() }));
 vi.mock("../chat/flow", async (original) => ({
   ...(await original<typeof import("../chat/flow")>()),
   followChat: vi.fn(),

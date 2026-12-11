@@ -13,13 +13,12 @@ import {
 import { canEdit, canPublish } from "../business/labels";
 import { lineCount } from "../business/suggestions";
 import type { Review } from "../business/load";
-import { detailsPath, type Section } from "../business/sections";
+import { detailsPath, publishPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { prefillAddress, type SourceView } from "../sources/view";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
-import { PublishForm, type PublishWarning } from "./publish-form";
 import { SourcesPanel } from "./sources-panel";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
@@ -29,17 +28,10 @@ import { WaitingSuggestions } from "./waiting-suggestions";
 // knows, the last changes. One tab is drawn at a time; each is an address of its own (`business/details-view.ts`).
 
 // The live version, with the owner's publish button or who may press it.
-function VersionBar({
-  business,
-  live,
-  warning,
-}: {
-  business: BusinessView;
-  live: LiveVersion | null;
-  warning: PublishWarning;
-}) {
+function VersionBar({ business, live }: { business: BusinessView; live: LiveVersion | null }) {
   const t = useTranslations("Publish");
   const format = useFormatter();
+  const locale = useLocale();
   const owner = canPublish(business.role);
   const status = (
     <div className="min-w-0">
@@ -67,15 +59,18 @@ function VersionBar({
       {!owner && <p className="text-small text-muted-foreground">{t("ownerOnly")}</p>}
     </div>
   );
+  // Publishing is its own screen (T307): this only leads to it. A reader may look at it too.
   return (
     <Card role="group" aria-label={t("title")} className="w-full px-4 py-3 sm:w-auto sm:max-w-md">
-      {owner ? (
-        <PublishForm businessId={business.id} warning={warning}>
-          {status}
-        </PublishForm>
-      ) : (
-        status
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        {status}
+        <a
+          href={getPathname({ href: publishPath(business.id), locale })}
+          className={buttonVariants({ variant: owner ? "default" : "secondary" })}
+        >
+          {t("link")}
+        </a>
+      </div>
     </Card>
   );
 }
@@ -172,7 +167,6 @@ export function DetailsOverview({
   view,
   section,
   sources = null,
-  warning = null,
 }: {
   business: BusinessView;
   brain: Brain;
@@ -186,8 +180,6 @@ export function DetailsOverview({
   section: Section;
   // The uploaded documents, read only for their tab (T206); null: not read, or could not be.
   sources?: SourceView[] | null;
-  // What the publish button warns about first (T203); null: it publishes at once.
-  warning?: PublishWarning;
 }) {
   const t = useTranslations("Details");
   const locale = useLocale();
@@ -215,7 +207,7 @@ export function DetailsOverview({
           description={edits ? t("intro") : t("readOnly")}
           className="min-w-0 flex-[1_1_20rem]"
         />
-        <VersionBar business={business} live={live} warning={warning} />
+        <VersionBar business={business} live={live} />
       </div>
       <DraftBanner live={live} />
       <Stats page={page} stats={stats} />

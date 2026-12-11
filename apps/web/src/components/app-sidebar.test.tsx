@@ -11,17 +11,15 @@ vi.mock("next/navigation", async (original) =>
 const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 
 // The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled. ("סוכן הקמה" has
-// one since T203, "הגדרות מזכירה" since T211.)
+// one since T203, "הגדרות מזכירה" since T211, "פרסום" since T307.)
 const OUT_OF_SCOPE = [
   "שיחות",
   "חיבורים",
   "סימולציה",
-  "פרסום",
   "המזכירה פעילה",
   "Calls",
   "Integrations",
   "Simulation",
-  "Publish",
 ];
 
 describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
@@ -58,6 +56,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       m.Sidebar.receptionist,
       `href="${prefix}/businesses/${ID}/playground"`,
       m.Sidebar.playground,
+      `href="${prefix}/businesses/${ID}/publish"`,
+      m.Sidebar.publish,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
       `href="${prefix}/account"`,
@@ -99,6 +99,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     [`/playground/conversations/${ID}/messages`, "/playground"],
     ["/detailsx", ""],
     ["/playgroundx", ""],
+    ["/publish", "/publish"],
+    ["/publishx", ""],
     ["/setup", "/setup"],
     [`/setup/messages`, "/setup"],
     ["/something-else", ""],
@@ -150,7 +152,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     ];
     expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
     // The daily group has the overview; the setup group has the setup agent, the details, the receptionist's settings and the playground.
-    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 4]);
+    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 5]);
     const last = groups.at(-1)!;
     expect(out.slice(last.index + last[0].length)).toMatch(
       new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),

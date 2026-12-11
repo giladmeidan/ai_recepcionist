@@ -209,22 +209,6 @@ export function sourcesAnswer(
   return sources === null ? null : sources.some(countsAsSource);
 }
 
-// What the publish warning lists (decision 10, D6): the critical requirements still missing that the agent asks, apart
-// the ones set on the receptionist's screen (`settings`, T223), and apart the critical ones done only because the
-// owner said there is none. No warning when nothing critical is missing.
-export type PublishWarning = { missing: string[]; settings: string[]; saidNone: string[] };
-
-export function publishWarning(
-  status: Pick<OnboardingStatus, "missing_critical" | "critical_by_none"> | null,
-): PublishWarning | null {
-  if (status === null || status.missing_critical.length === 0) return null;
-  return {
-    missing: status.missing_critical.filter((id) => !isSettings(id)),
-    settings: status.missing_critical.filter(isSettings),
-    saidNone: status.critical_by_none,
-  };
-}
-
 // What the chat shows, in time order (T207): the owner's turns, and between them an agent bubble for each source that
 // ended, a file or a website, done or failed (ADR-025 decision 6: worded by code from the row, never by a model). A
 // bubble comes where its source ended: before the first turn that ended after it, else after the last. A turn has the

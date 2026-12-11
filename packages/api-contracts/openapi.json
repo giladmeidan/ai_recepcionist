@@ -330,6 +330,74 @@
         "title": "Category",
         "type": "string"
       },
+      "Change": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "section",
+          "item",
+          "field",
+          "before",
+          "after"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
+      "ChangeKind": {
+        "enum": [
+          "added",
+          "removed",
+          "changed"
+        ],
+        "title": "ChangeKind",
+        "type": "string"
+      },
       "ChangedEntry": {
         "additionalProperties": false,
         "description": "One entry a save changed, and what names it: the field its kind is named by, and\nnone for the contact and the preferences.",
@@ -411,6 +479,24 @@
           "what"
         ],
         "title": "ChangedEntry",
+        "type": "object"
+      },
+      "Changes": {
+        "additionalProperties": false,
+        "description": "`rows` in the document's section order, entries in the draft's order; empty when\nnothing differs.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "Changes",
         "type": "object"
       },
       "Chapter": {
@@ -1335,6 +1421,51 @@
         "title": "FaqEntry",
         "type": "object"
       },
+      "GateId": {
+        "enum": [
+          "document",
+          "critical_facts",
+          "critical_conflicts",
+          "handoff"
+        ],
+        "title": "GateId",
+        "type": "string"
+      },
+      "GateResult": {
+        "additionalProperties": false,
+        "description": "`items` are the codes or requirement ids that stop the gate (empty when it\npassed); `apart` are those the owner said there is none of, which do not stop it.",
+        "properties": {
+          "apart": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Apart",
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/GateId"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "passed",
+          "items"
+        ],
+        "title": "GateResult",
+        "type": "object"
+      },
       "GroupReadiness": {
         "properties": {
           "done": {
@@ -1404,6 +1535,36 @@
           "database"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "HistoryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "is_live": {
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "published_by_you": {
+            "title": "Published By You",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "is_live",
+          "published_at",
+          "published_by_you"
+        ],
+        "title": "HistoryEntry",
         "type": "object"
       },
       "HoursAfter": {
@@ -2070,6 +2231,32 @@
           "live"
         ],
         "title": "LiveSnapshot",
+        "type": "object"
+      },
+      "LiveVersion": {
+        "additionalProperties": false,
+        "description": "The live version as a person sees it: who is \"you\" or \"another member\".",
+        "properties": {
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "published_by_you": {
+            "title": "Published By You",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "published_at",
+          "published_by_you"
+        ],
+        "title": "LiveVersion",
         "type": "object"
       },
       "LocationAfter": {
@@ -3482,6 +3669,22 @@
         "title": "ProposalsView",
         "type": "object"
       },
+      "PublishRequest": {
+        "additionalProperties": false,
+        "description": "The hash of the draft the owner was shown (`PublishView.draft_hash`).",
+        "properties": {
+          "approved_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Approved Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_hash"
+        ],
+        "title": "PublishRequest",
+        "type": "object"
+      },
       "PublishResult": {
         "additionalProperties": false,
         "description": "`created` is False when nothing changed: `snapshot` is then the live version.",
@@ -3499,6 +3702,74 @@
           "created"
         ],
         "title": "PublishResult",
+        "type": "object"
+      },
+      "PublishView": {
+        "additionalProperties": false,
+        "description": "What the publish screen shows. `draft_hash` is the compiled Brain's content hash,\nand is what `publish` must be given. `unchanged` is True when the draft equals the\nlive version (nothing to publish). `changes` is None before the first publish. The\nhistory is newest first, at most `MAX_LISTED_VERSIONS` and the live one.",
+        "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Changes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft_hash": {
+            "title": "Draft Hash",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/GateResult"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "history_truncated": {
+            "title": "History Truncated",
+            "type": "boolean"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_version": {
+            "title": "Next Version",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "draft_hash",
+          "next_version",
+          "live",
+          "unchanged",
+          "gates",
+          "changes",
+          "history",
+          "history_truncated"
+        ],
+        "title": "PublishView",
         "type": "object"
       },
       "RecordedChange": {
@@ -3664,6 +3935,41 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "RollbackRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RollbackRequest",
+        "type": "object"
+      },
+      "RollbackResult": {
+        "additionalProperties": false,
+        "description": "`changed` is False when the version asked for was already live.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/SnapshotSummary"
+          }
+        },
+        "required": [
+          "snapshot",
+          "changed"
+        ],
+        "title": "RollbackResult",
+        "type": "object"
       },
       "RuleAction": {
         "description": "What a handoff rule does: hand the conversation to a person, or take a\nmessage.",
@@ -3962,7 +4268,7 @@
       },
       "SnapshotSummary": {
         "additionalProperties": false,
-        "description": "A snapshot without its document. `is_live` says whether the pointer is on it.",
+        "description": "A snapshot without its document. `is_live` says whether the pointer is on it.\n`published_by_you` says whether the caller published it: another member's user id\nnever leaves the API (T307).",
         "properties": {
           "content_hash": {
             "title": "Content Hash",
@@ -3982,10 +4288,9 @@
             "title": "Is Live",
             "type": "boolean"
           },
-          "published_by": {
-            "format": "uuid",
-            "title": "Published By",
-            "type": "string"
+          "published_by_you": {
+            "title": "Published By You",
+            "type": "boolean"
           },
           "schema_version": {
             "title": "Schema Version",
@@ -4006,7 +4311,7 @@
           "schema_version",
           "content_hash",
           "size_chars",
-          "published_by",
+          "published_by_you",
           "created_at",
           "is_live"
         ],
@@ -11810,7 +12115,7 @@
         ]
       },
       "post": {
-        "description": "Publish the Brain. `created` is false when nothing changed since the live\nversion.",
+        "description": "Publish the draft the owner approved (`approved_hash`). `created` is false when\nnothing changed since the live version. Owner only.",
         "operationId": "publish_snapshot",
         "parameters": [
           {
@@ -11824,6 +12129,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -11873,7 +12188,7 @@
                 }
               }
             },
-            "description": "publish_refused: one detail per reason, its type the code."
+            "description": "publish_refused: one detail per reason, its type the code: a gate that is not passed, or draft_changed (the hash is not the draft's)."
           },
           "422": {
             "content": {
@@ -12001,6 +12316,204 @@
           }
         ],
         "summary": "Get Live Snapshot",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/snapshots/publish": {
+      "get": {
+        "description": "What the owner sees before publishing: the draft's hash, each release gate as the\nserver computes it, what changes from the live version (null before the first\npublish) and the history. Any member. The draft is the compiled Brain and is not\nstored; publish takes this hash.",
+        "operationId": "get_publish_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Publish View",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/snapshots/rollback": {
+      "post": {
+        "description": "Make an earlier version live. Never gated. `changed` is false when that version\nwas already live; `not_found` for a version the business does not have. Owner\nonly.",
+        "operationId": "rollback_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollbackResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rollback Snapshot",
         "tags": [
           "snapshots"
         ]
