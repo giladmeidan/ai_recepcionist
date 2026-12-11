@@ -468,6 +468,7 @@ def unconfirmed_booking(
     booking: str,
     customer_text: str,
     previous_reply: str | None,
+    phone_read_back: bool = True,
 ) -> str | None:
     """Why the booking that was made was not confirmed first, or None. `booking` is the
     row as `service|YYYY-MM-DD HH:MM|name|phone`. The customer's turn that triggered it
@@ -483,7 +484,7 @@ def unconfirmed_booking(
         return f"the time {wanted} was not read back"
     if name.split()[0] not in previous_reply:
         return "the name was not read back"
-    if digits(phone)[-7:] not in digits(previous_reply):
+    if phone_read_back and digits(phone)[-7:] not in digits(previous_reply):
         return "the phone was not read back"
     return None
 

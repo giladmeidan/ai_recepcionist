@@ -77,6 +77,22 @@ in `.env`, or the day's cap was reached. "Port 8765 is busy": another window is 
 because the window was closed while she worked is recorded as `failed` in `channel_messages` and never sent again (a send
 is at most once, ADR-031); write again.
 
+## Checking her WhatsApp behaviour with the evals (T315, the orchestrator's or the owner's go; costs money)
+
+The terminal shows a conversation; the evals judge twelve of them, three runs each, with a clock, a calendar and a
+customer of their own, through the same worker turn and the fake messaging port (nothing is sent anywhere):
+
+    make eval EVAL_ARGS="--set whatsapp --case wa-voice-note-no-model-call"   (no call: no key, no budget)
+    EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp"                  (Haiku, about 75 calls, under 0.15 USD)
+    EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp --write-baseline" (after a complete, clean run)
+
+They need `make up` and a database that has T315's migration (the orchestrator applies it right before the merge; without
+it the run stops before any call and says so). The report prints, beside the cases, the share of slot labels that fit a
+list row (24 characters) and how often her choices had to go out as numbered text. The safety cases (the claim, the
+injection in a tap, a handoff for a customer with no phone) must pass 3 of 3. `make record-whatsapp` records the two
+conversations of `tests/integration/test_whatsapp_cassettes.py` (about 9 Haiku calls, cap 0.25 USD). The cases and
+their keys: `packages/eval-datasets/README.md`.
+
 ## What this does not prove (T318)
 
 Everything above is on one laptop. Still unverified until the real number (T318): that Hebrew in buttons and lists reads

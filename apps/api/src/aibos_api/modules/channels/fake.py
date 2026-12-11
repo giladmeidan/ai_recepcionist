@@ -38,8 +38,13 @@ class FakeMessaging:
         self,
         app_secret: str = "fake-app-secret",
         capabilities: MessagingCapabilities | None = None,
+        id_prefix: str = "wamid.fake",
     ) -> None:
+        """`id_prefix` starts the ids it hands back (`<prefix>.<n>`): the provider's id
+        is unique per business, so a run that plays several fakes on one business (the
+        evals) gives each its own."""
         self._app_secret = app_secret
+        self._id_prefix = id_prefix
         self._capabilities = capabilities or MessagingCapabilities()
         self.sent: list[Sent] = []
         self._failures: list[MessagingCode] = []
@@ -82,7 +87,7 @@ class FakeMessaging:
         failure = self._failures.pop(0) if self._failures else None
         if failure in (MessagingCode.REFUSED, MessagingCode.BAD_REQUEST):
             raise MessagingError(failure)
-        provider_id = f"wamid.fake.{len(self.sent) + 1}"
+        provider_id = f"{self._id_prefix}.{len(self.sent) + 1}"
         self.sent.append(Sent(account_id, to, message, provider_id))
         if failure is MessagingCode.UNKNOWN:
             raise MessagingError(failure)

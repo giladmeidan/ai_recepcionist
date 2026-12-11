@@ -154,7 +154,9 @@ simulator; use the test number and TryCloudflare only for the M2 demo.
   record it and do not resend (ADR-031).
 - Window expiry: store the last inbound time; anything after 24 hours needs a (paid) template.
 - Past 1,000 replies a month with no payment method, replies silently stop: watch `failed` statuses.
-- Hebrew option names may exceed 20/24 characters: shorten or fall back to numbered text. The list's body
+- Hebrew option names may exceed 20/24 characters: shorten or fall back to numbered text. The WhatsApp eval set
+  (`make eval EVAL_ARGS="--set whatsapp"`, T315) reports the share of slot labels of at most 24 characters and the
+  numbered-text fallback rate, so the figure is measured on her real labels. The list's body
   allows 4,096 characters but the buttons' only 1,024: the smaller bound is the safe one for both.
 - Fetch media at once (5-minute URLs).
 

@@ -84,6 +84,7 @@ website_evals: Any = load_script("website_evals")  # and this one (T207)
 conflict_evals: Any = load_script("conflict_evals")  # and this one (T209)
 preferences_evals: Any = load_script("preferences_evals")  # and this one (T211)
 booking_evals: Any = load_script("booking_evals")  # and this one (T301)
+whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
@@ -1645,7 +1646,7 @@ def play_with(
     return seen
 
 
-def test_all_seven_sets_run_in_order_on_one_budget_and_one_port(
+def test_all_eight_sets_run_in_order_on_one_budget_and_one_port(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seen = play_with(monkeypatch, {n: outcome(n) for n in RE.ALL_SETS})
@@ -1659,6 +1660,7 @@ def test_all_seven_sets_run_in_order_on_one_budget_and_one_port(
         "conflicts",
         "preferences",
         "booking",
+        "whatsapp",
         "receptionist",
     ]
     assert len({id(plan) for _, plan in seen}) == 1  # one plan, so one budget
@@ -1685,7 +1687,14 @@ def test_a_cap_reached_in_the_second_set_leaves_every_later_set_not_run(
     out = capsys.readouterr().out
     assert code == 1
     assert [name for name, _ in seen] == ["interview", "documents"]
-    for later in ("websites", "conflicts", "preferences", "booking", "receptionist"):
+    for later in (
+        "websites",
+        "conflicts",
+        "preferences",
+        "booking",
+        "whatsapp",
+        "receptionist",
+    ):
         assert f"{later:<12} not run (budget)" in out
     assert "Total: $0.5000 of the $0.50 cap" in out
     assert "FAILED:" in out and "websites: not run (budget)" in out
@@ -1719,6 +1728,7 @@ def test_the_summary_has_one_line_per_set_and_names_what_failed(
             ),
             "preferences": outcome("preferences", cost="0.0300"),
             "booking": outcome("booking", marks=False),
+            "whatsapp": outcome("whatsapp", marks=False),
             "receptionist": outcome("receptionist", marks=False),
         },
     )
