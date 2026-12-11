@@ -79,7 +79,7 @@ is at most once, ADR-031); write again.
 
 ## Checking her WhatsApp behaviour with the evals (T315, the orchestrator's or the owner's go; costs money)
 
-The terminal shows a conversation; the evals judge twelve of them, three runs each, with a clock, a calendar and a
+The terminal shows a conversation; the evals judge seventeen of them, three runs each, with a clock, a calendar and a
 customer of their own, through the same worker turn and the fake messaging port (nothing is sent anywhere):
 
     make eval EVAL_ARGS="--set whatsapp --case wa-voice-note-no-model-call"   (no call: no key, no budget)

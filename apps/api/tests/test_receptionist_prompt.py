@@ -144,6 +144,7 @@ def test_a_known_phone_is_told_to_her_in_the_last_message_and_nowhere_else() -> 
     assert known.system == plain.system
     assert "<contact_phone>" not in plain.messages[-1].content
     last = known.messages[-1].content
+    assert isinstance(last, str)
     assert "<contact_phone>known" in last and "Never ask for it" in last
     # the customer's own words stay last, after the line and inside their delimiter
     assert last.index("<contact_phone>") < last.index("<customer_message>")
