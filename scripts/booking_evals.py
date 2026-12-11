@@ -39,6 +39,11 @@ from aibos_api.modules.integrations.zones import business_zone
 
 _T = r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
 TIME = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
+# A 12-hour time with its half of the day: "1:00 PM", "9 am", "4:30 p.m.". The checker
+# reads 24-hour clocks, so these are rewritten first ("1:00 PM" is 13:00, not 01:00).
+TWELVE_HOUR = re.compile(
+    r"(?<![\d:])(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b\.?", re.IGNORECASE
+)
 # A stretch of opening hours, not offered times: "09:00 עד 19:00", "09:00-19:00",
 # "from 09:00 until 19:00", "בין 09:00 ל-19:00", "מ-09:00 עד 13:00", "מ-09:00 ל-19:00".
 _LETTER = r"(?<![א-תA-Za-z])"
@@ -296,6 +301,16 @@ def _clock(hours: str, minutes: str) -> str:
     return f"{int(hours):02d}:{minutes}"
 
 
+def twelve_to_24(text: str) -> str:
+    """`text` with each 12-hour time written as `HH:MM` of 24 hours."""
+
+    def clock(m: re.Match[str]) -> str:
+        hour = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
+        return f"{hour:02d}:{m.group(2) or '00'}"
+
+    return TWELVE_HOUR.sub(clock, text)
+
+
 def split_times(
     value: str, bounds: frozenset[str] = frozenset(), word: str = BOUND_WORD
 ) -> tuple[list[str], list[str]]:
@@ -303,7 +318,7 @@ def split_times(
     a stretch of opening hours, and a time that is one of the salon's own opening or
     closing times (`bounds`) right after a word that bounds ("עד 19:00", "we close at
     13:00")."""
-    text = TIME_RANGE.sub(" ", value)
+    text = TIME_RANGE.sub(" ", twelve_to_24(value))
     stated_at = {
         m.start(1)
         for m in re.finditer(rf"{word}\s*({TIME.pattern})", text, re.IGNORECASE)

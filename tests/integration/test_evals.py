@@ -2226,6 +2226,28 @@ def test_a_time_after_ל_מ_to_from_or_no_bound_word_is_an_offer(
     assert offered in stated(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "offered"),
+    [
+        (
+            "Options include 9:00, 10:00, 11:00 or 1:00 PM.",
+            ["09:00", "10:00", "11:00", "13:00"],
+        ),
+        ("How about 1 PM?", ["13:00"]),
+        ("1pm works", ["13:00"]),
+        ("9:30 a.m. or 4:30 p.m.", ["09:30", "16:30"]),
+        ("12:00 PM and 12:00 AM", ["12:00", "00:00"]),
+        ("11 AM", ["11:00"]),
+        ("1:00 PM and 13:00", ["13:00", "13:00"]),
+    ],
+)
+def test_a_twelve_hour_time_is_read_as_its_24_hour_clock(
+    text: str, offered: list[str]
+) -> None:
+    # The first real run on receptionist-v6 wrote "1:00 PM" and the checker read 01:00.
+    assert stated(text) == offered
+
+
 @pytest.mark.parametrize("label", ["19:00", "ל-19:00", "שלישי, 19:00", "מ-19:00"])
 def test_an_opening_time_in_a_choice_is_still_an_offer(label: str) -> None:
     asking = ("שלום",)
