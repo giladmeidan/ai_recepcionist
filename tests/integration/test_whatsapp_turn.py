@@ -650,6 +650,53 @@ async def test_at_the_daily_cap_there_is_no_model_call_and_one_line_a_day(
     assert chat.bodies()[-1] == "בוקר אור"
 
 
+async def test_only_this_businesss_whatsapp_spend_counts_toward_its_cap(
+    chat: Chat,
+) -> None:
+    """T315 review QA 9: the owner's playground testing, and another business's
+    WhatsApp spend, never use up this business's day."""
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום"))
+    await chat.run()
+    (snapshot,) = chat.table(
+        "select snapshot_id from public.conversations where business_id = "
+        f"'{chat.business}'"
+    )
+
+    def spend(business: Any, conversation: str, dollars: str) -> None:
+        chat.table(
+            "insert into public.llm_calls (business_id, conversation_id, provider, "
+            "requested_model, prompt_version, purpose, input_tokens, output_tokens, "
+            "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, outcome) "
+            f"values ('{business}', '{conversation}', 'scripted', 'claude-haiku-5-5', "
+            f"'v', 'receptionist', 1, 1, 0, 0, {dollars}, 1, 'ok')"
+        )
+
+    # the owner's playground chat in the SAME business, far over the cap
+    (playground,) = chat.table(
+        "insert into public.conversations (business_id, snapshot_id, channel) values "
+        f"('{chat.business}', '{snapshot}', 'playground') returning id"
+    )
+    spend(chat.business, playground, "5.00")
+    # ANOTHER business's WhatsApp chat, far over the cap
+    (other,) = seed(chat.target, Seed(chat.user, "B"))
+    publish(chat.target, other, chat.user)
+    (other_snapshot,) = chat.table(
+        f"select id from public.snapshots where business_id = '{other}'"
+    )
+    (theirs,) = chat.table(
+        "insert into public.conversations (business_id, snapshot_id, channel) values "
+        f"('{other}', '{other_snapshot}', 'whatsapp') returning id"
+    )
+    spend(other, theirs, "5.00")
+
+    asked = chat.asked()
+    chat.inbound("שאלה")
+    chat.model.queue.append(said("עונה"))
+    await chat.run()
+    assert chat.asked() == asked + 1 and chat.bodies()[-1] == "עונה"
+
+
 # --- failures, and a send that may have reached the customer ---
 
 

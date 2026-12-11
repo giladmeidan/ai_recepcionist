@@ -21,7 +21,9 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.port import JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.channels import CHANNEL_JOBS, WHATSAPP_TURN, WhatsappTurnPayload
+from aibos_api.modules.channels.fake import FakeMessaging
 from aibos_api.modules.channels.store import apply_status, store_message
+from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
 from aibos_api.modules.channels.updates import (
     HANDLED_TURN,
     InboundMessage,
@@ -183,3 +185,72 @@ async def test_a_message_id_is_unique_per_business_not_across_them(
         )
         for b in unique_ids
     ] == [["1"], ["1"]]
+
+
+async def test_a_turn_of_a_named_with_bs_contact_and_connection_changes_nothing(
+    world: World, engine: AsyncEngine, built: tuple[str, JobPrincipal]
+) -> None:
+    """T315 review QA 11: a job payload carries two ids. Run as business A with B's
+    contact and connection (a forged or corrupted job), the turn finds nothing of B,
+    asks no model, sends nothing, and writes nothing in either business."""
+    world.target.sql(
+        world.message(
+            business_id=f"'{world.b}'",
+            connection_id=f"'{world.connection_b}'",
+            contact_id=f"'{world.contact_b}'",
+            provider_message_id="'wamid.in.b'",
+            body="$b$שלום, רוצה תור$b$",
+            handled_as="'turn'",
+            received_at="now() - interval '60 seconds'",
+        )
+    )
+
+    def everything() -> list[str]:
+        counts = "business_id::text, count(*)::text"
+        return world.target.sql(
+            " union all ".join(
+                f"select '{tag}', {counts} from public.{table} group by business_id"
+                for tag, table in (
+                    ("m", "channel_messages"),
+                    ("e", "conversation_events"),
+                    ("v", "conversations"),
+                    ("a", "audit_events"),
+                    ("l", "llm_calls"),
+                )
+            )
+            + " order by 1, 2"
+        )
+
+    before = everything()
+    scope = business_scope(engine, job_role=built[1].role)
+    port = FakeMessaging()
+
+    class NoModel:
+        def __getattr__(self, name: str) -> object:
+            raise AssertionError("the model was asked")
+
+    async def no_calendar() -> None:
+        return None
+
+    async def no_defer(seconds: float) -> None:
+        return None
+
+    deps = TurnDeps(
+        side=lambda: scope.side(world.a),
+        messaging=port,
+        llm=NoModel(),  # type: ignore[arg-type]
+        calendar=no_calendar,
+        clock=lambda: datetime.now(UTC),
+        defer=no_defer,
+        quiet_gap_seconds=0.0,
+    )
+    payload = WhatsappTurnPayload(
+        contact_id=world.contact_b, connection_id=world.connection_b
+    )
+    try:
+        report = await run_whatsapp_turn(deps, world.a, payload)
+        assert (report.turns, report.sent.sent) == (0, 0)
+    except (DBAPIError, LookupError):
+        pass  # refusing is as good as finding nothing
+    assert port.sent == []
+    assert everything() == before
