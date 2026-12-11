@@ -1445,7 +1445,9 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     entry_a = uuid.uuid4()
     if case.table is not None:
         (held,) = target.sql(
-            f"select {case.column} from {case.table} where business_id = '{business_a}'"
+            f"select {case.column} from {case.table} "
+            f"where business_id = '{business_a}' order by 1 limit 1"  # T307: the
+            # gates' helper adds the other weekdays, so a table can hold several rows
         )
         entry_a = uuid.UUID(held)
 
