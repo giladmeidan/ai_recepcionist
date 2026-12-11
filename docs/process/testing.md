@@ -201,6 +201,7 @@ finding (any role can set them). **F2, F3, S4, Q, S9:** the enqueue function's A
 `private` holds exactly `is_business_member` and `job_business_id` (the helper: invoker, `stable`,
 `search_path=""`, owner `postgres`, EXECUTE for `postgres` and the job role only), and `private`'s ACL adds the
 job role's USAGE; the job role may hold only USAGE on `procrastinate` and EXECUTE on `aibos_enqueue_v1` there
+(and, from T315, on `aibos_enqueue_v2`, which only it may call)
 (`acl_violation` takes `job_role`); `("aibos_job", "aibos_api")` is allowed in S9 and nothing else.
 **The job matrix** (`tests/tenant-isolation/test_job_isolation.py`) runs over `REGISTRY` through the same `entry`
 hook, so every tenant table is covered: a job for A, as the job role in a transaction that sets the business and

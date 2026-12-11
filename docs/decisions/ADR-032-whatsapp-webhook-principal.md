@@ -51,8 +51,17 @@ pool that interview turns share (BEFORE_PILOT, Phase 2 security pass, item 2).
 5. **Residual (owner accepted, Q1, until T043).** Code on an `aibos_api` connection can `SET ROLE aibos_job`, name a
    business and write these rows for it (ADR-020 decisions 1 and 6, now with these ten tables in reach). T043, the
    worker's own login, closes it. A new role `aibos_channel` would have the same residual while `aibos_api` can reach it.
-6. **WhatsApp turns run in the worker**, as a job `channels.whatsapp_turn` keyed by conversation, under the principal of
-   decision 2; not in `core/turns.py`'s pool. Interview turns are unaffected by a WhatsApp burst.
+6. **WhatsApp turns run in the worker**, as a job `channels.whatsapp_turn` keyed by CONTACT (no conversation exists when
+   the webhook stores a message), under the principal of decision 2; not in `core/turns.py`'s pool. The job never
+   sleeps: the quiet gap, and a turn that is still running, are the job scheduling ITSELF again, through
+   `JobQueuePort.enqueue_once` (a delay on the database's clock, at most one waiting job per business and contact: the
+   `queueing_lock`), because the worker is one process, `WORKER_CONCURRENCY = 1`, shared by every business. That call is
+   `procrastinate.aibos_enqueue_v2`, a definer function like `aibos_enqueue_v1` with two more arguments; its only EXECUTE
+   is to `aibos_job` (it is in the WhatsApp migration), and it is a grant beyond decision 3's list, for the owner's eye.
+   The webhook and a turn's claim take one transaction lock per contact (`pg_advisory_xact_lock`), so a message that
+   arrives while the claim reads cannot be missed (no lost wakeup). A turn that dies midway (ADR-023's open-turn rule,
+   120 s) is closed `interrupted` and does NOT take its messages: the next job answers them. Interview turns are
+   unaffected by a WhatsApp burst.
 7. **The request path.** A GET handshake compares the verify token in constant time. A POST reads at most 3 MB plus margin
    while reading, checks the HMAC over the raw bytes in constant time before any parse, and stores nothing on a refusal.
    Unknown numbers and unknown shapes answer 200; a database failure answers 5xx so Meta retries, which is safe because
@@ -68,6 +77,10 @@ Good:
 
 Bad:
 
+- The worker is one process for every business. A WhatsApp turn holds it for as long as the model call takes (at most
+  its 90 s deadline), so one slow turn delays another business's job (the interview's extraction, a document read). The
+  waits are not held (decision 6); the calls are. Raising `WORKER_CONCURRENCY`, or a worker of its own for this job, is
+  the way out and is for T318 or the pilot (BEFORE_PILOT).
 - The job role can now write ten more tables (decision 5): until T043, a bug in code on an API connection can write chats,
   contacts and bookings for any business. It is a recorded residual, not a fix.
 - A job-written `bookings` row has no user behind it; the tool's audit event carries a NULL actor (ADR-026).
