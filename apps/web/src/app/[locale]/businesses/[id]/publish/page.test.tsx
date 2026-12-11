@@ -310,7 +310,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(enums.map(([name]) => name).sort()).toEqual(Object.keys(where).sort());
     const rows = enums.flatMap(([name, def]) => {
       const make = where[name];
-      return make === null ? [] : def.enum!.map(make);
+      return !make ? [] : def.enum!.map(make);
     });
     // The one constant of the document: the currency.
     rows.push({
@@ -327,10 +327,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     const text = out
       .slice(out.indexOf('<ul class="border-t sm:hidden"'), out.indexOf('id="publish-history"'))
       .replace(/<[^>]*>/g, " ");
-    const codes = [
-      ...enums.flatMap(([name, def]) => (where[name] === null ? [] : def.enum!)),
-      "ILS",
-    ];
+    const codes = [...enums.flatMap(([name, def]) => (!where[name] ? [] : def.enum!)), "ILS"];
     for (const code of codes) {
       expect(text, code).not.toMatch(new RegExp(`(^|[^A-Za-z])${code}([^A-Za-z]|$)`));
     }
