@@ -113,7 +113,7 @@ fixed`, `before pilot` or `dropped`).
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
 | R1 | major | `snapshots/changes.py:65-71`, `publish-changes.tsx:21-41` | Changes table shows raw codes (`topic: parking`, English field names) and Python reprs of lists of objects (T301's `handoff_rules`) | fixed in 808f59e7 |
-| R2 | major | `test_demo_salon.py` | AC10 (demo-proposals then publish is refused naming the conflicts) untested and unverified | step 4 |
+| R2 | major | `test_demo_salon.py` | AC10 (demo-proposals then publish is refused naming the conflicts) untested and unverified | fixed in 88f380fd (step 4, after the T301 merge ea5c7bdd) |
 | R3 | minor | `test_publish_view.py:382-444` | AC6: no test that open conversations keep their version after restore | fixed in c9969f0d |
 | R4 | minor | `test_snapshots.py:926-969` | A waiting publish re-checking gates (not only the hash) untested | fixed in c9969f0d |
 | R5 | minor | `service.py:418-441` | `_history` repeats `pick_versions` | fixed in c9969f0d |
