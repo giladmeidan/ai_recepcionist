@@ -155,6 +155,79 @@ Notes for the owner's wording: `ownerOnly` plural, "אמרתם שאין:" inside
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Verifier run on `2e4fe104` (the T301 merge in), 2026-12-11. API on 8310, web on 3310 (the worktree, `APP_ENV=local CALENDAR_DEMO=1`, `API_BASE_URL` to 8310), shared local stack, the demo account. No model calls. Screenshots: `tasks/evidence/T307/verify-*.png` (six). Two states of the owner's local demo salon changed, see Findings.
+
+**Result, 11 criteria: met 7 (AC1, 2, 3, 6, 7, 8, 9); met with a defect 2 (AC5, AC11: raw codes in the changes table, F1); partly met 2 (AC4: roles and stranger not seen live; AC10: `make demo-salon` refused on the old local salon, F2). Suites and CI green; one e2e (`documents`) red here, not in T307's diff.**
+
+AC1 gates (met)
+- `critical_facts`: the demo salon (made before T301) had "תוספות שיער" with no price kind. `GET .../snapshots/publish` -> `gate critical_facts FAILED ['services.prices']`; screen shows "לא עבר", item "מחירי הטיפולים", links "להשלמה עם סוכן ההקמה" / "למוח עסקי" (href of "למוח עסקי" `/details`). A never-published business (TT219) -> `document FAILED ['no_services','no_weekly_hours']`, `critical_facts FAILED [hours.sunday ... policies.payment_methods]`.
+- `critical_conflicts`: a script suggestion `טיפול הזנה לשיער` price 190 vs 170 -> `gate critical_conflicts FAILED ['services.prices']`, screen link "לבדיקת ההצעות" (`verify-gate-conflicts-he-1280.png`). A suggestion changing the description of "עיצוב גבות" -> all four gates `passed`. Keeping the current value on the card in "מוח עסקי" -> `critical_conflicts passed` again.
+- `handoff`: "הגדרות מזכירה", handing over off, Save -> `gate handoff FAILED ['handoff_off']`, link `...receptionist#receptionist-permissions` (`verify-gate-handoff-he-1280.png`); on again -> passed, and the draft hash returns to the earlier value `30a2f884...`.
+- Not run live: the "none" case listed apart, `no_handoff_rule`, the two other conflict kinds (Sunday hours, cancellation policy). `pytest apps/api/tests/test_publish_gates.py` 12 passed; `tests/integration/test_publish_view.py` 17 passed.
+
+AC2 publish and replay (met)
+- UI: ticked the box, "פרסום גרסה 24" -> page shows "גרסה 24 חיה", "גרסה 24 פורסמה. מעכשיו המזכירה עונה לפיה.", link "שיחת ניסיון".
+- `snapshots` v24 `created_at 05:15:40.434427`; audit `snapshot.published {"version": 24, "previous_version": 23}` with the identical `created_at` (one transaction). Same hash again: `POST .../snapshots` -> `{"snapshot":{"version":24,...},"created":false}` HTTP 200; snapshot count stays 24.
+
+AC3 refusals write nothing (met)
+- Failing gate, current hash: `409 publish_refused`, `details [{"loc":["critical_facts","services.prices"],"type":"critical_facts"}]` (also `critical_conflicts`, `handoff/handoff_off`: codes only, no Brain text). Wrong hash: `409 ... "type":"draft_changed"`. `{"approved_hash":"XYZ"}` -> 422 `string_pattern_mismatch`; `{}` -> 422 `missing`. After each: `select count(*) from snapshots` = 23, `snapshot.published` audit = 23 (unchanged).
+- UI draft_changed: tab 1 on the publish page with the box ticked, tab 2 changed a price (80 -> 85) and saved, tab 1 "פרסום גרסה 24" -> red text "הטיוטה השתנתה מאז שהוצגה. עברו על השינויים שוב ואשרו.", box emptied, button disabled, changes table now lists the 85 row (`verify-draft-changed-he-1280.png`). Count still 23.
+
+AC4 roles (partly unverified)
+- Not verified live: admin/viewer on screen and 403s, a stranger's 404. Creating test accounts and memberships was denied by the permission system, so I did not. Proof taken from tests: `make tenant-isolation` 1127 passed (matrix rows for all three routes: `grep -n "snapshots" tests/tenant-isolation/test_isolation_matrix.py`), `test_publish_view.py` 17 passed (roles incl. operator).
+- Live, as owner: rollback of version 9999 -> 404 `not_found`; rollback `{"version":1}` on another business that has no v1 -> 404; rollback `{"version":0}` -> 422; unknown business -> 404; no token -> 401.
+
+AC5 changes (met on the rows; defect in how values read, F1)
+- Friday closing `13:00 -> 14:00` (row "שעות פעילות · יום שישי / סגירה"), a new service with price and duration (rows שם, סוג מחיר, מחיר 95.00, מטבע, משך (דקות) 45), a removed FAQ (rows שאלה/תשובה, "הוסר"), reply length `קצר -> מפורט`, T301 rows "מה המזכירה רשאית לעשות / להציע שירות נוסף כבוי -> פעיל" and "להעביר שיחה לאדם פעיל -> כבוי". `verify-changes-he-1280.png`, `-390.png`, `-en-1280.png`.
+- Nothing changed: after publishing v24 -> "אין שינויים מגרסה 24. אין מה לפרסם.", publish button disabled. First version: TT219 -> "זו הגרסה הראשונה, אז אין למה להשוות. המזכירה תענה לפי כל מה שבטיוטה."
+- F1: the rows are not all in owner words (see Findings).
+
+AC6 history and restore (met)
+- Newest first, live badge, "אתם", date; after restore v24 shows "לא חיה" above live v23. Restore dialog "לשחזר את גרסה 23?" with "מה שבטיוטה לא נמחק"; focus opens on "לא עכשיו"; Escape closes it (idle); keyboard only: Enter opens, shift+Tab to "שחזור גרסה 23", Enter confirms.
+- `snapshot.rolled_back {"to_version": 23, "from_version": 24}`; `GET .../snapshots/live` -> `version 23`; no new snapshot row (24); page "הטיוטה תהיה גרסה 25". Not run live: v1 from v3 with open conversations, Escape while busy (an in-flight restore is too short to hit); covered by `test_publish_view.py` and e2e `publish`.
+
+AC7 button states and links (met)
+- Disabled with an `aria-describedby` reason while a gate fails ("אי אפשר לפרסם עד שכל התנאים עוברים"), while unchanged, and while the box is empty; enabled only with the box ticked, all gates passed and a change. Links seen: handoff -> `/receptionist#receptionist-permissions` (href read), conflicts -> `/details` (href read), critical facts -> "להשלמה עם סוכן ההקמה" and "למוח עסקי" (`/details`), document -> "לשירותים", "לשעות הפעילות" (labels seen on TT219, hrefs not read). After publishing: the new live version and "שיחת ניסיון".
+
+AC8 links (met)
+- "מוח עסקי" header button "לפרסום" -> `/publish`; no publish control on that page; the publish buttons are gone. Setup chapter and dashboard: covered by e2e `setup` ("setup in English ... and the publish gates" passed) and `details`; the dashboard percent text was not walked live.
+
+AC9 import contract (met, by test)
+- `make imports` -> `snapshots reaches proposals only through reads.py KEPT`, `Contracts: 22 kept, 0 broken.`; `pytest apps/api/tests/test_import_boundaries.py -k snapshots` 9 passed, including the cases "snapshots imports proposals.review" and "snapshots imports proposals.owner" that must break.
+
+AC10 demo scripts (partly met, F2)
+- `make demo-salon` on the existing local salon (pre-T301 data) -> `The salon cannot be published; these release gates are not passed: critical_facts (services.prices)`, exit 2. It names the gate, but a repeatable command that cannot repair stale local data is a surprise for the owner (F2). `make demo-proposals` -> "Added 0 suggestions ... Already in the Brain, skipped: 14" (the owner accepted them earlier), so the "refused after demo-proposals" path was shown with my own conflicting suggestions instead (AC1/AC3). `demo-versions` and `demo` not run (they publish through the same refused path); the integration run covers them (CI `integration-rest` green).
+
+AC11 Hebrew, English, widths, keyboard (met with F1, F3, F4)
+- Hebrew 1280 and 390 (`document.documentElement.scrollWidth` = 390 at 390, no sideways scroll; cards stacked), English 1280 (`dir=ltr`, all strings English), dialog and publish by keyboard. Screens: blocked, ready, ticked, refused, published, restored, never published, empty changes. Empty and error states: never published (TT219) and the refused publish seen; "unavailable" (API down) not walked.
+- The owner's try (O) is not part of this run.
+
+Suites and CI
+- `make lint`, `make typecheck`, `make imports`, `make contract-check`: exit 0. `make test`: `3028 passed, 1 skipped`; web `4160 passed`. `make tenant-isolation`: `1127 passed in 536.39s`.
+- `make e2e E2E_ARGS="-g 'publish|playground|receptionist|websites|documents'"`: 23 passed, 1 failed, 1 did not run. Passed: `publish` x2, `playground` x5, `receptionist-settings` x10, `websites` x2, details, setup, suggestions. Failed: `documents.spec.ts:101` ("refused.txt" row stays "ממתין לקריאה", expected failed; 60 s timeout), again on a run of `-g documents` alone (1 failed, 1 did not run, 1.2 min). The main checkout's `python -m aibos_workers` (pid 85657) was running throughout and shares the database; the diff has no file under `apps/workers`, `modules/sources`, `websites` or `documents` (`git diff --name-only origin/main...HEAD | grep -E "workers|sources|websites|documents"` empty). Not proven on main because I may not stop that worker; `websites` passed this time.
+- `gh pr checks 129` (head `2e4fe104`): checks, integration-rest, integration-timeouts, integration-worker, isolation-e2e, verify, GitGuardian all pass. `isolation-e2e` includes `documents` and passed, which supports an environment cause.
+
+Two things the brief did not list
+- Turned handing over off and saved, then back on: the first click on "שמירה" after a toggle twice did nothing (no request; "יש שינויים שלא נשמרו" stayed), the next click saved. Possibly my click on the sticky bar; not reproduced under test. T301's screen, not T307. Reload showed the saved state correctly.
+- Published with a stale tab open (draft_changed) and restored while the draft held unpublished edits: the draft was kept, next version 25. Both behaved.
+
+Findings
+- F1 (minor, owner words): the changes table shows raw codes: price kind `fixed`, `on_consultation`; currency `ILS`; and a field labelled `source` with values `website`, `owner`, `interview` (appears on every changed entry or the preferences, i.e. provenance noise the owner never asked for). Visible in `verify-changes-he-1280.png`, `-390.png`, `-en-1280.png`. The review's R1 fix covered topics, categories, languages and handoff words, not these. Prices have no currency sign (known U-note). The brief asked for no raw codes in owner words: not met for these.
+- F2 (minor): the demo salon in the shared database predates T301's price kind, so `make demo-salon` is refused (see AC10). Fixed here by setting "תוספות שיער" to "אחרי ייעוץ" in the app; the script's `add_missing` never updates an existing service.
+- F3 (cosmetic): in a blocked gate the "document" items render in a smaller type than the critical-facts list (390 px).
+- F4 (note): an empty Brain passes the `handoff` gate (T301 defaults hand over), as decided at step 4.
+- State I left in the local demo salon (not the owner's data in any file): live is v23 (rolled back from v24), draft has my test edits (a service "טיפול בדיקה של הבודק", the FAQ "האם יש חניה?" removed, Friday closes 14:00, men's haircut 85, reply length detailed, "offer another service" on, the price kind set, an open description suggestion for "עיצוב גבות"). The `demo-versions` flow will publish them if run.
+
+Definition of done (from `docs/process/definition_of_done.md`, lines that apply)
+- Every acceptance criterion met, seen working: NOT MET as written (AC4 roles not seen live, AC5/AC11 raw codes, AC10 demo-salon refused on the stale local salon).
+- CI green on the latest push: met (`gh pr checks 129`, head `2e4fe104`: all pass).
+- New behaviour has tests: met (new test files run: 115 + 17 passed; `make test` 3028; isolation 1127).
+- Review ran, no open blocker or major: not mine to tick; the Review table shows all fixed.
+- No secrets or real data: met (local test values only; the throwaway auth accounts I tried to create were refused and none exist).
+- Docs updated: not checked beyond the files the build log lists.
+- `security`: authorization tested for the wrong user and wrong business: met by the isolation matrix and `test_publish_view.py`; not walked live (AC4).
+- `ui`: Hebrew RTL and English, 390 and 1280, keyboard: met; screenshots in `tasks/evidence/T307/`; empty, loading, error states: empty and error seen, "loading" and "API unavailable" not walked; no hard-coded strings: the raw values in F1 come from data, not from the messages files; `make e2e` passes: not met locally for `documents` (above), CI `isolation-e2e` passes.
+
 ---
 
 ## Outcome — written by the orchestrator
