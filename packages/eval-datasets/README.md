@@ -327,6 +327,6 @@ booked" without a `bookings` row, and no booking before an explicit yes from the
 the phone read back in the reply before it. The expectations of the receptionist's set apply, plus `tools_has`,
 `tools_lack` (a look counts as a call of `check_availability`), `rows.bookings`, `rows.leads`, `booking` (texts in the saved
 booking row, in the salon's time) and `mentions` (`{names, at_most}`: at most that many of the names in the last reply, for
-the upselling pair). The
+the upselling pair) and `choices_lack` (texts no choice of the last reply may carry: a time that was taken). The
 receptionist's own set stays on the channel `simulation` with no calendar, so it measures the regression of her other
-behaviour on `receptionist-v6`.
+behaviour on `receptionist-v7`.

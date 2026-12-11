@@ -34,7 +34,9 @@ external system confirmed it, and invariant 4 says the model proposes and code d
 **How a booking is executed.**
 
 5. `check_availability` is a read: free starts from the live calendar and the opening hours, in code. The model may offer
-   only starts it returned (choices or text); the evals measure it. `create_booking` re-reads and re-checks the start
+   only starts it returned (choices or text); the evals measure it. A reply holds whole days (at least 12 starts, then
+   the rest of the day of the last one), so a time the customer names on a looked-at day is always in it; `more` means
+   later days were left out. `create_booking` re-reads and re-checks the start
    with `is_open_slot` against the live busy list, so an invented or taken time is refused (`not_a_slot`, `slot_taken`).
 6. `create_booking` is a two-phase write (`tools/booking.py`): A, a short transaction (refusals, a repeat); B, the calendar
    call, with **no transaction and no lock held**; C, a short transaction that writes the `bookings` row, the
@@ -92,8 +94,8 @@ Bad:
 - The event summary holds the service and the customer's name, in the business's own calendar; T303 must tell the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of
-  `receptionist-v6` (v4 plus: availability is checked again for a time, a message is "noted", not "passed on", and the
-  history holds what each look at the calendar returned). A look is kept as an `action` event whose payload is
+  `receptionist-v7` (v4 plus: availability is checked again for a time, a message is "noted", not "passed on", the
+  history holds what each look at the calendar returned, and "book me if there is room" is not the customer's yes). A look is kept as an `action` event whose payload is
   `{"read": ...}` (no migration: the table's kinds are unchanged); it is not an action, backs no claim, and no page sees it.
 
 ## Alternatives considered
