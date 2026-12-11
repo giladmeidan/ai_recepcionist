@@ -355,7 +355,8 @@ async def test_every_library_function_pins_its_search_path(
             s=schema,
         )
     pinned = [f"search_path={schema}, pg_temp"]
-    library = {name: config for name, config in functions if name != "aibos_enqueue_v1"}
+    ours = {"aibos_enqueue_v1", "aibos_enqueue_v2"}
+    library = {name: config for name, config in functions if name not in ours}
     assert len(library) == 18  # what the 3.12.0 schema installs
     unpinned = sorted(name for name, config in library.items() if config != pinned)
     assert unpinned == [], (
@@ -363,6 +364,8 @@ async def test_every_library_function_pins_its_search_path(
         "resets it): re-run the setup block's pin loop"
     )
     assert dict(functions)["aibos_enqueue_v1"] == ['search_path=""']
+    if "aibos_enqueue_v2" in dict(functions):  # T315's, where its migration is applied
+        assert dict(functions)["aibos_enqueue_v2"] == ['search_path=""']
 
 
 # AC 6 and 7: the queue role and the API's membership --------------------------------
@@ -645,7 +648,13 @@ def acl_violation(
         )
     elif grantee in (target.api_role, job_role):
         allowed = (kind == "schema" and privilege == "USAGE") or (
-            kind == "function" and privilege == "EXECUTE" and name == "aibos_enqueue_v1"
+            kind == "function"
+            and privilege == "EXECUTE"
+            and (
+                name == "aibos_enqueue_v1"
+                # T315: the delayed, deduplicated enqueue is the JOB role's alone
+                or (name == "aibos_enqueue_v2" and grantee == job_role)
+            )
         )
     else:
         allowed = False

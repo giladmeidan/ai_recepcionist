@@ -13,11 +13,10 @@
 --   - `delay_seconds`: 0 to 86400, added to the DATABASE's clock (`now()`), never to a
 --     client's: a clock that lags or leads cannot make a job wake early or never.
 --
--- Grants in this file: EXECUTE to the queue role only (a new function is executable by
--- nobody until granted). The API login gets none: the only caller is a job's own session,
--- the WhatsApp webhook and the turn, and their EXECUTE is in the WhatsApp migration (the
--- queue seam installs this file into a throwaway schema without renaming the job role;
--- see `job_principal.sql` section 3).
+-- Grants in this file: none (a new function is executable by nobody until granted; the
+-- definer's owner runs it). The only callers are a job's own session, the WhatsApp
+-- webhook's and the turn's, so the one EXECUTE, to `aibos_job`, is in the WhatsApp
+-- migration. The API login and the queue role get none.
 --
 -- Same trap as `..._enqueue_task_prefix.sql`: the seam rewrites the word `procrastinate`
 -- everywhere, so the one string pattern that names it is bracketed.
@@ -81,5 +80,3 @@ $$;
 
 revoke all on function procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)
   from public;
-grant execute on function procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)
-  to aibos_queue;

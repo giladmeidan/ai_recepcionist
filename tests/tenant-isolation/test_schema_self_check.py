@@ -326,7 +326,10 @@ DEFINERS_BASE = {
 # T315 (ADR-032 decision 1): the webhook's lookup, executable by `aibos_api` only.
 # Expected where `job["channels"]` (the migration is applied); allowed nowhere else.
 LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
-DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api"}
+# T315 fix pass (ADR-032 decision 6): the delayed, deduplicated enqueue, executable by
+# the JOB role only (its name differs per target: the value here is the marker `job`).
+ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
+DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -1310,7 +1313,8 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
-        expected = {(OWNER, "EXECUTE"), (wanted[sig], "EXECUTE")}
+        grantee = job["role"] if wanted[sig] == "job" else wanted[sig]
+        expected = {(OWNER, "EXECUTE"), (grantee, "EXECUTE")}
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
             expected.add((job["role"], "EXECUTE"))  # T047, owner decision Q5
         entries = {(e[0], e[1]) for e in function["acl"]}

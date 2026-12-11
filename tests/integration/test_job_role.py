@@ -1116,6 +1116,8 @@ def expected_job_acl(database: str) -> list[str]:
     chat_relations = (
         [f"relation public.{table} SELECT" for table in T315_SELECT]
         + [f"relation public.{table} INSERT" for table in T315_WRITTEN]
+        # the delayed, deduplicated enqueue the webhook and the turn call (ADR-032)
+        + ["function procrastinate.aibos_enqueue_v2 EXECUTE"]
         if chat
         else []
     )

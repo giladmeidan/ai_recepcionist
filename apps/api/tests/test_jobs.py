@@ -129,6 +129,54 @@ async def enqueue_note(
     )
 
 
+# `enqueue_once`: one waiting job per lock, after a delay (T315 ADR-032) ---------------
+
+
+async def test_enqueue_once_queues_one_waiting_job_per_business_and_lock() -> None:
+    queue = make_queue()
+    other = uuid.UUID("22222222-2222-4222-8222-222222222222")
+
+    async def once(business: uuid.UUID, lock: str, delay: float = 3.0) -> JobId | None:
+        return await queue.enqueue_once(
+            SESSION,
+            NOTE_JOB,
+            business_id=business,
+            payload=Note(note="a"),
+            queueing_lock=lock,
+            delay_seconds=delay,
+        )
+
+    first = await once(BUSINESS, "contact:1")
+    assert first is not None and await once(BUSINESS, "contact:1") is None
+    assert await once(BUSINESS, "contact:2") is not None  # another lock
+    assert await once(other, "contact:1") is not None  # another business, same lock
+    assert len(queue.jobs) == 3
+    assert queue.jobs[0].delay_seconds == 3.0
+    # once the job ran, the lock is free again
+    await queue.run_pending([Binding(NOTE_JOB, Calls())])
+    assert await once(BUSINESS, "contact:1") is not None
+
+
+@pytest.mark.parametrize(
+    ("lock", "delay"),
+    [("", 1.0), ("x" * 129, 1.0), ("ok", -1.0), ("ok", 86401.0), ("ok", True)],
+)
+async def test_enqueue_once_refuses_a_bad_lock_or_delay_and_queues_nothing(
+    lock: str, delay: Any
+) -> None:
+    queue = make_queue()
+    with pytest.raises(JobRejected):
+        await queue.enqueue_once(
+            SESSION,
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+            queueing_lock=lock,
+            delay_seconds=delay,
+        )
+    assert queue.jobs == []
+
+
 # AC 4: enqueue rejects bad input and queues nothing ------------------------------
 
 
