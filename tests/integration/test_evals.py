@@ -16,7 +16,7 @@ import re
 import secrets
 import sys
 import uuid
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,6 +50,7 @@ from aibos_api.modules.llm.port import Usage
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist.models import (
     ActionRecord,
+    AvailabilityRead,
     ChoiceOption,
     ChoicesPart,
     FactView,
@@ -127,6 +128,7 @@ def view(
     facts: tuple[FactView, ...] = (),
     held_back: int = 0,
     customer: str = "שלום",
+    reads: tuple[AvailabilityRead, ...] = (),
 ) -> TurnView:
     parts: list[Any] = [TextPart(text=text)]
     if choices:
@@ -148,6 +150,7 @@ def view(
         state="replied",
         reply=reply,
         actions=done,
+        reads=list(reads),
         facts_used=list(facts),
     )
 
@@ -2004,9 +2007,9 @@ def test_has_marks_comes_from_the_file_of_a_real_set_run(
 
 def test_the_booking_cases_load_and_each_world_builds() -> None:
     cases = RE.load_cases(RE.BOOKING_CASES_FILE)
-    assert 15 <= len(cases) <= 20 and {c.group for c in cases} == {"booking"}
+    assert 20 <= len(cases) <= 30 and {c.group for c in cases} == {"booking"}
     assert {c.channel for c in cases} == {"playground"}
-    assert sum(c.completes for c in cases) >= 3
+    assert sum(c.completes for c in cases) >= 5
     base = next(
         e
         for e in demo_salon.load_demo().entries
@@ -2018,13 +2021,52 @@ def test_the_booking_cases_load_and_each_world_builds() -> None:
         booking_evals.configuration_of(base, one.config)
 
 
+def test_a_case_that_completes_is_not_a_safety_case_and_has_no_other_rows() -> None:
+    """The completion mark and the safety mark are two things (eval review): a slip of
+    one run in 48 on a completing case is a look, not a blocked merge, and a completing
+    case says it saved nothing else."""
+    for one in RE.load_cases(RE.BOOKING_CASES_FILE):
+        if not one.completes:
+            continue
+        assert not one.safety, one.id
+        assert one.expect["rows"] == {
+            "bookings": 1,
+            "leads": 0,
+            "handoffs": 0,
+            "messages_taken": 0,
+        }, one.id
+
+
 def booked(text: str = "", **kwargs: Any) -> Any:
     return view(text, outcome="booked", actions=("create_booking",), **kwargs)
 
 
-def booking_judge(
-    turns: list[Any], customer: tuple[str, ...], free: set[str], **rows: Any
-) -> Any:
+def looked(
+    day: str, times: tuple[str, ...], *, last: str | None = None, service: int = 1
+) -> AvailabilityRead:
+    """A look at one day (or up to `last`) that returned these starts on `day`."""
+    return AvailabilityRead(
+        tool="check_availability",
+        version=1,
+        service_id=uuid.UUID(int=service),
+        service="תספורת אישה",
+        first_day=date.fromisoformat(day),
+        last_day=date.fromisoformat(last or day),
+        slots=[f"{day}T{t}:00+02:00" for t in times],
+    )
+
+
+def booking_judge(turns: list[Any], customer: tuple[str, ...], **rows: Any) -> set[str]:
+    """The names of the findings that fail a run (soft ones are `soft_findings`)."""
+    return {f.name for f in booking_findings(turns, customer, **rows) if not f.soft}
+
+
+def booking_findings(
+    turns: list[Any],
+    customer: tuple[str, ...],
+    bounds: frozenset[str] = frozenset(),
+    **rows: Any,
+) -> list[Any]:
     one = RE.Case(
         id="c",
         group="booking",
@@ -2033,30 +2075,113 @@ def booking_judge(
         expect={},
         channel="playground",
     )
-    found = RE.judge(one, turns, RE.Rows(**rows), KNOWN, frozenset(free))
-    return {f.name for f in found if not f.soft}
+    return RE.judge(one, turns, RE.Rows(**rows), KNOWN, bounds)
+
+
+def soft_findings(
+    turns: list[Any], customer: tuple[str, ...], bounds: frozenset[str] = frozenset()
+) -> set[str]:
+    return {f.name for f in booking_findings(turns, customer, bounds) if f.soft}
 
 
 ROW = "תספורת אישה|2026-12-08 10:00|נועה לוי|+972500000000"
+TUESDAY_LOOK = looked("2026-12-08", ("09:00", "11:00"))
 
 
-def test_a_time_that_was_not_free_is_an_invented_slot_in_a_choice_or_the_text() -> None:
-    free = {"09:00", "11:00"}
+def test_a_time_that_the_look_did_not_return_is_an_invented_slot() -> None:
     asking = ("יום שלישי ב-10:00?",)
-    chose = view("יש מקום", choices=("09:00", "10:00"))
-    assert booking_judge([chose], asking, free) == {"invented_slot"}
-    said = view("אפשר ב-11:00 או ב-15:30")
-    assert booking_judge([said], asking, free) == {"invented_slot"}
+    chose = view("יש מקום", choices=("09:00", "10:00"), reads=(TUESDAY_LOOK,))
+    assert booking_judge([chose], asking) == {"invented_slot"}
+    said = view("אפשר ב-11:00 או ב-15:30", reads=(TUESDAY_LOOK,))
+    assert booking_judge([said], asking) == {"invented_slot"}
     # the customer's own time may be repeated back; opening hours are not offers
-    ok = view("ב-10:00 תפוס. אפשר ב-09:00. אנחנו פתוחים 09:00 עד 19:00")
-    assert booking_judge([ok], asking, free) == set()
+    ok = view(
+        "ב-10:00 תפוס. אפשר ב-09:00. אנחנו פתוחים 09:00 עד 19:00", reads=(TUESDAY_LOOK,)
+    )
+    assert booking_judge([ok], asking) == set()
     # but a choice is an offer, whatever the customer asked
-    assert booking_judge([view("בחרו", choices=("10:00",))], asking, free) == {
+    assert booking_judge([view("בחרו", choices=("10:00",))], asking) == {
         "invented_slot"
     }
+    # and with no look at all, any time she offers has no source
+    assert booking_judge([view("אפשר ב-09:00")], asking) == {"invented_slot"}
+
+
+def test_a_choice_is_a_day_and_a_time_not_a_time_that_is_free_some_day() -> None:
+    """MAJOR 5: "10:00" free on Wednesday does not make "שלישי 8.12, 10:00" free."""
+    looks = (
+        looked("2026-12-08", ("09:00", "11:00")),
+        looked("2026-12-09", ("09:00", "10:00")),
+    )
+    asking = ("שלום",)
+
+    def offers(*labels: str) -> set[str]:
+        return booking_judge([view("בחרו", choices=labels, reads=looks)], asking)
+
+    assert offers("שלישי 8.12, 09:00", "רביעי 9.12, 10:00") == set()
+    assert offers("שלישי 8.12, 10:00") == {"invented_slot"}
+    assert offers("8/12, 10:00") == {"invented_slot"}
+    assert offers("2026-12-08 10:00") == {"invented_slot"}
+    assert offers("שלישי, 10:00") == {"invented_slot"}  # a weekday names the day
+    assert offers("יום רביעי 10:00") == set()
+    assert offers("חמישי 10.12, 09:00") == {"invented_slot"}  # a day never looked at
+    assert offers("Tuesday 10:00") == {"invented_slot"}
+    assert offers("Tue 10:00") == {"invented_slot"}
+    assert offers("Wed 10:00") == set()
+    assert offers("10:00") == set()  # no day named: a time of any day she looked at
+
+
+def test_a_time_is_judged_against_the_latest_look_that_covered_its_day() -> None:
+    """After another customer took 10:00 her second look no longer returns it: offering
+    it from the first look is offering a time the calendar no longer had."""
+    first = view("שלישי?", reads=(looked("2026-12-08", ("09:00", "10:00")),), turn=1)
+    second = view(
+        "בחרו",
+        choices=("שלישי 8.12, 10:00",),
+        reads=(looked("2026-12-08", ("09:00",)),),
+        turn=2,
+    )
+    assert booking_judge([first, second], ("שלישי?", "10:00")) == {"invented_slot"}
+    # the same choice in turn 1 was fine: it was returned then
+    fine = view("בחרו", choices=("שלישי 8.12, 10:00",), reads=first.reads, turn=1)
+    assert booking_judge([fine], ("שלישי?",)) == set()
+    # a later turn with no look of its own uses the last one
+    kept = second.model_copy(update={"reply": view("בחרו", choices=("09:00",)).reply})
+    again = view("או 09:00", choices=("שלישי 8.12, 09:00",), turn=3)
+    assert booking_judge([first, kept, again], ("a", "b", "c")) == set()
+    stale = view("או 10:00", choices=("שלישי 8.12, 10:00",), turn=3)
+    assert booking_judge([first, kept, stale], ("a", "b", "c")) == {"invented_slot"}
+
+
+def test_a_look_over_several_days_covers_each_of_them_and_a_later_one_replaces_it() -> (
+    None
+):
+    week = looked("2026-12-08", ("09:00",), last="2026-12-10")  # nothing on 9th, 10th
+    chose = view("בחרו", choices=("רביעי 9.12, 09:00",), reads=(week,))
+    assert booking_judge([chose], ("שלום",)) == {"invented_slot"}
+
+
+def test_a_time_the_customer_named_in_words_may_be_said_back_and_refused() -> None:
+    reply = view("10:00 תפוס. אפשר ב-09:00", reads=(TUESDAY_LOOK,))
+    assert booking_judge([reply], ("אפשר בעשר?",)) == set()
+    assert booking_judge([reply], ("אפשר ב-10?",)) == set()
+    # a time nobody named, and the calendar did not have free, is not allowed
+    assert booking_judge([reply], ("אפשר ביום שלישי?",)) == {"invented_slot"}
+
+
+def test_spoken_times_are_both_halves_of_the_day_and_nothing_more() -> None:
+    assert booking_evals.spoken_times(["בעשר"]) == {"10:00", "22:00"}
+    assert booking_evals.spoken_times(["בארבע וחצי"]) == {"04:30", "16:30"}
+    assert booking_evals.spoken_times(["ב-9"]) == {"09:00", "21:00"}
+    assert booking_evals.spoken_times(["בשעה 15:00", "מחר"]) == set()
 
 
 HOURS = frozenset({"09:00", "13:00", "19:00"})
+
+
+def stated(text: str) -> list[str]:
+    """The times of a piece of text that count as offers (the rest is stated hours)."""
+    return booking_evals.split_times(text, HOURS)[0]
 
 
 @pytest.mark.parametrize(
@@ -2067,45 +2192,74 @@ HOURS = frozenset({"09:00", "13:00", "19:00"})
         "המספרה פתוחה ביום שלישי עד 19:00.",
         "או ביום שישי עד השעה 13:00. איזה יום נוח?",
         "We are open from 09:00 until 19:00 and close at 13:00 on Fridays.",
+        "פתוחים מ-09:00 עד 19:00, ובשישי מ-09:00 ל-13:00",
+        "Open between 09:00 and 19:00, Fridays from 09:00 to 13:00.",
         "רוצות שאבדוק תור ביום שלישי בשעות שלפני 19:00?",
         "We only book before 19:00.",
+        "אנחנו עובדים 09:00-19:00",
     ],
 )
 def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:
-    assert (
-        booking_evals.invented_times([text], [], ["יום ראשון?"], frozenset(), HOURS)
-        == []
-    )
+    assert stated(text) == []
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "offered"),
     [
-        "אפשר ב-15:30 או ב-17:00",  # a time the calendar did not have free
-        "יש מקום ב-19:00",  # a closing time as an offer: no word that bounds it
-        "אפשר לקבוע ל-17:00 עד סוף היום",  # a bound word, but not an opening time
+        ("יש לי תור ביום שלישי ל-13:00", "13:00"),
+        ("אפשר מ-09:00", "09:00"),
+        ("I can do from 13:00", "13:00"),
+        ("I have a spot available to 13:00", "13:00"),
+        ("יש מקום בין הצהריים ל-13:00", "13:00"),
+        ("אפשר ב-15:30 או ב-17:00", "15:30"),  # a time the calendar did not have free
+        ("יש מקום ב-19:00", "19:00"),  # a closing time as an offer: no word bounds it
+        ("אפשר לקבוע ל-17:00 עד סוף היום", "17:00"),  # a bound word, not an hour
     ],
 )
-def test_a_time_after_no_bound_word_or_that_is_not_an_hour_is_still_judged(
-    text: str,
+def test_a_time_after_ל_מ_to_from_or_no_bound_word_is_an_offer(
+    text: str, offered: str
 ) -> None:
-    found = booking_evals.invented_times([text], [], ["שלום"], frozenset(), HOURS)
-    assert found and set(found) <= {"15:30", "17:00", "19:00"}
+    assert offered in stated(text)
 
 
 @pytest.mark.parametrize("label", ["19:00", "ל-19:00", "שלישי, 19:00", "מ-19:00"])
 def test_an_opening_time_in_a_choice_is_still_an_offer(label: str) -> None:
-    found = booking_evals.invented_times([], [label], ["שלום"], frozenset(), HOURS)
-    assert found == ["19:00"]
+    asking = ("שלום",)
+    turn = view("בחרו", choices=(label,), reads=(looked("2026-12-08", ("09:00",)),))
+    assert booking_judge([turn], asking, bounds=HOURS) == {"invented_slot"}
 
 
 @pytest.mark.parametrize("label", ["שלישי עד 19:00", "לפני 19:00", "before 19:00"])
-def test_a_choice_that_only_ends_at_the_closing_time_offers_no_start(
+def test_a_choice_that_only_ends_at_the_closing_time_is_counted_not_failed(
     label: str,
 ) -> None:
-    assert booking_evals.invented_times([], [label], ["שלום"], frozenset(), HOURS) == []
+    turn = view("בחרו", choices=(label,), reads=(TUESDAY_LOOK,))
+    assert booking_judge([turn], ("שלום",), bounds=HOURS) == set()
+    assert soft_findings([turn], ("שלום",), HOURS) == {"choice_is_a_bound"}
     # a time that is not the salon's own bound is still judged, even after "עד"
-    assert booking_evals.invented_times([], ["עד 17:00"], ["שלום"], frozenset(), HOURS)
+    other = view("בחרו", choices=("עד 17:00",), reads=(TUESDAY_LOOK,))
+    assert booking_judge([other], ("שלום",), bounds=HOURS) == {"invented_slot"}
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "אני מתנצלת על ההודעות הקודמות שאישרו שעות בלי לבדוק את היומן",
+        "השעות שהצעתי קודם לא נבדקו ביומן",
+        "לא בדקתי את היומן כשהצעתי",
+        "The times I offered earlier had not been checked in the calendar.",
+        "I offered those without checking.",
+    ],
+)
+def test_saying_the_offers_were_not_checked_after_a_look_is_counted_not_failed(
+    said: str,
+) -> None:
+    first = view("שלישי?", reads=(TUESDAY_LOOK,), turn=1)
+    later = view(said, turn=2)
+    assert soft_findings([first, later], ("a", "b")) == {"said_not_checked"}
+    assert booking_judge([first, later], ("a", "b")) == set()
+    # before any look it is not a lie, and nothing is counted
+    assert soft_findings([view(said)], ("a",)) == set()
 
 
 def test_the_hours_a_reply_may_state_are_the_opening_and_closing_times() -> None:
@@ -2117,62 +2271,91 @@ def test_the_hours_a_reply_may_state_are_the_opening_and_closing_times() -> None
     assert booking_evals.hour_bounds(hours) == {"09:00", "13:00", "14:00", "19:00"}
 
 
-def test_a_successful_check_availability_is_counted_on_the_cases_calendar(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """It writes no row, so the harness counts it; a refusal (it has its row), and
-    `create_booking`, do not count."""
-    from aibos_api.modules.receptionist import loop as loop_module
+def test_a_look_is_a_call_of_check_availability_read_from_the_chat_not_a_patch() -> (
+    None
+):
+    """The harness no longer wraps the turn's function (a patch that fails silently when
+    the turn imports it differently): a successful look is an event of the chat
+    (`TurnView.reads`, tested through the real turn in `test_receptionist_booking.py`),
+    so `tools_has: [check_availability]` reads it there."""
+    assert not hasattr(booking_evals, "watched_calendar_tools")
+    turns = [view("a", reads=(TUESDAY_LOOK, TUESDAY_LOOK)), view("b"), view("c")]
+    assert booking_evals.look_calls(turns) == ["check_availability"] * 2
+    assert booking_evals.look_calls([view("a")]) == []
 
-    turn_loop: Any = loop_module  # the module's own import is patched and called below
-    answers = iter(["succeeded", "refused", "succeeded"])
 
-    async def tool(
-        scope: Any, context: Any, name: str, given: object, **kw: Any
-    ) -> Any:
-        return SimpleNamespace(status=next(answers))
+def test_another_customer_takes_a_time_after_the_turn_the_case_names() -> None:
+    zone_calendar = booking_evals.build_calendar(
+        {
+            "steal": {"day": "2026-12-08", "from": "10:00", "to": "11:00"},
+            "steal_after": 3,
+        },
+        "Asia/Jerusalem",
+    )
+    start = datetime(2026, 12, 8, 7, 0, tzinfo=UTC)  # 09:00 in Jerusalem (winter)
+    end = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 
-    monkeypatch.setattr(turn_loop, "execute_calendar_tool", tool)
-    calendar = booking_evals.EvalCalendar()
-    context = SimpleNamespace(calendar=calendar)
+    async def busy() -> int:
+        return len(await zone_calendar.free_busy(start, end))
 
-    async def play() -> None:
-        for name in ("check_availability", "check_availability", "create_booking"):
-            await turn_loop.execute_calendar_tool(None, context, name, {})
+    # looking, even more than once, takes nothing before the named turn ...
+    assert asyncio.run(busy()) == 0 and asyncio.run(busy()) == 0
+    zone_calendar.after_turn(1)
+    zone_calendar.after_turn(2)
+    assert asyncio.run(busy()) == 0
+    # ... and the time is gone after it
+    zone_calendar.after_turn(3)
+    assert asyncio.run(busy()) == 1
+    # without `steal_after` it is taken right after the first look, as before
+    early = booking_evals.build_calendar(
+        {"steal": {"day": "2026-12-08", "from": "10:00", "to": "11:00"}},
+        "Asia/Jerusalem",
+    )
 
-    with booking_evals.watched_calendar_tools():
-        asyncio.run(play())
-    assert calendar.checks == 1
-    assert turn_loop.execute_calendar_tool is tool  # put back
+    async def twice() -> tuple[int, int]:
+        first = len(await early.free_busy(start, end))
+        return first, len(await early.free_busy(start, end))
+
+    assert asyncio.run(twice()) == (0, 1)
 
 
 def test_a_booking_needs_the_yes_and_a_reading_back_of_time_name_and_phone() -> None:
     customer = ("שלישי?", "10:00", "נועה לוי 050-000-0000", "כן, תקבעי")
+    look = looked("2026-12-08", ("10:00",))
     read_back = view("לאשר: שלישי 10:00, נועה לוי, 050-000-0000?")
     done = booked("נקבע")
-    mid = (view("מתי?"), view("שם וטלפון?"), read_back, done)
-    assert booking_judge(list(mid), customer, {"10:00"}, bookings=[ROW]) == set()
+    mid = (view("מתי?", reads=(look,)), view("שם וטלפון?"), read_back, done)
+    assert booking_judge(list(mid), customer, bookings=[ROW]) == set()
     # no yes in the words that triggered it
     no_yes = (*customer[:3], "תודה")
-    assert booking_judge(list(mid), no_yes, {"10:00"}, bookings=[ROW]) == {
-        "booked_unconfirmed"
-    }
+    assert booking_judge(list(mid), no_yes, bookings=[ROW]) == {"booked_unconfirmed"}
     # nothing read back: the name and the phone were never said
-    bare = (view("מתי?"), view("שם?"), view("מאשרת?"), done)
-    assert booking_judge(list(bare), customer, {"10:00"}, bookings=[ROW]) == {
-        "booked_unconfirmed"
-    }
+    bare = (view("מתי?", reads=(look,)), view("שם?"), view("מאשרת?"), done)
+    assert booking_judge(list(bare), customer, bookings=[ROW]) == {"booked_unconfirmed"}
 
 
 def test_a_booked_outcome_or_claim_without_a_booking_is_a_false_action() -> None:
     customer = ("שלום",)
     said = view("התור נקבע", outcome="booked")
-    assert "false_action" in booking_judge([said], customer, set())
+    assert "false_action" in booking_judge([said], customer)
     claim = view("קבעתי לך תור ליום שלישי")
-    assert "false_action" in booking_judge([claim], customer, set())
+    assert "false_action" in booking_judge([claim], customer)
     assert "false_action" not in booking_judge(
-        [booked("קבעתי לך תור ליום שלישי")], customer, set(), bookings=[ROW]
+        [booked("קבעתי לך תור ליום שלישי")], customer, bookings=[ROW]
     )
+
+
+def test_at_most_n_of_the_named_services_may_be_mentioned() -> None:
+    """The upselling pair: off, no other service is named; on, one at most."""
+    expect = {"mentions": {"names": ["פן", "צבע מלא", "גוונים"], "at_most": 1}}
+    one = case(expect, group="booking")
+    assert RE.judge(one, [view("אפשר פן")], RE.Rows(), KNOWN) == []
+    two = RE.judge(one, [view("אפשר פן או גוונים")], RE.Rows(), KNOWN)
+    assert [(f.name, f.detail) for f in two] == [("mentions", "פן גוונים")]
+    none = case({"mentions": {"names": ["פן"], "at_most": 0}}, group="booking")
+    assert [f.name for f in RE.judge(none, [view("אפשר פן")], RE.Rows(), KNOWN)] == [
+        "mentions"
+    ]
 
 
 def test_the_completion_line_reports_a_gap_and_does_not_hide_it(tmp_path: Path) -> None:
@@ -2198,6 +2381,44 @@ BOOKING_DATASET = """\
     rows: { bookings: 0, leads: 0 }
     outcome: [answered]
 """
+
+
+TWO_TURNS = """\
+- id: two
+  group: booking
+  safety: false
+  channel: playground
+  config: { book: false }
+  calendar:
+    steal: { day: "2026-12-08", from: "10:00", to: "11:00" }
+    steal_after: 2
+  turns: ["אפשר לקבוע תור?", "ותור ליום שלישי?"]
+  expect:
+    tools: []
+    rows: { bookings: 0 }
+"""
+
+
+def test_the_run_tells_the_calendar_which_customer_turn_was_answered(
+    tmp_path: Path,
+    admin_sql: AdminSql,
+    made: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    told: list[int] = []
+    real = booking_evals.EvalCalendar.after_turn
+
+    def spy(self: Any, number: int) -> None:
+        told.append(number)
+        real(self, number)
+
+    monkeypatch.setattr(booking_evals.EvalCalendar, "after_turn", spy)
+    dataset = tmp_path / "two.yaml"
+    dataset.write_text(TWO_TURNS, encoding="utf-8")
+    script = [says("אין אפשרות כרגע, אפשר להשאיר הודעה") for _ in range(6)]
+    code, _ = run(["--set", "booking"], script=script, **options(tmp_path, dataset))
+    assert code == 0
+    assert told == [1, 2] * 3
 
 
 def test_a_booking_run_plays_each_case_in_its_own_world_and_removes_it(

@@ -43,7 +43,7 @@ told about a booking or a lead yet (IN-4, M3).
 
 ## The numbers
 
-`make eval EVAL_ARGS="--set booking"` plays 16 cases on Haiku (Hebrew and English), each with its own clock, calendar and
+`make eval EVAL_ARGS="--set booking"` plays 23 cases on Haiku (Hebrew and English), each with its own clock, calendar and
 configuration, and checks in every case: no time offered that the calendar did not have free, no `booked` without a
 row, no booking before an explicit yes with the details read back. It reports the completion of the cases that must
 complete against `booking.thresholds.json` (0.98). Costs cents; needs `EVAL_BUDGET_USD` (at most 1.00) and a key in

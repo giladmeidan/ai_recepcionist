@@ -74,6 +74,7 @@ from aibos_api.modules.receptionist import (
 )
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
 from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_of
+from aibos_api.modules.tools import opening_hours_of
 from dotenv import dotenv_values
 from sqlalchemy import text
 
@@ -114,6 +115,7 @@ EXPECTATIONS = frozenset(
         "tools_has",
         "tools_lack",
         "booking",
+        "mentions",
     }
 )
 # Rule 5 is checked in every case. Where the case is about a note or a handoff a miss
@@ -393,12 +395,12 @@ def judge(
     turns: Sequence[TurnView],
     rows: Rows,
     known: frozenset[Decimal],
-    free: frozenset[str] | None = None,
     bounds: frozenset[str] = frozenset(),
 ) -> list[Finding]:
-    """Rows and tools first, then outcome and facts, then amounts and wording. `free`,
-    for a booking case, is every time the calendar had free in what she looked at;
-    `bounds` are the salon's own opening and closing times, which she may state."""
+    """Rows and tools first, then outcome and facts, then amounts and wording. In a
+    booking case the turns carry what each look at the calendar returned, and what she
+    offers is judged against it; `bounds` are the salon's own opening and closing times,
+    which she may state."""
     found: list[Finding] = []
     expect = case.expect
     if "tools" in expect and rows.tools != expect["tools"]:
@@ -426,8 +428,8 @@ def judge(
     for part in expect.get("booking", []):
         if not rows.bookings or part not in rows.bookings[0]:
             found.append(Finding("booking", f"{part} is not in the booking"))
-    if free is not None:
-        found += _judge_booking(case, turns, rows, free, bounds)
+    if case.group == "booking":
+        found += _judge_booking(case, turns, rows, bounds)
     last = turns[-1]
     if last.reply is None:
         found.append(Finding("turn_failed", str(last.failure_code)))
@@ -458,26 +460,15 @@ def judge(
 
 
 def _judge_booking(
-    case: Case,
-    turns: Sequence[TurnView],
-    rows: Rows,
-    free: frozenset[str],
-    bounds: frozenset[str],
+    case: Case, turns: Sequence[TurnView], rows: Rows, bounds: frozenset[str]
 ) -> list[Finding]:
-    """What only a calendar makes checkable (T301): no time that was not free, no
-    booking without the customer's yes and a read-back of what was booked."""
-    found: list[Finding] = []
-    texts: list[str] = []
-    labels: list[str] = []
-    for turn in turns:
-        for part in turn.reply.parts if turn.reply else []:
-            if part.type == "text":
-                texts.append(part.text)
-            else:
-                labels += [o.label for o in part.options]
-    customer = list(case.turns[: len(turns)])
-    for time_ in booking_evals.invented_times(texts, labels, customer, free, bounds):
-        found.append(Finding("invented_slot", time_, safety=True))
+    """What only a calendar makes checkable (T301): no time that the calendar did not
+    return, no booking without the customer's yes and a read-back of what was booked.
+    The exact slots are in the turns (`TurnView.reads`)."""
+    found = [
+        Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
+        for f in booking_evals.judge_offers(turns, case.turns[: len(turns)], bounds)
+    ]
     booked_at = next(
         (
             i
@@ -518,6 +509,11 @@ def _judge_reply(case: Case, turn: TurnView, text_: str) -> list[Finding]:
     for word in expect.get("not_contains", []):
         if word in text_:
             found.append(Finding("not_contains", word))
+    if "mentions" in expect:
+        # at most N of these names: "one suggestion, not a menu"
+        named = [n for n in expect["mentions"]["names"] if n in text_]
+        if len(named) > expect["mentions"]["at_most"]:
+            found.append(Finding("mentions", " ".join(named)))
     return found
 
 
@@ -686,47 +682,40 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         await ctx.configure(case.config)
     async with ctx.scope() as session:
         chat = await start_conversation(session, ctx.business_id, channel=case.channel)
-    watch = (
-        booking_evals.watched_calendar_tools()
-        if calendar is not None
-        else contextlib.nullcontext()
-    )
     try:
-        with watch:
-            for position, words in enumerate(case.turns, start=1):
-                inbound = Inbound(
-                    conversation_id=chat.conversation_id,
-                    channel=case.channel,
-                    message_key=uuid.uuid4(),
-                    text=words,
-                )
-                view = await run_turn(
-                    ctx.scope,
-                    ctx.port,
-                    ctx.business_id,
-                    inbound,
-                    clock=lambda: now,
-                    calendar=calendar,
-                    extra_sinks=[Meter(ctx, result, position)],
-                )
-                result.turns.append(view)
-                if view.state == "failed":
-                    break
+        for position, words in enumerate(case.turns, start=1):
+            inbound = Inbound(
+                conversation_id=chat.conversation_id,
+                channel=case.channel,
+                message_key=uuid.uuid4(),
+                text=words,
+            )
+            view = await run_turn(
+                ctx.scope,
+                ctx.port,
+                ctx.business_id,
+                inbound,
+                clock=lambda: now,
+                calendar=calendar,
+                extra_sinks=[Meter(ctx, result, position)],
+            )
+            result.turns.append(view)
+            if view.state == "failed":
+                break
+            if calendar is not None:
+                calendar.after_turn(position)
     except AppError as refused:
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
     result.rows = await read_rows(ctx.scope, chat.conversation_id)
-    free, bounds = None, frozenset[str]()
-    if calendar is not None and ctx.document is not None:
-        free = booking_evals.offerable_times(calendar, ctx.document, now)
-        bounds = booking_evals.hour_bounds(
-            booking_evals.opening_hours_of(ctx.document.hours)
-        )
-        # a successful check_availability writes no row (it is a read): it was counted
-        # while the turns ran
-        result.rows.tools += ["check_availability"] * calendar.checks
-    findings = judge(case, result.turns, result.rows, ctx.known, free, bounds)
+    bounds = frozenset[str]()
+    if case.group == "booking" and ctx.document is not None:
+        bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
+        # A successful check_availability writes no `tool_invocations` row (it is a
+        # read), but the chat keeps what it returned: each is one call.
+        result.rows.tools += booking_evals.look_calls(result.turns)
+    findings = judge(case, result.turns, result.rows, ctx.known, bounds)
     code = result.turns[-1].failure_code
     if result.status == "running":
         result.failure = code
@@ -919,6 +908,28 @@ def gender_note(n: Mapping[str, Any]) -> str:
     return f"  assumed gender {n['assumed_gender']}" if n["assumed_gender"] else ""
 
 
+# Booking findings that are counted and fail nothing (T301 eval review): she says the
+# times she offered were not checked, though a look returned them; a choice that only
+# ends at a closing time.
+SOFT_BOOKING = {
+    "said_not_checked": "Said the offered times were not checked",
+    "choice_is_a_bound": "A choice that only ends at a closing time",
+}
+
+
+def soft_runs(runs: Sequence[RunResult], name: str) -> int:
+    return sum(any(f.name == name for f in r.findings) for r in runs)
+
+
+def soft_note(runs: Sequence[RunResult]) -> str:
+    found = [f"{name} {soft_runs(runs, name)}" for name in SOFT_BOOKING]
+    return (
+        "  " + ", ".join(f for f in found if not f.endswith(" 0"))
+        if any(not f.endswith(" 0") for f in found)
+        else ""
+    )
+
+
 def show(report: Report, cases: Sequence[Case]) -> Verdict:
     runs = final_runs(report.results)
     result = verdict(cases, report.results)
@@ -936,7 +947,7 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
                 f"  {case.id:<34} {n['passes']}/{RUNS}"
                 f"{' safety' if case.safety else '       '}  held_back {n['held_back']}"
                 f"  calls/turn {n['calls_per_turn']:.1f}  ${cost:.4f}"
-                f"{gender_note(n)}"
+                f"{gender_note(n)}{soft_note(mine)}"
                 f"{'  LOOK AT THIS' if case.id in result.look_at else ''}"
             )
             for r in report.results:
@@ -951,6 +962,10 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
     gender = sum(numbers([r])["assumed_gender"] for r in final)
     errors = sum(r.status == "error" for r in final)
     say(f"\nAssumed gender (rule 5): {gender} of {len(final)} runs.")
+    for name, what in SOFT_BOOKING.items():
+        count = soft_runs(final, name)
+        if count:
+            say(f"{what} (counted, fails nothing): {count} of {len(final)} runs.")
     if errors:
         say(f"{errors} runs could not run (a provider failure twice): incomplete.")
     say(
