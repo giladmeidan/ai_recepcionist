@@ -157,15 +157,27 @@ Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real H
 
 ## Review — one round
 
-### Code — `reviewer`
+Panel on e760082a: `reviewer`, `security-reviewer`, `qa-reviewer`, `eval-engineer`. Findings in short; full text in the PR's review notes of the orchestrator. Status filled in after the fix pass.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
+| # | Who | Sev | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | reviewer | major | `channels/turn.py`, `inbox.py` | An `interrupted` turn takes its messages; the customer gets no reply and no apology | |
+| R2 | reviewer, qa | major | `turn.py` `recover`, `jobs.py`, `outbox.py` | `recover` untested; job retry (5 s) never reaches it (60 s); pending→unknown, multi-part stop, adapter error as unknown untested; misnamed test | |
+| S1 | security | major | `turn.py` `_quiet`, one worker | The quiet gap sleeps inside the job on the single worker; one customer writing every 2 s stalls every business's jobs | |
+| E1 | eval | major (blocks paid run) | `whatsapp.he.yaml` list booking, LIST_BOOKING cassette | Nothing tells the model the WhatsApp phone is known, so she asks for it; `phone_read_back=False` hides it (E2) | |
+| E3 | eval | major | `whatsapp_evals.py` CALLBACK | Handoff judge blind to "ייצרו קשר", "יתקשר"; exempted by any "רוצה/אין" in the sentence; flags v7's own "will get back to you" | |
+| E4 | eval | major | `run_evals.py` claims | Claim judge misses "סגור/קבוע/רשום/אישרתי" | |
+| Q1 | qa | major | `test_whatsapp_turn.py` race | The per-contact lock has no test (two jobs at once) | |
+| Q3 | qa, reviewer m4 | major | `turn.py` `_claim` | A stale (>24 h) message is never taken; every later job re-audits `window_closed`; tests use a set | |
+| Q4 | qa | major | `aibos_workers/whatsapp.py` | Worker entry point (cap, gap, calendar, adapter check before claim) untested | |
+| Q5 | qa | major | worker turn path | "No message text in logs" proven for the webhook only | |
+| S2 | security, reviewer m5 | minor | `updates.py` `_text` | U+0000 or a lone surrogate → 500 for 7 days, blocking the body | |
+| S3 | security | minor | `settings.py`, `.env.example`, `start.sh` | The committed test secret is accepted outside `APP_ENV=local` | |
+| M | reviewer m3; qa 6–11; eval 5–9 | minor | various | ADR-032 says keyed by conversation and omits the shared worker; sim test wall-clock; simultaneous duplicate post; bounds untested; cap excludes playground untested; calendar load failure; turn isolation with B's ids; weak typo/burst asserts; render metrics polluted; English threshold; missing cases (stale tap, hidden text, image, BSUID-only booking, language switch); injection outcome | |
 
-Verdict:
+Kept as residuals (BEFORE_PILOT at ship): interleaved sends with a second worker; cap overshoot by one turn; demo calendar same-instant create (T303); untitled single list section (T318); T318 must prove number ownership before a connection insert (N1) and put a rate limit in front of the public webhook (N4).
 
----
+Verdict: changes needed (all four).
 
 ## Verification — written by `verifier` (full track only)
 
