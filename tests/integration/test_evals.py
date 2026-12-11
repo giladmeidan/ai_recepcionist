@@ -1779,13 +1779,17 @@ def test_the_real_sets_all_run_on_the_shared_port_and_every_one_gets_its_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """No stub: an empty script fails each set at its first call, none crashes, and
-    the summary says so for all seven on one budget."""
+    the summary says so for every set on one budget. The WhatsApp set runs only where
+    T315's tables are (CI); elsewhere its line says "not run" and it gets no port."""
     code, made = all_run(results_dir=tmp_path / "out")
     out = capsys.readouterr().out
-    assert code == 1 and len(made) == 7  # a port for each set
     summary = out[out.index("===== Summary") :]
-    for name in RE.ALL_SETS:
-        assert any(line.startswith(name) for line in summary.splitlines()), name
+    lines = {
+        n: next(x for x in summary.splitlines() if x.startswith(n)) for n in RE.ALL_SETS
+    }
+    ran = [n for n, line in lines.items() if "not run" not in line]
+    assert set(RE.ALL_SETS) - set(ran) <= {"whatsapp"}, lines
+    assert code == 1 and len(made) == len(ran)  # a port for each set that ran
     assert "Every set passed." not in summary and "Total: $0.0000" in summary
 
 

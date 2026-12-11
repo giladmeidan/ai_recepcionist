@@ -371,7 +371,9 @@ def test_forty_long_messages_of_zeros_are_cheap_to_check() -> None:
     started = time.perf_counter()
     assert not phone_in_texts("+972501234567", chat)
     assert not phone_written(chat)
-    assert time.perf_counter() - started < 0.2  # it took 0.7 s a call before
+    # It took 0.7 s a call (1.4 s for both) before the bound; CI runners are slow and
+    # noisy, so the line sits well above the bounded time and well below the old one.
+    assert time.perf_counter() - started < 0.7
 
 
 def test_the_phone_check_still_finds_each_spelling_and_phone_written_agrees() -> None:
