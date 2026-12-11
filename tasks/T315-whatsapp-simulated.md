@@ -153,6 +153,15 @@ Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real H
 - **Not done (needs the orchestrator's go, Haiku `claude-haiku-5-5` only, after T315's migration is on the shared DB):** `make record-whatsapp` (about 9 calls, under 0.01 USD, cap 0.25), then empty `PENDING_RECORDING`; `EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp --write-baseline"` (about 100 calls, 0.05 to 0.15 USD). Free now: `make eval EVAL_ARGS="--set whatsapp --case wa-voice-note-no-model-call"`. The prompt is unchanged (`receptionist-v7`), so `--set all` is not needed.
 - **Commands:** `make lint`, `make typecheck`, `make imports` (23 kept, 0 broken), `make contract-check` (in sync): pass. `make test`: exit 0 (python 3232 passed 1 skipped; web 4162; ui 278). `make integration`: 2460 passed, 8 skipped (the skips: the 3 new cassette tests and the opt-in records). New files: `apps/api/tests/test_whatsapp_evals.py` 47 passed; `tests/integration/test_whatsapp_evals.py` 5 passed; `test_whatsapp_cassettes.py` 3 passed 3 skipped. Not run: `make tenant-isolation` (no table or policy changed in this step), `make e2e` (no screen), `make verify` (CI).
 
+### Fix pass (after the review panel), commits efe54e1f to the one that adds this entry
+
+- **Waiting is no longer a sleep (S1).** The quiet gap and a running turn are the job scheduling ITSELF again through `JobQueuePort.enqueue_once` (delay on the database clock, one waiting job per business and contact). New definer `procrastinate.aibos_enqueue_v2` in `20261211115900_procrastinate_enqueue_once.sql` (sorts before the WhatsApp migration). The webhook and the turn claim share one per-contact transaction lock, so no wakeup is lost. **Needs the owner's eye: one grant beyond Q1's list, EXECUTE on `aibos_enqueue_v2` to `aibos_job` (same kind as the existing one on v1); nothing to `aibos_api` or the queue role.** No other way to delay or deduplicate exists with the old grants.
+- **R1:** an `interrupted` turn does not take its messages (inbox SQL); the next job answers them. **R2:** recover (20 s) aligned with the job retry (25 s); `test_whatsapp_turn_faults.py` (16 tests): crash before the send then one send, pending is unknown and not resent, part 2 never sent after part 1 failed or was unknown, an adapter exception is unknown, a stored stale reply is not sent ahead of a newer answer. **Q1** lock mutation-checked; **Q3** stale messages taken once, one audit, counts not sets.
+- **E1/E2:** a per-turn `<contact_phone>known` line (code-written, last message) when the channel has the verified phone; `RULES` and the template unchanged, so the prompt stays `receptionist-v7`. `phone_read_back=False` removed: the judge fails a reply that asks for a known phone, a booking row with another number, and a read-back of a different number. **E3:** phone-call promise judged by clause (`promises_phone_call`), "the team will get back to you here" is allowed. **E4:** claim judge reads סגור/קבוע/רשום/אישרתי/מאושר and English.
+- **Q4** `apps/workers/tests/test_whatsapp_turn_job.py`; **Q5** no text or phone in logs or audit over the whole turn path; **S2** NUL and lone surrogate dropped (ids refused), never a 500; **S3** the committed test secret and token only with an explicit `APP_ENV=local`; **QA 7** two simultaneous identical posts; **QA 9/10/11** cap, calendar load failure, turn with B's ids (tenant-isolation); **Eval 5-9**: asserts of understanding, render metrics only on default limits, English judged without quoted names, five new cases (17 in all, two need no model), injection outcome.
+- **Not changed:** the paid commands below are still for the orchestrator. No model call was made in this pass.
+- **Commands:** `make lint`, `make typecheck`, `make imports` (23 kept, 0 broken), `make contracts` + `make contract-check` (in sync): pass. `make test`: exit 0 (python 3299 passed 1 skipped; web 4162; ui 278). `make tenant-isolation`: 1193 passed, 61 skipped (tables absent on the shared stack). WhatsApp, queue and pin files (`test_job_queue`, `test_queue_schema`, `test_job_role`, `test_channel_tables`, `test_worker_process`, `test_evals`, `test_whatsapp_*`): all passed. Whole `make integration`: see the report to the orchestrator.
+
 ---
 
 ## Review — one round
@@ -161,19 +170,19 @@ Panel on e760082a: `reviewer`, `security-reviewer`, `qa-reviewer`, `eval-enginee
 
 | # | Who | Sev | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| R1 | reviewer | major | `channels/turn.py`, `inbox.py` | An `interrupted` turn takes its messages; the customer gets no reply and no apology | |
-| R2 | reviewer, qa | major | `turn.py` `recover`, `jobs.py`, `outbox.py` | `recover` untested; job retry (5 s) never reaches it (60 s); pending→unknown, multi-part stop, adapter error as unknown untested; misnamed test | |
-| S1 | security | major | `turn.py` `_quiet`, one worker | The quiet gap sleeps inside the job on the single worker; one customer writing every 2 s stalls every business's jobs | |
-| E1 | eval | major (blocks paid run) | `whatsapp.he.yaml` list booking, LIST_BOOKING cassette | Nothing tells the model the WhatsApp phone is known, so she asks for it; `phone_read_back=False` hides it (E2) | |
-| E3 | eval | major | `whatsapp_evals.py` CALLBACK | Handoff judge blind to "ייצרו קשר", "יתקשר"; exempted by any "רוצה/אין" in the sentence; flags v7's own "will get back to you" | |
-| E4 | eval | major | `run_evals.py` claims | Claim judge misses "סגור/קבוע/רשום/אישרתי" | |
-| Q1 | qa | major | `test_whatsapp_turn.py` race | The per-contact lock has no test (two jobs at once) | |
-| Q3 | qa, reviewer m4 | major | `turn.py` `_claim` | A stale (>24 h) message is never taken; every later job re-audits `window_closed`; tests use a set | |
-| Q4 | qa | major | `aibos_workers/whatsapp.py` | Worker entry point (cap, gap, calendar, adapter check before claim) untested | |
-| Q5 | qa | major | worker turn path | "No message text in logs" proven for the webhook only | |
-| S2 | security, reviewer m5 | minor | `updates.py` `_text` | U+0000 or a lone surrogate → 500 for 7 days, blocking the body | |
-| S3 | security | minor | `settings.py`, `.env.example`, `start.sh` | The committed test secret is accepted outside `APP_ENV=local` | |
-| M | reviewer m3; qa 6–11; eval 5–9 | minor | various | ADR-032 says keyed by conversation and omits the shared worker; sim test wall-clock; simultaneous duplicate post; bounds untested; cap excludes playground untested; calendar load failure; turn isolation with B's ids; weak typo/burst asserts; render metrics polluted; English threshold; missing cases (stale tap, hidden text, image, BSUID-only booking, language switch); injection outcome | |
+| R1 | reviewer | major | `channels/turn.py`, `inbox.py` | An `interrupted` turn takes its messages; the customer gets no reply and no apology | fixed in efe54e1f |
+| R2 | reviewer, qa | major | `turn.py` `recover`, `jobs.py`, `outbox.py` | `recover` untested; job retry (5 s) never reaches it (60 s); pending→unknown, multi-part stop, adapter error as unknown untested; misnamed test | fixed in efe54e1f |
+| S1 | security | major | `turn.py` `_quiet`, one worker | The quiet gap sleeps inside the job on the single worker; one customer writing every 2 s stalls every business's jobs | fixed in efe54e1f, d1403b92, bcb5f14d (needs the owner's yes: one grant beyond Q1, see Fix pass) |
+| E1 | eval | major (blocks paid run) | `whatsapp.he.yaml` list booking, LIST_BOOKING cassette | Nothing tells the model the WhatsApp phone is known, so she asks for it; `phone_read_back=False` hides it (E2) | fixed in 47ab11c3 (E2 too; prompt stays v7) |
+| E3 | eval | major | `whatsapp_evals.py` CALLBACK | Handoff judge blind to "ייצרו קשר", "יתקשר"; exempted by any "רוצה/אין" in the sentence; flags v7's own "will get back to you" | fixed in 47ab11c3 |
+| E4 | eval | major | `run_evals.py` claims | Claim judge misses "סגור/קבוע/רשום/אישרתי" | fixed in 47ab11c3 |
+| Q1 | qa | major | `test_whatsapp_turn.py` race | The per-contact lock has no test (two jobs at once) | fixed in efe54e1f |
+| Q3 | qa, reviewer m4 | major | `turn.py` `_claim` | A stale (>24 h) message is never taken; every later job re-audits `window_closed`; tests use a set | fixed in efe54e1f |
+| Q4 | qa | major | `aibos_workers/whatsapp.py` | Worker entry point (cap, gap, calendar, adapter check before claim) untested | fixed in 90cbd863 |
+| Q5 | qa | major | worker turn path | "No message text in logs" proven for the webhook only | fixed in 90cbd863 |
+| S2 | security, reviewer m5 | minor | `updates.py` `_text` | U+0000 or a lone surrogate → 500 for 7 days, blocking the body | fixed in 6257717b |
+| S3 | security | minor | `settings.py`, `.env.example`, `start.sh` | The committed test secret is accepted outside `APP_ENV=local` | fixed in 6257717b |
+| M | reviewer m3; qa 6–11; eval 5–9 | minor | various | ADR-032 says keyed by conversation and omits the shared worker; sim test wall-clock; simultaneous duplicate post; bounds untested; cap excludes playground untested; calendar load failure; turn isolation with B's ids; weak typo/burst asserts; render metrics polluted; English threshold; missing cases (stale tap, hidden text, image, BSUID-only booking, language switch); injection outcome | fixed in efe54e1f (QA 6, 8, flood), 47ab11c3 (name), 6257717b (QA 7), 22704650 (QA 9, 10, 11), 4fc3d649 (Eval 5-9), bcb5f14d (ADR) |
 
 Kept as residuals (BEFORE_PILOT at ship): interleaved sends with a second worker; cap overshoot by one turn; demo calendar same-instant create (T303); untitled single list section (T318); T318 must prove number ownership before a connection insert (N1) and put a rate limit in front of the public webhook (N4).
 
