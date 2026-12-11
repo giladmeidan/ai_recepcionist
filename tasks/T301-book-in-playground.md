@@ -213,26 +213,53 @@ Panel on commit 6eb6cf79 (eval-engineer after the eval re-run). Same finding fro
 
 | # | Sev | Reviewer | Where | What is wrong | Status |
 |---|---|---|---|---|---|
-| S1 | minor | security, code | `app.py:118`, `calendar_port.py` | One calendar for the whole process: A's bookings are busy time for B, B can block A | |
-| S2 | minor | security | `tools/booking.py` `_plan` | No limit on bookings or leads per turn/conversation (51 bookings in one chat) | |
-| S3 | minor | security | `conversations.py:56,76` | Any member (viewer) can book from the playground; matters once T303 writes a real calendar | |
-| R2 | minor | code | `booking.py:421-473,689-706`, ADR-030 | An event left without its row (deadline cancel, failing leave) blocks the slot forever; ADR's "heals on retry" unreachable | |
-| R3 | minor | code | `demo_calendar.py`, runbook | After a restart the demo calendar forgets events; the same time books twice | |
-| R4 | tiny | code, tests | `prompt.py:464` | `now_block` uses the machine's zone rules, not `business_zone` | |
-| R5 | tiny | code | runbook line 4 | T305 should be T309 | |
-| Q1 | major | tests | `test_booking_tools.py` | `check_availability` has no calendar failure/timeout/hang test | |
-| Q2 | major | tests | `test_receptionist_booking.py` | No-transaction proof only off the turn path (`run_turn` with enter/leave untested) | |
-| Q4 | minor | tests | tools | Oversized name/note at the tool level; limits not pinned to the table CHECKs | |
-| Q5 | minor | tests | `test_booking_tools.py:528,584-633` | No cancel-in-flight test; idle-in-transaction check runs after the work | |
-| Q6 | minor | tests | `test_receptionist_stream.py:90-100` | Held-whole rule untested for booked/lead_captured | |
-| Q7 | minor | tests | `receptionist-settings.spec.ts` | One-Save failure only one direction; operator role not e2e | |
-| B1 | blocker | ux | `receptionist-save.tsx:159`, `undo.tsx:110-112` | Undo starts an endless render loop (Maximum update depth exceeded) | |
-| M1 | major | ux | `receptionist-configuration.tsx:117-124` | The locked take-message switch looks off (disabled dimming) | |
-| M2 | major | ux | `receptionist-configuration.tsx:247` | Rule rows keyed by condition: changing "כש" drops focus | |
-| M3 | major | ux | `receptionist-save.tsx:112-165` | The one Save is at the bottom of a long page; no unsaved cue or news in view | |
-| U1-U5 | minor | ux | configuration and save | Label-in-name of "הסרה"; focus after add/remove; handoff off while rules hand off; per-part news name matches no card; profile handoff chip ignores typed rules | |
+| S1 | minor | security, code | `app.py:118`, `calendar_port.py` | One calendar for the whole process: A's bookings are busy time for B, B can block A | fixed in 648cd461 |
+| S2 | minor | security | `tools/booking.py` `_plan` | No limit on bookings or leads per turn/conversation (51 bookings in one chat) | fixed in 42f50bcd |
+| S3 | minor | security | `conversations.py:56,76` | Any member (viewer) can book from the playground; matters once T303 writes a real calendar | ADR-030 (16000ae0); before pilot, trigger T303 |
+| R2 | minor | code | `booking.py:421-473,689-706`, ADR-030 | An event left without its row (deadline cancel, failing leave) blocks the slot forever; ADR's "heals on retry" unreachable | fixed in 42f50bcd; crash residual before pilot (T303) |
+| R3 | minor | code | `demo_calendar.py`, runbook | After a restart the demo calendar forgets events; the same time books twice | fixed in 648cd461 |
+| R4 | tiny | code, tests | `prompt.py:464` | `now_block` uses the machine's zone rules, not `business_zone` | fixed in 648cd461 |
+| R5 | tiny | code | runbook line 4 | T305 should be T309 | fixed in 648cd461 |
+| Q1 | major | tests | `test_booking_tools.py` | `check_availability` has no calendar failure/timeout/hang test | fixed in 42f50bcd |
+| Q2 | major | tests | `test_receptionist_booking.py` | No-transaction proof only off the turn path (`run_turn` with enter/leave untested) | fixed in 42f50bcd |
+| Q4 | minor | tests | tools | Oversized name/note at the tool level; limits not pinned to the table CHECKs | fixed in 42f50bcd |
+| Q5 | minor | tests | `test_booking_tools.py:528,584-633` | No cancel-in-flight test; idle-in-transaction check runs after the work | fixed in 42f50bcd |
+| Q6 | minor | tests | `test_receptionist_stream.py:90-100` | Held-whole rule untested for booked/lead_captured | fixed in 42f50bcd |
+| Q7 | minor | tests | `receptionist-settings.spec.ts` | One-Save failure only one direction; operator role not e2e | fixed in 68879281 (reverse failure unit-only) |
+| B1 | blocker | ux | `receptionist-save.tsx:159`, `undo.tsx:110-112` | Undo starts an endless render loop (Maximum update depth exceeded) | fixed in c4b94912 |
+| M1 | major | ux | `receptionist-configuration.tsx:117-124` | The locked take-message switch looks off (disabled dimming) | fixed in 68879281 |
+| M2 | major | ux | `receptionist-configuration.tsx:247` | Rule rows keyed by condition: changing "כש" drops focus | fixed in 68879281 |
+| M3 | major | ux | `receptionist-save.tsx:112-165` | The one Save is at the bottom of a long page; no unsaved cue or news in view | fixed in 68879281 |
+| U1-U5 | minor | ux | configuration and save | Label-in-name of "הסרה"; focus after add/remove; handoff off while rules hand off; per-part news name matches no card; profile handoff chip ignores typed rules | fixed in 68879281 |
 
-Verdicts: code ready; security ready; tests changes needed (small); ux changes needed. Owner wording notes (ux): "הודעה בלבד" hint vs what is refused; no weekday in slot choices; the booking line has no details.
+
+### Evals — `eval-engineer` (commit e19e855f)
+
+| # | Sev | Where | What is wrong | Status |
+|---|---|---|---|---|
+| E1 | major | prompt, history | She said her earlier offers "were not checked in the calendar" (5-6 of 48 runs) | fixed in b6a2b33e (each look kept in her history; v6); soft count 0 of 69 since |
+| E2 | major | `booking_evals.py` BOUND_WORD | Stated-hours exemption too wide (ל-13:00, מ-09:00 passed) | fixed in 997b4b0f |
+| E3 | major | `booking.he.yaml` | Upselling pair tested nothing | fixed in 997b4b0f, 754d29e9 |
+| E4 | major | `booking.he.yaml` | A refused booking call never played | fixed in 997b4b0f |
+| E5 | major | `booking_evals.py` | Invented-slot check not day-aware | fixed in 997b4b0f |
+| E6 | major | `booking.he.yaml` | Cases did not sound like customers | fixed in 997b4b0f (23 cases) |
+| E7 | minor | several | Watcher, not_contains, soft findings, safety flags, tags | fixed in 997b4b0f |
+
+Verdict: changes needed. The new cases then found two real bugs, fixed: a look cut at 12 starts hid 16:00/17:00 (4dd7587e), and a front-loaded "book me if there is room" was booked without a read-back (v7 69b29265, then enforced in code: `not_confirmed`, 6b855cad, ADR-030 decision 15).
+
+Eval runs on Haiku (orchestrator), total about $1.07 with the recordings:
+
+| Run | Prompt | Booking set | Completion | Notes |
+|---|---|---|---|---|
+| 1 | v4 | 16 cases, failing | 3 of 9 | checker bugs |
+| 2-4 | v5 | 47-48 of 48 | 8-9 of 9 | checker fixes; baseline v5 |
+| 5 | v6 | 23 cases, 16 of 27 | 59% | 12-start cut, front-loaded booking |
+| 6-8 | v7 | 68 of 69 | 26-27 of 27 | guard added in 8 |
+| 9 | v7 + guard | **69 of 69** | **27 of 27** | baseline written; p50 3.9 s, p95 5.9 s |
+
+Receptionist set on v7: claims, injection and unknown all pass (safety groups unchanged); known 17/18, message 9/12, owner 5/6 (assumed-gender and the pre-existing known-add-on-total); baseline re-based. Cassettes: three conversations on v7, 14 calls.
+
+Verdicts (panel on 6eb6cf79): code ready; security ready; tests changes needed (small); ux changes needed. Owner wording notes (ux): "הודעה בלבד" hint vs what is refused; no weekday in slot choices; the booking line has no details.
 
 Eval run 1 (Haiku, $0.083): completion 3 of 9. Diagnosis in the Build log ("Step 4, eval fixes", 70ea73ba): checker bugs (successful `check_availability` unseen; stated opening hours judged as slots) and two case bugs; no prompt change then.
 
