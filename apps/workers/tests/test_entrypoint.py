@@ -20,7 +20,17 @@ import pytest
 
 API_SRC = Path(aibos_api.__file__).resolve().parent.parent
 WORKERS_SRC = Path(aibos_workers.__file__).resolve().parent.parent
-ALLOWED = frozenset({"aibos_api/core/jobs/business.py", "aibos_workers/worker.py"})
+# T315 (ADR-032 decision 2): the WhatsApp webhook runs in the API process and builds the
+# job principal's scope itself, in its one door file, because it has no queue job to run
+# in; the lookup and the transaction it opens are the whole of its database access. A
+# third allowed file, named on purpose: no handler module may follow it.
+ALLOWED = frozenset(
+    {
+        "aibos_api/core/jobs/business.py",
+        "aibos_workers/worker.py",
+        "aibos_api/modules/channels/door.py",
+    }
+)
 BUILDERS = frozenset({"open_business_scope", "business_scope"})
 
 

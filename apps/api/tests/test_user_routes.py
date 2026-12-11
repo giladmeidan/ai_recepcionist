@@ -15,7 +15,13 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 
 # The one route that may take no user: it checks the database itself, for anyone.
-OPEN_ROUTES = {("GET", "/health")}
+# T315: and the WhatsApp webhook, which no user calls: Meta does, and every request is
+# checked by its signature or its verify token instead (`channels/router.py`).
+OPEN_ROUTES = {
+    ("GET", "/health"),
+    ("GET", "/v1/webhooks/whatsapp"),
+    ("POST", "/v1/webhooks/whatsapp"),
+}
 SRC = Path(__file__).resolve().parents[1] / "src"
 WORKERS_SRC = Path(__file__).resolve().parents[2] / "workers" / "src"
 
@@ -149,6 +155,9 @@ SESSION_OWNERS = {
     "aibos_api/app.py",
     "aibos_api/modules/identity/service.py",
     "aibos_api/core/jobs/business.py",
+    # T315: the webhook's two doors (the API login's one lookup, the job principal's
+    # transaction), built on the app's engine; its router never names the engine.
+    "aibos_api/modules/channels/door.py",
 }
 _DIRECT_SESSION = re.compile(
     r"session_scope\(|session_factory|state\.engine|business_scope\("

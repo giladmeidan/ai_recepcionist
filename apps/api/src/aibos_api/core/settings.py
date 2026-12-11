@@ -35,6 +35,11 @@ _CALENDAR_DEMO_REFUSED = (
     "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
 )
+_WHATSAPP_REFUSED = (
+    "WHATSAPP_WEBHOOK_ENABLED is on, and the webhook cannot check a request without "
+    "WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN: set both (a local test value for "
+    "development) or turn the webhook off."
+)
 _SUPABASE_MISSING = (
     "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
 )
@@ -66,6 +71,23 @@ class Settings(BaseSettings):
     # On with anything but an explicit `APP_ENV=local` and the settings do not load, so
     # the API does not start (same rule as the worker's WEBSITE_DEMO_SITES).
     calendar_demo: bool = False
+    # T315 (ADR-031 decision 2): the platform's one Meta app. The app secret checks the
+    # webhook's signature and the verify token answers its GET handshake; both are
+    # settings, never database rows, and local test values in development. With the
+    # webhook off (the default) both routes answer 404 and neither value is read; on
+    # with either one empty the settings do not load, so the API does not start.
+    whatsapp_webhook_enabled: bool = False
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    whatsapp_verify_token: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def _check_whatsapp_webhook(self) -> Self:
+        if self.whatsapp_webhook_enabled and not (
+            self.whatsapp_app_secret.get_secret_value().strip()
+            and self.whatsapp_verify_token.get_secret_value().strip()
+        ):
+            raise ValueError(_WHATSAPP_REFUSED)
+        return self
 
     @model_validator(mode="after")
     def _check_calendar_demo(self) -> Self:

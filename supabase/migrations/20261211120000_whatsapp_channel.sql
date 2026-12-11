@@ -39,7 +39,12 @@
 -- 6. A MESSAGE IS STORED ONCE. `(business_id, provider_message_id)` is unique, and so is an
 --    outbound part: `(business_id, conversation_id, turn, part)`. The outbound row is written
 --    before the send (ADR-031 decision 4); it has no provider id until the provider answers.
---    No message text lives here: the words are in `conversation_events`.
+--    An INBOUND row also holds what the customer wrote (`body`, and for a tap the id of the
+--    button or row, `reply_id`): the webhook stores it once, before any conversation or turn
+--    exists, and the worker's turn reads it (T315 step 3; step 2 had left the text out and
+--    nothing else could carry it from the webhook to the turn). The turn copies it into
+--    `conversation_events`; nothing here is ever updated. An OUTBOUND row holds no text: her
+--    words are in `conversation_events`.
 --
 -- 7. THE LOOKUP. `private.channel_connection_for_webhook(provider, account_id)` returns the
 --    business and connection ids of an ACTIVE connection and nothing else. SECURITY DEFINER,
@@ -152,6 +157,14 @@ create table public.channel_messages (
   handled_as text
     constraint channel_messages_handled_as_check check (
       handled_as ~ '^[a-z][a-z0-9_]{0,63}$'),
+  -- Inbound only: the text the customer wrote, or a tap's title (null for voice, image,
+  -- reaction). Never logged. At most the provider's own text limit.
+  body text
+    constraint channel_messages_body_check check (char_length(body) between 1 and 4096),
+  -- Inbound only, a tap on a button or a list row: the id we gave it (null otherwise).
+  reply_id text
+    constraint channel_messages_reply_id_check check (
+      char_length(reply_id) between 1 and 256),
   -- Inbound: the provider's timestamp. Outbound: null.
   provider_timestamp timestamptz,
   received_at timestamptz not null default now(),
@@ -190,7 +203,7 @@ create table public.channel_messages (
     or (direction = 'outbound'
       and conversation_id is not null and turn is not null and part is not null
       and delivery_status is not null and provider_timestamp is null
-      and handled_as is null))
+      and handled_as is null and body is null and reply_id is null))
 );
 
 -- Decision 6: stored once by the provider's id, and an outbound part once.
@@ -392,6 +405,6 @@ comment on table public.contacts is
 comment on table public.contact_identities is
   'A contact''s id at a channel (T315): the WhatsApp BSUID, unique per business. Written by the webhook.';
 comment on table public.channel_messages is
-  'What crossed the channel (T315, ADR-031): the provider''s message id, direction, kind, time and, for what she sent, the turn, the part and the delivery status. No message text.';
+  'What crossed the channel (T315, ADR-031): the provider''s message id, direction, kind, time and, for what she sent, the turn, the part and the delivery status. An inbound row holds what the customer wrote until the turn copies it into conversation_events; an outbound row holds no text.';
 comment on function private.channel_connection_for_webhook(pg_catalog.text, pg_catalog.text) is
   'The webhook''s one lookup (T315, ADR-032): the business and connection ids of an active connection, nothing else. Executable by aibos_api only.';

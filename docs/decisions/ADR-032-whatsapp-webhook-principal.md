@@ -42,6 +42,10 @@ pool that interview turns share (BEFORE_PILOT, Phase 2 security pass, item 2).
    anywhere, no other UPDATE of a contact, none of an identity, no grant to `aibos_api` or `authenticated` beyond the member policies
    below. Each job policy keeps ADR-020 decision 2's one shape (`business_id = (select private.job_business_id())`); a
    user policy never names the helper. The job matrix forces a case per table and per write privilege.
+   **What an inbound row holds (T315 step 3).** The webhook runs before any conversation or turn exists, so the customer's
+   text (`body`, or a tap's title) and a tap's id (`reply_id`) are columns of the inbound `channel_messages` row, written
+   once at insert and never updated; the worker's turn reads them and copies the words into `conversation_events`. An
+   outbound row holds no text. Members can read these rows like any chat; no log or audit event carries them.
 4. **User-side policies.** Members SELECT every new table; an owner or administrator INSERTs a `channel_connections` row;
    nobody on the user side inserts a message, contact or status. Every table has `business_id`, RLS and isolation rows.
 5. **Residual (owner accepted, Q1, until T043).** Code on an `aibos_api` connection can `SET ROLE aibos_job`, name a
