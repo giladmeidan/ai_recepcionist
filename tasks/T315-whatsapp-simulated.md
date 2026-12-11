@@ -196,6 +196,31 @@ Verdict: changes needed (all four).
 
 ## Verification — written by `verifier` (full track only)
 
+Run 2026-12-11 on `task/T315-whatsapp-simulated`. My own API (port 8110), worker and the simulator window ran from the worktree with `make start`'s flags (`scripts/start.sh` has fixed ports 8010 and 3000, held by the owner's `make start` of the main checkout; the CLI took the API address through a wrapper outside the repo). Web not started (no screen in this task). Live Haiku: 9 calls, 0.0045 USD. Targeted test files only, no `make verify`.
+
+**Environment finding (affects 13):** the owner's `make start` worker (main checkout, no `channels.whatsapp_turn` job) shares the job queue and took about 60% of my turn jobs and failed them (jobs 2630, 2632, 2633, 2642, 2643, 2645, 2647: status `failed`, started and failed with no line in my worker's log). The messages stay stored and the next turn answers them, but replies were lost or late and the live script could not run clean. Stop the other worker (or merge and restart it) and rerun step 13.
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | met | Real API: tampered body 403, missing signature 403, wrong signature 403, 4 MB body 413; `channel_messages` 2 before and after, jobs 112 before and after. Signed body for unknown `phone_number_id`: 200, still 2 rows, 112 jobs. Handshake: right token 200 echoes `CHALLENGE`, wrong token 403, no token 403. Tests: `test_a_refused_request_stores_nothing_and_queues_nothing`, `test_an_unknown_or_disabled_number_is_200_and_stores_nothing` (91 passed in the integration files) |
+| 2 | met | Real API: one voice-note delivery posted, the same bytes again, and again after its turn: 200 each, one inbound row with that id, one outbound reply. Tests `test_the_same_delivery_again_is_a_no_op_also_after_its_turn_and_a_week_later` pass. The text-turn duplicate is the `/dup` line in the live transcript: no second reply |
+| 3 | partly | Tests pass (`test_a_burst_is_one_turn_read_in_the_order_it_was_sent`, `test_a_message_that_arrives_during_a_turn_is_answered_once_by_the_next`, `test_two_jobs_for_one_contact_at_once_answer_once`, faults file). Live: `/swap` and `/burst` produced one reply each (`verify-transcript-attempt1.txt`: the burst gave one list reply to "מחר"), but most turns in the other runs were taken by the foreign worker, so a clean live sequence is not shown |
+| 4 | met | `test_statuses_only_move_forward_and_a_repeat_changes_nothing`, `test_a_status_for_an_unknown_or_another_businesss_message_is_ignored` pass. Live: outbound rows went `sent` then `read` in the database |
+| 5 | met | `apps/api/tests/test_channels.py` and the integration tap/number test pass (314 unit, 91 integration). Live: her list replies showed 4 slot rows `שלישי 15.12, 11:00` as a list, her first message as plain text |
+| 6 | partly | Test `test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reverse`, `test_the_verified_phone_is_the_one_the_booking_stores` pass on the real database. Live: not shown. No booking row was made, because the confirmation turns were taken by the foreign worker (the list was shown and tapped in attempt 1; she asked for a name; `slot_taken` in the playground not run) |
+| 7 | met | Real API and live: `/voice` gave the fixed text line ("אני יכולה לקרוא רק הודעות כתובות...") with no model call (`llm_calls` has no row for it). Tests `test_a_voice_note_gets_one_fixed_line_and_no_model_call`, `test_a_reaction_is_ignored_and_wakes_no_turn` pass |
+| 8 | met | Live: `/late` ("sent 25 hours ago") got no reply and was stored (`handled_as turn` is the guard's record). Tests: `test_a_message_older_than_a_day_is_stored_and_not_answered_and_it_is_recorded`, `test_a_chat_idle_for_a_day_starts_a_new_one_on_the_version_live_now`, `test_a_chat_of_forty_turns_continues_in_a_new_one`, `test_with_no_live_version_the_messages_are_stored_and_nothing_is_answered` pass |
+| 9 | met | `test_a_send_that_failed_or_may_have_arrived_is_never_sent_again`, `test_a_failed_turn_is_one_apology_and_never_repeated`, `test_at_the_daily_cap_there_is_no_model_call_and_one_line_a_day`, and the 16 fault tests pass. Live: while no window listened, the reply row stayed `failed` and was not resent |
+| 10 | met | `tests/tenant-isolation` filtered to channel, contact, webhook, job, schema and WhatsApp: 648 passed, 0 failed. `test_the_transaction_runs_as_the_job_principal_never_a_service_or_a_user_role` passes |
+| 11 | met | `make imports`: "Contracts: 23 kept, 0 broken"; `test_receptionist_importing_channels_breaks_only_its_contract` passes. `test_no_text_user_id_or_phone_reaches_the_logs_or_the_audit` and `test_no_customer_text_or_phone_reaches_a_log_line_or_an_audit_payload` pass |
+| 12 | met | `APP_ENV=staging WHATSAPP_SIM=1` (and `production`) on the API: `ValidationError ... WHATSAPP_SIM is on ... needs APP_ENV=local set explicitly`; on the worker: the log line `WHATSAPP_SIM is on, and the WhatsApp simulator is for a local stack that says so: it needs APP_ENV=local set explicitly.` Both refuse to start. (`.env` itself sets `APP_ENV=local`, so unsetting the variable does not show it) |
+| 13 | not met in this run (environment) | Greeting, list, `/dup` (no second reply), `/swap`, `/burst`, `/voice`, `/late` all ran; voice, burst, late and the list behaved as 2, 3, 7, 8, but the booking and a clean transcript are missing because of the foreign worker. Files: `tasks/evidence/T315/verify-transcript.txt` (run 2, mostly unanswered), `verify-transcript-attempt1.txt`, `verify-transcript.html`. To redo: stop the owner's `make start` worker, `make demo`, `make start`, `make whatsapp-sim WA_ARGS="--script FILE --html tasks/evidence/T315/verify-transcript.html"`, then book the same slot in the playground (expect `slot_taken`) |
+| 14 | not judged | the orchestrator's |
+
+Two things a user would do that the brief did not list: a duplicate post of a voice note after its turn (1 row, 1 reply, above); a message sent while the foreign worker failed the turn (it stays stored and a later turn answers it; nothing was lost or doubled).
+
+Definition of done: lint, typecheck, `make verify` not run by me (rule). Tests for 1-12 pass as listed; the live booking (13, 6) is the open line.
+
 ---
 
 ## Outcome — written by the orchestrator

@@ -1,0 +1,43 @@
+Signing in as the demo account ...
+Salon: מספרת דנה. WhatsApp connection: reused (sim.c91589b1-43d9-48e7-8f21-6ae9504e2eaf).
+Script: live.txt (18 lines)
+  # greeting
+  me> שלום
+  ┌─ her ─────────────
+  │ שלום! במה אפשר לעזור היום?
+  └───────────────────
+  # ask
+  me> אפשר תספורת אישה ביום שלישי?
+  # No reply arrived. Is `make start` running (the API AND the worker), is the salon published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See docs/runbooks/whatsapp-simulator.md
+  # book from the list
+  # She has not offered buttons or a list to tap.
+  me> דנה כהן
+  # No reply arrived. Is `make start` running (the API AND the worker), is the salon published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See docs/runbooks/whatsapp-simulator.md
+  me> כן
+  ┌─ her ─────────────
+  │ ביום שלישי 15.12 יש תורים פנויים לתספורת אישה. איזו שעה נוחה לך?
+  ├─ list: ( בחירה ) ───
+  │ (1) שלישי 15.12, 09:00
+  │ (2) שלישי 15.12, 11:00
+  │ (3) שלישי 15.12, 14:30
+  │ (4) שלישי 15.12, 17:00
+  └───────────────────
+  # duplicate of the last message
+  me> [the same message again]
+  # no reply, as expected
+  # swapped order
+  me> שנייה
+  me> ראשונה
+  # No reply arrived. Is `make start` running (the API AND the worker), is the salon published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See docs/runbooks/whatsapp-simulator.md
+  # burst
+  me> היי
+  me> רציתי לקבוע
+  me> תספורת מחר
+  # No reply arrived. Is `make start` running (the API AND the worker), is the salon published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See docs/runbooks/whatsapp-simulator.md
+  # voice note
+  me> [voice note]
+  # No reply arrived. Is `make start` running (the API AND the worker), is the salon published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See docs/runbooks/whatsapp-simulator.md
+  # late
+  me> [sent 25 hours ago] היי
+  # no reply, as expected
+Transcript page: tasks/evidence/T315/verify-transcript.html
