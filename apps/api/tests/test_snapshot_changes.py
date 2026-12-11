@@ -109,6 +109,19 @@ def test_entries_are_matched_by_id_so_a_rename_is_one_changed_row() -> None:
     ]
 
 
+def test_a_source_is_never_a_row_it_is_provenance_not_a_change() -> None:
+    """The owner editing a fact that came from the website changes its source too: only
+    the fact is a change. A source alone is no change."""
+    draft = copy.deepcopy(live())
+    draft["services"][0]["source"] = "website"
+    draft["preferences"]["source"] = "interview"
+    assert rows(live(), draft) == []
+    draft["services"][0]["name"] = "Haircut"
+    draft["preferences"]["tone"] = "warm"
+    assert [r[3] for r in rows(live(), draft)] == ["name", "tone"]
+    assert all(row[3] != "source" for row in rows(draft, live()))
+
+
 def test_dated_days_are_matched_by_date_and_a_list_of_words_is_one_text() -> None:
     before, draft = live(), copy.deepcopy(live())
     day = {"id": "x1", "source": "owner", "date": "2027-04-22", "is_closed": True}

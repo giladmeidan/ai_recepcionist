@@ -9,8 +9,9 @@ import { useLanguageNames } from "./language-names";
 // and the screen says so. The values are Brain text (data), drawn as text in their own direction.
 
 const KIND_TONE = { added: "success", removed: "danger", changed: "warning" } as const;
-// The fields whose value is a code the screen can word; free text is never looked up.
-const CODED = ["is_closed", "price_kind", "reply_length"];
+// The fields whose value is a code the screen can word; free text is never looked up. A nested field is a dotted path
+// (`price.kind`), worded by its catalogue name (`price_kind`).
+const CODED = ["is_closed", "price_kind", "price_currency", "reply_length"];
 const BRACKET = /^([^[]+)\[(.+?)\](?:\.(.+))?$/;
 // The receptionist's configuration (T301, schema version 2) is worded as its own screen words it ("הגדרות מזכירה"),
 // so the owner sees the same names: the switch labels, the rule conditions and actions, "as usual / message only".
@@ -85,7 +86,7 @@ function useWords() {
     }
     const last = name.split(".").pop() ?? name;
     const key = `values.${raw}` as Parameters<typeof t>[0];
-    if (CODED.includes(last) && t.has(key)) return t(key);
+    if (CODED.includes(name.replaceAll(".", "_")) && t.has(key)) return t(key);
     if (last === "topic" && facts.has(`topics.${raw}` as never))
       return facts(`topics.${raw}` as never);
     if (name === "category" && categories.has(raw as never)) return categories(raw as never);

@@ -2,6 +2,8 @@
 // and for each role, in both languages, and what each answer of its publish and restore says. The app has no DOM test
 // environment, so what a click does is covered where it can be: the pure rule of the button here, the answers of the
 // actions in `business/publish-action.test.ts`, the real browser in `tests/e2e/publish.spec.ts`.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   catalogues,
@@ -220,7 +222,8 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
           row("topic", "cancellation", "pets", { section: "policies", item: "pets" }),
           row("category", "hair_salon", "barbershop", { section: "business" }),
           row("languages", "he", "he, en"),
-          row("price_kind", "from", "on_consultation", { section: "services", item: "צבע" }),
+          row("price.kind", "from", "on_consultation", { section: "services", item: "צבע" }),
+          row("price.currency", null, "ILS", { kind: "added", section: "services", item: "צבע" }),
           row("handoff_rules[complaint].action", "hand_off", "take_message", cfg),
           row("handoff_rules[booking_failed].action", null, "hand_off", { ...cfg, kind: "added" }),
           row("book", "false", "true", cfg),
@@ -237,7 +240,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     );
     const text = section.replace(/<[^>]*>/g, " ");
     expect(text).not.toMatch(
-      /is_closed|price_kind|handoff_rules|hand_off|take_message|outside_hours|message_only|as_usual|complaint|booking_failed|on_consultation|hair_salon|barbershop|cancellation|\[|\]|{|2027-04-22/,
+      /is_closed|price_kind|price\.|ILS|handoff_rules|hand_off|take_message|outside_hours|message_only|as_usual|complaint|booking_failed|on_consultation|hair_salon|barbershop|cancellation|\[|\]|{|2027-04-22/,
     );
     for (const word of [
       m.Playground.facts.topics.pets,
@@ -255,11 +258,82 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       m.Receptionist.configuration.changeTitle,
       m.Receptionist.handoff.label,
       m.Publish.changes.values.on_consultation,
+      m.Publish.changes.values.ILS,
+      m.Publish.changes.fields.price_kind,
+      m.Publish.changes.fields.price_currency,
     ]) {
       expect(text).toContain(esc(word));
     }
     // No value is "—" for a screen reader: the words say there is none.
     expect(section).toContain(`<span class="sr-only">${esc(m.Publish.changes.noValue)}</span>`);
+  });
+
+  it("walks every enum the snapshot can carry: no value of any of them reaches the table as a code", async () => {
+    // The committed JSON Schema lists every enum of the document. A new one is in no row below until it is worded
+    // and added here, so this test fails for it (the next code to leak is found by a test, not by the owner).
+    const schema = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), "../../packages/domain-schemas/snapshot-v2.schema.json"),
+        "utf8",
+      ),
+    ) as { $defs: Record<string, { enum?: string[] }> };
+    const enums = Object.entries(schema.$defs).filter(([, def]) => def.enum !== undefined);
+    // How each enum reaches a row (as `snapshots/changes.py` makes it), or null: it never does.
+    const row = (
+      section: string,
+      field: string,
+      item: string | null,
+      before: string | null,
+      after: string | null,
+    ) => ({
+      kind: "changed",
+      section,
+      item,
+      field,
+      before,
+      after,
+    });
+    const where: Record<string, ((code: string) => ReturnType<typeof row>) | null> = {
+      Category: (c) => row("business", "category", null, c, c),
+      PriceKind: (c) => row("services", "price.kind", "x", c, c),
+      ReplyLength: (c) => row("preferences", "reply_length", null, c, c),
+      PolicyTopic: (c) => row("policies", "topic", c, c, c),
+      Weekday: (c) => row("hours.weekly", "closes_at", c, "09:00", "10:00"),
+      OutsideHours: (c) => row("configuration", "outside_hours", null, c, c),
+      RuleAction: (c) => row("configuration", "handoff_rules[complaint].action", null, c, c),
+      // The condition is the rule's name, in the field.
+      HandoffCondition: (c) =>
+        row("configuration", `handoff_rules[${c}].action`, null, "hand_off", "take_message"),
+      // Who stands behind a fact is bookkeeping: the API never makes a row of it (`test_snapshot_changes.py`).
+      Source: null,
+    };
+    expect(enums.map(([name]) => name).sort()).toEqual(Object.keys(where).sort());
+    const rows = enums.flatMap(([name, def]) => {
+      const make = where[name];
+      return make === null ? [] : def.enum!.map(make);
+    });
+    // The one constant of the document: the currency.
+    rows.push({
+      kind: "added",
+      section: "services",
+      item: "x",
+      field: "price.currency",
+      before: null,
+      after: "ILS",
+    });
+    shows({ changes: { rows } });
+    const out = await draw(locale);
+    // From the rows on: the card's own title says "from version 2".
+    const text = out
+      .slice(out.indexOf('<ul class="border-t sm:hidden"'), out.indexOf('id="publish-history"'))
+      .replace(/<[^>]*>/g, " ");
+    const codes = [
+      ...enums.flatMap(([name, def]) => (where[name] === null ? [] : def.enum!)),
+      "ILS",
+    ];
+    for (const code of codes) {
+      expect(text, code).not.toMatch(new RegExp(`(^|[^A-Za-z])${code}([^A-Za-z]|$)`));
+    }
   });
 
   it("below sm the changes and the history are stacked cards, one for each row, the table from sm up", async () => {

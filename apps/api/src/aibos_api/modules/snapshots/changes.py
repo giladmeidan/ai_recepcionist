@@ -8,8 +8,10 @@ never heard of is still compared. The rules are the same everywhere:
   `id`, so a day deleted and typed in again is one change. An entry only in the draft is
   `added`, only in the live one `removed`; in both, each field that differs is one
   `changed` row with its value before and after;
-- an added or removed entry has one row per field it states (no source); no row is ever
-  about an id;
+- an added or removed entry has one row per field it states; no row is ever about an id
+  or about a `source` (who stands behind a fact is bookkeeping: the owner editing a fact
+  that came from the website changes its source, and that is not a change they made to
+  what the receptionist knows);
 - a one-row section (`location`, `preferences`) or the business facts is compared
   field by field; a section that appears or disappears is all its fields added or
   removed;
@@ -33,10 +35,12 @@ from pydantic import BaseModel, ConfigDict
 
 _KEYS = ("day", "date", "id")
 _NAMES = ("name", "question", "topic", "day", "date")
-# Fields that tell a person nothing: an id never (a day deleted and typed in again has
-# another one); a source, and the fields that already name the entry (its day, date or
-# topic: the row's item says it), only when the whole entry is added or removed.
-_QUIET = {"source", "day", "date", "topic"}
+# Fields that tell a person nothing: an id and a source never (a day deleted and typed
+# in again has another id; a source is provenance, not content); the fields that already
+# name the entry (its day, date or topic: the row's item says it), only when the whole
+# entry is added or removed.
+_NEVER = {"id", "source"}
+_QUIET = {"day", "date", "topic"}
 _ELEMENT_KEYS = ("condition", "name", "question", "id")
 
 
@@ -137,7 +141,7 @@ def _fields(
     was, now = _flat(before or {}), _flat(after or {})
     rows: list[Change] = []
     for name in [*was, *(n for n in now if n not in was)]:
-        if name.rsplit(".", 1)[-1] == "id" or (quiet and name in _QUIET):
+        if name.rsplit(".", 1)[-1] in _NEVER or (quiet and name in _QUIET):
             continue
         old, new = was.get(name), now.get(name)
         if old == new or _names_its_element(name, old, new):
