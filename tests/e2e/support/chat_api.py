@@ -28,7 +28,8 @@ in-memory calendar (`FakeCalendar`); the times are the real clock's tomorrow and
     "לקבוע תור"        `check_availability` from tomorrow, then the first three times as
                        choices ("DD.MM HH:MM")
     a choice           asks for a name and a phone
-    "קוראים לי"        reads back the booking and asks for the yes (two choices)
+    "קוראים לי"        reads back the booking, its time included (the code's guard
+                       needs it), and asks for the yes (two choices)
     "כן, לקבוע"        `create_booking` with the first time offered, then `booked`
     "אין זמן"          `capture_lead`, then `lead_captured`
 
@@ -386,8 +387,11 @@ class _Script:
         if CHOSEN_TIME.search(text):
             return _answer("מצוין. מה השם והטלפון שלך?", "clarify")
         if "קוראים לי" in text:
+            # The time is read back as digits: the guard of `create_booking` (ADR-030)
+            # refuses a booking whose time her previous reply did not name.
             return _answer(
-                "לאשר תספורת אישה, דנה כהן, 050-123-4567?",
+                f"לאשר תספורת אישה, {self._slot[8:10]}.{self._slot[5:7]} "
+                f"{self._slot[11:16]}, דנה כהן, 050-123-4567?",
                 "clarify",
                 ("כן, לקבוע", "לא"),
             )

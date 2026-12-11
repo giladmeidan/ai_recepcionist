@@ -66,6 +66,21 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     asked per business.
 14. `message_only` refuses all three booking tools (`check_availability`, `create_booking`, `capture_lead`) outside opening
     hours, in code from the turn's clock (answer 3); `take_message` and `handoff_to_human` stay.
+15. **The yes is enforced in code** (T301, after the evals of `receptionist-v7`). The prompt asks for a read-back and a
+    yes (rule 6(b)), and on v7 a front-loaded message ("name, phone, a haircut on Tuesday at ten, if there is room book
+    me") still booked in its first turn in 1 of 3 runs (v6: 2 of 3). The model proposes, code decides, so `create_booking`
+    is refused with `not_confirmed` (a `refused` invocation, nothing written, no calendar call, a fixed hint) unless her
+    PREVIOUS reply, the last reply before the customer's current message, names the start's time in the salon's zone
+    (`tools/confirmation.py`; the receptionist puts that reply's text in `ToolContext.previous_reply`). The customer's
+    current message is then the yes. The first turn of a chat has no previous reply, so it cannot book. No prompt
+    sentence changed: the hint is a tool result, so the version stays `receptionist-v7`.
+    **The heuristic and its limits.** It checks the time only: digits (`10:00`, `9:00`, `09:00`) and 12-hour forms (`10 AM`,
+    `1:00 PM` is 13:00, `4:30 p.m.`), in the text parts of her reply and not in its choices (a time offered as a choice
+    is not a read-back). It does not check the service, the day, the name or the phone, and not that the customer's
+    message is a yes; those stay with the prompt and the evals (`booked_unconfirmed`). A time written in words ("עשר") is
+    not recognised: the hint tells her to write it in digits, and the cost of a miss is one more read-back, never a
+    booking. A reply that happens to contain the time for another reason (a list of offered times in its text) passes the
+    guard; the yes still has to come from the customer's next message through the model.
 
 ## Consequences
 
