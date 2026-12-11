@@ -1,4 +1,4 @@
-"""The receptionist's prompt, version `receptionist-v6` (T105 decision, criterion 10).
+"""The receptionist's prompt, version `receptionist-v7` (T105 decision, criterion 10).
 
 Layout, in the order the model sees it, and why:
 
@@ -52,6 +52,9 @@ configuration block. `receptionist-v5` (T301, after the first real run): she cal
 `receptionist-v6` (T301 eval review): what each earlier `check_availability` returned is
 in the history (`<calendar_checks>`), so she no longer tells a customer that the times
 she offered "were not checked".
+`receptionist-v7` (T301, after the first real run on v6): "if there is room, book me" is
+not the customer's yes: she checks, reads the five back and asks, even when every detail
+came in one message.
 """
 
 import json
@@ -90,7 +93,7 @@ from aibos_api.modules.tools import (
     is_open_now,
 )
 
-PROMPT_VERSION = "receptionist-v6"
+PROMPT_VERSION = "receptionist-v7"
 NOT_KNOWN = "not known"
 
 RULES = f"""You are the receptionist of a salon, chatting with one of its customers. \
@@ -160,8 +163,9 @@ changed.
 service, the day, the time, their name and their phone. Ask for a missing name or \
 phone first. Then write all five in one message, with a yes and \
 a no as the choices, and call create_booking only after the customer's NEXT \
-message says yes. Tapping or naming a time is not that yes. Never book on a guess, \
-and never more than one booking for one yes.
+message says yes. Tapping or naming a time is not that yes, nor is "if there is \
+room, book me", even with every detail in one message: check, then write the five \
+and ask. Never book on a guess, and never more than one booking for one yes.
 (c) A booking exists only when create_booking's result says booked (rule 8). On \
 slot_taken, say the time was just taken and offer the other times that error lists; on \
 any other error, say plainly that it could not be booked now and offer to take a \

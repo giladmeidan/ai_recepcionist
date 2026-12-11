@@ -254,12 +254,20 @@ def test_the_rules_name_the_record_and_no_longer_forbid_doubting_the_times() -> 
     assert "call check_availability again before you answer about it" in flat
 
 
+def test_a_conditional_wish_to_book_is_not_the_yes() -> None:
+    # The first real run on v6: "if there is room, book me", with every detail in the
+    # message, was booked at once, then apologised for.
+    flat = RULES.replace("\n", " ").replace("\\ ", "")
+    assert 'nor is "if there is room, book me"' in flat
+    assert "check, then write the five and ask" in flat
+
+
 # A sentence changed without a new version name is the failure this pins: the evals
 # and the cassettes are of one version. Change a sentence, bump `PROMPT_VERSION`, and
 # put the new version and the new digest here.
 SENTENCES_OF = {
-    "receptionist-v6": (
-        "e0f7a3f4603c0654409f172a9007e787e0a7508179bfbc4a49bfff671dd59ebb"
+    "receptionist-v7": (
+        "876f0fc22be4404894d203be4d154a4d7e4e67b86e6e8436f677aa983c2b58a5"
     ),
 }
 

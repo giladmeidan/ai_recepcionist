@@ -134,8 +134,9 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     ]
     assert len(sentences) == len(set(sentences))
     # 3,200 characters before T108's rules, 6,100 in v3; v4 adds booking, leads and the
-    # confirmation. Every sentence is a decision a test below pins: do not grow it.
-    assert len(RULES) < 10_000
+    # confirmation; v7 adds the conditional wish (the cap was 10,000, v6 had 9,976).
+    # Every sentence is a decision a test below pins: do not grow it.
+    assert len(RULES) < 10_100
 
 
 # --- the decisions ------------------------------------------------------------------
@@ -282,7 +283,7 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     )
     for text in notes:
         assert "noun phrase" in text and "no customer as its subject" in text
-    assert PROMPT_VERSION == "receptionist-v6"
+    assert PROMPT_VERSION == "receptionist-v7"
 
 
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:

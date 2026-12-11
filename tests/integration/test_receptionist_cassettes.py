@@ -136,9 +136,10 @@ SUNDAY = date(2026, 12, 6)
 # one whose prompt changed, is named here until it is recorded. T301 review: the prompt
 # became `receptionist-v5`, so the three cassettes of v4 were deleted and re-recorded;
 # T301 eval review: `receptionist-v6` (the history holds what each look at the calendar
-# found), so the three cassettes of v5 were deleted. The orchestrator records them
-# (`make record-receptionist`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# found), so the three cassettes of v5 were deleted; `receptionist-v7` (a conditional
+# "book me if there is room" is not a yes) deleted the three of v6. The orchestrator
+# records them (`make record-receptionist`) and empties this set in the same change.
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
