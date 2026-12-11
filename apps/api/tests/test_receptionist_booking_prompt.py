@@ -230,7 +230,7 @@ def test_a_look_with_no_free_time_or_more_than_it_listed_says_so() -> None:
     content = build_prompt(document(), turns, "x", now=NOW).messages[0].content
     assert isinstance(content, str)
     assert "2027-06-02: no free start" in content
-    assert "(more, later starts were left out)" in content
+    assert "(more, later days were left out)" in content
 
 
 def test_a_service_name_cannot_close_the_block_and_a_turn_without_a_look_has_none() -> (

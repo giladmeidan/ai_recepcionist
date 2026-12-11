@@ -241,7 +241,7 @@ class BookedResult(_Strict):
 class AvailabilityResult(_Strict):
     """What the model is told when `check_availability` succeeded: the free starts,
     earliest first, as the salon's own times with their offset. `more` is true when
-    later free starts were left out."""
+    later days were left out (a day is never cut inside)."""
 
     status: Literal["ok"] = "ok"
     service_id: uuid.UUID

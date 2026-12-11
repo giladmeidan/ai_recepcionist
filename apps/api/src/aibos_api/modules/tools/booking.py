@@ -125,7 +125,9 @@ type Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 type Enter = Callable[[AsyncSession], Awaitable[None]]
 type Leave = Callable[[AsyncSession, ToolOutcome], Awaitable[None]]
 
-# Starts a reply to `check_availability` holds, earliest first (the reply offers four).
+# Starts a reply to `check_availability` holds before it stops at the end of a day,
+# earliest first: a day is never cut inside, so a customer's named time on a day that
+# was looked at is always in the reply (one open day is at most about 22 starts).
 MAX_SLOTS = 12
 # Other times a `slot_taken` refusal offers.
 MAX_ALTERNATIVES = 4
@@ -167,10 +169,12 @@ CHECK_AVAILABILITY = CalendarTool(
     description=(
         "Find the free times of the salon's calendar for one service. Pass the id of "
         "the service and the first day, and the last day if the customer is flexible "
-        "(at most 14 days). It returns the free starts, earliest first, and only those "
-        "may be offered to the customer: offer a few of them as choices and never name "
-        "a time it did not return. If it returns none, say so and offer other days or "
-        "to take a message."
+        "(at most 14 days). It returns the free starts, earliest first, whole days, "
+        "and only those may be offered to the customer: offer a few of them as "
+        "choices and never name a time it did not return. A time the customer "
+        "names is free only if it is in the list for that day. If `more` is true, "
+        "later days were left out: look again from the day after the last one. If "
+        "it returns none, say so and offer other days or to take a message."
     ),
     input_model=CheckAvailabilityInput,
     permission=PERMISSION_BOOK,
@@ -625,6 +629,18 @@ async def _write_booking(
     )
 
 
+def _whole_days(
+    found: list[datetime.datetime], zone: ZoneInfo
+) -> list[datetime.datetime]:
+    """The earliest starts, `MAX_SLOTS` of them, and the rest of the day the last one is
+    on: the first real run on receptionist-v6 showed that a cut inside a day (12 starts
+    reach 14:30) makes a customer who asks for 16:00 hear that it is not free."""
+    if len(found) <= MAX_SLOTS:
+        return found
+    last_day = found[MAX_SLOTS - 1].astimezone(zone).date()
+    return [s for s in found if s.astimezone(zone).date() <= last_day]
+
+
 def _slots_outcome(
     plan: _Plan,
     found: list[datetime.datetime],
@@ -635,13 +651,14 @@ def _slots_outcome(
     days, as the salon's own) and what came back, for the chat to keep (T301 eval
     review): without it a later turn cannot know that the times it offered were read
     from the calendar."""
-    slots = [_iso(s, plan.zone) for s in found[:MAX_SLOTS]]
+    kept = _whole_days(found, plan.zone)
+    slots = [_iso(s, plan.zone) for s in kept]
     result = AvailabilityResult(
         service_id=plan.service.id,
         time_zone=plan.document.business.time_zone,
         slots=slots,
         weekdays=_weekdays(slots),
-        more=len(found) > MAX_SLOTS,
+        more=len(found) > len(kept),
     )
     return ToolOutcome(
         status="succeeded",

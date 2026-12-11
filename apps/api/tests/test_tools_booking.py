@@ -3,6 +3,7 @@ version allows, how its hours become availability's, which code each refusal has
 how the booking key is made. The database side (rows, the two-phase write, the retry)
 is `tests/integration/test_booking_tools.py`."""
 
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -469,12 +470,32 @@ def test_a_successful_look_carries_what_it_read_so_the_chat_can_keep_it() -> Non
     }
 
 
-def test_a_look_that_was_cut_says_so_in_what_it_keeps() -> None:
+def test_a_look_is_cut_only_at_the_end_of_a_day_so_a_late_time_is_never_missing() -> (
+    None
+):
     plan = _plan(context(), CALENDAR_TOOLS["check_availability"], look())
-    many = [at(TUESDAY, 9) + timedelta(minutes=5 * i) for i in range(20)]
-    outcome = _slots_outcome(plan, many, TUESDAY, TUESDAY)
+    # One open day at the half-hour grid is up to 20 starts: 09:00 to 18:30. The first
+    # twelve end at 14:30, and a customer who asks for 16:00 must find it (the first
+    # real run on receptionist-v6 told them it was not free).
+    day = [at(TUESDAY, 9) + timedelta(minutes=30 * i) for i in range(20)]
+    outcome = _slots_outcome(plan, day, TUESDAY, TUESDAY)
     assert outcome.read is not None
-    assert len(outcome.read["slots"]) == 12 and outcome.read["more"] is True
+    assert len(outcome.read["slots"]) == 20 and outcome.read["more"] is False
+    assert "2027-06-01T16:00:00+03:00" in outcome.read["slots"]
+
+
+def test_a_look_over_many_days_keeps_whole_days_and_says_there_are_more() -> None:
+    plan = _plan(context(), CALENDAR_TOOLS["check_availability"], look())
+    days = [TUESDAY + timedelta(days=n) for n in range(3)]
+    many = [at(d, 9) + timedelta(minutes=30 * i) for d in days for i in range(8)]
+    outcome = _slots_outcome(plan, many, TUESDAY, days[-1])
+    assert outcome.read is not None
+    # 8, then 8 more (the second day is finished once the twelfth is kept); the third
+    # day is left out whole, never half.
+    assert len(outcome.read["slots"]) == 16 and outcome.read["more"] is True
+    assert outcome.read["slots"][-1] == "2027-06-02T12:30:00+03:00"
+    result = json.loads(outcome.content)
+    assert result["more"] is True and len(result["slots"]) == 16
 
 
 # --- one calendar for each business (T301 review S1) ----------------------------------

@@ -479,7 +479,7 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
             "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())
             or "no free start"
         )
-        more = " (more, later starts were left out)" if read.more else ""
+        more = " (more, later days were left out)" if read.more else ""
         lines.append(
             f"- {_flat(read.tool)} for {_flat(read.service)}, "
             f"{read.first_day:%Y-%m-%d} to {read.last_day:%Y-%m-%d}: {found}{more}"
