@@ -201,6 +201,7 @@ Built: `receptionist-v4` (rule 6 from the pinned configuration, four system bloc
 - Eval harness: it plays whole turns through `run_turn`, so the guard applies to real runs with no change; `booked_unconfirmed` stays as the measure of the model's own behaviour (the guard only keeps the write from happening; a refused attempt is visible in `tool_invocations`, not yet counted by the harness: left alone).
 - Limits (ADR-030 decision 15): time only, not service/day/name/phone, not that the next message is a yes; a time in words is not recognised (cost: one more read-back); a time listed in her text for another reason passes.
 - Commands (worktree, Node 24): `make lint`, `make typecheck`, `make imports` (21 kept, 0 broken), `make contract-check` (in sync): green. `make test`: exit 0. `tests/integration/test_evals.py`: 282 passed. receptionist/booking integration (`test_booking_tools`, `test_receptionist_booking`, `test_receptionist_routes`): 101 passed; the three v7 cassettes replay green with the guard (a recorded booking read the time back). `make llm-replay`: 35 passed, 1 skipped. `make tenant-isolation`: 1123 passed. `make integration` (whole, once): 2371 passed, 5 skipped. `make e2e E2E_ARGS='-g playground'`: 7 passed (the booking and lead test among them).
+- Verifier F1: fixed in 8742dd71 (cause: React sends no change event for a hidden input, so the rules' dispatched event never reached the form; the form now hands its change reader down in FormContext). e2e added: add a rule alone, save, reload; remove alone, save, reload.
 
 ---
 
