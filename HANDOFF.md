@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-10 (Phase 2 closed; Phase 3 being planned).
+`docs/process/gotchas.md`. Last updated: 2026-12-11 (T301 merged; T307 finishing).
 
 ## Where we are
 
@@ -13,33 +13,31 @@ tenant isolation, `LLMPort`; the Brain as typed tables published as immutable ve
 T201, T209), documents (T206) and websites (T207) read by the worker, `make eval EVAL_ARGS="--set all"` within one cap.
 **"הגדרות מזכירה"** (`/businesses/<id>/receptionist`): settings (T211), a profile built by code (T226), describe her in words (T227).
 
-**Setup UX (spec `docs/plan/setup-ux-plan.md`), all merged 2026-12-10:**
-- **T223 (#121), sources first.** A new business opens on מקורות: the website field and drop zone in the chat, "ממשיכים" or
-  "אין לי, נמשיך". The agent never asks how the receptionist speaks; "מה עוד חסר" links to "הגדרות מזכירה". Prompts ask-v7, extract-v6.
-- **T224 (#124), chapters.** Short chapters, each with a clean chat, recaps whose undos work, thinking stages moved by a real `recorded`
-  event, end cards with "ממשיכים", optional questions passed, "להשלמה" asking the clicked item first, the phone "N%" dialog.
-- **T225 (#125), answer with a tap.** Under a question: two-button choices, deposit or cancellation with one number, ways to pay
-  (plus up to 3 extras the owner named, checked by code: no action word, no condition), the week's hours, a services list. Each is sent
-  as one fixed sentence through the same extraction. Prompt `interview-ask-v8` (rule 4: a hedged answer still gets a question).
-- Try it: `make start`, a new business, `/businesses/<id>/setup`, "אין לי, נמשיך", answer the hours and policies chapters by tap,
-  reload mid-way. Guide: `docs/runbooks/setup-agent.md`.
-- Evidence: CI green on each PR (two infra-only reruns: a Docker rate limit, and the flaky test below). Interview eval on Haiku:
-  T225's clean run 111/111, safety 3/3, `hedge-not-recorded` and 3 siblings with no fallback; baseline written (55 cases).
-  Paid: T223 ≈ $0.035, T224 $0.032, T225 $0.107 (all Haiku). Migrations `20261209120000`, `20261210120000` and
-  `20261210140000` are applied to the shared local stack; `make tenant-isolation` after T225: 1031 passed.
+**Phase 3 (receptionist that books) is under way** (plan `docs/plan/phase-3-plan.md`, owner's yes 2026-12-10).
+- **T301 (#130), merged 2026-12-11: book in the playground.** "הגדרות מזכירה" sets booking, leads, upselling, outside hours and
+  typed handoff rules (one sticky Save); "שיחת ניסיון" offers the demo calendar's free slots as choices, reads back, books only after
+  a yes (code refuses `create_booking` unless her last reply named the time), says "booked" only after the calendar confirmed, and
+  takes a lead when nothing suits. Prompt `receptionist-v7`, snapshot schema v2, ADR-030, guide `docs/runbooks/book-in-playground.md`.
+  Try it: `make demo`, `make start`, publish, then the playground ("אפשר תספורת אישה ביום שלישי?").
+- Evidence: CI green; booking eval on Haiku 69/69, completion 27/27 (baseline `booking.baseline.json`); receptionist set re-based on v7;
+  verifier 11/13 met, 5 and 13 partly (no live-model chat: cassettes and e2e). Paid ≈ $1.07 (Haiku). Migrations `20261210160000`,
+  `20261210160001`, `20261210170000` are applied to the shared local stack.
+- Earlier: setup UX T223–T225 (2026-12-10), guide `docs/runbooks/setup-agent.md`.
 
 ## In flight
 
-Nothing. T223–T225 are done; T226/T227 merged earlier. `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.
+- **T307 publish gates** (#129, worktree `../ai_recepcionist-T307`): reviewed, fixes in; left: merge `origin/main` (no rebase),
+  move the handoff gate onto T301's typed rules, the AC10 test, regenerate contracts, verifier, ship.
+- `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.
 
 ## Next
 
-1. **Phase 3 plan** (`plan-phase`): the planner drafts `docs/plan/phase-3-plan.md` on `docs/phase-3-plan`; the rows go on the
-   board after the owner's yes, then `next-task`. The owner's own Phase 2 fixes become rows when the owner names them.
-2. Phase 3 briefs take in `BEFORE_PILOT.md`'s "Phase 1 security pass, chat" and "Phase 2 security pass" entries.
+1. Finish T307. 2. T315 (WhatsApp simulated) takes the migration slot, then T303 (Google Calendar; needs the owner's Google project).
 
 ## Waiting on the owner
 
+- **T301 Hebrew drafts** (merged as drafts): the settings and playground strings, the slot choice's weekday, the booking line,
+  "רק הבעלים…", and the lead's promise (BEFORE_PILOT, T309).
 - **Setup Hebrew drafts** (merged as drafts, owner's call 2026-12-10): the Strings tables in `tasks/T223-sources-first.md`,
   `tasks/T224-chapters.md` (55 under `Setup.chapters.*`) and `tasks/T225-answer-panels.md` (`Setup.answer.*`, `Catalog.policies.*.panel.*`);
   T224's open D1–D4 and `later`'s unnumbered header; which policies get panels (T225 P1).

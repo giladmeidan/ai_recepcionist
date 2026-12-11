@@ -298,6 +298,8 @@ Verifier, commit bcf50a10, 2026-12-11. Own API (8310, `APP_ENV=local CALENDAR_DE
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #130, merged 2026-12-11 on green `verify`. Prompt `receptionist-v7`; ADR-030; runbook `docs/runbooks/book-in-playground.md`; three migrations.
+- Works: "הגדרות מזכירה" sets booking, leads, upselling, outside hours and typed handoff rules (one Save); in "שיחת ניסיון" she offers the demo calendar's free slots as choices, reads back and books only after a yes (enforced in code: `not_confirmed`), says "booked" only after the calendar confirmed, takes a lead when nothing suits.
+- Evidence: CI green; verifier 11 of 13 met, 5 and 13 partly (no live-model chat: cassettes and e2e instead); booking eval 69/69, completion 27/27; paid ≈ $1.07 Haiku (recordings and nine eval runs).
+- Added to `BEFORE_PILOT.md`: "מעבירים אל" (IN-4); playground booking right, orphan events reconcile, claim row for overlap (T303); lead promise wording (T309); a priceless-service receptionist case (next prompt change); the guard checks the time only.
+- Docs, rules or skills changed because of what we learned: none beyond ADR-030 and the eval README. Lesson: real-model evals found two real bugs (a 12-slot cut, booking without a yes) that the scripted tests could not; a rule the model must follow every time belongs in code.

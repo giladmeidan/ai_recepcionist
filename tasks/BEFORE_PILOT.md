@@ -13,6 +13,27 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T301** `security` · *T303 (a real calendar)*
+
+  Before a real calendar is connected: the playground books only into the demo calendar, or only the owner or an administrator
+  may book from it (T301 review S3). Reconcile orphan events: a process that dies between the calendar's create and the row
+  leaves an event that blocks the slot until the same customer retries; list events by our id prefix and write or remove them
+  (ADR-030). The claim row for an adapter that does not refuse an overlap (still true).
+
+- **T301** `ui` · *T309*
+
+  The lead's "הצוות יחזור אליך אם יתפנה תור" promises a waitlist that does not exist; the owner words it.
+
+- **T301** `ai` · *the next receptionist prompt change*
+
+  A receptionist eval case with a priceless service (a case-level snapshot override). The confirmation guard (ADR-030
+  decision 15) checks only that her previous reply named the time: not the service, day, name or phone, nor that the next
+  message is a yes; a time in words ("עשר") is not seen.
+
+- **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
+
+  "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).
+
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
 
   A model that matches names that code cannot ("צבע" / "צביעת"), if T212's count shows code misses too many. Left out
