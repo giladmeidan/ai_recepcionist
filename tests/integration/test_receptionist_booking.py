@@ -196,6 +196,23 @@ def last_result(world: World) -> dict[str, Any]:
     return json.loads(result.content)  # type: ignore[no-any-return]
 
 
+async def read_back(
+    world: World, conversation: uuid.UUID, when: str = "בשעה 10:00"
+) -> None:
+    """The turn before a yes: she writes the five back (the confirmation guard needs her
+    previous reply to name the time)."""
+    world.model.queue.append(
+        scripted_reply(
+            answer(
+                f"לאשר תספורת אישה, שלישי 1.6 {when}, {NAME}, {PHONE_WRITTEN}?",
+                outcome="clarify",
+                facts=(),
+            )
+        )
+    )
+    await world.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
+
+
 # --- the model is shown the tools the configuration allows ---------------------------
 
 
@@ -398,7 +415,11 @@ async def test_no_connection_is_held_while_the_calendar_is_called_on_the_turn_pa
     world.model.queue += [
         asking(look()),
         scripted_reply(
-            answer("יש מקום ביום שלישי", outcome="clarify", facts=("services/1",))
+            answer(
+                "יש מקום ביום שלישי ב-10:00. לאשר?",
+                outcome="clarify",
+                facts=("services/1",),
+            )
         ),
         asking(book()),
         scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
@@ -436,6 +457,8 @@ async def test_the_same_slot_from_another_chat_is_refused_with_other_times(
     world: World,
 ) -> None:
     first, second = await world.start(), await world.start()
+    await read_back(world, first)
+    await read_back(world, second)
     world.model.queue += [
         asking(book()),
         scripted_reply(answer("בוצע", outcome="booked", facts=())),
@@ -493,6 +516,7 @@ async def test_a_calendar_that_fails_is_never_a_booking_and_the_claim_is_held_ba
     world: World,
 ) -> None:
     conversation = await world.start()
+    await read_back(world, conversation)
     world.calendar.fail("create_event", CalendarCode.UNAVAILABLE)
     world.model.queue += [
         asking(book()),
@@ -507,6 +531,94 @@ async def test_a_calendar_that_fails_is_never_a_booking_and_the_claim_is_held_ba
     assert world.count("bookings") == 0 and world.count("tool_invocations") == 1
     refused = world.target.sql("select error_code from public.tool_invocations")
     assert refused == ["calendar_unavailable"]
+
+
+# --- the confirmation guard: code, not the prompt, decides that she asked (ADR-030) --
+
+FRONT_LOADED = (
+    f"היי, אני {NAME}, {PHONE_WRITTEN}. אפשר תספורת אישה ביום שלישי בעשר? "
+    "אם יש מקום תקבעי לי"
+)
+THIRTEEN = at(TUESDAY, 13).isoformat()
+
+
+async def test_a_front_loaded_message_does_not_book_and_the_yes_after_a_read_back_does(
+    world: World,
+) -> None:
+    """Everything in one message and the model goes straight to `create_booking`: code
+    refuses (no previous reply read the time back), nothing is written and the calendar
+    is not called; she reads back, and the customer's yes books."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(
+            answer(
+                f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?",
+                outcome="clarify",
+                facts=(),
+            )
+        ),
+    ]
+    first = await world.say(conversation, FRONT_LOADED)
+    result = last_result(world)
+    assert result["error"] == "not_confirmed" and "yes" in result["hint"]
+    assert first.reply is not None and first.reply.outcome == "clarify"
+    assert first.actions == []
+    assert world.count("bookings") == 0 and world.calendar.calls == []
+    refused = world.target.sql(
+        "select tool || ':' || status || ':' || error_code from public.tool_invocations"
+    )
+    assert refused == ["create_booking:refused:not_confirmed"]
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    last = await world.say(conversation, "כן")
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
+async def test_a_claim_of_booked_after_the_guard_refused_is_held_back(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    lie = "התור נקבע, מחכים לך"
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer(lie, outcome="booked", facts=())),
+        scripted_reply(answer("לאשר ב-10:00?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, FRONT_LOADED)
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert turn.reply.held_back == 1 and world.count("bookings") == 0
+
+
+async def test_a_read_back_of_another_time_does_not_confirm_this_one(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation, "בשעה 11:00")
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("רגע, לאשר ב-10:00?", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "not_confirmed"
+    assert world.count("bookings") == 0 and world.calendar.calls == []
+
+
+async def test_a_twelve_hour_read_back_of_one_in_the_afternoon_confirms_13_00(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation, "at 1:00 PM")
+    world.model.queue += [
+        asking(book(THIRTEEN)),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    last = await world.say(conversation, "כן")
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert world.count("bookings") == 1
 
 
 # --- a lead ---------------------------------------------------------------------------

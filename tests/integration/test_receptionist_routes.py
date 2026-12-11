@@ -321,6 +321,13 @@ async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_str
     rig.app.state.calendars = same_calendar_for_all(calendar)
     rig.app.state.clock = lambda: MONDAY_MORNING
     conversation = await rig.start()
+    # Her previous reply reads the time back: the guard of `create_booking` (ADR-030).
+    rig.model.queue += [
+        scripted_reply(
+            answer("לאשר תספורת, שלישי ב-10:00, דנה כהן?", outcome="clarify", facts=())
+        )
+    ]
+    await rig.send(conversation, "אפשר תספורת בשלישי בעשר? דנה כהן, 050-1234567")
     rig.model.queue += [
         asking(
             ToolCall(

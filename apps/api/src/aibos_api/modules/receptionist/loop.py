@@ -82,6 +82,8 @@ from aibos_api.modules.receptionist.models import (
     MAX_REPLY_CHARS,
     ActionRecord,
     Outcome,
+    StoredReply,
+    TextPart,
     TurnOutput,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
@@ -276,6 +278,18 @@ class Surroundings:
     calendar: CalendarPort | None = None
 
 
+def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
+    """The text of her last reply before turn `turn` (its text parts, in order: never
+    the choices, which only offer), None when she has not replied yet. The booking guard
+    reads it (`tools.confirmation`): code, not the model, decides that she asked."""
+    replies = (r for r in reversed(rows) if r.kind == "reply" and r.turn < turn)
+    last = next(replies, None)
+    if last is None:
+        return None
+    stored = StoredReply.model_validate(last.payload)
+    return "\n".join(p.text for p in stored.parts if isinstance(p, TextPart))
+
+
 def _context(
     turn: BegunTurn,
     rows: Sequence[EventRow],
@@ -296,6 +310,7 @@ def _context(
         document=None if world is None else world.document,
         now=None if world is None else world.clock(),
         calendar=None if world is None else world.calendar,
+        previous_reply=previous_reply_text(rows, turn.turn),
     )
 
 

@@ -110,6 +110,13 @@ HINTS: Mapping[str, str] = {
         "That time is no longer free. Offer the other times in this result, or call "
         "check_availability again. Do not say it is booked."
     ),
+    "not_confirmed": (
+        "Nothing was booked: the customer has not confirmed this time yet. Do not "
+        "call create_booking again in this message. Write all five in one message, "
+        "the service, the day, the time as digits (for example 10:00), their name and "
+        "their phone, ask for a yes with a yes and a no as the choices, and call it "
+        "only after their next message says yes."
+    ),
     "calendar_unavailable": (
         "The calendar did not answer, so nothing is known to be booked. Do not say it "
         "is booked: say plainly that you could not book it now and offer to take a "

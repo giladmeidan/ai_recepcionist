@@ -285,6 +285,10 @@ class ToolContext:
     document: SnapshotDocument | None = None
     now: datetime.datetime | None = None
     calendar: CalendarPort | None = None
+    # T301: the text of her reply to the customer's PREVIOUS message in this chat (the
+    # last reply before the current turn; its text parts, never its choices), None on
+    # the first turn. `create_booking` is refused unless it names the time booked.
+    previous_reply: str | None = None
 
 
 @dataclass(frozen=True)

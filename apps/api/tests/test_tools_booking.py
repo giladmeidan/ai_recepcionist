@@ -52,6 +52,12 @@ from tests.support.booking_world import (
 CONVERSATION = uuid.UUID(int=1)
 PHONE_TEXT = "קוראים לי דנה, הטלפון 050-1234567"
 ZONE = business_zone("Asia/Jerusalem")
+# A previous reply that names every time of the salon's day, so the tests of the other
+# refusals are not stopped by the confirmation guard (T301, `not_confirmed`); the
+# guard's own tests give their own.
+READ_BACK = "לאשר? " + " ".join(
+    f"{hour:02d}:{minute:02d}" for hour in range(8, 20) for minute in (0, 30)
+)
 
 
 def context(
@@ -70,7 +76,7 @@ def context(
         document=document() if doc is ... else doc,
         calendar=FakeCalendar() if calendar is ... else calendar,
         now=now,
-        **more,
+        **{"previous_reply": READ_BACK, **more},
     )
 
 
@@ -317,6 +323,56 @@ def test_the_customers_own_phone_wins_over_the_models() -> None:
     ctx = context(contact_phone="+972521112222")
     plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book(phone=None))
     assert plan.phone == "+972521112222"
+
+
+# --- the confirmation guard (ADR-030) -------------------------------------------------
+
+
+def plan_at(ctx: ToolContext, start: datetime) -> Any:
+    return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start))
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [
+        None,  # the first turn: nothing was read back
+        "",
+        "יש מקום ב-11:00, תרצי?",  # another time than the one booked
+        "לאשר: תספורת ביום שלישי, תמר, 052-000-0000?",  # no time at all
+    ],
+)
+def test_create_booking_is_refused_unless_her_previous_reply_names_the_time(
+    previous: str | None,
+) -> None:
+    ctx = context(previous_reply=previous)
+    code = refusal_of(lambda: plan_at(ctx, at(TUESDAY, 10)))
+    assert code == "not_confirmed" and code in HINTS
+
+
+@pytest.mark.parametrize(
+    "previous", ["לאשר תספורת ביום שלישי ב-10:00?", "Haircut Tuesday, 10 AM?", "10:00"]
+)
+def test_create_booking_goes_on_when_her_previous_reply_names_the_time(
+    previous: str,
+) -> None:
+    plan = plan_at(context(previous_reply=previous), at(TUESDAY, 10))
+    assert plan.service.id == HAIRCUT
+
+
+def test_the_time_is_the_salons_wall_clock_whatever_zone_the_start_is_given_in() -> (
+    None
+):
+    # 10:00 in Jerusalem in June is 07:00 UTC: the customer was told 10:00.
+    start = at(TUESDAY, 10).astimezone(UTC)
+    assert plan_at(context(previous_reply="ב-10:00?"), start).start == start
+    wrong = context(previous_reply="ב-07:00?")
+    assert refusal_of(lambda: plan_at(wrong, start)) == "not_confirmed"
+
+
+def test_a_twelve_hour_read_back_of_one_in_the_afternoon_is_13_00() -> None:
+    ctx = context(previous_reply="Tuesday at 1:00 PM?")
+    assert plan_at(ctx, at(TUESDAY, 13))
+    assert refusal_of(lambda: plan_at(ctx, at(TUESDAY, 1))) == "not_confirmed"
 
 
 # --- the booking key is made by code -------------------------------------------------

@@ -39,7 +39,8 @@ REFUSED WITH A CODE, NOTHING WRITTEN: booking off or no configuration (`not_perm
 no calendar (`no_calendar`), closed now under `message_only` (`outside_hours`), a
 service not in the pinned version (`unknown_service`) or with no duration
 (`service_not_bookable`), a date too far or a bad range, a start that is not a slot
-(`not_a_slot`) or no longer free (`slot_taken`), a phone the customer never wrote. A
+(`not_a_slot`) or no longer free (`slot_taken`), a phone the customer never wrote, a
+time her previous reply did not read back (`not_confirmed`, `confirmation.py`). A
 refusal leaves one `refused` row in `tool_invocations` and is the model's `is_error`
 result with a fixed hint.
 
@@ -80,6 +81,7 @@ from aibos_api.modules.integrations.calendar_port import (
     event_id_from_key,
 )
 from aibos_api.modules.snapshots.document import Service, SnapshotDocument
+from aibos_api.modules.tools.confirmation import read_back_names
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     AvailabilityResult,
@@ -293,6 +295,10 @@ def _plan(
     if local_day > plan.today + datetime.timedelta(days=HORIZON_DAYS):
         raise ToolRefusal("too_far")
     phone = resolve_phone(given.phone, context)
+    # Code decides that the customer was asked (ADR-030): her previous reply must have
+    # read the time back. Before any key, row or calendar call.
+    if not read_back_names(context.previous_reply, given.start.astimezone(zone)):
+        raise ToolRefusal("not_confirmed")
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
