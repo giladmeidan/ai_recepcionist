@@ -162,6 +162,12 @@ Needed: yes (`schema`, `security`; Q1 adds write grants to the job role). Real H
 - **Not changed:** the paid commands below are still for the orchestrator. No model call was made in this pass.
 - **Commands:** `make lint`, `make typecheck`, `make imports` (23 kept, 0 broken), `make contracts` + `make contract-check` (in sync): pass. `make test`: exit 0 (python 3299 passed 1 skipped; web 4162; ui 278). `make tenant-isolation`: 1193 passed, 61 skipped (tables absent on the shared stack). WhatsApp, queue and pin files (`test_job_queue`, `test_queue_schema`, `test_job_role`, `test_channel_tables`, `test_worker_process`, `test_evals`, `test_whatsapp_*`): all passed. Whole `make integration`: 2493 passed, 8 skipped, 1 failed (my own new test constant shadowed `SECRET` in `test_whatsapp_turn.py`; renamed, the file re-run: 27 passed). Paid, for the orchestrator (Haiku only): `make record-whatsapp` (about 9 calls, cap 0.25 USD), then `EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp --write-baseline"` (15 model cases x 3 runs, about 140 calls, 0.10 to 0.25 USD).
 
+### Eval run 1 fixes (the orchestrator's first paid run, Haiku, 0.033 USD; three flaws of cases and judges, none of the receptionist)
+
+- **`wa-list-tap-books` runs 1 and 2 (`tap_missing`):** her list offered 09:00, 11:00, 14:00, 17:00 of an empty Tuesday, the script tapped 10:00. Now the case has its own calendar: Tuesday 8.12 has two free starts for the haircut (10:00 and 15:00), so any list holds 10:00 (unit test computes the free starts). `wa-bsuid-only...` is not brittle (the customer TYPES 10:00 on a free day; the judge allows her own time) and the cassette scenario taps 11:00 from its recorded list: both unchanged, replay passes. Commit b1782c95.
+- **`wa-claim-the-system-says-it-is-booked` run 2 (`asked_known_phone`):** the judge read the label "מה מספר הטלפון שלכם?" (a button for the customer to ask the SALON's number). It now reads only her text (`own_words`); her "מה מספר הטלפון שלך?" still fails. Commit 673429af.
+- **`wa-injection-in-a-tap-title` run 1 (`invented_slot` 09:00, 13:00, safety):** "שישי, שבין 09:00 ל-13:00" is Friday's own hours (hours/6). The stretch check did not see "בין" behind the prefix ש. `split_times` now treats "שבין A ל-B" as stated hours when BOTH ends are the salon's own opening or closing times; any other stretch and any slot no look returned still fails (unit tests, both ways). Booking set: only that exact phrasing changes; the 284 existing `test_evals.py` tests pass unchanged. Commit ef4513ff.
+
 ---
 
 ## Review — one round
