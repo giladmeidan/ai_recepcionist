@@ -51,6 +51,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.channels import simulator_messaging
 from pydantic import ValidationError
 
 from aibos_workers.extract import EXTRACT, handle_extract
@@ -217,8 +218,10 @@ def run_process(
         # T207: the invented demo sites, for a local stack that says so; the worker
         # does not start with them on anywhere else.
         enable_demo_sites(settings)
-        # T315: the WhatsApp turn's cap, quiet gap, calendars and (later) adapter.
-        configure(settings)
+        # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
+        # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
+        # stack only); Meta's is T318.
+        configure(settings, messaging=simulator_messaging(settings))
         asyncio.run(
             _serve(
                 settings,

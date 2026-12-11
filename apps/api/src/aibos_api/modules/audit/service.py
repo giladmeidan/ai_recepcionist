@@ -72,6 +72,9 @@ class AuditAction(StrEnum):
     # T315: a customer's WhatsApp message that was not answered on purpose (outside the
     # 24-hour window). A code only, never the text.
     CHANNEL_MESSAGE_SKIPPED = "channel.message_skipped"
+    # A business got its WhatsApp connection (T315: the simulator's, made by the CLI as
+    # the owner; T318: Meta's).
+    CHANNEL_CONNECTED = "channel.connected"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"

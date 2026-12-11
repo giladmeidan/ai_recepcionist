@@ -11,10 +11,10 @@ settings it loaded; a handler never reads settings itself):
 - the business calendars, the SAME local demo calendar the API has when `CALENDAR_DEMO`
   is on (`demo_directory`), so a slot booked here is busy in the playground and the
   reverse (each read takes in the `bookings` rows, `FollowingCalendar`);
-- the messaging port. T315 has no adapter in the worker yet: the simulator's (step
-  5) and Meta's (T318) are plugged in here. With none, the job fails permanently
-  BEFORE it claims anything, so the customer's messages stay unanswered and a later
-  start answers them.
+- the messaging port: the simulator's (`WHATSAPP_SIM=1`, local only; `make start`) or,
+  from T318, Meta's, plugged in here by `worker.py`. With none, the job fails
+  permanently BEFORE it claims anything, so the customer's messages stay unanswered and
+  a later start answers them.
 
 The model port is the process's one, shared with the other jobs and their budget
 (`aibos_workers.extract.process_llm`); a process with no key has none, and a turn then
@@ -73,7 +73,7 @@ def configure(
     settings: Settings, *, messaging: MessagingPort | None = None
 ) -> WhatsappConfig:
     """Build and keep the process's WhatsApp configuration from its settings.
-    `messaging` is the adapter the process was started with (none yet: step 5, T318)."""
+    `messaging` is the adapter the process started with (the simulator's, or none)."""
     made = WhatsappConfig(
         daily_cap_usd=Decimal(str(settings.whatsapp_daily_cap_usd)),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,

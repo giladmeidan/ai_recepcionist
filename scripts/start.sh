@@ -76,7 +76,12 @@ trap 'stop_servers; exit 0' INT TERM HUP
 # and the writes must fit inside STOP_SECONDS (a test pins the sum).
 # The API also gets the local demo calendar (T301): the playground books in it, in memory (gone when this
 # stops). `CALENDAR_DEMO=1` with an explicit `APP_ENV=local`; any other APP_ENV and the API refuses to start.
-APP_ENV=local CALENDAR_DEMO=1 uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
+# T315 step 5: and the WhatsApp webhook, on, with the two LOCAL TEST values (the same two as
+# `scripts/whatsapp_sim.py`; no real secret exists before T318). The values are given here on the command
+# line, so a Meta secret in `.env` (T318) never reaches the simulator, and the simulator's never reaches Meta.
+WHATSAPP_ENV="WHATSAPP_WEBHOOK_ENABLED=1 WHATSAPP_SIM=1 WHATSAPP_APP_SECRET=local-test-app-secret WHATSAPP_VERIFY_TOKEN=local-test-verify-token"
+# shellcheck disable=SC2086
+env APP_ENV=local CALENDAR_DEMO=1 $WHATSAPP_ENV uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
   --host 127.0.0.1 --port "$API_PORT" --timeout-graceful-shutdown 2 &
 api_pid=$!
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &
@@ -90,11 +95,16 @@ web_pid=$!
 # Every other address is read through the guarded fetcher. The API process never gets WEBSITE_DEMO_SITES.
 # T315: the worker also gets `CALENDAR_DEMO=1`, so a WhatsApp turn books in the same local demo calendar as the
 # playground (each read takes in the `bookings` rows, so the two refuse each other's slots).
-APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 uv run --locked --all-packages python -m aibos_workers &
+# T315 step 5: the worker answers WhatsApp through the simulator's adapter (`WHATSAPP_SIM=1`, which like the
+# demo calendar needs an explicit `APP_ENV=local`): her replies go to the window of `make whatsapp-sim`.
+# shellcheck disable=SC2086
+env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 $WHATSAPP_ENV \
+  uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 
 printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  worker running  (Ctrl-C stops all)\n\n' \
   "$WEB_PORT" "$API_PORT"
+printf 'start: WhatsApp simulator is on; in another terminal:  make whatsapp-sim\n\n'
 
 # If any of the three exits, stop the others and fail.
 while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null \

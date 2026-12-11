@@ -40,6 +40,10 @@ _WHATSAPP_REFUSED = (
     "WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN: set both (a local test value for "
     "development) or turn the webhook off."
 )
+_WHATSAPP_SIM_REFUSED = (
+    "WHATSAPP_SIM is on, and the WhatsApp simulator is for a local stack that says so: "
+    "it needs APP_ENV=local set explicitly."
+)
 _SUPABASE_MISSING = (
     "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
 )
@@ -77,6 +81,11 @@ class Settings(BaseSettings):
     # webhook off (the default) both routes answer 404 and neither value is read; on
     # with either one empty the settings do not load, so the API does not start.
     whatsapp_webhook_enabled: bool = False
+    # T315 step 5: the simulator's messaging adapter (the worker posts her replies to
+    # the `make whatsapp-sim` window instead of to Meta). On with anything but an
+    # explicit `APP_ENV=local` and the settings do not load: the API and the worker
+    # refuse to start.
+    whatsapp_sim: bool = False
     whatsapp_app_secret: SecretStr = SecretStr("")
     whatsapp_verify_token: SecretStr = SecretStr("")
     # T315 (owner's Q2 and Q3, 2026-12-11): what one business's WhatsApp turns may cost
@@ -93,6 +102,14 @@ class Settings(BaseSettings):
             and self.whatsapp_verify_token.get_secret_value().strip()
         ):
             raise ValueError(_WHATSAPP_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_whatsapp_sim(self) -> Self:
+        if self.whatsapp_sim and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_WHATSAPP_SIM_REFUSED)
         return self
 
     @model_validator(mode="after")

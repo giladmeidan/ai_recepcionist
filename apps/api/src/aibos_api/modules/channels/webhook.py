@@ -24,6 +24,7 @@ import uuid
 from dataclasses import dataclass
 
 from aibos_api.core.jobs.port import JobQueuePort
+from aibos_api.modules.channels.connections import SIMULATED_PROVIDER
 from aibos_api.modules.channels.door import WebhookDoor
 from aibos_api.modules.channels.jobs import WHATSAPP_TURN, WhatsappTurnPayload
 from aibos_api.modules.channels.store import apply_status, store_message
@@ -39,7 +40,7 @@ __all__ = ["PROVIDER", "Outcome", "handle_body"]
 # The provider name of a Cloud API connection (`channel_connections.provider`). The
 # simulator posts the same body to the same route, so its connection has this provider
 # too (ADR-021 decision 12): there is no second webhook for it.
-PROVIDER = "whatsapp_cloud"
+PROVIDER = SIMULATED_PROVIDER
 
 
 @dataclass

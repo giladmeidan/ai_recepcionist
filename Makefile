@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain record-interview record-documents record-preferences
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences
 
 help: ## Show this list
 	@echo "Targets:"
@@ -220,6 +220,13 @@ FRESH ?=
 demo-brain: ## Make the empty account for the Phase 2 demo, print the sign-in and what to type (FRESH=1 starts over; needs make up)
 	@test -d .venv && test -d node_modules || { echo "demo-brain: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
 	$(UV_RUN) python scripts/demo_brain.py $(if $(filter 1,$(FRESH)),--fresh)
+
+# T315: play a WhatsApp customer of the demo salon. The real path (signed webhook, worker turn, the simulator's
+# messaging adapter): needs make up, make demo and make start running in another terminal. WA_ARGS passes options, for
+# example  make whatsapp-sim WA_ARGS="--script my.txt --html out.html". Local only. The guide: docs/runbooks/whatsapp-simulator.md
+whatsapp-sim: ## Chat as a customer of the demo salon on WhatsApp, simulated (needs make up, make demo and make start)
+	@test -d .venv && test -d node_modules || { echo "whatsapp-sim: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	$(UV_RUN) python scripts/whatsapp_sim.py $(WA_ARGS)
 
 # T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes
 # nothing and says whether the Brain has unpublished edits. Then it prints the sign-in, `make start` and the

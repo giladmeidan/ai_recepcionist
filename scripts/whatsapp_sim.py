@@ -1,0 +1,832 @@
+"""`make whatsapp-sim` (T315 step 5): play a WhatsApp customer of the demo salon on this
+laptop. You type Hebrew; she answers as WhatsApp would show it (text, up to three reply
+buttons, a list); you book a slot from the list.
+
+    make start                  # the API, the worker and the web app (one terminal)
+    make whatsapp-sim           # this window
+    uv run --locked --all-packages python scripts/whatsapp_sim.py --script FILE
+
+THE REAL PATH. Nothing here talks to her directly. A message is a signed Cloud-API body
+(`PayloadBuilder`, signed with the local test app secret) posted to the API's own
+webhook `/v1/webhooks/whatsapp`; the API stores it once and wakes the worker's turn; the
+worker answers through the simulator's `MessagingPort` adapter, which posts the Graph
+API's send body to THIS window (a listener on 127.0.0.1:8765); this window shows it, and
+answers with the statuses Meta would send (sent, delivered, read), as signed webhooks
+too. So duplicates, the quiet gap, the 24-hour window, the numbered-text fallback and
+the booking all behave as they will on a real number.
+
+WHAT YOU TYPE
+  anything             a text message
+  /tap N               tap option N of her last buttons or list (a button reply or a
+                       list reply with her id for it); a number you type as text counts
+                       only when she offered numbered text
+  /dup                 send the last message again, the same bytes (Meta's retry): no
+                       second reply
+  /swap A | B          send A then B, delivered as B then A: one reply, read in order
+  /burst A | B | C     three messages in a row: one reply
+  /voice               a voice note: one polite text-only reply
+  /image [caption]     an image: the same
+  /late [text]         a message sent 25 hours ago: no reply (it is recorded)
+  /wait SECONDS        wait (script mode)
+  /help, /quit
+
+`--script FILE` reads one line each (a line starting with `#` is a heading in the
+transcript) and waits for her reply after each. At the end the whole conversation is
+also written as a page (`--html FILE`; by default `whatsapp-sim-transcript.html` in the
+temp folder) for a terminal that shows Hebrew back to front: a terminal that does no
+right-to-left shows each Hebrew word with its letters reversed.
+
+THE SAME WAY IN AS THE APP. The window signs in as the demo account (the demo salon's
+owner) and makes or reuses the salon's WhatsApp connection through the `channels`
+service on the owner's own session (RLS applies, an audit event is written): no
+service-role key, no SQL of its own. LOCAL ONLY: it refuses, before anything is sent,
+unless the stack is on this computer (`demo_salon.refusal`), and the signing secret
+below is a test value, never Meta's.
+"""
+
+import argparse
+import asyncio
+import contextlib
+import html
+import importlib
+import json
+import secrets
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+from aibos_api.core.db import (
+    SessionFactory,
+    create_engine,
+    create_session_factory,
+    session_scope,
+)
+from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.channels import (
+    Customer,
+    PayloadBuilder,
+    ensure_simulated_connection,
+)
+from aibos_api.modules.channels.builder import Delivery, Update
+from aibos_api.modules.channels.simulator import SIM_HOST, SIM_PORT
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from pydantic import ValidationError
+from sqlalchemy import text
+
+demo_salon: Any = importlib.import_module("demo_salon")
+
+# The platform's two test values (no real secret exists before T318). `scripts/start.sh`
+# gives the API and the worker the same two; a test pins that they agree.
+LOCAL_APP_SECRET = "local-test-app-secret"
+LOCAL_VERIFY_TOKEN = "local-test-verify-token"
+API_ADDRESS = "http://127.0.0.1:8010"
+WEBHOOK_PATH = "/v1/webhooks/whatsapp"
+DEFAULT_PHONE = "972501234567"
+DEFAULT_USER_ID = "IL.13491208655302741918"
+RUNBOOK = "docs/runbooks/whatsapp-simulator.md"
+
+NO_TABLES = (
+    "The WhatsApp tables are not on this database yet (T315's migration is applied "
+    "when the task merges). Nothing was done."
+)
+API_DOWN = (
+    "The API is not answering on 127.0.0.1:8010. Start it in another terminal:  "
+    "make start"
+)
+WEBHOOK_OFF = (
+    "The API is running but its WhatsApp webhook is off or has other secrets. Stop it "
+    "and start it with:  make start"
+)
+NO_REPLY = (
+    "No reply arrived. Is `make start` running (the API AND the worker), is the salon "
+    "published (`make demo`) and is ANTHROPIC_API_KEY set in .env? See " + RUNBOOK
+)
+HELP = """  anything             a text message
+  /tap N               tap option N of her last buttons or list
+  /dup                 send the last message again (Meta's retry): no second reply
+  /swap A | B          send A then B, delivered as B then A: one reply, read in order
+  /burst A | B | C     three messages in a row: one reply
+  /voice               a voice note: one polite text-only reply
+  /image [caption]     an image: the same
+  /late [text]         a message sent 25 hours ago: no reply (it is recorded)
+  /wait SECONDS        wait
+  /quit                stop"""
+
+
+# --- what she sent, as WhatsApp shows it ----------------------------------------------
+
+
+@dataclass(frozen=True)
+class Option:
+    """A button or a list row she offered: the id a tap sends, its title."""
+
+    number: int
+    id: str
+    title: str
+    kind: str  # "button" or "list"
+
+
+@dataclass
+class Reply:
+    """One message from her, as the window received it."""
+
+    id: str  # the provider's id the window gave it (wamid)
+    kind: str  # "text", "buttons" or "list"
+    body: str
+    options: tuple[Option, ...] = ()
+    list_button: str = ""
+
+    @property
+    def tappable(self) -> bool:
+        return bool(self.options)
+
+
+def parse_send_body(body: dict[str, Any], reply_id: str) -> Reply:
+    """A Graph API send body (text, reply buttons, list) as a `Reply`. Raises
+    `ValueError` for anything else."""
+    kind = body.get("type")
+    if kind == "text":
+        return Reply(reply_id, "text", str(body["text"]["body"]))
+    if kind != "interactive":
+        raise ValueError("unsupported message type")
+    interactive = body["interactive"]
+    text_ = str(interactive["body"]["text"])
+    if interactive["type"] == "button":
+        options = tuple(
+            Option(number, str(b["reply"]["id"]), str(b["reply"]["title"]), "button")
+            for number, b in enumerate(interactive["action"]["buttons"], 1)
+        )
+        return Reply(reply_id, "buttons", text_, options)
+    if interactive["type"] == "list":
+        rows = [r for s in interactive["action"]["sections"] for r in s["rows"]]
+        options = tuple(
+            Option(number, str(r["id"]), str(r["title"]), "list")
+            for number, r in enumerate(rows, 1)
+        )
+        return Reply(
+            reply_id, "list", text_, options, str(interactive["action"]["button"])
+        )
+    raise ValueError("unsupported interactive type")
+
+
+def render_reply(reply: Reply) -> list[str]:
+    """The lines shown in the terminal. A left edge only: a right edge would not line up
+    around Hebrew."""
+    lines = ["  ┌─ her ─────────────"]
+    lines += [f"  │ {line}" for line in reply.body.splitlines() or [""]]
+    if reply.kind == "buttons":
+        lines.append("  ├─ reply buttons ───")
+        lines += [f"  │ [{o.number}] {o.title}" for o in reply.options]
+    elif reply.kind == "list":
+        lines.append(f"  ├─ list: ( {reply.list_button} ) ───")
+        lines += [f"  │ ({o.number}) {o.title}" for o in reply.options]
+    lines.append("  └───────────────────")
+    return lines
+
+
+# --- the transcript -----------------------------------------------------
+
+
+@dataclass
+class Event:
+    who: str  # "me", "her" or "note"
+    lines: list[str]
+    options: tuple[Option, ...] = ()
+    list_button: str = ""
+
+
+def _print(line: str) -> None:
+    print(line, flush=True)
+
+
+@dataclass
+class Transcript:
+    """Everything shown, kept for the page. `say` prints; `me`, `her` and `note` print
+    and keep."""
+
+    events: list[Event] = field(default_factory=list)
+    out: Callable[[str], None] = field(default_factory=lambda: _print)
+
+    def say(self, line: str = "") -> None:
+        self.out(line)
+
+    def note(self, line: str) -> None:
+        self.events.append(Event("note", [line]))
+        self.out(f"  # {line}" if line else "")
+
+    def me(self, label: str, *, show: bool = True, page: str | None = None) -> None:
+        self.events.append(Event("me", [page or label]))
+        if show:
+            self.out(f"  me> {label}")
+
+    def her(self, reply: Reply) -> None:
+        self.events.append(
+            Event("her", reply.body.splitlines(), reply.options, reply.list_button)
+        )
+        for line in render_reply(reply):
+            self.out(line)
+
+    def page(self, title: str) -> str:
+        return render_page(title, self.events)
+
+
+_CSS = """
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;background:#efeae2;margin:0;
+padding:16px;direction:rtl}
+main{max-width:520px;margin:auto}
+.b{padding:8px 12px;border-radius:10px;margin:6px 0;max-width:85%;white-space:pre-wrap;
+box-shadow:0 1px 1px #0002}
+.me{background:#d9fdd3;margin-right:0;margin-left:auto}
+.her{background:#fff;margin-left:0;margin-right:auto}
+.n{color:#667781;font-size:13px;text-align:center;margin:14px 0 4px}
+.o{display:block;margin-top:6px;padding:6px;border-top:1px solid #0001;color:#027eb5;
+text-align:center}
+.l{color:#667781;font-size:12px;display:block;margin-top:4px}
+"""
+
+
+def render_page(title: str, events: Sequence[Event]) -> str:
+    body: list[str] = []
+    for event in events:
+        text_ = "<br>".join(html.escape(line) for line in event.lines)
+        if event.who == "note":
+            body.append(f'<div class="n" dir="auto">{text_}</div>')
+            continue
+        extra = ""
+        if event.list_button:
+            extra += f'<span class="l">{html.escape(event.list_button)} ▾</span>'
+        for option in event.options:
+            extra += f'<span class="o" dir="auto">{html.escape(option.title)}</span>'
+        body.append(f'<div class="b {event.who}" dir="auto">{text_}{extra}</div>')
+    return (
+        '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">'
+        f"<title>{html.escape(title)}</title><style>{_CSS}</style>"
+        f"<main>{''.join(body)}</main></html>\n"
+    )
+
+
+# --- the window: where her replies arrive -------------------------------
+
+
+class Window:
+    """The listener the simulator's adapter posts to: `POST /v1/<account>/messages` with
+    a Graph API send body. It answers as Meta does (`{"messages": [{"id": ...}]}`) and
+    hands each message to `on_reply`. A few lines of HTTP, no framework: the adapter is
+    the only client."""
+
+    def __init__(
+        self,
+        account_id: str,
+        run: str,
+        on_reply: Callable[[Reply], None],
+        *,
+        port: int = SIM_PORT,
+    ) -> None:
+        self._account_id = account_id
+        self._run = run
+        self._on_reply = on_reply
+        self._want_port = port
+        self._server: asyncio.AbstractServer | None = None
+        self._count = 0
+        self.port = port
+
+    async def start(self) -> None:
+        self._server = await asyncio.start_server(
+            self._handle, SIM_HOST, self._want_port
+        )
+        self.port = self._server.sockets[0].getsockname()[1]
+
+    async def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+
+    async def _handle(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        status, payload = 400, {"error": "bad request"}
+        try:
+            head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+            request_line, *header_lines = head.split("\r\n")
+            method, path, _ = request_line.split(" ", 2)
+            headers = {
+                k.strip().lower(): v.strip()
+                for k, _, v in (h.partition(":") for h in header_lines if h)
+            }
+            size = int(headers.get("content-length", "0"))
+            if size > 1_000_000:
+                raise ValueError("too large")
+            raw = await reader.readexactly(size)
+            status, payload = self._route(method, path, raw)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError):
+            pass
+        finally:
+            data = json.dumps(payload).encode()
+            phrase = "OK" if status == 200 else "Error"
+            writer.write(
+                f"HTTP/1.1 {status} {phrase}\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode()
+                + data
+            )
+            with contextlib.suppress(ConnectionError):
+                await writer.drain()
+            writer.close()
+
+    def _route(self, method: str, path: str, raw: bytes) -> tuple[int, dict[str, Any]]:
+        if method != "POST" or path != f"/v1/{self._account_id}/messages":
+            return 404, {"error": "not found"}
+        try:
+            self._count += 1
+            wamid = f"wamid.simout.{self._run}.{self._count}"
+            reply = parse_send_body(json.loads(raw), wamid)
+        except (ValueError, KeyError, TypeError):
+            return 400, {"error": "unsupported body"}
+        self._on_reply(reply)
+        return 200, {"messaging_product": "whatsapp", "messages": [{"id": wamid}]}
+
+
+# --- the customer -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Timing:
+    status_gap: float = 0.4  # between sent, delivered and read
+    reply_timeout: float = 90.0  # the first reply of a message may take the model
+    settle: float = 2.5  # quiet time after her last part before the next input
+    silent_wait: float = 8.0  # how long to watch for a reply that must not come
+    burst_gap: float = 0.2  # between messages of a burst, a swap
+
+
+def _body_of(update: Update) -> str:
+    assert update.message is not None
+    return str(update.message["text"]["body"])
+
+
+class Chatter:
+    """One customer talking to the salon: sends signed webhooks, receives her replies,
+    answers with statuses."""
+
+    def __init__(
+        self,
+        api: httpx.AsyncClient,
+        builder: PayloadBuilder,
+        transcript: Transcript,
+        timing: Timing,
+        *,
+        echo: bool = True,
+    ) -> None:
+        self._echo = echo  # script mode shows what was typed; a prompt already did
+        self._api = api
+        self._builder = builder
+        self._t = transcript
+        self._timing = timing
+        self.replies: list[Reply] = []
+        self._arrived = asyncio.Event()
+        self._last: Delivery | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    # her side
+
+    def receive(self, reply: Reply) -> None:
+        self.replies.append(reply)
+        self._t.her(reply)
+        self._arrived.set()
+        self._spawn(self._statuses(reply.id))
+
+    def _spawn(self, work: Any) -> None:
+        task = asyncio.ensure_future(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _statuses(self, message_id: str) -> None:
+        for state in ("sent", "delivered", "read"):
+            await asyncio.sleep(self._timing.status_gap)
+            await self._post(
+                self._builder.deliver(self._builder.status(message_id, state))
+            )
+
+    async def close(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    # the webhook
+
+    async def _post(self, delivery: Delivery) -> None:
+        response = await self._api.post(
+            WEBHOOK_PATH, content=delivery.body, headers=delivery.headers
+        )
+        if response.status_code != 200:
+            raise SimError(
+                f"The API refused the message ({response.status_code}). "
+                "Are the app secrets the same? Restart with:  make start"
+            )
+
+    async def _send(
+        self,
+        label: str,
+        *updates: Update,
+        plain: bool = False,
+        page: str | None = None,
+    ) -> None:
+        self._t.me(label, show=self._echo or not plain, page=page)
+        self._last = self._builder.deliver(*updates)
+        await self._post(self._last)
+
+    # what a customer can do; each returns whether a reply is expected
+
+    async def text(self, body: str) -> bool:
+        await self._send(body, self._builder.text(body), plain=True)
+        return True
+
+    async def tap(self, number: int) -> bool:
+        offered = next((r for r in reversed(self.replies) if r.tappable), None)
+        if offered is None:
+            raise SimError("She has not offered buttons or a list to tap.")
+        option = next((o for o in offered.options if o.number == number), None)
+        if option is None:
+            raise SimError(f"Her last choices are 1 to {len(offered.options)}.")
+        make = (
+            self._builder.button_reply
+            if option.kind == "button"
+            else self._builder.list_reply
+        )
+        await self._send(
+            f"[tap {number}] {option.title}",
+            make(option.id, option.title, context_id=offered.id),
+            page=option.title,
+        )
+        return True
+
+    async def duplicate(self) -> bool:
+        if self._last is None:
+            raise SimError("There is no message to send again yet.")
+        self._t.me("[the same message again]", show=True)
+        await self._post(self._builder.duplicate(self._last))
+        return False
+
+    async def voice(self) -> bool:
+        await self._send("[voice note]", self._builder.audio())
+        return True
+
+    async def image(self, caption: str | None) -> bool:
+        await self._send(
+            "[image]" + (f" {caption}" if caption else ""), self._builder.image(caption)
+        )
+        return True
+
+    async def late(self, body: str) -> bool:
+        await self._send(f"[sent 25 hours ago] {body}", self._builder.late(body))
+        return False
+
+    async def burst(self, parts: list[str]) -> bool:
+        for update in self._builder.burst(parts):
+            await self._send(_body_of(update), update, plain=True)
+            await asyncio.sleep(self._timing.burst_gap)
+        return True
+
+    async def swap(self, first: str, second: str) -> bool:
+        for update in self._builder.swapped(first, second):
+            await self._send(_body_of(update), update, plain=True)
+            await asyncio.sleep(self._timing.burst_gap)
+        return True
+
+    # waiting
+
+    async def watch(self, before: int, expect_reply: bool) -> None:
+        """After an input: wait for her reply (and the rest of its parts), or, for an
+        input that must get none, watch for the quiet time and say so."""
+        if not expect_reply:
+            await asyncio.sleep(self._timing.silent_wait)
+            if len(self.replies) == before:
+                self._t.note("no reply, as expected")
+            return
+        if not await self._until_new(before, self._timing.reply_timeout):
+            self._t.note(NO_REPLY)
+            return
+        seen = len(self.replies)
+        while await self._until_new(seen, self._timing.settle):
+            seen = len(self.replies)
+
+    async def _until_new(self, count: int, seconds: float) -> bool:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + seconds
+        while len(self.replies) <= count:
+            self._arrived.clear()
+            left = end - loop.time()
+            if left <= 0:
+                return False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._arrived.wait(), left)
+        return True
+
+
+class SimError(Exception):
+    """Something the owner can act on; the message says what."""
+
+
+# --- one line of input --------------------------------------------------
+
+
+def split_parts(rest: str, at_least: int) -> list[str]:
+    parts = [p.strip() for p in rest.split("|")]
+    if len(parts) < at_least or not all(parts):
+        raise SimError(
+            "Separate the messages with | , for example:  /burst היי | רציתי לקבוע"
+        )
+    return parts
+
+
+async def run_line(
+    customer: Chatter, line: str, out: Transcript, *, wait: bool
+) -> bool:
+    """Do one line. Returns False to stop."""
+    line = line.strip()
+    if not line:
+        return True
+    if line.startswith("#"):
+        out.note(line.lstrip("# ").strip())
+        return True
+    before = len(customer.replies)
+    command, _, rest = line.partition(" ")
+    rest = rest.strip()
+    if not line.startswith("/"):
+        expect = await customer.text(line)
+    elif command in ("/quit", "/exit"):
+        return False
+    elif command == "/help":
+        out.say(HELP)
+        return True
+    elif command == "/wait":
+        try:
+            await asyncio.sleep(float(rest))
+        except ValueError:
+            raise SimError("/wait takes a number of seconds.") from None
+        return True
+    elif command == "/tap":
+        if not rest.isdigit():
+            raise SimError("/tap takes the number of an option, for example  /tap 2")
+        expect = await customer.tap(int(rest))
+    elif command == "/dup":
+        expect = await customer.duplicate()
+    elif command == "/voice":
+        expect = await customer.voice()
+    elif command == "/image":
+        expect = await customer.image(rest or None)
+    elif command == "/late":
+        expect = await customer.late(rest or "היי")
+    elif command == "/burst":
+        expect = await customer.burst(split_parts(rest, 2))
+    elif command == "/swap":
+        first, second = split_parts(rest, 2)[:2]
+        expect = await customer.swap(first, second)
+    else:
+        raise SimError(f"Unknown command {command}. Type /help.")
+    if wait:
+        await customer.watch(before, expect)
+    return True
+
+
+# --- start up -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Options:
+    api: str = API_ADDRESS
+    business: str | None = None
+    phone: str | None = DEFAULT_PHONE
+    user_id: str = DEFAULT_USER_ID
+    script: Path | None = None
+    html: Path | None = None
+    port: int = SIM_PORT
+    app_secret: str = LOCAL_APP_SECRET
+    verify_token: str = LOCAL_VERIFY_TOKEN
+    timing: Timing = Timing()
+    # Tests only: the clock the customer's messages are stamped with.
+    clock: Callable[[], datetime] | None = None
+
+
+async def tables_exist(factory: SessionFactory) -> bool:
+    async with session_scope(factory) as session:
+        found = (
+            await session.execute(
+                text("select to_regclass('public.channel_connections') is not null")
+            )
+        ).scalar_one()
+        return bool(found)
+
+
+async def check_webhook(api: httpx.AsyncClient, options: Options) -> None:
+    """The handshake: proves the API is up, its webhook is on and its verify token is
+    ours, before any message is sent."""
+    try:
+        answer = await api.get(
+            WEBHOOK_PATH,
+            params={
+                "hub.mode": "subscribe",
+                "hub.verify_token": options.verify_token,
+                "hub.challenge": "sim-check",
+            },
+        )
+    except httpx.TransportError:
+        raise SimError(API_DOWN) from None
+    if answer.status_code != 200 or answer.text != "sim-check":
+        raise SimError(WEBHOOK_OFF)
+
+
+async def play(
+    settings: Settings,
+    options: Options,
+    out: Transcript,
+    *,
+    user: UserContext,
+    factory: SessionFactory,
+    api_transport: httpx.AsyncBaseTransport | None = None,
+    read_line: Callable[[], Any] | None = None,
+) -> None:
+    """Everything after the safety check and the sign-in."""
+    if not await tables_exist(factory):
+        raise SimError(NO_TABLES)
+    name = options.business or demo_salon.load_demo().business.name
+    business = await demo_salon.find_salon(factory, user, name)
+    if business is None:
+        raise SimError(demo_salon.NO_SALON.replace("make demo-salon", "make demo"))
+    async with user_session_scope(factory, user) as session:
+        connection = await ensure_simulated_connection(session, business.id)
+    out.say(
+        f"Salon: {business.name}. WhatsApp connection: "
+        f"{'made' if connection.created else 'reused'} ({connection.account_id})."
+    )
+    run = secrets.token_hex(3)
+    builder = PayloadBuilder(
+        options.app_secret,
+        connection.account_id,
+        customer=Customer(options.user_id, options.phone),
+        id_prefix=f"wamid.sim.{run}",
+        clock=options.clock,
+    )
+    async with httpx.AsyncClient(
+        base_url=options.api, transport=api_transport, timeout=20, trust_env=False
+    ) as api:
+        await check_webhook(api, options)
+        customer = Chatter(
+            api, builder, out, options.timing, echo=options.script is not None
+        )
+        window = Window(connection.account_id, run, customer.receive, port=options.port)
+        try:
+            await window.start()
+        except OSError:
+            raise SimError(
+                f"Port {options.port} is busy (is another make whatsapp-sim open?)."
+            ) from None
+        try:
+            await converse(customer, out, options, read_line)
+        finally:
+            await customer.close()
+            await window.close()
+
+
+async def converse(
+    customer: Chatter,
+    out: Transcript,
+    options: Options,
+    read_line: Callable[[], Any] | None,
+) -> None:
+    if options.script is not None:
+        lines = options.script.read_text(encoding="utf-8").splitlines()
+        out.say(f"Script: {options.script.name} ({len(lines)} lines)")
+        for line in lines:
+            try:
+                if not await run_line(customer, line, out, wait=True):
+                    break
+            except SimError as problem:
+                out.note(str(problem))
+        return
+    out.say(
+        "You are a customer of the salon. Type in Hebrew; /help lists the commands."
+    )
+    while True:
+        try:
+            line = await (read_line or _prompt)()
+        except EOFError:
+            return
+        try:
+            if not await run_line(customer, line, out, wait=False):
+                return
+        except SimError as problem:
+            out.say(f"  ! {problem}")
+
+
+async def _prompt() -> str:
+    return await asyncio.to_thread(input, "you> ")
+
+
+async def command(
+    settings: Settings,
+    options: Options,
+    out: Transcript,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+    api_transport: httpx.AsyncBaseTransport | None = None,
+    user: UserContext | None = None,
+    read_line: Callable[[], Any] | None = None,
+) -> None:
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        await demo_salon.check_database(factory)
+        if user is None:
+            out.say("Signing in as the demo account ...")
+            user = await demo_salon.demo_user(settings, transport, may_sign_up=False)
+        try:
+            await play(
+                settings,
+                options,
+                out,
+                user=user,
+                factory=factory,
+                api_transport=api_transport,
+                read_line=read_line,
+            )
+        finally:
+            if options.html is not None and out.events:
+                options.html.write_text(out.page("whatsapp-sim"), encoding="utf-8")
+                out.say(f"Transcript page: {options.html}")
+    finally:
+        await engine.dispose()
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    settings: Settings | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> int:
+    """0 when it ran, 1 when the owner has something to do first, 2 when refused."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(
+        prog="whatsapp_sim",
+        description="Play a WhatsApp customer of the demo salon (local only).",
+    )
+    parser.add_argument("--script", type=Path, help="read the lines of this file")
+    parser.add_argument(
+        "--html",
+        type=Path,
+        help="where to write the transcript as a page (default: the temp folder)",
+    )
+    parser.add_argument("--phone", default=DEFAULT_PHONE, help="the customer's number")
+    parser.add_argument(
+        "--no-phone",
+        action="store_true",
+        help="a customer whose number WhatsApp does not share",
+    )
+    parser.add_argument(
+        "--user-id", default=DEFAULT_USER_ID, help="the customer's WhatsApp user id"
+    )
+    parser.add_argument("--business", help="the salon's name (default: the demo salon)")
+    args = parser.parse_args(argv)
+    out = Transcript()
+    try:
+        settings = settings or load_settings()
+    except ValidationError:
+        out.say(demo_salon.STACK_DOWN)
+        return 1
+    reason = demo_salon.refusal(settings)
+    if reason is not None:
+        out.say("Stopped: the simulator only runs on your own computer's local stack.")
+        out.say(f"  {reason}")
+        out.say("Nothing was done.")
+        return 2
+    options = Options(
+        business=args.business,
+        phone=None if args.no_phone else args.phone,
+        user_id=args.user_id,
+        script=args.script,
+        html=args.html or Path(tempfile.gettempdir()) / "whatsapp-sim-transcript.html",
+    )
+    try:
+        asyncio.run(command(settings, options, out, transport=transport))
+    except (SimError, demo_salon.DemoError) as problem:
+        out.say()
+        out.say(str(problem))
+        return 1
+    except KeyboardInterrupt:
+        out.say()
+        out.say("Stopped.")
+        return 0
+    except Exception as error:  # noqa: BLE001 - the last net: plain words, no trace
+        out.say(f"\nSomething unexpected went wrong ({type(error).__name__}).")
+        out.say(f"Run it again; if it repeats, see {RUNBOOK}.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,86 @@
+# The WhatsApp simulator (T315)
+
+What the owner can try on a laptop: be a customer of the demo salon on WhatsApp. You type Hebrew in a terminal; the
+receptionist answers as WhatsApp would show it (text, up to three reply buttons, a list); you book a slot from the list.
+No Meta account, no phone number, no secret that is real. ADR-031 and ADR-032 have the reasons; the build log of
+`tasks/T315-whatsapp-simulated.md` has what each step did.
+
+## What runs
+
+The simulator is not a shortcut around the product. A message you type goes the whole way a real one will:
+
+1. the window (`make whatsapp-sim`) signs a Cloud-API-shaped body with the local test app secret and posts it to the
+   API's own webhook, `POST /v1/webhooks/whatsapp`;
+2. the API checks the signature on the raw bytes, stores the message once and wakes one job;
+3. the worker waits until you have been quiet for 3 seconds, answers all your unanswered messages as one turn (the real
+   receptionist, the real tools, the real calendar rules) and sends her reply through the messaging port;
+4. there the port's local adapter (`WHATSAPP_SIM=1`) posts the Graph API's send body to the window, which shows it, and
+   answers with the statuses Meta would send (sent, delivered, read), as signed webhooks too.
+
+So a repeated message, the quiet gap, the 24-hour window, the numbered-text fallback and the booking behave as they will
+on a real number. Her answers need a model: the worker calls Haiku (`ANTHROPIC_API_KEY` in `.env`), so every message you
+send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WHATSAPP_DAILY_CAP_USD`).
+
+## Start
+
+1. `make up` (the local stack), then `make demo` (makes and publishes the salon "מספרת דנה", or leaves yours alone and says
+   if it has unpublished edits; publish them in the app if you want them in the conversation: she answers from the
+   live version).
+2. `make start` in one terminal. It runs the API and the worker with the WhatsApp webhook on, `WHATSAPP_SIM=1` and two
+   local test values (an app secret and a verify token; they are in `scripts/start.sh`, not in `.env`). `WHATSAPP_SIM`
+   is accepted only with an explicit `APP_ENV=local`: with any other value the API and the worker do not start.
+3. `make whatsapp-sim` in a second terminal. It signs in as the demo account, makes (or reuses) the salon's simulated
+   WhatsApp connection as its owner, checks that the API's webhook answers, and waits for you. The migration of
+   T315 must be on the database (it is applied when the task merges); before that the window says so and does nothing.
+   Options: `make whatsapp-sim WA_ARGS="--no-phone"` (a customer whose number WhatsApp does not share: she has no verified
+   phone to book with), `--user-id`, `--phone`, `--script FILE`, `--html FILE`.
+
+## What to type
+
+| You type | What it plays | What you should see |
+|---|---|---|
+| any Hebrew | a text message | one reply, after about 3 seconds of quiet plus her thinking |
+| `/tap 2` | a tap on option 2 of her last buttons or list | she goes on from that option |
+| `/dup` | the last message again, the same bytes (Meta's retry) | no second reply |
+| `/swap ראשונה \| שנייה` | two messages delivered in the wrong order | one reply that reads them in the order sent |
+| `/burst היי \| רציתי לקבוע \| תספורת מחר` | three messages at once | one reply to all three |
+| `/voice` | a voice note | a short text-only line, no model call |
+| `/image` | a picture | the same line |
+| `/late` | a message sent 25 hours ago | no reply (outside the 24-hour window; recorded as `window_closed`) |
+| `/help`, `/quit` | | |
+
+Her buttons and lists show as `[1] ...` and `(1) ...`; she offers up to 3 short choices as reply buttons, up to 10 as a
+list, and anything longer or odder as numbered text, to which you answer with the number as an ordinary message
+(a bare number counts only after numbered text). A booking: ask for a haircut on a weekday, tap an hour in the list,
+confirm with "כן"; she says it is booked only after the demo calendar took it. The same slot in the playground is then
+taken, and the reverse.
+
+## Scripted runs, and Hebrew that looks backwards
+
+`--script FILE` plays a file of lines (the same text and commands; a line starting with `#` is a heading) and waits for
+her reply after each. Terminal.app does no right-to-left: it prints Hebrew in the order it is stored, so each word can
+show with its letters reversed. The window therefore also writes the whole conversation as a page, at the end of every
+run, by default `whatsapp-sim-transcript.html` in the temp folder (`--html FILE` to choose where); open it in a browser.
+(`tasks/evidence/T315/` holds one, from a run with a scripted model.)
+
+## Looking at what was written
+
+As `supabase_admin` (`docs/runbooks/local-stack.md`): `channel_messages` (every message once, with its delivery status;
+inbound rows keep the text until a retention rule exists, BEFORE_PILOT), `contacts`, `conversations` (`channel =
+'whatsapp'`), `bookings`, and `audit_events` (`channel.connected`, `channel.message_skipped`).
+
+## When it does not answer
+
+"The API is not answering" or "its WhatsApp webhook is off": start with `make start` (not a plain `uvicorn`).
+"No reply arrived": the worker is not running, the salon has no live version (`make demo`), `ANTHROPIC_API_KEY` is not
+in `.env`, or the day's cap was reached. "Port 8765 is busy": another window is open. A reply that is missing
+because the window was closed while she worked is recorded as `failed` in `channel_messages` and never sent again (a send
+is at most once, ADR-031); write again.
+
+## What this does not prove (T318)
+
+Everything above is on one laptop. Still unverified until the real number (T318): that Hebrew in buttons and lists reads
+right to left on real phones; that signatures verify over real Meta bodies with Hebrew in them (the simulator signs its
+own bytes); that Meta delivers, orders and retries as the reference says; the 24-hour window against Meta's own clock;
+whether Meta counts title lengths in code points or UTF-16 units; and Meta's reading of its terms for an assistant like
+this. The simulator's own listener and statuses are ours: a send is accepted here the moment the window answers.
