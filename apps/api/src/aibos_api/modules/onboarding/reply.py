@@ -17,14 +17,24 @@ recorded and the catalog's hint). The codes: `empty`, `question_when_none` (`ask
 "none" and the text asks), `two_questions`, `off_list`, `no_question` (it names a
 candidate and asks nothing), `ungrounded`, `link_not_given`.
 
-The reply is judged WHOLE and shown at the end as one `partial` (step 6 turns this into
-a sentence-by-sentence stream with the same guards; a partial is then always a prefix
-of the stored reply). The catalog is an argument: this file holds no requirement id and
-no word of a vertical.
+THE STREAM (design 12.2). The reply is judged WHOLE at the end (`judge`, the authority)
+and is heard sentence by sentence while it is written (`ReplyStreamer`): a sentence is
+released only when it is complete and has passed its own guards (`said.grounded` against
+the `Basis` read before the call), so no refused sentence is ever sent and every
+`partial` is a prefix of the text the turn stores. The guards a prefix can decide (a
+second question mark, a question mark under `asks: "none"`, a link nobody gave, an
+`asks` off the list) stop the stream for good the moment they are seen; the ones it
+cannot (a number, a claim word) wait for the whole sentence. The last `partial` is the
+stored text, sent by `finish`. A reply refused after some of it was heard is replaced
+by the turn's fallback on `done`. The catalog is an argument: this file holds no
+requirement id and no word of a vertical.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Protocol, cast
+
+from pydantic_core import from_json
 
 from aibos_api.modules.brain.catalog import Catalog
 from aibos_api.modules.llm import LLMRequest, SinkBinder
@@ -38,9 +48,17 @@ from aibos_api.modules.onboarding.said import (
     Row,
     asks_a_question,
     asks_more_than_one,
+    given_links,
     grounded,
+    links_in,
     shown_text,
 )
+
+MAX_RAW_CHARS = 8000  # a reply's JSON longer than this is not streamed any more
+_MARKUP = re.compile(r"[*_`#>]+")  # what `shown_text` takes out
+# A sentence ends at ".", "!" or "?" followed by a space or a line break (so not inside
+# "9.5" or "salon.co.il"), or at a line break: `said.grounded`'s own reading.
+_SENTENCE_END = re.compile(r"[.!?\u061f]+(?=\s)|\n")
 
 
 class PartialSink(Protocol):
@@ -117,6 +135,115 @@ def judge(reply: Reply, basis: Basis, catalog: Catalog) -> Replied:
     return Replied(text, asked, check(reply.panel, requirement))
 
 
+class ReplyStreamer:
+    """Turns the growing JSON of the reply into `partial` events (design 12.2).
+
+    Nothing until `asks` is complete (the text, the last field, began). Then, each
+    time the text grew by a twentieth or the JSON is whole: the monotone guards on the
+    text so far (a second `?`, a `?` under `asks: "none"`, a link nobody gave in the
+    words that are complete) stop the stream for good; every sentence that is complete
+    and not yet judged is judged ALONE by `said.grounded`; the passed ones are sent as
+    the text up to the last of them, as the stored reply would show it. A sentence
+    that is refused is never sent, and nothing after it. The last sentence has nothing
+    after it to say it is whole: `finish` sends the stored text, which the whole reply
+    was judged to be."""
+
+    def __init__(self, sink: PartialSink, basis: Basis) -> None:
+        self._sink = sink
+        self._basis = basis
+        self._linked = given_links(basis.brain, basis.message, *basis.window)
+        self._raw = ""
+        self._sent = ""
+        self._cut = 0  # the plain text before this was judged and sent
+        self._seen = 0
+        self._stopped = False
+
+    async def on_text(self, piece: str) -> None:
+        if self._stopped:
+            return
+        self._raw += piece
+        if len(self._raw) > MAX_RAW_CHARS:
+            self._stopped = True
+            return
+        try:
+            found = from_json(self._raw.encode(), allow_partial="trailing-strings")
+        except ValueError:
+            return
+        if not isinstance(found, dict) or not isinstance(found.get("text"), str):
+            return
+        asks = found.get("asks")
+        whole = _whole(self._raw)
+        if not isinstance(asks, str) or (list(found)[-1] == "asks" and not whole):
+            return  # `asks` is not complete: nothing can be judged yet
+        if asks != NO_QUESTION and asks not in self._basis.candidates:
+            self._stopped = True
+            return
+        text = cast(str, found["text"])
+        if len(text) < self._seen + max(1, self._seen // 20) and not whole:
+            return
+        self._seen = len(text)
+        plain = _MARKUP.sub("", text)
+        if self._monotone_stop(asks, plain):
+            self._stopped = True
+            return
+        await self._release(plain)
+
+    def _monotone_stop(self, asks: str, plain: str) -> bool:
+        """A guard a prefix of the text can already break for good."""
+        if asks == NO_QUESTION and asks_a_question(plain):
+            return True
+        if asks != NO_QUESTION and asks_more_than_one(plain):
+            return True
+        # Only words that are complete: "salon.co" may still become "salon.co.il".
+        complete = plain[: max(map(plain.rfind, (" ", "\n", "\t"))) + 1]
+        return any(k not in self._linked for k in links_in(complete)[0])
+
+    async def _release(self, plain: str) -> None:
+        cut = self._cut
+        while (end := _SENTENCE_END.search(plain, cut)) is not None:
+            sentence = plain[cut : end.end()].strip()
+            if sentence and self._refuses(sentence):
+                self._stopped = True
+                break
+            cut = end.end()
+        if cut == self._cut:
+            return
+        self._cut = cut
+        shown = shown_text(plain[:cut], MAX_REPLY_CHARS)
+        if shown and shown != self._sent:
+            self._sent = shown
+            await self._sink.partial(shown)
+
+    def _refuses(self, sentence: str) -> bool:
+        basis = self._basis
+        return (
+            grounded(
+                sentence,
+                rows=basis.rows,
+                brain=basis.brain,
+                message=basis.message,
+                window=basis.window,
+                waiting=basis.waiting,
+            )
+            is not None
+        )
+
+    async def finish(self, stored: str) -> None:
+        """The accepted reply, as stored: sent unless it was the last partial."""
+        if stored != self._sent:
+            self._sent = stored
+            await self._sink.partial(stored)
+
+
+def _whole(raw: str) -> bool:
+    """The JSON is complete: no more text can come."""
+    try:
+        from_json(raw.encode())
+    except ValueError:
+        return False
+    return True
+
+
 async def reply(
     port: SinkBinder,
     request: LLMRequest,
@@ -125,10 +252,13 @@ async def reply(
     sink: PartialSink | None = None,
 ) -> Replied:
     """The reply call and its guards: `Replied`, or `Refused`; any failure of the call
-    itself is raised as it is (the turn turns it into a fallback code). `sink` hears the
-    accepted text once, whole."""
-    response = await port.complete(request)
+    itself is raised as it is (the turn turns it into a fallback code). `sink` hears
+    the reply as `ReplyStreamer` releases it, and then exactly the stored text."""
+    if sink is None:
+        response = await port.complete(request)
+        return judge(cast(Reply, response.parsed), basis, catalog)
+    streamer = ReplyStreamer(sink, basis)
+    response = await port.stream(request, streamer.on_text)
     accepted = judge(cast(Reply, response.parsed), basis, catalog)
-    if sink is not None:
-        await sink.partial(accepted.text)
+    await streamer.finish(accepted.text)
     return accepted

@@ -37,6 +37,7 @@ from aibos_api.modules.llm import (
     scripted_reply,
 )
 from aibos_api.modules.onboarding.agent import run_turn_v2
+from aibos_api.modules.onboarding.events import InterviewDone, closing
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
     EXTRACT_V7_VERSION,
@@ -211,8 +212,10 @@ async def test_a_plain_v2_turn_records_the_answer_and_leaves_its_two_calls(
     assert (turn.state, turn.fallback, turn.asked) == ("replied", None, CITY)
     assert turn.reply == f"נרשם: תספורת נשים 120. {QUESTIONS[0]}"
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1
-    # `recorded` once, before the reply; the reply is heard whole.
-    assert heard.order == ["recorded", "partial"] and heard.texts == [turn.reply]
+    # `recorded` once, before the reply; the reply is heard sentence by sentence and
+    # the last thing heard is the stored text (T233 step 6).
+    assert heard.order == ["recorded", "partial", "partial"]
+    assert heard.texts == ["נרשם: תספורת נשים 120.", turn.reply]
     assert rig.calls() == [
         f"interview_extract:{EXTRACT_V7_VERSION}:ok",
         f"interview_ask:{REPLY_VERSION}:ok",
@@ -382,15 +385,38 @@ async def test_a_claim_of_a_row_the_turn_did_not_write_is_refused_and_the_answer
         replied(f"נרשמו השעות. נרשם גם פן 80. {QUESTIONS[0]}"),
         sink=heard,
     )
-    # The turn replies with the hint and the rows it wrote; the refused text is nowhere.
+    # The turn replies with the hint and the rows it wrote; the refused sentence is
+    # nowhere (the first, true one was heard: the hint replaces it on `done`).
     assert (turn.state, turn.reply, turn.fallback) == ("replied", None, "ungrounded")
     assert turn.asked == CITY and len(turn.changes) == 1
-    assert heard.texts == [] and heard.order == ["recorded"]
+    assert heard.texts == ["נרשמו השעות."] and heard.order == ["recorded", "partial"]
     assert rig.messages()[-1] == "reply||"
     assert len(rig.salon.rows("business_hours")) == 1
     view = (await rig.salon.call("GET", "/onboarding/messages", ok=200)).json()
     assert view["turns"][0]["fallback"] == "ungrounded"
     assert view["turns"][0]["reply"] is None
+
+
+async def test_a_reply_refused_after_streaming_is_replaced_by_the_fallback_on_done(
+    rig: V2Rig,
+) -> None:
+    """The first sentence was true and was heard; the second claims a price nobody
+    wrote. The stream stops there, and the turn that `done` carries is the hint (no
+    reply text, the fallback code), which the screen shows in place of what was heard
+    (T233 step 6, design 12.2)."""
+    heard = Heard()
+    turn = await rig.turn(
+        PRICE,
+        extracted([PRICE_FACT]),
+        replied(f"נרשם: תספורת נשים 120. נרשם גם פן 80. {QUESTIONS[0]}"),
+        sink=heard,
+    )
+    assert heard.texts == ["נרשם: תספורת נשים 120."]
+    assert "פן" not in "".join(heard.texts)
+    done = closing(turn)
+    assert isinstance(done, InterviewDone) and done.type == "done"
+    assert (done.turn.reply, done.turn.fallback) == (None, "ungrounded")
+    assert done.turn.asked == CITY and len(done.turn.changes) == 1
 
 
 async def test_a_claim_that_nothing_was_written_for_is_refused(rig: V2Rig) -> None:
@@ -470,7 +496,7 @@ async def test_a_thanks_is_stored_as_a_reply_with_no_question_and_writes_nothing
         None,
         None,
     )
-    assert rig.nothing_written() and heard.texts == [turn.reply]
+    assert rig.nothing_written() and heard.texts == ["בשמחה.", turn.reply]
     assert rig.calls() == [
         f"interview_extract:{EXTRACT_V7_VERSION}:ok",
         f"interview_ask:{REPLY_VERSION}:ok",
@@ -479,6 +505,12 @@ async def test_a_thanks_is_stored_as_a_reply_with_no_question_and_writes_nothing
     assert view["turns"][0]["reply"] == turn.reply and view["turns"][0]["asked"] is None
     # The server's open question is still the standing one (the web hides its bubble).
     assert view["open_question"]["requirement"] == CITY
+
+
+HEARD_BEFORE_THE_REFUSAL = {
+    "question_when_none": ["תודה!"],
+    "two_questions": ["באיזו עיר אתם?"],
+}
 
 
 @pytest.mark.parametrize(
@@ -518,7 +550,10 @@ async def test_a_refused_reply_falls_back_and_keeps_the_answer(
     assert turn.asked == CITY and turn.failure_code is None and len(turn.changes) == 1
     assert rig.salon.rows("services") != []
     assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
-    assert heard.texts == [] and [c.changes for c in heard.counts] == [1]
+    # What was heard before the refusal: only whole sentences that passed their own
+    # guards (the hint replaces them on `done`); never the refused part.
+    assert heard.texts == HEARD_BEFORE_THE_REFUSAL.get(code, [])
+    assert [c.changes for c in heard.counts] == [1]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged
 
