@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** nothing. Setup Agent v2: T229 (#135), T230 (#134) and T231 (#136, the design) merged 2026-12-12; its build rows V1–V7 wait for the owner's approval. Phase 3 next: T306, then T309; T318 once the Meta app exists.
+**In progress:** T233 (Setup Agent v2, row V1). Setup Agent v2: T229 (#135), T230 (#134) and T231 (#136, the design) merged 2026-12-12; the owner approved the design with its §16.3 defaults on 2026-12-12. Phase 3 next: T306, then T309; T318 once the Meta app exists.
 
 ## Waiting on the owner
 
@@ -72,6 +72,7 @@ migration slot from a phase task without the owner's word.
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
 | T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
+| T233 | Setup Agent v2, row V1 "Remembers and answers" (design §16.1): with `SETUP_AGENT_V2=1 make start` a price said turns later lands on the right service; the reply says what it recorded this turn and what the Brain holds; "מה היא תענה על ביטול?" is answered from the Brain or with "עוד לא נרשם"; "תודה" gets no question and no end card. Flag off: nothing changes. ADR-035 becomes Accepted | full | `ai` `ui` | T229, T230, T231 | `apps/api` (onboarding, proposals reads, brain catalog), `packages/domain-schemas`, `apps/web/src/setup`, `tests`, `scripts` (evals), `packages/eval-datasets`, `Makefile` (e2e ports), `docs` | planned |
 
 Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark, baseline `docs/plan/setup-agent-v2-baseline.md`), T230 (spend cap) and T231 (design `docs/plan/setup-agent-v2-design.md`, ADR-035 Proposed) done; its build rows V1–V7 (design §16) replace the audit's T4–T9 and wait for the owner's approval.
 
