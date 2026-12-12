@@ -10,6 +10,8 @@ T201, 4 December 2026 (ADR-024): the proposal row and the undo exist. "The appli
 
 T203, 6 December 2026 (ADR-025): "facts the owner states directly in the interview" means facts whose quote is found verbatim in that turn's message (NFC, invisible marks removed, white space collapsed). Any other fact the interview gives is an `interview` suggestion that needs review, and a hedged one records nothing. What the owner said there is none of (`brain_nones`) is trusted the same way, outside the Brain's tables and the snapshot. The risk above is narrowed, not removed: a verbatim quote proves the words were said, not that the model read them right, so the echo and the undo stay the defence.
 
+T231, 12 December 2026 (ADR-035, proposed): Setup Agent v2's rule C lets a bare "yes" approve one suggestion that code offered in its own fixed line (the model does not write the question). That is tier 2 (a member approves, through `proposals/review.py`) reached from the interview, not a widening of tier 1: the Brain row keeps the suggestion's own source (`interview`, `website` or `file`), the owner is `decided_by`, and "owner-stated" still means a verbatim quote of this turn's message (ADR-025 decision 5, unchanged). The agent's own arithmetic ("like women, minus 50") is therefore never an owner-stated fact. Like every approval, it has no undo (ADR-024 decision 8); a wrong one is fixed by the owner stating the right value.
+
 ## Context
 
 v1.0 required owner approval of every fact. For facts the owner has just said or typed, that is

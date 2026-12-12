@@ -30,6 +30,8 @@ what code misses ("צבע שורשים" and "צביעת שורשים") is counte
 
 T206, 6 December 2026 (ADR-026): the job's grants the note in Decision 3's migration promised are in `20261206100000_knowledge_sources.sql`: INSERT of named columns (no `status`, `created_by`, `decided_by`, `before`, `after`), UPDATE of `status` and `decided_at` only, SELECT; and `proposals.note`. The job's two policies are narrower than ADR-020's one shape (ADR-026 decision 4): INSERT only from `file` or `website`, `proposed`, no person; UPDATE only of an open such row, only to `superseded`. `owner` as a source is also impossible by the checks (a row that is not `approved` or `undone`). The job's `created_by` default is `auth.uid()` spelled with `pg_catalog` names.
 
+T231, 12 December 2026 (ADR-035, proposed): Setup Agent v2 adds one caller of `proposals/review.py` `approve`, `onboarding/confirm.py` (rule C), always with no edit and an empty `settle`, so the approved row keeps the suggestion's source. A new `protected` import contract (`review-importers`) names `proposals` and `onboarding.confirm` as the only importers of `review`, as `brain-writes` does for the Brain's writes; the reply stage (`onboarding/reply.py`) joins `owner-path` and cannot import it. Decision 8 stands: an approval from the chat has no undo (ADR-035 OD-11). The split of the owner's path (`owner.py`) and review (`review.py`) is unchanged; the interview path still cannot reach `owner.py` with an inferred value.
+
 ## Context
 
 T201 lets the owner review what the setup agent suggests and see where every fact came from. Suggestions come from a

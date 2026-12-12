@@ -16,6 +16,8 @@ T307, 10 December 2026: the publish gates use the catalog. A critical fact the o
 After T301 (ADR-030) the `handoff` gate reads the typed configuration: handing over on, and a typed rule that hands over or
 the owner's words (the catalog's `preferences.handoff_rules` stays a critical requirement of readiness, not of the facts gate).
 
+T231, 12 December 2026 (ADR-035, proposed; takes effect only when the owner approves the design, and only with `SETUP_AGENT_V2` on): **decision 6** changes. A turn is one extract call and one reply call (`interview-reply-v1`) with the write between them; the reply may carry no question; a reply that claims a record is allowed when this turn's rows back it; the candidates are not cut to the top three (across groups only if O1 is yes); what the screen says was recorded still comes from the rows. **Decision 2's ranking** gains a pause of three turns for a question the owner left unanswered, and `skipped` and `passed` may now be written from the chat (the requirement set, `coverage()` and readiness are unchanged). **Decision 5** (said or inferred) and decisions 1, 3 and 4 are unchanged. **The T224 amendment:** if the owner answers O1 yes, the chapter is a progress display, `candidates_of` keeps no chapter filter and `chapter_done` is not produced; if no, it stands, with the cap of three lifted to the chapter. Decisions 1 and 2 and the amendments are not edited.
+
 ## Context
 
 The setup agent must know what it still has to ask, say why, never ask again what is known or what the owner said
