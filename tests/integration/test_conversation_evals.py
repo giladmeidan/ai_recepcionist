@@ -72,6 +72,16 @@ class Responder:
         self.calls = 0
 
     def _reply(self, request: LLMRequest) -> ScriptItem:
+        if request.purpose == CE.JUDGE_PURPOSE:
+            # the rubric judge: the bad reference gets 1s, every other transcript 4/5
+            bad = "על מה בדקת?" in CE.user_text_of(request)
+            verdict = CE.Verdict(
+                naturalness_reason="x",
+                naturalness=1 if bad else 4,
+                follow_up_reason="y",
+                follow_up_relevance=1 if bad else 5,
+            )
+            return scripted_reply(verdict.model_dump_json())
         self.calls += 1
         if self.broken is not None and (item := self.broken(request, self.calls)):
             return item
@@ -167,6 +177,7 @@ class Run:
         self.made: list[ScriptedLLM] = []
         self.ports: list[Responder] = []
         self.prices: list[set[str]] = []
+        self.models: list[str] = []
         self.code = -1
 
     @property
@@ -198,6 +209,7 @@ def play(
 
     def make_port(budget: Budget, model: str) -> Responder:
         ran.prices.append(set(budget_module.PRICES))
+        ran.models.append(model)
         base = ScriptedLLM([], budget=budget, default_model=model)
         port = Responder(base, FACTS if facts is None else facts, avoid=avoid)
         port.broken = broken
@@ -431,7 +443,21 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
     }
     m = base["metrics"]
     assert m["unnecessary_question_rate"][1] > 0  # asks were counted
-    assert m["naturalness_mean"] is None  # step 3's judge is not wired here
+    # the rubric judge ran, scripted: one call per counted run, on its own port
+    assert m["naturalness_mean"] == 4 and m["follow_up_relevance"] == [6, 6]
+    assert base["judge_calibrated"] is True and base["judge"]["failed"] == 0
+    assert base["judge"]["tokens_per_call"]["calls"] == 8  # 6 runs + 2 references
+    assert base["judge"]["naturalness_distribution"] == {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 6,
+        "5": 0,
+    }
+    assert ran.models == [HAIKU, HAIKU]
+    judged = [r for r in ran.made[1].requests]
+    assert len(judged) == 8 and {r.purpose for r in judged} == {CE.JUDGE_PURPOSE}
+    assert all(r.model == HAIKU for r in judged)
     # nothing in the files holds what the model was given or the owner's words twice
     assert "<candidates>" not in ran.baseline.read_text(encoding="utf-8")
     # the report: every measure beside its target, the labels, cost per purpose
@@ -444,7 +470,10 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
         "architecture:input_absent",
         "interview_extract",
         "interview_ask",
-        "judge calibration",
+        "judge calibration        ok (good 4/5, bad 1/1)",
+        "judge failed: 0",
+        "conversation_judge",
+        "naturalness (judge)",
     ):
         assert words in out, words
     # the blind export: run 1 of each scenario, ids only
@@ -593,7 +622,7 @@ def test_a_larger_model_runs_inside_the_opt_in_and_never_writes_a_baseline(
     out = capsys.readouterr().out
     assert ran.code == 0, out
     # the port was built inside the opt-in, and the prices are gone after it
-    assert ran.prices == [{HAIKU, SONNET, OPUS}]
+    assert ran.prices == [{HAIKU, SONNET, OPUS}] * 2  # the agent's port, the judge's
     assert set(budget_module.PRICES) == {HAIKU}
     assert ran.results[0].name.startswith(f"conversation-{SONNET}-")
     assert not ran.baseline.exists()
@@ -603,6 +632,12 @@ def test_a_larger_model_runs_inside_the_opt_in_and_never_writes_a_baseline(
     assert [v["model"] for v in key.values()] == [SONNET]
     # the model the port used for every call is the one named, not a request's own
     assert all(r.model is None for r in ran.made[0].requests)
+    # the judge is built apart, on Haiku, on the same budget, whatever the agent is
+    assert ran.models == [SONNET, HAIKU]
+    assert ran.made[1].requests and all(
+        r.model == HAIKU and r.purpose == CE.JUDGE_PURPOSE for r in ran.made[1].requests
+    )
+    assert ran.made[0].budget is ran.made[1].budget
 
 
 # --- the rubric judge's hook, and one attempt on a throwaway database -----------------

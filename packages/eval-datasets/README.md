@@ -381,7 +381,16 @@ Exit 0 complete, 1 incomplete (an error, Ctrl-C, a turn the spend cap ended), 2 
 `budget_exhausted` stops the run ("stopped by the spend cap") and is left out of every number. `--write-baseline` (a complete
 run: no `--case`, `--subset`, `--runs`, `--model`) writes `conversation.baseline.json`: model, prompt version, cases sha, runs,
 cost, per check the passes and labels, the dimensions, the metrics and the mean tokens per scenario and purpose (input, cache
-write, cache read, output, calls). The set is not part of `--set all`.
+write, cache read, output, calls) and the judge's (`judge`: failed count, cost, mean tokens per call). The set is not part of
+`--set all`.
+
+The rubric judge (`conversation-judge-v1`, purpose `conversation_judge`): Haiku ALWAYS, also when the agent under test is Sonnet or
+Opus (its own port, the same budget, and the request names Haiku), one call per transcript through `LLMPort`, 1 to 5 per
+criterion (naturalness, follow-up relevance) with a one-sentence reason, against a fixed rubric with anchors for 1, 3 and 5. The
+transcript goes in as delimited data (`&` and `<` escaped) and the request is blind: no model id, scenario id, title or
+expectation. Before the scenarios, on every run, it scores the two hand-written references: the good one under 4, or the bad one
+over 2, on either criterion prints "judge uncalibrated" beside the numbers. An invalid answer is counted ("judge failed: N"), never
+a crash. It never gates, and the owner's blind rating (`tasks/evidence/T229/ratings.csv`) is the authority for the 4.3 target.
 
 - `--case <scenario>` (repeatable), `--subset comparison-6|all`, `--runs 1-3`: a smaller run, never a baseline.
 - `--export`: the blind transcripts of run 1 (random ids, shuffled) in `tasks/evidence/T229/transcripts/`, `ratings.csv`
