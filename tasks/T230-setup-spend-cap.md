@@ -17,7 +17,9 @@ chat, with no model call. The server enforces it per business, it holds under co
 and failed, aborted and re-sent turns count. Closes the interview part of BEFORE_PILOT T080 (audit row 14).
 
 ### In scope
-- **The check** (new `onboarding/spend.py`): one query summing `llm_calls.cost_usd` for this business, `purpose` in
+- **The check** (orchestrator 2026-12-12: no direct table read, `.claude/rules/api.md`): new `modules/llm/spend.py`,
+  `spent_since(session, business_id, purposes, since_interval)` exported from `modules/llm/__init__.py`, in the caller's
+  RLS session; `onboarding` calls it (no `onboarding/spend.py`). One query summing `llm_calls.cost_usd` for this business, `purpose` in
   `interview_extract`/`interview_ask` (the `prompts.py` constants), `created_at > now() - interval '24 hours'` (DB clock,
   as T315). Run in the owner's RLS session, at the start of `finish_turn` before `interview-extract` (after the open-turn
   read of `_context`, inside the turn's `try`). `spent >= cap` raises a new onboarding error that `failure_code` maps to
@@ -41,7 +43,7 @@ and failed, aborted and re-sent turns count. Closes the interview part of BEFORE
 
 ### Out of scope
 - Documents (T206), websites (T207), preferences suggestion (T211/T227), playground: own paths, not counted or capped here.
-  No change to `modules/llm/`, prompts, `scripts/`, `Makefile`, `packages/eval-datasets/`; no migration, no contract change.
+  No change to `modules/llm/` beyond the new `spend.py` and its export (never `budget.py`: T229's), prompts, `scripts/`, `Makefile`, `packages/eval-datasets/`; no migration, no contract change.
 - Rejected: a reservation row with a worst-case cost (zero overshoot; needs a migration and an llm export, while serialised
   turns already bound it to one turn); a second check before `interview-ask` (a fallback path to save about 0.02 USD).
 - Disabling the send box at the cap, showing spend to the owner, a distinct failure code: not asked for.
@@ -71,7 +73,8 @@ and failed, aborted and re-sent turns count. Closes the interview part of BEFORE
 12. `make verify` green.
 
 ### Files likely touched
-- `apps/api/src/aibos_api/modules/onboarding/spend.py` (new), `.../onboarding/interview.py`, `.../onboarding/router.py`
+- `apps/api/src/aibos_api/modules/llm/spend.py` (new), `.../llm/__init__.py` (export), `.../onboarding/interview.py`,
+  `.../onboarding/router.py`
 - `apps/api/src/aibos_api/core/settings.py`, `.env.example`
 - `apps/web/messages/he.json`, `apps/web/messages/en.json` (`Setup.failure.budget` only)
 - `tests/integration/test_setup_spend_cap.py` (new), `apps/api/tests/test_interview_said.py`, the settings unit test
@@ -95,7 +98,8 @@ and failed, aborted and re-sent turns count. Closes the interview part of BEFORE
   usage; whether Anthropic bills those is not in the docs. Needs `modules/llm/`: Outcome-draft line (Console reconcile).
 - Under-count: a failed `llm_calls` write (logged, swallowed) is not summed. Over-count: cancelled calls at reservation.
   Any member, a viewer included, may insert `llm_calls` rows, so can block the business's interview for 24 h.
-- Boundary: `llm_calls` is the llm module's table; reading it from `onboarding` follows T315 (`channels/turn.py`).
+- Boundary: `llm_calls` is the llm module's table; `onboarding` reads it only through `llm.spent_since` (T315's direct
+  read in `channels/turn.py` stays as is: a precedent, not changed here).
 - Outer limits stay: per-process `LLM_RUN_BUDGET_USD` (1.00, every tenant on the API) and the account's 10 USD a month.
   0.50 keeps one business from draining the process budget alone; about 1,500 real turns (T225: ~0.0003 USD a turn).
 - Read: `onboarding/interview.py`, `messages.py` (claim, lock), `llm/runner.py`, `llm/budget.py`, `llm/_db_sink.py`,
@@ -103,7 +107,7 @@ and failed, aborted and re-sent turns count. Closes the interview part of BEFORE
 
 ### Questions for the owner
 None block the start. Owner: default 0.50 USD (the orchestrator suggested 1.00, WhatsApp's)? The Hebrew draft (it also
-shows for the process budget and the account limit)? Orchestrator: read `llm_calls` from `onboarding` (default) or `llm`?
+shows for the process budget and the account limit)? (Orchestrator answered: read through `llm`.)
 
 ### Owner approval
 Needed: yes (`security`, and the spend policy default) · Given on: —
