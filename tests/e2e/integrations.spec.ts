@@ -142,7 +142,12 @@ test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the s
   await expect(card(page).locator('[data-result="checked"]')).toHaveText(c("result.checked.ok"));
   await expect(card(page).locator("[data-notice]")).toHaveCount(0);
   await expect(card(page).locator("[data-last-check]")).toContainText(c("checkResult.ok"));
-  await page.goto(page_(id));
+  // The check's server action does not bring the notice back into the address, and a reload does not say it again.
+  expect(page.url()).not.toContain("calendar=");
+  await page.reload();
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "connected");
+  await expect(card(page).locator("[data-notice]")).toHaveCount(0);
+  expect(page.url()).toBe(`${webUrl}${page_(id)}`);
   await look(page, "connected");
 
   // In English as well.
