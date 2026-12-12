@@ -51,6 +51,7 @@ from aibos_api.core.openapi import (
     event_stream_response,
 )
 from aibos_api.core.turns import Slot, TurnRunner
+from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import events
@@ -315,20 +316,34 @@ async def _run(
     channel.close()
 
 
+# Who may book into a REAL calendar from the playground (ADR-030 S3, T303 criterion
+# 11): an operator or a viewer chatting there gets no calendar and she takes a message.
+# The demo calendar keeps T301's rule (any member).
+PLAYGROUND_WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
+
+
 async def _calendar_of(
     scope: Any, calendars: CalendarDirectory, business_id: uuid.UUID
 ) -> CalendarPort | None:
-    """This business's calendar, with its in-memory events seeded from its booking rows
-    the first time after a start (review R3). A database that cannot be read leaves no
-    calendar for this turn: booking is off and she takes a message, rather than offering
-    a time that may already be booked."""
+    """This business's calendar for this turn: its Google connection when it is
+    connected (only for an owner or an administrator), else the demo calendar seeded
+    from its booking rows (review R3), else none. A database that cannot be read, or a
+    lookup that fails, leaves no calendar for this turn: booking is off and she takes a
+    message, rather than offering a time that may already be booked."""
 
     async def load() -> list[CalendarEvent]:
         async with scope() as session:
             return await booked_events(session, business_id)
 
     try:
-        return await calendars.prepare(business_id, load)
+        async with scope() as session:
+            member = await require_role(session, business_id, frozenset(Role))
+        return await calendars.prepare(
+            business_id,
+            load,
+            scope=scope,
+            writer=member.role in PLAYGROUND_WRITERS,
+        )
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
         _log.warning(
             "calendar could not be prepared",

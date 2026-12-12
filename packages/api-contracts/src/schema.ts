@@ -75,8 +75,8 @@ export interface paths {
         /**
          * Get Brain
          * @description Everything the business has told us. A null is "not known". `calendar` says
-         *     which calendar is behind booking: its provider (`demo`; `google` from T303) or
-         *     `none`.
+         *     which calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`
+         *     or `none`.
          */
         get: operations["get_brain"];
         put?: never;
@@ -1188,9 +1188,11 @@ export interface components {
          * BrainView
          * @description What `GET /brain` answers: the Brain, and what is behind booking (T301). The
          *     calendar is not part of the Brain and is never stored or published: it names the
-         *     provider of the calendar this process has (the local demo calendar, `"demo"`; Google
-         *     from T303) or `"none"`, so the settings screen can say whether the receptionist can
-         *     book. A snapshot compiles from `Brain`, never from this.
+         *     calendar the business has: its Google Calendar connection (`"google"`, or
+         *     `"needs_reconnect"` when Google refused its token: she takes messages until the
+         *     owner reconnects; T303), else the local demo calendar (`"demo"`), else `"none"`, so
+         *     the settings screen can say whether the receptionist can book. A snapshot compiles
+         *     from `Brain`, never from this.
          */
         BrainView: {
             /**
@@ -1203,7 +1205,7 @@ export interface components {
              * @default none
              * @enum {string}
              */
-            calendar: "demo" | "none";
+            calendar: "google" | "needs_reconnect" | "demo" | "none";
             configuration?: components["schemas"]["ConfigurationEntry"] | null;
             /** Employees */
             employees?: components["schemas"]["EmployeeEntry"][];

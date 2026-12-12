@@ -5,16 +5,20 @@ Google's answers mean (409, rate limits with a bounded backoff, 401, 5xx, timeou
 `Asia/Jerusalem` (criterion 15: the fake refuses an offset that is not the zone's)."""
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from aibos_api.app import create_app
+from aibos_api.core.settings import Settings
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCode,
     CalendarError,
     event_id_from_key,
 )
+from aibos_api.modules.integrations.connections import GoogleCalendars
 from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.integrations.google_calendar import (
     BACKOFF_SECONDS,
@@ -24,9 +28,14 @@ from aibos_api.modules.integrations.google_calendar import (
     GoogleCalendar,
     GoogleConnection,
 )
-from aibos_api.modules.integrations.google_oauth import GoogleOAuth, OAuthClient
+from aibos_api.modules.integrations.google_oauth import (
+    GoogleOAuth,
+    GoogleOAuthError,
+    OAuthClient,
+    OAuthCode,
+)
 from aibos_api.modules.tools.booking import CALENDAR_CALL_SECONDS
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 pytestmark = pytest.mark.anyio
 
@@ -332,3 +341,34 @@ async def test_a_cancelled_event_is_not_the_bookings(rig: Rig) -> None:
         on_invalid_grant=rig.mark,
     )
     assert await calendar.get_event(EVENT) is None
+
+
+# --- the process's wiring ---------------------------------------------------------
+
+KEY = "k1:" + "A" * 43
+
+
+async def test_the_api_reaches_the_fake_google_only_when_it_is_turned_on(
+    make_settings: Callable[..., Settings],
+) -> None:
+    real = create_app(make_settings(connection_credentials_key=SecretStr(KEY)))
+    assert real.state.google.configured is False  # no client: not set up here
+    assert real.state.calendars.google is real.state.google
+    fake = create_app(
+        make_settings(
+            app_env="local",
+            google_calendar_fake=True,
+            connection_credentials_key=SecretStr(KEY),
+        )
+    )
+    google: GoogleCalendars = fake.state.google
+    assert google.configured is True
+    assert google.oauth is not None
+    # The fake answers Google's token endpoint in this process: no network.
+    with pytest.raises(GoogleOAuthError) as refused:
+        await google.oauth.refresh(SecretStr("not-a-fake-token"))
+    assert refused.value.code is OAuthCode.INVALID_GRANT
+    await real.state.google_http.aclose()
+    await fake.state.google_http.aclose()
+    with pytest.raises(ValidationError):
+        make_settings(google_calendar_fake=True)  # APP_ENV not said: refused

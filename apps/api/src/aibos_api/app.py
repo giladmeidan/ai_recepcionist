@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
+import httpx
 from fastapi import FastAPI
 
 from aibos_api.core import health
@@ -37,6 +38,8 @@ from aibos_api.modules.integrations.calendars import (
     demo_directory,
     same_calendar_for_all,
 )
+from aibos_api.modules.integrations.connections import GoogleCalendars
+from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.onboarding.router import router as onboarding_router
 from aibos_api.modules.proposals.router import brain_router as brain_writes_router
@@ -47,6 +50,10 @@ from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from aibos_api.modules.sources.router import router as sources_router
+
+# One request to Google (a refresh, a free/busy, an insert): inside the 10 s bound of
+# one calendar call in `tools.booking`.
+GOOGLE_HTTP_SECONDS = 8.0
 
 
 @asynccontextmanager
@@ -70,6 +77,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # engine is still there for them to write it.
         await app.state.turn_runner.shutdown()
         await engine.dispose()
+        if app.state.owns_google_http:
+            await app.state.google_http.aclose()
 
 
 def create_app(
@@ -82,6 +91,7 @@ def create_app(
     calendar: CalendarPort | None = None,
     calendars: CalendarDirectory | None = None,
     webhook_door: WebhookDoor | None = None,
+    google_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, one budget); an app given settings gets the `llm` it is handed, or
@@ -131,19 +141,33 @@ def create_app(
     # the clock is injected so a test can say what day it is.
     app.state.upload_gate = UploadGate()
     app.state.clock = clock or (lambda: datetime.now(UTC))
+    # T303: Google, through one HTTP client for the process (closed at shutdown when
+    # it is ours): the fake Google when `GOOGLE_CALENDAR_FAKE` is on (`Settings`
+    # already refused it outside an explicit `APP_ENV=local`), else the real one. Each
+    # call has its own bound inside the 10 s of one calendar call (ADR-030).
+    app.state.owns_google_http = google_http is None
+    if google_http is None:
+        google_http = (
+            FakeGoogle().client()
+            if settings.google_calendar_fake
+            else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
+        )
+    app.state.google_http = google_http
+    app.state.google = GoogleCalendars.from_settings(
+        settings, google_http, app.state.clock
+    )
     # The calendar behind booking (T301), one for each business (review S1): what the
-    # caller handed over for every business (a test), else the local demo calendar, a
-    # separate one per business, when `CALENDAR_DEMO` is on (`Settings` already refused
-    # it outside an explicit `APP_ENV=local`), else none: booking is off at run time
-    # and she takes a message. Real business calendars arrive with T303, one for each
-    # business from its own connection.
+    # caller handed over for every business (a test), else per turn the business's
+    # Google connection (T303), else the local demo calendar, a separate one per
+    # business, when `CALENDAR_DEMO` is on (`Settings` already refused it outside an
+    # explicit `APP_ENV=local`), else none: booking is off and she takes a message.
     app.state.calendars = (
         calendars
         if calendars is not None
         else (
             same_calendar_for_all(calendar)
             if calendar is not None
-            else demo_directory(settings, app.state.clock)
+            else demo_directory(settings, app.state.clock, google=app.state.google)
         )
     )
     # Fetches nothing until the first token, so the app starts while Auth is down.
