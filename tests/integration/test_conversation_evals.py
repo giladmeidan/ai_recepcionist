@@ -73,6 +73,8 @@ class Responder:
 
     def _reply(self, request: LLMRequest) -> ScriptItem:
         if request.purpose == CE.JUDGE_PURPOSE:
+            if self.broken is not None and (item := self.broken(request, self.calls)):
+                return item
             # the rubric judge: the bad reference gets 1s, every other transcript 4/5
             bad = "על מה בדקת?" in CE.user_text_of(request)
             verdict = CE.Verdict(
@@ -443,12 +445,19 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
     }
     m = base["metrics"]
     assert m["unnecessary_question_rate"][1] > 0  # asks were counted
-    # the scripted agent always says the same words: every reply after the first repeats
+    # the scripted agent always says the same words: a reply repeats when it asks what
+    # an earlier reply of its run asked (a different requirement is not a repeat)
     again = m["repeated_question_rate"]
-    assert (
-        again[1] > 0 and again[0] == again[1] - 6
-    )  # all but each of the 6 runs' first
+    assert again[1] > 0 and 0 < again[0] < again[1]
     assert base["scenarios"][EMAIL]["repeated_replies"][1] > 0
+    # it asks the first candidate every turn, so the owner who moves elsewhere is asked
+    # the same thing again: counted as unanswered re-asks, with the worst streak
+    reasks = base["scenarios"][FRIDAY]["unanswered_reasks"]
+    assert reasks[1] > 0 and reasks[0] > 0 and m["unanswered_reask_rate"][0] > 0
+    worst = base["scenarios"][FRIDAY]["worst_streak"]
+    assert worst["asks"] >= 2 and worst["requirement"].startswith("hours.")
+    assert base["scenarios"][EMAIL]["cooperative"] is True
+    assert base["scenarios"][FRIDAY]["streaks"] and base["effort"]["effort"] == "medium"
     # the rubric judge ran, scripted: one call per counted run, on its own port
     assert m["naturalness_mean"] == 4 and m["follow_up_relevance"] == [6, 6]
     assert base["judge_calibrated"] is True and base["judge"]["failed"] == 0
@@ -484,6 +493,10 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
         "judge failed: 0",
         "conversation_judge",
         "naturalness (judge)",
+        "judge proxy: share of transcripts scored 4 or more",
+        "unanswered re-ask",
+        "cooperative owner",
+        "longest streak",
     ):
         assert words in out, words
     # the blind export: run 1 of each scenario, ids only
@@ -495,6 +508,11 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
             assert HAIKU not in text and FRIDAY not in text and EMAIL not in text
     one = next((ran.export / "transcripts").glob("*.md")).read_text(encoding="utf-8")
     assert "**סוכן ההקמה:**" in one and "ומה עוד אפשר לשמוע?" in one
+    # what the screen shows under the question: the rows the turn recorded
+    transcripts = "".join(
+        p.read_text(encoding="utf-8") for p in (ran.export / "transcripts").glob("*.md")
+    )
+    assert "[נרשם במוח העסקי: " in transcripts
     # every model call went through the one port: extract + ask per turn
     asks = [r for r in ran.made[0].requests if r.purpose == ASK_PURPOSE]
     assert asks and all(r.model is None for r in ran.made[0].requests)
@@ -604,14 +622,56 @@ def test_a_provider_failure_twice_leaves_the_run_incomplete(
     ran = play(
         tmp_path,
         monkeypatch,
-        ["--runs", "1", "--case", EMAIL, "--write-baseline"][:4],
+        ["--runs", "1", "--case", EMAIL],
         broken=provider_down(2),
     )
     out = capsys.readouterr().out
     assert ran.code == 1 and "run incomplete" in out
     data = json.loads(ran.results[0].read_text(encoding="utf-8"))
-    assert [a["status"] for a in data["attempts"]] == ["provider_failure", "error"]
-    assert data["scenarios"] == {}  # an error is left out of every number
+    assert [a["status"] for a in data["attempts"]][:2] == ["provider_failure", "error"]
+    assert EMAIL not in data["scenarios"]  # an error is left out of every number
+
+
+def test_an_errored_run_that_asked_for_a_baseline_writes_none(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A whole play (3 runs of every scenario, the only run a baseline may come from)
+    in which one run fails at the provider twice: complete numbers for the rest, and
+    still no baseline."""
+    interview_tables_or_skip()
+    ran = play(tmp_path, monkeypatch, ["--write-baseline"], broken=provider_down(2))
+    out = capsys.readouterr().out
+    assert ran.code == 1 and "run incomplete" in out
+    assert "Baseline not written" in out and not ran.baseline.exists()
+    data = json.loads(ran.results[0].read_text(encoding="utf-8"))
+    assert "error" in {a["status"] for a in data["attempts"]}
+    assert data["status"] == "incomplete"
+
+
+def test_a_judge_the_spend_cap_stopped_leaves_the_run_incomplete_and_no_baseline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The cap ends a judge call (the 7th: the first transcript, after the 6 readings
+    of the references): scores are missing, so the numbers are not a baseline."""
+    interview_tables_or_skip()
+    ran = play(
+        tmp_path,
+        monkeypatch,
+        ["--write-baseline"],
+        broken=over_the_cap(CE.JUDGE_PURPOSE, 7),
+    )
+    out = capsys.readouterr().out
+    assert ran.code == 1, out
+    assert "run incomplete" in out and "Baseline not written" in out
+    assert not ran.baseline.exists()
+    data = json.loads(ran.results[0].read_text(encoding="utf-8"))
+    assert data["status"] == "incomplete" and data["judge"]["failed"] == 1
+    (only,) = data["judge_scores"]  # it stopped at the first transcript, unscored
+    assert only["naturalness"] is None
 
 
 # --- a larger model: the prices for this run only, never a baseline -------------------
