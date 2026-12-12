@@ -95,6 +95,7 @@ __all__ = [
     "Lookup",
     "NotConnected",
     "Scope",
+    "connection_status",
 ]
 
 _log = logging.getLogger(__name__)
@@ -781,6 +782,24 @@ class GoogleCalendars:
             sleep=self._sleep,
             backoff=self._backoff,
         )
+
+
+async def connection_status(
+    session: AsyncSession, business_id: uuid.UUID
+) -> Status | None:
+    """The business's Google Calendar connection's status as the caller's session sees
+    it, or None: what the publish gate `calendar` reads (T303, Q3). No secret, no
+    Google call."""
+    status: Status | None = (
+        await session.execute(
+            text(
+                "select status from public.integrations "
+                "where business_id = :b and provider = :p"
+            ),
+            {"b": business_id, "p": PROVIDER},
+        )
+    ).scalar_one_or_none()
+    return status
 
 
 def _identity(sealed: SealedCredential) -> bytes:
