@@ -4,6 +4,8 @@
 
 Accepted, 27 November 2026
 
+T231, 12 December 2026 (ADR-035, proposed): the trigger in "Revisit when" was tested against the Setup Agent v2 flow and is **not met**: the v2 turn keeps no state between calls except database rows, so it needs no hand-written checkpoint-and-resume. LangGraph is not adopted; this ADR is confirmed, not superseded.
+
 ## Context
 
 v1.0 proposed LangGraph for bounded agent state machines. The flows we actually need are small and

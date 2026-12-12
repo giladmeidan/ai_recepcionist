@@ -16,7 +16,7 @@ T229's gaps (retention 47 %, owner questions 0/21, unnecessary questions 15 %, r
 `tasks/evidence/T231/owner-request-2026-12-12.md` (read first, then all it lists, and the owner's brief `/Users/giladmeidan/Downloads/setup-agent-v2-claude-code-plan.md`, read-only).
 ### In scope (the deliverables)
 - `docs/plan/setup-agent-v2-design.md` (new): the owner request's "The design must cover" list, in the order of the criteria below.
-- `docs/decisions/ADR-035-setup-agent-v2-on-a-shared-bounded-loop.md` (new, `docs/decisions/TEMPLATE.md`), Status **Proposed** (Accepted when the owner
+- `docs/decisions/ADR-035-setup-agent-v2-plain-code-no-framework.md` (new; named for what it decides, not the planner's first guess "…on-a-shared-bounded-loop"; `docs/decisions/TEMPLATE.md`), Status **Proposed** (Accepted when the owner
   approves the design; the orchestrator marks it), and its row in `docs/decisions/README.md`.
 - Dated pointer notes naming ADR-035, a few lines each, never a rewrite: ADR-025 (decision 6 and the T224 amendment), ADR-007 ("confirmed, not superseded":
   trigger tested, not met). Only if adopted: ADR-010 and ADR-025 decision 5 (D5 widens "owner-stated"); ADR-009 (it rejected keyword search over chunks for
@@ -83,7 +83,7 @@ and rollback, eval plan, frontend and contracts, the paper test (6–11). 3. T22
 15. **Docs only.** `git diff --stat origin/main` lists only `docs/plan/`, `docs/decisions/`, `tasks/`; `git diff --name-only origin/main | sh
     scripts/docs-only.sh; echo $?` prints 0; CI `verify` green on the docs fast path.
 ### Files likely touched
-`docs/plan/setup-agent-v2-design.md`, `docs/decisions/ADR-035-…` (new); `docs/decisions/README.md`; notes in `docs/decisions/ADR-025-*.md`, `ADR-007-*.md`,
+`docs/plan/setup-agent-v2-design.md`, `docs/decisions/ADR-035-setup-agent-v2-plain-code-no-framework.md` (new); `docs/decisions/README.md`; notes in `docs/decisions/ADR-025-*.md`, `ADR-007-*.md`,
 maybe `ADR-009/010/024-*.md`; `tasks/T231-setup-agent-v2-design.md`; `tasks/evidence/T231/`.
 ### Tests
 None run (no code): criteria 1 and 15 are the checks (grep, `ls`, `scripts/docs-only.sh`), then CI's docs fast path.
@@ -128,6 +128,14 @@ Not needed for this brief (tag `ai`, docs only, no scope change); the design wai
 - Corrected step 1: the server's open question stays after a no-question reply (null would draw the end card, `setup-screen.tsx:894`); the web hides the bubble. Skipped requirements go last, they are not excluded. Rule C must not name salon kinds: `requirements[].confirmable`.
 - Findings: the web relay accepts exactly two body keys (`chat/relay.ts:133-146`), so `after_turn` touches it, API first; e2e needs a second Playwright project for the flag (OD-4 would avoid it). Paper test: orchestration passes once `catalog_for`, `kind_group`, `progress`, `confirmable` exist; kinds, `Check`/`Predicate`, per-field rules stay domain code.
 - New Owner decisions: OD-6, OD-7 (targets for owner-question and re-ask), OD-8 (pass marks, `--set all`). No command beyond reading, `grep` and arithmetic; no model call.
+
+**Step 3 of 3 (docs only; criteria 5, 12 to 15).**
+- Wrote design sections 7, 14, 15, 16 and the ADR (`ADR-035-setup-agent-v2-plain-code-no-framework.md`, Proposed, 87 lines); dated notes in ADR-007, 009, 010, 024, 025 and a row in the README. Renamed the planner's guessed ADR file everywhere in this task and the design.
+- §7 maps all 17 checks and the metrics to a change, a row and a proof. Not expected to pass: `deposit-amount-asked` (OD-9: leave it, a catalog row, or a Brain field; default leave it). `thursday-early` has a named risk; `next-after-prices` is measured, not promised.
+- First rows have **no loop**: one extract call and one reply call. The bounded tool round is built only in V5 (`search_sources`, owner's yes). Brain and suggestions are context blocks; §8.1a gives the facts a tool would have (OD-10).
+- Rows (migration: none by default; one at a time if OD-3, OD-2 opt. 2, OD-9 opt. 3, OD-4 are taken): V1 remembers and answers (flag, second Playwright project, harness `setup.suggestions`/`setup.history`); V2 lets things go (D3); V3 "yes" confirms (D5, `after_turn` API first; owns BEFORE_PILOT "Conversation evals" part 1, then Opus after an estimate and the owner's yes); V4 chapters as progress (O1); V5 `search_sources` (OD-6); V6 remove v1; V7 per-business flag (OD-4, migration). Full rows in design §16.
+- Deviation: the core row is V1 to V3, closed by V3, because 95 % retention needs D5 (§11.6 updated). Commit trailer is Sonnet 5.5, per the session's attribution reminder, not the Opus line in the step message.
+- Checks: `git diff --stat origin/main` lists only `docs/decisions`, `docs/plan`, `tasks`; `git diff --name-only origin/main | sh scripts/docs-only.sh; echo $?` printed 0; the path:line checker over the design and the ADR: 468 references, none beyond its file's length; the only unresolved are files the rows create. No model call, no code.
 
 ---
 

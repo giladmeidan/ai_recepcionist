@@ -8,6 +8,8 @@ T101, 2 December 2026 (ADR-022): the size recorded at publish is `size_chars`, t
 
 T105, 3 December 2026, measured on Haiku 5.5 (recorded in `tests/integration/cassettes/receptionist/`): the demo salon's document is 9,819 characters, and the whole prompt around it (our rules, the tools, the document, one short question) is 7,667 tokens. That is at most 0.79 tokens per document character, with the fixed part counted in. So a document at the limit of 60,000 characters is about 47,000 tokens, under the 100,000 tokens where Haiku's price is five times higher ([pricing](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-01; the numbers are in `modules/llm/budget.py`). **The limit stays 60,000 characters.** From the second question on, 7,481 of the tokens were read from the cache.
 
+T231, 12 December 2026 (ADR-035, proposed): Setup Agent v2 may get one read-only tool, `search_sources`, a plain substring search over the owner's own uploaded and read pages (`documents`), run in the owner's session, 3 excerpts of at most 400 characters, built only on the owner's yes. It does not reverse this ADR: it is not retrieval over chunks for the receptionist, it adds no table, embedding or index, and the receptionist still answers from its pinned snapshot. The setup agent has no snapshot yet, which is why it needs to look at sources at all.
+
 ## Context
 
 v1.0 planned semantic retrieval over `document_chunks` with pgvector. A small salon's approved

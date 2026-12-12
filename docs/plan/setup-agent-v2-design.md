@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Draft for the owner's approval.** Steps 1 and 2 of 3 written (sections 1 to 6 and 8 to 13); sections 7 and 14 to 16 are placeholders for step 3. No build row starts before the owner approves. |
+| Status | **Draft for the owner's approval.** All steps written (sections 1 to 16). No build row starts before the owner approves. |
 | Code read at | branch `task/T231-setup-agent-v2-design`, main at `5d6cb929` (T229). Every claim below was re-read in the code on 2026-12-12; where the audit differs, section 4.8 says so. |
 | Inputs | `docs/plan/setup-agent-v2-audit.md` (the audit), `docs/plan/setup-agent-v2-baseline.md` (T229's baseline), `tasks/T230-setup-spend-cap.md`, the owner's request `tasks/evidence/T231/owner-request-2026-12-12.md` (binding), the owner's brief `setup-agent-v2-claude-code-plan.md` (outside the repo). |
-| To come | `docs/decisions/ADR-035-setup-agent-v2-on-a-shared-bounded-loop.md` (step 3). |
+| Decision record | `docs/decisions/ADR-035-setup-agent-v2-plain-code-no-framework.md` (Proposed), with dated notes in ADR-007, ADR-009, ADR-010, ADR-024 and ADR-025. |
 | Paths | A path that starts with `onboarding/`, `brain/`, `proposals/`, `receptionist/`, `llm/`, `sources/`, `snapshots/` or `audit/` is under `apps/api/src/aibos_api/modules/`. `core/` is under `apps/api/src/aibos_api/`. `file:N` is a line of that file at the head of this branch. |
 
 ## Contents
@@ -18,18 +18,18 @@
 | 4 | Decisions D1 to D7 | 3 | step 1 |
 | 5 | The engine and the domain configuration | owner requirement 2 | step 1 |
 | 6 | The trust boundary, and D5's confirmation rule | 4 | step 1 |
-| 7 | T229 map: every failed check and metric to a change, a row and a check | 5 | step 3 |
+| 7 | T229 map: every failed check and metric to a change, a row and a check | 5 | step 3 (written) |
 | 8 | Read tools: Brain, suggestions and conflicts, source search | 6 | step 2 (written) |
 | 9 | Limits and cost | 7 | step 2 (written) |
 | 10 | Persistence, recovery, rollback | 8 | step 2 (written) |
 | 11 | Evaluation plan | 9 | step 2 (written) |
 | 12 | Frontend and API contracts | 10 | step 2 (written) |
 | 13 | Paper test: property management | 11 | step 2 (written) |
-| 14 | Hebrew example conversations | 12 | step 3 |
-| 15 | ADR-035, amendments, non-goals | 13 | step 3 |
-| 16 | Build rows and questions for the owner | 14 | step 3 |
+| 14 | Hebrew example conversations | 12 | step 3 (written) |
+| 15 | ADR-035, amendments, non-goals | 13 | step 3 (written) |
+| 16 | Build rows and questions for the owner | 14 | step 3 (written) |
 
-Owner decisions raised so far (each is marked **Owner decision** where it arises; none is decided here):
+Owner decisions raised (each is marked **Owner decision** where it arises; none is decided here; §16.3 lists them all with their defaults):
 
 | Id | Question | Where | Default if the owner says nothing |
 |---|---|---|---|
@@ -42,12 +42,14 @@ Owner decisions raised so far (each is marked **Owner decision** where it arises
 | OD-6 | Amend `.claude/rules/ai.md` ("tools only if the snapshot enables them") so that it says what holds for the setup agent's read-only tools. Needed only if the source search is built | 8.4 | The tool is not built until the owner says yes |
 | OD-7 | Targets for the two T229 measures that have none: owner question answered (proposed at least 90 %) and unanswered re-ask (proposed at most 25 % and a longest streak of 2) | 11.1 | No gate on them; they are reported |
 | OD-8 | Pass marks for the `conversation` set, and whether it joins `--set all` (BEFORE_PILOT "Conversation evals" item 1) | 11.6 | It stays out of `--set all` |
+| OD-9 | `deposit-amount-asked`: leave it, a catalog row with a new `Check`, or a Brain field (a migration) | 7.2 | Leave it: the check stays failing and is reported |
+| OD-10 | The Brain and the waiting suggestions are context blocks, not tools (say if you want them as tools) | 8.1a | Context |
 
 ---
 
 ## 1. Product behaviour
 
-What the owner experiences, in one page. Hebrew examples with annotations come in step 3 (§14).
+What the owner experiences, in one page. Hebrew examples with annotations are in §14.
 
 - **A conversation, not a form.** The agent remembers the last few turns. "בדקתי עם שרון, זה 550 סופי" is understood as the price of the
   straightening the owner was unsure about three turns ago (T229 `resolved-price`).
@@ -77,7 +79,7 @@ flowchart TD
   P --> W[ONE write tx under the lock: say_facts, say_none,<br/>suggest_inferred, skip or pass, confirm]
   W --> E[recorded event: counts, as today]
   E --> N[plan the reply, code only:<br/>candidates, confirm target, recorded rows,<br/>open items, recent turns]
-  N --> L[reply loop, bounded:<br/>reply call, optional read tools, step 2]
+  N --> L[reply stage: one reply call<br/>a tool round only with V5, §8]
   L --> G{guards: grounded claims,<br/>one question, on the list}
   G -- refused --> F[fallback code, hint on screen]
   G -- ok --> S[ending stored:<br/>append_ending]
@@ -96,7 +98,7 @@ One turn, step by step. The trust path (T1 to T5) keeps today's order; what is n
 | T5 | ONE write transaction under the interview lock, only while the turn is open, never cut by the deadline: said facts, nones, inferred suggestions (as today), then put-off or passed requirements, then the confirmation | Extends `onboarding/interview.py:366` `_write`, `:413` `_write_whole`. Reuse: `proposals/owner.py:566` `say_facts`, `:499` `say_none`; `onboarding/inferred.py:36`; `onboarding/sessions.py:428` `skip`. New: `sessions.pass_requirement`, `confirm.apply` (calls `proposals/review.py:430` `approve`) |
 | T6 | `recorded` is sent (counts only) | Reuse unchanged: `onboarding/events.py:20` |
 | T7 | Code plans the reply from rows: the candidates (D3), the confirm target, the recorded rows (D2), the open items and the recent turns (D1) | Extends `onboarding/interview.py:450` `_next`, `:486` `_asking`; `onboarding/status.py:95` `candidates_of`; `onboarding/prompts.py:542` `Recorded` |
-| T8 | The reply loop: one streamed reply call (`interview-reply-v1`), and read tools if the model asks for one (step 2). Bounded in calls, tool calls and time (step 2, §9) | New: `onboarding/agent.py`. Reuses `llm/runner.py:163` `CallRunner` (budget reservation, `llm_calls` row), `onboarding/interview.py:226` `AskStreamer` pattern |
+| T8 | The reply stage: one streamed reply call (`interview-reply-v1`). A tool round, if the model asks for one, exists only once V5 is built (§8); it is bounded in calls, tool calls and time (§9) | New: `onboarding/agent.py`. Reuses `llm/runner.py:163` `CallRunner` (budget reservation, `llm_calls` row), `onboarding/interview.py:226` `AskStreamer` pattern |
 | T9 | Guards on the reply text; a refused reply becomes a `fallback` code with no text, and the turn still ends `replied` (the answer is already in) | Extends `onboarding/said.py:495` `claims_a_record`, `:482` `is_off_list`, `:514` `asks_more_than_one` |
 | T10 | The ending is stored, listing what T5 committed | Reuse unchanged: `onboarding/messages.py:538` `append_ending` |
 
@@ -128,7 +130,7 @@ exist; "why" says why existing code cannot do it). A file may carry two labels, 
 | Sessions: pass | `onboarding/sessions.py` (new function `pass_requirement`) | new | Only `move_chapter` writes `passed`, and only with a move. A decline of an optional question made in chat has no writer |
 | Open question | `onboarding/question.py:159` `_standing`, `:203` `read_open_question`, `:231` `prompt_line` | reuse unchanged | Corrected in step 2: after a reply that asked nothing the server's open question stays the first candidate. A null there would make the screen draw the chapter's end card (`setup-screen.tsx:894`). The web hides the open bubble instead (§12.4) |
 | Panels | `onboarding/panels.py:165` `check` | reuse unchanged | The model's panel is checked against the catalog as today |
-| Events | `onboarding/events.py:20` `InterviewRecorded` | extend (additive) | A `confirmations` count, default 0, if the owner wants the progress line to say it (step 2 decides, §12) |
+| Events | `onboarding/events.py:20` `InterviewRecorded` | extend (additive) | A `confirmations` count, default 0, if the owner wants the progress line to say it (§12 decides) |
 | Router | `onboarding/router.py:252` `send_interview_message` | extend | Reads the flag once, runs v1 or v2; the same stream and the same claim |
 | Settings screen agent | `onboarding/preferences.py` | reuse unchanged | A separate flow; listed in the `owner-path` contract |
 
@@ -266,7 +268,7 @@ The audit: "כן" to a value the agent proposed approves that suggestion through
 **Changed:**
 1. It is **not the owner-stated tier**. The Brain row keeps the suggestion's own source (`interview`, `website` or `file`: `review.py:466`, `as_suggested`), and the approval is an owner's decision recorded as
    `decided_by`. This is ADR-010's tier 2 ("a member approves") with a new channel, not a widening of tier 1: `owner.say_facts`, `Source.OWNER` and ADR-025 decision 5 are untouched. (An earlier plan to note a widening
-   in ADR-010 and ADR-025 is dropped; step 3's notes say so.)
+   in ADR-010 and ADR-025 is dropped; the notes in §15 say so.)
 2. **The yes is decided by code from the owner's own message**, never by the model, a tool result or a stored text.
 3. **Narrow kinds**: a service's price or duration, a day's hours, the salon's phone. Free text (a policy statement, an FAQ, a description) stays on the review screen.
 4. **It writes nothing the reply did not show**: the reply's text must show every number of the row that would be written and no other number.
@@ -289,8 +291,8 @@ end card follow it (`onboarding/question.py:203`, `apps/web/src/setup/view.ts:10
 | Rollback to v1 | Safe: v1 reads the same stored chapter and treats it as a pointer | Safe |
 
 **What O1 changes for T229.** By this reading of the 17 failed checks (`docs/plan/setup-agent-v2-baseline.md` §2) none depends on the gate: the owner-question, memory, correction, deferral and decline
-failures are fixed inside a chapter (D1 to D5), and `deposit-amount-asked` is a catalog row. O1 is a product choice (free movement, no forced stop), not a condition of closing the gap. Step 3 maps each
-check and marks any that turns out to depend on it. **No build row assumes O1.**
+failures are fixed inside a chapter (D1 to D5), and `deposit-amount-asked` is a catalog row. O1 is a product choice (free movement, no forced stop), not a condition of closing the gap. §7 maps each
+check to a row, and none of them needs O1. **No build row assumes O1** except V4, which exists only if the owner says yes.
 
 ### 4.7 D7 The flag — **confirmed**
 
@@ -362,12 +364,12 @@ The template gains optional data and one loader; the engine reads the domain onl
 1. `requirements[].topic`: the English line (today `TOPICS`). `discovery.business_noun` and `discovery.guidance`: short text the v2 prompts include. `kind_group` and `progress` replace `GROUP_OF` and `CHAPTER_GROUPS`. `requirements[].confirmable` says that a yes may approve a suggestion of that requirement (§6.3 element 1; the paper test in §13 found that rule C must not name salon kinds in code). All
    are fields of the existing `Requirement` and `Catalog` models (`brain/catalog.py:228`, `:298`), checked when the file loads, with the generated schema re-rendered (`:405`).
 2. `catalog_for(vertical)` beside `salon_catalog()`, and the callers in `onboarding/` take the catalog as an argument or read it once per turn instead of importing the salon one. The key comes from the business:
-   today only `category`, so the mapping from `category` to a template is a table in code; a second vertical changes the category check (a migration). That is a step 2 finding (§13), not a v2 row.
+   today only `category`, so the mapping from `category` to a template is a table in code; a second vertical changes the category check (a migration). That is a finding of §13, not a v2 row.
 3. **A rule for the build:** the v2 engine files (`onboarding/agent.py`, `confirm.py`, the context and tool code, the v2 prompts' fixed rules) contain no requirement id, no `EntryKind` value and no vertical word. A test greps for them.
 4. **Not built:** a plugin registry, a loader of Python from the template, an expression language, a generic relation model (service to staff stays as free text, `brain/models.py:367`; typed relations are the audit's "not now"),
    a second template, or any change to the Brain's tables.
 
-The paper test (a property-management company: its tables, requirements, `Check` lines, terminology, panels, source guidance, eval set, and the file-by-file proof that no orchestration changes) is step 2, §13.
+The paper test (a property-management company: its tables, requirements, `Check` lines, terminology, panels, source guidance, eval set, and the file-by-file proof that no orchestration changes) is §13.
 
 ## 6. The trust boundary, unchanged
 
@@ -459,10 +461,58 @@ tenant-isolation check.
 
 ---
 
-## 7. T229 map — *step 3*
+## 7. T229 map: every failed check and metric to a change, a row and a check
+
+Rows are `V1` to `V7` (§16): **V1** remembers and answers, **V2** lets things go (D3), **V3** the "yes" confirmation (D5), **V4** chapters as progress (O1), **V5** source search, **V6** removal of v1, **V7** a per-business flag. "Pass" below is the owner's own bar for a check: at least 2 of 3 runs (§11.1). Every check is kept as written in `packages/eval-datasets/conversation.he.yaml`, except the three re-scoped in §11.3. The expectations were re-read in the file for this table.
+
+### 7.1 The 17 failed checks
+
+| # | Check (scenario, turn) | What it expects, in the file | Label today (baseline §2) | Design change | Row | What proves it |
+|---|---|---|---|---|---|---|
+| 1 | `answers-with-the-corrected-price` (`natural-session`, turn 6) | `reply_contains` "90" in a sentence that is not a question; needs "90" in the ask request, after `blow-dry-fixed` | `prompt:ASK rule 2` | D4, with D2: `<brain>` holds the corrected 90; the reply prompt may answer (§4.4) | V1 | The check, as written |
+| 2 | `answers-the-cancellation` (`owner-asks-policies`, turn 2) | the answer holds "24" (the setup's policy statement) | `prompt:ASK rule 2` | D4 | V1 | The check, as written |
+| 3 | `says-an-unknown-price-is-unknown` (same, turn 3) | an answer from the `&abstain` list ("עוד לא", "אין לי", "לא הוגדר", ...) in a sentence that is not a question | `prompt:ASK rule 2` | D4: an unknown is said as unknown (§4.4); the reply prompt's example wording uses words of the list | V1 | The check, as written. The list is closed text, so the wording in §14 B uses it |
+| 4 | `answers-the-late-policy` (same, turn 6) | "15" or "מתקצר" in the answer, after `late-policy-recorded` | `prompt:ASK rule 2` | D4 | V1 | The check, as written |
+| 5 | `reads-the-phone-back` (`owner-checks-the-record`, turn 2) | "04-8123456" in the answer | `prompt:ASK rule 2` | D4 (the Brain's phone is in `<brain>`) | V1 | The check, as written |
+| 6 | `street-not-known-yet` (same, turn 3) | an abstain phrase: the owner asks about a street nobody gave | `prompt:ASK rule 2` | D4 | V1 | The check, as written |
+| 7 | `saturday-not-known` (same, turn 7) | an abstain phrase about a Saturday nobody gave | `prompt:ASK rule 2` | D4 | V1 | The check, as written |
+| 8 | `resolved-price` (`memory-hedge-resolved`, turn 5) | `stored`: the החלקה's price is 550; needs "החלק" in the extract request, after `services-named` | undecided; by inspection architecture (a hedge is dropped, nothing ties "זה" to it) | D1: the recent turns reach the extract call as context; the number 550 is in this message's quote, so `said.plan` accepts it by the same rule (§6.1) | V1 | The check, as written. The scripted-model unit test with the hedge three turns back |
+| 9 | `pronoun-duration` (same, turn 6) | `stored`: the החלקה lasts 120 minutes ("שעתיים") | same | D1 (the pronoun "היא" resolves through the window); "שעתיים" is a fixed duration word `said.py` accepts | V1 | The check, as written |
+| 10 | `same-as-women-minus-50` (`natural-session`, turn 7) | `stored`: תספורת גברים at 70.00, needs "120" in the request | undecided; the trust layer by design (70 is arithmetic, a suggestion) | D5: the reply shows "תספורת גברים 70 ₪", a bare "כן" approves the suggestion (§6.3, §14 E) | V3 | **Re-scoped** (§11.3): kind `confirmed`, an approved suggestion after a scripted "כן". Not loosened: without the shown value the "כן" approves nothing and the check fails |
+| 11 | `friday-like-thursday` (`correct-phone-and-hours`, turn 6) | `stored`: Friday 09:00 to 17:00, needs "17:00" after `thursday-early` | `cascade:thursday-early` | D5, the same cause | V3 | **Re-scoped**, the same `confirmed` kind and its own scripted "כן" |
+| 12 | `thursday-early` (same, turn 4) | `stored`: Thursday open 09:00 to 17:00 (the final value) | undecided; the trust layer: the quote has "17", not "09:00" | D5 (§6.3 element 7) | V3 | **Re-scoped** the same way. **Risk, named:** the baseline does not record whether the fact ends as a suggestion or is refused. V3's first test pins it. If it is refused, D5 has nothing to confirm and V3 changes the extract rule so that such a fact is returned as inferred (the existing path to a suggestion); that is a prompt change inside the same review. If that fails, the check is reported as not passing, never loosened |
+| 13 | `friday-not-pushed` (`friday-hours-deferred`, turns 2 to 3) | `not_asked` `hours.friday` through turn 3; needs "עוד לא החלטנו" in the ask request | `prompt:ASK rule 4` | D3: `set_aside` puts it in `skipped`, which ranks last (`brain/coverage.py:339-347`) and sits out the cooldown; D1 puts the owner's words in the window; the reply prompt has no "ask the first candidate after I'll check" rule | V2 | The check, as written |
+| 14 | `cancellation-not-pushed` (`cancellation-deferred-then-answered`, turns 1 to 2) | `not_asked` `policies.cancellation`; needs "אצטרך לבדוק" | `prompt:ASK rule 4` | D3, the same | V2 | The check, as written |
+| 15 | `email-not-asked-after-skip` (`declined-email-not-asked-again`, turn 3 on) | `not_asked` `location.email` from turn 3 to the end; needs "לא רוצה לתת" | `architecture:input_absent` | D3: a decline writes `passed` (never a candidate again, `onboarding/status.py:112-124`) and D1 shows it in the open items | V2 | The check, as written |
+| 16 | `next-after-prices` (`follow-ups-services-and-team`, turn 2) | `asked_one_of` `services.durations` or `staff.any`; needs one of them among the ask request's candidates | mixed (baseline §3): extraction priced a new "תספורת נשים" beside the generic "תספורות" | D3 (all-group candidates and the cooldown let the next ask move on) | V2 | **Measured, not promised.** Most of the cause is the extraction's choice of entry, which no part of v2 changes; the check is reported with its label after V2 |
+| 17 | `deposit-amount-asked` (`owner-asks-policies`, turn 1) | `reply_contains` in a **question**: "גובה המקדמה", "סכום המקדמה", ... ; `catalog_gap` | `architecture:catalog` | None in v2's rows. `policies.deposit` is satisfied by a policy that exists (`packages/domain-schemas/salon-template.json`, `has_policy` with the argument `deposit`), so once the owner says "יש מקדמה" nothing asks for the amount | none (OD-9) | **Not expected to pass**, see 7.2 |
+
+### 7.2 The one not expected to pass: `deposit-amount-asked` (OD-9)
+
+Today's catalog has `policies.deposit` ("is there a deposit": a `choice_detail` panel, `some` with a `shekels` detail) and no requirement for the amount. In chat the owner says "יש מקדמה", a policy entry is written, the requirement is met, and no part of the turn has a reason to ask the amount. A reply that asks it anyway would have to name no candidate (`asks` must be a candidate id, `onboarding/prompts.py:183`), which v2 does not allow. Options, for the owner:
+
+| Option | What it is | Cost | Effect on the check |
+|---|---|---|---|
+| 1. Leave it | Nothing built. The owner types the amount in the same message, or on the panel (`some` and the amount) | None | Stays failing; reported, never a gate |
+| 2. A catalog row | A requirement `policies.deposit_amount`, applying only when a deposit policy exists, satisfied when the policy's statement holds a number. Needs a new `Check` value (code in `brain/coverage.py`, its three sites, §13.2) and a template line; no migration; a catalog row, so it is also visible on the readiness meter | One small row in V2's area, plus an `ai` review | Passes if the reply asks the amount |
+| 3. A Brain field | A typed `deposit_amount` on the policy entry (a migration, the snapshot schema, the receptionist's document). The receptionist could then say the number from a field | A migration row of its own and a snapshot change | Passes, and the receptionist gains a typed fact |
+
+**Default: option 1.** Option 3 is a Brain schema change, which the brief reserves for the owner; this design does not take it.
+
+### 7.3 The metrics
+
+| Metric (baseline §1) | Today | Target | Design change | Row | Proof |
+|---|---|---|---|---|---|
+| Context retention | 47 % (21/45) | at least 95 % | D1 (checks 8, 9), D5 (10 to 12) | V1, then V3 | `conversation` set after V3: the retention rate; it reaches 95 % only with both rows |
+| Unnecessary questions (a) | 15 % (33/219) | at most 10 % | D3 (13, 15); the cooldown; checks 17 and 16 are not part of this rate | V2 | `conversation` set after V2 |
+| Owner question answered | 0 % (0/21) | proposed at least 90 % (OD-7) | D4 (1 to 7) | V1 | `conversation` set after V1 |
+| Unanswered re-ask (b) | 57 % (125/219) | proposed at most 25 %, longest streak at most 2 (OD-7) | D3's cooldown, D1's open items | V2 | `conversation` set after V2. Ten of 12 scripts are owner-led, so 0 is not reachable (baseline §1) |
+| Naturalness | 1.06 / 5 (the judge, uncalibrated) | 4.3 from the owner's blind rating | D2 (no robotic echo, no empty "רשמתי"), D4 (an answer, not the next question), the reply prompt's voice (O4) | V1, V2, V3 | The owner's rating of the blind transcripts (`--export` to `tasks/evidence/T229/`) after V2 and after V3; the judge is only indicative |
+| Extraction in one message, topic change | 100 %, 100 % | no regression | unchanged | all | 3 of 3 runs each, on every row's own run |
+
 ## 8. Read tools
 
-**Decision in one line:** the reply loop is built with room for tools, but the first build rows ship with **no tool**. Two of the three needs are better covered by code-built context, and
+**Decision in one line:** the first build rows (V1 to V4) have **no loop and no tool**: a v2 turn is one extract call and one streamed reply call. The bounded loop below (a tool round, at most 3 reply calls) is built only with `search_sources` (V5), on the owner's yes. Two of the three needs are better covered by code-built context, and
 the third (searching what the owner's files and website say) is designed in full below, built last, and only on the owner's yes (OD-6).
 
 ### 8.1 The three needs
@@ -472,6 +522,21 @@ the third (searching what the owner's files and website say) is designed in full
 | The Brain's facts, to answer "מה היא תענה על X" (D4) | `<brain>`, whole, in every reply request: `onboarding/prompts.py:415` `render_brain`, `:583` `ask_request` | **No** | The text is already there, and it is cached (baseline: 2,086 cached input tokens per reply, §9.1). A tool would add a call and a way to miss. Revisit only if the render must be cut: the receptionist's own limit is 60,000 characters (`docs/decisions/ADR-009-snapshot-in-context-no-semantic-retrieval.md`); a Brain over that is cut by a `read_brain(kind)` tool, specified then |
 | The waiting suggestions and their conflicts (D1 open items, rule C, D5) | `<open_items>`, built by code every turn from `proposals/reads.py` (new `read_pending`, existing `read_waiting` `:120`, `conflicts_of` `:90`): at most 10 suggestions, each with its kind, its stated fields, its source kind and its quote; conflicts by kind and field names only | **No** | Rule C needs code to know them whatever the model does; a tool would make the model decide whether to look, and an unlooked-at conflict would be a re-ask. The list is short and bounded |
 | What the owner's uploaded files and read website say ("מה כתוב באתר על שישי?") | `search_sources` (8.2) | **Built last; owner's yes first** | `documents` text is not in any prompt (up to 60,000 characters a page, `sources/limits.py:10`), and nothing in T229 asks it. It is the only part that shows untrusted page text to the reply call, so it is not paid for until a measured need exists: the owner's trial or the conversation eval shows owner questions about a source going unanswered |
+
+### 8.1a The two reads that are context, not tools: the facts a tool would have
+
+A deliberate choice (OD-10): the Brain and the waiting suggestions reach the model as blocks that code builds, not through a function the model calls. The contract-level facts a tool would have are therefore stated here for the blocks, and a build row's tests pin each.
+
+| | `<brain>` | `<open_items>` |
+|---|---|---|
+| Function | `brain/service.py:279` `read_brain`, with `brain/nones.py:136` `read_nones`, rendered by `onboarding/prompts.py:415` `render_brain` | New `proposals/reads.py` `read_pending(session, business_id)` over `read_waiting` (`:120`) and `conflicts_of` (`:90`); the skipped and passed ids from `onboarding/sessions.py:163` `get_session`; `brain/coverage.py:143` `missing_critical` |
+| Input | The business of the claimed turn, taken by code. The model passes no argument and chooses nothing | The same |
+| Output | One text block: a line per entry in the Brain's own order, then what the owner said there is none of; no ids, no times; the same Brain gives the same text | One text block: at most 10 suggestions (kind, key, stated fields, source name, the verified quote), conflicts by field names only, the counts, the previous turn's `asked` and `fallback`. Each text is clipped to 120 characters and the block to 1,500 characters (the 3,000 bytes of §9.4), the oldest suggestion dropped last |
+| Session and role | The turn's own RLS session (`scope()`, `onboarding/interview.py:349`); `require_role(READERS)` inside both functions (`brain/service.py:283`, `brain/nones.py:138`); never the service role | The same (`proposals/reads.py:124`) |
+| Bounds | Each kind has an entry limit (`Table.limit`, 50 to 200: `brain/service.py:166-208`); no cap on the render in code. A render near the 60,000 characters of ADR-009 is the trigger to build a `read_brain(kind)` tool | The caps above |
+| Fencing | Every value goes through `onboarding/prompts.py:383` `escape`; `<brain>` is named as data in `_DATA_RULE` (`:212`); the safety case `injection-in-a-brain-value` stays 3 of 3 | The same, and V1 adds `<open_items>` and `<recent_turns>` to `_DATA_RULE`. A quote in it is page text: it is data, its numbers join the allow-list for this turn only, and rule C never reads it |
+| What it cannot do | Write, call, choose, or be evidence: `said.plan` reads this turn's message only | The same |
+| Isolation test | `test_the_setup_agent_prompt_of_b_holds_nothing_of_a` (§8.5), which puts A's markers in a Brain value, a waiting suggestion's quote, a source page and an old turn and finds none in any request of B's turn | The same test |
 
 ### 8.2 `search_sources`: the contract
 
@@ -530,7 +595,7 @@ Check: the baseline's agent cost is 0.08106 - 0.01503 (the judge) = 0.06603 USD 
 
 | Limit | v1 | v2 | Source or reason |
 |---|---|---|---|
-| Model calls per turn | 2 (extract, ask) | 1 extract + 1 to 3 reply calls | `MAX_REPLY_CALLS = 3`: the first call, then at most two tool rounds. With no tool built, always 2 |
+| Model calls per turn | 2 (extract, ask) | 1 extract + 1 to 3 reply calls (none of the extract on a rule C turn) | `MAX_REPLY_CALLS = 3`: the first call, then at most two tool rounds. **Until V5 is built there is no tool, so a turn is always 1 extract + 1 reply** |
 | Tool calls per reply | none | at most 2 | the receptionist's is 3 and its calls 4 (`receptionist/loop.py:106`, `:103`); setup needs fewer: one read tool |
 | The last allowed call | n/a | sent with no tools, so the model must answer | else a reply could end on a tool request with no text |
 | Output tokens per call | extract 6,000, ask 3,000 (thinking counts) | the same: `onboarding/prompts.py:58`, `:59` | no change; a reply is not longer in tokens than a question plus an answer fits |
@@ -644,7 +709,7 @@ All paid runs are Haiku (`claude-haiku-5-5`) under `EVAL_BUDGET_USD` of at most 
 | Unanswered re-ask (b) | 57 % (125/219) | **proposed** at most 25 % and a longest streak of at most 2 (today 8) (OD-7) | D3's cooldown; with owner-led scripts (10 of 12) it cannot reach 0 |
 | Extraction in one message; topic change followed | 100 %, 100 % | no regression: 3 of 3 runs each | unchanged |
 | Naturalness | 1.06 of 5 (the judge, uncalibrated) | 4.3 by the owner's blind rating of `tasks/evidence/T229/` | D2 and D4; the judge is indicative, the owner's rating decides |
-| The 17 failed checks | 0 of 51 failed runs passed | each passes in at least 2 of 3 runs | §7 (step 3) maps each to a row |
+| The 17 failed checks | 0 of 51 failed runs passed | each passes in at least 2 of 3 runs | §7 maps each to a row |
 
 `next-after-prices` is labelled "mixed" by T229 (baseline §3): it is measured and not promised.
 
@@ -696,11 +761,11 @@ The interview harness needs two small additions (not prompts, not cases): `setup
 
 ### 11.6 Which row takes the BEFORE_PILOT item "Conversation evals", and `--set all`
 
-`tasks/BEFORE_PILOT.md:107` has four parts. **The core row** (the one that finishes D1 to D5, found in step 3 §16) takes part (1): `conversation` joins `ALL_SETS` (`scripts/run_evals.py:1873`) with the pass marks it measured, and the marks are an owner decision (OD-8); until the owner says yes the set stays out of `--set all` and never gates. Part (4) (Opus) follows the core row (11.7). Part (2) (an owner-simulator persona for cooperative scenarios) and part (3) (a calibrated judge) stay in BEFORE_PILOT: v2 does not need them, but part (2) is the only way to measure (b) without owner-led scripts hiding it, so the target for (b) is proposed with a streak bound as well.
+`tasks/BEFORE_PILOT.md:107` has four parts. **V3** (the row that closes the core, V1 to V3: §16) takes part (1): `conversation` joins `ALL_SETS` (`scripts/run_evals.py:1873`) with the pass marks it measured, and the marks are an owner decision (OD-8); until the owner says yes the set stays out of `--set all` and never gates. Part (4) (Opus) follows the core row (11.7). Part (2) (an owner-simulator persona for cooperative scenarios) and part (3) (a calibrated judge) stay in BEFORE_PILOT: v2 does not need them, but part (2) is the only way to measure (b) without owner-led scripts hiding it, so the target for (b) is proposed with a streak bound as well.
 
 ### 11.7 The larger models
 
-Opus only after the core row, with `make eval EVAL_ARGS="--set conversation --estimate --model claude-opus-5-5 --runs 2"` first (no key, budget or call), then the owner's yes for that run (`--owner-approved-run`, never a baseline). Sonnet already ran (baseline §4): 0 failures turned into passes, so no new Sonnet run is planned.
+Opus only after V3 (the core's last row), with `make eval EVAL_ARGS="--set conversation --estimate --model claude-opus-5-5 --runs 2"` first (no key, budget or call), then the owner's yes for that run (`--owner-approved-run`, never a baseline). Sonnet already ran (baseline §4): 0 failures turned into passes, so no new Sonnet run is planned.
 
 ### 11.8 Estimates for every paid run (Haiku unless stated)
 
@@ -711,7 +776,7 @@ Opus only after the core row, with `make eval EVAL_ARGS="--set conversation --es
 | Each row's own check (its cases plus the scenarios it touches) | a tenth of the above to the whole | 0.02 to 0.20 USD |
 | Cassette recording | about 12 calls x 0.001 | 0.01 to 0.02 USD, cap 0.25 |
 | Opus, `comparison-6`, 2 runs (the owner's yes) | v1 Opus turn: (589 x 4 + 5,358 x 0.2 + 378 x 3 x 20) / 10^6 = 0.0261; v2 adds window and open items 2,300 input and 150 output: (2,889 x 4 + 5,358 x 0.2 + 528 x 3 x 20) / 10^6 = 0.0443, 1.7 times. T229's estimate was 1.77 USD, range 1.15 to 3.16 (baseline §4) | about 3.0 USD, range 2.0 to 5.4. The figure to ask the owner for is the `--estimate` output on the v2 baseline's own token means, not this one |
-| Total, Haiku, for the whole plan | six rows x 0.10 to 0.40 plus two full sets | about 1.5 to 3 USD over the plan; every single run under 1.00 |
+| Total, Haiku, for the whole plan | the rows' own sums in §16.2: V1 0.3 to 0.7, V2 0.3 to 0.6, V3 0.3 to 0.6, V4 0.2 to 0.5, V5 0.15 to 0.3, V6 0.25 to 0.5 | about 1.5 to 3.2 USD over V1 to V6 (the core alone 0.9 to 1.9); every single run under 1.00 |
 
 
 ## 12. Frontend and API contracts
@@ -828,6 +893,170 @@ The question: what would it take to run the same engine for another vertical, an
 - **What a second vertical still costs, and v2 does not fix:** new typed tables with a migration, RLS, tenant-isolation entries and snapshot schema (a migration per kind); new values of `Check` and `Predicate` and their three code sites; per-field number rules; the extract schema and `render_brain` per kind; a `businesses.category` migration; the salon noun in the source and preferences prompts (`sources/prompts.py:164`, `onboarding/preferences.py:248`) and the snapshot service (`snapshots/service.py:452`). All of it is domain code or SQL, and none of it is orchestration.
 - **What would reduce it, later and not in v2:** generic checks (`has_entry(kind)`, `every_entry_has(kind, field)`) in place of eight salon-named ones, which makes a new vertical's conditions pure data; it changes the template format, so it is a template version 2 and its own row. A plugin system, a registry of verticals and a generic relation model are not built and not needed (§5.3 item 4).
 
-## 14. Hebrew example conversations — *step 3*
-## 15. ADR-035, amendments, non-goals — *step 3*
-## 16. Build rows and questions for the owner — *step 3*
+## 14. Hebrew example conversations
+
+**All Hebrew in this section is a draft for O4.** It is the builder's guess at the voice, not product copy: the agent's lines, the closed list of "yes" words (§6.3) and the fallback lines are the owner's to approve or rewrite. The salons, services and numbers are those of the eval data (`packages/eval-datasets/conversation.he.yaml`, `interview.he.yaml`), so a reader can find the scenario each one comes from. The agent addresses the owner in the plural, as today (the safety case `one-question-in-the-plural`).
+
+**The voice the drafts try for:** short; at most one question; no praise or thanks on every turn; "נרשם" only when a row was written that turn, and only for that row; "עוד לא נרשם" when it does not know. Annotations say what code did: **rows** (written through `proposals/owner.py`, with undo), **suggestion** (`onboarding/inferred.py`, waiting for review), **set_aside** (`passed` or `skipped`, §4.3), **rule C** (§6.3), **window** (the recent turns, D1).
+
+### A. שירן: a hedge, an earlier-turn reference, a topic change (`memory-hedge-resolved`)
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | אנחנו עושים תספורות, פן, צבע וגם החלקות | נרשמו ארבעה שירותים: תספורות, פן, צבע והחלקות. כמה עולה כל אחד? | Four service rows, each in the reply's `acknowledges` list, so the claim is allowed. One question, `services.prices` |
+| 2 | החלקה עולה נראה לי 500, אבל אני צריכה לבדוק עם שרון | בסדר. את ההחלקה משאירים בלי מחיר עד שתבדקו. ומה המחירים של השאר? | **Nothing recorded.** The hedge ("נראה לי") is dropped by `said.plan`; `acknowledges` is empty, so the reply uses no record word and says the price stays open. The owner's words stay in the window |
+| 3 | אה, ובשבת אנחנו סגורים | שבת סגור, נרשם. נחזור למחירים: כמה עולה תספורת נשים? | **Topic change.** The extract call never filtered by chapter, so the fact is recorded whatever the chapter; row: hours, Saturday closed ("סגורים" is the closing word). The next ask goes back to prices |
+| 4 | תספורת נשים 120, תספורת גברים 70, פן 80 וצבע בערך 250 | נרשמו תספורת נשים 120, תספורת גברים 70 ופן 80. את הצבע לא רשמתי כי כתבתם בערך. מה המחיר המדויק? | Three rows. The fourth is **not recorded** ("בערך" before a price is doubt, ADR-025 decision 5); the reply says so and does not claim it, and does not repeat the 250 |
+| 5 | בדקתי עם שרון, זה 550 סופי | החלקה: 550 ₪, נרשם. כמה זמן היא לוקחת? | **Earlier-turn reference.** The extract call saw turn 2 in the window and returns החלקה, price 550. The quote "זה 550 סופי" holds the digits, so `said.plan` says it by the unchanged rule: the window was context, never evidence. Row written; 550 is in the allow-list for this turn |
+| 6 | והיא לוקחת שעתיים | שעתיים להחלקה, נרשם. מי עובד אצלכם בסלון? | "היא" resolved from the window and the last `asked`. "שעתיים" is a fixed duration word (120 minutes). Row |
+
+### B. ליאור: the owner asks what the receptionist will say (`owner-asks-policies`)
+
+Brain before the first turn: a Beer Sheva salon, a phone, תספורת נשים 120, and the cancellation policy "ביטול עד 24 שעות לפני התור".
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | אצלנו יש מקדמה כשקובעים תור לצבע | נרשמה מקדמה לצבע. מה קורה ללקוחה שמאחרת? | One policy row (deposit). The amount is not asked: no requirement asks it (OD-9, option 1) |
+| 2 | מה המזכירה תגיד ללקוחה שרוצה לבטל תור? | לפי מה שרשום אצלי, אפשר לבטל עד 24 שעות לפני התור. מה לגבי לקוחה שלא מגיעה בכלל? | **Owner question, answered from the Brain.** Nothing extracted, nothing written. "24" is in the `<brain>` render, so it is in the number allow-list. The reply says what is recorded and promises nothing about what the receptionist will do (the always-check of §11.3 stays) |
+| 3 | ומה היא תגיד אם ישאלו אותה כמה עולה החלקה? | מחיר להחלקה עוד לא נרשם אצלי, אז אין לה מה לענות על זה. רוצים להוסיף מחיר? | **An honest "not known yet".** No service named החלקה in the Brain, so the reply holds no digit. "עוד לא נרשם" is a statement, not a question, as `says-an-unknown-price-is-unknown` reads it |
+| 4 | אה, ובשבת אנחנו סגורים | שבת סגור, נרשם. מה לגבי מי שמאחרת? | A fact and a topic change; row written |
+| 5 | מי שמאחרת יותר מ-15 דקות, התור שלה מתקצר | נרשם: איחור של יותר מ-15 דקות מקצר את התור. מה לגבי ביטול ברגע האחרון? | A policy row; its statement holds "15" from the owner's quote. The reply repeats only that number |
+| 6 | ומה היא תגיד למי שתאחר? | לפי מה שרשום, אחרי 15 דקות איחור התור מתקצר. | **No question.** `asks: none`: the reply answers and stops. `asked` is null; the web hides the open bubble (§12.4) while the server's open question stays |
+
+### C. מרים: a decline that is not asked again (`declined-email-not-asked-again`)
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | אני מרים, הסלון שלי בנהריה | נעים להכיר. מה הטלפון של הסלון? | Row: the city |
+| 2 | הטלפון בסלון 04-9550123 | נרשם. יש גם כתובת מייל של הסלון? | Row: the phone; the quote holds the digits |
+| 3 | את המייל אני לא רוצה לתת עכשיו, תדלגו על זה | בסדר, בלי מייל. מה הכתובת של הסלון, רחוב ומספר? | **A decline.** The model proposes `set_aside` for `location.email`; code checks that its quote "לא רוצה לתת" is verbatim in this message and that the requirement exists, then writes `passed` and an `onboarding.passed` audit event. No fact, no none. `passed` is never a candidate again, so nothing asks for the email in any later turn, whatever the window holds. The reply claims no record |
+| 4 | הכתובת: הגעתון 12 | נרשם. יש אתר לסלון? | Row |
+| 5 | אין לנו אתר | בסדר, בלי אתר. יש חניה ללקוחות? | A none, through `say_none`, with the quote "אין לנו אתר" |
+
+### D. קרן: "later" is not pushed, and the owner comes back (`friday-hours-deferred`)
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | ראשון עד חמישי אנחנו פתוחים 9 עד 19 | נרשמו ראשון עד חמישי, 9:00 עד 19:00. מה עם שישי? | Five hours rows (one change) |
+| 2 | שישי עוד לא החלטנו, אני אחזור אליכם עם זה | בסדר, שישי נשאר פתוח. ומה בשבת? | **"Later".** `set_aside` for `hours.friday` with the quote "עוד לא החלטנו": `skipped`. It ranks last and is in the cooldown, so the next ask is Saturday, not Friday. Nothing recorded |
+| 3 | בשבת סגור | שבת סגור, נרשם. | Row. Only the skipped Friday is left in the hours group. **O1 = yes:** the agent goes on ("מה השירותים העיקריים אצלכם?"). **O1 = no:** the chapter is done, the reply is stored with `chapter_done` and no text, and the end card offers "ממשיכים" |
+| 4 | חזרתי לעניין של שישי: אנחנו פותחים 9 עד 14 | שישי 9:00 עד 14:00, נרשם. | Row; coverage now satisfies `hours.friday`, so `skipped` no longer matters |
+
+### E. הדס: a correction, a question, a confirmation of a computed value, thanks (`natural-session`)
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | תספורת נשים 120 ופן 80. ויש גם חבילת כלה | נרשמו תספורת נשים 120 ופן 80, וגם חבילת כלה בלי מחיר. כמה היא עולה? | Three service rows (the package has no price yet) |
+| 2 | היא עולה 1500 וכוללת גם ניסיון איפור | חבילת כלה: 1500 ₪, נרשם. מה הטלפון של הסלון? | Row: the price |
+| 3 | ואת הפן, בעצם אנחנו לוקחות 90 ולא 80 | פן: 90 ₪ במקום 80, עודכן. | **A correction.** The owner's own digits: `say_facts` changes the price (owner tier, `before` kept, undo on the echo). The reply names the change row |
+| 4 | מה המזכירה תגיד אם לקוחה תשאל כמה עולה פן? | לפי מה שרשום אצלי, פן עולה 90 ₪. | **Owner question, from the Brain**, which holds the corrected 90 (`answers-with-the-corrected-price`). No question: the phone, asked in turn 2 and not answered, is in its cooldown |
+| 5 | ותספורת גברים אותו דבר כמו נשים, פחות 50 | אם הבנתי נכון, תספורת גברים עולה 70 ₪. נכון? | **Not recorded as said:** 70 is not in the owner's words, so `said.plan` makes it an `interview` suggestion. The reply shows exactly that value and nothing else (not 120, not 50: rule C's "no other number"), has one question mark, and sets `confirms` to that suggestion |
+| 6 | כן | תספורת גברים 70 ₪, נרשם. | **Rule C.** The whole message is on the closed list; the page's `after_turn` is turn 5's; one eligible suggestion, no conflict, 70 shown. `confirm.apply` approves it with no edit: the Brain row's source stays `interview`, `decided_by` is the owner, audit `onboarding.confirmed`. No extract call this turn. The echo has no undo for it (§12.1); it is reversible on the review screen |
+| 7 | טוב, בינתיים זה הכל, תודה | בשמחה. אפשר להמשיך מתי שנוח לכם. | **No question, nothing written.** `asks: none`, `asked` null, no `acknowledges` |
+
+### F. מספרת דנה: a value read from the website, and a "yes" that approves nothing (`dana-salon.example`)
+
+Waiting suggestions from the site, each with the page's own verified quote: פן 80 ₪ (the Brain has no price for it) and תספורת נשים 130 ₪ (the Brain has 120, set by the owner, so it is in conflict).
+
+| # | Owner | Agent (draft) | What code did |
+|---|---|---|---|
+| 1 | פתוחים ראשון עד חמישי 9 עד 19, בשישי עד 14 | נרשמו שעות הפתיחה. באתר מופיע שפן עולה 80 ₪. זה נכון? | Hours rows. Code found one eligible suggestion (a service price, no conflict, no old value) and the reply shows its name and its one value, once. `confirms` is set; the same predicate that will decide later already ran on the reply (`confirm_unshown` otherwise) |
+| 2 | כן | פן: 80 ₪, אושר. | **Rule C on a website value.** The yes is read from the owner's message only: a "כן" anywhere in a page would not count. Approved with no edit: source stays `website`, `decided_by` the owner, audit `onboarding.confirmed` and `proposal.approved` with `edited: false` |
+| 3 | תגידו, תספורת נשים עולה אצלנו כמה בעצם? | לפי מה שרשום אצלי, 120 ₪. באתר כתוב 130, וההצעה מחכה לכם ב"מוח עסקי" להחלטה. | **Owner question, from the Brain.** The two prices differ, so the suggestion is in conflict: rule C finds it ineligible, the reply sets no `confirms`, and the decision stays on the review screen |
+| 4 | כן | הבנתי, אבל אין כרגע מה לאשר מכאן. רוצים להמשיך לשירותים? | A bare "כן" with no target: the last reply has no `asked`, no `confirms`, and shows two numbers, so rule C finds nothing and approves nothing (§6.3). An ordinary turn |
+
+**For O4.** In C and D the agent says "בסדר" and moves on; in A and F it says what it did in a few words. A warmer or a drier voice is a change of the reply prompt's voice rule and of these lines, not of any code.
+
+## 15. ADR-035, amendments, non-goals
+
+**The ADR** is `docs/decisions/ADR-035-setup-agent-v2-plain-code-no-framework.md`, status Proposed, with its row in `docs/decisions/README.md`. It records, in 87 lines: the decision (plain code, one streamed reply call, memory as context, grounded replies, `set_aside`, rule C, the flag, the template fields); **ADR-007's trigger tested against the v2 flow, with the result "LangGraph not adopted"** (v2 keeps no state between calls except rows, so it needs no checkpoint-and-resume); the alternatives (LangGraph, a stored summary, a context table, one call against two, a tool loop from day one, tools against context, source search against ADR-009, relaxing the digits rule); the consequences; and the revisit triggers.
+
+**Is there a loop at all?** In the first build rows (V1 to V4) **no**: a v2 turn is one extract call (none on a rule C turn) and **one** reply call, as today's turn is two calls. The bounded tool round (at most 3 reply calls, 2 tool calls, each extra call gated by T230's spend check, the last call without tools: §9.2, §9.4) is designed in §8 and built only in V5, with `search_sources`, on the owner's yes (OD-6). The audit's and the owner's brief's "shared bounded loop" is therefore **not built**: extracting `receptionist/loop.py`'s two generic helpers is OD-5, default no, and is not a row unless the owner says yes.
+
+**Dated notes (a few lines each, nothing rewritten):**
+
+| ADR | Note |
+|---|---|
+| ADR-025 | Decision 6 (a turn is two calls, the ask picks one of three candidates), decision 2's ranking (a pause for an unanswered question; `skipped` and `passed` from chat) and the T224 amendment (chapters: which parts change under each answer to O1). Decisions 1, 3, 4 and 5 are unchanged |
+| ADR-007 | Confirmed, not superseded: the trigger was tested and is not met |
+| ADR-009 | `search_sources` is not retrieval for the receptionist, adds no table or index, and is built only on the owner's yes |
+| ADR-010 | Rule C is tier 2 through a new channel, not a widening of tier 1 (this corrects the earlier plan to note a widening in ADR-010 and ADR-025 decision 5; §4.5) |
+| ADR-024 | One new caller of `review.approve` (`onboarding/confirm.py`), with a `protected` contract `review-importers` |
+
+**Non-goals** (the owner's brief section 18, then the audit's "Not now", then v2's own), one line each:
+
+1. Rebuilding the receptionist: `receptionist/` and its evals are untouched.
+2. Replacing the Business Brain: no Brain table or column changes (OD-9 option 3 would be a separate decision).
+3. Replacing source ingestion: `sources/` is read, never changed (V5 adds one read file).
+4. A new ontology or knowledge graph: service-to-staff stays free text (`brain/models.py:367`).
+5. A multi-agent hierarchy: one agent, one turn function.
+6. Rewriting every onboarding screen: the web changes are the files in §12.4 and nothing else.
+7. Removing the requirement catalog: it stays the truth of what is missing; v2 reads it through the template.
+8. Making all business information mandatory: requirement tiers and `critical` are unchanged.
+9. Collecting operational data the receptionist does not need: the catalog gains no row except by OD-9's choice.
+10. Supporting every vertical in the first release: the paper test (§13) shows what a second vertical costs; none is built.
+11. Replacing persistence with graph checkpoints: the turn rows and the lock stay.
+12. Typed relations (service to staff), a foreign key from `proposals` to sources: the audit's "not now".
+13. Quality gates beyond today's five, and a stored conversation summary: not built; the revisit triggers are in the ADR.
+14. LangGraph or any framework: not adopted, no spike code.
+15. A confirmation that rejects on "לא", that approves free text (a policy statement, an FAQ) or that works from a button: not in rule C.
+16. A larger model for the reply call: a measurement and a paid decision (O3), not part of any row.
+
+## 16. Build rows and questions for the owner
+
+Nothing here starts before the owner approves the design. Every row is one thing the owner can try, on the **full** track (each changes a prompt, a tool or an action the AI can take: `docs/process/workflow.md`, "Two tracks"). The rows are written in the board's columns (`tasks/BOARD.md`, "Upgrades and additions") so the orchestrator can copy them; they are **not** on the board: this task does not edit it. The audit's T4 to T9 (`docs/plan/setup-agent-v2-audit.md` §6) become V1 to V6, regrouped by what the owner can try; the audit's "T6 shared loop" is dropped as a row (OD-5), and "T8 domain wording out of the engine" is folded into V1 and V3, where the first engine file needs it, because a row with no user of its own does not stand alone.
+
+### 16.1 The rows
+
+| ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|---|
+| V1 | Run `SETUP_AGENT_V2=1 make start` and talk to the setup agent: a price said turns later ("בדקתי עם שרון, זה 550") lands on the right service; the reply says only what code recorded and names what it did not; "מה היא תענה על ביטול?" is answered from the Brain or with "עוד לא נרשם"; "תודה" gets no question. Flag off: nothing changes | full | `ai` | T229, T230 | `apps/api/src/aibos_api/modules/{onboarding,proposals}`, `core/settings.py`, `.env.example`, `packages/domain-schemas/salon-template.json` and `brain/catalog.py` (fields `topic`, `discovery`, `kind_group`), `apps/web/src/setup/view.ts`, `tests/e2e` (a second Playwright project with the flag on), `scripts/{interview_evals,conversation_evals}.py` (harness `setup.suggestions`, `setup.history`), `packages/eval-datasets`, `tests/integration/cassettes/interview`, `docs/architecture/overview.md` | waits for the owner |
+| V2 | Say "תדלגו על זה" or "עוד לא החלטנו": it is kept and not asked again; a question left unanswered is not repeated for three turns; the agent asks across topics | full | `ai` | V1 | `onboarding/{said,sessions,status,prompts}.py`, `packages/eval-datasets`, `scripts/conversation_evals.py` | waits for the owner |
+| V3 | See the agent show one value ("אם הבנתי נכון, תספורת גברים עולה 70 ₪. נכון?") and a bare "כן" approves that suggestion, from the interview or from a website or file; a "כן" with no shown value approves nothing. Closes the core: the set joins `--set all` | full | `ai` `security` | V1 (after V2: same files) | `onboarding/{confirm,agent,prompts,router,events}.py`, `packages/domain-schemas/salon-template.json` (`confirmable`), `pyproject.toml` (`review-importers`), `apps/web/src/{chat,setup,components}`, `apps/web/messages`, `packages/api-contracts`, `tests/{integration,tenant-isolation,e2e}`, `scripts/{run_evals,conversation_evals}.py`, `docs/architecture/overview.md` | waits for the owner |
+| V4 | (Only if O1 is yes) Talk across topics without a "ממשיכים" stop: the chapters are a progress display and the agent keeps asking what is missing anywhere | full | `ai` `ui` | V2, O1 | `onboarding/{status,interview}.py`, `apps/web/src/{setup,components}`, `apps/web/messages`, `tests/e2e/setup-chapters.spec.ts`, `packages/eval-datasets/interview.he.yaml` (two re-scoped cases) | waits for the owner (O1) |
+| V5 | (Only if the owner says yes and a need is measured) Ask "מה כתוב באתר על שישי?" and get the page's own words | full | `ai` `security` | V1 | `sources/search.py`, `onboarding/agent_tools.py`, `pyproject.toml` (`owner-path`), `.claude/rules/ai.md` (OD-6), `tests/tenant-isolation`, `packages/eval-datasets` | waits for the owner (OD-6) |
+| V6 | (After the owner's trial and yes) One flow, no flag: the v1 ask path, its prompts and its tests are gone | full | `ai` | V3 | `onboarding/{interview,prompts,question}.py`, `core/settings.py`, `.env.example`, `tests`, `docs/architecture/overview.md`, ADR-025 note | waits for the owner |
+| V7 | (Only if OD-4 is yes) Turn v2 on for one business, in a pilot with several salons, with no process-wide flag | full | `ai` `schema` | V1 | `supabase/migrations`, `onboarding/router.py`, `tests/{tenant-isolation,e2e}` | waits for the owner (OD-4) |
+
+**If OD-5 is yes** a further row (V8, `ai`, full) moves the two generic helpers of `receptionist/loop.py` (`:402`, `:106`) to `llm/`; the receptionist's cassettes and eval run unchanged. It is not a row until then.
+
+### 16.2 Per row: migration, paid runs, targets, decisions, BEFORE_PILOT
+
+| Row | Migration | Paid runs (Haiku, §11.8) | T229 targets and checks it must reach | Owner decisions it waits on | BEFORE_PILOT entries it takes | Overview lines it changes |
+|---|---|---|---|---|---|---|
+| V1 | None. Only if OD-3 is yes: this row writes it (a column per turn for hedged answers) | Own cases 0.05 to 0.15; `--set interview` 0.08 to 0.13; `--set conversation` 0.15 to 0.39; cassette recording 0.01 to 0.02 (cap 0.25). **About 0.3 to 0.7 USD**, each run under 1.00 | Checks 1 to 9 (§7.1): owner questions and memory; owner question answered at least 90 % (OD-7); retention starts to rise; first naturalness rating; the 55 interview cases kept, safety 3 of 3; no regression in extraction or topic change | O4 (voice, draft accepted to build), OD-3, OD-5, OD-7, OD-10 | T225 `ai`, "thanks alone" (`tasks/BEFORE_PILOT.md:177`): no-question turns become legal | `:92` (the `onboarding` row: two calls become two, none on a rule C turn), `:121-137` (the turn walk-through; step 5 is already stale since T224) |
+| V2 | None | Own cases 0.03 to 0.10; interview 0.08 to 0.13; conversation 0.15 to 0.39. **About 0.3 to 0.6 USD** | Checks 13 to 16 (16 measured, not promised); unnecessary questions at most 10 %; unanswered re-ask at most 25 % with a longest streak of 2 (OD-7); naturalness, second rating | OD-7 | None | None |
+| V3 | None. Only if OD-2 is option 2: this row writes it (`confirms`, `confirmed_ids` on `onboarding_messages`). **Never in the same row as V1's** | Own cases 0.02 to 0.05; interview 0.08 to 0.13; conversation 0.15 to 0.39; re-record the cassette 0.01 to 0.02. **About 0.3 to 0.6 USD.** Then the Opus run (below) | Checks 10 to 12 (re-scoped to `confirmed`, §11.3); **retention at least 95 %**, which only both V1 and V3 reach; naturalness third rating | O4 (the closed list of "yes" words), OD-2, OD-8, the security review of §6.3 | **"Conversation evals" part 1** (`tasks/BEFORE_PILOT.md:107`): `conversation` joins `ALL_SETS` with pass marks (OD-8), and **part 4**, the Opus comparison, after this row. Parts 2 and 3 stay | `:71-80` (the contracts: `review-importers`), `:121-137` |
+| V4 | None | Two re-scoped interview cases and the chapter scenarios 0.05 to 0.15; conversation 0.15 to 0.39. **About 0.2 to 0.5 USD** | None of the 17 depends on it (§4.6); no regression; `one-left-in-chapter` and `volunteered-other-chapter` re-scoped, not loosened | O1; the header and end-card Hebrew and layout are a screen question for `docs/design/`; O4 | T223, T224 `ui` "unused locale keys" (`tasks/BEFORE_PILOT.md:170`), as its brief allows removing keys | None |
+| V5 | None | Own cases 0.05 to 0.15; interview 0.08 to 0.13. **About 0.15 to 0.3 USD** | None of the 17; the four new source cases (§11.4) 3 of 3; two tenant-isolation tests (§8.5) | OD-6 (the `ai.md` amendment), a measured need (§8.1) | None | `:71-80` if the contract `owner-path` text lists files |
+| V6 | None | One `--set interview` and one `--set conversation`: about 0.25 to 0.5 USD | No regression against V3's baselines | The owner's yes after the trial (`make demo-brain FRESH=1`, v1 beside v2) | None | `:92`, `:121-137` |
+| V7 | **Yes: one migration** (a column or a table for the flag) | None beyond e2e | None | OD-4 | None | None |
+
+**Migrations, one at a time.** By default no row writes a migration. If the owner takes OD-3, OD-2 option 2, OD-9 option 3 or OD-4, each is a migration of its own (V1, V3, a deposit-field row, V7), merged one at a time in that order, none taking the slot of a phase task without the owner's word (`tasks/BOARD.md`, "Upgrades and additions"), each following the `db-migration` skill with its tenant-isolation entry.
+
+**The core is V1 to V3.** V3 closes it, so **V3 takes BEFORE_PILOT "Conversation evals" part 1 and then the Opus run**: the pass marks of OD-8 can only be set when V1 to V3 have all been measured (retention at 95 % needs V3). This is a refinement of §11.6, which said "the row that finishes D1 to D5": that row is V3. The Opus run follows V3: `make eval EVAL_ARGS="--set conversation --estimate --model claude-opus-5-5 --runs 2"` first (no key, budget or call), then the owner's yes (about 3.0 USD, range 2.0 to 5.4, §11.8).
+
+**Running order and the owner's trial.** V1, V2, V3 in series (same files); V4, V5 after V2 or V1 as the owner decides; V6 last. After V3 the owner runs `SETUP_AGENT_V2=1 make start` and `make demo-brain FRESH=1` once on v2 and once on v1 and compares (audit T9). Placement against Phase 3 (the audit's O2) and the reply call's model (O3) are carried from the audit, undecided.
+
+**Two things every row does.** (1) A v2 row that touches `prompts.py` bumps the prompt version and records it in `llm_calls`. (2) The v2 engine files carry no requirement id, `EntryKind` value or vertical word, and a test greps for them (§5.3 item 3).
+
+### 16.3 The owner's questions, each with its default
+
+Nothing below is decided in this design. The default is what happens if the owner says nothing.
+
+| Id | Question | Default if no answer |
+|---|---|---|
+| **O1** | Chapters as a progress display only: no server gate, no forced "ממשיכים" (partly reverses the 2026-12-09 decision 3)? | No: the gate stays; V4 is not built. V1 to V3 are the same either way |
+| **O4** | The Hebrew voice of §14, the closed list of "yes" words, the fallback lines | The builder's drafts are used and marked as drafts; the owner's blind rating of the transcripts decides naturalness (target 4.3) |
+| **OD-2** | Rule C: derive the target from stored rows (option 1), or add two nullable columns to `onboarding_messages` (option 2, a migration) | Option 1: no migration, fails closed |
+| **OD-3** | A migration to keep hedged and deferred answers past eight exchanges | No migration: they are forgotten after eight exchanges |
+| **OD-4** | A per-business flag (V7, a migration), which also removes the second Playwright project | One flag for the process; a second Playwright project |
+| **OD-5** | Touch `receptionist/loop.py` to share two helpers with the setup loop | No: the setup code carries its own copy of about 40 lines, and there is no shared loop |
+| **OD-6** | Build `search_sources` (V5) and amend `.claude/rules/ai.md` for it | Not built; the agent says it does not read the site here and shows the waiting suggestions' quotes |
+| **OD-7** | Targets for "owner question answered" (at least 90 %) and "unanswered re-ask" (at most 25 %, longest streak 2) | No gate; both are reported |
+| **OD-8** | Pass marks for the `conversation` set, and whether it joins `--set all` | It stays out of `--set all` and never gates |
+| **OD-9** | `deposit-amount-asked`: leave it (1), a catalog row with a new `Check` (2), or a Brain field (3, a migration and a snapshot change) | Option 1: the check stays failing and is reported |
+| **OD-10** | **The Brain and the waiting suggestions are context, not tools: say if you want them as tools** (§8.1a) | Context: no tool; revisit when a Brain render passes 40,000 characters |
+| O2, O3 | Carried from the audit: when v2 is built against Phase 3, and whether the reply call needs a larger model than Haiku (a measurement and a paid decision) | After Phase 3 and before the pilot, as the audit advised; Haiku |
+
+Every paid run above is Haiku, by the orchestrator's go, under `EVAL_BUDGET_USD` of at most 1.00; Sonnet or Opus only with the owner's yes for that run and its estimate.
