@@ -395,7 +395,9 @@ def test_compare_prints_the_labels_across_models(
         files.append(str(path))
     code = RE.main(["--set", "conversation", "--compare", *files], env={})
     out = capsys.readouterr().out
-    assert code == 0 and "s/c: model" in out and SONNET in out
+    row = next(ln for ln in out.splitlines() if ln.startswith("  s/c "))
+    assert code == 0 and row.endswith("model") and "Haiku 0/3  Sonnet 3/3" in row
+    assert SONNET in out and "Not run: Opus" in out
     assert RE.main(["--set", "conversation", "--compare", "no-such.json"], env={}) == 2
 
 
