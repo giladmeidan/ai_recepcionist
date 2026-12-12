@@ -255,7 +255,11 @@ async def test_the_calendar_gate_stops_booking_on_a_calendar_that_needs_reconnec
     salon.target.sql(booking_sql(salon.id, True))
     assert only_failing(await view(salon)) == {}  # no connection: she takes a message
     salon.target.sql(google_sql(salon, "connected"))
-    assert only_failing(await view(salon)) == {}
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    # Version 1: booking on, the calendar connected.
+    first = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert first["snapshot"]["version"] == 1
     salon.target.sql(google_sql(salon, "needs_reconnect"))
     shown = await view(salon)
     assert only_failing(shown) == {"calendar": ["calendar_needs_reconnect"]}
@@ -265,16 +269,23 @@ async def test_the_calendar_gate_stops_booking_on_a_calendar_that_needs_reconnec
         "publish_refused",
         [(["calendar", "calendar_needs_reconnect"], "calendar")],
     )
+    # Version 2: booking off passes.
     salon.target.sql(booking_sql(salon.id, False))
     shown = await view(salon)
     assert only_failing(shown) == {}
-    await publish_hash(salon, shown["draft_hash"], ok=200)
+    second = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert second["snapshot"]["version"] == 2
     salon.target.sql(booking_sql(salon.id, True))
     shown = await view(salon)
     assert only_failing(shown) == {"calendar": ["calendar_needs_reconnect"]}
     await publish_hash(salon, shown["draft_hash"], ok=409)
-    # A rollback is never gated: version 1 is live again, the gate still fails.
-    await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
+    # A rollback is never gated (review M4): version 1 books and the calendar still
+    # needs reconnecting, yet it is live again.
+    restored = (
+        await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
+    ).json()
+    assert restored["changed"] is True and restored["snapshot"]["version"] == 1
+    assert (await view(salon))["live"]["version"] == 1
 
 
 # --- publishing what was shown ------------------------------------------------------
