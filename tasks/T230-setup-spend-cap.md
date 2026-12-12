@@ -314,12 +314,19 @@ Commit 1dac4b2a, branch `task/T230-setup-spend-cap`, shared local stack (T229 an
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md` (planner's draft):
-  - T080 entry: "From T230: the setup interview has a per-business cap (`SETUP_DAILY_CAP_USD`, 0.50, rolling 24 h, checked
-    at each turn's start; can be passed by one turn's two calls). The playground, documents, websites and preferences still
-    have none."
-  - "SDK retries (2×) of failed attempts write no `llm_calls` row; reconcile the sums with the Console before the pilot."
-  - "Any member can insert `llm_calls` rows (the sink's grant) and so block the business's interview for 24 h; write cost
-    rows only through a server path, and read both caps' sums through one llm function."
-- Docs, rules or skills changed because of what we learned:
+- **Draft (task session; the orchestrator applies the board, BEFORE_PILOT and handoff lines).** A business whose setup-interview spend in
+  the last 24 h reached `SETUP_DAILY_CAP_USD` (0.50) gets the approved Hebrew line in the setup chat, with no model call and nothing
+  written; over by at most one turn's two reservations (~0.03–0.04 USD at Haiku). Panel: 1 major and 9 minors in total, all fixed in
+  d8610425 and 702794ae (see "Fixes"); verifier 11/11, plus CI. Paid: 0 USD.
+- Pull request: #134 (https://github.com/giladmeidan/ai_recepcionist/pull/134).
+- Board (proposed): Done row "T230 · setup interview daily spend cap per business · #134 · 2026-12-12".
+- BEFORE_PILOT (proposed): (1) T080: "From T230 the setup interview is capped per business (`SETUP_DAILY_CAP_USD`, 0.50, rolling 24 h,
+  checked at each turn's start; one turn's two calls can pass it). The playground, documents, websites and preferences have no cap."
+  (2) "SDK retries (2×) after a dropped connection write no `llm_calls` row; reconcile the sums with the Console before the pilot."
+  (3) "Any member, a viewer included, can insert `llm_calls` rows (the grant); harmless while the Data API is off, but with it on a
+  viewer could block the interview for 24 h: write cost rows only through a server path; have WhatsApp's cap read through
+  `llm.spent_since` too." (4) `budget_exhausted` also covers the process budget, where "daily" is not exact (eval E1).
+- Handoff (proposed, "Where we are"): "T230 (#134): the setup interview stops at 0.50 USD a day per business, with a Hebrew line and
+  no model call (`SETUP_DAILY_CAP_USD`; guide `docs/runbooks/setup-agent.md`)."
+- Docs changed: `docs/architecture/overview.md` (flow (a), llm row), `docs/runbooks/setup-agent.md` ("The daily spend cap").
+- Seen, not followed up: the verifier's click on "נסו שוב" at the emulated phone width did not register (desktop not tried).
