@@ -1174,7 +1174,7 @@
       "tooLong": "The answer came out too long and was cut off. Try again, or write less in one message.",
       "invalidOutput": "The answer didn't come through properly. You can try again.",
       "unavailable": "The setup agent isn't available right now. Try again in a moment.",
-      "budget": "The usage limit for this period has been reached, so there is no answer.",
+      "budget": "The setup agent has reached its daily usage limit. Your message is saved, and you can send it again later.",
       "error": "Something went wrong and no answer came. You can try again.",
       "tooManySteps": "The setup agent didn't finish. You can try again.",
       "unconfirmedAction": "The answer wasn't shown. You can try again.",
