@@ -35,10 +35,10 @@ and failed, aborted and re-sent turns count. Closes the interview part of BEFORE
   commented in `.env.example` next to `WHATSAPP_DAILY_CAP_USD`. The route passes it (`app.state.settings`) into
   `finish_turn`; `run_turn` defaults to the same 0.50, so `scripts/interview_evals.py` and the cassettes need no change.
   Separate from the WhatsApp cap; neither counts the other's rows.
-- **Words:** the code stays `budget_exhausted`, which the setup screen already maps to `Setup.failure.budget`. Draft for the
-  owner, `Setup.failure.budget` only (Playground's unchanged): he "סוכן ההקמה הגיע למכסת השימוש היומית, ולכן אין תשובה.
-  ההודעה נשארת כאן, ואפשר לשלוח אותה שוב מחר." · en "The setup agent has reached its daily usage limit, so there is no
-  answer. Your message stays here; you can send it again tomorrow."
+- **Words:** the code stays `budget_exhausted`, which the setup screen already maps to `Setup.failure.budget`. Owner-approved
+  (2026-12-12), `Setup.failure.budget` only (Playground's unchanged): he "הגענו למכסת השימוש היומית של סוכן ההקמה. ההודעה
+  שלכם נשמרה, ואפשר לשלוח אותה שוב מאוחר יותר." · en "The setup agent has reached its daily usage limit. Your message is
+  saved, and you can send it again later."
 - Docs: `interview.py` docstring (the guard and the bound), `docs/runbooks/setup-agent.md` (the cap, how to change it).
 
 ### Out of scope
@@ -110,7 +110,8 @@ None block the start. Owner: default 0.50 USD (the orchestrator suggested 1.00, 
 shows for the process budget and the account limit)? (Orchestrator answered: read through `llm`.)
 
 ### Owner approval
-Needed: yes (`security`, and the spend policy default) · Given on: —
+Needed: yes (`security`, and the spend policy default) · Given on: 2026-12-12 (relayed by the orchestrator: cap 0.50,
+the Hebrew line above, read through `modules/llm`)
 
 ---
 
