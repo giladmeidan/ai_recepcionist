@@ -122,6 +122,13 @@ Not needed for this brief (tag `ai`, docs only, no scope change); the design wai
 - Open: the Hebrew weekday table and the closed "yes" list are drafts; the baseline does not say whether `thursday-early` ends as a suggestion or is refused (a build row pins it).
 - No code, test, prompt, migration or model call was made; no command beyond reading and `grep`.
 
+**Step 2 of 3 (docs only; criteria 6 to 11).**
+- Wrote design sections 8 to 13 (read tools, limits and cost, persistence, eval plan, contracts, paper test) and folded in step 1's review: rule C's `approve` call (no `edited`, empty `settle`, no conflict), `after_turn` for two tabs, the status line.
+- Decisions: no tool in the first rows; `search_sources` is specified in full, built last, on the owner's yes (OD-6, an `ai.md` amendment). Pending suggestions and conflicts are context, not a tool. v2 bound is `cap + 0.029` (0.041 with a 50 KB Brain) because each extra reply call is gated by `spent_since`; v2 costs 0.00061 USD a turn typical, 0.00173 heavy (v1 0.000301, from the baseline).
+- Corrected step 1: the server's open question stays after a no-question reply (null would draw the end card, `setup-screen.tsx:894`); the web hides the bubble. Skipped requirements go last, they are not excluded. Rule C must not name salon kinds: `requirements[].confirmable`.
+- Findings: the web relay accepts exactly two body keys (`chat/relay.ts:133-146`), so `after_turn` touches it, API first; e2e needs a second Playwright project for the flag (OD-4 would avoid it). Paper test: orchestration passes once `catalog_for`, `kind_group`, `progress`, `confirmable` exist; kinds, `Check`/`Predicate`, per-field rules stay domain code.
+- New Owner decisions: OD-6, OD-7 (targets for owner-question and re-ask), OD-8 (pass marks, `--set all`). No command beyond reading, `grep` and arithmetic; no model call.
+
 ---
 
 ## Review — one round
