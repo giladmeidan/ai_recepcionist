@@ -353,6 +353,12 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   `all_said`; header of `interview.he.yaml`, `packages/eval-datasets/README.md`): a panel kind, the code that refused a panel
   option, no action word in an option, and a round trip of a panel's sentence read whole. A new setup case that plays a tap's
   sentence starts from `panel-sentences.json`, never from a made-up wording.
+- **The conversation benchmark (T229).** `make eval EVAL_ARGS="--set conversation"` plays 12 scripted Hebrew setup
+  conversations through the unchanged `run_turn` (judged by code, labelled model / architecture / prompt; Haiku, 3 runs,
+  not part of `--set all`); `--estimate` prices a Sonnet/Opus comparison with no key, `--model ... --owner-approved-run` runs
+  it only with the owner's yes, `--compare` reads the results files. Its tests need no key: the fast ones are
+  `apps/api/tests/test_conversation_evals.py`, the run on the stack with a scripted model
+  `tests/integration/test_conversation_evals.py`. Dataset and flags: `packages/eval-datasets/README.md`.
 - **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
   `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
   from standard input), on the local stack only.

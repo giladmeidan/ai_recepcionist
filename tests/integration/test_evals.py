@@ -85,6 +85,7 @@ conflict_evals: Any = load_script("conflict_evals")  # and this one (T209)
 preferences_evals: Any = load_script("preferences_evals")  # and this one (T211)
 booking_evals: Any = load_script("booking_evals")  # and this one (T301)
 whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
+conversation_evals: Any = load_script("conversation_evals")  # and this one (T229)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}

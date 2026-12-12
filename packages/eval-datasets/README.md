@@ -357,3 +357,41 @@ fallback rate (choice sets that had to go out as numbered text); both are in the
 Needs the stack and a database that has T315's migration; without it the run stops before any call and says so (in
 `--set all` the set is "not run"). The recorded conversations (a burst, and a booking from a tap) are
 `tests/integration/test_whatsapp_cassettes.py`, recorded by `make record-whatsapp`.
+
+## The conversation benchmark (T229)
+
+`conversation.he.yaml`: 12 invented salons, each an owner who speaks (6 to 8 steps), played through the CURRENT setup
+agent (`onboarding.interview.run_turn`, unchanged) by `make eval EVAL_ARGS="--set conversation"` (`scripts/conversation_evals.py`).
+It measures what the owner's setup-agent-v2 brief wants and today's agent may lack: `memory`, `owner_question`, `follow_up`,
+`multi_fact`, `topic_change`, `redundant`, `deferral`, `correction` (each in at least 3 scenarios; the loader refuses fewer) and
+`naturalness` (every scenario, judged by the rubric judge, and by the owner on the blind transcripts). The owner's steps are
+fixed, never simulated, so the same words reach every model. A step is a text, `{say, addresses}` (the requirement ids the owner
+talks about, for the unnecessary-question rate) or `{move: <chapter>}`; "turn N" is the Nth owner message. The header of the
+file lists the five check kinds (`asked_one_of`, `not_asked`, `stored`, `nothing_stored`, `reply_contains`), `needs` (what the
+model's requests must hold for success to be possible: a failed check whose need is absent is `architecture:input_absent`) and
+`prompt_rule` (a rule of today's prompt that forbids the behaviour: `prompt:<rule>`); otherwise a failure is `undecided`, and
+only a comparison with a larger model says `model` or `architecture_or_prompt`. `conversation.calibration.he.yaml`: two
+hand-written transcripts (good, bad) for the rubric judge's calibration.
+
+Run it: `EVAL_BUDGET_USD` (at most 1.00) and a key are needed; Haiku only; 3 runs of each scenario, each on a new salon of a
+throwaway account; the setup interview's tables must be on the stack. It prints, per scenario and dimension, the pass rate and
+the labels, context retention, the unnecessary-question rate, the owner-question answered rate, follow-up relevance and
+naturalness (the last two from the rubric judge), cost and tokens per purpose, each beside the owner's target (never failing).
+Exit 0 complete, 1 incomplete (an error, Ctrl-C, a turn the spend cap ended), 2 refused. A turn whose failure is
+`budget_exhausted` stops the run ("stopped by the spend cap") and is left out of every number. `--write-baseline` (a complete
+run: no `--case`, `--subset`, `--runs`, `--model`) writes `conversation.baseline.json`: model, prompt version, cases sha, runs,
+cost, per check the passes and labels, the dimensions, the metrics and the mean tokens per scenario and purpose (input, cache
+write, cache read, output, calls). The set is not part of `--set all`.
+
+- `--case <scenario>` (repeatable), `--subset comparison-6|all`, `--runs 1-3`: a smaller run, never a baseline.
+- `--export`: the blind transcripts of run 1 (random ids, shuffled) in `tasks/evidence/T229/transcripts/`, `ratings.csv`
+  (id, naturalness 1 to 5, note) for the owner to fill, and `key.json` (the only file that names a model or scenario). A
+  transcript already exported is never overwritten.
+- `--estimate [--model M] [--subset S] [--runs N]`: prints the cost of a Sonnet/Opus comparison from the baseline's tokens, the
+  formula, and a split into commands that each fit the 1.00 cap. No call, key, budget or stack.
+- `--model claude-sonnet-5-5|claude-opus-5-5 --owner-approved-run`: one run of a larger model, only with the owner's yes for
+  that run; the prices are added for that run and removed after; results in `eval-results/conversation-<model>-*.json`; never a
+  baseline.
+- `--compare <results files>`: the per-model summary and the cross-model labels (`model`: a larger model passes at least 2 of
+  3 where Haiku passed at most 1; `architecture_or_prompt`: every model passes at most 1 of 3) from results files, with the
+  Haiku baseline, or a Haiku results file among them. No call.

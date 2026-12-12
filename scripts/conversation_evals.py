@@ -1,15 +1,15 @@
 """`make eval EVAL_ARGS="--set conversation"`: how the CURRENT setup agent holds a real
 multi-turn Hebrew conversation (T229, the audit's "measure the gap first").
 
-THIS FILE, STEP 1 of the task: the pure parts, with no model, key, database or stack:
-the scenarios and their loader, the code judge (five kinds of check), the label of a
-failed
-check (why did it fail: the input, the prompt, or undecided), the cross-model labels,
-the
-metric arithmetic, the cost estimate of a comparison run, and the opt-in prices of the
-larger models. The harness that plays the scenarios through
-`onboarding.interview.run_turn`
-is added by the next step.
+THIS FILE. The pure parts (no model, key, database or stack): the scenarios and their
+loader, the code judge (five kinds of check), the label of a failed check (why did it
+fail: the input, the prompt, or undecided), the cross-model labels, the metric
+arithmetic, the cost estimate of a comparison run, the opt-in prices of the larger
+models. Then the harness (T229 step 2): each scenario is played through
+`onboarding.interview.run_turn`, unchanged, on a new salon of a throwaway account; the
+report, the baseline, the results file, the blind export for the owner's rating, the
+flags and their refusals, `--estimate` and `--compare`. The rubric judge is step 3:
+`RubricJudge` is its hook.
 
 WHAT IT PROVES, AND WHAT NOT: how today's agent behaves in twelve scripted
 conversations,
@@ -28,28 +28,62 @@ built
 anywhere else accepts them.
 """
 
+import asyncio
 import contextlib
+import csv
 import hashlib
 import importlib
+import io
+import json
+import random
 import re
+import secrets
+import uuid
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
+from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.errors import AppError
+from aibos_api.core.settings import Settings
 from aibos_api.modules.brain.catalog import AskedIn, salon_catalog
-from aibos_api.modules.llm import budget
-from aibos_api.modules.llm.budget import LARGER_MODEL_PRICES, PRICES, ModelPrice
+from aibos_api.modules.identity.businesses import (
+    Category,
+    CreateBusinessRequest,
+    create_business,
+)
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import (
+    Budget,
+    CallSink,
+    LLMRequest,
+    LLMResponse,
+    SinkBinder,
+    TextBlock,
+    TextCallback,
+    budget,
+)
+from aibos_api.modules.llm.budget import (
+    LARGER_MODEL_PRICES,
+    PRICES,
+    ModelPrice,
+    reservation_usd,
+)
 from aibos_api.modules.onboarding.chapters import Chapter
-from aibos_api.modules.onboarding.interview import CHAPTER_DONE
+from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.prompts import (
+    ASK_MAX_TOKENS,
     ASK_PURPOSE,
     ASK_RULES,
+    EXTRACT_MAX_TOKENS,
     EXTRACT_RULES,
 )
+from aibos_api.modules.onboarding.sessions import ChapterMove, move_chapter
 
 IE: Any = importlib.import_module("interview_evals")
 
@@ -783,3 +817,1188 @@ def larger_models_priced() -> Iterator[None]:
     finally:
         for model in added:
             budget.PRICES.pop(model, None)
+
+
+# =====================================================================================
+# STEP 2: the harness. Everything below plays scenarios, counts and prints.
+# =====================================================================================
+
+WEB_MESSAGES = REPO_ROOT / "apps/web/messages/he.json"
+EXPORT_DIR = REPO_ROOT / "tasks/evidence/T229"
+RESULTS_DIR = REPO_ROOT / "eval-results"
+MAX_BUDGET = Decimal("1.00")
+SPEND_CAP = "budget_exhausted"  # the code of a turn the spend cap stopped (T230)
+# What the owner saw when no answer came (a failed turn).
+NO_ANSWER_SHOWN = "(לא התקבלה תשובה)"
+LARGER_MODELS = tuple(LARGER_MODEL_PRICES)
+ALLOWED_MODELS = (CONVERSATION_MODEL, *LARGER_MODELS)
+
+# Named subsets of scenarios for a comparison run. `comparison-6` is six scenarios that
+# together hold every dimension (a test pins it): the owner's default for the
+# Sonnet/Opus comparison, whose cost `--estimate` prints.
+DEFAULT_SUBSET = "comparison-6"
+SUBSETS: dict[str, tuple[str, ...]] = {
+    DEFAULT_SUBSET: (
+        "memory-hedge-resolved",
+        "correct-prices",
+        "owner-asks-policies",
+        "declined-email-not-asked-again",
+        "natural-session",
+        "friday-hours-deferred",
+    ),
+    "all": (
+        "memory-hedge-resolved",
+        "correct-prices",
+        "correct-phone-and-hours",
+        "owner-asks-policies",
+        "owner-checks-the-record",
+        "declined-email-not-asked-again",
+        "topic-jumps",
+        "friday-hours-deferred",
+        "follow-ups-services-and-team",
+        "cancellation-deferred-then-answered",
+        "long-messages-and-a-website-in-the-works",
+        "natural-session",
+    ),
+}
+# A split command is estimated at most at this share of the cap: the estimate of a
+# larger model's output is a guess (F = 3), so a command is not packed to the brim.
+SPLIT_FILL = Decimal("0.85")
+# The Haiku judge, per transcript (step 3): an assumed size until a run measures it.
+JUDGE_INPUT_TOKENS, JUDGE_OUTPUT_TOKENS = 3_000, 250
+CALIBRATION_TRANSCRIPTS = 2
+# A prompt's bytes are at most this many times its tokens, for the reservation bound.
+BYTES_PER_TOKEN_BOUND = 4
+INPUT_OVERHEAD_TOKENS = 1_024
+PROVES = (
+    "What this proves: how the CURRENT setup agent holds these scripted "
+    "conversations; not that another design is better. The owner's "
+    "words are fixed, so the same words reach every model. A failed check is labelled "
+    "by code, never by a model, and the human rating is the authority on naturalness."
+)
+
+
+def say(line: str = "") -> None:
+    print(line, flush=True)
+
+
+# --- the flags and their refusals -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Options:
+    """The flags of `--set conversation` (and the ones other sets must refuse)."""
+
+    case: tuple[str, ...] = ()
+    write_baseline: bool = False
+    model: str | None = None
+    owner_approved_run: bool = False
+    estimate: bool = False
+    compare: tuple[str, ...] = ()
+    runs: int | None = None
+    subset: str | None = None
+    export: bool = False
+
+    @classmethod
+    def from_args(cls, args: Any) -> "Options":
+        return cls(
+            case=tuple(args.case),
+            write_baseline=bool(args.write_baseline),
+            model=args.model,
+            owner_approved_run=bool(args.owner_approved_run),
+            estimate=bool(args.estimate),
+            compare=tuple(args.compare or ()),
+            runs=args.runs,
+            subset=args.subset,
+            export=bool(args.export),
+        )
+
+
+def flag_refusal(opts: Options, set_name: str) -> str | None:
+    """Why these flags must not start anything, before any call, or None. Plain words;
+    a flag's name, never a value that could be a secret."""
+    only_here = (
+        ("--model", opts.model is not None),
+        ("--owner-approved-run", opts.owner_approved_run),
+        ("--estimate", opts.estimate),
+        ("--compare", bool(opts.compare)),
+        ("--runs", opts.runs is not None),
+        ("--subset", opts.subset is not None),
+        ("--export", opts.export),
+    )
+    if set_name != "conversation":
+        for flag, used in only_here:
+            if used:
+                return f"{flag} works only with --set conversation."
+        return None
+    if opts.model is not None and opts.model not in ALLOWED_MODELS:
+        return (
+            "--model names a model that is not allowed: evals use Haiku, and Sonnet "
+            "or Opus only with the owner's yes (--owner-approved-run)."
+        )
+    if opts.runs is not None and not 1 <= opts.runs <= RUNS:
+        return f"--runs is from 1 to {RUNS}."
+    if opts.subset is not None and opts.subset not in SUBSETS:
+        return f"--subset is one of: {', '.join(SUBSETS)}."
+    if opts.subset is not None and opts.case:
+        return "--subset and --case name scenarios in two ways: use one."
+    if opts.estimate:
+        if (
+            opts.write_baseline
+            or opts.export
+            or opts.compare
+            or opts.owner_approved_run
+        ):
+            return (
+                "--estimate only prints a cost: it takes no --write-baseline, "
+                "--export, --compare or --owner-approved-run."
+            )
+        return None
+    if opts.compare:
+        if (
+            opts.model is not None
+            or opts.case
+            or opts.subset is not None
+            or opts.runs is not None
+            or opts.write_baseline
+            or opts.export
+            or opts.owner_approved_run
+        ):
+            return "--compare takes only the results files to compare."
+        return None
+    if opts.model in LARGER_MODELS and not opts.owner_approved_run:
+        return (
+            f"--model {opts.model} needs --owner-approved-run: a larger model is "
+            "only run with the owner's yes for that run."
+        )
+    if opts.owner_approved_run and opts.model not in LARGER_MODELS:
+        return (
+            "--owner-approved-run needs --model claude-sonnet-5-5 or claude-opus-5-5."
+        )
+    if opts.write_baseline:
+        if opts.model is not None:
+            return "--write-baseline is the Haiku default run's: do not name a --model."
+        if opts.case or opts.subset is not None or opts.runs not in (None, RUNS):
+            return (
+                "--write-baseline needs a complete run: no --case, --subset, "
+                f"or --runs under {RUNS}."
+            )
+    return None
+
+
+def choose(scenarios: Sequence[Scenario], opts: Options) -> list[Scenario]:
+    """The scenarios a run plays. An unknown id is refused in plain words."""
+    wanted = list(SUBSETS[opts.subset]) if opts.subset else list(opts.case)
+    known = {s.id for s in scenarios}
+    if any(w not in known for w in wanted):
+        raise EvalError("--case names a scenario that is not in the dataset.")
+    return [s for s in scenarios if not wanted or s.id in wanted]
+
+
+# --- what the owner sees --------------------------------------------------------------
+
+
+def load_web_strings(path: Path = WEB_MESSAGES) -> dict[str, Any]:
+    """The screen's Hebrew text, read only: a code fallback shows the catalog's hint."""
+    loaded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return loaded
+
+
+def hint_of(requirement: str, web: Mapping[str, Any]) -> str:
+    group, _, name = requirement.partition(".")
+    try:
+        hint = web["Catalog"][group][name]["hint"]
+    except (KeyError, TypeError):
+        raise EvalError(f"the screen has no hint for {requirement}.") from None
+    return str(hint)
+
+
+def shown_text(view: InterviewTurn, web: Mapping[str, Any]) -> str:
+    """The agent's side of a turn as the screen shows it (`web/src/setup/view.ts`
+    `questionOf`): its words, else the catalog hint of what it asked, else the "nothing
+    left" line."""
+    if view.state != "replied":
+        return NO_ANSWER_SHOWN
+    if view.fallback == CHAPTER_DONE:
+        return str(web["Setup"]["nothingLeft"])
+    if view.reply:
+        return view.reply
+    if view.asked:
+        return hint_of(view.asked, web)
+    return str(web["Setup"]["nothingLeft"])
+
+
+# --- one run of one scenario ----------------------------------------------------------
+
+
+class RubricJudge(Protocol):
+    """The hook of step 3's rubric judge (naturalness, follow-up relevance): Haiku
+    always, blind to the model and the scenario. `dialogue`: (owner, agent) as seen."""
+
+    async def calibrate(self) -> bool: ...
+
+    async def score(self, dialogue: Sequence[tuple[str, str]]) -> JudgeScore: ...
+
+
+@dataclass
+class RunResult:
+    scenario: str
+    run: int
+    retried: bool = False
+    # running, pass, fail (counted); error, stopped, provider_failure (not counted).
+    status: str = "running"
+    failure: str | None = None
+    played: list[PlayedTurn] = field(default_factory=list)
+    # ("owner" | "agent" | "move", text) in order, as the owner saw it.
+    lines: list[tuple[str, str]] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    checks: list[CheckResult] = field(default_factory=list)
+    unnecessary: tuple[int, int] = (0, 0)
+    always_on: Counter[str] = field(default_factory=Counter)
+
+    @property
+    def counted(self) -> bool:
+        return self.status in ("pass", "fail")
+
+    @property
+    def dialogue(self) -> list[tuple[str, str]]:
+        out: list[tuple[str, str]] = []
+        for kind, text in self.lines:
+            if kind == "owner":
+                out.append((text, ""))
+            elif kind == "agent" and out:
+                out[-1] = (out[-1][0], text)
+        return out
+
+
+@dataclass
+class Report:
+    model: str
+    cap: Decimal
+    cases_sha256: str
+    runs: int = RUNS
+    prompt_version: str = IE.PROMPT_VERSION
+    owner_approved_run: bool = False
+    status: str = "running"  # complete, incomplete, interrupted
+    results: list[RunResult] = field(default_factory=list)
+    real: Decimal = Decimal(0)
+    scores: dict[tuple[str, int], JudgeScore] = field(default_factory=dict)
+    calibrated: bool | None = None
+
+
+class Meter:
+    """Each call's record goes into the run as it ends, so Ctrl-C loses nothing paid."""
+
+    def __init__(self, report: Report, result: RunResult, position: int) -> None:
+        self.report, self.result, self.position = report, result, position
+
+    async def record(self, record: Any) -> None:
+        self.report.real += record.cost_usd
+        self.result.calls.append({**record.log_fields(), "turn": self.position})
+
+
+def user_text_of(request: LLMRequest) -> str:
+    parts: list[str] = []
+    for message in request.messages:
+        if message.role != "user":
+            continue
+        if isinstance(message.content, str):
+            parts.append(message.content)
+        else:
+            parts.extend(b.text for b in message.content if isinstance(b, TextBlock))
+    return "\n".join(parts)
+
+
+class Recorder:
+    """The port, unchanged, keeping each request's user message and purpose for one
+    turn (D5: what the model was given). Never written to a baseline or a file."""
+
+    def __init__(self, inner: SinkBinder, seen: list[Seen]) -> None:
+        self._inner, self.seen = inner, seen
+        self.capabilities = inner.capabilities
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        self.seen.append(Seen(request.purpose, user_text_of(request)))
+        return await self._inner.complete(request)
+
+    async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
+        self.seen.append(Seen(request.purpose, user_text_of(request)))
+        return await self._inner.stream(request, on_text)
+
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "Recorder":
+        return Recorder(self._inner.with_sinks(sinks), self.seen)
+
+
+def stop_code(view: InterviewTurn) -> str | None:
+    """The code that ended a turn for a reason that is not the model's words: a failure
+    of the turn, or a question that fell back for a provider reason. A refused question
+    (`RULE_FALLBACKS`) and a chapter with nothing left are the agent's own and are not
+    one."""
+    if view.failure_code is not None:
+        return view.failure_code
+    fallback = view.fallback
+    if fallback is None or fallback == CHAPTER_DONE or fallback in IE.RULE_FALLBACKS:
+        return None
+    return fallback
+
+
+def status_of_stop(code: str) -> str | None:
+    """`stopped` (the spend cap), `provider_failure` (retried once), `error`; None: the
+    agent's own failure (a refused, cut-off or invalid answer), which the checks
+    judge."""
+    if code == SPEND_CAP:
+        return "stopped"
+    if code in IE.RETRIED:
+        return "provider_failure"
+    if code in IE.COULD_NOT_RUN:
+        return "error"
+    return None
+
+
+async def attempt(
+    scenario: Scenario,
+    run: int,
+    report: Report,
+    factory: Any,
+    user: UserContext,
+    port: SinkBinder,
+    retried: bool = False,
+    web: Mapping[str, Any] | None = None,
+) -> RunResult:
+    """One run: a new salon of the throwaway account, seeded as the interview's cases
+    are, every owner message through `run_turn` unchanged, then the checks."""
+    web = load_web_strings() if web is None else web
+    result = RunResult(scenario.id, run, retried)
+    report.results.append(result)
+
+    def scope() -> Any:
+        return user_session_scope(factory, user)
+
+    async with scope() as session:
+        made = await create_business(
+            session,
+            user,
+            CreateBusinessRequest(
+                name=f"סלון בדיקה {scenario.id[:40]} {run}",
+                time_zone="Asia/Jerusalem",
+                category=Category.HAIR_SALON,
+            ),
+        )
+    async with scope() as session:
+        await IE._seed(session, made.id, scenario.setup)
+    chapter = Chapter(IE._chapter_of(scenario.setup))
+    position = 0
+    try:
+        for step in scenario.steps:
+            if step.move is not None:
+                async with scope() as session:
+                    await move_chapter(
+                        session,
+                        made.id,
+                        ChapterMove(from_chapter=chapter, to_chapter=step.move),
+                    )
+                chapter = step.move
+                result.lines.append(("move", step.move.value))
+                continue
+            assert step.text is not None
+            position += 1
+            seen: list[Seen] = []
+            view = await run_turn(
+                scope,
+                Recorder(port, seen),
+                made.id,
+                uuid.uuid4(),
+                step.text,
+                extra_sinks=[Meter(report, result, position)],
+            )
+            result.played.append(PlayedTurn(view, tuple(seen)))
+            result.lines.append(("owner", step.text))
+            result.lines.append(("agent", shown_text(view, web)))
+            code = stop_code(view)
+            ended = None if code is None else status_of_stop(code)
+            if ended is not None:
+                result.status, result.failure = ended, code
+                break
+    except AppError as refused:
+        result.status, result.failure = "error", refused.code.value
+    if result.status != "running":
+        return result
+    for check in scenario.checks:
+        outcome = evaluate(check, result.played)
+        label = None if outcome.passed else label_failure(check, result.played, outcome)
+        result.checks.append(
+            CheckResult(
+                scenario.id, run, check.id, check.dimension, outcome.passed, label
+            )
+        )
+    result.unnecessary = count_unnecessary(scenario, result.played)
+    result.always_on = always_on_counts(result.played)
+    result.status = "pass" if all(c.passed for c in result.checks) else "fail"
+    return result
+
+
+async def execute(
+    scenarios: Sequence[Scenario],
+    report: Report,
+    factory: Any,
+    user: UserContext,
+    port: SinkBinder,
+    rubric: RubricJudge | None = None,
+) -> None:
+    web = load_web_strings()
+    if rubric is not None:
+        report.calibrated = await rubric.calibrate()
+    for scenario in scenarios:
+        for run in range(1, report.runs + 1):
+            result = await attempt(scenario, run, report, factory, user, port, web=web)
+            if result.status == "provider_failure":
+                result = await attempt(
+                    scenario, run, report, factory, user, port, True, web
+                )
+                if result.status == "provider_failure":
+                    result.status = "error"
+            if result.status == "stopped":
+                report.status = "incomplete"
+                return
+            if rubric is not None and result.counted:
+                report.scores[(scenario.id, run)] = await rubric.score(result.dialogue)
+    final = final_runs(report.results)
+    errors = any(r.status == "error" for rs in final.values() for r in rs)
+    report.status = "incomplete" if errors else "complete"
+
+
+def final_runs(attempts: Sequence[RunResult]) -> dict[str, list[RunResult]]:
+    """The last attempt of each (scenario, run): a retried run replaces the first."""
+    last: dict[tuple[str, int], RunResult] = {}
+    for result in attempts:
+        last[(result.scenario, result.run)] = result
+    out: dict[str, list[RunResult]] = {}
+    for (scenario, _), result in last.items():
+        out.setdefault(scenario, []).append(result)
+    return out
+
+
+def counted_runs(report: Report) -> list[RunResult]:
+    """The runs the numbers are made of: complete plays only. A run the spend cap
+    stopped, or that could not run, is in none of them (never a model failure)."""
+    return [r for rs in final_runs(report.results).values() for r in rs if r.counted]
+
+
+# --- the numbers ----------------------------------------------------------------------
+
+
+def token_means(runs: Sequence[RunResult]) -> dict[str, dict[str, float]]:
+    """Mean tokens and calls per run, by purpose (the estimate's input)."""
+    sums: dict[str, Counter[str]] = {}
+    for r in runs:
+        for call in r.calls:
+            one = sums.setdefault(str(call["purpose"]), Counter())
+            one["calls"] += 1
+            one["input"] += int(call["input_tokens"])
+            one["cache_write"] += int(call["cache_creation_tokens"])
+            one["cache_read"] += int(call["cache_read_tokens"])
+            one["output"] += int(call["output_tokens"])
+    n = len(runs) or 1
+    return {
+        purpose: {k: round(v / n, 1) for k, v in sorted(c.items())}
+        for purpose, c in sorted(sums.items())
+    }
+
+
+def _pair(rate: Rate) -> list[int]:
+    return [rate.num, rate.den]
+
+
+def summary_of(report: Report) -> dict[str, Any]:
+    """What a baseline or a results file says about the run (no request body, no reply
+    text): per check passes and labels, the dimensions, the metrics, the tokens."""
+    counted = counted_runs(report)
+    flat = [c for r in counted for c in r.checks]
+    scenarios: dict[str, Any] = {}
+    for sid, runs in sorted(_by_scenario(counted).items()):
+        checks: dict[str, Any] = {}
+        for c in (c for r in runs for c in r.checks):
+            one = checks.setdefault(
+                c.check,
+                {"dimension": c.dimension, "passed": 0, "of": 0, "labels": Counter()},
+            )
+            one["of"] += 1
+            one["passed"] += int(c.passed)
+            if c.label:
+                one["labels"][c.label] += 1
+        for one in checks.values():
+            one["labels"] = dict(sorted(one["labels"].items()))
+        scenarios[sid] = {
+            "runs": len(runs),
+            "clean_runs": sum(r.status == "pass" for r in runs),
+            "checks": checks,
+        }
+    judged = [
+        report.scores[(r.scenario, r.run)]
+        for r in counted
+        if (r.scenario, r.run) in report.scores
+    ]
+    always: Counter[str] = Counter()
+    for r in counted:
+        always += r.always_on
+    return {
+        "model": report.model,
+        "prompt_version": report.prompt_version,
+        "cases_sha256": report.cases_sha256,
+        "runs": report.runs,
+        "status": report.status,
+        "cost_usd": str(report.real),
+        "owner_approved_run": report.owner_approved_run,
+        "judge_calibrated": report.calibrated,
+        "scenarios": scenarios,
+        "dimensions": {d: _pair(r) for d, r in by_dimension(flat).items()},
+        "metrics": {
+            "context_retention": _pair(context_retention(flat)),
+            "unnecessary_question_rate": _pair(
+                unnecessary_question_rate([r.unnecessary for r in counted])
+            ),
+            "owner_question_answered": _pair(owner_question_answered(flat)),
+            "follow_up_relevance": _pair(follow_up_relevance(judged)),
+            "naturalness_mean": naturalness_mean(judged),
+        },
+        "always_on": dict(sorted(always.items())),
+        "tokens": {
+            sid: token_means(runs)
+            for sid, runs in sorted(_by_scenario(counted).items())
+        },
+    }
+
+
+def _by_scenario(runs: Sequence[RunResult]) -> dict[str, list[RunResult]]:
+    out: dict[str, list[RunResult]] = {}
+    for r in sorted(runs, key=lambda x: (x.scenario, x.run)):
+        out.setdefault(r.scenario, []).append(r)
+    return out
+
+
+def write_baseline(report: Report, path: Path) -> None:
+    path.write_text(
+        json.dumps(summary_of(report), ensure_ascii=False, indent=2) + "\n", "utf-8"
+    )
+
+
+def write_results(report: Report, directory: Path) -> Path:
+    """The whole run, for people: every attempt with what the owner saw, the checks
+    and the calls. `eval-results/`, not committed. Never a request body."""
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    path = directory / f"conversation-{report.model}-{stamp}.json"
+    attempts = [
+        {
+            "scenario": r.scenario,
+            "run": r.run,
+            "retried": r.retried,
+            "status": r.status,
+            "failure": r.failure,
+            "checks": [
+                {"check": c.check, "passed": c.passed, "label": c.label}
+                for c in r.checks
+            ],
+            "lines": [{"kind": k, "text": t} for k, t in r.lines],
+            "turns": [t.view.model_dump(mode="json") for t in r.played],
+            "calls": r.calls,
+        }
+        for r in report.results
+    ]
+    data = {**summary_of(report), "attempts": attempts}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return path
+
+
+# --- the report -----------------------------------------------------------------------
+
+
+def _share(pair: Sequence[int]) -> str:
+    num, den = pair
+    return "-" if not den else f"{num}/{den} {num / den:.0%}"
+
+
+def _target_text(metric: str) -> str:
+    direction, wanted = TARGETS[metric]
+    sign = ">=" if direction == "min" else "<="
+    shown = f"{wanted}" if metric == "naturalness_mean" else f"{wanted:.0%}"
+    return f"target {sign} {shown}"
+
+
+def _met(metric: str, value: float | None) -> str:
+    met = target_met(metric, value)
+    return "" if met is None else ("  met" if met else "  NOT met")
+
+
+def show(report: Report, scenarios: Sequence[Scenario]) -> dict[str, Any]:
+    """Prints the report (criterion 1) and returns its summary."""
+    data = summary_of(report)
+    final = final_runs(report.results)
+    say(
+        f"\nModel {report.model}, prompts {report.prompt_version}, run {report.status}."
+    )
+    say("\nPer scenario (runs where every check passed) and its failed checks:")
+    for s in scenarios:
+        runs = final.get(s.id, [])
+        cost = sum((Decimal(c["cost_usd"]) for r in runs for c in r.calls), Decimal(0))
+        one = data["scenarios"].get(s.id)
+        clean = "not counted" if one is None else f"{one['clean_runs']}/{one['runs']}"
+        say(f"  {s.id:<40} {clean:>11}  ${cost:.4f}")
+        for r in runs:
+            if not r.counted:
+                note = (
+                    "stopped by the spend cap (left out of every number)"
+                    if r.status == "stopped"
+                    else f"{r.status} {r.failure or ''} (left out of every number)"
+                )
+                say(f"      run {r.run}: {note}")
+        for cid, check in (one or {}).get("checks", {}).items():
+            if check["passed"] < check["of"]:
+                labels = ", ".join(f"{k} {v}" for k, v in check["labels"].items())
+                say(
+                    f"      {check['dimension']:<14} {cid}  "
+                    f"{check['passed']}/{check['of']}  {labels}"
+                )
+    say("\nPer dimension (checks passed):")
+    for dimension, pair in data["dimensions"].items():
+        say(f"  {dimension:<16} {_share(pair)}")
+    say("\nMeasures, beside the owner's targets (they never fail a run):")
+    m = data["metrics"]
+    for name, key, metric in (
+        ("context retention", "context_retention", "context_retention"),
+        (
+            "unnecessary questions",
+            "unnecessary_question_rate",
+            "unnecessary_question_rate",
+        ),
+        ("owner question answered", "owner_question_answered", None),
+        ("follow-up relevance", "follow_up_relevance", "follow_up_relevance"),
+    ):
+        pair = m[key]
+        value = None if not pair[1] else pair[0] / pair[1]
+        target = "" if metric is None else f"   {_target_text(metric)}"
+        text = _share(pair) if pair[1] else "not judged (rubric judge: step 3)"
+        say(f"  {name:<24} {text:<28}{target}{_met(metric or '', value)}")
+    mean = m["naturalness_mean"]
+    say(
+        f"  {'naturalness (judge)':<24} "
+        f"{'not judged (rubric judge: step 3)' if mean is None else f'{mean:.2f}':<28}"
+        f"   {_target_text('naturalness_mean')}{_met('naturalness_mean', mean)}"
+    )
+    say(f"  judge calibration        {_calibration_text(report.calibrated)}")
+    labels_all: Counter[str] = Counter()
+    for one in data["scenarios"].values():
+        for check in one["checks"].values():
+            labels_all.update(check["labels"])
+    say(
+        "\nLabels of the failed checks: "
+        + (", ".join(f"{k} {v}" for k, v in sorted(labels_all.items())) or "none")
+    )
+    say(
+        "Always checked, shown and failing nothing here: "
+        + (", ".join(f"{k} {v}" for k, v in data["always_on"].items()) or "none")
+    )
+    say("\nCost and tokens per purpose (all runs, retries included):")
+    per_purpose: dict[str, Counter[str]] = {}
+    for r in report.results:
+        for call in r.calls:
+            c = per_purpose.setdefault(str(call["purpose"]), Counter())
+            c["calls"] += 1
+            c["input"] += int(call["input_tokens"])
+            c["cache_write"] += int(call["cache_creation_tokens"])
+            c["cache_read"] += int(call["cache_read_tokens"])
+            c["output"] += int(call["output_tokens"])
+    for purpose, c in sorted(per_purpose.items()):
+        usd = sum(
+            (
+                Decimal(call["cost_usd"])
+                for r in report.results
+                for call in r.calls
+                if call["purpose"] == purpose
+            ),
+            Decimal(0),
+        )
+        say(
+            f"  {purpose:<18} calls {c['calls']:>4}  in {c['input']:>7}  "
+            f"cache write {c['cache_write']:>7}  cache read {c['cache_read']:>8}  "
+            f"out {c['output']:>6}  ${usd:.4f}"
+        )
+    say(f"\nCost: ${report.real:.4f} of the ${report.cap} cap.")
+    say(f"\n{PROVES}")
+    return data
+
+
+def _calibration_text(calibrated: bool | None) -> str:
+    if calibrated is None:
+        return "not run (rubric judge: step 3)"
+    return "ok" if calibrated else "judge uncalibrated"
+
+
+# --- the blind export (the owner's rating of naturalness) -----------------------------
+
+
+@dataclass(frozen=True)
+class Exported:
+    model: str
+    scenario: str
+    run: int
+    lines: Sequence[tuple[str, str]]
+
+
+def export_items(report: Report) -> list[Exported]:
+    """Run 1 of each scenario this run played completely."""
+    return [
+        Exported(report.model, r.scenario, r.run, tuple(r.lines))
+        for r in counted_runs(report)
+        if r.run == 1
+    ]
+
+
+def _markdown(item: Exported, web: Mapping[str, Any]) -> str:
+    chapters = web["Setup"]["chapters"]["name"]
+    out = ["# שיחה עם סוכן ההקמה", ""]
+    for kind, text in item.lines:
+        if kind == "owner":
+            out += [f"**בעל/ת העסק:** {text}", ""]
+        elif kind == "agent":
+            out += [f"**סוכן ההקמה:** {text}", ""]
+        else:
+            out += [f"*ממשיכים לשלב: {chapters.get(text, text)}*", ""]
+    return "\n".join(out)
+
+
+def export_blind(
+    items: Sequence[Exported],
+    directory: Path,
+    *,
+    new_id: Callable[[], str] = lambda: secrets.token_hex(4),
+    shuffle: Callable[[list[Any]], None] | None = None,
+    web: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Writes `transcripts/<id>.md` for each (model, scenario) not exported yet, a
+    `ratings.csv` (id, naturalness 1 to 5, note) and `key.json` (id to model, scenario,
+    run): the key is the only file that names either. A transcript already there, and
+    its rating, is never overwritten. Returns the new ids."""
+    web = load_web_strings() if web is None else web
+    shuffle = shuffle or random.SystemRandom().shuffle
+    transcripts = directory / "transcripts"
+    transcripts.mkdir(parents=True, exist_ok=True)
+    key_path, ratings_path = directory / "key.json", directory / "ratings.csv"
+    key: dict[str, dict[str, Any]] = (
+        json.loads(key_path.read_text(encoding="utf-8")) if key_path.exists() else {}
+    )
+    have = {(v["model"], v["scenario"]) for v in key.values()}
+    rows: list[list[str]] = []
+    if ratings_path.exists():
+        rows = list(csv.reader(io.StringIO(ratings_path.read_text(encoding="utf-8"))))[
+            1:
+        ]
+    fresh: list[str] = []
+    for item in items:
+        if (item.model, item.scenario) in have:
+            continue
+        while (one := new_id()) in key:
+            pass
+        key[one] = {"model": item.model, "scenario": item.scenario, "run": item.run}
+        (transcripts / f"{one}.md").write_text(_markdown(item, web), encoding="utf-8")
+        have.add((item.model, item.scenario))
+        fresh.append(one)
+    rated = [r for r in rows if len(r) > 1 and r[1].strip()]
+    waiting = [r for r in rows if r not in rated] + [[i, "", ""] for i in fresh]
+    shuffle(waiting)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["id", "naturalness", "note"])
+    writer.writerows([*rated, *waiting])
+    ratings_path.write_text(buffer.getvalue(), encoding="utf-8")
+    key_path.write_text(
+        json.dumps(key, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return fresh
+
+
+# --- the labels across models ---------------------------------------------------------
+
+
+def pass_pairs(summary: Mapping[str, Any]) -> dict[str, tuple[int, int]]:
+    """`scenario/check` -> (runs passed, runs) from a baseline or results file."""
+    return {
+        f"{sid}/{cid}": (int(c["passed"]), int(c["of"]))
+        for sid, one in summary["scenarios"].items()
+        for cid, c in one["checks"].items()
+    }
+
+
+def cross_labels(
+    haiku: Mapping[str, Any], larger: Mapping[str, Mapping[str, Any]]
+) -> dict[str, str | None]:
+    """D5's labels per check Haiku and at least one larger model played."""
+    base = pass_pairs(haiku)
+    others = {m: pass_pairs(s) for m, s in larger.items()}
+    out: dict[str, str | None] = {}
+    for key, pair in base.items():
+        played = {m: p[key] for m, p in others.items() if key in p}
+        if played:
+            out[key] = cross_model_label(pair, played)
+    return out
+
+
+def print_cross(
+    haiku: Mapping[str, Any],
+    larger: Mapping[str, Mapping[str, Any]],
+    out: Callable[[str], None] = say,
+) -> None:
+    """The per-model summary, then the cross-model labels."""
+    out("\nPer model (checks passed, whole runs, cost):")
+    for model, s in {haiku["model"]: haiku, **larger}.items():
+        flat = [c for one in s["scenarios"].values() for c in one["checks"].values()]
+        passed, total = sum(c["passed"] for c in flat), sum(c["of"] for c in flat)
+        clean = sum(one["clean_runs"] for one in s["scenarios"].values())
+        runs = sum(one["runs"] for one in s["scenarios"].values())
+        m = s["metrics"]
+        out(
+            f"  {model:<20} checks {_share([passed, total])}  "
+            f"clean runs {clean}/{runs}  "
+            f"retention {_share(m['context_retention'])}  "
+            f"${Decimal(s['cost_usd']):.4f}"
+        )
+    labels = cross_labels(haiku, larger)
+    counted = Counter(v for v in labels.values() if v is not None)
+    out(
+        f"\nLabels across models ({len(labels)} checks played by Haiku and a larger "
+        f"model): model {counted[LABEL_MODEL]}, "
+        f"{LABEL_ARCHITECTURE_OR_PROMPT} {counted[LABEL_ARCHITECTURE_OR_PROMPT]}, "
+        f"neither {sum(v is None for v in labels.values())}."
+    )
+    for key, label in sorted(labels.items()):
+        if label is not None:
+            out(f"  {key}: {label}")
+
+
+def compare_command(
+    opts: Options,
+    baseline_path: Path = BASELINE_FILE,
+    *,
+    say: Callable[[str], None] = say,
+) -> int:
+    """`--compare FILE...`: results files of larger-model runs against the Haiku
+    baseline (or a Haiku results file among them). No call, no key, no stack."""
+    try:
+        files = [json.loads(Path(f).read_text(encoding="utf-8")) for f in opts.compare]
+        haiku = next(
+            (f for f in reversed(files) if f.get("model") == CONVERSATION_MODEL), None
+        )
+        if haiku is None:
+            if not baseline_path.exists():
+                raise EvalError(
+                    "no Haiku run to compare with: no baseline yet and none among the "
+                    "files."
+                )
+            haiku = json.loads(baseline_path.read_text(encoding="utf-8"))
+        larger = {
+            f["model"]: f
+            for f in files
+            if f.get("model") in LARGER_MODELS and "scenarios" in f
+        }
+        if not larger:
+            raise EvalError("none of the files is a run of Sonnet or Opus.")
+    except (OSError, ValueError, KeyError) as problem:
+        say(f"Stopped before any call: could not read a results file ({problem}).")
+        return 2
+    except EvalError as problem:
+        say(f"Stopped before any call: {problem}")
+        return 2
+    print_cross(haiku, larger, say)
+    return 0
+
+
+# --- the estimate of a comparison run -------------------------------------------------
+
+FORMULA = (
+    "cost(M) = runs x sum over scenarios and purposes of (input x p_in + cache_write x "
+    "p_cw + cache_read x p_cr + F x output x p_out) / 10^6, from the baseline's mean "
+    "tokens per scenario and purpose and M's published prices; F = 3 for Sonnet and "
+    "Opus (they think more by default than Haiku); + the Haiku judge per transcript "
+    "and two calibration transcripts per command; + one call's reservation per run "
+    "(the budget refuses a call it cannot reserve for)."
+)
+
+
+@dataclass(frozen=True)
+class Group:
+    """One command of a split: its scenarios, its estimated total, and whether that is
+    within the share of the cap a command is packed to."""
+
+    scenarios: tuple[str, ...]
+    total: Decimal
+    fits: bool
+
+
+def split_for_cap(
+    costs: Mapping[str, Decimal],
+    fixed: Decimal,
+    cap: Decimal,
+    fill: Decimal = SPLIT_FILL,
+) -> list[Group]:
+    """Scenarios, in order, into commands that each cost at most `fill` x `cap` with
+    the `fixed` cost every command has. A scenario that cannot fit alone is a command
+    of its own, marked as not fitting."""
+    limit = cap * fill
+    groups: list[list[str]] = []
+    for sid in costs:
+        if groups and (
+            sum((costs[s] for s in groups[-1]), Decimal(0)) + costs[sid] + fixed
+            <= limit
+        ):
+            groups[-1].append(sid)
+        else:
+            groups.append([sid])
+    out: list[Group] = []
+    for names in groups:
+        total = sum((costs[s] for s in names), Decimal(0)) + fixed
+        out.append(Group(tuple(names), total, total <= limit))
+    return out
+
+
+def judge_usd_per_transcript() -> Decimal:
+    rates = PRICES[CONVERSATION_MODEL].standard
+    return (
+        JUDGE_INPUT_TOKENS * rates.input + JUDGE_OUTPUT_TOKENS * rates.output
+    ) / Decimal(1_000_000)
+
+
+def _variable(estimate: Estimate) -> Decimal:
+    return estimate.model + estimate.judge
+
+
+def _headroom(
+    model: str, tokens: Mapping[str, Mapping[str, Mapping[str, float]]]
+) -> Decimal:
+    """One call's reservation on `model`: the larger of the two requests' `max_tokens`
+    at the model's output price and the input bound (bytes, more than tokens) of the
+    biggest call the baseline saw."""
+    biggest = 0.0
+    for per_purpose in tokens.values():
+        for mean in per_purpose.values():
+            calls = mean.get("calls") or 1
+            prompt = mean.get("input", 0) + mean.get("cache_write", 0)
+            prompt += mean.get("cache_read", 0)
+            biggest = max(biggest, prompt / calls)
+    bound = INPUT_OVERHEAD_TOKENS + int(biggest * BYTES_PER_TOKEN_BOUND)
+    with larger_models_priced():
+        return reservation_usd(model, max(EXTRACT_MAX_TOKENS, ASK_MAX_TOKENS), bound)
+
+
+def estimate_command(
+    opts: Options,
+    baseline_path: Path = BASELINE_FILE,
+    cases_path: Path = CASES_FILE,
+    *,
+    say: Callable[[str], None] = say,
+    cap: Decimal = MAX_BUDGET,
+) -> int:
+    """`--estimate`: prints the cost of a comparison run. Makes no call and reads no
+    key, budget or stack. 0 printed, 2 when it cannot be computed."""
+    try:
+        if not baseline_path.exists():
+            raise EvalError(
+                "there is no baseline yet, so there are no measured tokens to price: "
+                'run the Haiku baseline first (make eval EVAL_ARGS="--set '
+                'conversation --write-baseline").'
+            )
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        tokens: Mapping[str, Mapping[str, Mapping[str, float]]] = baseline["tokens"]
+        scenarios = choose(load_scenarios(cases_path), opts)
+        name = opts.subset or (DEFAULT_SUBSET if not opts.case else "chosen")
+        if not opts.case and opts.subset is None:
+            scenarios = choose(
+                load_scenarios(cases_path), Options(subset=DEFAULT_SUBSET)
+            )
+        ids = [s.id for s in scenarios]
+        models = [opts.model] if opts.model else list(LARGER_MODELS)
+        say(
+            "Estimate of a comparison run. No call is made, and no key, budget or "
+            "stack is needed."
+        )
+        say(f"Formula: {FORMULA}")
+        say(
+            f"Baseline {baseline_path.name}: {baseline['model']}, prompts "
+            f"{baseline['prompt_version']}, {baseline['runs']} runs."
+        )
+        turns = sum(len(s.owner_texts) for s in scenarios)
+        say(f"Subset {name}: {len(ids)} scenarios, {turns} owner turns.")
+        judge = judge_usd_per_transcript()
+        calibration = CALIBRATION_TRANSCRIPTS * judge
+        chosen_runs = opts.runs or 1
+        for model in models:
+            prices = {**PRICES, **LARGER_MODEL_PRICES}[model]
+            rates = prices.standard
+            say(
+                f"\n{model} (per million tokens: input ${rates.input}, cache write "
+                f"${rates.cache_write}, cache read ${rates.cache_read}, output "
+                f"${rates.output}):"
+            )
+            headroom = _headroom(model, tokens)
+            for runs in (1, 2, 3):
+                one = estimate_cost(
+                    tokens,
+                    price=prices,
+                    scenarios=ids,
+                    runs=runs,
+                    output_factor=output_factor(model),
+                    judge_usd_per_transcript=judge,
+                    headroom_usd_per_run=headroom,
+                )
+                say(
+                    f"  {runs} run{'s' if runs > 1 else ' '}: model ${one.model:.4f} "
+                    f"+ judge ${one.judge + calibration:.4f} + headroom "
+                    f"${one.headroom:.4f} = total ${one.total + calibration:.4f}"
+                )
+            costs = {
+                sid: _variable(
+                    estimate_cost(
+                        tokens,
+                        price=prices,
+                        scenarios=[sid],
+                        runs=chosen_runs,
+                        output_factor=output_factor(model),
+                        judge_usd_per_transcript=judge,
+                    )
+                )
+                for sid in ids
+            }
+            groups = split_for_cap(costs, headroom * chosen_runs + calibration, cap)
+            say(
+                f"  Split into commands of at most ${cap * SPLIT_FILL:.2f} each "
+                f"(the cap is ${cap}; the estimate is rough), {chosen_runs} "
+                f"run{'s' if chosen_runs > 1 else ''} of each scenario:"
+            )
+            for number, group in enumerate(groups, start=1):
+                cases = " ".join(f"--case {sid}" for sid in group.scenarios)
+                warn = "" if group.fits else "  (may not fit: use fewer --runs)"
+                say(f"    {number}. total ${group.total:.4f}{warn}")
+                say(
+                    f'       make eval EVAL_BUDGET_USD={cap} EVAL_ARGS="--set '
+                    f"conversation --model {model} --owner-approved-run --runs "
+                    f'{chosen_runs} --export {cases}"'
+                )
+            together = sum((g.total for g in groups), Decimal(0))
+            say(f"  All commands together: ${together:.4f}")
+        files = " ".join(f"eval-results/conversation-{m}-*.json" for m in models)
+        say(
+            "\nRun them only with the owner's yes. Then compare: make eval "
+            f'EVAL_ARGS="--set conversation --compare {files}"'
+        )
+    except EvalError as problem:
+        say(f"Stopped before any call: {problem}")
+        return 2
+    except (KeyError, ValueError, TypeError):
+        say("Stopped before any call: the baseline file is not one this reads.")
+        return 2
+    return 0
+
+
+# --- the run --------------------------------------------------------------------------
+
+
+async def run_all(
+    settings: Settings,
+    scenarios: Sequence[Scenario],
+    report: Report,
+    port: SinkBinder,
+    results_dir: Path,
+    throwaway: Callable[[Settings], Any],
+    rubric: RubricJudge | None = None,
+) -> None:
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        await IE.check_tables(factory)
+        async with throwaway(settings) as user:
+            try:
+                await execute(scenarios, report, factory, user, port, rubric)
+            finally:
+                if report.status == "running":
+                    report.status = "interrupted"
+                say(f"Results: {write_results(report, results_dir)}")
+    finally:
+        await engine.dispose()
+
+
+def main(
+    chosen: Sequence[Scenario],
+    *,
+    settings: Settings,
+    cap: Decimal,
+    model: str,
+    make_port: Callable[[Budget, str], SinkBinder],
+    throwaway: Callable[[Settings], Any],
+    runs: int,
+    write_new_baseline: bool,
+    owner_approved_run: bool,
+    results_dir: Path,
+    cases_path: Path = CASES_FILE,
+    baseline_path: Path = BASELINE_FILE,
+    export_dir: Path | None = None,
+    rubric: RubricJudge | None = None,
+) -> int:
+    """0: complete. 1: incomplete or broken (an error, a spend-cap stop, Ctrl-C). The
+    caller (`run_evals`) has refused what must not start (2). Never a check's result:
+    the targets are printed, nothing here gates (D7)."""
+    report = Report(
+        model=model,
+        cap=cap,
+        cases_sha256=scenarios_sha256(cases_path),
+        runs=runs,
+        owner_approved_run=owner_approved_run,
+    )
+    try:
+        with contextlib.ExitStack() as prices:
+            if model != CONVERSATION_MODEL:
+                prices.enter_context(larger_models_priced())
+            port = make_port(Budget(cap), model)
+            asyncio.run(
+                run_all(settings, chosen, report, port, results_dir, throwaway, rubric)
+            )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        say("\nStopped.")
+        return 1
+    except (EvalError, IE.EvalError) as problem:
+        say(f"\n{problem}")
+        return 1
+    except Exception as error:  # noqa: BLE001 - the last net: the class name only
+        say(f"\nSomething went wrong ({type(error).__name__}).")
+        return 1
+    data = show(report, chosen)
+    complete = report.status == "complete"
+    if model == CONVERSATION_MODEL:
+        _against_baseline(data, baseline_path)
+    elif baseline_path.exists():
+        base = json.loads(baseline_path.read_text(encoding="utf-8"))
+        print_cross(base, {model: data})
+    if write_new_baseline:
+        if complete:
+            write_baseline(report, baseline_path)
+            say(f"\nBaseline written: {baseline_path.name}")
+        else:
+            say("\nBaseline not written: the run was not complete.")
+    if export_dir is not None:
+        fresh = export_blind(export_items(report), export_dir)
+        say(f"\nBlind transcripts written: {len(fresh)} (in {export_dir.name}).")
+    return 0 if complete else 1
+
+
+def _against_baseline(data: Mapping[str, Any], path: Path) -> None:
+    """How a Haiku run differs from the baseline, in whole runs per scenario."""
+    if not path.exists():
+        say("\nNo baseline yet.")
+        return
+    old = json.loads(path.read_text(encoding="utf-8"))
+    say(f"\nCompared with the baseline (prompts {old['prompt_version']}):")
+    if old.get("cases_sha256") != data["cases_sha256"]:
+        say("  The scenarios changed since the baseline: a difference may be them.")
+    for sid, now in data["scenarios"].items():
+        was = old["scenarios"].get(sid)
+        if was is not None and (was["clean_runs"] != now["clean_runs"]):
+            before = f"{was['clean_runs']}/{was['runs']}"
+            say(f"  {sid}: {before} -> {now['clean_runs']}/{now['runs']}")

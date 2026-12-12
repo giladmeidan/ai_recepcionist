@@ -10,6 +10,7 @@ does
 is the paid run's."""
 
 import importlib
+import re
 import sys
 import uuid
 from decimal import Decimal
@@ -659,3 +660,368 @@ def test_the_larger_prices_are_the_published_ones() -> None:
         Decimal(20),
     )
     assert budget_module.LARGER_MODEL_PRICES[SONNET].long_prompt is None
+
+
+# --- the flags and their refusals (criterion 3, the part that needs no run) -----------
+
+
+def opts(CE: Any, **fields: Any) -> Any:
+    return CE.Options(**fields)
+
+
+@pytest.mark.parametrize(
+    ("set_name", "fields", "words"),
+    [
+        ("conversation", {"model": SONNET}, "--owner-approved-run"),
+        ("conversation", {"model": OPUS}, "--owner-approved-run"),
+        ("conversation", {"owner_approved_run": True}, "--model"),
+        ("conversation", {"owner_approved_run": True, "model": HAIKU}, "--model"),
+        (
+            "conversation",
+            {"model": "claude-fable-5-2", "owner_approved_run": True},
+            "not",
+        ),
+        ("conversation", {"model": "gpt-9", "owner_approved_run": True}, "not"),
+        (
+            "conversation",
+            {"model": SONNET, "owner_approved_run": True, "write_baseline": True},
+            "--write-baseline",
+        ),
+        ("conversation", {"write_baseline": True, "case": ("a",)}, "--write-baseline"),
+        ("conversation", {"write_baseline": True, "runs": 1}, "--write-baseline"),
+        (
+            "conversation",
+            {"write_baseline": True, "subset": "comparison-6"},
+            "--write-baseline",
+        ),
+        ("conversation", {"runs": 0}, "--runs"),
+        ("conversation", {"runs": 4}, "--runs"),
+        ("conversation", {"subset": "nope"}, "--subset"),
+        ("conversation", {"subset": "all", "case": ("a",)}, "--subset"),
+        ("conversation", {"estimate": True, "write_baseline": True}, "--estimate"),
+        ("conversation", {"estimate": True, "export": True}, "--estimate"),
+        ("conversation", {"estimate": True, "compare": ("f.json",)}, "--estimate"),
+        ("conversation", {"compare": ("f.json",), "model": SONNET}, "--compare"),
+        ("conversation", {"compare": ("f.json",), "case": ("a",)}, "--compare"),
+        ("receptionist", {"model": SONNET, "owner_approved_run": True}, "--model"),
+        ("interview", {"model": SONNET}, "--model"),
+        ("all", {"model": SONNET, "owner_approved_run": True}, "--model"),
+        ("all", {"owner_approved_run": True}, "--owner-approved-run"),
+        ("whatsapp", {"estimate": True}, "--estimate"),
+        ("interview", {"runs": 1}, "--runs"),
+        ("interview", {"export": True}, "--export"),
+    ],
+)
+def test_a_flag_that_must_not_start_a_run_is_refused_in_plain_words(
+    CE: Any, set_name: str, fields: dict[str, Any], words: str
+) -> None:
+    reason = CE.flag_refusal(opts(CE, **fields), set_name)
+    assert reason is not None and words in reason
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"case": ("a", "b")},
+        {"model": HAIKU},
+        {"model": SONNET, "owner_approved_run": True, "runs": 1, "export": True},
+        {"model": OPUS, "owner_approved_run": True, "subset": "comparison-6"},
+        {"write_baseline": True},
+        {"write_baseline": True, "runs": 3},
+        {"estimate": True},
+        {"estimate": True, "model": SONNET, "runs": 2, "subset": "all"},
+        {"compare": ("a.json", "b.json")},
+    ],
+)
+def test_the_flags_of_a_legitimate_run_are_not_refused(
+    CE: Any, fields: dict[str, Any]
+) -> None:
+    assert CE.flag_refusal(opts(CE, **fields), "conversation") is None
+
+
+def test_no_flag_of_the_set_means_nothing_to_other_sets(CE: Any) -> None:
+    assert CE.flag_refusal(opts(CE), "receptionist") is None
+    assert CE.flag_refusal(opts(CE, write_baseline=True), "all") is None
+
+
+# --- the blind export (criterion 6) ---------------------------------------------------
+
+
+def lines_of(owner: str, agent: str) -> list[tuple[str, str]]:
+    return [("owner", owner), ("agent", agent), ("move", "hours")]
+
+
+def test_the_catalog_hint_is_what_a_code_fallback_shows_the_owner(CE: Any) -> None:
+    web = CE.load_web_strings()
+    asked = [r for r in CE._askable_ids()]
+    assert len(asked) > 20
+    for requirement in asked:
+        assert CE.hint_of(requirement, web), requirement
+    assert CE.hint_of("location.city", web) == "באיזו עיר נמצא העסק?"
+    with pytest.raises(CE.EvalError, match="no hint"):
+        CE.hint_of("location.nothing", web)
+
+
+def test_what_the_owner_saw_is_the_reply_the_hint_or_the_nothing_left_text(
+    CE: Any,
+) -> None:
+    web = CE.load_web_strings()
+
+    def view(**fields: Any) -> InterviewTurn:
+        base: dict[str, Any] = {"turn": 1, "owner_text": "x", "state": "replied"}
+        return InterviewTurn(**{**base, **fields})
+
+    assert CE.shown_text(view(reply="מה הטלפון?", asked="location.phone"), web) == (
+        "מה הטלפון?"
+    )
+    assert CE.shown_text(
+        view(asked="location.city", fallback="two_questions"), web
+    ) == ("באיזו עיר נמצא העסק?")
+    done = CE.shown_text(view(fallback="chapter_done"), web)
+    assert done == web["Setup"]["nothingLeft"]
+    failed = CE.shown_text(view(state="failed", failure_code="model_error"), web)
+    assert failed == CE.NO_ANSWER_SHOWN
+
+
+def _items(CE: Any) -> list[Any]:
+    return [
+        CE.Exported(
+            HAIKU, "memory-hedge-resolved", 1, lines_of("שלום", "היי, מה עוד?")
+        ),
+        CE.Exported(HAIKU, "correct-prices", 1, lines_of("מחיר", "כמה זמן?")),
+        CE.Exported(SONNET, "memory-hedge-resolved", 1, lines_of("שלום", "מה שלומך?")),
+    ]
+
+
+def _all_text(directory: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(directory)): p.read_text(encoding="utf-8")
+        for p in directory.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_the_export_is_blind_and_only_the_key_names_a_model_or_a_scenario(
+    CE: Any, tmp_path: Path
+) -> None:
+    written = CE.export_blind(_items(CE), tmp_path)
+    assert len(written) == 3
+    files = _all_text(tmp_path)
+    transcripts = {n: t for n, t in files.items() if n.startswith("transcripts/")}
+    assert len(transcripts) == 3
+    key = yaml.safe_load(files["key.json"])
+    assert sorted(f"transcripts/{i}.md" for i in key) == sorted(transcripts)
+    assert {(v["model"], v["scenario"], v["run"]) for v in key.values()} == {
+        (HAIKU, "memory-hedge-resolved", 1),
+        (HAIKU, "correct-prices", 1),
+        (SONNET, "memory-hedge-resolved", 1),
+    }
+    forbidden = [HAIKU, SONNET, OPUS, "haiku", "sonnet", "opus", "claude"]
+    forbidden += ["memory-hedge-resolved", "correct-prices", "memory", "hedge"]
+    for name, text in files.items():
+        if name == "key.json":
+            continue
+        for word in forbidden:
+            assert word not in text.lower(), (name, word)
+    # what the owner saw is in it, in order, a move too
+    for text in transcripts.values():
+        assert text.index("**בעל/ת העסק:**") < text.index("**סוכן ההקמה:**")
+        assert text.index("**סוכן ההקמה:**") < text.index("ממשיכים לשלב: שעות פתיחה")
+    # ratings: one row per id, blank, ids as the files
+    rows = files["ratings.csv"].splitlines()
+    assert rows[0] == "id,naturalness,note"
+    assert sorted(r.split(",")[0] for r in rows[1:]) == sorted(key)
+    assert all(r.endswith(",,") for r in rows[1:])
+
+
+def test_the_ids_are_random_and_their_order_is_shuffled(
+    CE: Any, tmp_path: Path
+) -> None:
+    ids = iter(["aaaa0001", "aaaa0002", "aaaa0003"])
+    seen: list[list[str]] = []
+
+    def shuffle(rows: list[Any]) -> None:
+        rows.reverse()
+        seen.append([r[0] for r in rows])
+
+    CE.export_blind(_items(CE), tmp_path, new_id=lambda: next(ids), shuffle=shuffle)
+    assert seen and seen[-1][0] == "aaaa0003"
+    rows = (tmp_path / "ratings.csv").read_text(encoding="utf-8").splitlines()[1:]
+    assert [r.split(",")[0] for r in rows] == ["aaaa0003", "aaaa0002", "aaaa0001"]
+    # the real generator gives ids that say nothing
+    CE.export_blind(
+        [CE.Exported(OPUS, "correct-prices", 1, lines_of("א", "ב"))], tmp_path
+    )
+    key = yaml.safe_load((tmp_path / "key.json").read_text(encoding="utf-8"))
+    (new,) = [i for i in key if i not in ("aaaa0001", "aaaa0002", "aaaa0003")]
+    assert re.fullmatch(r"[0-9a-f]{8}", new)
+
+
+def test_a_second_export_adds_and_never_overwrites_a_rated_transcript(
+    CE: Any, tmp_path: Path
+) -> None:
+    CE.export_blind(_items(CE)[:2], tmp_path)
+    ratings = tmp_path / "ratings.csv"
+    first = ratings.read_text(encoding="utf-8").splitlines()
+    rated = first[1].split(",")[0]
+    first[1] = f"{rated},4,טבעי"
+    ratings.write_text("\n".join(first) + "\n", encoding="utf-8")
+    again = CE.export_blind(_items(CE), tmp_path)  # the first two are already there
+    assert len(again) == 1
+    rows = ratings.read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 4 and rows[1] == f"{rated},4,טבעי"
+    key = yaml.safe_load((tmp_path / "key.json").read_text(encoding="utf-8"))
+    assert len(key) == 3
+
+
+# --- the estimate, printed (criterion 7) ----------------------------------------------
+
+
+BASELINE_TOKENS = {
+    sid: {
+        "interview_extract": {
+            "calls": 6,
+            "input": 1000,
+            "cache_write": 0,
+            "cache_read": 6000,
+            "output": 600,
+        },
+        "interview_ask": {
+            "calls": 6,
+            "input": 800,
+            "cache_write": 0,
+            "cache_read": 4000,
+            "output": 300,
+        },
+    }
+    for sid in (
+        "memory-hedge-resolved",
+        "correct-prices",
+        "owner-asks-policies",
+        "declined-email-not-asked-again",
+        "natural-session",
+        "friday-hours-deferred",
+    )
+}
+
+
+def baseline_file(tmp_path: Path, tokens: dict[str, Any] | None = None) -> Path:
+    import json
+
+    path = tmp_path / "conversation.baseline.json"
+    path.write_text(
+        json.dumps(
+            {
+                "model": HAIKU,
+                "prompt_version": "p",
+                "runs": 3,
+                "tokens": BASELINE_TOKENS if tokens is None else tokens,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_the_default_subset_has_six_scenarios_that_cover_every_dimension(
+    CE: Any,
+) -> None:
+    named = CE.SUBSETS[CE.DEFAULT_SUBSET]
+    scenarios = {s.id: s for s in CE.load_scenarios()}
+    assert len(named) == 6 and set(named) <= set(scenarios)
+    covered = set().union(*(scenarios[i].dimensions for i in named))
+    assert covered == set(CE.DIMENSIONS)
+    assert set(CE.SUBSETS["all"]) == set(scenarios)
+
+
+def test_the_estimate_prints_the_formula_each_model_and_the_total(
+    CE: Any, tmp_path: Path
+) -> None:
+    out: list[str] = []
+    code = CE.estimate_command(
+        opts(CE, estimate=True),
+        baseline_file(tmp_path),
+        say=out.append,
+    )
+    text = "\n".join(out)
+    assert code == 0
+    assert "no call is made" in text.lower() and "formula" in text.lower()
+    for model in (SONNET, OPUS):
+        assert model in text
+    assert CE.DEFAULT_SUBSET in text and "6 scenarios" in text
+    # by hand for Sonnet, one run of one scenario: extract 1000*2 + 6000*0.1 + 3*600*10
+    # = 2000 + 600 + 18000 = 20600; ask 800*2 + 4000*0.1 + 3*300*10 = 11000
+    per_scenario = Decimal(20600 + 11000) / 1_000_000
+    model_cost = 6 * per_scenario
+    assert f"model ${model_cost:.4f}" in text
+    # a total line per model, and a split into commands that fit
+    assert text.count("total $") >= 2
+    assert "make eval" in text and "--owner-approved-run" in text and "--case" in text
+
+
+def test_the_estimate_says_so_when_there_is_no_baseline_yet(
+    CE: Any, tmp_path: Path
+) -> None:
+    out: list[str] = []
+    code = CE.estimate_command(
+        opts(CE, estimate=True), tmp_path / "nothing.json", say=out.append
+    )
+    assert code == 2
+    assert "baseline" in "\n".join(out) and "Haiku" in "\n".join(out)
+    out.clear()
+    code = CE.estimate_command(
+        opts(CE, estimate=True), baseline_file(tmp_path, {"other": {}}), say=out.append
+    )
+    assert code == 2 and "no tokens for scenario" in "\n".join(out)
+
+
+def test_the_split_puts_scenarios_in_commands_that_each_fit_the_cap(CE: Any) -> None:
+    costs = {
+        "a": Decimal("0.40"),
+        "b": Decimal("0.40"),
+        "c": Decimal("0.30"),
+        "d": Decimal("0.90"),
+    }
+    fixed = Decimal("0.05")
+    cap = Decimal("1.00")
+    groups = CE.split_for_cap(costs, fixed, cap, fill=Decimal("0.85"))
+    assert [g.scenarios for g in groups] == [("a", "b"), ("c",), ("d",)]
+    for g in groups:
+        assert g.total == sum(costs[s] for s in g.scenarios) + fixed
+        if len(g.scenarios) > 1:
+            assert g.total <= cap * Decimal("0.85")
+    assert groups[-1].fits is False  # "d" alone is 0.95 > 0.85
+    assert all(g.fits for g in groups[:-1])
+
+
+# --- the labels across models, from two summaries (D5) --------------------------------
+
+
+def summary(model: str, passes: dict[str, tuple[int, int]]) -> dict[str, Any]:
+    scenarios: dict[str, Any] = {}
+    for key, (passed, of) in passes.items():
+        sid, cid = key.split("/")
+        scenarios.setdefault(sid, {"checks": {}})["checks"][cid] = {
+            "dimension": "memory",
+            "passed": passed,
+            "of": of,
+        }
+    return {"model": model, "scenarios": scenarios}
+
+
+def test_cross_labels_read_the_summaries_of_each_model(CE: Any) -> None:
+    haiku = summary(
+        HAIKU,
+        {"s/model": (0, 3), "s/both": (0, 3), "s/fine": (3, 3), "s/only-haiku": (1, 3)},
+    )
+    sonnet = summary(SONNET, {"s/model": (3, 3), "s/both": (0, 3), "s/fine": (3, 3)})
+    opus = summary(OPUS, {"s/model": (2, 3), "s/both": (1, 3), "s/fine": (3, 3)})
+    labels = CE.cross_labels(haiku, {SONNET: sonnet, OPUS: opus})
+    assert labels["s/model"] == "model"
+    assert labels["s/both"] == "architecture_or_prompt"
+    assert labels["s/fine"] is None
+    assert "s/only-haiku" not in labels  # no larger model played it
+    # with only Sonnet the second label cannot be given
+    labels = CE.cross_labels(haiku, {SONNET: sonnet})
+    assert labels["s/model"] == "model" and labels["s/both"] is None
