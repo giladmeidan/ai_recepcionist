@@ -117,6 +117,69 @@ the Hebrew line above, read through `modules/llm`)
 
 ## Build log — written by `builder`
 
+**Built.** `llm.spent_since(session, business_id, purposes, since_interval: timedelta)` (new `modules/llm/spend.py`, exported): one
+`sum(cost_usd)` over `llm_calls` of the business and purposes, `created_at > now() - interval` (DB clock), in the caller's RLS session.
+`interview._context` calls it right after the open-turn check, before `interview-extract`; `spent >= cap` raises `SetupCapReached`,
+which `failure_code` maps to `budget_exhausted` (the turn ends `turn_failed` the ordinary way). `finish_turn` and `run_turn` take
+`daily_cap_usd` (default `SETUP_DAILY_CAP_USD = Decimal("0.50")`, so evals and cassettes are unchanged); the route passes
+`Decimal(str(settings.setup_daily_cap_usd))`. New setting `SETUP_DAILY_CAP_USD` (0.5, 0 to 100) in `settings.py` and `.env.example`.
+`Setup.failure.budget` (he, en) holds the approved words; Playground's is unchanged. Docs: `interview.py` docstring, runbook "The daily
+spend cap". No prompt, migration or contract change (`contract-check` in sync).
+
+**Bound.** `spent <= cap + reservation(extract) + reservation(ask)`. Measured with the code's own `request_reservation_usd`: extraction
+0.0163 USD (empty Brain, 2,000-character message; max_tokens 6,000 at the long-prompt output rate 2.50 USD/M dominates), question about
+0.009, so about 0.026 USD; about 0.04 USD with a 50 KB Brain. The concurrency test computes it from the two requests it saw.
+
+**Tests** (`tests/integration/test_setup_spend_cap.py`, 11 tests, ScriptedLLM, throwaway DB, no row order used): criteria 1 to 8 as
+named in the brief. Concurrency: the first send is held at the extraction, three others sent at once all get 409 `turn_in_progress`
+(released only after the third 409, no sleeps), exactly one owner message and two model requests, `cap < spent <= cap + bound`, the next
+send refused with zero requests. Aborted turn: deadline mid-call is booked `cancelled` at exactly its reservation. Unit: criterion 9 in
+`test_interview_said.py`, the setting's default and bounds in `test_settings.py`.
+
+**Deviations.** None from the brief. `since_interval` is a `timedelta` (bound as a Postgres interval), not a string. Criterion 11
+(screenshot) left to the verifier; `make e2e`, `make tenant-isolation`, `make integration` (whole) not run by me (CI). No new test for
+`spent_since` alone: the integration file covers it through the turn.
+
+**Ran.** `make lint` pass; `make typecheck` pass; `mypy tests/integration/test_setup_spend_cap.py` pass; `make imports` 23 kept, 0 broken;
+`make contract-check` in sync; `make llm-replay` 35 passed, 1 skipped (opt-in recording); `make test` 3369 passed, 1 skipped (api/workers)
+and vitest api-contracts 5, ui 278, web 4295 passed; `pytest tests/integration/test_interview.py test_interview_cassettes.py
+test_interview_evals.py test_setup_spend_cap.py` 188 passed, 1 skipped. The new file was first run red (unknown `daily_cap_usd`), then green.
+
+**Open.** The SDK-retry and any-member-can-insert caveats are in the brief's Outcome draft for `BEFORE_PILOT`; nothing new found.
+
+---
+
+## Review panel
+`reviewer` (always) · `security-reviewer` (`security`: per-business limit, RLS read of `llm_calls`, abuse of the sum) ·
+`qa-reviewer` (`ai`/`security`: each criterion and unhappy path, deadline, invalid output, concurrency, has a test) ·
+`eval-engineer` (`ai`: no prompt or behaviour change; the eval harness still runs under `run_turn`'s default cap).
+
+### Risks, invariants and what to read first
+- Invariants: tenant isolation (owner's RLS session, never service role); the turn's write rules (quote check,
+  said/inferred, provenance, undo, `message_key`, lock, endings) untouched: the guard only adds an earlier failure.
+- **SDK retries:** one `llm_calls` row per logical call. The SDK retries (2×) only attempts with no reply, which carry no
+  usage; whether Anthropic bills those is not in the docs. Needs `modules/llm/`: Outcome-draft line (Console reconcile).
+- Under-count: a failed `llm_calls` write (logged, swallowed) is not summed. Over-count: cancelled calls at reservation.
+  Any member, a viewer included, may insert `llm_calls` rows, so can block the business's interview for 24 h.
+- Boundary: `llm_calls` is the llm module's table; `onboarding` reads it only through `llm.spent_since` (T315's direct
+  read in `channels/turn.py` stays as is: a precedent, not changed here).
+- Outer limits stay: per-process `LLM_RUN_BUDGET_USD` (1.00, every tenant on the API) and the account's 10 USD a month.
+  0.50 keeps one business from draining the process budget alone; about 1,500 real turns (T225: ~0.0003 USD a turn).
+- Read: `onboarding/interview.py`, `messages.py` (claim, lock), `llm/runner.py`, `llm/budget.py`, `llm/_db_sink.py`,
+  `channels/turn.py` (`_SPENT`, `cap_reached`), `docs/references/claude-api.md` (retries), BEFORE_PILOT T080.
+
+### Questions for the owner
+None block the start. Owner: default 0.50 USD (the orchestrator suggested 1.00, WhatsApp's)? The Hebrew draft (it also
+shows for the process budget and the account limit)? (Orchestrator answered: read through `llm`.)
+
+### Owner approval
+Needed: yes (`security`, and the spend policy default) · Given on: 2026-12-12 (relayed by the orchestrator: cap 0.50,
+the Hebrew line above, read through `modules/llm`)
+
+---
+
+## Build log — written by `builder`
+
 ---
 
 ## Review — one round

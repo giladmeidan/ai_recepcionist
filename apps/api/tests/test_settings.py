@@ -78,6 +78,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_verify_token",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
+        "setup_daily_cap_usd",
         "connection_credentials_key",
         "google_oauth_client_id",
         "google_oauth_client_secret",
@@ -85,6 +86,18 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "google_calendar_fake",
     }
     assert "sentinel" not in repr(settings)
+
+
+def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T230: the setup interview's daily cap. 0 is allowed (refuses every turn)."""
+    assert make_settings().setup_daily_cap_usd == 0.5
+    assert make_settings(setup_daily_cap_usd=0).setup_daily_cap_usd == 0
+    assert make_settings(setup_daily_cap_usd=100).setup_daily_cap_usd == 100
+    for bad in (-0.01, 100.01):
+        with pytest.raises(ValidationError, match="setup_daily_cap_usd"):
+            make_settings(setup_daily_cap_usd=bad)
 
 
 def test_settings_reject_an_unknown_log_level(

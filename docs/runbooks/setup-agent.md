@@ -105,11 +105,26 @@ passes a customer to a person. Each save can be undone, and reaches customers at
 
 The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
 
+## The daily spend cap (T230)
+
+Each business's setup interview may spend `SETUP_DAILY_CAP_USD` (default 0.50 USD) in any rolling 24 hours: the model calls of the
+interview itself (`interview_extract` and `interview_ask` rows of `llm_calls`; documents, websites, the preferences suggestion, the
+playground and WhatsApp are not counted). At the start of a turn the API adds them up; at or over the cap the turn makes no model
+call and ends the usual way, failed, and the chat shows "הגענו למכסת השימוש היומית של סוכן ההקמה. ההודעה שלכם נשמרה, ואפשר לשלוח
+אותה שוב מאוחר יותר." under your kept message. Failed and cut turns count too, and sending the same message again changes nothing.
+
+- **Change it:** set `SETUP_DAILY_CAP_USD` in the API's `.env` (0 to 100; 0 refuses every turn, which is how to see the screen) and
+  restart `make start`. The window is rolling: spend older than 24 hours stops counting by itself.
+- **The bound:** the check is made once per turn, and turns of a business run one at a time, so a business can pass the cap by at most
+  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits. The
+  real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
+- It is separate from `WHATSAPP_DAILY_CAP_USD`, the process budget `LLM_RUN_BUDGET_USD` and the account's own limit.
+
 ## What to judge
 
 Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
 each requirement's name, question and "why we ask" (`Catalog.*` in `apps/web/messages/he.json`), and the screen's own
-words (`Setup.*`, `Publish.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`, and `Receptionist.*` for the settings screen: the page title, the two hints, "הצעה מתוך הראיון" and the setup card line are drafts). The task file lists the keys.
+words (`Setup.*` (`Setup.failure.budget` is the cap's line), `Publish.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`, and `Receptionist.*` for the settings screen: the page title, the two hints, "הצעה מתוך הראיון" and the setup card line are drafts). The task file lists the keys.
 
 ## Without a key
 

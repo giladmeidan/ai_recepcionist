@@ -16,6 +16,7 @@ stream never raises and never carries exception text."""
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -266,7 +267,8 @@ async def send_interview_message(
         channel.put(closing(begun.stored))
         channel.close()
     else:
-        runner.start(_run(scope, llm, begun, channel), slot)
+        cap = Decimal(str(request.app.state.settings.setup_daily_cap_usd))
+        runner.start(_run(scope, llm, begun, channel, cap), slot)
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -317,14 +319,22 @@ class _ChannelSink:
 
 
 async def _run(
-    scope: UserScope, llm: SinkBinder, begun: BegunTurn, channel: EventChannel
+    scope: UserScope,
+    llm: SinkBinder,
+    begun: BegunTurn,
+    channel: EventChannel,
+    daily_cap_usd: Decimal,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed."""
     ending: InterviewDone | InterviewFailed
     try:
         view = await interview.finish_turn(
-            scope, llm, begun, sink=_ChannelSink(channel)
+            scope,
+            llm,
+            begun,
+            sink=_ChannelSink(channel),
+            daily_cap_usd=daily_cap_usd,
         )
         ending = closing(view)
     except asyncio.CancelledError:
