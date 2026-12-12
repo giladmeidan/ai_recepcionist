@@ -81,7 +81,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
-  the source's counts; residual accepted until here.
+  the source's counts; residual accepted until here. From T315 (owner, 2026-12-11, ADR-032): the job role also INSERTs the
+  WhatsApp chat rows (10 tables), UPDATEs `contacts`' phone and `channel_messages`' status and provider id, and EXECUTEs
+  `aibos_enqueue_v2`; residual accepted until here.
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -97,15 +99,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   shows nothing without JavaScript is unreadable until a headless browser is decided (D7); (4) text hidden off-screen or by
   a class and a stylesheet cannot be dropped without CSS (ADR-027 decision 8): the prompt and the quote check are the defence
 
-- **T080** `ai` `owner` · *before any customer can chat (T316, or T308 if it stays)*
+- **T080** `ai` `owner` · *before the pilot (WhatsApp turns are capped since T315)*
 
   Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again From T227 (review S2): a description press needs no interview, so the preferences suggestion is reachable from day one, still with no per-business cap or daily budget.
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again From T227 (review S2): a description press needs no interview, so the preferences suggestion is reachable from day one, still with no per-business cap or daily budget. From T315: WhatsApp turns have a per-business daily cap (`WHATSAPP_DAILY_CAP_USD`, 1.00); the playground, interview, documents, websites and preferences still have none, and the cap can be passed by the one turn in flight.
 
-- **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
+- **First customer chat** `security` · *before the web chat link (T308, Later); WhatsApp has its own principal since T315 (ADR-032)*
 
   A narrow customer principal pinned to one business and one conversation, never the service role (`require_role` and
   `get_snapshot` ask for a member today). The send route holds two pool connections while it claims a turn, so about 15
@@ -130,12 +132,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
 
-- **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
+- **Handoff without a phone** `ai` · *before the web chat link (T308, Later)*
 
   A handoff in a chat with no phone number must not promise that the team will get back to the customer; the
-  baseline's handoff chats do (T108)
+  baseline's handoff chats do (T108). From T315: on WhatsApp a tool note stops a promised phone call (judged 3/3); the
+  playground's handoff has no note yet
 
-- **Phase 2 security pass** `security` · *(1) before the pilot, or whoever next touches `sources/router.py`; (2) T316's brief; (3) with T043*
+- **Phase 2 security pass** `security` · *(1) before the pilot, or whoever next touches `sources/router.py`; (2) done in T315 (WhatsApp turns run in the worker); (3) with T043*
 
   The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) minor: uploading the same bytes again
   skips the daily cap (`sources/router.py:304`), but when that source is failed or stalled it calls `queue_again`, a new paid
@@ -144,7 +147,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) `proposals_insert_job` does not limit `kind`; add
   `kind not in ('preferences','location')` when T043 lands.
 
-- **Phase 1 security pass, chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
+- **Phase 1 security pass, chat** `security` · *(2) before the pilot; (1) and (3) done in T315*
 
   The whole-phase review at 473c57a (no blocker, no major). (1) `phone_in_texts` (`tools/validation.py`) builds candidates from
   every digit group of the chat on the event loop: 40 messages of "0 0 0 …" take 0.7 s a call and freeze every tenant; compare
@@ -180,6 +183,27 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T225** `ai` · *if the API ever holds the catalog's labels, or an English-speaking owner appears*
 
   Move the extra-equals-a-catalog-label check from the web (`setup/panels.ts`, P6) to the server; add English round-trip eval cases.
+
+- **T315** `security` · *T318 (a real number)*
+
+  Before a real WhatsApp number is connected: prove through Meta that the number belongs to the business before a
+  `channel_connections` row is written (today any member's insert routes that number's webhook; review N1); a rate limit in
+  front of the public webhook (N4); check on real phones what the simulator cannot: right-to-left in buttons and lists,
+  title limits counted in UTF-16 or code points, a list with one untitled section, signatures over real Hebrew bodies.
+
+- **T315** `security` `owner` · *before the pilot*
+
+  (1) Meta's terms 4.7 bar "AI Providers" whose AI is the primary function; that a business's own booking assistant is
+  allowed is our reading, not Meta's sentence (ADR-031): confirm before real salons. (2) Inbound `channel_messages.body`
+  keeps customer text with no retention rule: decide it with the retention of chats. (3) One worker (`WORKER_CONCURRENCY = 1`)
+  runs every business's WhatsApp turns and document and website readings, and holds for a model call (up to 90 s); a second
+  worker lets two jobs for one contact interleave their sends. (4) A worker on older code takes job kinds it does not know and
+  fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) No limit per
+  contact on messages; one customer can use up the business's daily cap.
+
+- **T315** `ai` · *the next receptionist prompt change*
+
+  Her handoff summaries call the customer "הלקוח" (assumed gender in 3 of 3 runs of `wa-handoff-without-a-phone`).
 
 ## Before the pilot
 

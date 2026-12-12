@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-11 (T301 and T307 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-12 (T315 merged).
 
 ## Where we are
 
@@ -24,19 +24,28 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   `20261210160001`, `20261210170000` are applied to the shared local stack.
 - Earlier: setup UX T223–T225 (2026-12-10), guide `docs/runbooks/setup-agent.md`.
 
+- **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim`: type Hebrew as a
+  customer of the demo salon, see her replies as WhatsApp shows them (text, buttons, a list), book from a list; `/dup`, `/swap`,
+  `/burst`, `/voice`, `/late` show one reply per burst, a fixed line for non-text, nothing after 24 h. Real path: signed webhook,
+  stored once, worker turn after a 3 s quiet gap, send at most once; 1.00 USD a day per business. ADR-031, ADR-032, guide
+  `docs/runbooks/whatsapp-simulator.md`. Evidence: WhatsApp eval on Haiku 51/51 (safety 3/3, booking 6/6), verifier 13/13 (14 by
+  the eval), live transcript `tasks/evidence/T315/`. Paid ≈ $0.10 (Haiku). Migrations `20261211115900`, `20261211120000` applied
+  to the shared stack. Restart any `make start` from `main` (an old worker fails the new job kind: gotchas).
 - **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by four gates (document, critical facts, an open critical
   conflict, a handoff with no "when"); the changes against the live version in owner words; only the draft the owner saw is
   published (409 `draft_changed`); history and restore. Try it: `make start`, "פרסום" in the sidebar.
 
 ## In flight
 
-- Nothing. The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
+- Nothing building. T303's brief is written on `task/T303-google-calendar` (session "T303: plan the Google Calendar
+  connection"), waiting for the owner's yes. The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
   haircut 85, reply length detailed, upselling on); live is v23. Undo them on "מוח עסקי" before `make demo-versions`.
 - `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.
 
 ## Next
 
-1. T315 (WhatsApp simulated) takes the migration slot, then T303 (Google Calendar; needs the owner's Google project).
+1. T303 (Google Calendar) takes the migration slot once its brief is approved; re-check its brief against T315's calendar
+   and tools changes (`FollowingCalendar`, the worker's `CALENDAR_DEMO`). Then T306, T309; T318 once T303 and the Meta app exist.
 
 ## Waiting on the owner
 

@@ -225,6 +225,12 @@ Definition of done: lint, typecheck, `make verify` not run by me (rule). Tests f
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #132, merged 2026-12-12. `make whatsapp-sim` plays a WhatsApp customer through the real path; 14 of 14
+  criteria met (13 by the verifier, a clean live Haiku transcript; 14 by the eval: 17 cases, 51/51 runs, safety 3/3,
+  booking 6/6, baseline `whatsapp.baseline.json`). Paid ≈ $0.10 (Haiku: recording $0.005, two eval runs $0.071, verifier $0.012).
+- Owner decisions during the build: the lookup grant to `aibos_api`; `contacts` phone UPDATE; `provider_message_id` UPDATE;
+  inbound text kept; `aibos_enqueue_v2` for the job role (all in the approval line).
+- Added to `BEFORE_PILOT.md`: three T315 entries (T318's real-number checks; Meta terms, retention, the single worker, old
+  workers and new job kinds, per-contact limits; "הלקוח" in handoff summaries); T080, First customer chat, Handoff without a
+  phone, Phase 1 and Phase 2 security passes, T043 updated for what T315 took in.
+- Docs, rules or skills changed because of what we learned: `docs/process/gotchas.md` (an old worker fails new job kinds).
