@@ -287,6 +287,29 @@ Verdict: **changes needed (one major, the missing two-businesses-one-user test).
 
 ## Verification — written by `verifier`
 
+Commit 1dac4b2a, branch `task/T230-setup-spend-cap`, shared local stack (T229 and the main checkout's app on 3000/8010 left untouched).
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Under the cap a turn is unchanged | pass | `pytest tests/integration/test_setup_spend_cap.py -v`: `test_under_the_cap_a_turn_replies_and_leaves_its_two_calls PASSED`. `pytest test_interview.py test_interview_cassettes.py apps/api/tests/test_interview_said.py apps/api/tests/test_settings.py -q`: `363 passed, 1 skipped` |
+| 2 | At or over the cap: `turn_failed` `budget_exhausted`, zero requests, message kept, no write | pass | `test_at_or_over_the_cap_the_turn_fails_with_no_call_and_no_write[at]` and `[over]` PASSED. Live: `onboarding_messages` rows `1 owner_message` and `2 turn_failed budget_exhausted`, `llm_calls` rows 0, `proposals` 0 (see 11) |
+| 3 | Only this business, the two purposes, last 24 h | pass | `test_only_this_business_s_interview_rows_of_the_last_day_count PASSED` |
+| 4 | Failed and aborted turns count | pass | `test_a_billed_then_refused_extraction_counts_toward_the_cap`, `test_a_turn_cut_by_its_deadline_is_booked_at_its_reservation` PASSED |
+| 5 | Re-send: same key returns stored turn, new key a new failure, no call | pass | `test_a_re_sent_message_returns_the_stored_failure_and_a_new_key_a_new_one PASSED` |
+| 6 | Concurrency: one claims, others 409, spend within the bound | pass | `test_concurrent_sends_one_claims_and_the_spend_stays_within_the_bound PASSED` |
+| 7 | Tenant isolation | pass | `test_one_business_at_its_cap_does_not_block_another_sending_at_once PASSED` |
+| 8 | The setting: default, bounds, 0 refuses, route uses configured value | pass | `test_a_cap_of_zero_refuses_every_turn`, `test_the_route_uses_the_configured_cap_not_the_default` PASSED; `test_settings.py` inside the 363 passed |
+| 9 | `failure_code(SetupCapReached) == "budget_exhausted"` | pass | `interview.py:210` maps it; `test_interview_said.py` in the 363 passed. Whole new file: `11 passed in 12.56s` |
+| 10 | No prompt, migration or contract change | pass | `git diff --stat main...HEAD` lists 14 files, none in `prompts.py`, `supabase/migrations`, `packages/api-contracts`; `make contract-check`: `in sync (openapi.json, src/schema.ts)`; `make llm-replay`: `35 passed, 1 skipped` |
+| 11 | Screen: Hebrew line under the kept message, RTL | pass | `SETUP_DAILY_CAP_USD=0` in `.env`; API on 8110 and web on 3100 (ports 3000/8010 were taken by the main checkout, so `make start` was not used; same commands as `scripts/start.sh` with `API_BASE_URL=http://127.0.0.1:8110`, no worker, `ANTHROPIC_API_KEY` a dummy given on the command line because the route answers 503 without a model port; cap 0 makes no call). Signed in as `demo-brain@example.com`, new business "T230 בדיקת מכסה", sent a message in `/setup`. Under it: "הגענו למכסת השימוש היומית של סוכן ההקמה. ההודעה שלכם נשמרה, ואפשר לשלוח אותה שוב מאוחר יותר." (exact approved words; computed `direction: rtl`, `<html dir=rtl lang=he>`), with a retry button. DB: `onboarding_messages` seq 1 `owner_message`, seq 2 `turn_failed` `budget_exhausted`; `select count(*) from llm_calls where business_id=...` gives 0 before and after. The failure is still shown after a reload. English: "The setup agent has reached its daily usage limit. Your message is saved, and you can send it again later." Screenshots: `tasks/evidence/T230/desktop-he-cap-reached.jpg`, `phone-he-cap-reached-after-reload.jpg`, `phone-en-cap-reached.jpg` |
+| 12 | `make verify` green (CI) | unverified here | `gh pr checks 134` at the time of writing: `gate (integration-timeouts)` pass, GitGuardian pass; `gate (checks)`, `gate (integration-rest)`, `gate (integration-worker)`, `gate (isolation-e2e)` pending. Not run by me, by instruction |
+
+**Unlisted things tried.** (a) Before the API had a model port, a send answered 503 and the screen showed the "not available in this environment" line; nothing was written (no turn claimed), the message stayed in the box. After restart, the same message gave the cap line. (b) Reload and the English locale at phone width keep the stored failure and the right words. Pressing "Try again" through the emulated phone did not register (my click, not confirmed as a bug); re-send is covered by criterion 5's test.
+
+**Observations, not failures.** Stage-3 setup chapters with every item answered show no message box, so a fresh business was needed to reach the box. The local demo-brain account now also holds a business "T230 בדיקת מכסה" (left in place; harmless local data). No `ANTHROPIC_API_KEY` or real key was used or written; `.env` restored (no `SETUP_DAILY_CAP_USD` line); my API and web servers stopped, ports 3000/8010 untouched.
+
+**Definition of done** (lines that apply to this verification): acceptance criteria seen working: met for 1 to 11; 12 waits for CI. Evidence in the task file and `tasks/evidence/T230/`: met. No definition-of-done line is known unmet apart from the CI check.
+
 ---
 
 ## Outcome — written by the orchestrator
