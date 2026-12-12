@@ -19,11 +19,7 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   a yes (code refuses `create_booking` unless her last reply named the time), says "booked" only after the calendar confirmed, and
   takes a lead when nothing suits. Prompt `receptionist-v7`, snapshot schema v2, ADR-030, guide `docs/runbooks/book-in-playground.md`.
   Try it: `make demo`, `make start`, publish, then the playground ("אפשר תספורת אישה ביום שלישי?").
-- Evidence: CI green; booking eval on Haiku 69/69, completion 27/27 (baseline `booking.baseline.json`); receptionist set re-based on v7;
-  verifier 11/13 met, 5 and 13 partly (no live-model chat: cassettes and e2e). Paid ≈ $1.07 (Haiku). Migrations `20261210160000`,
-  `20261210160001`, `20261210170000` are applied to the shared local stack.
-- Earlier: setup UX T223–T225 (2026-12-10), guide `docs/runbooks/setup-agent.md`.
-
+- T301 evidence: booking eval on Haiku 69/69, completion 27/27; verifier 11/13 (5, 13 partly). Setup UX T223–T225: `docs/runbooks/setup-agent.md`.
 - **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim`: type Hebrew as a
   customer of the demo salon, see her replies as WhatsApp shows them (text, buttons, a list), book from a list; `/dup`, `/swap`,
   `/burst`, `/voice`, `/late` show one reply per burst, a fixed line for non-text, nothing after 24 h. Real path: signed webhook,
