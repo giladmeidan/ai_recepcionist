@@ -26,7 +26,7 @@ import json
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -674,6 +674,54 @@ async def test_what_google_answers_can_refuse_a_connect_and_store_nothing(
         )
         == "true"
     )
+
+
+async def test_two_callbacks_with_one_state_make_one_connection_and_one_exchange(
+    google: Google, sessions: SessionFactory
+) -> None:
+    """Review S2: single use is one atomic update. Both callbacks read the attempt as
+    unused before either marks it (the role check is held open until both have read),
+    yet only one goes on to Google."""
+    url = await google.start()
+    back = parse_qs(urlsplit(google.fake.authorize(url)).query)
+    state, code = back["state"][0], back["code"][0]
+    reads = 0
+    both_read = asyncio.Event()
+
+    def held() -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
+        inner = google.scope()
+
+        @asynccontextmanager
+        async def scope() -> AsyncIterator[AsyncSession]:
+            async with inner() as session:
+                original = session.execute
+
+                async def execute(statement: Any, *args: Any, **kwargs: Any) -> Any:
+                    nonlocal reads
+                    result = await original(statement, *args, **kwargs)
+                    if "integration_connect_attempts a" in str(statement):
+                        reads += 1
+                        if reads == 2:
+                            both_read.set()
+                        await asyncio.wait_for(both_read.wait(), 5)
+                    return result
+
+                session.execute = execute  # type: ignore[method-assign]
+                yield session
+
+        return scope
+
+    outcomes = await asyncio.gather(
+        google.google.finish_connect(held(), state=state, code=code),
+        google.google.finish_connect(held(), state=state, code=code),
+        return_exceptions=True,
+    )
+    made = [o for o in outcomes if isinstance(o, Connected)]
+    refused = [o for o in outcomes if isinstance(o, ConnectRefused)]
+    assert len(made) == 1 and len(refused) == 1, outcomes
+    assert refused[0].code is ConnectCode.USED
+    assert google.fake.calls.count("token") == 1
+    assert google.count("integrations") == 1
 
 
 async def test_a_user_demoted_during_the_exchange_stores_nothing(

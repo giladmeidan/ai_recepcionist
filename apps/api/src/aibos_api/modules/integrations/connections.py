@@ -456,13 +456,22 @@ class GoogleCalendars:
                 raise refused(ConnectCode.USED)
             if row.expired:
                 raise refused(ConnectCode.EXPIRED)
-            await session.execute(
-                text(
-                    "update public.integration_connect_attempts set used_at = now() "
-                    "where business_id = :b and id = :id"
-                ),
-                {"b": row.business_id, "id": row.id},
-            )
+            # Single use is this one statement (review S2): of two callbacks that both
+            # read the attempt as unused, the second waits for the first's row lock,
+            # then matches nothing and is refused before it reaches Google.
+            taken = (
+                await session.execute(
+                    text(
+                        "update public.integration_connect_attempts "
+                        "set used_at = now() where business_id = :b and id = :id "
+                        "and used_at is null "
+                        "and expires_at > now() returning id"
+                    ),
+                    {"b": row.business_id, "id": row.id},
+                )
+            ).scalar_one_or_none()
+            if taken is None:
+                raise refused(ConnectCode.USED)
         return {
             "id": row.id,
             "business_id": row.business_id,
