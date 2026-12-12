@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-12 (T229 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-12 (T231 merged).
 
 ## Where we are
 
@@ -31,8 +31,8 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   Guide `docs/runbooks/connect-google-calendar.md`. Verifier 15/15 (fake Google, 0 USD). Run `make up`, then restart `make start`.
 - **T230 (#134), merged 2026-12-12: setup spend cap.** The setup interview stops at 0.50 USD a day per business (rolling 24 h,
   `SETUP_DAILY_CAP_USD`): the approved Hebrew line, no model call, nothing written. Guide `docs/runbooks/setup-agent.md`.
-- **T229 (#135), merged 2026-12-12: setup agent conversation benchmark.** `make eval EVAL_ARGS="--set conversation"`; today's agent:
-  retention 47 %, owner questions 0/21, unnecessary questions 15 %; Sonnet changes none of it (`docs/plan/setup-agent-v2-baseline.md`).
+- **Setup Agent v2: T229 (#135) measured today's agent** (retention 47 %, owner questions 0/21; Sonnet changes none of it); **T231 (#136)
+  designed v2** (`docs/plan/setup-agent-v2-design.md`, ADR-035 Proposed, no LangGraph); rows V1–V7 (§16) wait for the owner (§16.3).
 
 ## In flight
 
@@ -50,7 +50,7 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - Decisions of 2026-12-11 are on the board ("Waiting on the owner"); T228 logged, not started.
 - Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
-  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the go for Setup Agent v2's next tasks.
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); approve the Setup Agent v2 design (T231) and answer O1, O4, OD-2 to OD-11.
 
 ## Known issues (not blocking)
 

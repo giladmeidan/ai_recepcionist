@@ -326,6 +326,8 @@ Result: 15 criteria passed, 0 failed, 0 unverified. Not met definition-of-done: 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #136. Design `docs/plan/setup-agent-v2-design.md` and ADR-035 (Proposed) merged as the basis for the owner's approval; no build row starts before it.
+- Panel: 1 blocker and 23 majors (rule C could never fire and its question was model-worded; the claim guard refused the drafted voice; test gaps), all fixed in 354ab1fa. Verifier 15/15.
+- Build rows V1–V7 (§16) wait for the owner: the core is V1 → V2 → V3, no migration by default; V1 marks ADR-035 Accepted and records the owner's answers.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Docs, rules or skills changed: ADR-007/009/010/024/025 dated notes. Docs a build row makes false are listed in design §15 against their row.
