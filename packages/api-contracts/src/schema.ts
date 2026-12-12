@@ -467,6 +467,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Integrations
+         * @description The business's connections as the card shows them. Any member.
+         */
+        get: operations["get_integrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/integrations/google-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Google Calendar
+         * @description "ניתוק": the connection and its secret are deleted and the access is revoked at
+         *     Google, best effort (a failed revoke still disconnects). 404 when there is no
+         *     connection. Owner and administrator only.
+         */
+        delete: operations["disconnect_google_calendar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/integrations/google-calendar/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Google Calendar
+         * @description "בדיקת חיבור": a live token refresh and a one-day free/busy. Healthy: the last
+         *     check is updated; expired or revoked: the connection needs reconnecting; Google
+         *     down: nothing is marked and the code is `unavailable`. 404 when there is no
+         *     connection. Owner and administrator only.
+         */
+        post: operations["check_google_calendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/integrations/google-calendar/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Google Calendar
+         * @description Start connecting the business's Google Calendar: an attempt is stored (10
+         *     minutes, single use; a new start replaces the earlier one) and Google's
+         *     authorization address is answered. Owner and administrator only.
+         */
+        post: operations["connect_google_calendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/onboarding-status": {
         parameters: {
             query?: never;
@@ -1072,6 +1159,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/integrations/google-calendar/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Google Calendar Connect
+         * @description Finish a connect with what Google sent back. The attempt is found by the
+         *     state's hash among the caller's own; it must be the caller's, unused, unexpired,
+         *     and the caller still an owner or an administrator. A refusal stores nothing and is
+         *     the outcome's code, not an error.
+         */
+        post: operations["finish_google_calendar_connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -1275,6 +1385,35 @@ export interface components {
             time_zone: string;
         };
         /**
+         * CallbackRequest
+         * @description What Google sent the browser back with, as the web's callback route read it.
+         */
+        CallbackRequest: {
+            /** Code */
+            code?: string | null;
+            /** Error */
+            error?: string | null;
+            /** State */
+            state: string;
+        };
+        /**
+         * CallbackResult
+         * @description Where the browser lands and what it is told. `business_id` and `locale` are the
+         *     attempt's, null when no attempt was found (`unknown_state`, `not_set_up`). Any
+         *     outcome but `connected` and `reconnected` stored nothing.
+         */
+        CallbackResult: {
+            /** Business Id */
+            business_id: string | null;
+            /** Locale */
+            locale: ("he" | "en") | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "connected" | "reconnected" | "not_set_up" | "unknown_state" | "other_user" | "used" | "expired" | "not_allowed" | "cancelled" | "google_error" | "token_failed" | "missing_scope" | "no_refresh_token";
+        };
+        /**
          * Category
          * @description The same five strings as the `businesses.category` check constraint.
          * @enum {string}
@@ -1382,6 +1521,24 @@ export interface components {
          *     the body of `text/event-stream`).
          */
         ChatEvent: components["schemas"]["PartialEvent"] | components["schemas"]["ActionEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["FailedEvent"];
+        /**
+         * CheckResult
+         * @description After "בדיקת חיבור": the connection's status and what the check found (`ok`;
+         *     `invalid_grant` or `unreadable`: it needs reconnecting; `unavailable`: Google did
+         *     not answer, nothing was marked).
+         */
+        CheckResult: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "ok" | "invalid_grant" | "unreadable" | "unavailable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "needs_reconnect";
+        };
         /** ChoiceOption */
         ChoiceOption: {
             /** Id */
@@ -1485,6 +1642,25 @@ export interface components {
              */
             upselling: boolean;
         };
+        /**
+         * ConnectRequest
+         * @description `locale`: the language the browser comes back in.
+         */
+        ConnectRequest: {
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "he" | "en";
+        };
+        /**
+         * ConnectStarted
+         * @description Google's authorization address: the web redirects the browser there.
+         */
+        ConnectStarted: {
+            /** Authorization Url */
+            authorization_url: string;
+        };
         /** ConversationStart */
         ConversationStart: {
             /**
@@ -1553,6 +1729,15 @@ export interface components {
          * @enum {string}
          */
         DetailKind: "shekels" | "hours";
+        /**
+         * Disconnected
+         * @description `revoked`: Google confirmed the access was revoked. False still disconnected:
+         *     the secret is deleted either way.
+         */
+        Disconnected: {
+            /** Revoked */
+            revoked: boolean;
+        };
         /** DoneEvent */
         DoneEvent: {
             turn: components["schemas"]["TurnView"];
@@ -1725,7 +1910,7 @@ export interface components {
          * GateId
          * @enum {string}
          */
-        GateId: "document" | "critical_facts" | "critical_conflicts" | "handoff";
+        GateId: "document" | "critical_facts" | "critical_conflicts" | "handoff" | "calendar";
         /**
          * GateResult
          * @description `items` are the codes or requirement ids that stop the gate (empty when it
@@ -1742,6 +1927,31 @@ export interface components {
             items: string[];
             /** Passed */
             passed: boolean;
+        };
+        /**
+         * GoogleCalendarCard
+         * @description The connection as the card shows it. `capabilities` are what she can do with it
+         *     (`check_availability`, `create_booking`); cancel and move are not supported.
+         */
+        GoogleCalendarCard: {
+            /** Account Email */
+            account_email: string | null;
+            /** Capabilities */
+            capabilities: string[];
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+            /** Last Check Code */
+            last_check_code: ("ok" | "invalid_grant" | "unreadable" | "unavailable") | null;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "needs_reconnect";
         };
         /** GroupReadiness */
         GroupReadiness: {
@@ -1873,6 +2083,17 @@ export interface components {
             updated_at: string;
             /** Weekday */
             weekday?: number | null;
+        };
+        /**
+         * IntegrationsView
+         * @description `configured`: a Google client and a credentials key are set on this machine, so
+         *     connecting can work (else the card says it is not set up here). `google_calendar`:
+         *     the business's connection, or null.
+         */
+        IntegrationsView: {
+            /** Configured */
+            configured: boolean;
+            google_calendar: components["schemas"]["GoogleCalendarCard"] | null;
         };
         /** InterviewDone */
         InterviewDone: {
@@ -5519,6 +5740,305 @@ export interface operations {
             };
         };
     };
+    get_integrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    disconnect_google_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Disconnected"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    check_google_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: not set up on this machine; also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    connect_google_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectStarted"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: connecting is not set up on this machine (no Google client or no credentials key); also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_onboarding_status: {
         parameters: {
             query?: never;
@@ -8101,6 +8621,57 @@ export interface operations {
                 };
             };
             /** @description unavailable (the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finish_google_calendar_connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallbackResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

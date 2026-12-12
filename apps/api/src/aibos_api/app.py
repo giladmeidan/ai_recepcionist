@@ -40,6 +40,7 @@ from aibos_api.modules.integrations.calendars import (
 )
 from aibos_api.modules.integrations.connections import GoogleCalendars
 from aibos_api.modules.integrations.fake_google import FakeGoogle
+from aibos_api.modules.integrations.router import router as integrations_router
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.onboarding.router import router as onboarding_router
 from aibos_api.modules.proposals.router import brain_router as brain_writes_router
@@ -184,5 +185,6 @@ def create_app(
     app.include_router(onboarding_router)
     app.include_router(sources_router)
     app.include_router(channels_router)
+    app.include_router(integrations_router)
     install_event_streams(app)
     return app
