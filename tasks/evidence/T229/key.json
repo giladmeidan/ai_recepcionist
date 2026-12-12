@@ -58,5 +58,35 @@
     "model": "claude-haiku-5-5",
     "scenario": "natural-session",
     "run": 1
+  },
+  "0feeffae": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "memory-hedge-resolved",
+    "run": 1
+  },
+  "c1f065f2": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "correct-prices",
+    "run": 1
+  },
+  "b8ef50ae": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "owner-asks-policies",
+    "run": 1
+  },
+  "829fbebe": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "declined-email-not-asked-again",
+    "run": 1
+  },
+  "fa97402a": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "friday-hours-deferred",
+    "run": 1
+  },
+  "d12a459b": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "natural-session",
+    "run": 1
   }
 }

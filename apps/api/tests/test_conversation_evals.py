@@ -442,7 +442,14 @@ def test_cross_model_labels(CE: Any) -> None:
     assert CE.cross_model_label((0, 3), {SONNET: (0, 3), OPUS: (3, 3)}) == "model"
     assert CE.cross_model_label((0, 3), {SONNET: (1, 3), OPUS: (2, 3)}) == "model"
     assert CE.cross_model_label((2, 3), {SONNET: (0, 3), OPUS: (0, 3)}) is None
-    assert CE.cross_model_label((0, 3), {SONNET: (1, 3)}) is None  # no Opus: no verdict
+    # Sonnet only (the owner's choice, 2026-12-12): a failure that persists says so
+    assert CE.cross_model_label((0, 3), {SONNET: (1, 3)}, "prompt:ASK rule 2") == (
+        "prompt (cited, untested) (without Opus)"
+    )
+    assert CE.cross_model_label((0, 3), {SONNET: (0, 2)}) == (
+        "persistent (cause unknown) (without Opus)"
+    )
+    assert CE.cross_model_label((0, 3), {SONNET: (2, 2)}) == "model"  # no suffix
     # failing on every model keeps the static cause, each of the three kinds
     fails = {SONNET: (1, 3), OPUS: (0, 3)}
     assert CE.cross_model_label((1, 3), fails, "architecture:candidates") == (
@@ -1086,7 +1093,8 @@ def test_cross_labels_read_the_summaries_of_each_model(CE: Any) -> None:
     assert "s/only-haiku" not in labels  # no larger model played it
     # with only Sonnet the second label cannot be given
     labels = CE.cross_labels(haiku, {SONNET: sonnet})
-    assert labels["s/model"] == "model" and labels["s/both"] is None
+    assert labels["s/model"] == "model"
+    assert labels["s/both"] == "prompt (cited, untested) (without Opus)"
 
 
 def test_a_cascaded_failure_is_not_a_run_of_the_check_it_cascaded_to(CE: Any) -> None:
@@ -1147,7 +1155,13 @@ def test_compare_adds_every_file_of_a_model_not_only_the_last(
     )
     text = "\n".join(out)
     assert code == 0, text
-    assert "a/c: model" in text and "b/c: model" in text
+    lines = {
+        ln.split()[0]: ln
+        for ln in text.splitlines()
+        if ln.startswith(("  a/c", "  b/c"))
+    }
+    assert lines["a/c"].endswith("model") and lines["b/c"].endswith("model")
+    assert "Sonnet 3/3" in lines["b/c"] and "Not run: Opus" in text
     assert "2 checks played by Haiku and a larger model" in text
     sonnet_line = next(line for line in out if line.strip().startswith(SONNET))
     assert "checks 6/6" in sonnet_line  # both files' checks (3 runs of 2 checks)

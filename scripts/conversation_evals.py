@@ -776,6 +776,11 @@ def static_cause(label: str | None) -> str:
     return LABEL_PERSISTENT
 
 
+def _short(model: str) -> str:
+    """ "claude-opus-5-5" -> "Opus"."""
+    return model.split("-")[1].capitalize() if model.count("-") >= 2 else model
+
+
 def cross_model_label(
     haiku: tuple[int, int],
     larger: Mapping[str, tuple[int, int]],
@@ -784,11 +789,12 @@ def cross_model_label(
     """The label of a check from per-model passes `(passed runs, runs)` (D5), None when
     the models disagree in no way that names a cause. `model`: a larger model passes at
     least 2/3 of its runs where Haiku passed at most 1/3 (this model at its default
-    effort, not the model alone). A check that Haiku, Sonnet AND Opus each pass at most
-    1/3 keeps its static cause (`static`, the label of its failures): `architecture`,
-    `prompt (cited, untested)` (a citation, never an ablation) or `persistent (cause
-    unknown)`; a comparison with a model missing gives none. Fewer than
-    `MIN_RUNS_FOR_LABEL` runs of any model it reads: `inconclusive (1 run)`."""
+    effort, not the model alone). A check that Haiku and every larger model compared
+    each pass at most 1/3 keeps its static cause (`static`, the label of its failures):
+    `architecture`, `prompt (cited, untested)` (a citation, never an ablation) or
+    `persistent (cause unknown)`; when a larger model was not run (the owner approved
+    Sonnet only, 2026-12-12) the label says so: "architecture (without Opus)". Fewer
+    than `MIN_RUNS_FOR_LABEL` runs of any model it reads: `inconclusive (1 run)`."""
 
     def share(pair: tuple[int, int]) -> Decimal:
         return Decimal(pair[0]) / Decimal(pair[1]) if pair[1] else Decimal(0)
@@ -798,12 +804,11 @@ def cross_model_label(
     read: list[tuple[int, int]] = [haiku]
     if share(haiku) <= third and any(share(p) >= two_thirds for p in larger.values()):
         label, read = LABEL_MODEL, [haiku, *larger.values()]
-    else:
-        needed = {"claude-sonnet-5-5", "claude-opus-5-5"}
-        if needed <= larger.keys() and all(
-            share(p) <= third for p in (haiku, *(larger[m] for m in needed))
-        ):
-            label, read = static_cause(static), [haiku, *larger.values()]
+    elif larger and all(share(p) <= third for p in (haiku, *larger.values())):
+        label, read = static_cause(static), [haiku, *larger.values()]
+        missing = [m for m in LARGER_MODEL_PRICES if m not in larger]
+        if missing:
+            label += f" (without {', '.join(_short(m) for m in missing)})"
     if label is not None and any(den < MIN_RUNS_FOR_LABEL for _, den in read):
         return LABEL_INCONCLUSIVE
     return label
@@ -2486,7 +2491,10 @@ def print_cross(
             f"effort {effort}  ${Decimal(s['cost_usd']):.4f}"
         )
     labels = cross_labels(haiku, larger)
-    counted = Counter(v for v in labels.values() if v is not None)
+    # "architecture (without Opus)" counts as "architecture"
+    counted = Counter(
+        v.split(" (without ")[0] for v in labels.values() if v is not None
+    )
     shown = (
         LABEL_MODEL,
         LABEL_ARCHITECTURE,
@@ -2506,9 +2514,21 @@ def print_cross(
         "cites, never tested by removing it. Only the owner's text is the same for "
         "every model after turn 1: the Brain and the last question differ."
     )
+    missing = [_short(m) for m in LARGER_MODEL_PRICES if m not in larger]
+    if missing:
+        out(
+            f"  Not run: {', '.join(missing)}. A label that persists is on the models "
+            "compared only, and says so."
+        )
+    base, others = pass_pairs(haiku), {m: pass_pairs(s) for m, s in larger.items()}
+    out("\nPer check (runs passed per model) and its label:")
     for key, label in sorted(labels.items()):
-        if label is not None:
-            out(f"  {key}: {label}")
+        cells = [f"Haiku {base[key][0]}/{base[key][1]}"] + [
+            f"{_short(m)} {p[key][0]}/{p[key][1]}"
+            for m, p in others.items()
+            if key in p
+        ]
+        out(f"  {key:<62} {'  '.join(cells):<28} {label or '-'}")
 
 
 def merge_files(files: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

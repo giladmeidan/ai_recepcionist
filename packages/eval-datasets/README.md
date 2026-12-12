@@ -379,9 +379,9 @@ request, or no ask call was made), `architecture:candidates` (the needed require
 the check wants: declared), `cascade:<check>` (it needed what an earlier check failed to store: kept out of the
 model-versus-architecture count), `prompt:<rule>` (it cites a rule of today's prompt: a citation, not an ablation), else
 `undecided`. After a comparison, from at least 2 runs of every model (else `inconclusive (1 run)`): `model` (a larger model
-passes at least 2 of 3 where Haiku passed at most 1: this model at its default effort, not the model alone) or, when Haiku,
-Sonnet and Opus all fail, the check's static cause: `architecture`, `prompt (cited, untested)` or `persistent (cause
-unknown)`. `conversation.calibration.he.yaml`: two hand-written transcripts (good, bad) for the rubric judge's calibration.
+passes at least 2 of 3 where Haiku passed at most 1: this model at its default effort, not the model alone) or, when Haiku
+and every larger model compared all fail, the check's static cause: `architecture`, `prompt (cited, untested)` or
+`persistent (cause unknown)`, with "(without Opus)" when a model was not run. `--compare` prints a per-check table. `conversation.calibration.he.yaml`: two hand-written transcripts (good, bad) for the rubric judge's calibration.
 
 Run it: `EVAL_BUDGET_USD` (at most 1.00) and a key are needed; Haiku only; 3 runs of each scenario, each on a new salon of a
 throwaway account; the setup interview's tables must be on the stack. It prints, per scenario and dimension, the pass rate and

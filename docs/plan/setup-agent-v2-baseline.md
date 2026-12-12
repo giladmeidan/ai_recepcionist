@@ -77,29 +77,48 @@ it (≥ 2/3 runs where Haiku passes ≤ 1/3). Haiku alone settles the first two;
   "תספורת נשים" beside the generic "תספורות" instead of pricing it. A larger model might map the two (extraction) — this one is a fair
   test for the comparison.
 
-**What only the comparison can tell:** whether `next-after-prices`, the naturalness of the wording inside rule 2's one sentence, and the
-re-ask streaks change with a larger model at the same prompts. Every other failure above is expected to persist on all three models, and
-the comparison would confirm that cheaply. **On today's evidence the gap is architectural and in the prompts, not the model's size.**
+**What only a comparison can tell** was whether `next-after-prices`, the wording inside rule 2's one sentence and the re-ask streaks
+change with a larger model at the same prompts. The Sonnet run below answers it for Sonnet.
 
-## 4. The comparison run (needs the owner's yes; not run)
+## 4. Sonnet 5.5 comparison (owner's yes 2026-12-12: "Only sonnet for now"; Opus waits until after T4)
 
-Same 6 scenarios (`comparison-6`: memory-hedge-resolved, correct-prices, owner-asks-policies, declined-email-not-asked-again,
-friday-hours-deferred, natural-session: every dimension, both cooperative scripts), **2 runs per model** (labels need ≥ 2), the judge
-stays Haiku. Estimated from this baseline's measured tokens and `docs/references/claude-api.md` prices (Sonnet 5.5 $2/$10, Opus 5.5
-$4/$20 per MTok in/out; cache write 1.25×, read 0.05×), with output × 3 for their higher default thinking (`--estimate`):
+Run: `comparison-6` (memory-hedge-resolved, correct-prices, owner-asks-policies, declined-email-not-asked-again, friday-hours-deferred,
+natural-session: every dimension, both cooperative scripts), **2 runs**, agent on `claude-sonnet-5-5` at its default effort (high), the
+same prompts, the judge on Haiku, in two commands with `--owner-approved-run`; then
+`make eval EVAL_ARGS="--set conversation --compare eval-results/conversation-claude-sonnet-5-5-*.json"` against this Haiku baseline.
+Spend **$0.3739** ($0.2412 + $0.1327), against an estimate of ≈ $0.89 and the owner's hard stop of $1.60: Sonnet wrote far less than the
+estimate's output × 3 allowance.
 
-| Model | Expected spend (model + judge) | Range F = 1 … 5 | Commands (each ≤ $1.00 cap) |
-|---|---|---|---|
-| Sonnet 5.5 | **≈ $0.89** | $0.58 – $1.58 | 2 |
-| Opus 5.5 | **≈ $1.77** | $1.15 – $3.16 | 5 |
-| Both | **≈ $2.65** | $1.73 – $4.74 | 7 |
+| Same 6 scenarios | Haiku (3 runs) | Sonnet (2 runs) |
+|---|---|---|
+| Checks passed | 63/93 (68 %) | 43/62 (69 %) |
+| Context retention (earlier-turn checks) | 18/33 (55 %) | 13/22 (59 %) |
+| Unnecessary questions (a) | 12/111 (11 %) | 8/74 (11 %) |
+| Unanswered re-ask (b) | 61/111 (55 %) | 37/74 (50 %); still `location.phone` 8× in a row |
+| Owner questions answered | 0/12 | 0/8 |
+| Judge naturalness / follow-up (indicative) | 1.00 / 1.56 | 1.00 / 1.33 |
+| Cost (agent calls, per scenario files) | $0.031 for 3 runs | $0.3739 for 2 runs (≈ 18× per run) |
 
-Ranges include each command's unspent reservation headroom. Option B adds `correct-phone-and-hours` and `follow-ups-services-and-team`
-(the two other undecided checks): about +$0.41 Sonnet, +$0.82 Opus. The full 12 scenarios: ≈ $1.92 Sonnet, ≈ $3.82 Opus.
-Commands: `make eval EVAL_ARGS="--set conversation --estimate --model claude-sonnet-5-5 --runs 2"` prints them; each needs
-`--owner-approved-run`. Then `--compare eval-results/conversation-claude-*-5-5-*.json`. T230's daily setup cap (0.50 USD per salon,
-PR #134) does not bite: each run is a new salon and one Opus run of one scenario is ≈ $0.15. A capped turn would be reported
-"stopped by the spend cap", never as a model failure.
+**Labels across models** (31 checks both played; "persist" is on Haiku and Sonnet only, so each label says "without Opus"):
+- **model: 0.** No check that Haiku fails is passed by Sonnet in ≥ 2/3 runs. Closest: `pronoun-duration` (Haiku 0/3, Sonnet 1/2): no label.
+- **prompt (cited, untested), persists: 5**: the four owner-question checks (ASK rule 2) and `friday-not-pushed` (ASK rule 4).
+- **architecture, persists: 2**: `email-not-asked-after-skip` (the decline is not kept), `deposit-amount-asked` (no catalog row).
+- **persistent (cause unknown), persists: 2**: `resolved-price` (no past turn: §3) and `same-as-women-minus-50` (the trust layer makes it a
+  suggestion: §3). Both are architecture by inspection.
+- The 22 others pass on both models.
+
+Sonnet's replies are Haiku's, nearly word for word: natural-session, Sonnet run 1, after the owner's prices, bridal package, correction and
+question: "מה מספר הטלפון של הסלון שאפשר לתת ללקוחות?", eight times. owner-asks-policies: "מה המזכירה תגיד ללקוחה שרוצה לבטל תור?" →
+"מה קורה אצלכם כשלקוחה לא מגיעה לתור ולא מבטלת?". A larger model follows the same rules more faithfully; it does not make the agent
+remember, answer or step off the first candidate.
+
+**Conclusion.** With identical owner words and prompts, Sonnet (≈ 18× the cost per run) changes no failure into a pass and moves no measure beyond
+noise. Every gap in §1 is architectural or in the prompts: ASK rules 2 and 4, the first-candidate gate, no past turns, no kept declines,
+the catalog, and (by design) the trust layer. A larger model is not what v2 needs; T4's changes are. Opus (≈ $1.77) is deferred until
+after T4, when it can be measured against the new design rather than this one.
+
+Estimates still available offline: `make eval EVAL_ARGS="--set conversation --estimate --model claude-opus-5-5 --runs 2"` (≈ $1.77 for
+`comparison-6`, range $1.15–3.16). T230's daily setup cap (0.50 USD per salon, PR #134) does not bite: each run is a new salon.
 
 ## 5. Limits of this measurement
 - Owner text is identical across models; after turn 1 the agent's questions, and so the Brain, differ. Labels "model" mean "this model at
@@ -108,6 +127,8 @@ PR #134) does not bite: each run is a new salon and one Opus run of one scenario
 - The judge is Haiku judging Haiku, uncalibrated (good reference 3/3 against ≥ 4): its numbers are indicative; the owner's rating decides.
 - The output factor F = 3 is an assumption; the range above brackets it.
 
-## 6. Spend (Haiku, owner's cap 1.00 USD for the task)
-Smoke $0.0037 · judge calibration probes $0.0018 · full run before the review fixes $0.0787 · full run, judge cut off 5 calls $0.0822 ·
-full run, before the Hebrew echo $0.0821 · committed baseline $0.0811 · **total $0.3296**. No Sonnet or Opus call was made.
+## 6. Spend
+Haiku (owner's cap 1.00 USD for the task): smoke $0.0037 · judge calibration probes $0.0018 · full run before the review fixes $0.0787 ·
+full run, judge cut off 5 calls $0.0822 · full run, before the Hebrew echo $0.0821 · committed baseline $0.0811 · **$0.3296**.
+Sonnet (owner's yes, hard stop 1.60 USD): $0.2412 + $0.1327 = **$0.3739** (its runs' Haiku judge included). No Opus call.
+**Task total: $0.7035.**
