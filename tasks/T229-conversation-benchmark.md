@@ -101,6 +101,13 @@ Needed (`paid`): the Haiku baseline spend (≤ $1.00 in all) at brief approval; 
 
 ## Build log — written by `builder`
 
+**Step 1 (dataset, loader, code judge, labels, metrics, estimate, price rows; no stack, no call).**
+- `conversation.he.yaml`: 12 invented salons, 6 to 8 steps each, 57 checks; every dimension is in at least 3 scenarios (the loader refuses fewer, an unknown dimension/kind/chapter/requirement id/prompt rule, a bad step count). `conversation.calibration.he.yaml`: one good, one bad transcript (judge: step 3).
+- `scripts/conversation_evals.py`: loader; the 5 check kinds (`stored` reuses `interview_evals.judge`/`After` by import, that file untouched); labels `architecture:input_absent` (a `needs` item absent from the request, or no ask call: `chapter_done`), `prompt:<rule>`, `undecided`, and the cross-model `model` / `architecture_or_prompt`; metric arithmetic; `estimate_cost` (the brief's formula, pure); `larger_models_priced` (adds Sonnet/Opus to `PRICES`, removes only what it added on any exit). `budget.py`: `LARGER_MODEL_PRICES` only, cited, not in `PRICES`.
+- Decisions: "turn N" is the Nth owner MESSAGE (a `move` is a step, not a turn). `needs` has no turn: the check's `at`, or the turn where a `not_asked` was broken. An ask counts for the unnecessary-question rate when a turn has an `asked` id (a code fallback shows its hint) and the owner's steps up to that turn list it in `addresses`. `prompt_rule` is cited only where the prompt forces the behaviour (ASK rule 2: one sentence, nothing before the question; ASK rule 4: first candidate after "I will check"; ASK rule 3). Follow-up relevance is the share of judged transcripts scoring 4+ (step 3 supplies the scores). `architecture_or_prompt` reads "fails <= 1/3" as "passes <= 1/3" on Haiku, Sonnet and Opus.
+- Not in step 1: the harness through `run_turn`, `--estimate` printing, the refusals, the rubric judge, the export (steps 2 and 3).
+- `uv run pytest apps/api/tests/test_conversation_evals.py`: 36 passed; `ruff check` + `ruff format --check`, `mypy` (apps and scripts) and `lint-imports`: clean. `make lint`, `make typecheck`, `make imports` clean; `make test`: 3403 passed, 1 skipped (pytest), web 4295, ui 278, contracts 5 (after `pnpm install --frozen-lockfile --offline` in this worktree).
+
 ## Analysis — written by `builder`
 In `docs/plan/setup-agent-v2-baseline.md` (the build log is too short): per dimension, labelled failures, model vs architecture/prompt, the comparison estimate. One-line summary here.
 

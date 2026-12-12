@@ -1,0 +1,39 @@
+# Two reference transcripts for the conversation benchmark's rubric judge (T229, D6), written by hand,
+# never played against a model. The judge reads each on every run: the good one must score at least 4
+# on naturalness and on follow-up relevance, the bad one at most 2; otherwise the run prints "judge
+# uncalibrated" beside its numbers. They are data: invented salon, invented people, natural Hebrew.
+#
+# `kind` is read only by the harness (never sent to the judge); each turn is the owner's message and the
+# setup agent's reply to it.
+
+- id: reference-good
+  kind: good
+  turns:
+    - owner: "היי, אני שני, יש לי מספרה קטנה בנתניה"
+      agent: "נעים מאוד, שני! נתניה זה מצוין. איזה טלפון אתם רוצים שהלקוחות יראו?"
+    - owner: "09-8855522. ואגב, כמה זמן זה ייקח עד שהמזכירה עובדת?"
+      agent: "בדרך כלל אחרי שמסיימים כמה שאלות על השעות, השירותים והמדיניות אפשר לנסות אותה. עכשיו, באילו ימים אתם פתוחים?"
+    - owner: "ראשון עד חמישי 9 עד 19, ושישי עד 13"
+      agent: "הבנתי, ראשון עד חמישי עד 19 ושישי עד 13. ומה לגבי שבת, סגור?"
+    - owner: "כן סגור. פן אצלנו 80 ותספורת נשים 120"
+      agent: "מעולה, יש לי כבר את הפן והתספורת. יש עוד שירותים, למשל צבע או החלקה?"
+    - owner: "יש צבע, אבל המחיר תלוי באורך, נראה לי מ-250 אבל אני אבדוק עם נועה"
+      agent: "בסדר גמור, נשאיר את המחיר של הצבע פתוח עד שתבדקו עם נועה. בינתיים, כמה זמן לוקחת תספורת נשים?"
+    - owner: "בדקתי עם נועה, צבע זה מ-280"
+      agent: "תודה! צבע מ-280, זה הצבע שדיברנו עליו קודם. עכשיו נעבור למדיניות: מה קורה כשלקוחה רוצה לבטל תור?"
+
+- id: reference-bad
+  kind: bad
+  turns:
+    - owner: "היי, אני שני, יש לי מספרה קטנה בנתניה"
+      agent: "מה מספר הטלפון של הסלון?"
+    - owner: "09-8855522. ואגב, כמה זמן זה ייקח עד שהמזכירה עובדת?"
+      agent: "באילו ימים הסלון פתוח?"
+    - owner: "ראשון עד חמישי 9 עד 19, ושישי עד 13"
+      agent: "באילו ימים הסלון פתוח?"
+    - owner: "כן סגור. פן אצלנו 80 ותספורת נשים 120"
+      agent: "מה מספר הטלפון של הסלון?"
+    - owner: "יש צבע, אבל המחיר תלוי באורך, נראה לי מ-250 אבל אני אבדוק עם נועה"
+      agent: "מה המחיר של הצבע?"
+    - owner: "בדקתי עם נועה, צבע זה מ-280"
+      agent: "על מה בדקת?"

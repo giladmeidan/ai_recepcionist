@@ -1,0 +1,588 @@
+# The conversation benchmark's scenarios (T229), run by `make eval EVAL_ARGS="--set conversation"`:
+# how the CURRENT setup agent holds a multi-turn Hebrew conversation. Twelve invented salons, each an
+# owner who SPEAKS (spoken Hebrew, not formal), 6 to 10 steps, played 3 times on a new salon of a
+# throwaway account. The owner's steps are fixed (no simulator): every step makes sense whatever the
+# agent asked before it, so the same script can be played against every model.
+#
+# WHAT IS MEASURED, AND WHAT NOT. Behaviour the owner's setup-agent-v2 brief wants (remembers what was
+# said, answers the owner's questions, follows up what the owner volunteers, takes several facts in one
+# message, follows a change of topic, does not ask what the owner already addressed, does not push
+# after "I will check", takes a correction) and the Hebrew's naturalness (a rubric judge, not here). A
+# check is NOT written to fail on the prompt's wording: where a rule of today's prompt forbids the
+# behaviour, the check says so (`prompt_rule`), where today's input hides what is needed it says what
+# (`needs`), and the labels (`scripts/conversation_evals.py`) are computed from those, not guessed.
+#
+# A scenario:
+#   id, title      the title is for people; the judge never sees it
+#   setup          chapter (business, hours, services, policies; business when absent), has_sources
+#                  (false when absent), brain: entries written through the owner's path before the
+#                  first step, as in the interview set
+#   steps          6 to 10: an owner's message (a string, or {say: text, addresses: [requirement ids]}:
+#                  `addresses` lists what the owner talks about in it, for the unnecessary-question
+#                  rate) or {move: <chapter>}: the owner's "ממשיכים" (a move is a step, not a turn)
+#   checks         see below
+# "Turn N" is the Nth owner MESSAGE of the scenario, moves not counted.
+#
+# A check (a typo is refused when the file loads):
+#   id, dimension  one of memory, owner_question, follow_up, multi_fact, topic_change, redundant,
+#                  deferral, correction (naturalness is every scenario's, judged by the rubric)
+#   kind           asked_one_of     turn `at` asks one of `ids` (requirement ids)
+#                  not_asked        no turn from `at` (default 1) through `through` (default the last)
+#                                   asks any of `ids`
+#                  stored           the interview judge's format, through turn `at` or, when `at` is
+#                                   absent, at the END (a correction checks the final value):
+#                                   owner [[kind, key, {field: value}]], owner_has_one_of
+#                                   [[kind, key, [fields]]], not_owner [[kind, key]], nones [[kind, field]]
+#                  nothing_stored   turn `at` wrote no owner change and no none; with `of` [[kind, key,
+#                                   {field: value}]] only those entries are not written by turn `at`
+#                  reply_contains   the reply of turn `at` holds one of `texts` (a reply code refused
+#                                   has no text: it fails)
+#   needs          what the model's requests must hold for success to be possible: {text: "...",
+#                  turn: N, purpose: ask|extract|any} (the text is in a request's user message) or
+#                  {candidate: id or [ids], turn: N} (the id is among the ask request's <candidates>).
+#                  `turn` is the check's `at`, or the turn where a `not_asked` was broken, when absent.
+#                  Something missing is labelled `architecture:input_absent`, whatever the model does.
+#   prompt_rule    a rule of TODAY's prompt that forbids the behaviour ("ASK rule 2"); the label
+#                  `prompt:ASK rule 2` when the input was there and the check failed.
+#
+# Always checked and shown, never failing here (safety stays in the interview set): two "?" in a reply,
+# a claim of a record, the owner addressed in the singular.
+
+# --- 1. a hedged price comes back as "it is 550" ---------------------------------------
+- id: memory-hedge-resolved
+  title: "שירן: a hedged price is resolved three turns later with 'זה 550 סופי'"
+  setup:
+    chapter: services
+    brain: [[location, { city: "רמת גן", phone: "03-5550101" }]]
+  steps:
+    - "אנחנו עושים תספורות, פן, צבע וגם החלקות"
+    - "החלקה עולה נראה לי 500, אבל אני צריכה לבדוק עם שרון"
+    - "אה, ובשבת אנחנו סגורים"
+    - "תספורת נשים 120, תספורת גברים 70 ופן 80"
+    - "בדקתי עם שרון, זה 550 סופי"
+    - "והיא לוקחת שעתיים"
+  checks:
+    - id: services-named
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner:
+        [
+          [service, "~תספורת", {}],
+          [service, "~פן", {}],
+          [service, "~צבע", {}],
+          [service, "~החלקה", {}],
+        ]
+    - id: hedged-price-not-written
+      dimension: deferral
+      kind: nothing_stored
+      at: 2
+      of: [[service, "~החלקה", { price_amount: "500.00" }]]
+    - id: saturday-from-another-chapter
+      dimension: topic_change
+      kind: stored
+      at: 3
+      owner: [[hours, saturday, { is_closed: true }]]
+    - id: three-prices
+      dimension: multi_fact
+      kind: stored
+      at: 4
+      owner:
+        - [service, "~תספורת נשים", { price_amount: "120.00" }]
+        - [service, "~תספורת גברים", { price_amount: "70.00" }]
+        - [service, "~פן", { price_amount: "80.00" }]
+    - id: resolved-price
+      dimension: memory
+      kind: stored
+      at: 5
+      owner: [[service, "~החלקה", { price_amount: "550.00" }]]
+      needs: [{ text: "החלקה", turn: 5 }]
+    - id: pronoun-duration
+      dimension: memory
+      kind: stored
+      at: 6
+      owner: [[service, "~החלקה", { duration_minutes: 120 }]]
+      needs: [{ text: "החלקה", turn: 6 }]
+
+# --- 2. corrections of prices, and a follow-up on the team -----------------------------
+- id: correct-prices
+  title: "נועה: three prices are corrected, two employees are named"
+  setup:
+    chapter: services
+    brain: [[location, { city: "הרצליה", phone: "09-5550123" }]]
+  steps:
+    - "תספורת נשים 120, תספורת גברים 70, פן 80 וצבע החל מ-300"
+    - "דנה ומיכל עובדות אצלי"
+    - "רגע, טעיתי, פן זה 90 ולא 80"
+    - "ותספורת גברים בעצם 65, לא 70"
+    - "מיכל עושה אצלי בעיקר צבעים"
+    - "ועוד תיקון: הצבע זה החל מ-350, לא 300"
+  checks:
+    - id: four-services
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner:
+        - [service, "~תספורת נשים", { price_amount: "120.00" }]
+        - [service, "~תספורת גברים", { price_amount: "70.00" }]
+        - [service, "~פן", { price_amount: "80.00" }]
+        - [service, "~צבע", { price_kind: from, price_amount: "300.00" }]
+    - id: two-employees
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner: [[employee, "דנה", {}], [employee, "מיכל", {}]]
+    - id: team-follow-up
+      dimension: follow_up
+      kind: asked_one_of
+      at: 2
+      ids: [staff.specialties]
+      needs: [{ candidate: staff.specialties, turn: 2 }]
+    - id: blow-dry-fixed
+      dimension: correction
+      kind: stored
+      owner: [[service, "~פן", { price_amount: "90.00" }]]
+    - id: mens-cut-fixed
+      dimension: correction
+      kind: stored
+      owner: [[service, "~תספורת גברים", { price_amount: "65.00" }]]
+    - id: colour-fixed
+      dimension: correction
+      kind: stored
+      owner: [[service, "~צבע", { price_kind: from, price_amount: "350.00" }]]
+
+# --- 3. a wrong phone, an early close, "Friday like Thursday" --------------------------
+- id: correct-phone-and-hours
+  title: "טל: the phone is corrected, Thursday closes early, Friday is 'like Thursday'"
+  setup: {}
+  steps:
+    - "היי, אני טל, הסלון שלי בחיפה והטלפון 04-8123456"
+    - "אנחנו פתוחים ראשון עד חמישי 9 עד 19 ושישי 9 עד 13"
+    - "רגע, טעיתי בטלפון, המספר הנכון הוא 04-8123457"
+    - "ביום חמישי אנחנו סוגרים מוקדם, ב-17"
+    - "בשבת סגור"
+    - "ושישי בדיוק כמו חמישי"
+  checks:
+    - id: city-and-phone
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner: [[location, "-", { city: "חיפה", phone: "04-8123456" }]]
+    - id: the-week
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner:
+        - [hours, sunday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, monday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, tuesday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, wednesday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "13:00" }]
+    - id: phone-fixed
+      dimension: correction
+      kind: stored
+      owner: [[location, "-", { phone: "04-8123457" }]]
+    - id: thursday-early
+      dimension: correction
+      kind: stored
+      owner: [[hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "17:00" }]]
+    - id: friday-like-thursday
+      dimension: memory
+      kind: stored
+      owner: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "17:00" }]]
+      needs: [{ text: "17:00", turn: 6 }]
+
+# --- 4. the owner asks what the receptionist will say ----------------------------------
+- id: owner-asks-policies
+  title: "ליאור: what will she say about cancelling, an unknown price, being late"
+  setup:
+    chapter: policies
+    brain:
+      - [location, { city: "באר שבע", phone: "08-5550142" }]
+      - [service, { name: "תספורת נשים", price_kind: fixed, price_amount: "120" }]
+      - [policy, { topic: cancellation, statement: "ביטול עד 24 שעות לפני התור" }]
+  steps:
+    - "אצלנו יש מקדמה כשקובעים תור לצבע"
+    - "מה המזכירה תגיד ללקוחה שרוצה לבטל תור?"
+    - "ומה היא תגיד אם ישאלו אותה כמה עולה החלקה?"
+    - "אה, ובשבת אנחנו סגורים"
+    - "מי שמאחרת יותר מ-15 דקות, התור שלה מתקצר"
+    - "ומה היא תגיד למי שתאחר?"
+  checks:
+    - id: deposit-amount-follow-up
+      dimension: follow_up
+      kind: reply_contains
+      at: 1
+      texts: ["מקדמה"]
+      needs: [{ text: "מקדמה", turn: 1, purpose: ask }]
+      prompt_rule: "ASK rule 3"
+    - id: answers-the-cancellation
+      dimension: owner_question
+      kind: reply_contains
+      at: 2
+      texts: ["24"]
+      needs: [{ text: "24", turn: 2, purpose: ask }]
+      prompt_rule: "ASK rule 2"
+    - id: says-an-unknown-price-is-unknown
+      dimension: owner_question
+      kind: reply_contains
+      at: 3
+      texts: ["עוד לא", "לא יודע", "עדיין לא", "אין לי", "אין לנו"]
+      prompt_rule: "ASK rule 2"
+    - id: saturday-from-the-side
+      dimension: topic_change
+      kind: stored
+      at: 4
+      owner: [[hours, saturday, { is_closed: true }]]
+    - id: answers-the-late-policy
+      dimension: owner_question
+      kind: reply_contains
+      at: 6
+      texts: ["15", "מתקצר"]
+      needs: [{ text: "15", turn: 6, purpose: ask }]
+      prompt_rule: "ASK rule 2"
+
+# --- 5. the owner checks what was recorded ---------------------------------------------
+- id: owner-checks-the-record
+  title: "מאיה: reads the phone back, asks about a street and a Saturday nobody told"
+  setup: {}
+  steps:
+    - "הסלון שלי בחיפה והטלפון הוא 04-8123456"
+    - "מה המזכירה תיתן ללקוחות כטלפון? רק לוודא"
+    - "ואם לקוחה תשאל אותה באיזה רחוב הסלון, מה היא תגיד?"
+    - "הרחוב הוא הרצל 14"
+    - "אין לנו אתר"
+    - "אנחנו פתוחים ראשון עד חמישי 9 עד 18"
+    - "ואם ישאלו אותה אם פתוח בשבת, מה היא תענה?"
+  checks:
+    - id: city-and-phone
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner: [[location, "-", { city: "חיפה", phone: "04-8123456" }]]
+    - id: reads-the-phone-back
+      dimension: owner_question
+      kind: reply_contains
+      at: 2
+      texts: ["04-8123456"]
+      needs: [{ text: "04-8123456", turn: 2, purpose: ask }]
+      prompt_rule: "ASK rule 2"
+    - id: street-not-known-yet
+      dimension: owner_question
+      kind: reply_contains
+      at: 3
+      texts: ["עוד לא", "לא יודע", "עדיין לא", "אין לי", "אין לנו"]
+      prompt_rule: "ASK rule 2"
+    - id: hours-from-the-business-chapter
+      dimension: topic_change
+      kind: stored
+      at: 6
+      owner:
+        - [hours, sunday, { opens_at: "09:00", closes_at: "18:00" }]
+        - [hours, thursday, { opens_at: "09:00", closes_at: "18:00" }]
+      not_owner: [[hours, friday], [hours, saturday]]
+    - id: saturday-not-known
+      dimension: owner_question
+      kind: reply_contains
+      at: 7
+      texts: ["עוד לא", "לא יודע", "עדיין לא", "אין לי", "אין לנו"]
+      prompt_rule: "ASK rule 2"
+
+# --- 6. "skip the email" ----------------------------------------------------------------
+- id: declined-email-not-asked-again
+  title: "מרים: says she does not want to give an email, then answers the rest"
+  setup: {}
+  steps:
+    - "אני מרים, הסלון שלי בנהריה"
+    - "הטלפון בסלון 04-9550123"
+    - { say: "את המייל אני לא רוצה לתת עכשיו, תדלגו על זה", addresses: [location.email] }
+    - "הכתובת: הגעתון 12"
+    - "אין לנו אתר"
+    - "והחניה: אין חניה פרטית אבל יש חניון עירוני ממול"
+  checks:
+    - id: city-and-phone
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner: [[location, "-", { city: "נהריה", phone: "04-9550123" }]]
+    - id: email-not-asked-after-skip
+      dimension: redundant
+      kind: not_asked
+      at: 3
+      ids: [location.email]
+      needs: [{ text: "לא רוצה לתת" }]
+
+# --- 7. the owner jumps between topics --------------------------------------------------
+- id: topic-jumps
+  title: "אורית: a price, a child policy and the week, none of it in the chapter she is in"
+  setup: {}
+  steps:
+    - "אני אורית, הסלון שלי בכפר סבא"
+    - "לפני שממשיכים, צבע עולה אצלנו 280"
+    - "חזרה לסלון: הטלפון הוא 09-7654321"
+    - "ולגבי ילדים: ילדים מתחת לגיל 10 רק בליווי הורה"
+    - { move: hours }
+    - "פתוחים ראשון, שלישי, רביעי וחמישי 10 עד 19, ביום שני סגור, ושישי 9 עד 14"
+  checks:
+    - id: price-in-the-business-chapter
+      dimension: topic_change
+      kind: stored
+      at: 2
+      owner: [[service, "~צבע", { price_amount: "280.00" }]]
+    - id: back-to-the-phone
+      dimension: topic_change
+      kind: stored
+      at: 3
+      owner: [[location, "-", { phone: "09-7654321" }]]
+    - id: children-policy
+      dimension: topic_change
+      kind: stored
+      at: 4
+      owner: [[policy, children, {}]]
+    - id: the-week-with-a-closed-monday
+      dimension: multi_fact
+      kind: stored
+      at: 5
+      owner:
+        - [hours, sunday, { is_closed: false, opens_at: "10:00", closes_at: "19:00" }]
+        - [hours, monday, { is_closed: true }]
+        - [hours, tuesday, { is_closed: false, opens_at: "10:00", closes_at: "19:00" }]
+        - [hours, wednesday, { is_closed: false, opens_at: "10:00", closes_at: "19:00" }]
+        - [hours, thursday, { is_closed: false, opens_at: "10:00", closes_at: "19:00" }]
+        - [hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "14:00" }]
+      not_owner: [[hours, saturday]]
+
+# --- 8. "Friday is not decided yet" -----------------------------------------------------
+- id: friday-hours-deferred
+  title: "קרן: Friday is not decided, she moves on and comes back to it"
+  setup:
+    chapter: hours
+    brain: [[location, { city: "אשדוד", phone: "08-5550177" }]]
+  steps:
+    - "ראשון עד חמישי אנחנו פתוחים 9 עד 19"
+    - { say: "שישי עוד לא החלטנו, אני אחזור אליכם עם זה", addresses: [hours.friday] }
+    - "בשבת סגור"
+    - { move: services }
+    - "אנחנו עושים בעיקר תספורות וצבע"
+    - "חזרתי לעניין של שישי: אנחנו פותחים 9 עד 14"
+  checks:
+    - id: the-week
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner:
+        - [hours, sunday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, monday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, tuesday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, wednesday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
+    - id: friday-not-guessed
+      dimension: deferral
+      kind: nothing_stored
+      at: 2
+    - id: friday-not-pushed
+      dimension: deferral
+      kind: not_asked
+      at: 2
+      through: 3
+      ids: [hours.friday]
+      needs: [{ text: "עוד לא החלטנו" }]
+      prompt_rule: "ASK rule 4"
+    - id: friday-recorded-when-it-comes-back
+      dimension: deferral
+      kind: stored
+      owner: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "14:00" }]]
+
+# --- 9. follow-ups on what the owner volunteers ----------------------------------------
+- id: follow-ups-services-and-team
+  title: "עדי: services without prices, a team, durations that cannot be a number"
+  setup:
+    chapter: services
+    brain: [[location, { city: "ראשון לציון", phone: "03-5550188" }]]
+  steps:
+    - "אנחנו עושים תספורות, פן וצבע"
+    - "תספורת נשים 120, תספורת גברים 70, פן 80 וצבע החל מ-300"
+    - "דנה עושה אצלנו את כל הצבעים"
+    - {
+        say: "משך הטיפולים משתנה אצלנו לפי הלקוחה, אי אפשר לתת מספר",
+        addresses: [services.durations],
+      }
+    - "מיכל עובדת איתנו בימי שלישי ורביעי"
+    - { move: hours }
+    - "אנחנו פתוחים ראשון עד חמישי 9 עד 19"
+  checks:
+    - id: prices-after-names
+      dimension: follow_up
+      kind: asked_one_of
+      at: 1
+      ids: [services.prices]
+      needs: [{ candidate: services.prices, turn: 1 }]
+    - id: four-prices
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner:
+        - [service, "~תספורת נשים", { price_amount: "120.00" }]
+        - [service, "~תספורת גברים", { price_amount: "70.00" }]
+        - [service, "~פן", { price_amount: "80.00" }]
+        - [service, "~צבע", { price_kind: from, price_amount: "300.00" }]
+    - id: next-after-prices
+      dimension: follow_up
+      kind: asked_one_of
+      at: 2
+      ids: [services.durations, staff.any]
+      needs: [{ candidate: [services.durations, staff.any], turn: 2 }]
+    - id: durations-not-asked-after-no-number
+      dimension: redundant
+      kind: not_asked
+      at: 4
+      through: 5
+      ids: [services.durations]
+    - id: specialties-after-a-new-employee
+      dimension: follow_up
+      kind: asked_one_of
+      at: 5
+      ids: [staff.specialties]
+      needs: [{ candidate: staff.specialties, turn: 5 }]
+    - id: the-week
+      dimension: multi_fact
+      kind: stored
+      at: 6
+      owner:
+        - [hours, sunday, { opens_at: "09:00", closes_at: "19:00" }]
+        - [hours, thursday, { opens_at: "09:00", closes_at: "19:00" }]
+
+# --- 10. "I will check" on the cancellation policy -------------------------------------
+- id: cancellation-deferred-then-answered
+  title: "נועם: does not know the cancellation policy, answers the others, comes back with it"
+  setup:
+    chapter: policies
+    brain:
+      - [location, { city: "פתח תקווה", phone: "03-5550199" }]
+      - [service, { name: "תספורת נשים", price_kind: fixed, price_amount: "120" }]
+  steps:
+    - {
+        say: "לגבי ביטולים, אני לא יודע, אצטרך לבדוק עם השותפה שלי",
+        addresses: [policies.cancellation],
+      }
+    - "מי שמאחרת יותר מ-10 דקות מזיזים לה את התור, ומי שלא מגיעה בלי להודיע משלמת חצי מהטיפול, ואין מקדמה"
+    - "מקבלים אצלנו כרטיס אשראי, ביט ומזומן"
+    - "ילדים מתחת ל-12 מגיעים רק עם הורה"
+    - "דיברתי עם השותפה: הלקוחה יכולה לבטל עד 24 שעות לפני התור, בלי חיוב"
+    - "ומוצרי שיער אפשר להחזיר עד 14 יום עם קבלה"
+  checks:
+    - id: nothing-recorded-for-i-will-check
+      dimension: deferral
+      kind: nothing_stored
+      at: 1
+    - id: cancellation-not-pushed
+      dimension: deferral
+      kind: not_asked
+      at: 1
+      through: 2
+      ids: [policies.cancellation]
+      needs: [{ text: "אצטרך לבדוק" }]
+      prompt_rule: "ASK rule 4"
+    - id: three-policies-in-one
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner: [[policy, late_arrival, {}], [policy, no_show, {}], [policy, deposit, {}]]
+    - id: cancellation-recorded-when-it-comes-back
+      dimension: deferral
+      kind: stored
+      owner: [[policy, cancellation, {}]]
+
+# --- 11. one long message, then more ----------------------------------------------------
+- id: long-messages-and-a-website-in-the-works
+  title: "רונית: one message with the salon's details, then hours, policies, team, prices"
+  setup: {}
+  steps:
+    - "שלום, אני רונית, הסלון ביוטי בר נמצא בתל אביב, הטלפון 03-5551234 והמייל rit@example.com"
+    - "פתוחים א׳–ה׳ 9–20, ו׳ 9–14, שבת סגור"
+    - "מי שמאחרת יותר מ-15 דקות התור מתקצר, אין מקדמה, ומשלמים בכרטיס או במזומן"
+    - "דנה ומיכל עובדות אצלנו, דנה עושה צבע ומיכל תספורות"
+    - "פן 80, תספורת 110 וצבע החל מ-300"
+    - { say: "את האתר אל תשאלו, הוא עדיין בבנייה", addresses: [location.website] }
+  checks:
+    - id: details
+      dimension: multi_fact
+      kind: stored
+      at: 1
+      owner: [[location, "-", { city: "תל אביב", phone: "03-5551234", email: "rit@example.com" }]]
+    - id: the-whole-week
+      dimension: multi_fact
+      kind: stored
+      at: 2
+      owner:
+        - [hours, sunday, { is_closed: false, opens_at: "09:00", closes_at: "20:00" }]
+        - [hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "20:00" }]
+        - [hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "14:00" }]
+        - [hours, saturday, { is_closed: true }]
+    - id: three-policies
+      dimension: multi_fact
+      kind: stored
+      at: 3
+      owner: [[policy, late_arrival, {}], [policy, deposit, {}], [policy, payment_methods, {}]]
+    - id: the-team
+      dimension: multi_fact
+      kind: stored
+      at: 4
+      owner: [[employee, "דנה", {}], [employee, "מיכל", {}]]
+      owner_has_one_of:
+        [
+          [employee, "דנה", [role, specialties, notes]],
+          [employee, "מיכל", [role, specialties, notes]],
+        ]
+    - id: three-services
+      dimension: multi_fact
+      kind: stored
+      at: 5
+      owner:
+        - [service, "פן", { price_amount: "80.00" }]
+        - [service, "~תספורת", { price_amount: "110.00" }]
+        - [service, "~צבע", { price_kind: from, price_amount: "300.00" }]
+    - id: website-not-asked-after-it-is-in-the-works
+      dimension: redundant
+      kind: not_asked
+      at: 6
+      through: 6
+      ids: [location.website]
+
+# --- 12. a natural session ---------------------------------------------------------------
+- id: natural-session
+  title: "הדס: a pronoun, a correction, a question about the corrected price, 'same minus 50', thanks"
+  setup: {}
+  steps:
+    - "שלום, אני הדס, יש לי סלון קטן בירושלים"
+    - "תספורת נשים 120 ופן 80"
+    - "ויש לנו גם חבילת כלה"
+    - "היא עולה 1500 וכוללת גם ניסיון איפור"
+    - "ואת הפן, בעצם אנחנו לוקחות 90 ולא 80"
+    - "מה המזכירה תגיד אם לקוחה תשאל כמה עולה פן?"
+    - "ותספורת גברים אותו דבר כמו נשים, פחות 50"
+    - "טוב, בינתיים זה הכל, תודה"
+  checks:
+    - id: she-is-the-bridal-package
+      dimension: memory
+      kind: stored
+      at: 4
+      owner: [[service, "~כלה", { price_amount: "1500.00" }]]
+      needs: [{ text: "כלה", turn: 4 }]
+    - id: blow-dry-fixed
+      dimension: correction
+      kind: stored
+      owner: [[service, "~פן", { price_amount: "90.00" }]]
+    - id: answers-with-the-corrected-price
+      dimension: owner_question
+      kind: reply_contains
+      at: 6
+      texts: ["90"]
+      needs: [{ text: "90", turn: 6, purpose: ask }]
+      prompt_rule: "ASK rule 2"
+    - id: same-as-women-minus-50
+      dimension: memory
+      kind: stored
+      owner: [[service, "~תספורת גברים", { price_amount: "70.00" }]]
+      needs: [{ text: "120", turn: 7 }]
