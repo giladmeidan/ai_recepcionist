@@ -2096,7 +2096,8 @@ PLANTS: dict[str, tuple[str, str]] = {
     ),
     "view in a managed schema": (
         (
-            "create schema extensions; "
+            # T303's migration makes `extensions` (for btree_gist) on the throwaway too.
+            "create schema if not exists extensions; "
             "create view extensions.t009_v as select id from auth.users;"
         ),
         "extensions.t009_v: owned by postgres in a Supabase-managed schema [S1]",

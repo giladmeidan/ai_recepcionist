@@ -108,6 +108,12 @@ list: `tests/tenant-isolation/{conftest,test_job_isolation}.py`, `apps/web/src/c
 Reference re-verified: both scopes right (each covers one call only); refresh returns no new refresh token; revoke drops
 every grant of the project; `sendUpdates` defaults to `externalOnly`; PKCE for a Web client undocumented (S256 advertised): kept, proven at criterion 16 (ADR-034 d4).
 
+**Step 2 (2026-12-12).** `core/credentials.py` (ADR-033: AES-256-GCM, AAD `aibos-credential/v1|biz|conn|purpose`, `not_configured`/`unreadable`, `SecretStr` out) and the settings (key, Google client, redirect URI, fake flag). `make up` makes `~/.config/aibos/credentials-<project>.env` once and writes the key into `.env`; `status` WARNs only. Migrations `20261212120000_integrations.sql` (four tables, `btree_gist` in `extensions`) and `..._integrations_job_policy.sql` (split as T301's), applied to the shared stack (orchestrator's go).
+Decisions: writes on `integrations` and all of credentials and attempts are owner/administrator IN THE POLICIES (pinned), not only in the service; an attempt row must name `auth.uid()`. A claim is live for a lease `[created_at, lease_ends_at)` ≤ 60 s (= `BOOKING_SECONDS`, pinned by a test): exclusion on business `=`, slot `&&`, lease `&&`, booking key `<>` (a retry never meets its own claim); `released` empties the lease, `kept` lets it run out (covers Google's free/busy lag). Step 3 must take the claim BEFORE its free/busy re-read.
+Deviations: `provider` is a shape check, not `in ('google_calendar')` (the matrix's id case needs a second row per business; uniqueness per provider stays). Outside the list, forced by the change: `test_settings.py` (field set; its sentinel moved to an Auth key), `test_audit.py` (pinned names), `tests/integration/test_job_role.py` (baseline leaves the job file out; job ACL list).
+Commands: `pytest test_credentials.py test_settings.py test_audit.py` 136 passed; `pytest test_stack_script.py test_google_booking.py test_job_role.py` 97 passed; `make lint`, `make typecheck` (mypy: no issues in 276 files), `make imports` (23 kept, 0 broken) green; `make test` 3333 passed, 1 skipped (+ web 4162, ui 278, contracts 5); `make tenant-isolation` 1379 passed, 1 failed (a T009 plant made `extensions`, which the migration now makes: fixed to `if not exists`; `test_schema_self_check.py` re-run 151 passed).
+Open: claims are never deleted (clean-up for BEFORE_PILOT); `.env` of other worktrees gains the key at their next `make up`.
+
 ---
 
 ## Review — one round
