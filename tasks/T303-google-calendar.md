@@ -200,6 +200,8 @@ Findings (minor, not criteria): (1) after "בדיקת חיבור" the address ge
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #133, merged 2026-12-12 once CI was green. Criteria 1–15 shown (verifier, CI). The verifier's findings 1 and 3 were fixed in f17d346c and 5e38eb93; finding 2 went to `BEFORE_PILOT`. Criterion 16, the owner's real connect, is handed to the owner (board, "Waiting on the owner"; `docs/runbooks/connect-google-calendar.md`).
+- Criterion 1's text says "a … missing key marks `needs_reconnect`". The In-scope text and the build say a missing key is "not set up", and only a key that cannot open a secret marks reconnect (qa m9b).
+- PKCE with the client secret on a Web client is not documented by Google. It is kept, and criterion 16 proves it; if Google refuses it, remove one parameter and one column (ADR-034, decision 4).
+- Added to `BEFORE_PILOT.md`: a "Google Calendar connection" entry (the re-seal command, a sweep of claims, the cold forged link, one Google account in two businesses, verification) and T303's job grants under T043. The T301 entry now holds only orphan reconciliation. The T216 entry (Escape on a busy ConfirmDialog) was taken out because T303's e2e proves it.
+- Docs, rules or skills changed because of what we learned: `gotchas.md` (open `127.0.0.1:3000`, not `localhost`, or the callback has no session cookie). ADR-033 and ADR-034 now match the build: who writes a claim, and no demo calendar in place of an unusable Google calendar.
