@@ -8,7 +8,10 @@ import type { Options } from "./request";
 // are shallow on purpose (the right business, lists are lists): the API checked every field.
 type Schemas = components["schemas"];
 
-export type Brain = Required<Schemas["BrainView"]>;
+// `calendar` as `toBrain` narrows it: the screens show only the demo calendar or none until T303 step 4 shows Google.
+export type Brain = Omit<Required<Schemas["BrainView"]>, "calendar"> & {
+  calendar: "demo" | "none";
+};
 // Of a version the screens show its number and when it was published, and nothing else of it leaves
 // the server.
 export type LiveVersion = Pick<Schemas["SnapshotSummary"], "version" | "created_at">;
