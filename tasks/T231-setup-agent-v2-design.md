@@ -114,28 +114,19 @@ Not needed for this brief (tag `ai`, docs only, no scope change); the design wai
 
 ## Build log — written by `builder`
 
-**Step 1 of 3 (docs only; criteria 1 to 4).**
-- Wrote `docs/plan/setup-agent-v2-design.md` sections 1 to 6 (behaviour, turn, components, D1 to D7, engine/domain boundary, trust boundary with D5 as "rule C"); sections 7 to 16 are placeholders for steps 2 and 3. Every path and line was re-read at the head of the branch.
-- D1 changed: K = 8 exchanges within 6,000 characters (clipped), and the open items hold only what rows can say (hedged answers are never stored). D3: declines kept through `onboarding_sessions.passed`/`skipped` (no none, no migration) plus a 3-turn re-ask cooldown the audit lacked. D5 narrowed: an approval of an existing suggestion by `review.approve`, source unchanged, never tier 1. D7: `SETUP_AGENT_V2`, process-wide, default off.
-- Audit corrections are in design section 4.8 (hedge items, "Brain read tool", 7 `salon_catalog()` callers in `apps/api/src`, the stale overview line 137).
-- Owner decisions raised, none decided: O1 (chapters), OD-2 (D5 columns), OD-3 (keep hedges), OD-4 (per-business flag), OD-5 (share two receptionist loop helpers), O4 (Hebrew yes list).
-- Open: the Hebrew weekday table and the closed "yes" list are drafts; the baseline does not say whether `thursday-early` ends as a suggestion or is refused (a build row pins it).
-- No code, test, prompt, migration or model call was made; no command beyond reading and `grep`.
+**Steps 1 to 3 (docs only): the design, the ADR and the notes.**
+- Wrote `docs/plan/setup-agent-v2-design.md` (§1 to §16), `ADR-035-setup-agent-v2-plain-code-no-framework.md` (Proposed), dated notes in ADR-007, 009, 010, 024, 025 and a README row. Every path:line was re-read at the head of the branch.
+- Decisions: no loop and no tool in V1 to V4 (one extract call, one reply call); `search_sources` specified in full, built last, on the owner's yes (OD-6); the Brain and suggestions are context blocks (OD-10); K = 8 exchanges within 6,000 characters; declines through `passed`/`skipped` with a 3-turn cooldown; flag `SETUP_AGENT_V2`, process-wide; v2 costs 0.00061 USD a turn typical, 0.00173 heavy; bound cap + 0.0289 (0.0414 with 50 KB).
+- Rows V1 to V7 (§16); the core is V1 to V3 because 95 % retention needs D5. No migration by default.
 
-**Step 2 of 3 (docs only; criteria 6 to 11).**
-- Wrote design sections 8 to 13 (read tools, limits and cost, persistence, eval plan, contracts, paper test) and folded in step 1's review: rule C's `approve` call (no `edited`, empty `settle`, no conflict), `after_turn` for two tabs, the status line.
-- Decisions: no tool in the first rows; `search_sources` is specified in full, built last, on the owner's yes (OD-6, an `ai.md` amendment). Pending suggestions and conflicts are context, not a tool. v2 bound is `cap + 0.029` (0.041 with a 50 KB Brain) because each extra reply call is gated by `spent_since`; v2 costs 0.00061 USD a turn typical, 0.00173 heavy (v1 0.000301, from the baseline).
-- Corrected step 1: the server's open question stays after a no-question reply (null would draw the end card, `setup-screen.tsx:894`); the web hides the bubble. Skipped requirements go last, they are not excluded. Rule C must not name salon kinds: `requirements[].confirmable`.
-- Findings: the web relay accepts exactly two body keys (`chat/relay.ts:133-146`), so `after_turn` touches it, API first; e2e needs a second Playwright project for the flag (OD-4 would avoid it). Paper test: orchestration passes once `catalog_for`, `kind_group`, `progress`, `confirmable` exist; kinds, `Check`/`Predicate`, per-field rules stay domain code.
-- New Owner decisions: OD-6, OD-7 (targets for owner-question and re-ask), OD-8 (pass marks, `--set all`). No command beyond reading, `grep` and arithmetic; no model call.
-
-**Step 3 of 3 (docs only; criteria 5, 12 to 15).**
-- Wrote design sections 7, 14, 15, 16 and the ADR (`ADR-035-setup-agent-v2-plain-code-no-framework.md`, Proposed, 87 lines); dated notes in ADR-007, 009, 010, 024, 025 and a row in the README. Renamed the planner's guessed ADR file everywhere in this task and the design.
-- §7 maps all 17 checks and the metrics to a change, a row and a proof. Not expected to pass: `deposit-amount-asked` (OD-9: leave it, a catalog row, or a Brain field; default leave it). `thursday-early` has a named risk; `next-after-prices` is measured, not promised.
-- First rows have **no loop**: one extract call and one reply call. The bounded tool round is built only in V5 (`search_sources`, owner's yes). Brain and suggestions are context blocks; §8.1a gives the facts a tool would have (OD-10).
-- Rows (migration: none by default; one at a time if OD-3, OD-2 opt. 2, OD-9 opt. 3, OD-4 are taken): V1 remembers and answers (flag, second Playwright project, harness `setup.suggestions`/`setup.history`); V2 lets things go (D3); V3 "yes" confirms (D5, `after_turn` API first; owns BEFORE_PILOT "Conversation evals" part 1, then Opus after an estimate and the owner's yes); V4 chapters as progress (O1); V5 `search_sources` (OD-6); V6 remove v1; V7 per-business flag (OD-4, migration). Full rows in design §16.
-- Deviation: the core row is V1 to V3, closed by V3, because 95 % retention needs D5 (§11.6 updated). Commit trailer is Sonnet 5.5, per the session's attribution reminder, not the Opus line in the step message.
-- Checks: `git diff --stat origin/main` lists only `docs/decisions`, `docs/plan`, `tasks`; `git diff --name-only origin/main | sh scripts/docs-only.sh; echo $?` printed 0; the path:line checker over the design and the ADR: 468 references, none beyond its file's length; the only unresolved are files the rows create. No model call, no code.
+**Fix pass (the review panel's blockers and majors; one pass, docs only).**
+- **Rule C redesigned (§6.3, §4.5, §2):** code picks one eligible suggestion and writes the line from `one.changes`; the model writes only a lead-in; the yes is decided under the interview lock by recomputing the line and requiring the stored reply to end with it; `approve` with no edit and no settle. Unhappy paths and their tests are in a table (§6.3 element 9). A replacement of a known value is eligible; the "old value shown" rule is dropped. `thursday-early` is met by the extract prompt, because `said.plan` and `say_facts` already record a partial hours fact (§6.3 element 10).
+- **No undo (OD-11):** the first draft's undo claim was false (`review.py:29`). ADR-035, §14 E6 and the notes now say so; OD-11 asks the owner, default no.
+- **Claim guard (§4.2):** three kinds of sentence (a claim of this turn, a statement about the Brain, a negation), numbers normalised, Hebrew number words fail closed, links guard in V1. A prototype over `said.py`'s regexes passes all 31 lines of §14 and refuses 12 known-bad ones; v1's `claims_a_record` refuses 23 of the 31. The re-scoped always-check reads stored rows and is its own first commit in V1 (§11.3).
+- Stream (§12.2), `pass_requirement` moving the id out of `skipped` (§4.3), coexistence and cap tests (§10.3), the second Playwright project and a two-tab e2e (§12.5), the `view.ts` end-card fix (§12.4), the import-boundary edits (§8.4), the grep and toy-catalog tests (§5.3), chapters left salon-shaped on purpose (§13.2), documents made false (§15), full `Touches` and `ui` tags (§16.1), v2 eval files and baselines (§11.3).
+- Deviations: the Hebrew of §14 changed (D2, B1, B3, A4, F2); a v2 baseline lives in new `*.v2.*` files so v1's hashes stay valid; commit trailer is Sonnet 5.5 per the session's attribution reminder, not the Opus line in the message.
+- New owner decision: OD-11 (undo), plus a no-question ceiling inside OD-7 and a recommendation on OD-2. Disputed: none of substance; Q-level wording on the unit-test file names is mine.
+- Checks: path:line checker over the design and the ADR (below); `git diff --name-only origin/main | sh scripts/docs-only.sh` printed 0. No model call, no code, no migration.
 
 ---
 

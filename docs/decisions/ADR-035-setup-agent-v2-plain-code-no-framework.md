@@ -17,26 +17,32 @@ for a vertical-agnostic discovery engine, the trust model unchanged, and an hone
 
 ## Decision
 
-1. **Plain code, no agent framework, no new dependency.** A v2 turn is a function (`onboarding/agent.py`): read, then rule C or
-   the extract call, `said.plan`, one write transaction under the interview lock, then the reply stage. The reply stage is **one
+1. **Plain code, no agent framework, no new dependency.** A v2 turn is a function (`onboarding/agent.py`, the order of steps only): read, then the extract call (skipped for a bare
+   yes), `said.plan`, one write transaction under the interview lock (where rule C is decided), then the reply stage (`onboarding/reply.py`). The reply stage is **one
    streamed reply call** (`interview-reply-v1`). **The first build rows have no loop.** A bounded tool round (at most 3 reply
    calls, 2 tool calls, the last call sent without tools, every extra call gated by T230's spend check) is built only with
    `search_sources`, and only on the owner's yes (V5).
 2. **Memory is context, never evidence.** The model sees the last 8 exchanges (6,000 characters) from `onboarding_messages` and
    open items built by code from rows. No table, no stored summary. `said.plan` still reads this message only.
-3. **A reply is grounded.** It may name a recorded row only if this turn wrote it, repeats only numbers of rows or of the Brain,
-   and may carry no question. Code refuses any other reply and the screen shows the catalog's hint.
+3. **A reply is grounded, sentence by sentence.** A claim of recording ("נרשם", "אושר") needs a row of that kind written this
+   turn, and its numbers are that row's; a statement about what the Brain holds ("לפי מה שרשום") or about what was not recorded
+   is always allowed; numbers elsewhere must be in the Brain, a row or this message of the owner, never an earlier hedge. A
+   reply may carry no question. Code refuses any other reply, and the screen shows the catalog's hint.
 4. **The Brain and the waiting suggestions are context blocks, not tools.** `<brain>` is already in every request.
 5. **A decline or "later" is a `set_aside` that code checks** (verbatim quote, a real requirement) and writes to `passed` or
    `skipped`. A requirement the owner left unanswered waits three turns before it is asked again.
-6. **Rule C.** A bare "yes" from a closed list approves exactly one suggestion that the previous stored reply showed, with its
-   one value, through `proposals/review.py` `approve` with no edit. It is ADR-010's tier 2 through a new channel: the Brain
-   row keeps the suggestion's source, the owner is `decided_by`. `onboarding/confirm.py` is the only new importer of `review`
-   (a `protected` import contract). The digits rule is not relaxed.
+6. **Rule C.** Code picks one eligible suggestion and writes the question itself, from `one.changes` in a fixed template; the
+   model writes at most a lead-in. A bare "yes" from a closed list approves that suggestion only if, **under the interview lock**,
+   the stored previous reply ends with exactly the line code would write now, through `proposals/review.py` `approve` with no
+   edit and no settle. It is ADR-010's tier 2 through a new channel: the Brain row keeps the suggestion's source, the owner is
+   `decided_by`. `onboarding/confirm.py` is the only new importer of `review` (a `protected` import contract), and the reply
+   stage cannot import it (`owner-path`). **An approval from the chat has no undo**, as on the review screen; a wrong one is
+   fixed by saying the right value (OD-11). The digits rule is not relaxed.
 7. **Flag `SETUP_AGENT_V2`**, process-wide, default off, read when the turn is claimed. Both flows use the same tables; v1 is
    removed only by a later row after the owner's yes.
-8. **The engine reads the vertical only through the template**: `catalog_for(vertical)` and fields `topic`, `discovery`,
-   `kind_group`, `progress`, `confirmable`. No plugin system.
+8. **The v2 engine files read the vertical only through the template and a catalog passed as an argument**: fields `topic`,
+   `discovery`, `kind_group`, `confirmable`; a grep test and a toy-catalog test enforce it. `catalog_for(vertical)`, `progress`
+   and the chapter set stay salon-shaped and are left to the second-vertical project. No plugin system.
 9. `receptionist/loop.py` is not touched. A loop shared with the receptionist is not built (OD-5 asks).
 10. Chapters (O1) are the owner's decision; the design specifies both answers and no row assumes either.
 
@@ -59,8 +65,9 @@ Good:
 Bad:
 
 - Two flows exist until v1 is removed; the shared helpers must not change v1's behaviour (the unchanged v1 suites prove it).
-- Rule C is a new path to an approval. It is narrow, fails closed and needs a security review; a wrong "yes" approves a wrong
-  value the reply showed, and the owner can undo it on the review screen.
+- Rule C is a new path to an approval. It is narrow, fails closed and needs a security review. A wrong "yes" approves a value
+  that code's own line showed, **and there is no undo for it**: the approval path has none (`proposals/review.py:29`). The
+  owner states the right value, which is an undoable owner change. Whether to build an undo is OD-11, default no.
 - Hedged and deferred answers live only in the window, so they are forgotten after 8 exchanges (OD-3 keeps them).
 - The flag is per process, so the end-to-end tests need a second Playwright project (OD-4 would remove it).
 
