@@ -147,6 +147,15 @@ test_interview_evals.py test_setup_spend_cap.py` 188 passed, 1 skipped. The new 
 
 **Open.** The SDK-retry and any-member-can-insert caveats are in the brief's Outcome draft for `BEFORE_PILOT`; nothing new found.
 
+**Fix pass.** QA 1 / reviewer 1: criterion 3 now seeds over-cap rows on a second business of the same user, and the "at once" test (7) adds
+a business C of A's user that must still reply (sent after A and B, so the scripted replies are not shared). Proof: with `business_id = :business_id and`
+removed from `_SPENT`, 2 of 11 tests went red (criteria 3 and 7), 9 green; restored (`git checkout`), 11 green. QA 2: the route test sets
+`app.release` first and wraps the call in `wait_for(10)`, so a route that ignores the cap fails fast, not after 90 s. QA 3: deadline 0.3 s
+to 2 s, the held call sleeps 30 s. QA 4: the route test re-sends the same `message_key` and gets the same stored failed turn, zero requests.
+QA 5: other purposes are `receptionist_turn`, `document_extract`, `preferences_suggest`. Reviewer 3: `overview.md` flow (a) step 2 and the llm row.
+Eval E3: "at Haiku's prices, a larger model's price row makes it larger" in the `interview.py` docstring and the runbook. Tests: 11 passed
+(`test_setup_spend_cap.py`, no new test count; the route and two others got more assertions). No behaviour change.
+
 ---
 
 ## Review — one round

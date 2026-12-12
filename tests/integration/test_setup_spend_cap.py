@@ -173,8 +173,12 @@ async def test_only_this_business_s_interview_rows_of_the_last_day_count(
     rig: Rig, http: Any, throwaway: Target, auth_users: AuthUsers
 ) -> None:
     other = Rig(Salon(http, throwaway, auth_users[1], "owner"), rig.sessions)
-    await spend(other, CAP + 1)  # another business's
-    for purpose in ("receptionist_reply", "preferences_suggest", "source_extract"):
+    await spend(other, CAP + 1)  # another user's business: RLS hides it
+    # A second business of THE SAME user: RLS lets this session see its rows, so only
+    # the `business_id` filter of `spent_since` keeps them out of this business's sum.
+    sibling = Rig(Salon(http, throwaway, rig.salon.user, "owner"), rig.sessions)
+    await spend(sibling, CAP + 1)
+    for purpose in ("receptionist_turn", "document_extract", "preferences_suggest"):
         await spend(rig, CAP + 1, purpose)  # not the interview's
     old = await spend(rig, CAP + 1, EXTRACT)
     age(rig, old, 25)  # too old
@@ -214,13 +218,13 @@ async def test_a_turn_cut_by_its_deadline_is_booked_at_its_reservation(
 
     async def slow(request: Any, model: str) -> Any:
         seen.append(request)
-        await asyncio.sleep(5)
+        await asyncio.sleep(30)  # held far past the deadline: the cut lands mid-call
         return await send(request, model)
 
     script.send = slow  # type: ignore[method-assign]
     tiny = Decimal("0.001")  # under any reservation, over nothing spent
     first = await rig.turn(
-        PRICE, extracted([PRICE_FACT]), daily_cap_usd=tiny, deadline_seconds=0.3
+        PRICE, extracted([PRICE_FACT]), daily_cap_usd=tiny, deadline_seconds=2
     )
     assert (first.state, first.failure_code) == ("failed", "turn_timeout")
     (row,) = rig.salon.target.sql(
@@ -278,16 +282,22 @@ async def test_the_route_uses_the_configured_cap_not_the_default(
     )
     model = ScriptedLLM()
     async with served(small, model) as app:
+        app.release.set()  # a route that ignored the cap would not hang on the hold
         mine = through(rig.salon, app.http)
         await mine.call("POST", "/onboarding/session", ok=200)
         await mine.call(
             "POST", "/onboarding/session/sources", {"has_sources": False}, ok=200
         )
-        answer = await mine.call("POST", MESSAGES, body, ok=200)
+        answer = await asyncio.wait_for(mine.call("POST", MESSAGES, body, ok=200), 10)
         events = parse(answer.text)
         # One `failed`: no `recorded`, no `partial`.
         assert [name for name, _ in events] == ["failed"]
         assert events[0][1]["turn"]["failure_code"] == "budget_exhausted"
+        assert model.requests == []
+        # Re-sending the same key gives the stored failed turn, still no model call.
+        again = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+        assert [name for name, _ in again] == ["failed"]
+        assert again[0][1]["turn"] == events[0][1]["turn"]
         assert model.requests == []
         view = (await mine.call("GET", MESSAGES, ok=200)).json()
         assert [t["failure_code"] for t in view["turns"]] == ["budget_exhausted"]
@@ -385,7 +395,10 @@ async def test_one_business_at_its_cap_does_not_block_another_sending_at_once(
         app.release.set()
         a = through(rig.salon, app.http)
         b = Salon(app.http, throwaway, auth_users[1], "owner")
-        for one in (a, b):
+        # C: another business of A's own user. A's spend is visible to C's session
+        # (same member), so only the `business_id` filter keeps C under its cap.
+        c = Salon(app.http, throwaway, rig.salon.user, "owner")
+        for one in (a, b, c):
             await one.call("POST", "/onboarding/session", ok=200)
             await one.call(
                 "POST", "/onboarding/session/sources", {"has_sources": False}, ok=200
@@ -398,7 +411,13 @@ async def test_one_business_at_its_cap_does_not_block_another_sending_at_once(
         events_a, events_b = await asyncio.wait_for(
             asyncio.gather(send(a), send(b)), 30
         )
+        assert len(model.requests) == 2
+        # C's turn is sent after, so the scripted replies are not shared by two turns.
+        model.add(extracted())
+        model.add(asked())
+        events_c = await asyncio.wait_for(send(c), 30)
     assert [n for n, _ in events_a] == ["failed"]
     assert events_a[0][1]["turn"]["failure_code"] == "budget_exhausted"
     assert events_b[-1][0] == "done"
-    assert len(model.requests) == 2
+    assert events_c[-1][0] == "done"
+    assert len(model.requests) == 4

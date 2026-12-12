@@ -59,7 +59,9 @@ cut call is booked at exactly that), so spend never passes
 At today's `max_tokens` (6,000 and 3,000, priced at the long-prompt output rate
 of 2.50 USD per million tokens) that is 0.0163 USD for the extraction (an empty Brain, a
 2,000-character message) plus about 0.009 for the question, about 0.026, and about 0.04
-with a Brain of 50 KB: 0.50 USD is passed by at most that much.
+with a Brain of 50 KB: 0.50 USD is passed by at most that much. These figures are at
+Haiku's prices; a reservation is priced per model, so a larger model's price row makes
+the overshoot several times larger.
 A cost row that could not be written is not counted (under-count); the SDK's retries of
 attempts with no reply write no row (BEFORE_PILOT T080).
 

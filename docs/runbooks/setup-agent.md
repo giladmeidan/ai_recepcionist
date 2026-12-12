@@ -116,7 +116,7 @@ call and ends the usual way, failed, and the chat shows "הגענו למכסת �
 - **Change it:** set `SETUP_DAILY_CAP_USD` in the API's `.env` (0 to 100; 0 refuses every turn, which is how to see the screen) and
   restart `make start`. The window is rolling: spend older than 24 hours stops counting by itself.
 - **The bound:** the check is made once per turn, and turns of a business run one at a time, so a business can pass the cap by at most
-  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits. The
+  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger). The
   real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
 - It is separate from `WHATSAPP_DAILY_CAP_USD`, the process budget `LLM_RUN_BUDGET_USD` and the account's own limit.
 
