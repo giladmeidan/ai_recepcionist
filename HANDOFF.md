@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-12 (T230 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-12 (T229 merged).
 
 ## Where we are
 
@@ -31,11 +31,11 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   Guide `docs/runbooks/connect-google-calendar.md`. Verifier 15/15 (fake Google, 0 USD). Run `make up`, then restart `make start`.
 - **T230 (#134), merged 2026-12-12: setup spend cap.** The setup interview stops at 0.50 USD a day per business (rolling 24 h,
   `SETUP_DAILY_CAP_USD`): the approved Hebrew line, no model call, nothing written. Guide `docs/runbooks/setup-agent.md`.
+- **T229 (#135), merged 2026-12-12: setup agent conversation benchmark.** `make eval EVAL_ARGS="--set conversation"`; today's agent:
+  retention 47 %, owner questions 0/21, unnecessary questions 15 %; Sonnet changes none of it (`docs/plan/setup-agent-v2-baseline.md`).
 
 ## In flight
 
-- **T229 building** (own session and worktree): the setup agent's conversation benchmark, Haiku baseline of today's agent;
-  a Sonnet/Opus comparison runs only on the owner's yes with a measured estimate. Setup Agent v2 audit: `docs/plan/setup-agent-v2-audit.md`.
 - T303's criterion 16 waits for the owner: connect the real Google test account from `make start` and
   follow the runbook's steps (board, "Waiting on the owner"). The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
   haircut 85, reply length detailed, upselling on); live is v23. Undo them on "מוח עסקי" before `make demo-versions`.
@@ -50,7 +50,8 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - Decisions of 2026-12-11 are on the board ("Waiting on the owner"): all Hebrew drafts approved; T228 (screen name, `/`
   redirect) logged, not started; no CI split for now.
 - Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
-  `cloudflared`; the raw time zone and user ID on the account page.
+  `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the go for Setup Agent v2's next tasks.
 
 ## Known issues (not blocking)
 

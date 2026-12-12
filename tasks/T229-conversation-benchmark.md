@@ -196,7 +196,7 @@ Extra: (a) `make status` warns Google auth lacks a client id (unrelated to T229)
 
 ---
 
-## Outcome — written by the orchestrator (draft; the orchestrator session edits BOARD, BEFORE_PILOT and HANDOFF)
+## Outcome — written by the orchestrator
 
 - Pull request: #135. Now works: `make eval EVAL_ARGS="--set conversation"` (Haiku baseline, per-dimension rates, labels model vs architecture/prompt), `--estimate` (offline cost of a Sonnet/Opus comparison), blind transcripts in `tasks/evidence/T229/` for the owner's rating. Spend: Haiku $0.33 of $1.00, Sonnet $0.37 under its $1.60 stop; total $0.70.
 - Proposed board row (Done): `| T229 | Conversation benchmark of today's setup agent | full | ai, paid | — | done | #135 |`.
