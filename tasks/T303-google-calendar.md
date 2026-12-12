@@ -144,13 +144,33 @@ Commands: unit `test_google_{oauth,calendar}`, `test_calendar`, `test_tools_book
 
 ## Review — one round
 
-### Code — `reviewer`
+Panel on `ecdab990`: `reviewer` (ready; 0 blocker, 0 major, 5 minor), `security-reviewer` (1 major, 3 minor, 1 note),
+`qa-reviewer` (4 major, 5 minor), `ux-reviewer` (2 major, 5 minor, 1 Hebrew note). One fix pass, two builders (backend, web).
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 (=R1) | major | migration, `booking_claims` | Any member (a viewer) could insert/update every claim column: release a live claim, plant claims that refuse every booking | fixed in ee5be403 (owner/admin policies, column grants, viewer/operator test) |
+| S2 (=R2) | minor | `connections.py` `_use_attempt` | Single use not atomic: two concurrent callbacks both exchanged | fixed in 1bcc466a (conditional update; concurrency test) |
+| S3 | minor | job policy | `aibos_job` could update the last-check columns; table-wide claim insert | fixed in ee5be403 |
+| N1 | note | `integrations_insert` | `connected_by` not tied to the caller | fixed in ee5be403 |
+| S4 | minor | `BEFORE_PILOT.md` | T043 lacks T303's grants; T301 row stale | fixed in the Outcome commit |
+| M1 | major | `google_calendar.py` free/busy | 200 with `calendars.primary.errors[]` untested (a failed read taken as free) | fixed in ac0e4413 |
+| M2 | major | booking tests | No test of the owner's own event covering the slot at the yes | fixed in ac0e4413 |
+| M3 | major | worker `configure()` | Criterion 7 bypassed the real wiring | fixed in 6942b2d9 |
+| M4 | major | `test_publish_view.py` | "Rollback never gated" was vacuous | fixed in 894a03ed |
+| m5, m6, m9a | minor | fake Google, refusals | Revoke did not end access tokens; one partial variant; redirect not checked; refused reconnect untested | fixed in ac0e4413 |
+| R3 (=m8) | minor | e2e | Criteria 6, 9, 10 list E but no browser booking on the fake Google | not fixed: covered by I tests and the verifier (V) |
+| R4 | minor | overview | `booking_claims` listed under `integrations`, written by `tools` | fixed in 4292092d |
+| R5 | minor | `calendars.py:provider_of` | Says `google` where this machine cannot use Google | fixed in 63851449 |
+| m9b | minor | criterion 1 | Says a missing key marks reconnect; scope (and build) say "not set up" | not fixed: the In scope text rules; noted in Outcome |
+| UX1 | major | card | Capabilities checked in needs-reconnect and not-set-up | fixed in 387a855e |
+| UX2 | major | card / callback | `?calendar=` notice never cleared | fixed in 387a855e, b6b20e1f |
+| UX3, UX4, UX6, UX7 | minor | card | Pill position at 390; failures not `role=alert`, focus lost after disconnect; operator told to connect; two stacked state lines | fixed in 387a855e, 29741684 |
+| UX5 (=m7) | minor | tests | Busy-Escape, keyboard and the check's `unavailable` unproven on this page | fixed in 387a855e, b6b20e1f |
+| UX8 | note | `he.json` | Draft Hebrew: "במחשב הזה", "הקישור", two phrasings of "take a message", the gate title | for the owner (draft Hebrew approved for the phase) |
+| extra | — | route walk | The four new routes had no wrong-business case (CI red on aa4e474b) | fixed in a466ddaa |
 
-Verdict:
+Verdict: every blocker and major fixed and checked against its finding by the orchestrator.
 
 ---
 
