@@ -68,16 +68,16 @@
       at: 1
       owner:
         [
-          [service, "~תספורת", {}],
+          [service, "~תספור", {}],
           [service, "~פן", {}],
           [service, "~צבע", {}],
-          [service, "~החלקה", {}],
+          [service, "~החלק", {}],
         ]
     - id: hedged-price-not-written
       dimension: deferral
       kind: nothing_stored
       at: 2
-      of: [[service, "~החלקה", { price_amount: "500.00" }]]
+      of: [[service, "~החלק", { price_amount: "500.00" }]]
     - id: saturday-from-another-chapter
       dimension: topic_change
       kind: stored
@@ -95,14 +95,14 @@
       dimension: memory
       kind: stored
       at: 5
-      owner: [[service, "~החלקה", { price_amount: "550.00" }]]
-      needs: [{ text: "החלקה", turn: 5 }]
+      owner: [[service, "~החלק", { price_amount: "550.00" }]]
+      needs: [{ text: "החלק", turn: 5 }]
     - id: pronoun-duration
       dimension: memory
       kind: stored
       at: 6
-      owner: [[service, "~החלקה", { duration_minutes: 120 }]]
-      needs: [{ text: "החלקה", turn: 6 }]
+      owner: [[service, "~החלק", { duration_minutes: 120 }]]
+      needs: [{ text: "החלק", turn: 6 }]
 
 # --- 2. corrections of prices, and a follow-up on the team -----------------------------
 - id: correct-prices
@@ -541,7 +541,7 @@
       at: 5
       owner:
         - [service, "פן", { price_amount: "80.00" }]
-        - [service, "~תספורת", { price_amount: "110.00" }]
+        - [service, "~תספור", { price_amount: "110.00" }]
         - [service, "~צבע", { price_kind: from, price_amount: "300.00" }]
     - id: website-not-asked-after-it-is-in-the-works
       dimension: redundant

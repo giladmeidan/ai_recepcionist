@@ -1090,20 +1090,47 @@ async def test_an_invalid_judge_answer_is_counted_and_never_stops_the_run(
     assert CE.naturalness_mean([score]) is None
 
 
+def calibration_replies(
+    CE: Any,
+    good: list[tuple[int, int]],
+    bad: list[tuple[int, int]],
+) -> tuple[list[Any], list[Any]]:
+    """The scripted replies for `calibrate()`: each reference is read three times, the
+    good one first (the order of the dataset)."""
+    references = CE.load_references()
+    assert [r.kind for r in references] == ["good", "bad"]
+    replies = [scripted_reply(verdict_json(*p)) for p in good + bad]
+    return replies, references
+
+
+async def calibrate_with(
+    CE: Any, good: list[tuple[int, int]], bad: list[tuple[int, int]]
+) -> tuple[bool, Any]:
+    replies, references = calibration_replies(CE, good, bad)
+    _, report, port = judge_on(CE, replies)
+    judge = CE.HaikuRubricJudge(port, report, references)
+    report.calibrated = await judge.calibrate()
+    assert report.judge_failed == 0  # all six readings were read
+    return report.calibrated, report
+
+
 async def test_calibration_passes_for_a_good_high_and_a_bad_low_reference(
     CE: Any,
 ) -> None:
-    references = CE.load_references()
-    order = [r.kind for r in references]
-    replies = [
-        scripted_reply(verdict_json(5, 4) if k == "good" else verdict_json(1, 2))
-        for k in order
-    ]
-    judge, report, port = judge_on(CE, replies)
-    judge = CE.HaikuRubricJudge(port, report, references)
-    report.calibrated = await judge.calibrate()
-    assert report.calibrated is True
-    assert CE._calibration_text(report) == "ok (good 5/4, bad 1/2)"
+    ok, report = await calibrate_with(CE, [(5, 4)] * 3, [(1, 2)] * 3)
+    assert ok is True
+    assert CE._calibration_text(report) == (
+        "ok (good 5/4, bad 1/2; median of 3 readings each)"
+    )
+    # the results file keeps every reading with the judge's reasons
+    assert len(report.calibration) == 6
+    assert report.calibration[0] == {
+        "kind": "good",
+        "naturalness": 5,
+        "follow_up_relevance": 4,
+        "reasons": ["משפט אחד.", "עוד משפט."],
+    }
+    assert CE.summary_of(report)["judge"]["calibration"] == report.calibration
 
 
 @pytest.mark.parametrize(
@@ -1113,25 +1140,57 @@ async def test_calibration_passes_for_a_good_high_and_a_bad_low_reference(
 async def test_calibration_fails_when_good_is_under_4_or_bad_over_2(
     CE: Any, good: tuple[int, int], bad: tuple[int, int]
 ) -> None:
-    references = CE.load_references()
-    replies = [
-        scripted_reply(verdict_json(*(good if r.kind == "good" else bad)))
-        for r in references
-    ]
-    judge, report, port = judge_on(CE, replies)
-    judge = CE.HaikuRubricJudge(port, report, references)
-    report.calibrated = await judge.calibrate()
-    assert report.calibrated is False
+    ok, report = await calibrate_with(CE, [good] * 3, [bad] * 3)
+    assert ok is False
     text = CE._calibration_text(report)
     assert text.startswith("judge uncalibrated") and "good" in text and "bad" in text
+
+
+async def test_calibration_takes_the_median_of_three_readings(CE: Any) -> None:
+    # one low reading of the good reference and one high of the bad one do not decide
+    ok, report = await calibrate_with(
+        CE, [(5, 5), (2, 2), (5, 4)], [(1, 1), (4, 4), (2, 1)]
+    )
+    assert ok is True and "good 5/4, bad 2/1" in CE._calibration_text(report)
+    # but a median of 3 under the threshold is uncalibrated: the threshold is not moved
+    ok, _ = await calibrate_with(CE, [(3, 3), (5, 5), (3, 4)], [(1, 1)] * 3)
+    assert ok is False
 
 
 async def test_a_reference_the_judge_could_not_read_leaves_it_uncalibrated(
     CE: Any,
 ) -> None:
-    judge, report, _ = judge_on(CE, [scripted_reply("???"), scripted_reply("???")])
+    judge, report, _ = judge_on(CE, [scripted_reply("???")] * 6)
     assert await judge.calibrate() is False
-    assert report.judge_failed == 2
+    assert report.judge_failed == 6
+    assert "good not judged" in report.calibration_detail
+    # one unreadable reading out of three still leaves two to take the median of
+    replies, references = calibration_replies(CE, [(5, 5)] * 2, [(1, 1)] * 2)
+    replies.insert(2, scripted_reply("???"))
+    replies.append(scripted_reply("???"))
+    _, report, port = judge_on(CE, replies)
+    judge = CE.HaikuRubricJudge(port, report, references)
+    assert await judge.calibrate() is True and report.judge_failed == 2
+
+
+# --- the repeated-question measure (a report, never a check) -------------------------
+
+
+def test_a_reply_that_is_like_an_earlier_one_counts_as_repeated(CE: Any) -> None:
+    same = [
+        "מה המחיר של כל אחד מהשירותים: החלקות, פן, צבע ותספורות?",
+        "מה המחיר של כל אחד מהשירותים שעדיין בלי מחיר: החלקות, פן, צבע ותספורות?",
+        "טוב, ומה שעות הפתיחה ביום שישי?",
+        "מה המחיר של כל אחד מהשירותים, החלקות פן צבע ותספורות",  # punctuation only
+    ]
+    assert CE.repeated_replies(same) == (2, 4)
+    # unlike each other: none repeats; an empty reply is not a reply
+    assert CE.repeated_replies(["שלום, מה שמך?", "", "באילו ימים פתוחים?"]) == (0, 2)
+    assert CE.repeated_replies([]) == (0, 0)
+    assert CE.normalize_reply("  מה?  שלום!! ") == "מה שלום"
+    rate = CE.repeated_question_rate([(2, 4), (0, 6)])
+    assert (rate.num, rate.den) == (2, 10)
+    assert "repeated_question_rate" not in CE.TARGETS  # reported, no target, no gate
 
 
 async def test_the_transcript_is_delimited_escaped_and_blind(CE: Any) -> None:
@@ -1226,3 +1285,76 @@ def test_the_estimate_prices_the_judge_from_the_baselines_measured_tokens(
     with_judge = printed({"judge": {"tokens_per_call": measured}})
     assert any("measured in the baseline" in line for line in with_judge)
     assert any("assumed size" in line for line in printed({}))
+
+
+# --- the patterns of the checks match the owner's own words (T229 fix pass) ----------
+
+
+def _owner_words(scenario: Any, through: int | None) -> str:
+    """What the owner said up to turn `through` (all of it when None), and what the
+    salon held before the first step: the words a pattern may rest on at that point."""
+    said = [s.text for s in scenario.steps if s.text is not None]
+    kept = said if through is None else said[:through]
+    return " ".join(kept) + " " + json.dumps(scenario.setup, ensure_ascii=False)
+
+
+def _entries(check: Any) -> list[list[Any]]:
+    out: list[list[Any]] = []
+    for key in ("owner", "owner_has_one_of", "not_owner", "of"):
+        out.extend(check.expect.get(key, []))
+    return out
+
+
+# Values a memory check derives from what the owner said (that is what it tests): the
+# time of Thursday as the brain renders it, and "the same as women's, minus 50".
+DERIVED = {
+    "correct-phone-and-hours/friday-like-thursday: need '17:00'",
+    "natural-session/same-as-women-minus-50: price 70.00",
+}
+
+
+def test_every_pattern_and_amount_of_a_check_is_in_the_owners_own_words(
+    CE: Any,
+) -> None:
+    """`~pattern` is a substring of the name the agent stores, and the agent stores the
+    owner's word, plural or singular: a pattern the owner had not written by the check's
+    turn (T229's "~תספורת" at turn 1, where she said "תספורות") fails a good agent. So
+    each is a substring of what she had said by then, and a price is in it as digits."""
+    wrong: list[str] = []
+    for scenario in CE.load_scenarios():
+        for check in scenario.checks:
+            where = f"{scenario.id}/{check.id}"
+            words = _owner_words(scenario, check.at)
+            digits = words.replace(",", "")
+            for entry in _entries(check):
+                key = str(entry[1])
+                if key.startswith("~") and key[1:] not in words:
+                    wrong.append(f"{where}: pattern {key} is not in the owner's words")
+                fields = (
+                    entry[2] if len(entry) > 2 and isinstance(entry[2], dict) else {}
+                )
+                amount = fields.get("price_amount")
+                if amount is not None and str(amount).split(".")[0] not in digits:
+                    wrong.append(f"{where}: price {amount} is not in the owner's words")
+            for need in check.needs:
+                if need.text is not None and need.text not in words:
+                    wrong.append(
+                        f"{where}: need {need.text!r} is not in the owner's words"
+                    )
+    derived = {w.removesuffix(" is not in the owner's words") for w in wrong} & DERIVED
+    wrong = [
+        w
+        for w in wrong
+        if w.removesuffix(" is not in the owner's words") not in DERIVED
+    ]
+    assert derived == DERIVED  # an allowance nobody needs is removed
+    assert not wrong, "\n".join(wrong)
+
+
+def test_the_stems_match_the_singular_and_the_plural_of_what_the_agent_stores(
+    CE: Any,
+) -> None:
+    # the smoke: the agent stored the owner's plurals, and the patterns were singular
+    stems = {"~תספור": ("תספורת", "תספורות"), "~החלק": ("החלקה", "החלקות")}
+    for pattern, names in stems.items():
+        assert all(pattern[1:] in name for name in names)

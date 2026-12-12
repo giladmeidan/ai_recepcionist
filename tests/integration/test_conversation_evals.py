@@ -443,10 +443,16 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
     }
     m = base["metrics"]
     assert m["unnecessary_question_rate"][1] > 0  # asks were counted
+    # the scripted agent always says the same words: every reply after the first repeats
+    again = m["repeated_question_rate"]
+    assert (
+        again[1] > 0 and again[0] == again[1] - 6
+    )  # all but each of the 6 runs' first
+    assert base["scenarios"][EMAIL]["repeated_replies"][1] > 0
     # the rubric judge ran, scripted: one call per counted run, on its own port
     assert m["naturalness_mean"] == 4 and m["follow_up_relevance"] == [6, 6]
     assert base["judge_calibrated"] is True and base["judge"]["failed"] == 0
-    assert base["judge"]["tokens_per_call"]["calls"] == 8  # 6 runs + 2 references
+    assert base["judge"]["tokens_per_call"]["calls"] == 12  # 6 runs + 2 x 3 readings
     assert base["judge"]["naturalness_distribution"] == {
         "1": 0,
         "2": 0,
@@ -456,7 +462,7 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
     }
     assert ran.models == [HAIKU, HAIKU]
     judged = [r for r in ran.made[1].requests]
-    assert len(judged) == 8 and {r.purpose for r in judged} == {CE.JUDGE_PURPOSE}
+    assert len(judged) == 12 and {r.purpose for r in judged} == {CE.JUDGE_PURPOSE}
     assert all(r.model == HAIKU for r in judged)
     # nothing in the files holds what the model was given or the owner's words twice
     assert "<candidates>" not in ran.baseline.read_text(encoding="utf-8")
@@ -470,7 +476,11 @@ def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hol
         "architecture:input_absent",
         "interview_extract",
         "interview_ask",
-        "judge calibration        ok (good 4/5, bad 1/1)",
+        "judge calibration        ok (good 4/5, bad 1/1; median of 3 readings each)",
+        "repeated question",
+        "no target",
+        "none of these checks in the scenarios played",
+        "owner_question checks (reply_contains) only",
         "judge failed: 0",
         "conversation_judge",
         "naturalness (judge)",

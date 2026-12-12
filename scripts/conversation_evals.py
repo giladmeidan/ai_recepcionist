@@ -33,6 +33,7 @@ anywhere else accepts them.
 import asyncio
 import contextlib
 import csv
+import difflib
 import hashlib
 import importlib
 import io
@@ -40,6 +41,7 @@ import json
 import random
 import re
 import secrets
+import statistics
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -718,6 +720,41 @@ def unnecessary_question_rate(counts: Sequence[tuple[int, int]]) -> Rate:
     return Rate(sum(u for u, _ in counts), sum(a for _, a in counts))
 
 
+# Two replies this alike (difflib, after normalising) are the same question again.
+REPEAT_RATIO = 0.8
+_NOT_WORD = re.compile(r"[^\w\s]")
+
+
+def normalize_reply(text: str) -> str:
+    """Case, punctuation and spacing out: what a person would call the same words."""
+    return " ".join(_NOT_WORD.sub(" ", text.casefold()).split())
+
+
+def repeated_replies(replies: Sequence[str]) -> tuple[int, int]:
+    """`(replies that repeat an earlier reply of the same run, all replies)`: a reply
+    repeats when its normalised text has a `difflib.SequenceMatcher` ratio of at least
+    `REPEAT_RATIO` with an earlier one. A reported measure, never a check: a requirement
+    that is legitimately still open can be asked again, the owner still sees the same
+    question."""
+    seen: list[str] = []
+    repeats = 0
+    for reply in replies:
+        text = normalize_reply(reply)
+        if not text:
+            continue
+        if any(
+            difflib.SequenceMatcher(None, text, earlier).ratio() >= REPEAT_RATIO
+            for earlier in seen
+        ):
+            repeats += 1
+        seen.append(text)
+    return repeats, len(seen)
+
+
+def repeated_question_rate(counts: Sequence[tuple[int, int]]) -> Rate:
+    return Rate(sum(r for r, _ in counts), sum(n for _, n in counts))
+
+
 @dataclass(frozen=True)
 class JudgeScore:
     """The rubric judge's scores for one transcript; None: its output was invalid."""
@@ -876,7 +913,7 @@ SUBSETS: dict[str, tuple[str, ...]] = {
 SPLIT_FILL = Decimal("0.85")
 # The Haiku judge, per transcript (step 3): an assumed size until a run measures it.
 JUDGE_INPUT_TOKENS, JUDGE_OUTPUT_TOKENS = 3_000, 250
-CALIBRATION_TRANSCRIPTS = 2
+CALIBRATION_TRANSCRIPTS = 6  # 2 references x CALIBRATION_READINGS (3)
 # A prompt's bytes are at most this many times its tokens, for the reservation bound.
 BYTES_PER_TOKEN_BOUND = 4
 INPUT_OVERHEAD_TOKENS = 1_024
@@ -1064,6 +1101,7 @@ class RunResult:
     calls: list[dict[str, Any]] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
     unnecessary: tuple[int, int] = (0, 0)
+    repeated: tuple[int, int] = (0, 0)
     always_on: Counter[str] = field(default_factory=Counter)
 
     @property
@@ -1095,6 +1133,8 @@ class Report:
     scores: dict[tuple[str, int], JudgeScore] = field(default_factory=dict)
     calibrated: bool | None = None
     calibration_detail: str = ""
+    # Each calibration reading: kind, scores and the judge's reasons (for the results).
+    calibration: list[dict[str, Any]] = field(default_factory=list)
     # The rubric judge's calls (their own purpose, so the estimate can price them apart
     # from the agent's) and the judgments whose output was invalid or whose call failed.
     judge_calls: list[dict[str, Any]] = field(default_factory=list)
@@ -1247,6 +1287,7 @@ async def attempt(
             )
         )
     result.unnecessary = count_unnecessary(scenario, result.played)
+    result.repeated = repeated_replies([t for k, t in result.lines if k == "agent"])
     result.always_on = always_on_counts(result.played)
     result.status = "pass" if all(c.passed for c in result.checks) else "fail"
     return result
@@ -1346,6 +1387,9 @@ def summary_of(report: Report) -> dict[str, Any]:
         scenarios[sid] = {
             "runs": len(runs),
             "clean_runs": sum(r.status == "pass" for r in runs),
+            "repeated_replies": _pair(
+                repeated_question_rate([r.repeated for r in runs])
+            ),
             "checks": checks,
         }
     judged = [
@@ -1373,6 +1417,7 @@ def summary_of(report: Report) -> dict[str, Any]:
                 sum((Decimal(c["cost_usd"]) for c in report.judge_calls), Decimal(0))
             ),
             "tokens_per_call": judge_token_means(report.judge_calls),
+            "calibration": report.calibration,
             "naturalness_distribution": naturalness_distribution(judged),
         },
         "scenarios": scenarios,
@@ -1383,6 +1428,9 @@ def summary_of(report: Report) -> dict[str, Any]:
                 unnecessary_question_rate([r.unnecessary for r in counted])
             ),
             "owner_question_answered": _pair(owner_question_answered(flat)),
+            "repeated_question_rate": _pair(
+                repeated_question_rate([r.repeated for r in counted])
+            ),
             "follow_up_relevance": _pair(follow_up_relevance(judged)),
             "naturalness_mean": naturalness_mean(judged),
         },
@@ -1478,7 +1526,13 @@ def show(report: Report, scenarios: Sequence[Scenario]) -> dict[str, Any]:
         cost = sum((Decimal(c["cost_usd"]) for r in runs for c in r.calls), Decimal(0))
         one = data["scenarios"].get(s.id)
         clean = "not counted" if one is None else f"{one['clean_runs']}/{one['runs']}"
-        say(f"  {s.id:<40} {clean:>11}  ${cost:.4f}")
+        repeated = (one or {}).get("repeated_replies")
+        again = (
+            ""
+            if not repeated or not repeated[1]
+            else f"  repeated {repeated[0]}/{repeated[1]}"
+        )
+        say(f"  {s.id:<40} {clean:>11}  ${cost:.4f}{again}")
         for r in runs:
             if not r.counted:
                 note = (
@@ -1499,21 +1553,40 @@ def show(report: Report, scenarios: Sequence[Scenario]) -> dict[str, Any]:
         say(f"  {dimension:<16} {_share(pair)}")
     say("\nMeasures, beside the owner's targets (they never fail a run):")
     m = data["metrics"]
-    for name, key, metric in (
-        ("context retention", "context_retention", "context_retention"),
+    for name, key, metric, how in (
+        ("context retention", "context_retention", "context_retention", "code"),
         (
             "unnecessary questions",
             "unnecessary_question_rate",
             "unnecessary_question_rate",
+            "code",
         ),
-        ("owner question answered", "owner_question_answered", None),
-        ("follow-up relevance", "follow_up_relevance", "follow_up_relevance"),
+        (
+            "repeated question",
+            "repeated_question_rate",
+            None,
+            "code, replies like an earlier one (ratio 0.8)",
+        ),
+        (
+            "owner question answered",
+            "owner_question_answered",
+            None,
+            "code, the owner_question checks (reply_contains) only",
+        ),
+        ("follow-up relevance", "follow_up_relevance", "follow_up_relevance", "judge"),
     ):
         pair = m[key]
         value = None if not pair[1] else pair[0] / pair[1]
-        target = "" if metric is None else f"   {_target_text(metric)}"
-        text = _share(pair) if pair[1] else "not judged (no rubric judge ran)"
+        target = f"   {_target_text(metric)}" if metric else "   no target"
+        if pair[1]:
+            text = _share(pair)
+        elif how == "judge":
+            text = "not judged (no rubric judge ran)"
+        else:
+            text = "none of these checks in the scenarios played"
         say(f"  {name:<24} {text:<28}{target}{_met(metric or '', value)}")
+        if how != "code" and how != "judge":
+            say(f"  {'':<24} ({how})")
     mean = m["naturalness_mean"]
     shown = "not judged (no rubric judge ran)" if mean is None else f"{mean:.2f}"
     spread = data["judge"]["naturalness_distribution"]
@@ -1587,6 +1660,8 @@ JUDGE_MAX_TOKENS = 600
 # A reference is calibrated when the good one scores at least this on both criteria and
 # the bad one at most the other.
 CALIBRATION_GOOD_MIN, CALIBRATION_BAD_MAX = 4, 2
+# Each reference is read this many times and the median counts: one call is noisy.
+CALIBRATION_READINGS = 3
 RATINGS_FILE = "tasks/evidence/T229/ratings.csv"
 
 JUDGE_RULES = """You rate ONE conversation between a business owner and an AI setup \
@@ -1706,24 +1781,46 @@ class HaikuRubricJudge:
         return reply.parsed
 
     async def calibrate(self) -> bool:
-        """Scores the two reference transcripts: the good one must reach 4 on both
-        criteria, the bad one stay at 2 or less. A reference that could not be judged
-        leaves the judge uncalibrated."""
+        """Scores each of the two reference transcripts `CALIBRATION_READINGS` times
+        (one call each) and takes the median: the good one must reach 4 on both
+        criteria, the bad one stay at 2 or less. A reference that none of the readings
+        could judge leaves the judge uncalibrated. The thresholds are never loosened."""
         ok = True
         shown: list[str] = []
         for reference in self._references:
-            verdict = await self._verdict(reference.turns)
-            if verdict is None:
+            readings: list[Verdict] = []
+            for _ in range(CALIBRATION_READINGS):
+                verdict = await self._verdict(reference.turns)
+                if verdict is None:
+                    continue
+                readings.append(verdict)
+                self._report.calibration.append(
+                    {
+                        "kind": reference.kind,
+                        "naturalness": verdict.naturalness,
+                        "follow_up_relevance": verdict.follow_up_relevance,
+                        "reasons": [
+                            verdict.naturalness_reason,
+                            verdict.follow_up_reason,
+                        ],
+                    }
+                )
+            if not readings:
                 ok = False
                 shown.append(f"{reference.kind} not judged")
                 continue
-            pair = (verdict.naturalness, verdict.follow_up_relevance)
-            shown.append(f"{reference.kind} {pair[0]}/{pair[1]}")
+            pair = (
+                statistics.median(v.naturalness for v in readings),
+                statistics.median(v.follow_up_relevance for v in readings),
+            )
+            shown.append(f"{reference.kind} {pair[0]:g}/{pair[1]:g}")
             if reference.kind == "good":
                 ok = ok and min(pair) >= CALIBRATION_GOOD_MIN
             else:
                 ok = ok and max(pair) <= CALIBRATION_BAD_MAX
-        self._report.calibration_detail = ", ".join(shown)
+        self._report.calibration_detail = ", ".join(shown) + (
+            f"; median of {CALIBRATION_READINGS} readings each"
+        )
         return ok
 
     async def score(self, dialogue: Sequence[tuple[str, str]]) -> JudgeScore:
@@ -1942,8 +2039,8 @@ FORMULA = (
     "p_cw + cache_read x p_cr + F x output x p_out) / 10^6, from the baseline's mean "
     "tokens per scenario and purpose and M's published prices; F = 3 for Sonnet and "
     "Opus (they think more by default than Haiku); + the Haiku judge per transcript "
-    "and two calibration transcripts per command; + one call's reservation per run "
-    "(the budget refuses a call it cannot reserve for)."
+    "and six calibration calls per command (two references, three readings each); + "
+    "one call's reservation per run (the budget refuses a call it cannot reserve for)."
 )
 
 
