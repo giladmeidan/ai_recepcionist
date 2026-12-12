@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -24,6 +24,9 @@ import {
   type Rule,
   type Switched,
 } from "../business/receptionist-configuration";
+import type { Calendar as BrainCalendar } from "../api/brain";
+import { integrationsPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
 import { DetailsForm } from "./details-form";
 import { Fact, FormContext } from "./form-fields";
 import type { FormValues } from "../business/details-forms";
@@ -32,10 +35,17 @@ import type { FormValues } from "../business/details-forms";
 // configuration of the Brain (`receptionist-configuration.ts`), the one thing published for it. What the owner
 // writes in her own words (tone, greeting, topics to avoid, more cases to hand over) is the form below it.
 
-// Whether booking can happen at all: there is no calendar behind the receptionist in a real business yet, and
-// the local demo calendar in the playground of a demo (T301 step 2).
-export type Calendar = "demo" | "none";
+// Whether booking can happen at all: the business's Google Calendar (T303: connected, or needing a reconnect), the
+// local demo calendar in the playground of a demo (T301 step 2), or none.
+export type Calendar = BrainCalendar;
 const CalendarContext = createContext<Calendar>("none");
+const CalendarBusiness = createContext<string>("");
+const BADGE_TONE = {
+  google: "brand",
+  demo: "brand",
+  needs_reconnect: "danger",
+  none: "neutral",
+} as const;
 
 // One card: its name, what it is for (a role that may edit is told) and its rows.
 function Group({
@@ -141,13 +151,29 @@ function MessageAlways() {
 
 // Whether she can book: the line says what is behind it, so that a switch that is on never promises a calendar that is
 // not there.
+// A Google Calendar that needs reconnecting links to "חיבורים", where it is reconnected.
 function CalendarLine() {
   const t = useTranslations("Receptionist.configuration.calendar");
+  const locale = useLocale();
   const calendar = useContext(CalendarContext);
+  const businessId = useContext(CalendarBusiness);
   return (
     <p className="flex items-start gap-2 text-small text-muted-foreground" data-calendar={calendar}>
-      <Badge tone={calendar === "demo" ? "brand" : "neutral"}>{t(`${calendar}.badge`)}</Badge>
-      <span>{t(`${calendar}.line`)}</span>
+      <Badge tone={BADGE_TONE[calendar]}>{t(`${calendar}.badge`)}</Badge>
+      <span>
+        {t(`${calendar}.line`)}
+        {calendar === "needs_reconnect" && businessId && (
+          <>
+            {" "}
+            <a
+              href={getPathname({ href: integrationsPath(businessId), locale })}
+              className="font-medium text-brand underline underline-offset-4 hover:text-brand-hover"
+            >
+              {t("toIntegrations")}
+            </a>
+          </>
+        )}
+      </span>
     </p>
   );
 }
@@ -425,13 +451,15 @@ export function ConfigurationForm({
 }) {
   return (
     <CalendarContext value={calendar}>
-      <DetailsForm
-        form="configuration"
-        businessId={businessId}
-        stored={stored}
-        readOnly={readOnly}
-        fields={ConfigurationFields}
-      />
+      <CalendarBusiness value={businessId}>
+        <DetailsForm
+          form="configuration"
+          businessId={businessId}
+          stored={stored}
+          readOnly={readOnly}
+          fields={ConfigurationFields}
+        />
+      </CalendarBusiness>
     </CalendarContext>
   );
 }

@@ -86,8 +86,12 @@ export function isRecoveryCallbackPath(pathname: string): boolean {
 // The Google callback (`app/[locale]/auth/google/route.ts`, T215), same rules as the recovery one:
 // no refresh on it, because the exchange reads the PKCE verifier cookie and a refresh of an expired
 // session that Auth refuses would remove every verifier from the request first. Exact, raw path,
-// with or without a locale prefix.
-const GOOGLE_CALLBACK = new RegExp(`^(?:/(?:${routing.locales.join("|")}))?/auth/google$`);
+// with or without a locale prefix. T303: the calendar's callback (`app/[locale]/auth/google-calendar/route.ts`,
+// Google's fixed redirect URI `/auth/google-calendar`) is the same branch: the proxy neither redirects nor refreshes
+// on it, and the handler reads the session itself.
+const GOOGLE_CALLBACK = new RegExp(
+  `^(?:/(?:${routing.locales.join("|")}))?/auth/google(?:-calendar)?$`,
+);
 
 export function isGoogleCallbackPath(pathname: string): boolean {
   return GOOGLE_CALLBACK.test(pathname);

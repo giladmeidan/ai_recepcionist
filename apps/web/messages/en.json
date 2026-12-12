@@ -216,6 +216,7 @@
       "details": "Every detail the receptionist answers from, and the suggestions waiting for approval.",
       "playground": "Ask the receptionist as a customer would, before she answers customers.",
       "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person.",
+      "integrations": "Connect Google Calendar, so the receptionist checks free times and books in the real calendar.",
       "publish": "Publishing: what changes, the conditions, the history and the restore."
     },
     "brainPercent": "The Business Brain is {percent}% complete"
@@ -232,6 +233,7 @@
     "playground": "Try the receptionist",
     "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}",
     "receptionist": "Receptionist settings",
+    "integrations": "Connections",
     "publish": "Publish"
   },
   "Details": {
@@ -511,6 +513,14 @@
         "items": {
           "handoff_off": "Handing a conversation to a person is switched off.",
           "no_handoff_rule": "It is not set when to hand a conversation to a person: no rule hands over, and there are no cases in your own words."
+        }
+      },
+      "calendar": {
+        "title": "The calendar is connected",
+        "hint": "The receptionist would not be able to book:",
+        "toIntegrations": "Go to Connections",
+        "items": {
+          "calendar_needs_reconnect": "Booking is on, but Google Calendar needs reconnecting."
         }
       },
       "more": "{count, plural, one {and one more item} other {and # more items}}"
@@ -1905,7 +1915,16 @@
         "none": {
           "badge": "No calendar",
           "line": "No calendar is connected, so the receptionist will not book appointments. She takes a message."
-        }
+        },
+        "google": {
+          "badge": "Google Calendar",
+          "line": "Google Calendar is connected: the receptionist checks free times and books appointments in it."
+        },
+        "needs_reconnect": {
+          "badge": "Needs reconnecting",
+          "line": "Access to Google Calendar expired. Until you reconnect it the receptionist will not book appointments; she takes a message."
+        },
+        "toIntegrations": "Go to Connections"
       },
       "upselling": {
         "title": "Suggesting more services",
@@ -1948,6 +1967,129 @@
         "actions": {
           "hand_off": "Hand to a person",
           "take_message": "Take a message"
+        }
+      }
+    }
+  },
+  "Integrations": {
+    "pageTitle": "Connections",
+    "title": "Connections",
+    "lead": "The receptionist uses only what the provider allows. Secrets are stored encrypted and never shown here.",
+    "loadError": "The connections could not be loaded.",
+    "calendar": {
+      "mark": "G",
+      "name": "Google Calendar",
+      "primary": "Primary calendar",
+      "status": {
+        "connected": "Connected",
+        "needs_reconnect": "Needs reconnecting",
+        "not_connected": "Not connected",
+        "not_set_up": "Not set up"
+      },
+      "stateText": {
+        "needs_reconnect": "Access to the calendar expired or was revoked. Until you reconnect it, the receptionist will not book appointments and will offer customers to leave a message.",
+        "not_connected": "Connect the business's Google Calendar, and the receptionist will check free times and book appointments in it.",
+        "not_set_up": "Connecting a Google Calendar is not set up on this machine, so it cannot be connected or checked here."
+      },
+      "canTitle": "What the receptionist can do in the calendar",
+      "can": {
+        "check_availability": "Check free times",
+        "create_booking": "Book an appointment"
+      },
+      "cannot": "Cancel and move appointments",
+      "notSupported": "Not supported yet",
+      "events": "Each appointment is written to the calendar with the service and the customer's name.",
+      "connectedAt": "Connected since",
+      "lastCheck": "Last check",
+      "lastCheckAt": "{date} · {result}",
+      "neverChecked": "Not checked yet",
+      "checkResult": {
+        "ok": "Healthy",
+        "invalid_grant": "Needs reconnecting",
+        "unreadable": "Needs reconnecting",
+        "unavailable": "Google did not answer"
+      },
+      "connect": "Connect to Google",
+      "reconnect": "Reconnect",
+      "check": "Check connection",
+      "disconnect": "Disconnect",
+      "readOnly": "Only the business owner and administrators can connect, check or disconnect the calendar.",
+      "dialog": {
+        "title": "Disconnect Google Calendar?",
+        "description": "The receptionist will stop checking free times and booking in the calendar, and will offer customers to leave a message. Appointments already booked stay in the calendar.",
+        "confirm": "Disconnect",
+        "cancel": "Cancel"
+      },
+      "result": {
+        "checked": {
+          "ok": "The connection is healthy.",
+          "invalid_grant": "Access to the calendar expired or was revoked. It needs reconnecting.",
+          "unreadable": "The connection's details cannot be read on this machine. Reconnect the calendar.",
+          "unavailable": "Google did not answer just now. Nothing changed; try again in a few minutes."
+        },
+        "disconnected": "The calendar was disconnected.",
+        "disconnectedNotRevoked": "The calendar was disconnected here, but its access at Google could not be revoked. You can revoke it in your Google account's settings.",
+        "forbidden": "You may not change this connection.",
+        "gone": "There is no calendar connection. Someone else may have disconnected it.",
+        "unavailable": "The service is unavailable right now. Try again in a moment.",
+        "error": "Something went wrong. Try again."
+      },
+      "notices": {
+        "connected": {
+          "title": "Calendar connected",
+          "text": "The receptionist will check free times and book appointments in it."
+        },
+        "reconnected": {
+          "title": "Calendar reconnected",
+          "text": "The receptionist checks free times and books appointments in it again."
+        },
+        "cancelled": {
+          "title": "Cancelled at Google",
+          "text": "The calendar was not connected. You can try again at any time."
+        },
+        "missing_scope": {
+          "title": "A permission is missing",
+          "text": "At Google, both permissions are needed: viewing free times and creating events. Try again and tick both."
+        },
+        "no_refresh_token": {
+          "title": "Google gave no lasting access",
+          "text": "The calendar was not connected. Try connecting again."
+        },
+        "expired": {
+          "title": "Too much time passed",
+          "text": "A connect attempt expires after 10 minutes. Start connecting again."
+        },
+        "used": {
+          "title": "This link was already used",
+          "text": "If the calendar is not connected, start connecting again."
+        },
+        "other_user": {
+          "title": "This link belongs to another user",
+          "text": "The connect was started from another account. Start it from your own."
+        },
+        "unknown_state": {
+          "title": "The connect attempt was not found",
+          "text": "Start connecting again from this page."
+        },
+        "not_allowed": {
+          "title": "You may not connect a calendar",
+          "text": "Only the business owner and administrators can connect a calendar."
+        },
+        "google_error": {
+          "title": "Google returned an error",
+          "text": "The calendar was not connected. Try again."
+        },
+        "token_failed": {
+          "title": "Google gave no access",
+          "text": "The calendar was not connected. Try again in a few minutes."
+        },
+        "not_set_up": {
+          "title": "Not set up on this machine",
+          "text": "A Google Calendar cannot be connected on this machine."
+        },
+        "unavailable": {
+          "title": "The service is unavailable",
+          "text": "It is not known whether the calendar was connected. Reload the page to see."
         }
       }
     }

@@ -236,6 +236,24 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).not.toContain(esc(c.calendar.none.line));
     });
 
+    it("says the Google Calendar is behind booking, or that it needs reconnecting with a way there (T303)", async () => {
+      shows("owner", { ...BRAIN, calendar: "google" });
+      const google = await draw(locale);
+      expect(google).toContain('data-calendar="google"');
+      expect(google).toContain(esc(c.calendar.google.line));
+      expect(google).not.toContain(esc(c.calendar.toIntegrations));
+      shows("owner", { ...BRAIN, calendar: "needs_reconnect" });
+      const stuck = await draw(locale);
+      expect(stuck).toContain('data-calendar="needs_reconnect"');
+      expect(stuck).toContain(esc(c.calendar.needs_reconnect.line));
+      const prefix = locale === "he" ? "" : "/en";
+      expect(stuck).toMatch(
+        new RegExp(
+          `<a href="${prefix}/businesses/${ID}/integrations"[^>]*>${esc(c.calendar.toIntegrations)}</a>`,
+        ),
+      );
+    });
+
     it("with no row stored starts from the defaults", async () => {
       shows("owner", EMPTY_BRAIN);
       const out = form(await draw(locale));

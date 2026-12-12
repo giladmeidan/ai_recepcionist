@@ -10,6 +10,8 @@ export const SIDEBAR_ITEMS = [
   { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
   // How she speaks (T211): the design's three sliders (Config.dc.html).
   { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
+  // The connections (T303), after the receptionist's settings as in the design: a plug.
+  { path: "/integrations", group: "groupSetup", label: "integrations", Icon: PlugIcon },
   // The design's flask (Simulation.dc.html): a try-out.
   { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
   // Publishing (T307), last of its group as in the design: what changes, the conditions, the history.
@@ -46,6 +48,15 @@ function SlidersIcon({ className }: { className?: string }) {
       <circle cx="6" cy="4" r="1.5" />
       <circle cx="10" cy="8" r="1.5" />
       <circle cx="5" cy="12" r="1.5" />
+    </StrokeIcon>
+  );
+}
+
+// The connections: a plug, the design's (Integrations.dc.html).
+function PlugIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2" />
     </StrokeIcon>
   );
 }

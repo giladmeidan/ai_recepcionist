@@ -6,6 +6,7 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
+import { readIntegrations } from "../api/integrations";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
 import { prefillAddress } from "../sources/view";
@@ -55,6 +56,10 @@ export const loadBrain = cache((locale: AppLocale, id: string) => load(locale, i
 // page's error state: publishing from a view that could not be read is not offered.
 export const loadPublishView = cache((locale: AppLocale, id: string) =>
   load(locale, id, readPublishView),
+);
+// The connections' card (T303): whether connecting works here and the Google Calendar connection.
+export const loadIntegrations = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readIntegrations),
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
