@@ -11,6 +11,8 @@ free/busy and inserts. `invalid_grant` there marks the connection `needs_reconne
 under the job role, and the API's next turn sees it; a disconnect in the API is seen
 by the worker's next turn (criterion 10)."""
 
+import base64
+import os
 import uuid
 from collections.abc import AsyncIterator
 from urllib.parse import parse_qs, urlsplit
@@ -24,6 +26,7 @@ from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.integrations.google_calendar import GoogleCalendar
 from aibos_api.modules.integrations.google_oauth import OAuthClient
+from aibos_workers import whatsapp
 from aibos_workers.whatsapp import business_calendar
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -187,3 +190,46 @@ async def test_a_disconnect_in_the_api_is_seen_by_the_workers_next_turn(
     assert processes.worker.tokens.holds(connection)
     await processes.api.disconnect(processes.owner, chat.business)
     assert await processes.worker_calendar() is None
+
+
+async def test_the_worker_process_configured_from_its_settings_books_in_google(
+    chat: Chat, throwaway: Target
+) -> None:
+    """Review M3: criterion 7 through the worker's own wiring. `configure()` builds the
+    worker's Google (the fake, this machine's key) into its calendar directory; the
+    owner connects in the API's process with the same key; the turn's calendar is the
+    one `handle_whatsapp_turn` would get from that configuration."""
+    key = SecretStr("k1:" + base64.urlsafe_b64encode(os.urandom(32)).decode())
+    settings = throwaway.settings.model_copy(
+        update={
+            "app_env": "local",
+            "google_calendar_fake": True,
+            "calendar_demo": False,
+            "connection_credentials_key": key,
+        }
+    )
+    config = whatsapp.configure(settings)
+    try:
+        processes = Processes(chat)
+        processes.api = GoogleCalendars.from_settings(
+            settings, processes.fake.client(), lambda: MONDAY_MORNING
+        )
+        await processes.connect()
+
+        async def configured() -> CalendarPort | None:
+            return await business_calendar(
+                config.calendars,
+                lambda: chat.scope.side(chat.business),
+                chat.business,
+            )
+
+        assert isinstance(await configured(), GoogleCalendar)
+        processes.worker_calendar = configured  # type: ignore[method-assign]
+        await ask_and_say_yes(chat, processes)
+        assert chat.table(
+            "select calendar_provider || ' ' || (event_id is not null)::text "
+            "from public.bookings"
+        ) == ["google true"]
+        assert processes.fake.calls == ["token"]  # the worker used its own fake
+    finally:
+        whatsapp._config.clear()
