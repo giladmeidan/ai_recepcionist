@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
     # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
     setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    # T233 (ADR-035 D7): the setup agent's v2 turn (memory, answers, replies that may
+    # ask nothing). Off by default; the whole API process, read once when a turn is
+    # claimed, so a turn in flight finishes on the path it began. Unset it and restart
+    # to go back: both paths use the same tables.
+    setup_agent_v2: bool = False
     # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
     # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
     # this machine". A value that does not parse stops the settings from loading.

@@ -676,3 +676,11 @@ async def run_turn(
         extra_sinks=extra_sinks,
         daily_cap_usd=daily_cap_usd,
     )
+
+
+# --- shared with the v2 turn (`agent.py`, T233 step 5) --------------------------------
+# The v2 turn reuses these unchanged; the aliases only give it names to import.
+Done = _Done
+write_whole = _write_whole
+warn = _warn
+log_panel = _log_panel

@@ -103,6 +103,13 @@ HEDGES = (
     "אשאל",
     "נשאל",
 )
+# A bare answer (T233, design 6.2): a message that is only one of these words, once
+# punctuation, emoji and spaces are taken out. Closed lists, DRAFT Hebrew for the owner
+# to judge (O4). Anything longer ("כן אבל", "כן, ובשישי 16", "אולי") is an ordinary
+# message. The word is never a fact by itself: it is read against the question asked,
+# and when none was asked nothing reads it at all.
+YES_WORDS = ("כן", "כן בבקשה", "נכון", "בדיוק", "ברור", "בטח", "yes", "yeah", "yep")
+NO_WORDS = ("לא", "לא תודה", "no", "nope")
 ENGLISH_HEDGES = (
     "maybe",
     "i think",
@@ -484,13 +491,26 @@ def is_off_list(asks: str, candidates: Sequence[str]) -> bool:
     return bool(candidates) and asks not in candidates
 
 
-def shown_text(text: str) -> str:
-    """The question as it is stored and shown: plain, trimmed, at most
-    `MAX_ASK_CHARS` characters. Markdown emphasis and list marks are taken out."""
+def shown_text(text: str, limit: int = MAX_ASK_CHARS) -> str:
+    """The question as it is stored and shown: plain, trimmed, at most `limit`
+    characters (v1's `MAX_ASK_CHARS`; v2's reply passes its own). Markdown emphasis and
+    list marks are taken out."""
     plain = re.sub(r"[*_`#>]+", "", text)
     lines = [" ".join(line.split()) for line in plain.splitlines()]
     joined = "\n".join(line for line in lines if line)
-    return joined[:MAX_ASK_CHARS].strip()
+    return joined[:limit].strip()
+
+
+def is_bare_answer(text: str) -> bool:
+    """The whole message is a yes or a no word (`YES_WORDS`, `NO_WORDS`) and nothing
+    else, whatever its case, punctuation, emoji or spacing. Pre-checks only: the
+    extraction of a bare answer still goes through `plan`."""
+    letters = "".join(
+        c
+        for c in normal(text).casefold()
+        if unicodedata.category(c)[0] in "LN" or c == " "
+    )
+    return " ".join(letters.split()) in (*YES_WORDS, *NO_WORDS)
 
 
 def claims_a_record(text: str) -> bool:

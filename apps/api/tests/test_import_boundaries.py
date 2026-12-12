@@ -139,6 +139,7 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                 f"{MODULES}.proposals.suggest",
                 f"{MODULES}.onboarding.inferred",
                 f"{MODULES}.onboarding.preferences",
+                f"{MODULES}.onboarding.reply",
             ],
             "forbidden_modules": [
                 f"{MODULES}.proposals.owner",
@@ -878,6 +879,28 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
         [
             ("aibos_api", "modules/onboarding/probe.py", OWNER),
             ("aibos_api", "modules/onboarding/preferences.py", ONBOARDING_PROBE),
+        ],
+        ("owner-path",),
+    ),
+    # T233: the v2 reply stage holds model output and has no write path: it cannot reach
+    # the owner's path, an approval or the Brain's write file, directly or through
+    # another file of onboarding (`context.py` is the one it reads).
+    "reply imports owner": (
+        [("aibos_api", "modules/onboarding/reply.py", OWNER)],
+        ("owner-path",),
+    ),
+    "reply imports review": (
+        [("aibos_api", "modules/onboarding/reply.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "reply imports writes": (
+        [("aibos_api", "modules/onboarding/reply.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+    "reply reaches owner through another onboarding file": (
+        [
+            ("aibos_api", "modules/onboarding/probe.py", OWNER),
+            ("aibos_api", "modules/onboarding/reply.py", ONBOARDING_PROBE),
         ],
         ("owner-path",),
     ),
