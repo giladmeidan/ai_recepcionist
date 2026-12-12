@@ -61,6 +61,50 @@
       "title": "DetailKind",
       "type": "string"
     },
+    "Discovery": {
+      "additionalProperties": false,
+      "description": "What the v2 setup prompts say about the vertical, from the template: the noun for\nthe business and one line of guidance for each group.",
+      "properties": {
+        "business_noun": {
+          "maxLength": 80,
+          "minLength": 3,
+          "title": "Business Noun",
+          "type": "string"
+        },
+        "guidance": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_]*$": {
+              "maxLength": 300,
+              "minLength": 3,
+              "pattern": "^[^\\n\\r<>]+$",
+              "type": "string"
+            }
+          },
+          "title": "Guidance",
+          "type": "object"
+        }
+      },
+      "required": [
+        "business_noun"
+      ],
+      "title": "Discovery",
+      "type": "object"
+    },
+    "EntryKind": {
+      "description": "One value per Brain table.",
+      "enum": [
+        "location",
+        "hours",
+        "service",
+        "employee",
+        "policy",
+        "faq",
+        "preferences",
+        "configuration"
+      ],
+      "title": "EntryKind",
+      "type": "string"
+    },
     "FieldEquals": {
       "additionalProperties": false,
       "description": "Applies when the one-row entry exists and its field, in JSON form, equals\n`equals`. No entry: it does not apply.",
@@ -282,6 +326,21 @@
           "title": "Why",
           "type": "string"
         },
+        "topic": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 3,
+              "pattern": "^[^\\n\\r<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic"
+        },
         "panel": {
           "anyOf": [
             {
@@ -335,6 +394,28 @@
       "minItems": 1,
       "title": "Groups",
       "type": "array"
+    },
+    "discovery": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Discovery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind_group": {
+      "additionalProperties": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/EntryKind"
+      },
+      "title": "Kind Group",
+      "type": "object"
     },
     "requirements": {
       "items": {
