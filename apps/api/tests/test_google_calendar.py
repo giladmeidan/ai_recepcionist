@@ -244,6 +244,25 @@ async def test_no_answer_is_never_success(
     assert rig.slept == []
 
 
+async def test_free_busy_that_names_errors_for_the_calendar_is_never_all_free(
+    rig: Rig,
+) -> None:
+    """Review M1: Google may answer 200 with `calendars.primary.errors` and no busy
+    times; that is no answer, never a free day."""
+    rig.fake.fail("free_busy", "calendar_errors")
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().free_busy(
+            local(2027, 6, 1, 10, 0), local(2027, 6, 1, 18, 0)
+        )
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert (
+        await rig.calendar().free_busy(
+            local(2027, 6, 1, 10, 0), local(2027, 6, 1, 18, 0)
+        )
+        == []
+    )  # the next one answers
+
+
 async def test_an_insert_that_timed_out_after_it_was_made_is_found_by_its_id(
     rig: Rig,
 ) -> None:

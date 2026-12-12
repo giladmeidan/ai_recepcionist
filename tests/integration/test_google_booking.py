@@ -384,7 +384,7 @@ class Google:
         self.owner = world.user
         self.second = users[1].id
         self.sessions = sessions
-        self.fake = FakeGoogle(email="salon.owner@example.com")
+        self.fake = FakeGoogle(email="salon.owner@example.com", redirect_uri=REDIRECT)
         self.http = self.fake.client()
         self.keys = keyring()
         self.google = self.process()
@@ -652,6 +652,7 @@ async def test_an_expired_or_used_state_is_refused(google: Google) -> None:
         ("denied", None, ConnectCode.CANCELLED),
         ("partial", None, ConnectCode.MISSING_SCOPE),
         ("norefresh", None, ConnectCode.NO_REFRESH_TOKEN),
+        ("partial_freebusy", None, ConnectCode.MISSING_SCOPE),
         ("full", "server_error", ConnectCode.TOKEN_FAILED),
         ("full", "invalid_grant", ConnectCode.TOKEN_FAILED),
         ("full", "timeout", ConnectCode.TOKEN_FAILED),
@@ -757,6 +758,39 @@ async def test_a_reconnect_replaces_the_connection_and_never_revokes(
     assert google.audits()[-1] == (
         'integration.connected {"provider": "google_calendar", "reconnect": true}'
     )
+
+
+@pytest.mark.parametrize(
+    ("grant", "fail", "code"),
+    [
+        ("partial", None, ConnectCode.MISSING_SCOPE),
+        ("denied", None, ConnectCode.CANCELLED),
+        ("full", "server_error", ConnectCode.TOKEN_FAILED),
+    ],
+)
+async def test_a_refused_reconnect_leaves_the_connection_and_its_secret_as_they_were(
+    google: Google, grant: str, fail: str | None, code: ConnectCode
+) -> None:
+    """Review m9a: only a reconnect that Google completed replaces the connection."""
+    await google.connect()
+    kept = google.target.sql(
+        "select row_to_json(t)::text from public.integrations t union all "
+        "select row_to_json(c)::text from public.integration_credentials c"
+    )
+    audits = google.audits()
+    url = await google.start()
+    if fail is not None:
+        google.fake.fail("token", fail)
+    assert (await refused_finish(google, url, grant=grant)).code is code
+    assert (
+        google.target.sql(
+            "select row_to_json(t)::text from public.integrations t union all "
+            "select row_to_json(c)::text from public.integration_credentials c"
+        )
+        == kept
+    )
+    assert google.audits() == audits
+    assert isinstance(await google.calendar(), GoogleCalendar)
 
 
 # --- check and disconnect (criteria 10 and 12) ----------------------------------------
@@ -1070,6 +1104,29 @@ async def test_a_stale_claim_blocks_nobody_and_a_live_one_refuses_without_asking
     assert (await booking(google)).outcome == "booked"
 
 
+async def test_an_event_the_owner_added_after_the_offer_is_slot_taken_at_the_yes(
+    google: Google,
+) -> None:
+    """Review M2: the slot was free when offered; the owner then put her own event on
+    it in Google. At the yes the re-read sees it: `slot_taken`, other times, no insert,
+    and the claim is released at once."""
+    await google.connect()
+    calendar = await google.calendar()
+    assert calendar is not None
+    offered = await calendar.free_busy(at(TUESDAY, 8), at(TUESDAY, 20))
+    assert offered == []
+    google.fake.add_busy(at(TUESDAY, 9, 30), at(TUESDAY, 10, 30))
+    refused = await booking(google)
+    assert body(refused)["error"] == "slot_taken"
+    assert body(refused)["slots"]
+    assert "insert" not in google.fake.calls and google.fake.events == {}
+    assert google.world.count("bookings") == 0
+    assert google.target.sql(
+        "select outcome || ' ' || (lease_ends_at = created_at)::text "
+        "from public.booking_claims"
+    ) == ["released true"]
+
+
 async def test_a_booking_that_failed_releases_its_claim_at_once(
     google: Google,
 ) -> None:
@@ -1181,10 +1238,13 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     conversation = await google.world.conversation()
     chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"))
     await chat.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
-    google.fake.revoked.add(google.refresh_token())
-    google.google.tokens.drop(connection_id(google))
+    # The owner removed the app at Google: the token held in memory stops working too,
+    # so the booking's call gets a 401, refreshes, and Google says `invalid_grant`.
+    assert google.google.tokens.holds(connection_id(google))
+    assert google.fake.revoke(google.refresh_token())
     chat.model.queue += [asking(book_call()), said("אשאיר הודעה")]
     turn = await chat.say(conversation, "כן")
+    assert google.fake.calls[-2:] == ["get", "refresh"]
     assert chat.last_result()["error"] == "calendar_unavailable"
     assert turn.actions == [] and google.world.count("bookings") == 0
     assert google.fake.events == {}

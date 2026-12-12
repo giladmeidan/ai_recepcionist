@@ -26,9 +26,16 @@ that issued it (each process refreshes on its own, as with Google).
 SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
 `get`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict` (409),
 `rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
-`timeout` (raised before anything happens) or `timeout_after` (an insert that stored its
-event, then timed out). `before`, when set, is awaited at the start of each operation
-with its name (a test looks at the world while a call is in flight, or slows one down).
+`timeout` (raised before anything happens), `timeout_after` (an insert that stored its
+event, then timed out) or `calendar_errors` (free/busy answers 200 with
+`calendars.primary.errors` and no busy times, as Google does when it could not read the
+calendar). Revoking a refresh token ends the access tokens issued with it; revoking a
+token it does not know, or no longer, answers 400 `invalid_token`. With `redirect_uri`
+set, an exchange naming another one is refused (`redirect_uri_mismatch`), as Google
+refuses an unregistered one. Grants: `full`, `partial` (no `calendar.events.owned`),
+`partial_freebusy` (no `calendar.events.freebusy`), `norefresh`. `before`, when set, is
+awaited at the start of each operation with its name (a test looks at the world while a
+call is in flight, or slows one down).
 """
 
 import json
@@ -61,7 +68,7 @@ _REFRESH_PREFIX = "fakerefresh."
 _ACCESS_PREFIX = "fakeaccess."
 _CALENDAR = "https://www.googleapis.com/calendar/v3"
 _EVENTS = f"{_CALENDAR}/calendars/primary/events"
-GRANTS = ("full", "partial", "norefresh")
+GRANTS = ("full", "partial", "partial_freebusy", "norefresh")
 ACCESS_SECONDS = 3600
 
 Hook = Callable[[str], Awaitable[None]]
@@ -96,8 +103,12 @@ class FakeGoogle:
     # Every insert's query and body as received (no token), for a test to read.
     inserts: list[dict[str, Any]] = field(default_factory=list)
     revoked: set[str] = field(default_factory=set, repr=False)
+    # The registered redirect URI; None accepts any non-empty one.
+    redirect_uri: str | None = None
     before: Hook | None = None
     _access: set[str] = field(default_factory=set, repr=False)
+    # The access tokens issued with each refresh token (revoked with it).
+    _issued: dict[str, set[str]] = field(default_factory=dict, repr=False)
     _used_codes: set[str] = field(default_factory=set, repr=False)
     _failures: dict[str, list[_Failure]] = field(default_factory=dict)
 
@@ -105,6 +116,20 @@ class FakeGoogle:
 
     def fail(self, operation: str, kind: str, *, times: int = 1) -> None:
         self._failures.setdefault(operation, []).append(_Failure(kind, times))
+
+    def revoke(self, token: str) -> bool:
+        """What Google's revoke does (the owner removing the app at Google does the
+        same): a refresh token stops working with every access token issued with it;
+        an access token stops working. False for a token it does not know, or no
+        longer."""
+        if token.startswith(_REFRESH_PREFIX) and token not in self.revoked:
+            self.revoked.add(token)
+            self._access -= self._issued.pop(token, set())
+            return True
+        if token in self._access:
+            self._access.discard(token)
+            return True
+        return False
 
     def add_busy(self, start: datetime, end: datetime) -> None:
         self.busy.append((start, end))
@@ -151,7 +176,8 @@ class FakeGoogle:
             token = _form(request).get("token", "")
             if not token:
                 return _error(400, "invalid_request")
-            self.revoked.add(token)
+            if not self.revoke(token):
+                return _error(400, "invalid_token")
             return httpx.Response(200, json={})
         if request.method == "POST" and url == f"{_CALENDAR}/freeBusy":
             return await self._calendar("free_busy", request, self._free_busy)
@@ -177,6 +203,8 @@ class FakeGoogle:
             raise httpx.ReadTimeout("fake timeout")
         if kind == "timeout_after":
             return _TIMEOUT_AFTER
+        if kind == "calendar_errors":
+            return _CALENDAR_ERRORS
         return _scripted(kind)
 
     async def _calendar(
@@ -187,12 +215,20 @@ class FakeGoogle:
     ) -> httpx.Response:
         failure = await self._begin(operation)
         after = failure is _TIMEOUT_AFTER
-        if failure is not None and not after:
+        errors = failure is _CALENDAR_ERRORS
+        if failure is not None and not after and not errors:
             return failure
         bearer = request.headers.get("authorization", "")
         if not bearer.startswith("Bearer ") or bearer[7:] not in self._access:
             return _calendar_error(401, "authError")
         response = answer(request)
+        if errors and response.status_code == 200:
+            body = json.loads(response.content)
+            body["calendars"]["primary"] = {
+                "busy": [],
+                "errors": [{"domain": "global", "reason": "backendError"}],
+            }
+            return httpx.Response(200, json=body)
         if after:
             raise httpx.ReadTimeout("fake timeout after the effect")
         return response
@@ -203,7 +239,9 @@ class FakeGoogle:
         code = form.get("code", "")
         if not form.get("client_id") or not form.get("client_secret"):
             return _error(401, "invalid_client")
-        if not form.get("redirect_uri"):
+        if not form.get("redirect_uri") or (
+            self.redirect_uri is not None and form["redirect_uri"] != self.redirect_uri
+        ):
             return _error(400, "redirect_uri_mismatch")
         challenge, grant = _parse_code(code)
         verifier = form.get("code_verifier", "")
@@ -213,11 +251,17 @@ class FakeGoogle:
             return _error(400, "invalid_grant")
         self._used_codes.add(code)
         scopes = ["openid", "https://www.googleapis.com/auth/userinfo.email"]
-        scopes.append(SCOPE_FREEBUSY)
+        if grant != "partial_freebusy":
+            scopes.append(SCOPE_FREEBUSY)
         if grant != "partial":
             scopes.append(SCOPE_EVENTS_OWNED)
+        refresh = (
+            None
+            if grant == "norefresh"
+            else _REFRESH_PREFIX + secrets.token_urlsafe(24)
+        )
         body: dict[str, Any] = {
-            **self._new_access(),
+            **self._new_access(refresh),
             "scope": " ".join(scopes),
             "id_token": jwt.encode(
                 {"sub": "1234567890", "email": self.email, "email_verified": True},
@@ -225,8 +269,8 @@ class FakeGoogle:
                 algorithm="HS256",
             ),
         }
-        if grant != "norefresh":
-            body["refresh_token"] = _REFRESH_PREFIX + secrets.token_urlsafe(24)
+        if refresh is not None:
+            body["refresh_token"] = refresh
         return httpx.Response(200, json=body)
 
     def _refresh(self, form: dict[str, str]) -> httpx.Response:
@@ -238,14 +282,16 @@ class FakeGoogle:
         return httpx.Response(
             200,
             json={
-                **self._new_access(),
+                **self._new_access(token),
                 "scope": f"{SCOPE_FREEBUSY} {SCOPE_EVENTS_OWNED}",
             },
         )
 
-    def _new_access(self) -> dict[str, Any]:
+    def _new_access(self, refresh: str | None) -> dict[str, Any]:
         token = _ACCESS_PREFIX + secrets.token_urlsafe(24)
         self._access.add(token)
+        if refresh is not None:
+            self._issued.setdefault(refresh, set()).add(token)
         return {
             "access_token": token,
             "expires_in": ACCESS_SECONDS,
@@ -372,6 +418,7 @@ class FakeGoogle:
 
 
 _TIMEOUT_AFTER = httpx.Response(599)
+_CALENDAR_ERRORS = httpx.Response(598)
 
 
 def callback_for(authorization_url: str, *, grant: str = "full") -> str:
@@ -385,7 +432,7 @@ def callback_for(authorization_url: str, *, grant: str = "full") -> str:
         answer = {"error": "access_denied", "state": state}
     else:
         if grant not in GRANTS:
-            raise ValueError("grant is full, partial, norefresh or denied")
+            raise ValueError(f"grant is one of {', '.join(GRANTS)} or denied")
         code = FAKE_CODE_PREFIX + query.get("code_challenge", "")
         if grant != "full":
             code += f".{grant}"

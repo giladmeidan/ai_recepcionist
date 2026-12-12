@@ -149,7 +149,7 @@ def create_app(
     app.state.owns_google_http = google_http is None
     if google_http is None:
         google_http = (
-            FakeGoogle().client()
+            FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
             if settings.google_calendar_fake
             else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
         )

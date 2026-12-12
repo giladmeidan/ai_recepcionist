@@ -223,3 +223,54 @@ async def test_an_answer_that_is_not_json_is_unavailable() -> None:
     with pytest.raises(GoogleOAuthError) as error:
         await oauth.refresh(SecretStr("fakerefresh.x"))
     assert error.value.code is OAuthCode.UNAVAILABLE
+
+
+async def test_a_revoke_ends_the_access_tokens_and_a_revoked_token_is_refused() -> None:
+    """Review m5: as Google, revoking a refresh token ends the access tokens issued with
+    it, and revoking a token Google does not know (or no longer) answers 400."""
+    fake = FakeGoogle()
+    oauth = oauth_for(fake)
+    grant = await oauth.exchange(*connect(fake, oauth))
+    assert grant.refresh_token is not None
+    fresh = await oauth.refresh(grant.refresh_token)
+
+    async def free_busy(token: SecretStr) -> int:
+        answer = await fake.client().post(
+            "https://www.googleapis.com/calendar/v3/freeBusy",
+            headers={"authorization": f"Bearer {token.get_secret_value()}"},
+            json={
+                "timeMin": "2027-06-01T10:00:00+03:00",
+                "timeMax": "2027-06-01T11:00:00+03:00",
+                "timeZone": "Asia/Jerusalem",
+                "items": [{"id": "primary"}],
+            },
+        )
+        return answer.status_code
+
+    assert await free_busy(grant.access.token) == 200
+    assert await oauth.revoke(grant.refresh_token) is True
+    assert await free_busy(grant.access.token) == 401
+    assert await free_busy(fresh.token) == 401
+    assert await oauth.revoke(grant.refresh_token) is False  # already revoked
+    assert await oauth.revoke(SecretStr("not-a-token-google-gave")) is False
+
+
+async def test_each_calendar_scope_can_be_the_one_left_out() -> None:
+    """Review m6: granular consent may leave out either calendar scope."""
+    fake = FakeGoogle()
+    oauth = oauth_for(fake)
+    no_freebusy = await oauth.exchange(*connect(fake, oauth, "partial_freebusy"))
+    assert SCOPE_FREEBUSY not in no_freebusy.scopes
+    assert SCOPE_EVENTS_OWNED in no_freebusy.scopes
+
+
+async def test_the_fake_refuses_a_redirect_uri_that_is_not_the_configured_one() -> None:
+    """Review m6: as Google, the exchange names the registered `redirect_uri`."""
+    fake = FakeGoogle(redirect_uri="http://127.0.0.1:3000/elsewhere")
+    oauth = oauth_for(fake)
+    with pytest.raises(GoogleOAuthError) as refused:
+        await oauth.exchange(*connect(fake, oauth))
+    assert refused.value.code is OAuthCode.REFUSED
+    right = FakeGoogle(redirect_uri=REDIRECT)
+    oauth = oauth_for(right)
+    assert (await oauth.exchange(*connect(right, oauth))).refresh_token is not None

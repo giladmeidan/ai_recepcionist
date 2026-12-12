@@ -108,7 +108,7 @@ def configure(
     `messaging` is the adapter the process started with (the simulator's, or none).
     The HTTP client to Google lives as long as the process."""
     http = (
-        FakeGoogle().client()
+        FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
         if settings.google_calendar_fake
         else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
     )
