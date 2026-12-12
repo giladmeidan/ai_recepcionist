@@ -67,7 +67,7 @@ migration slot from a phase task without the owner's word.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T231 | Read and approve the Setup Agent v2 design: Hebrew example conversations, D1–D7 decided, read tools, limits, evals, the second-vertical paper test, ADR-035 (LangGraph not adopted), and the build rows (audit's T2; docs only) | full | `ai` | T229, T230 | `docs/plan`, `docs/decisions`, `tasks` | review |
+| T231 | Read and approve the Setup Agent v2 design: Hebrew example conversations, D1–D7 decided, read tools, limits, evals, the second-vertical paper test, ADR-035 (LangGraph not adopted), and the build rows (audit's T2; docs only) | full | `ai` | T229, T230 | `docs/plan`, `docs/decisions`, `tasks` | verifying |
 | T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
 
 Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark, baseline `docs/plan/setup-agent-v2-baseline.md`) and T230 (spend cap) done; T4–T9 of the audit are planned only after the owner sees T229's results, each re-checked against the code first. T231 (the design, the audit's T2) is under way; its build rows wait for the owner's approval.

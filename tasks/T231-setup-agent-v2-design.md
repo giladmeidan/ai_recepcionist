@@ -271,6 +271,12 @@ Verdict: **changes needed.** 0 blockers, 8 majors (Q1 to Q8), 5 minors (Q9 to Q1
 
 ---
 
+### Fix check — orchestrator (fix pass `354ab1fa`, read against each finding)
+
+Fixed in 354ab1fa: C1, S1, S2, C2 (§6.3 rewritten: code picks the target, code renders the line from `one.changes`, the yes is decided again in T5 under the lock, `approve` with no edit and no settle); C3 (no undo claimed; OD-11); C4 (§13.2–13.3 name the salon `Chapter` set, its check and twins; chapters stay for the second-vertical project); C5, C7, C10 (rows §16.1); C6 (§12.4 `questionAfter`, `openBubble`); eval 1, Q2, S7, eval 4 (§4.2, three kinds of sentence, drafts checked against the regexes); eval 2, 3, 8, Q12 (§11.3–11.4: the ask-word counter, the no-question rate, `stored_or_confirmed`, explicit assertions for the two chapter cases, `*.v2.*` files); eval 5, Q8, S4 (V1 injection case, link guard in V1, open items off the link allow-list); eval 6, 7 (§6.3 elements 7, 9); Q1 (§12.2 per-sentence guards, field order); Q3, S6 (§6.3 element 9's tests); Q4 (§4.3 `pass_requirement` clears `skipped`); Q5, S5 (§8.5 one user in two businesses); Q6, Q7 (§10.3); Q11, Q13 (§8.4, §16.1 V6 map); C8, C9 (§15 table, §9.4 T080). Hebrew: D2, B1, B3, A4 rewritten. Not fixed: none. Scope note for the owner: `catalog_for`, data-driven chapters and the shared-file signature changes are left to a second-vertical project (§5.3 item 2).
+
+---
+
 ## Verification — written by `verifier`
 
 ---
