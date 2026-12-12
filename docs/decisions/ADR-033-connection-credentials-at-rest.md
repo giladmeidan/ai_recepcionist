@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 12 December 2026 (T303 step 1; accepted when T303 merges). The scheme ADR-031 decision 2 points to for T318's
+Accepted, 12 December 2026 (written at T303 step 1; accepted when T303 merged; checked against the build at T303 step 5). The scheme ADR-031 decision 2 points to for T318's
 WhatsApp token. ADR-028 decision 5 kept no Google token; this ADR is where one is kept.
 
 ## Context
@@ -25,17 +25,20 @@ Phase 4 (ADR-002); the local stack keeps its own secrets in `~/.config/aibos/` (
    <purpose>` (lower-case UUIDs; purpose a fixed name such as `google_calendar.refresh_token` or
    `google_calendar.pkce_verifier`; for an attempt the attempt's id stands for the connection). A ciphertext copied to
    another business, connection or purpose fails its tag and does not open.
-4. **What a row stores.** `key_id` (text), `nonce` (12 bytes) and `ciphertext` (with its tag). Nothing derived from the
-   secret (no hash, prefix or length) and no plain copy anywhere.
+4. **What a row stores.** `key_id` (text), `nonce` (12 bytes) and `ciphertext` (with its tag), in
+   `integration_credentials` (one row per connection and purpose) and, for the PKCE verifier, in the three `verifier_*`
+   columns of `integration_connect_attempts`. Nothing derived from the secret (no hash, prefix or length) and no plain
+   copy anywhere. Both tables are readable only by owner and administrator members and the job principal (the policies
+   say so; a viewer does not even get the ciphertext).
 5. **The key.** `CONNECTION_CREDENTIALS_KEY` holds one or two entries `<key_id>:<32 bytes, base64url>`, comma-separated:
    the first is the current key (seals and opens), the optional second the previous key (opens only). One variable,
    so no second setting. A value that does not parse stops the settings from loading, naming the variable, never the
    value. Read as a `SecretStr` by the API and the worker.
 6. **Made once by `make up`.** `scripts/stack.sh up` creates `~/.config/aibos/credentials-<project_id>.env` (mode 600 in
-   the existing mode-700 directory, the T020 checks) with one fresh key only if the file is missing, never rewrites it,
+   the existing mode-700 directory, the T020 checks) with one fresh key (`k<8 hex>:<43 base64url characters>`) only if the file is missing, never rewrites it,
    and writes the variable into the checkout's root `.env` like the four stack values, masked in every output. Its own
    file, so the stack secrets file and its strict checks are unchanged and an existing machine gains a key without a
-   reset. Every worktree that runs `make up` gets the same key, so both processes of every checkout open the same rows.
+   reset. A malformed or unsafe file stops `make up` with the fix named; `make status` only warns (`creds` line). Every worktree that runs `make up` gets the same key, so both processes of every checkout open the same rows.
 7. **Never shown.** No key, plain secret, nonce or ciphertext in an API answer (no OpenAPI field), a log line, an error
    text, an audit payload, a job payload or a command line. Errors carry a code only.
 8. **When it cannot open.** No key configured: sealing is refused with `not_configured` and the screen says "not set up

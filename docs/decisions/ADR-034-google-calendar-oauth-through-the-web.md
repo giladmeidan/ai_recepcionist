@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed, 12 December 2026 (T303 step 1; accepted when T303 merges; the owner approved the brief's six recommendations on
-11 December 2026). Uses ADR-033 for the stored secrets. Fills in ADR-014 for Google and ADR-030 "Revisit when" (T303).
+Accepted, 12 December 2026 (written at T303 step 1; accepted when T303 merged; the owner approved the brief's six
+recommendations on 11 December 2026; checked against the build at step 5: decisions 1, 6, 9, 10, 11 say what was built, 12 and 13 were added). Uses ADR-033 for the stored secrets. Fills in ADR-014 for Google and ADR-030 "Revisit when" (T303).
 
 ## Context
 
@@ -19,7 +19,8 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
    settings `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`, read by the API and the worker (a refresh needs
    the secret), never by the web app. Its one redirect URI is `GOOGLE_CALENDAR_REDIRECT_URI`, by default
    `http://127.0.0.1:3000/auth/google-calendar` (a localhost IP is exempt from Google's HTTPS rule). Either value
-   missing: the card says "not set up on this machine" and offers no button.
+   missing, or no `CONNECTION_CREDENTIALS_KEY` (ADR-033): the card says "not set up on this machine" and offers no button, and
+   connecting answers 503 `unavailable`.
 2. **Scopes.** `calendar.events.freebusy` (freeBusy.query) and `calendar.events.owned` (events.insert, events.get), plus
    `openid email` to show the connected address (owner's Q2). Neither calendar scope alone covers both calls. Always
    calendar `primary`. No `include_granted_scopes`, so sign-in's grants never mix in.
@@ -36,10 +37,12 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
 5. **The return, through the web.** `app/[locale]/auth/google-calendar/route.ts`: GET only (HEAD 405), `Cache-Control:
    no-store`, `Referrer-Policy: no-referrer`; the proxy neither redirects nor refreshes the session on it (T215's
    callback rule). Signed out: to sign-in (the attempt expires on its own). Signed in: it posts `{state, code}` or
-   `{state, error}` to the API with the user's own token, then redirects to the card in the attempt's locale with a
-   notice code. The code and state never reach a log, a page or the address bar after it.
+   `{state, error}` to the API with the user's own token, then redirects (303) to the card in the attempt's locale with
+   `?calendar=<notice code>`; when the API cannot say where (no attempt found), a 10-minute httpOnly cookie set at the start
+   remembers the business and locale. The API answers a refusal as a 200 with a code, never an error status. The code and state never reach a log, a page or the address bar after it.
 6. **The API's check.** The attempt is found by the state's hash in the caller's scope and must be the same user, still
-   owner or administrator, unexpired and unused; it is marked used and committed BEFORE Google is called (single use;
+   owner or administrator, unexpired and unused (a user demoted below administrator no longer sees the attempt at all, RLS
+   hides it, so that refusal is `unknown_state`; `not_allowed` is the case where the row is still visible); it is marked used and committed BEFORE Google is called (single use;
    no transaction is open during any Google call, ADR-030 decision 6). The code is exchanged server-side (secret,
    verifier, redirect URI). Refused, with nothing stored: Google's `error`, a token endpoint failure, an answer whose
    `scope` lacks either calendar scope (granular consent lets the owner untick one), or no `refresh_token`. The address
@@ -53,16 +56,32 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
    new refresh token: the stored one stays. Dropped on disconnect, on reconnect and on `invalid_grant`.
 9. **`invalid_grant`** (expired, revoked, 7 days in Testing) during a refresh: whichever process saw it marks the
    connection `needs_reconnect` in its own short transaction, under its own principal; the call fails as unavailable,
-   so she never says "booked". A network error, 5xx or rate limit marks nothing.
-10. **Disconnect.** Owner or administrator: the secret and the connection are deleted, `integration.disconnected` is
-    written, and the refresh token is revoked at `https://oauth2.googleapis.com/revoke` best-effort, outside any
+   so she never says "booked". A secret that does not open (a key that is gone or changed, ADR-033 decision 8) marks it the same way. "בדיקת חיבור" marks
+    like a booking does and reports Google being down as unavailable without marking. A network error, 5xx or rate limit
+    marks nothing.
+10. **Disconnect.** Owner or administrator: the connection (its secret goes with it, by cascade) is deleted and
+    `integration.disconnected` written in one transaction, then the access token is dropped from memory, then the refresh
+    token is revoked at `https://oauth2.googleapis.com/revoke` best-effort, outside any
     transaction (a failed revoke still disconnects). Google's revoke removes every scope the user granted the PROJECT,
     sign-in's included: harmless (sign-in keeps no token; the next Google sign-in asks consent again). It also drops
     another business's connection made with the same Google account (it shows "reconnect"). For the same reason a
     reconnect never revokes the previous token: that would revoke the new one too.
 11. **Which calendar, per turn.** In the API and the worker, under the caller's own principal: a `connected` Google
-    connection wins, else the demo calendar when `CALENDAR_DEMO` is on, else none. Nothing is cached across turns, so a
-    disconnect or a mark in one process is seen by the other's next turn.
+    connection wins, else the demo calendar when `CALENDAR_DEMO` is on, else none. A connection that needs reconnect, one
+    this machine cannot use (no key, no client) and one the caller may not write to are NO calendar, never the demo one,
+    so she offers a message (a business that has a Google connection never falls back to the demo). In the playground only
+    an owner or an administrator writes to a Google calendar (ADR-030 S3); the worker is the job principal. Only a writer
+    reads the sealed secret, so a viewer can cause no false mark. Nothing is cached across turns, so a disconnect or a mark
+    in one process is seen by the other's next turn.
+12. **Two chats, one slot: the booking claim.** Google does not refuse an overlap, so before its free/busy re-read
+    `create_booking` takes a claim in `booking_claims` for the slot. The database refuses (an exclusion constraint) a claim
+    that overlaps a live claim of the same business with another booking key, so a retry never meets its own claim and
+    two chats cannot both book. A claim is live for a lease of at most 60 seconds (= ADR-030's booking bound, so a dead
+    process stops blocking); `released` ends the lease at once (nothing was created), `kept` lets it run out (covers
+    Google's free/busy lag after an insert). Claims are not deleted yet (`BEFORE_PILOT`).
+13. **The fake.** `GOOGLE_CALENDAR_FAKE=1` with an explicit `APP_ENV=local` (else the settings refuse to start) puts the
+    fake Google inside the API for the e2e test; its codes are stateless, so any process's fake accepts them. It needs
+    the credentials key and no Google client. Not for a person's use; `make start` leaves it off.
 
 ## Consequences
 

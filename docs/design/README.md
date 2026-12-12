@@ -103,7 +103,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 2   | Setup workspace: agent chat + live Brain readiness + proposals                 | [Setup](screens/Setup.dc.html)               | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206 the upload and list of documents in its מקורות step (no design: the chat's attachment button and file chip are not built); T207 the website                                                                                                                                                                                                                                                                                           |
 | 3   | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html)       | brain, proposals          | T102 (plain forms), T201, T213 (at `/businesses/<id>/details`, after the owner's mockup of 2026-12-05 in `tasks/evidence/T213/`: a small version bar with the publish button, three counters, and three tabs by `?view=`: what waits (conflicts first as cards, then the groups of ADR-010 folded, each suggestion a line that opens, one sticky bulk bar), the facts one section at a time (`&section=`) as a table with its source and quote and a search, the last five changes with an undo; no filters or source list) |
 | 4   | Receptionist settings: tone, permissions, skills, languages, handoff rules     | [Config](screens/Config.dc.html)             | brain preferences, policy | T211 builds the part that exists today at `/businesses/<id>/receptionist` (below, "The receptionist settings screen as built"); the rest is later                                                                                                                                                                                                                                                                                                                                                                           |
-| 5   | Integrations: calendar, phone line, health checks                              | [Integrations](screens/Integrations.dc.html) | integrations              | Phase 3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 5   | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | T303 builds the Google Calendar card at `/businesses/<id>/integrations` (below, "Integrations as built"); the WhatsApp card is T318 |
 | 6   | Simulation: scenarios, transcript with tool calls, checks, fix proposal        | [Simulation](screens/Simulation.dc.html)     | simulation                | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest                                                                                                                                                      |
 | 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (built: see "Publish as built"; T101 built the services and the version data it shows; T102 had the plain button)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046 (dashboard), later phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -198,7 +198,7 @@ document (the table shows the fields that differ).
   when, "הטיוטה תהיה גרסה N", or "עוד לא פורסמה גרסה"); "תנאים לפרסום" (one row per gate: its title, "עבר" or "לא עבר",
   and when it fails what is missing, with a link to where it is put right); "מה משתנה מגרסה N" (or "מה יפורסם" for the
   first version); "היסטוריית גרסאות"; and the publish card.
-- **The four gates** (the server decides; the screen only shows): "המסמך שהמזכירה תענה ממנו תקין", "כל העובדות הקריטיות מולאו",
+- **The four gates** (the server decides; the screen only shows; T303 adds a fifth, "יומן Google לא דורש חיבור מחדש", see "Integrations as built"): "המסמך שהמזכירה תענה ממנו תקין", "כל העובדות הקריטיות מולאו",
   "אין סתירה בעובדה קריטית" and "כללי ההעברה לאדם מוגדרים". A critical fact the owner said there is none of passes and is
   listed apart under "אמרתם שאין:". A conflict about a critical fact (a price, hours, a policy) fails the third gate and
   names it; a conflict about anything else does not. The fourth gate reads the receptionist's typed configuration (T301,
@@ -274,6 +274,33 @@ with only what the Brain holds built; what is not built is left out, not drawn d
   so, and an owner's own greeting is not checked).
 - **Roles:** an operator and a viewer see the values and what waits (each field with its source and reason), with no box, button,
   field, switch or choice.
+
+## Integrations as built (T303)
+
+"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות מזכירה" and "שיחת ניסיון", and a link
+on the dashboard) is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
+"left out", not drawn disabled): the phone-line card (T318), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
+Outlook), the header's "חיבור ספק", "תורים חוזרים" and the calendar's name "תורים" (we use the account's `primary` calendar and
+call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקות"): "בדיקת חיבור" is a button.
+
+- **Top to bottom:** the title and the line that secrets are kept encrypted and not shown; a notice when a connect has just
+  ended (good: "היומן חובר" or "היומן חובר מחדש"; refused: a plain-Hebrew notice for each cause, for example "חסרה הרשאה" when one of
+  the two permissions was unticked); the Google Calendar card.
+- **The card has four states:** "מחובר" (the account's address, "יומן ראשי", "מחובר מאז", "מה המזכירה יכולה לעשות ביומן": check free
+  times and book, then "ביטול והזזה של תורים: עדיין לא נתמך", the line that each event carries the service and the customer's
+  name, "בדיקה אחרונה" with its result, and the buttons "בדיקת חיבור" and "ניתוק"); "צריך חיבור מחדש" (what it means for the
+  receptionist, "חיבור מחדש" as the main button, "ניתוק"); "לא מחובר" ("חיבור ל-Google"); "לא מוגדר" (no key or no Google client on
+  this machine: the card says so and has no button).
+- **"ניתוק"** asks first, in a dialog that Escape and the backdrop cannot close while it runs; it says booked events stay in the
+  calendar. After it the card says whether Google confirmed the revoke.
+- **Roles:** an owner and an administrator have the buttons; an operator and a viewer read the card ("רק בעלי העסק ומנהלים ...").
+- **Elsewhere:** the receptionist settings' calendar line shows "Google Calendar" or "צריך חיבור מחדש" with a link here; the
+  publish page has a fifth gate, "יומן Google לא דורש חיבור מחדש" (fails only when booking is on and the connection needs
+  reconnect; passes with no connection; a restore is never gated).
+- Screenshots: `tasks/evidence/T303/integrations-*.png` (he at 390 and 1280 px for every state, en connected). The Hebrew is the
+  builder's draft, for the owner to approve.
+- Where the owner browses matters: Google returns to `http://127.0.0.1:3000/auth/google-calendar`, so the app must be opened at
+  `127.0.0.1:3000` (`docs/runbooks/connect-google-calendar.md`).
 
 ## Recurring patterns
 
