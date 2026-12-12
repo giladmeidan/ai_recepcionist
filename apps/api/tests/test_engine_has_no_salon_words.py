@@ -21,13 +21,13 @@ from aibos_api.modules.brain.models import EntryKind
 
 SRC = Path(__file__).resolve().parents[1] / "src/aibos_api/modules"
 # The v2 engine files, and for a file that also holds v1 text the names of the
-# module-level constants that are v2's (the v2 prompt constants of `prompts.py` join
-# here, by name, when they are written).
+# module-level constants that are v2's (the v2 prompt constants of `prompts.py`).
 ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
     "onboarding/agent.py": None,
     "onboarding/reply.py": None,
     "onboarding/confirm.py": None,
     "onboarding/context.py": None,
+    "onboarding/prompts.py": ("DATA_RULE_V2", "EXTRACT_RULES_V2", "REPLY_RULES_V1"),
 }
 VERTICAL_WORDS = (
     "salon",
@@ -167,3 +167,21 @@ def test_the_v2_engine_files_have_no_salon_words() -> None:
         if not path.exists():  # not written yet: a later step adds it and is checked
             continue
         assert findings(path.read_text(encoding="utf-8"), only) == [], name
+
+
+def test_the_v2_prompt_constants_are_the_ones_the_check_reads() -> None:
+    """The names listed here are exactly `prompts.V2_CONSTANTS` (a new v2 prompt
+    constant is added to both, or the check would not read it)."""
+    from aibos_api.modules.onboarding.prompts import V2_CONSTANTS
+
+    names = ENGINE_FILES["onboarding/prompts.py"] or ()
+    assert set(names) == set(V2_CONSTANTS)
+    tree = ast.parse((SRC / "onboarding/prompts.py").read_text(encoding="utf-8"))
+    assigned = {
+        t.id
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    }
+    assert set(names) <= assigned  # a misspelt name would check nothing
