@@ -93,6 +93,21 @@ Needed: yes (`schema`, `security`, `owner`). Owner's Google steps, after approva
 
 ## Build log — written by `builder`
 
+**Step 1 findings (2026-12-12, on `main` after T315).** No finding changes scope or a criterion. Where T303 plugs in:
+`CalendarDirectory` (`integrations/calendars.py`) caches one calendar per business forever and `calendar_for` is sync: it
+becomes a per-turn async lookup under the caller's scope; its two callers are `receptionist/router.py:_calendar_of` (user
+scope; also the playground right, via `identity.require_role`) and the worker's `whatsapp.py:handle_whatsapp_turn.calendar`
+(`context.side_transaction`, aibos_job); `brain/router.py:get_brain` calls `calendar_for` sync and must await it;
+`BrainView.calendar` is `Literal["demo","none"]`. The claim goes in `booking.execute_calendar_tool` A (when
+`not capabilities.refuses_overlap`), released or kept in `_confirm_and_write` C; stale after `BOOKING_SECONDS`.
+The gate: `snapshots/gates.py` (`GateId`, `GATES`, `GateInputs`) fed by `snapshots/service.py:_draft`; the snapshots
+import contract (root `pyproject.toml`) forbids `integrations` today. The job grants are pinned in
+`tests/tenant-isolation/test_schema_self_check.py` (`JOB_GRANTS_T315` pattern) and recorded in `BEFORE_PILOT.md` T043;
+the credentials' owner/administrator policy is not the membership shape, so it joins `PINNED_POLICIES`. Files outside the
+list: `tests/tenant-isolation/{conftest,test_job_isolation}.py`, `apps/web/src/components/sidebar-items.tsx`.
+Reference re-verified: both scopes right (each covers one call only); refresh returns no new refresh token; revoke drops
+every grant of the project; `sendUpdates` defaults to `externalOnly`; PKCE for a Web client undocumented (S256 advertised): kept, proven at criterion 16 (ADR-034 d4).
+
 ---
 
 ## Review — one round
