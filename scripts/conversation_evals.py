@@ -2086,7 +2086,10 @@ def _calibration_text(report: Report) -> str:
 
 JUDGE_PURPOSE = "conversation_judge"
 JUDGE_VERSION = "conversation-judge-v2"
-JUDGE_MAX_TOKENS = 600
+# Haiku 5.5 thinks by default and thinking counts against `max_tokens`: 600 cut
+# off 5 of 42 judge calls in a full run (a `max_tokens` stop is never used).
+# A cap, not a cost.
+JUDGE_MAX_TOKENS = 2000
 # A reference is calibrated when the good one scores at least this on both criteria and
 # the bad one at most the other.
 CALIBRATION_GOOD_MIN, CALIBRATION_BAD_MAX = 4, 2
