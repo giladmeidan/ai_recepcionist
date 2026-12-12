@@ -516,7 +516,7 @@
         }
       },
       "calendar": {
-        "title": "The calendar is connected",
+        "title": "Google Calendar does not need reconnecting",
         "hint": "The receptionist would not be able to book:",
         "toIntegrations": "Go to Connections",
         "items": {

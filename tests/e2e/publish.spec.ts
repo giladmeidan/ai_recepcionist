@@ -89,7 +89,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await completeCriticalFacts(page, id);
   await setHandoff(page, id, true);
   await page.reload();
-  await expect(main).toContainText(he("Publish.gates.summary", { passed: "4", total: "4" }));
+  await expect(main).toContainText(he("Publish.gates.summary", { passed: "5", total: "5" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(0);
   await expect(submit(1)).toBeDisabled();
   await approve.focus();
