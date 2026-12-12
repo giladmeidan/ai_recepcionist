@@ -1,0 +1,213 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addMember, calendarNeedsReconnect, emailOf } from "./support/admin-sql";
+import { signUp } from "./support/auth";
+import { newBusiness } from "./support/details";
+import { msg, type Locale } from "./support/messages";
+import { webUrl } from "./support/ports";
+import { shot } from "./support/shots";
+
+// T303 step 4, "חיבורים" in a real browser. The API runs the fake Google (`GOOGLE_CALENDAR_FAKE=1`, see
+// playwright.config.ts): it answers the token, revoke and calendar calls in its own process. Google's consent page is
+// the one thing no process plays, so this test plays it: it intercepts the browser's visit to
+// `https://accounts.google.com/` and sends it back to the redirect URI with a fake code made from the address's
+// `code_challenge` and `state` (`fake_google.py`, `callback_for`). Everything after that is the real callback, the real
+// API and the real card. Screenshots go to `E2E_SHOTS` (`E2E_SHOTS=tasks/evidence/T303 make e2e E2E_ARGS='-g חיבורים'`).
+
+test.setTimeout(180_000);
+
+const EMAIL = "salon.test@example.com";
+const c = (key: string, locale: Locale = "he", values?: Record<string, string>) =>
+  msg(locale, `Integrations.calendar.${key}`, values);
+const page_ = (id: string, locale: Locale = "he") =>
+  `${locale === "en" ? "/en" : ""}/businesses/${id}/integrations`;
+
+type Grant = "full" | "partial" | "norefresh" | "denied";
+
+// Google's consent page, as the owner would answer it. Only the authorization endpoint is answered; nothing else of
+// Google's is ever reached from the browser.
+async function playGoogle(page: Page, grant: Grant): Promise<void> {
+  await page.unroute("https://accounts.google.com/**");
+  await page.route("https://accounts.google.com/**", async (route) => {
+    const asked = new URL(route.request().url());
+    expect(asked.origin + asked.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    const redirect = new URL(asked.searchParams.get("redirect_uri")!);
+    expect(redirect.href).toBe(`${webUrl}/auth/google-calendar`);
+    const state = asked.searchParams.get("state")!;
+    if (grant === "denied") {
+      redirect.searchParams.set("error", "access_denied");
+    } else {
+      const code = `fakecode.${asked.searchParams.get("code_challenge")}`;
+      redirect.searchParams.set("code", grant === "full" ? code : `${code}.${grant}`);
+    }
+    redirect.searchParams.set("state", state);
+    await route.fulfill({ status: 302, headers: { location: redirect.href } });
+  });
+}
+
+const card = (page: Page) => page.locator("[data-calendar-state]");
+
+// Connects through the button, and lands back on the card with `notice`.
+async function connect(page: Page, id: string, grant: Grant, button: string, notice: string) {
+  await playGoogle(page, grant);
+  await card(page).getByRole("button", { name: button, exact: true }).click();
+  await page.waitForURL(`${webUrl}${page_(id)}?calendar=${notice}`);
+  // The address bar holds where the owner landed and the notice, never Google's code or state.
+  expect(page.url()).not.toMatch(/code=|state=|fakecode/);
+  await expect(card(page).locator(`[data-notice="${notice}"]`)).toBeVisible();
+}
+
+async function noSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, "the page does not scroll sideways").toBe(0);
+}
+
+// The page at both widths, with its pictures.
+async function look(page: Page, name: string, locale: Locale = "he", widths = [1280, 390]) {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await noSidewaysScroll(page);
+    await shot(page, `integrations-${name}-${locale}-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
+const buttons = (scope: Locator) => scope.getByRole("button");
+
+test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the settings line, disconnect", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "integrations");
+  await page.goto(`/businesses/${id}`);
+
+  // The sidebar entry, in the setup group, after the receptionist's settings.
+  const entry = page
+    .getByRole("navigation")
+    .getByRole("link", { name: msg("he", "Sidebar.integrations"), exact: true });
+  await entry.click();
+  await page.waitForURL(`${webUrl}${page_(id)}`);
+  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg("he", "Integrations.title"));
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+
+  // Not connected: one button, to Google.
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
+  await expect(buttons(card(page))).toHaveText([c("connect")]);
+  await look(page, "not-connected");
+
+  // The owner cancels on Google's page: a notice in plain words, nothing connected.
+  await connect(page, id, "denied", c("connect"), "cancelled");
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
+  await expect(card(page)).toContainText(c("notices.cancelled.title"));
+
+  // The owner unticks one of the two permissions: refused, and said so.
+  await connect(page, id, "partial", c("connect"), "missing_scope");
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
+  await expect(card(page)).toContainText(c("notices.missing_scope.text"));
+  await look(page, "refused-missing-scope");
+
+  // Both permissions: connected, with the account's address, the primary calendar, what she can and cannot do.
+  await connect(page, id, "full", c("connect"), "connected");
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "connected");
+  for (const text of [EMAIL, c("primary"), c("can.check_availability"), c("can.create_booking")]) {
+    await expect(card(page)).toContainText(text);
+  }
+  await expect(card(page)).toContainText(c("cannot"));
+  await expect(card(page)).toContainText(c("events"));
+  await expect(buttons(card(page))).toHaveText([c("check"), c("disconnect")]);
+
+  // The check asks Google (the fake) and says the connection is fine, and when.
+  await card(page)
+    .getByRole("button", { name: c("check"), exact: true })
+    .click();
+  await expect(card(page).locator('[data-result="checked"]')).toHaveText(c("result.checked.ok"));
+  await expect(card(page).locator("[data-last-check]")).toContainText(c("checkResult.ok"));
+  await page.goto(page_(id));
+  await look(page, "connected");
+
+  // In English as well.
+  await page.goto(page_(id, "en"));
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(card(page)).toContainText(c("status.connected", "en"));
+  await look(page, "connected", "en", [1280]);
+
+  // Google refused the token (as a check that met `invalid_grant` leaves it): the card says to reconnect.
+  calendarNeedsReconnect(id);
+  await page.goto(page_(id));
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "needs_reconnect");
+  await expect(card(page)).toContainText(c("stateText.needs_reconnect"));
+  await expect(buttons(card(page))).toHaveText([c("reconnect"), c("disconnect")]);
+  await look(page, "needs-reconnect");
+
+  // The receptionist's settings say so too, with the way to "חיבורים".
+  await page.goto(`/businesses/${id}/receptionist`);
+  const line = page.locator('[data-calendar="needs_reconnect"]');
+  await expect(line).toContainText(
+    msg("he", "Receptionist.configuration.calendar.needs_reconnect.line"),
+  );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await line.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -200));
+    await shot(page, `integrations-settings-line-he-${width}`, false);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await line
+    .getByRole("link", { name: msg("he", "Receptionist.configuration.calendar.toIntegrations") })
+    .click();
+  await page.waitForURL(`${webUrl}${page_(id)}`);
+
+  // Reconnected.
+  await connect(page, id, "full", c("reconnect"), "reconnected");
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "connected");
+
+  // Disconnect asks first; Escape and cancel leave it connected.
+  await card(page)
+    .getByRole("button", { name: c("disconnect"), exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(c("dialog.title"));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await shot(page, `integrations-disconnect-dialog-he-${width}`, false);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "connected");
+  await card(page)
+    .getByRole("button", { name: c("disconnect"), exact: true })
+    .click();
+  await dialog.getByRole("button", { name: c("dialog.confirm"), exact: true }).click();
+  await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
+  await expect(card(page).locator('[data-result="disconnected"]')).toHaveText(
+    c("result.disconnected"),
+  );
+  await expect(buttons(card(page))).toHaveText([c("connect")]);
+});
+
+test("חיבורים: an operator reads the connected calendar and has no button", async ({
+  page,
+  browser,
+}) => {
+  const id = await newBusiness(page, "integrationsowner");
+  await page.goto(page_(id));
+  await connect(page, id, "full", c("connect"), "connected");
+
+  const other = await browser.newContext({ baseURL: webUrl });
+  const operator = await other.newPage();
+  await operator.goto("/sign-up");
+  await signUp(operator, emailOf("integrationsop"));
+  await expect(operator).toHaveURL(`${webUrl}/businesses`);
+  addMember(id, emailOf("integrationsop"), "operator");
+
+  await operator.goto(page_(id));
+  await expect(card(operator)).toHaveAttribute("data-calendar-state", "connected");
+  await expect(card(operator)).toContainText(EMAIL);
+  await expect(card(operator).locator("[data-read-only]")).toHaveText(c("readOnly"));
+  await expect(operator.locator("main").getByRole("button")).toHaveCount(0);
+  await expect(operator.locator("main form")).toHaveCount(0);
+  await look(operator, "operator");
+  await other.close();
+});

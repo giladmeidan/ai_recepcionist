@@ -178,3 +178,15 @@ export function lastReplyPanel(businessId: string): { panel: unknown; dropped: s
   const cut = row.lastIndexOf("|");
   return { panel: JSON.parse(row.slice(0, cut)), dropped: row.slice(cut + 1) };
 }
+
+// Makes a business's Google Calendar need a reconnect, as a check that met `invalid_grant` leaves it (T303): the e2e
+// API's fake Google is in its own process, where a test cannot script it. Only for a business a test made.
+export function calendarNeedsReconnect(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `update public.integrations set status = 'needs_reconnect', last_checked_at = now(),
+       last_check_code = 'invalid_grant', updated_at = now()
+     where business_id = '${businessId}' and provider = 'google_calendar'`,
+    businessDatabase(),
+  );
+}

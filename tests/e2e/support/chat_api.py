@@ -88,6 +88,7 @@ from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
 from aibos_api.core.storage import FakeStorage
+from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ProviderOverloaded
@@ -529,13 +530,21 @@ def build_app() -> FastAPI:
     # the scripted model, Storage in memory (the run needs no bucket) and the real job
     # queue, which `e2e_worker.py` drains with a scripted model of its own (T206).
     settings = load_settings()
-    return create_app(
+    calendar = FakeCalendar()
+    app = create_app(
         settings,
-        calendar=FakeCalendar(),
+        calendar=calendar,
         llm=_Model(),
         storage=FakeStorage(),
         jobs=ProcrastinateJobQueue(settings, SOURCE_JOBS),
     )
+    # T303: a business with a Google connection (the fake Google, playwright.config.ts)
+    # is answered by it first, as in `make start`; every other business keeps the one
+    # in-memory calendar above.
+    app.state.calendars = CalendarDirectory(
+        lambda _business: calendar, google=app.state.google
+    )
+    return app
 
 
 __all__: list[str] = ["build_app"]
