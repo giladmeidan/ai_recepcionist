@@ -47,8 +47,7 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 
 ## Waiting on the owner
 
-- Decisions of 2026-12-11 are on the board ("Waiting on the owner"): all Hebrew drafts approved; T228 (screen name, `/`
-  redirect) logged, not started; no CI split for now.
+- Decisions of 2026-12-11 are on the board ("Waiting on the owner"); T228 logged, not started.
 - Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
   (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the go for Setup Agent v2's next tasks.
