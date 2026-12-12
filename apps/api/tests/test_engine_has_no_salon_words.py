@@ -27,6 +27,7 @@ ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
     "onboarding/agent.py": None,
     "onboarding/reply.py": None,
     "onboarding/confirm.py": None,
+    "onboarding/context.py": None,
 }
 VERTICAL_WORDS = (
     "salon",

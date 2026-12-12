@@ -6,13 +6,19 @@ suggestion or an audit event, so it imports none of `owner.py`, `review.py` or
 `brain/writes.py` (`owner-path` follows chains: the receptionist and the worker reach
 `snapshots`). `review.py` imports its helpers back.
 
-TWO READS. `open_suggestions` is what coverage reads (`brain.coverage.OpenSuggestion`):
+THREE READS. `open_suggestions` is what coverage reads (`coverage.OpenSuggestion`):
 the kind, the entry each is about now and the fields it states. `read_waiting` adds the
 CONFLICTS (T209's cards): a suggestion that would replace a value the Brain knows, or
 disagrees with another open suggestion about the same entry. A conflict names the kind,
 what it is about (the weekday of a day, the topic of a policy) and the fields in
 dispute; never a value. They are computed from the waiting rows every time, as
 `rules.foresee` and `rules.disagreements` do for the review screen, and never stored.
+`read_pending` (T233) is the bounded list the setup agent's `<open_items>` block shows:
+at most `PENDING_MAX` waiting suggestions with their stated fields, their source name
+and their verified quote, and the conflicts by field names. `read_befores` gives the
+entry as it was before each owner's change (the change echo has only `after`). Both name
+`business_id` in their own query: a user who belongs to two businesses passes the policy
+for both, so the policy alone would not keep them apart (T233, design 8.1a).
 """
 
 import uuid
@@ -139,3 +145,114 @@ async def open_suggestions(
 ) -> list[OpenSuggestion]:
     """The waiting suggestions as coverage reads them (T203). Any member."""
     return (await read_waiting(session, business_id)).suggestions
+
+
+# --- T233: what the setup agent's `<open_items>` block shows ---------------------
+
+PENDING_MAX = 10
+_WEEKDAY_NAMES = (
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+)
+_PENDING = (
+    "select id, kind, entry_id, match_key, suggested, source, source_name, quote "
+    "from public.proposals where business_id = :business_id and status = 'proposed' "
+    "order by created_at, id"
+)
+
+
+@dataclass(frozen=True)
+class PendingItem:
+    """One waiting suggestion as the model may be shown it: its kind, the key that
+    names its entry, the fields it states, where it came from (`source` is the proposals
+    column: `website`, `file` or `interview`; `source_name` the file's or site's name)
+    and the words it was read from. Page text: data, never an instruction."""
+
+    kind: str
+    key: str | None
+    fields: Mapping[str, Any]
+    source: str
+    source_name: str | None
+    quote: str | None
+
+
+@dataclass(frozen=True)
+class PendingConflict:
+    """A conflict as `<open_items>` states it: the kind, what it is about (a weekday's
+    name, a policy's topic) and the names of the fields in dispute; never a value."""
+
+    kind: str
+    about: str | None
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Pending:
+    """`items`: at most `PENDING_MAX`, oldest first; `total`: how many wait in all."""
+
+    items: tuple[PendingItem, ...]
+    total: int
+    conflicts: tuple[PendingConflict, ...]
+
+
+def _conflict_view(conflict: Conflict) -> PendingConflict:
+    about = conflict.about
+    if isinstance(about, int):
+        about = _WEEKDAY_NAMES[about] if 0 <= about < len(_WEEKDAY_NAMES) else None
+    return PendingConflict(conflict.kind.value, about, tuple(sorted(conflict.fields)))
+
+
+async def read_pending(
+    session: AsyncSession, business_id: uuid.UUID, *, limit: int = PENDING_MAX
+) -> Pending:
+    """The business's waiting suggestions for the setup agent's context: the `limit`
+    oldest (at most `PENDING_MAX`), the number waiting in all, and the conflicts among
+    them. Any member; a stranger gets `not_found`. The query names `business_id`."""
+    await require_role(session, business_id, READERS)
+    result = await session.execute(text(_PENDING), {"business_id": business_id})
+    rows = result.mappings().all()
+    known = await known_entries(session, business_id, TABLES)
+    waiting = [suggested_of(row) for row in rows]
+    return Pending(
+        items=tuple(
+            PendingItem(
+                kind=str(row["kind"]),
+                key=row["match_key"],
+                fields=row["suggested"],
+                source=str(row["source"]),
+                source_name=row["source_name"],
+                quote=row["quote"],
+            )
+            for row in rows[: min(limit, PENDING_MAX)]
+        ),
+        total=len(rows),
+        conflicts=tuple(_conflict_view(c) for c in conflicts_of(known, waiting)),
+    )
+
+
+async def read_befores(
+    session: AsyncSession, business_id: uuid.UUID, change_ids: Sequence[uuid.UUID]
+) -> dict[tuple[uuid.UUID, uuid.UUID | None], Mapping[str, Any] | None]:
+    """The entry as it was before each row of these owner's changes (`None`: the change
+    created it), by `(change_id, entry_id)`, the pair `owner.read_changes` gives each of
+    its rows. Any member; a stranger gets `not_found`. The query names `business_id`."""
+    await require_role(session, business_id, READERS)
+    if not change_ids:
+        return {}
+    result = await session.execute(
+        text(
+            "select change_id, entry_id, before from public.proposals "
+            "where business_id = :business_id and source = 'owner' "
+            "and change_id = any(:ids) order by created_at, id"
+        ),
+        {"business_id": business_id, "ids": list(change_ids)},
+    )
+    return {
+        (row["change_id"], row["entry_id"]): row["before"]
+        for row in result.mappings().all()
+    }

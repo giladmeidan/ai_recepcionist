@@ -939,6 +939,16 @@ def given_links(*texts: str) -> frozenset[str]:
     return frozenset(k for t in texts for k in links_in(t)[0])
 
 
+def mask_links(text: str, mark: str) -> str:
+    """The text with each link `links_in` finds (a markdown link as a whole, a URL, an
+    e-mail address, a handle, a bare domain) replaced by `mark`: what a page's quote is
+    shown as to the model, so a link a page planted never reaches a reply."""
+    masked = _MARKDOWN_LINK.sub(lambda m: f" {mark} ", text)
+    for pattern in (_URL, _EMAIL, _HANDLE, _DOMAIN):
+        masked = pattern.sub(f" {mark} ", masked)
+    return " ".join(masked.split())
+
+
 # --- the guard -----------------------------------------------------------------------
 
 
