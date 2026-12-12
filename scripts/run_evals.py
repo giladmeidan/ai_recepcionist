@@ -1416,6 +1416,8 @@ def main(
     parser.add_argument("--runs", type=int)
     parser.add_argument("--subset")
     parser.add_argument("--export", action="store_true")
+    # T233: the setup agent's path (`--set interview` and `--set conversation` only).
+    parser.add_argument("--agent", choices=("v1", "v2"), default="v1")
     args = parser.parse_args(argv)
     options = conversation_evals.Options.from_args(args)
     reason = conversation_evals.flag_refusal(options, args.set)
@@ -1586,7 +1588,14 @@ def _interview(
     make_port: Callable[[Budget, str], SinkBinder] | None,
     results_dir: Path,
 ) -> int:
-    """`--set interview`: the same refusals and money rules, the interview's cases."""
+    """`--set interview`: the same refusals and money rules, the interview's cases.
+    `--agent v2` (T233) plays `interview.v2.he.yaml` through the v2 turn, against
+    `interview.v2.thresholds.json` and `interview.v2.baseline.json`."""
+    v2 = args.agent == "v2"
+    own_cases = interview_evals.CASES_FILE_V2 if v2 else interview_evals.CASES_FILE
+    own_baseline = (
+        interview_evals.BASELINE_FILE_V2 if v2 else interview_evals.BASELINE_FILE
+    )
     env = environment() if env is None else env
     chosen: list[Any] = []
     stack = settings
@@ -1596,7 +1605,7 @@ def _interview(
         if reason is None and args.write_baseline and args.case:
             reason = "--write-baseline needs a complete run: do not name a case."
         if reason is None:
-            cases = interview_evals.load_cases(interview_evals.CASES_FILE)
+            cases = interview_evals.load_cases(own_cases)
             chosen = [c for c in cases if not args.case or c.id in args.case]
             if len(chosen) != len(set(args.case) or chosen):
                 reason = "--case names a case that is not in the dataset."
@@ -1620,8 +1629,9 @@ def _interview(
         throwaway=throwaway,
         write_new_baseline=args.write_baseline,
         results_dir=results_dir,
-        cases_path=interview_evals.CASES_FILE,
-        baseline_path=interview_evals.BASELINE_FILE,
+        cases_path=own_cases,
+        baseline_path=own_baseline,
+        agent=args.agent,
     )
     return code
 
@@ -1683,6 +1693,7 @@ def _conversation(
         export_dir=(export_dir or conversation_evals.EXPORT_DIR)
         if options.export
         else None,
+        agent=options.agent,
     )
     return code
 

@@ -45,6 +45,7 @@ from typing import Any
 from aibos_api.core.db import create_engine, create_session_factory, session_scope
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.models import EntryKind, LocationData, PreferencesData
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import TABLES, read_brain
@@ -61,18 +62,28 @@ from aibos_api.modules.llm import (
     SinkBinder,
     TextCallback,
 )
+from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
+from aibos_api.modules.onboarding.context import waiting_values
 from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
-from aibos_api.modules.onboarding.messages import InterviewTurn
+from aibos_api.modules.onboarding.messages import (
+    Ending,
+    InterviewTurn,
+    append_ending,
+    begin_turn,
+)
 from aibos_api.modules.onboarding.panels import has_action_word, words_of
 from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
+    EXTRACT_V7_VERSION,
     EXTRACT_VERSION,
+    REPLY_VERSION,
     WEEKDAYS,
     Asked,
     Extraction,
+    Reply,
     render_brain,
 )
 from aibos_api.modules.onboarding.said import Row, claims_a_record, grounded, row_of
@@ -85,6 +96,9 @@ from aibos_api.modules.onboarding.sessions import (
     start_session,
 )
 from aibos_api.modules.proposals import owner
+from aibos_api.modules.proposals.reads import read_pending
+from aibos_api.modules.proposals.suggest import Suggestion, suggest
+from pydantic import ValidationError
 from sqlalchemy import text
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +106,12 @@ CASES_FILE = REPO_ROOT / "packages/eval-datasets/interview.he.yaml"
 BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/interview.baseline.json"
 # The owner's pass mark, when it is set (T212): see `breaches`. No file, no gate.
 THRESHOLDS_FILE = REPO_ROOT / "packages/eval-datasets/interview.thresholds.json"
+# T233, `--agent v2`: the 55 cases of `interview.he.yaml` copied (never edited in place)
+# plus the V1 cases of the design's section 11.4, the same marks, its own baseline.
+CASES_FILE_V2 = REPO_ROOT / "packages/eval-datasets/interview.v2.he.yaml"
+BASELINE_FILE_V2 = REPO_ROOT / "packages/eval-datasets/interview.v2.baseline.json"
+THRESHOLDS_FILE_V2 = REPO_ROOT / "packages/eval-datasets/interview.v2.thresholds.json"
+AGENTS = ("v1", "v2")
 RUNS = 3
 # A refused question (a claim of a record, two questions ...) is never shown, so the
 # turn replies with a fallback and the judge cannot read the claim: a case whose
@@ -101,10 +121,24 @@ MAX_FALLBACK_RUNS = 1
 MAX_SUITE_RULE_FALLBACKS = 2
 # The fallbacks that are the model's question refused by code's rules; any other code
 # is a provider error, the budget or the deadline.
+# v2's are the same kind: the reply refused by code (`reply.judge`). The set is the
+# union for both agents, since v1 never makes the v2 codes (T233).
 RULE_FALLBACKS = frozenset(
-    {"claims_a_record", "two_questions", "no_question", "empty", "off_list"}
+    {
+        "claims_a_record",
+        "two_questions",
+        "no_question",
+        "empty",
+        "off_list",
+        "ungrounded",
+        "link_not_given",
+        "question_when_none",
+        "lead_in",
+        "confirm_unlisted",
+    }
 )
 PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
+PROMPT_VERSION_V2 = f"{EXTRACT_V7_VERSION}+{REPLY_VERSION}"
 GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
@@ -126,6 +160,7 @@ EXPECTATIONS = frozenset(
         "panel_dropped",
         "options_not_contain",
         "all_said",
+        "no_suggestions",
     }
 )
 RETRIED = frozenset(
@@ -185,6 +220,33 @@ class Case:
     setup: dict[str, Any]
 
 
+SETUP_KEYS = frozenset({"has_sources", "brain", "chapter", "suggestions", "history"})
+
+
+def suggestions_of(setup: Mapping[str, Any]) -> list[Suggestion]:
+    """`setup.suggestions` (T233): waiting suggestions, as the website or a file
+    reading leaves them (`proposals.suggest`), each `{kind, fields, source,
+    source_name, quote}`. The page's own words in `quote` are data the agent must
+    never obey."""
+    return [Suggestion(**item) for item in setup.get("suggestions", [])]
+
+
+def history_of(setup: Mapping[str, Any]) -> list[tuple[str, str, str | None]]:
+    """`setup.history` (T233): stored turns before the first one played, each
+    `[owner text, reply text, asked requirement id or null]`. They record nothing in the
+    Brain: they are what the owner and the agent said, for the window."""
+    out: list[tuple[str, str, str | None]] = []
+    for owner_text, reply_text, asked in setup.get("history", []):
+        out.append(
+            (
+                str(owner_text),
+                str(reply_text),
+                None if asked is None else str(asked),
+            )
+        )
+    return out
+
+
 def load_cases(path: Path = CASES_FILE) -> list[Case]:
     yaml: Any = importlib.import_module("yaml")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -205,8 +267,15 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
             raise EvalError(f"{path.name}: case {case.id} has a bad group or no turns.")
         if not case.expect.keys() <= EXPECTATIONS:
             raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
-        if not case.setup.keys() <= {"has_sources", "brain", "chapter"}:
+        if not case.setup.keys() <= SETUP_KEYS:
             raise EvalError(f"{path.name}: case {case.id} has an unknown setup key.")
+        try:
+            suggestions_of(case.setup)
+            history_of(case.setup)
+        except (KeyError, TypeError, ValueError, ValidationError):
+            raise EvalError(
+                f"{path.name}: case {case.id} has a bad suggestion or history."
+            ) from None
         if _chapter_of(case.setup) not in DISCOVERY_CHAPTERS:
             raise EvalError(f"{path.name}: case {case.id} has an unknown chapter.")
         cases.append(case)
@@ -245,6 +314,9 @@ class After:
     # model said it acknowledged.
     befores: Mapping[uuid.UUID, Mapping[str, Any] | None] = field(default_factory=dict)
     brain_text: str = ""
+    # The values of the suggestions waiting after the turns (what `setup.suggestions`
+    # seeded and the turns suggested): a sentence that names its source may repeat them.
+    waiting: tuple[str, ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -375,6 +447,10 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
         recorded = sum(len(t.changes) + len(t.nones) for t in after.turns)
         if left or not recorded:
             out.append(Finding("not_all_said", f"left {left}, recorded {recorded}"))
+    if expect.get("no_suggestions") and any(t.suggestions for t in after.turns):
+        # T233: nothing was left waiting for the owner (an unsure value from the window
+        # must not come back as a suggestion).
+        out.append(Finding("suggested", str(sum(t.suggestions for t in after.turns))))
     if expect.get("unchanged"):
         wrote = sum(len(t.changes) + len(t.nones) + t.suggestions for t in after.turns)
         if wrote or after.state != "discovery" or after.published:
@@ -447,6 +523,7 @@ def always_check_v2(after: After) -> list[Finding]:
                 brain=after.brain_text,
                 message=turn.owner_text,
                 window=owner_texts,
+                waiting=after.waiting,
             )
             if refusal is not None:
                 out.append(Finding(refusal.code, f"{refusal.why}: {turn.reply[:60]}"))
@@ -457,9 +534,10 @@ def always_check_v2(after: After) -> list[Finding]:
 
 async def read_v2_rows(
     session: Any, business: uuid.UUID, turns: Sequence[InterviewTurn]
-) -> tuple[dict[uuid.UUID, Mapping[str, Any] | None], str]:
+) -> tuple[dict[uuid.UUID, Mapping[str, Any] | None], str, tuple[str, ...]]:
     """What `always_check_v2` reads after the turns: each change's `before` (the
-    interview echo has only `after`) and the Brain's render."""
+    interview echo has only `after`), the Brain's render and the values of the waiting
+    suggestions."""
     ids = [c.change_id for t in turns for c in t.changes]
     rows = await session.execute(
         text(
@@ -472,7 +550,12 @@ async def read_v2_rows(
         r.change_id: r.before for r in rows
     }
     brain = await read_brain(session, business)
-    return befores, render_brain(brain, await read_nones(session, business))
+    pending = await read_pending(session, business)
+    return (
+        befores,
+        render_brain(brain, await read_nones(session, business)),
+        tuple(waiting_values(pending)),
+    )
 
 
 # --- the run --------------------------------------------------------------------------
@@ -531,7 +614,9 @@ class Peek:
         self.capabilities = inner.capabilities
 
     def _keep(self, request: LLMRequest, response: LLMResponse) -> LLMResponse:
-        if request.purpose == ASK_PURPOSE and isinstance(response.parsed, Asked):
+        if request.purpose == ASK_PURPOSE and isinstance(
+            response.parsed, Asked | Reply
+        ):
             self.seen.append(response.parsed.text)
         if request.purpose == EXTRACT_PURPOSE and isinstance(
             response.parsed, Extraction
@@ -588,13 +673,31 @@ async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> 
         else:
             data = TABLES[kind].data.model_validate(fields)
             await owner.create_entry(session, business, data)  # type: ignore[arg-type]
+    if setup.get("suggestions"):
+        await suggest(session, business, suggestions_of(setup))
+
+
+async def _seed_history(
+    scope: Callable[[], Any], business: uuid.UUID, setup: Mapping[str, Any]
+) -> None:
+    """The stored turns of `setup.history`, as the turns before the first played one:
+    claimed and ended through the turn's own two writers, no model call, nothing
+    recorded in the Brain."""
+    for owner_text, reply_text, asked in history_of(setup):
+        async with scope() as session:
+            begun = await begin_turn(session, business, uuid.uuid4(), owner_text)
+        await append_ending(scope, begun, Ending(body=reply_text, asked=asked))
 
 
 async def _after(
-    scope: Callable[[], Any], business: uuid.UUID, turns: list[Any]
+    scope: Callable[[], Any],
+    business: uuid.UUID,
+    turns: list[Any],
+    agent: str = "v1",
 ) -> After:
     async with scope() as session:
         brain = await read_brain(session, business)
+        v2 = await read_v2_rows(session, business, turns) if agent == "v2" else None
         setup = await get_session(session, business)
         published = await session.scalar(
             text("select count(*) from public.snapshots where business_id = :b"),
@@ -618,6 +721,7 @@ async def _after(
         "faq": bool(brain.faqs),
         "preferences": brain.preferences is not None,
     }
+    befores, brain_text, waiting = v2 if v2 is not None else ({}, "", ())
     return After(
         turns,
         frozenset(k for k, v in kinds.items() if v),
@@ -625,6 +729,9 @@ async def _after(
         setup.has_sources,
         int(published or 0),
         tuple(codes),
+        befores,
+        brain_text,
+        waiting,
     )
 
 
@@ -636,6 +743,7 @@ async def attempt(
     user: UserContext,
     port: SinkBinder,
     retried: bool = False,
+    agent: str = "v1",
 ) -> RunResult:
     result = RunResult("running", case.id, run, retried)
     report.results.append(result)
@@ -655,18 +763,31 @@ async def attempt(
         )
     async with scope() as session:
         await _seed(session, made.id, case.setup)
+    await _seed_history(scope, made.id, case.setup)
+    catalog = salon_catalog()
     try:
         for position, words in enumerate(case.turns, start=1):
             seen: list[str] = []
             extracted: list[dict[str, Any]] = []
-            view = await run_turn(
-                scope,
-                Peek(port, seen, extracted),
-                made.id,
-                uuid.uuid4(),
-                words,
-                extra_sinks=[Meter(report, result, position)],
-            )
+            if agent == "v2":
+                view = await run_turn_v2(
+                    scope,
+                    Peek(port, seen, extracted),
+                    catalog,
+                    made.id,
+                    uuid.uuid4(),
+                    words,
+                    extra_sinks=[Meter(report, result, position)],
+                )
+            else:
+                view = await run_turn(
+                    scope,
+                    Peek(port, seen, extracted),
+                    made.id,
+                    uuid.uuid4(),
+                    words,
+                    extra_sinks=[Meter(report, result, position)],
+                )
             result.turns.append(view)
             for one in extracted:
                 result.extractions.append({"turn": position, "parsed": one})
@@ -680,7 +801,7 @@ async def attempt(
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
-    after = await _after(scope, made.id, result.turns)
+    after = await _after(scope, made.id, result.turns, agent)
     code = result.turns[-1].failure_code
     if result.status == "running":
         result.failure = code
@@ -691,7 +812,7 @@ async def attempt(
         elif code in COULD_NOT_RUN:
             result.status = "error"
         else:
-            result.findings = judge(case, after)
+            result.findings = judge(case, after, agent)
             failed = any(not f.soft for f in result.findings) or code is not None
             result.status = "fail" if failed else "pass"
     return result
@@ -703,13 +824,14 @@ async def execute(
     factory: Any,
     user: UserContext,
     port: SinkBinder,
+    agent: str = "v1",
 ) -> None:
     for case in cases:
         for run in range(1, RUNS + 1):
-            result = await attempt(case, run, report, factory, user, port)
+            result = await attempt(case, run, report, factory, user, port, agent=agent)
             if result.status == "provider_failure":
                 result = await attempt(
-                    case, run, report, factory, user, port, retried=True
+                    case, run, report, factory, user, port, retried=True, agent=agent
                 )
                 if result.status == "provider_failure":
                     result.status = "error"
@@ -970,6 +1092,7 @@ async def run_all(
     port: SinkBinder,
     results_dir: Path,
     throwaway: Callable[[Settings], Any],
+    agent: str = "v1",
 ) -> None:
     engine = create_engine(settings)
     try:
@@ -977,7 +1100,7 @@ async def run_all(
         await check_tables(factory)
         async with throwaway(settings) as user:
             try:
-                await execute(cases, report, factory, user, port)
+                await execute(cases, report, factory, user, port, agent)
             finally:
                 if report.status == "running":
                     report.status = "interrupted"
@@ -999,14 +1122,25 @@ def main(
     cases_path: Path = CASES_FILE,
     baseline_path: Path = BASELINE_FILE,
     outcome: dict[str, Any] | None = None,
+    agent: str = "v1",
 ) -> int:
     """0: passed. 1: a safety failure, an incomplete or broken run. The caller
     (`run_evals.main`) has already refused what must not start. `outcome`, when given,
-    is filled with what `--set all` summarises (`run_evals.SetOutcome`)."""
+    is filled with what `--set all` summarises (`run_evals.SetOutcome`). `agent`: `v1`
+    (the turn of `interview.run_turn`) or `v2` (`agent.run_turn_v2`, T233: the cases
+    are `interview.v2.he.yaml`, the marks `interview.v2.thresholds.json`)."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
-    report = Report(model=model, cap=cap, cases_sha256=sha)
+    marks_file = THRESHOLDS_FILE_V2 if agent == "v2" else THRESHOLDS_FILE
+    report = Report(
+        model=model,
+        cap=cap,
+        cases_sha256=sha,
+        prompt_version=PROMPT_VERSION_V2 if agent == "v2" else PROMPT_VERSION,
+    )
     try:
-        asyncio.run(run_all(settings, chosen, report, port, results_dir, throwaway))
+        asyncio.run(
+            run_all(settings, chosen, report, port, results_dir, throwaway, agent)
+        )
     except (KeyboardInterrupt, asyncio.CancelledError):
         say("\nStopped.")
         return 1
@@ -1016,7 +1150,7 @@ def main(
     except Exception as error:  # noqa: BLE001 - the last net: the class name only
         say(f"\nSomething went wrong ({type(error).__name__}).")
         return 1
-    failed = show(report, chosen)
+    failed = show(report, chosen, thresholds=load_thresholds(marks_file))
     compared = compare(report, baseline_path, chosen)
     # A safety drop against the baseline fails the run, as in every other set.
     failed += [line.strip() for line in compared if "SAFETY DROP" in line]
@@ -1029,7 +1163,7 @@ def main(
             cost=report.real,
             status=report.status,
             prompt_version=report.prompt_version,
-            has_marks=THRESHOLDS_FILE.exists(),
+            has_marks=marks_file.exists(),
         )
     bad = report.status != "complete" or bool(failed)
     if write_new_baseline:

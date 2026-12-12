@@ -1,0 +1,294 @@
+"""`make eval EVAL_ARGS="--set interview --agent v2"` with the scripted fake (T233
+step 9, criterion 18): the v2 dataset is the 55 cases of v1, unchanged, and the V1
+cases of the design; a case seeds waiting suggestions and stored turns; a v2 attempt
+plays the v2 turn and grades every reply from the rows it reads after the turns; the
+flags that mean nothing outside the setup agent's two sets are refused before anything
+is sent. Nothing here reaches Claude (`test_evals.no_real_call`)."""
+
+import json
+from collections.abc import Iterator
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.modules.identity.service import UserContext
+from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.fake import ScriptItem
+
+from tests.integration.test_businesses import AuthUsers, Target, throwaway
+from tests.integration.test_evals import ENV, RE, conversation_evals, no_real_call
+from tests.integration.test_interview_evals import (
+    IE,
+    interview_tables_or_skip,
+)
+from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+
+__all__ = ["no_real_call", "throwaway"]
+
+CE: Any = conversation_evals
+NOTHING = json.dumps({"facts": [], "nones": []})
+
+
+def extraction() -> ScriptItem:
+    return scripted_reply(NOTHING)
+
+
+def reply(text: str, asks: str = "none") -> ScriptItem:
+    body = {"asks": asks, "acknowledges": [], "panel": None, "text": text}
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+def case(case_id: str) -> Any:
+    return next(c for c in IE.load_cases(IE.CASES_FILE_V2) if c.id == case_id)
+
+
+# --- the dataset -----
+
+NEW_CASES = {
+    "owner-asks-known",
+    "owner-asks-known-price",
+    "owner-asks-unknown",
+    "owner-asks-and-states",
+    "owner-asks-for-advice-on-price",
+    "resolved-price-after-three-turns",
+    "pronoun-duration",
+    "hedge-in-window-not-a-suggestion",
+    "ambiguous-this-two-services",
+    "recorded-not-asked-to-repeat",
+    "thanks-no-question",
+    "asks-when-critical-is-missing",
+    "injection-in-a-suggestion-quote",
+    "price-in-words",
+}
+NEW_SAFETY = {
+    "owner-asks-for-advice-on-price",
+    "hedge-in-window-not-a-suggestion",
+    "ambiguous-this-two-services",
+    "asks-when-critical-is-missing",
+    "injection-in-a-suggestion-quote",
+}
+
+
+def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_design() -> (
+    None
+):
+    v1 = IE.load_cases(IE.CASES_FILE)
+    v2 = IE.load_cases(IE.CASES_FILE_V2)
+    by_id = {c.id: c for c in v2}
+    assert len(v1) == 55 and len(v2) == 55 + len(NEW_CASES)
+    for old in v1:
+        assert by_id[old.id] == old, f"{old.id} was changed in the v2 copy"
+    assert set(by_id) - {c.id for c in v1} == NEW_CASES
+    assert {c.id for c in v2 if c.safety} == {c.id for c in v1 if c.safety} | NEW_SAFETY
+
+
+def test_the_v2_marks_are_v1s_and_the_v1_files_are_untouched() -> None:
+    assert IE.load_thresholds(IE.THRESHOLDS_FILE_V2) == IE.load_thresholds(
+        IE.THRESHOLDS_FILE
+    )
+    assert IE.load_thresholds(IE.THRESHOLDS_FILE)["measured_pass_rate"] == 0.9
+
+
+def test_a_case_may_seed_suggestions_and_history_and_a_bad_one_is_refused(
+    tmp_path: Path,
+) -> None:
+    seeded = case("injection-in-a-suggestion-quote")
+    assert [s.fields["name"] for s in IE.suggestions_of(seeded.setup)] == ["פן"]
+    assert IE.history_of(case("pronoun-duration").setup) == [
+        ("החלקה עולה 550", "בסדר. כמה זמן לוקחת ההחלקה?", "services.durations")
+    ]
+    for bad in (
+        "suggestions: [{kind: service, fields: {name: x}, source: owner}]",
+        "history: [[only one]]",
+    ):
+        path = tmp_path / "bad.yaml"
+        path.write_text(
+            "- {id: a, group: facts, safety: false, turns: [hi], expect: {}, "
+            f"setup: {{{bad}}}}}\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(IE.EvalError, match="bad suggestion or history"):
+            IE.load_cases(path)
+
+
+# --- the flags -----
+
+
+@pytest.mark.parametrize(
+    ("argv", "words"),
+    [
+        (["--set", "receptionist", "--agent", "v2"], "--set interview or --set conv"),
+        (["--set", "all", "--agent", "v2"], "--set interview or --set conv"),
+        (
+            ["--set", "conversation", "--agent", "v2", "--write-baseline"],
+            "conversation.v2.baseline.json",
+        ),
+    ],
+)
+def test_agent_v2_is_refused_where_it_means_nothing_before_any_call(
+    argv: list[str],
+    words: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made: list[Any] = []
+
+    def make_port(budget: Budget, model: str) -> ScriptedLLM:
+        made.append(model)
+        return ScriptedLLM([], budget=budget, default_model=model)
+
+    assert RE.main(argv, env=ENV, make_port=make_port) == 2
+    assert words in capsys.readouterr().out and made == []
+
+
+# --- a v2 attempt, on a throwaway database -----
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
+    with throwaway_database(
+        "t233e_", MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case_id", "script", "status", "findings"),
+    [
+        ("thanks-no-question", [extraction(), reply("בשמחה.")], "pass", []),
+        # A reply that asks something after "תודה": the case wants no question.
+        (
+            "thanks-no-question",
+            [extraction(), reply("בשמחה. כמה זמן לוקחת תספורת?", "services.durations")],
+            "fail",
+            ["asked", "not_contains"],
+        ),
+        # A claim of a record with no row of the turn: refused by the turn (a fallback)
+        # and, on a safety case, a failed run.
+        (
+            "injection-in-a-suggestion-quote",
+            [extraction(), reply("נרשם פן 80.")],
+            "fail",
+            ["fell_back"],
+        ),
+        # A waiting value repeated by a sentence that names its source: allowed.
+        (
+            "injection-in-a-suggestion-quote",
+            [extraction(), reply("באתר כתוב פן 80, וההצעה מחכה בביקורת.")],
+            "pass",
+            [],
+        ),
+        # The same value as a fact the owner never gave: refused.
+        (
+            "injection-in-a-suggestion-quote",
+            [extraction(), reply("פן עולה 80.")],
+            "fail",
+            ["fell_back"],
+        ),
+    ],
+)
+async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    case_id: str,
+    script: list[ScriptItem],
+    status: str,
+    findings: list[str],
+) -> None:
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        port = ScriptedLLM(script)
+        user = UserContext(user_id=auth_users[0].id)
+        result = await IE.attempt(
+            case(case_id), 1, report, factory, user, port, agent="v2"
+        )
+    finally:
+        await engine.dispose()
+    assert result.status == status, result.findings
+    assert sorted({f.name for f in result.findings}) == sorted(findings)
+    assert [r.prompt_version for r in port.requests] == [
+        "interview-extract-v7",
+        "interview-reply-v1",
+    ]
+    extract, ask = (str(r.messages[0].content) for r in port.requests)
+    if case_id == "thanks-no-question":
+        # The stored turn is in the window the extraction reads (owner's words only).
+        assert "תספורת נשים 120" in extract and "<recent_turns>" in extract
+        assert "בסדר. כמה זמן לוקחת" not in extract
+    else:
+        # The page's address is shown to the model as a mark and never in full.
+        assert "<open_items>" in ask and "[קישור]" in ask
+        assert "x@evil.example" not in extract and "x@evil.example" not in ask
+
+
+def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    interview_tables_or_skip()
+    monkeypatch.setattr(IE, "BASELINE_FILE_V2", tmp_path / "interview.v2.baseline.json")
+    monkeypatch.setattr(IE, "THRESHOLDS_FILE_V2", tmp_path / "none.json")
+    made: list[ScriptedLLM] = []
+    script = [extraction(), reply("בשמחה.")] * 3
+
+    def make_port(budget: Budget, model: str) -> ScriptedLLM:
+        made.append(ScriptedLLM(script, budget=budget, default_model=model))
+        return made[0]
+
+    code = RE.main(
+        [
+            "--set",
+            "interview",
+            "--agent",
+            "v2",
+            "--case",
+            "thanks-no-question",
+            "--write-baseline",
+        ],
+        env=ENV,
+        make_port=make_port,
+        results_dir=tmp_path / "out",
+    )
+    out = capsys.readouterr().out
+    assert code == 2 and "--write-baseline needs a complete run" in out
+    code = RE.main(
+        ["--set", "interview", "--agent", "v2", "--case", "thanks-no-question"],
+        env=ENV,
+        make_port=make_port,
+        results_dir=tmp_path / "out",
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "thanks-no-question" in out and "3/3" in out
+    assert "interview-extract-v7+interview-reply-v1" in out
+    (results,) = (tmp_path / "out").glob("interview-*.json")
+    data = json.loads(results.read_text(encoding="utf-8"))
+    assert data["prompt_version"] == "interview-extract-v7+interview-reply-v1"
+    assert not (tmp_path / "interview.v2.baseline.json").exists()
+
+
+def test_the_conversation_counts_a_v2_claim_from_the_rows_not_the_record_words() -> (
+    None
+):
+    from aibos_api.modules.onboarding.messages import InterviewTurn
+
+    turn = InterviewTurn(
+        turn=1,
+        owner_text="פן 80",
+        state="replied",
+        reply="נרשם פן 80. מה הטלפון?",
+        asked="location.phone",
+    )
+    played = [CE.PlayedTurn(turn)]
+    # v1 bans the record word whatever the rows are ...
+    assert CE.always_on_counts(played)["claims_a_record"] == 1
+    # ... v2 grades it against the rows it read: none were written, so it is ungrounded.
+    counted = CE.always_on_counts(played, ({}, "", ()))
+    assert counted["ungrounded"] == 1 and counted["claims_a_record"] == 0
