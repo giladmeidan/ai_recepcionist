@@ -5,7 +5,8 @@
 #           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017).
 #           First run: generates this machine's own secrets in ~/.config/aibos (T020), never the
 #           CLI's built-in public defaults, and sets the aibos_api password once the running stack
-#           is the hardened one. When `db` is the only failing check it also removes the database's
+#           is the hardened one. Also makes this machine's connection credentials key once (T303,
+#           ADR-033) and writes it into .env. When `db` is the only failing check it also removes the database's
 #           JWT secret setting and supabase_admin's default grants, with no restart (T039).
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
@@ -257,6 +258,62 @@ ensure_secrets() {
   fi
 }
 
+# ---------------------------------------------------------------------------------------------
+# The connection credentials key (T303, ADR-033): the AES-256-GCM key that seals a connection's
+# secrets (a Google refresh token) in the database. One line, CONNECTION_CREDENTIALS_KEY=<id>:<32
+# bytes base64url> (a second, comma-separated entry is the previous key during a rotation). Its own
+# file, so the T020 files and their strict checks are unchanged and a machine set up before T303
+# gains a key with no reset. Only `up` creates it, once, and never rewrites it; it then writes the
+# value into .env, so every worktree and both processes (API, worker) share it. Never printed.
+SEC_CRED=$SECRETS_DIR/credentials-$PROJECT_ID.env
+CRED_VAR=CONNECTION_CREDENTIALS_KEY
+CRED_RE='^[A-Za-z0-9_-]{1,32}:[A-Za-z0-9_-]{43}=?(,[A-Za-z0-9_-]{1,32}:[A-Za-z0-9_-]{43}=?)?$'
+
+# 32 random bytes in base64url, no padding: 43 characters.
+rand_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }
+
+cred_val() { [ -f "$SEC_CRED" ] && sed -n "s/^$CRED_VAR=//p" "$SEC_CRED" | head -1; }
+
+# Prints what is wrong with the key file (nothing when it is fine). Read-only.
+credentials_problem() {
+  [ -n "$SECRETS_DIR" ] || { echo "HOME is not set, so there is nowhere to keep the key"; return; }
+  if [ -L "$SECRETS_DIR" ]; then echo "$SECRETS_DIR is a symlink"; return; fi
+  if [ -d "$SECRETS_DIR" ] && [ ! -O "$SECRETS_DIR" ]; then echo "$SECRETS_DIR is not owned by you"; return; fi
+  if [ -L "$SEC_CRED" ]; then echo "$SEC_CRED is a symlink"; return; fi
+  if [ ! -e "$SEC_CRED" ]; then echo "$SEC_CRED is missing"; return; fi
+  [ -f "$SEC_CRED" ] || { echo "$SEC_CRED is not a regular file"; return; }
+  [ -O "$SEC_CRED" ] || { echo "$SEC_CRED is not owned by you"; return; }
+  _v=$(cred_val)
+  if [ -z "$_v" ]; then echo "$SEC_CRED has no value for $CRED_VAR"; return; fi
+  printf '%s\n' "$_v" | grep -Eq "$CRED_RE" || echo "$SEC_CRED has a malformed $CRED_VAR"
+}
+
+# up only, under the lock, after ensure_secrets (the directory exists). Creates the file when it is
+# missing; never touches one that exists, except to tighten its mode.
+ensure_credentials_key() {
+  if [ ! -e "$SEC_CRED" ] && [ ! -L "$SEC_CRED" ]; then
+    GEN_TMP=$(umask 077 && mktemp "$SECRETS_DIR/.gen.XXXXXX") || fail "could not write in $SECRETS_DIR."
+    printf '%s=k%s:%s\n' "$CRED_VAR" "$(rand_hex 4)" "$(rand_key)" >"$GEN_TMP" && mv "$GEN_TMP" "$SEC_CRED" || fail "could not create $SEC_CRED."
+    GEN_TMP=""
+    echo "  note  created $SEC_CRED (mode 600)"
+  fi
+  _p=$(credentials_problem)
+  [ -z "$_p" ] || fail "$_p." "Restore the file from a backup, or delete $SEC_CRED to have make up make a new key (every stored connection then needs reconnecting). .env and the stack were not changed."
+  if [ "$(file_mode "$SEC_CRED")" != 600 ]; then
+    chmod 600 "$SEC_CRED" || fail "could not tighten the mode of $SEC_CRED."
+    echo "  note  tightened the mode of $SEC_CRED"
+  fi
+}
+
+# The key into mask.sed, when the file is fine (base64url and ids: nothing in it means anything to
+# sed). Never fails: a missing or bad file is the creds line's to report.
+load_credentials_key() {
+  CRED_OK=""
+  [ -z "$(credentials_problem)" ] || return 0
+  CRED_OK=1
+  for _e in $(cred_val | tr ',' ' '); do printf 's/%s/.../g\n' "$_e"; done >>"$TMP/mask.sed"
+}
+
 # Puts the per-machine values into the environment of every `supabase` call below (config.jsonc
 # reads them with env()), and the literal values into mask.sed. When the files are missing or
 # bad, placeholders keep `down` and `status` working (an unset env() makes every CLI command
@@ -282,6 +339,7 @@ load_stack_env() {
     export AIBOS_STACK_SIGNING_KEYS_PATH=$TMP/no-keys.json
   fi
   load_google_env
+  load_credentials_key
 }
 
 # Google sign-in (T215, ADR-028). The owner's Google client id and secret sit in the root .env under
@@ -543,6 +601,18 @@ health_report() {
     line_ok secrets "$SECRETS_DIR" "per-machine files present${_loose:+; WARN modes too loose on: $_loose(make up tightens them)}"
   else
     line_fail secrets "$SECRETS_DIR" "${SECRETS_PROBLEM:-not readable}: run make up"
+  fi
+
+  # The connection credentials key (T303): a WARN, never an unhealthy stack. Without it the stack
+  # works; only connecting a calendar is "not set up on this machine".
+  if [ -n "$CRED_OK" ]; then
+    if [ "$(env_file_val "$CRED_VAR")" = "$(cred_val)" ]; then
+      line_ok creds "$SEC_CRED" "connection credentials key present, the same in $ENV_FILE (not printed)"
+    else
+      printf '  WARN  %-9s %-46s %s\n' creds "$SEC_CRED" "$ENV_FILE does not hold this machine's key yet: run make up"
+    fi
+  else
+    printf '  WARN  %-9s %-46s %s\n' creds "$SEC_CRED" "$(credentials_problem): run make up (connecting a calendar is off until then)"
   fi
 
   m=$(missing_containers db)
@@ -829,6 +899,42 @@ sync_env() {
   fi
 }
 
+# CONNECTION_CREDENTIALS_KEY into .env (T303), after sync_env (which resolved a symlinked .env into
+# ENV_FILE and made it mode 600). One line: an existing definition is replaced in place (keeping an
+# "export " prefix and a CRLF ending), a later duplicate is dropped, a missing one is appended; every
+# other byte stays. The value goes to awk through its environment, never its command line, and is
+# never printed.
+write_credentials_env() {
+  _v=$(cred_val)
+  [ -n "$_v" ] || fail "$SEC_CRED has no key." "Run: make up"
+  GEN_TMP=$(mktemp "$(dirname "$ENV_FILE")/.env.creds.XXXXXX") || fail "could not write next to $ENV_FILE."
+  chmod 600 "$GEN_TMP"
+  CRED_VALUE=$_v CRED_VAR=$CRED_VAR awk '
+    {
+      k = ENVIRON["CRED_VAR"]
+      if (match($0, "^[ \t]*(export[ \t]+)?" k "=")) {
+        if (!seen) {
+          cr = ($0 ~ /\r$/) ? "\r" : ""
+          print substr($0, 1, RLENGTH - length(k) - 1) k "=" ENVIRON["CRED_VALUE"] cr
+          seen = 1
+        }
+        next
+      }
+      print
+    }
+    END { if (!seen) print ENVIRON["CRED_VAR"] "=" ENVIRON["CRED_VALUE"] }
+  ' "$ENV_FILE" >"$GEN_TMP" || fail "could not rewrite $ENV_FILE."
+  if cmp -s "$ENV_FILE" "$GEN_TMP"; then
+    rm -f "$GEN_TMP"
+    GEN_TMP=""
+    printf '  ok    %-9s %-46s %s\n' creds-env "${ENV_SHOWN:-$ENV_FILE}" "$CRED_VAR up to date"
+  else
+    mv "$GEN_TMP" "$ENV_FILE" || fail "could not replace $ENV_FILE."
+    GEN_TMP=""
+    printf '  ok    %-9s %-46s %s\n' creds-env "${ENV_SHOWN:-$ENV_FILE}" "$CRED_VAR written (not printed)"
+  fi
+}
+
 # supabase/.env.local (git-ignored, mode 600): the CLI reads it for env(). A manual `supabase
 # migration up` in a worktree has none of the per-machine values in its shell, and without the signing
 # key path every CLI command fails (F1). Only the managed lines below are written here (the signing key
@@ -916,6 +1022,7 @@ cmd_up() {
   take_lock
   printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
   ensure_secrets
+  ensure_credentials_key
   load_stack_env
   [ -n "$SECRETS_OK" ] || fail "the secrets files changed while I was starting, so I will not start the stack with placeholder values." "Run: make up"
 
@@ -966,6 +1073,7 @@ cmd_up() {
     ensure_app_role
     write_cli_env
     sync_env
+    write_credentials_env
   fi
   final_line
 }
