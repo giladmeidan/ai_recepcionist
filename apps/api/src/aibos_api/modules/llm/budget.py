@@ -79,6 +79,33 @@ PRICES: dict[str, ModelPrice] = {
 }
 
 
+# Prices of the larger models, for a comparison run the owner approved (T229, D8).
+# They are NOT in `PRICES`: a port refuses Sonnet and Opus (`UnknownModelPrice`) unless
+# the one harness that was told to (`scripts/conversation_evals.larger_models_priced`)
+# adds them for the length of one run and removes them again. Per million tokens; the
+# cache write is the 5-minute rate (1.25x input); no long-prompt tier. Source:
+# docs/references/claude-api.md "Cost"
+# (https://platform.claude.com/docs/en/about-claude/pricing).
+LARGER_MODEL_PRICES: dict[str, ModelPrice] = {
+    "claude-sonnet-5-5": ModelPrice(
+        standard=Rates(
+            input=Decimal(2),
+            cache_write=Decimal("2.50"),
+            cache_read=Decimal("0.10"),
+            output=Decimal(10),
+        ),
+    ),
+    "claude-opus-5-5": ModelPrice(
+        standard=Rates(
+            input=Decimal(4),
+            cache_write=Decimal(5),
+            cache_read=Decimal("0.20"),
+            output=Decimal(20),
+        ),
+    ),
+}
+
+
 def price_for(model: str) -> ModelPrice:
     try:
         return PRICES[model]

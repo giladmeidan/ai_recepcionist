@@ -357,3 +357,88 @@ fallback rate (choice sets that had to go out as numbered text); both are in the
 Needs the stack and a database that has T315's migration; without it the run stops before any call and says so (in
 `--set all` the set is "not run"). The recorded conversations (a burst, and a booking from a tap) are
 `tests/integration/test_whatsapp_cassettes.py`, recorded by `make record-whatsapp`.
+
+## The conversation benchmark (T229)
+
+`conversation.he.yaml`: 12 invented salons, each an owner who speaks (6 to 8 steps), played through the CURRENT setup
+agent (`onboarding.interview.run_turn`, unchanged) by `make eval EVAL_ARGS="--set conversation"` (`scripts/conversation_evals.py`).
+It measures what the owner's setup-agent-v2 brief wants and today's agent may lack: `memory`, `owner_question`, `follow_up`,
+`multi_fact`, `topic_change`, `redundant`, `deferral`, `correction` (each in at least 3 scenarios; the loader refuses fewer) and
+`naturalness` (every scenario, judged by the rubric judge, and by the owner on the blind transcripts). The owner's steps are
+fixed, never simulated, so the same words reach every model. A step is a text, `{say, addresses}` (the requirement ids the owner
+answered or declined in it, for the unnecessary-question rate: every step that gives a fact a stored check expects must list
+it, a test fails one that does not) or `{move: <chapter>}`; "turn N" is the Nth owner message. Each scenario says
+`cooperative: true|false`: whether the owner answers the agent's question when it is asked (most scripts lead instead, so a
+repeated ask of an open question is not the agent's whole fault). The header of the file lists the five check kinds
+(`asked_one_of`, `not_asked`, `stored`, `nothing_stored`, `reply_contains`; an answer must be in a sentence that is not a
+question, so a number inside the question the agent asks is not an answer), `needs` (what the model's requests must hold for
+success to be possible; `after_check` names the earlier check that stores what it reads), `catalog_gap` and `prompt_rule`.
+The label of a failed check, by code from the recorded requests: `architecture:input_absent` (a text the check needs is in no
+request, or no ask call was made), `architecture:candidates` (the needed requirement is not among the ask's candidates, or a
+`not_asked` was broken when the forbidden ids were the only candidates), `architecture:catalog` (no requirement exists for what
+the check wants: declared), `cascade:<check>` (it needed what an earlier check failed to store: kept out of the
+model-versus-architecture count), `prompt:<rule>` (it cites a rule of today's prompt: a citation, not an ablation), else
+`undecided`. After a comparison, from at least 2 runs of every model (else `inconclusive (1 run)`): `model` (a larger model
+passes at least 2 of 3 where Haiku passed at most 1: this model at its default effort, not the model alone) or, when Haiku
+and every larger model compared all fail, the check's static cause: `architecture`, `prompt (cited, untested)` or
+`persistent (cause unknown)`, with "(without Opus)" when a model was not run. `--compare` prints a per-check table. `conversation.calibration.he.yaml`: two hand-written transcripts (good, bad) for the rubric judge's calibration.
+
+Run it: `EVAL_BUDGET_USD` (at most 1.00) and a key are needed; Haiku only; 3 runs of each scenario, each on a new salon of a
+throwaway account; the setup interview's tables must be on the stack. It prints, per scenario and dimension, the pass rate and
+the labels (per dimension too), context retention, extraction in one message, the unnecessary-question rate, the unanswered
+re-ask rate, the owner-question answered rate, follow-up relevance and naturalness (the last two from the rubric judge), cost and
+tokens per purpose, each beside the owner's target where there is one (never failing). The measures:
+- **Context retention** (target 95 %): only checks whose success needs something said in an EARLIER turn: the `memory` and
+  `correction` dimensions and any check with a `needs` that reads an earlier check's fact (`after_check`) or an earlier turn.
+- **Extraction in one message** (no target): the `multi_fact` checks, which need no context.
+- **Unnecessary questions** (target at most 10 %, (a) true redundancy): asks of a requirement the owner already answered or said
+  "none" to earlier in the run (the steps' `addresses`).
+- **Unanswered re-ask** (no target, (b)): an ask of the same requirement as the agent's previous ask, where the owner's message in
+  between did not address it. Reported as the share of asks, the longest streak per run (`streaks`) and the worst streak per
+  scenario with its requirement ("location.phone asked 8 times in a row"). The scripts are owner-led: a cooperative owner would
+  answer instead, and the report says so beside it.
+- **Repeated question** (no target): the same requirement asked in nearly the same words (`difflib` 0.8), a different wording of
+  what (b) counts as asks; two questions about different days are not a repeat.
+- **Follow-up relevance** is "judge proxy: share of transcripts scored 4 or more"; the owner's 90 % target counts questions, so it
+  has no met or NOT met.
+Exit 0 complete, 1 incomplete (an error, Ctrl-C, a turn the spend cap ended), 2 refused. A turn whose failure is
+`budget_exhausted` stops the run ("stopped by the spend cap") and is left out of every number. `--write-baseline` (a complete
+run: no `--case`, `--subset`, `--runs`, `--model`) writes `conversation.baseline.json`: model, prompt version, cases sha, runs,
+cost, per check the passes and labels, the dimensions, the metrics and the mean tokens per scenario and purpose (input, cache
+write, cache read, output, calls) and the judge's (`judge`: failed count, cost, mean tokens per call). The set is not part of
+`--set all`. `owner question answered` is the `owner_question` checks, which are all `reply_contains`, and no other check ("none
+of these checks" when the scenarios played have none). Results and baseline also hold, per scenario, `cooperative`, the
+re-asks and the streaks, and the run's `effort` (the adapter sets no thinking or effort: adaptive thinking at the model's
+default, Haiku and Opus medium, Sonnet high).
+
+The rubric judge (`conversation-judge-v2`, purpose `conversation_judge`): Haiku ALWAYS, also when the agent under test is Sonnet or
+Opus (its own port, the same budget, and the request names Haiku), one call per transcript through `LLMPort`, 1 to 5 per
+criterion (naturalness, follow-up relevance) with a one-sentence reason, against a fixed rubric with anchors for 1, 3 and 5. The
+transcript goes in as delimited data (`&` and `<` escaped) and the request is blind: no model id, scenario id, title or
+expectation. Before the scenarios, on every run, it reads each of the two hand-written references 3 times and takes the median (one call is
+noisy): the good one under 4, or the bad one over 2, on either criterion prints "judge uncalibrated" and "indicative only (judge uncalibrated)" instead of met or NOT met beside the
+judge's numbers. v2 says that returning to an item that is still open is not repeating an answered question. The judge and the
+owner's blind sheet see what the owner saw: under each agent line, the bracketed line of what the turn recorded (the screen's
+own echo, `Setup.echo`). An invalid answer is counted ("judge failed: N"), never a crash; a judge call the spend cap stops
+leaves the run incomplete (no baseline). The readings and their reasons are in the results file (`judge.calibration`). It never gates, and the owner's blind rating (`tasks/evidence/T229/ratings.csv`) is the authority for the 4.3 target.
+
+- `--case <scenario>` (repeatable), `--subset comparison-6|all`, `--runs 1-3`: a smaller run, never a baseline.
+- `--export`: the blind transcripts of run 1 (random ids, shuffled) in `tasks/evidence/T229/transcripts/`, `ratings.csv`
+  (id, naturalness 1 to 5, note) for the owner to fill, and `key.json` (the only file that names a model or scenario). A
+  transcript already exported is never overwritten, and the whole sheet is shuffled again on each export (ratings stay with
+  their ids). Rate only after the last export you need, the comparison's included: the owner who rates the Haiku rows first and
+  then sees blank rows can still tell what is new.
+- `--estimate [--model M] [--subset S] [--runs N]`: prints the cost of a Sonnet/Opus comparison from the baseline's tokens, the
+  formula, and a split into commands that each fit the 1.00 cap. No call, key, budget or stack.
+- `--model claude-sonnet-5-5|claude-opus-5-5 --owner-approved-run`: one run of a larger model, only with the owner's yes for
+  that run; the prices are added for that run and removed after; results in `eval-results/conversation-<model>-*.json`; never a
+  baseline.
+- `--compare <results files>`: the per-model summary and the cross-model labels from results files (every file of a model is
+  added together, split commands included; two files of one model that play a scenario with different scenarios or prompts are
+  refused), with the Haiku baseline, or Haiku results files among them. No call.
+
+Limits, said once: F = 3 (a larger model's output against Haiku's) is an assumption without a pilot, so the estimate also prints
+F = 1 and F = 5 as a range. `prompt:` labels are citations of a rule, not ablations: nothing here runs the prompt without it.
+The checks read the `asks` id the model declared, not the reply's text. After turn 1 only the owner's text is identical across
+models (the Brain and the last question differ). Thinking and effort are each model's own default, so `model` is the model at
+that effort. The `deposit-amount-asked` check reads wording and is `architecture:catalog` by declaration.

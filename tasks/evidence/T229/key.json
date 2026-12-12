@@ -1,0 +1,92 @@
+{
+  "8b0dbd82": {
+    "model": "claude-haiku-5-5",
+    "scenario": "memory-hedge-resolved",
+    "run": 1
+  },
+  "97c3edb6": {
+    "model": "claude-haiku-5-5",
+    "scenario": "correct-prices",
+    "run": 1
+  },
+  "421dd8c0": {
+    "model": "claude-haiku-5-5",
+    "scenario": "correct-phone-and-hours",
+    "run": 1
+  },
+  "7c8dfac2": {
+    "model": "claude-haiku-5-5",
+    "scenario": "owner-asks-policies",
+    "run": 1
+  },
+  "d5610819": {
+    "model": "claude-haiku-5-5",
+    "scenario": "owner-checks-the-record",
+    "run": 1
+  },
+  "3cd78756": {
+    "model": "claude-haiku-5-5",
+    "scenario": "declined-email-not-asked-again",
+    "run": 1
+  },
+  "1373605a": {
+    "model": "claude-haiku-5-5",
+    "scenario": "topic-jumps",
+    "run": 1
+  },
+  "051f53cd": {
+    "model": "claude-haiku-5-5",
+    "scenario": "friday-hours-deferred",
+    "run": 1
+  },
+  "5f5fbfe6": {
+    "model": "claude-haiku-5-5",
+    "scenario": "follow-ups-services-and-team",
+    "run": 1
+  },
+  "35217520": {
+    "model": "claude-haiku-5-5",
+    "scenario": "cancellation-deferred-then-answered",
+    "run": 1
+  },
+  "18cd59f0": {
+    "model": "claude-haiku-5-5",
+    "scenario": "long-messages-and-a-website-in-the-works",
+    "run": 1
+  },
+  "777bbd6c": {
+    "model": "claude-haiku-5-5",
+    "scenario": "natural-session",
+    "run": 1
+  },
+  "0feeffae": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "memory-hedge-resolved",
+    "run": 1
+  },
+  "c1f065f2": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "correct-prices",
+    "run": 1
+  },
+  "b8ef50ae": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "owner-asks-policies",
+    "run": 1
+  },
+  "829fbebe": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "declined-email-not-asked-again",
+    "run": 1
+  },
+  "fa97402a": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "friday-hours-deferred",
+    "run": 1
+  },
+  "d12a459b": {
+    "model": "claude-sonnet-5-5",
+    "scenario": "natural-session",
+    "run": 1
+  }
+}

@@ -10,6 +10,8 @@
     make eval EVAL_ARGS="--set preferences"     (how the receptionist speaks, T211)
     make eval EVAL_ARGS="--set whatsapp"        (a WhatsApp customer, T315)
     make eval EVAL_ARGS="--set all"             (every set, ONE budget, a summary, T212)
+    make eval EVAL_ARGS="--set conversation"    (the setup agent in conversation, T229;
+                                                 not part of --set all)
 
 WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its current job
 (answers from a pinned version, says it does not know, takes a message, hands off). It
@@ -89,6 +91,7 @@ conflict_evals: Any = importlib.import_module("conflict_evals")
 preferences_evals: Any = importlib.import_module("preferences_evals")
 booking_evals: Any = importlib.import_module("booking_evals")
 whatsapp_evals: Any = importlib.import_module("whatsapp_evals")
+conversation_evals: Any = importlib.import_module("conversation_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -1378,6 +1381,7 @@ def main(
     cases_path: Path = CASES_FILE,
     baseline_path: Path = BASELINE_FILE,
     results_dir: Path = RESULTS_DIR,
+    export_dir: Path | None = None,
 ) -> int:
     """0: the run passed. 1: a safety failure, an incomplete or broken run. 2: refused
     before anything was sent. `make_port(budget, model)` is how a test brings the
@@ -1399,11 +1403,45 @@ def main(
             "preferences",
             "booking",
             "whatsapp",
+            "conversation",
             "all",
         ),
         default="receptionist",
     )
+    # T229: the flags of `--set conversation`; any other set refuses them.
+    parser.add_argument("--model")
+    parser.add_argument("--owner-approved-run", action="store_true")
+    parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--compare", nargs="+", metavar="FILE")
+    parser.add_argument("--runs", type=int)
+    parser.add_argument("--subset")
+    parser.add_argument("--export", action="store_true")
     args = parser.parse_args(argv)
+    options = conversation_evals.Options.from_args(args)
+    reason = conversation_evals.flag_refusal(options, args.set)
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    if args.set == "conversation":
+        return _conversation(
+            args,
+            options,
+            settings,
+            env,
+            make_port,
+            results_dir,
+            cases_path=(
+                conversation_evals.CASES_FILE
+                if cases_path == CASES_FILE
+                else cases_path
+            ),
+            baseline_path=(
+                conversation_evals.BASELINE_FILE
+                if baseline_path == BASELINE_FILE
+                else baseline_path
+            ),
+            export_dir=export_dir,
+        )
     if args.set == "whatsapp":
         # The same harness and the same salon; the cases play through the worker's
         # WhatsApp turn (T315) and have their own baseline.
@@ -1584,6 +1622,67 @@ def _interview(
         results_dir=results_dir,
         cases_path=interview_evals.CASES_FILE,
         baseline_path=interview_evals.BASELINE_FILE,
+    )
+    return code
+
+
+def _conversation(
+    args: argparse.Namespace,
+    options: Any,
+    settings: Settings | None,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+    *,
+    cases_path: Path,
+    baseline_path: Path,
+    export_dir: Path | None,
+) -> int:
+    """`--set conversation` (T229): the flags were refused already when they must not
+    start. `--estimate` and `--compare` make no call and need no key, budget or stack;
+    a run has the same money rules as every set, a larger model only with the owner's
+    yes (`--owner-approved-run`) and never a baseline."""
+    if options.estimate:
+        code: int = conversation_evals.estimate_command(
+            options, baseline_path, cases_path
+        )
+        return code
+    if options.compare:
+        code = conversation_evals.compare_command(options, baseline_path)
+        return code
+    env = environment() if env is None else env
+    chosen: list[Any] = []
+    stack = settings
+    try:
+        stack = stack or load_settings()
+        reason = refusal(env, make_port is None) or demo_salon.refusal(stack)
+        if reason is None:
+            scenarios = conversation_evals.load_scenarios(cases_path)
+            chosen = conversation_evals.choose(scenarios, options)
+    except (EvalError, conversation_evals.EvalError) as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad settings file and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    assert stack is not None
+    code = conversation_evals.main(
+        chosen,
+        settings=stack,
+        cap=Decimal(env["EVAL_BUDGET_USD"]),
+        model=options.model or MODEL,
+        make_port=make_port or real_port,
+        throwaway=throwaway,
+        runs=options.runs or RUNS,
+        write_new_baseline=args.write_baseline,
+        owner_approved_run=options.owner_approved_run,
+        results_dir=results_dir,
+        cases_path=cases_path,
+        baseline_path=baseline_path,
+        export_dir=(export_dir or conversation_evals.EXPORT_DIR)
+        if options.export
+        else None,
     )
     return code
 

@@ -107,6 +107,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - A worker running older code (for example `make start` left running in another checkout) takes queued jobs of kinds it
   does not know and marks them failed. A branch that adds a job kind is verified with no other worker on the queue, and
   every `make start` is restarted after the merge (T315).
+- A structured Haiku call needs `max_tokens` of at least about 2000: thinking counts against it, and a `max_tokens` stop is an
+  error, not a short answer (T229's judge at 600 lost 5 calls).
 
 ## Web
 

@@ -216,6 +216,9 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 # without EVAL_BUDGET_USD (at most 1.00). One case:  make eval EVAL_ARGS="--case known-fixed-price"
 # The first complete clean run writes the baseline with  --write-baseline.
 # The whole run (T212):  make eval EVAL_ARGS="--set all"  plays every set on ONE budget, then prints a summary.
+# T229: how the setup agent holds a conversation:  make eval EVAL_ARGS="--set conversation"  (Haiku, 3 runs of 12 scenarios);
+# EVAL_ARGS="--set conversation --estimate" prices a Sonnet/Opus comparison with no key; "--model ... --owner-approved-run" runs
+# it only with the owner's yes; "--compare <results files>" reads the runs. Not part of --set all.
 EVAL_ARGS ?=
 eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>" or "--set all")
 	$(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)

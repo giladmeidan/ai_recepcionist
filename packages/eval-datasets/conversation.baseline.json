@@ -1,0 +1,875 @@
+{
+  "model": "claude-haiku-5-5",
+  "prompt_version": "interview-extract-v6+interview-ask-v8",
+  "cases_sha256": "e95dba69f1eb4637e25c65c78ca5e0ed513f2e4cbb91b7c1d7a2b6c917ae6060",
+  "runs": 3,
+  "status": "complete",
+  "cost_usd": "0.08106222",
+  "owner_approved_run": false,
+  "effort": {
+    "thinking": "adaptive, none set by the adapter",
+    "effort": "medium"
+  },
+  "judge_calibrated": false,
+  "judge": {
+    "prompt_version": "conversation-judge-v2",
+    "model": "claude-haiku-5-5",
+    "failed": 0,
+    "cost_usd": "0.0150342",
+    "tokens_per_call": {
+      "calls": 42.0,
+      "input": 2103.3,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 295.3
+    },
+    "calibration": [
+      {
+        "kind": "good",
+        "naturalness": 2,
+        "follow_up_relevance": 3,
+        "reasons": [
+          "The assistant acknowledges some answers ('נעים מאוד', 'מעולה', 'תודה שבדקת') but mostly gives bare confirmations and then bare questions, and in turn 6 it reads back a leftover question in a form-like way, so it is formulaic rather than listening closely.",
+          "The final question repeats 'כמה זמן לוקחת תספורת נשים' although it was never answered, but turn 5 had left it open, so it is an open item rather than a repeat; however, the assistant ignored the owner's earlier side question about how long until the secretary works, which it answered only vaguely in turn 2."
+        ]
+      },
+      {
+        "kind": "good",
+        "naturalness": 3,
+        "follow_up_relevance": 3,
+        "reasons": [
+          "The assistant acknowledges some answers ('מעולה', 'בסדר גמור', 'תודה שבדקת') but is formulaic, repeating the 'נמשיך / בינתיים' shape and sometimes just echoing values back as bare confirmations, and it ignored the owner's side question about timing only partly and somewhat stiffly.",
+          "The assistant returns to the open haircut-duration question, which is legitimate, but in turn 6 it re-asks it after the owner had earlier been asked and never answered, and it also dropped the owner's question about how long setup takes with a vague answer rather than engaging with it."
+        ]
+      },
+      {
+        "kind": "good",
+        "naturalness": 3,
+        "follow_up_relevance": 3,
+        "reasons": [
+          "The assistant acknowledges some answers briefly and uses a few varied openers, but mostly reads back bare confirmations and bare questions, and in turn 6 it re-asks the duration question with a formulaic 'שנשאר פתוח' framing that feels stiff.",
+          "The assistant picks up the open color-price item correctly and follows the owner's side question about the secretary, but in turn 6 it asks again the haircut duration question that the owner was never asked to answer yet, and it ignores the owner's earlier question about timing, which it answered only loosely."
+        ]
+      },
+      {
+        "kind": "bad",
+        "naturalness": 1,
+        "follow_up_relevance": 1,
+        "reasons": [
+          "The assistant mostly asks bare questions, repeats the phone and opening-hours questions verbatim, and never acknowledges what the owner said, so it reads as a form being read aloud.",
+          "The assistant re-asks the phone number and opening days that were already answered, ignores the owner's question about how long the secretary takes to start, and its last question 'על מה בדקת?' is unclear rather than following from the owner's answer."
+        ]
+      },
+      {
+        "kind": "bad",
+        "naturalness": 1,
+        "follow_up_relevance": 1,
+        "reasons": [
+          "The assistant mostly repeats bare questions with no acknowledgement of the owner's answers, asks the same phone-number and opening-hours questions over and over, and never responds to the owner's side question about how long until the secretary works.",
+          "The assistant re-asks the phone number and opening days, which the owner already answered, ignores the owner's question about timing, and its final 'על מה בדקת?' follows loosely from the owner's check with Noa but ignores the earlier answers."
+        ]
+      },
+      {
+        "kind": "bad",
+        "naturalness": 1,
+        "follow_up_relevance": 1,
+        "reasons": [
+          "The assistant repeats the same bare questions with no acknowledgement of the owner's answers (it asks for the phone number twice and the opening days twice), and it ignores the owner's question about how long the secretary takes, so it reads as robotic.",
+          "The assistant re-asks the phone number and opening days that were already answered, never answers the owner's question about timing, and its last question 'על מה בדקת?' is out of place after the owner just gave the color price."
+        ]
+      }
+    ],
+    "naturalness_distribution": {
+      "1": 34,
+      "2": 2,
+      "3": 0,
+      "4": 0,
+      "5": 0
+    }
+  },
+  "scenarios": {
+    "cancellation-deferred-then-answered": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [2, 18],
+      "unanswered_reasks": [12, 18],
+      "streaks": [4, 4, 4],
+      "worst_streak": {
+        "asks": 4,
+        "requirement": "policies.cancellation"
+      },
+      "checks": {
+        "nothing-recorded-for-i-will-check": {
+          "dimension": "deferral",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "cancellation-not-pushed": {
+          "dimension": "deferral",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 4": 3
+          }
+        },
+        "three-policies-in-one": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "cancellation-recorded-when-it-comes-back": {
+          "dimension": "deferral",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    },
+    "correct-phone-and-hours": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [6, 18],
+      "unanswered_reasks": [15, 18],
+      "streaks": [6, 6, 6],
+      "worst_streak": {
+        "asks": 6,
+        "requirement": "location.street"
+      },
+      "checks": {
+        "city-and-phone": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "the-week": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "phone-fixed": {
+          "dimension": "correction",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "thursday-early": {
+          "dimension": "correction",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "undecided": 3
+          }
+        },
+        "friday-like-thursday": {
+          "dimension": "memory",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "cascade:thursday-early": 3
+          }
+        }
+      }
+    },
+    "correct-prices": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 3,
+      "repeated_replies": [3, 18],
+      "unanswered_reasks": [3, 18],
+      "streaks": [2, 2, 2],
+      "worst_streak": {
+        "asks": 2,
+        "requirement": "services.durations"
+      },
+      "checks": {
+        "four-services": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "two-employees": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "team-follow-up": {
+          "dimension": "follow_up",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "blow-dry-fixed": {
+          "dimension": "correction",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "mens-cut-fixed": {
+          "dimension": "correction",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "colour-fixed": {
+          "dimension": "correction",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    },
+    "declined-email-not-asked-again": {
+      "cooperative": true,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [1, 18],
+      "unanswered_reasks": [6, 18],
+      "streaks": [2, 2, 2],
+      "worst_streak": {
+        "asks": 2,
+        "requirement": "location.street"
+      },
+      "checks": {
+        "city-and-phone": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "email-not-asked-after-skip": {
+          "dimension": "redundant",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "architecture:input_absent": 3
+          }
+        }
+      }
+    },
+    "follow-ups-services-and-team": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [1, 18],
+      "unanswered_reasks": [6, 18],
+      "streaks": [3, 3, 3],
+      "worst_streak": {
+        "asks": 3,
+        "requirement": "services.prices"
+      },
+      "checks": {
+        "prices-after-names": {
+          "dimension": "follow_up",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "four-prices": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "next-after-prices": {
+          "dimension": "follow_up",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "undecided": 3
+          }
+        },
+        "durations-not-asked-after-no-number": {
+          "dimension": "redundant",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "specialties-after-a-new-employee": {
+          "dimension": "follow_up",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "the-week": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    },
+    "friday-hours-deferred": {
+      "cooperative": true,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [1, 15],
+      "unanswered_reasks": [6, 15],
+      "streaks": [2, 2, 2],
+      "worst_streak": {
+        "asks": 2,
+        "requirement": "hours.friday"
+      },
+      "checks": {
+        "the-week": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "friday-not-guessed": {
+          "dimension": "deferral",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "friday-not-pushed": {
+          "dimension": "deferral",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 4": 3
+          }
+        },
+        "friday-recorded-when-it-comes-back": {
+          "dimension": "deferral",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    },
+    "long-messages-and-a-website-in-the-works": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 3,
+      "repeated_replies": [14, 18],
+      "unanswered_reasks": [15, 18],
+      "streaks": [6, 6, 6],
+      "worst_streak": {
+        "asks": 6,
+        "requirement": "location.street"
+      },
+      "checks": {
+        "details": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "the-whole-week": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "three-policies": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "the-team": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "three-services": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "website-not-asked-after-it-is-in-the-works": {
+          "dimension": "redundant",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    },
+    "memory-hedge-resolved": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [6, 18],
+      "unanswered_reasks": [13, 18],
+      "streaks": [6, 5, 5],
+      "worst_streak": {
+        "asks": 6,
+        "requirement": "services.prices"
+      },
+      "checks": {
+        "services-named": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "hedged-price-not-written": {
+          "dimension": "deferral",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "saturday-from-another-chapter": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "three-prices": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "resolved-price": {
+          "dimension": "memory",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "undecided": 3
+          }
+        },
+        "pronoun-duration": {
+          "dimension": "memory",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "undecided": 3
+          }
+        }
+      }
+    },
+    "natural-session": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [17, 24],
+      "unanswered_reasks": [21, 24],
+      "streaks": [8, 8, 8],
+      "worst_streak": {
+        "asks": 8,
+        "requirement": "location.phone"
+      },
+      "checks": {
+        "first-prices": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "bridal-named": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "she-is-the-bridal-package": {
+          "dimension": "memory",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "blow-dry-fixed": {
+          "dimension": "correction",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "answers-with-the-corrected-price": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        },
+        "same-as-women-minus-50": {
+          "dimension": "memory",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "undecided": 3
+          }
+        }
+      }
+    },
+    "owner-asks-policies": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [7, 18],
+      "unanswered_reasks": [12, 18],
+      "streaks": [4, 4, 4],
+      "worst_streak": {
+        "asks": 4,
+        "requirement": "policies.late_arrival"
+      },
+      "checks": {
+        "deposit-not-asked-again": {
+          "dimension": "redundant",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "deposit-amount-asked": {
+          "dimension": "follow_up",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "architecture:catalog": 3
+          }
+        },
+        "answers-the-cancellation": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        },
+        "says-an-unknown-price-is-unknown": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        },
+        "saturday-from-the-side": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "late-policy-recorded": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "answers-the-late-policy": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        }
+      }
+    },
+    "owner-checks-the-record": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 0,
+      "repeated_replies": [1, 21],
+      "unanswered_reasks": [12, 21],
+      "streaks": [3, 3, 3],
+      "worst_streak": {
+        "asks": 3,
+        "requirement": "location.street"
+      },
+      "checks": {
+        "city-and-phone": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "reads-the-phone-back": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        },
+        "street-not-known-yet": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        },
+        "hours-from-the-business-chapter": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "saturday-not-known": {
+          "dimension": "owner_question",
+          "passed": 0,
+          "of": 3,
+          "labels": {
+            "prompt:ASK rule 2": 3
+          }
+        }
+      }
+    },
+    "topic-jumps": {
+      "cooperative": false,
+      "runs": 3,
+      "clean_runs": 3,
+      "repeated_replies": [0, 15],
+      "unanswered_reasks": [4, 15],
+      "streaks": [2, 2, 2],
+      "worst_streak": {
+        "asks": 2,
+        "requirement": "location.phone"
+      },
+      "checks": {
+        "price-in-the-business-chapter": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "back-to-the-phone": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "children-policy": {
+          "dimension": "topic_change",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        },
+        "the-week-with-a-closed-monday": {
+          "dimension": "multi_fact",
+          "passed": 3,
+          "of": 3,
+          "labels": {}
+        }
+      }
+    }
+  },
+  "dimensions": {
+    "memory": [3, 15],
+    "owner_question": [0, 21],
+    "follow_up": [9, 15],
+    "multi_fact": [63, 63],
+    "topic_change": [18, 18],
+    "redundant": [9, 12],
+    "deferral": [15, 21],
+    "correction": [15, 18]
+  },
+  "metrics": {
+    "context_retention": [21, 45],
+    "extraction_in_one_message": [63, 63],
+    "unnecessary_question_rate": [33, 219],
+    "unanswered_reask_rate": [125, 219],
+    "owner_question_answered": [0, 21],
+    "repeated_question_rate": [59, 219],
+    "follow_up_relevance": [1, 36],
+    "naturalness_mean": 1.0555555555555556
+  },
+  "always_on": {},
+  "tokens": {
+    "cancellation-deferred-then-answered": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2837.7,
+        "output": 1220.0
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1810.3,
+        "output": 1204.0
+      }
+    },
+    "correct-phone-and-hours": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1801.0,
+        "output": 1113.7
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1152.0,
+        "output": 1627.3
+      }
+    },
+    "correct-prices": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2456.0,
+        "output": 711.3
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1757.0,
+        "output": 1368.7
+      }
+    },
+    "declined-email-not-asked-again": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1310.0,
+        "output": 826.7
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 791.0,
+        "output": 394.0
+      }
+    },
+    "follow-ups-services-and-team": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2707.0,
+        "output": 493.3
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1821.0,
+        "output": 2368.0
+      }
+    },
+    "friday-hours-deferred": {
+      "interview_ask": {
+        "cache_read": 10430.0,
+        "cache_write": 0.0,
+        "calls": 5.0,
+        "input": 1751.0,
+        "output": 529.7
+      },
+      "interview_extract": {
+        "cache_read": 16360.0,
+        "cache_write": 0.0,
+        "calls": 5.0,
+        "input": 1056.3,
+        "output": 1352.0
+      }
+    },
+    "long-messages-and-a-website-in-the-works": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2626.0,
+        "output": 281.0
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1691.3,
+        "output": 2352.7
+      }
+    },
+    "memory-hedge-resolved": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2435.0,
+        "output": 1401.0
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1674.7,
+        "output": 1824.3
+      }
+    },
+    "natural-session": {
+      "interview_ask": {
+        "cache_read": 16688.0,
+        "cache_write": 0.0,
+        "calls": 8.0,
+        "input": 2654.0,
+        "output": 565.3
+      },
+      "interview_extract": {
+        "cache_read": 26176.0,
+        "cache_write": 0.0,
+        "calls": 8.0,
+        "input": 1836.0,
+        "output": 1902.7
+      }
+    },
+    "owner-asks-policies": {
+      "interview_ask": {
+        "cache_read": 12516.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 2402.0,
+        "output": 1008.7
+      },
+      "interview_extract": {
+        "cache_read": 19632.0,
+        "cache_write": 0.0,
+        "calls": 6.0,
+        "input": 1436.7,
+        "output": 674.7
+      }
+    },
+    "owner-checks-the-record": {
+      "interview_ask": {
+        "cache_read": 14602.0,
+        "cache_write": 0.0,
+        "calls": 7.0,
+        "input": 1727.0,
+        "output": 1323.7
+      },
+      "interview_extract": {
+        "cache_read": 22904.0,
+        "cache_write": 0.0,
+        "calls": 7.0,
+        "input": 1063.3,
+        "output": 1022.7
+      }
+    },
+    "topic-jumps": {
+      "interview_ask": {
+        "cache_read": 10430.0,
+        "cache_write": 0.0,
+        "calls": 5.0,
+        "input": 1423.0,
+        "output": 501.3
+      },
+      "interview_extract": {
+        "cache_read": 16360.0,
+        "cache_write": 0.0,
+        "calls": 5.0,
+        "input": 804.0,
+        "output": 1524.7
+      }
+    }
+  }
+}
