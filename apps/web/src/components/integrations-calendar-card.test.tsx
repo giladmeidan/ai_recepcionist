@@ -77,7 +77,7 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
   it("connected: the address, the primary calendar, what she can and cannot do, the events line, the check", () => {
     const out = draw({ google_calendar: CONNECTED });
     expect(out).toContain('data-calendar-state="connected"');
-    expect(out).toContain(`<bdi dir="ltr">${EMAIL}</bdi>`);
+    expect(out).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${EMAIL}</bdi>`));
     for (const text of [
       c.primary,
       c.status.connected,

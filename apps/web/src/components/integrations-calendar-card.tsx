@@ -147,17 +147,20 @@ export function CalendarCard({
         >
           {t("mark")}
         </span>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-[1_1_14rem] flex-col">
           <h2 className="text-h3 text-foreground">{t("name")}</h2>
           {card !== null && (
-            <p className="text-small break-words text-muted-foreground">
+            // The address whole where it fits, "יומן ראשי" after it or on the next line; on a phone the pill goes under the name.
+            <p className="flex flex-wrap gap-x-1 text-small text-muted-foreground">
               {card.account_email ? (
                 <>
-                  <bdi dir="ltr">{card.account_email}</bdi>
-                  {" · "}
+                  <bdi dir="ltr" className="max-w-full break-all">
+                    {card.account_email}
+                  </bdi>
+                  <span aria-hidden="true">·</span>
                 </>
               ) : null}
-              {t("primary")}
+              <span>{t("primary")}</span>
             </p>
           )}
         </div>
