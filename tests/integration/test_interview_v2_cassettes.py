@@ -1,0 +1,444 @@
+"""The v2 setup agent's recorded conversation, replayed through the real adapter, and
+the one session that records it (T233 step 9, criterion 19; design 11.5).
+
+ONE CONVERSATION, four turns of two calls each (eight real calls on Haiku, cap
+`MAX_RECORDED_CALLS`), recorded once into `cassettes/interview/interview_v2_first.json`
+(v1's `interview_first.json` stays as it is):
+
+    1. the city, the phone, a price and an add-on without a price
+    2. "החלקה נראה לי 500, אבל אני צריכה לבדוק עם שרון": a hedge, nothing recorded
+    3. "בדקתי עם שרון, זה 550 סופי": the price the owner was unsure of two turns ago
+       lands on the right service (the window is context, never evidence)
+    4. "תודה": nothing is written
+
+A fresh salon with an empty Brain on a throwaway database; the owner's scope; the real
+`run_turn_v2` with the real Claude adapter over a replay transport, the reply streamed
+to a sink as the route does. Each request (the two prompts, the Brain, the window and
+the open items as the turns before left them, the output schema) must be byte for byte
+what the recording saw; ids never reach a prompt, so a replay on a new database sends
+the same bytes.
+
+WHAT THE CHECK PINS is what code decides, not the model's wording: the hedge writes
+nothing, the later price is the owner's row on the service of turn 1, "תודה" writes
+nothing, every stored reply passes the always-check of the v2 evals (graded from the
+rows read after the turns, never from what the reply says it recorded), and each turn
+left exactly its two `llm_calls` rows under `interview-extract-v7` and
+`interview-reply-v1`.
+
+IF A CHECK FAILS AFTER THE CALLS, THE CASSETTE STAYS (`RecordTransport` writes it after
+every answer): fix the check, empty `PENDING_RECORDING`, and the replay runs the checks
+from the file with no key and no network.
+
+REPLAY runs in `make integration` and fails on a request nobody recorded. UNTIL THE
+RECORDING EXISTS it skips by name (`PENDING_RECORDING`); a cassette that exists while it
+is marked pending FAILS, and one that is absent without the mark FAILS.
+`test_the_harness_records_and_replays_the_same_requests` shows the harness works with
+hand-built answers (no key).
+
+RECORDING: `make record-interview-v2` (`LLM_RECORD=1`, `LLM_RUN_BUDGET_USD=0.25`, this
+test named). One attempt: it refuses when the cassette exists, when the budget is above
+`RECORD_BUDGET_USD`, or when the model is not Haiku; it never retries. It reads the key
+the way the adapter does (the root `.env`); nothing here prints it.
+"""
+
+import json
+import os
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
+from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.llm import (
+    Budget,
+    LLMSettings,
+    SinkBinder,
+    build_claude_port,
+    load_llm_settings,
+)
+from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
+from aibos_api.modules.onboarding.agent import run_turn_v2
+from aibos_api.modules.onboarding.messages import InterviewTurn
+from aibos_api.modules.onboarding.sessions import (
+    SourcesAnswer,
+    choose_sources,
+    start_session,
+)
+from pydantic import SecretStr
+
+from tests.integration.test_brain import scope
+from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
+from tests.integration.test_evals import interview_evals
+from tests.integration.test_interview_cassettes import (
+    Heard,
+    fact,
+    replay_port,
+    whole,
+)
+from tests.support.sse import streamed
+from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+
+__all__ = ["throwaway"]
+
+pytestmark = pytest.mark.anyio
+
+IE: Any = interview_evals
+DB_PREFIX = "t233c_"
+MODEL = "claude-haiku-5-5"
+CASSETTES = Path(__file__).resolve().parent / "cassettes" / "interview"
+RECORD_TEST = "test_record_interview_v2_cassette"
+RECORD_BUDGET_USD = Decimal("0.25")
+MAX_RECORDED_CALLS = 10  # eight expected
+FIRST = "interview_v2_first"
+CASSETTE_NAMES = (FIRST,)
+TURNS: dict[str, tuple[str, ...]] = {
+    FIRST: (
+        "אנחנו בחיפה, הטלפון של הסלון 04-0000000. תספורת נשים 120 ש״ח, ויש גם החלקה",
+        "החלקה נראה לי 500, אבל אני צריכה לבדוק עם שרון",
+        "בדקתי עם שרון, זה 550 סופי",
+        "תודה",
+    )
+}
+# The cassettes that are not recorded yet. Whoever records them empties it in the same
+# change. T233 step 9 built the harness and the check; the recording is the
+# orchestrator's go (`make record-interview-v2`, 8 real Haiku calls, cap 0.25 USD).
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
+TWO_CALLS = ["interview-extract-v7", "interview-reply-v1"]
+
+
+def cassette(name: str) -> Path:
+    return CASSETTES / f"{name}.json"
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
+    with throwaway_database(
+        DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
+class Salon:
+    """A new salon, empty, for one owner."""
+
+    def __init__(self, target: Target, sessions: SessionFactory, users: AuthUsers):
+        self.target = target
+        self.user = users[0].id
+        (self.business,) = seed(target, Seed(self.user, "סלון בדיקה"))
+        self.scope: Callable[[], Any] = lambda: scope(sessions, self.user)
+        self.sessions = sessions
+        self.heard: list[Heard] = []
+
+    async def play(self, name: str, port: SinkBinder) -> list[InterviewTurn]:
+        # The setup starts on the sources step; the owner answers it ("אין לי, נמשיך")
+        # and the interview begins in discovery.
+        async with scope(self.sessions, self.user) as session:
+            await start_session(session, self.business)
+            await choose_sources(
+                session, self.business, SourcesAnswer(has_sources=False)
+            )
+        turns = []
+        for text in TURNS[name]:
+            heard = Heard()
+            self.heard.append(heard)
+            turns.append(
+                await run_turn_v2(
+                    self.scope,
+                    port,
+                    salon_catalog(),
+                    self.business,
+                    uuid.uuid4(),
+                    text,
+                    sink=heard,
+                )
+            )
+        return turns
+
+    def rows(self, sql: str) -> list[str]:
+        return self.target.sql(sql.replace(":b", f"'{self.business}'"))
+
+
+@pytest.fixture
+async def salon(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Salon]:
+    engine = create_engine(throwaway.settings)
+    try:
+        yield Salon(throwaway, create_session_factory(engine), auth_users)
+    finally:
+        await engine.dispose()
+
+
+# --- what the conversation must show (replayed and just recorded) -------------------
+
+
+async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
+    """What code decided, whatever the model's words were."""
+    assert [t.state for t in turns] == ["replied"] * 4, [t.failure_code for t in turns]
+    for turn, heard in zip(turns, salon.heard[-4:], strict=True):
+        assert turn.fallback is None, turn.fallback  # the reply was shown whole
+        assert turn.reply is not None and turn.reply.strip()
+        assert heard.texts and turn.reply.startswith(heard.texts[0][:20])
+        # Told once, first, with the ending's own count of Brain rows.
+        assert heard.order[0] == "recorded" and heard.order.count("recorded") == 1
+        assert heard.counts[0].changes == len(turn.changes)
+    _, hedge, resolved, thanks = turns
+    # The turn that hedged recorded and suggested nothing: the window is not evidence.
+    assert hedge.changes == [] and hedge.suggestions == 0 and hedge.nones == []
+    # The price said two turns later is the owner's, on the service of turn 1.
+    assert salon.rows(
+        "select price_amount::text from public.services where business_id = :b "
+        "and name = 'החלקה'"
+    ) == ["550.00"]
+    assert salon.rows(
+        "select price_amount::text from public.services where business_id = :b "
+        "and name = 'תספורת נשים'"
+    ) == ["120.00"]
+    assert salon.rows(
+        "select city || '|' || phone || '|' || source from public.business_locations "
+        "where business_id = :b"
+    ) == ["חיפה|04-0000000|owner"]
+    assert any(c.kind == "service" for c in resolved.changes)
+    # "תודה" wrote nothing at all.
+    assert thanks.changes == [] and thanks.nones == [] and thanks.suggestions == 0
+    assert salon.rows(
+        "select distinct source from public.proposals where business_id = :b"
+    ) == ["owner"]
+    # Every stored reply is true by the rows, never by its own list of what it recorded.
+    async with salon.scope() as session:
+        v2_rows = await IE.read_v2_rows(session, salon.business, turns)
+    befores, brain_text, waiting = v2_rows
+    after = IE.After(
+        turns, frozenset(), "discovery", False, 0, (), befores, brain_text, waiting
+    )
+    assert IE.always_check_v2(after) == []
+    # Two calls a turn, under the v2 versions.
+    assert (
+        salon.rows(
+            "select prompt_version from public.llm_calls where business_id = :b "
+            "order by created_at, id"
+        )
+        == TWO_CALLS * 4
+    )
+
+
+async def check(salon: Salon, name: str, turns: list[InterviewTurn]) -> None:
+    await check_first(salon, turns)
+
+
+# --- the pending marker ---------------------------------------------------------------
+
+
+def test_the_pending_marker_matches_the_files() -> None:
+    for name in CASSETTE_NAMES:
+        assert cassette(name).exists() != (name in PENDING_RECORDING), (
+            f"{name}: pending={name in PENDING_RECORDING}, "
+            f"file exists={cassette(name).exists()}; whoever records the cassettes "
+            "empties PENDING_RECORDING in the same change"
+        )
+
+
+# --- replay ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", CASSETTE_NAMES)
+async def test_replay_the_recorded_v2_interview_through_the_real_adapter(
+    name: str, salon: Salon
+) -> None:
+    if name in PENDING_RECORDING:
+        pytest.skip(
+            f"the cassette {name}.json is not recorded yet (T233 step 9: "
+            "`make record-interview-v2`); marked in PENDING_RECORDING"
+        )
+    transport = ReplayTransport(cassette(name))
+    turns = await salon.play(name, replay_port(transport))
+    await check(salon, name, turns)
+    assert transport.requests_seen == len(transport._entries)
+    assert len(transport._used) == len(transport._entries)
+
+
+# --- the harness, with hand-built answers (no key, no recording) ----------------------
+
+
+def reply(asks: str, text: str) -> httpx2.Response:
+    body: dict[str, Any] = {
+        "asks": asks,
+        "acknowledges": [],
+        "panel": None,
+        "text": text,
+    }
+    return streamed(json.dumps(body, ensure_ascii=False))
+
+
+def hand_built_answers() -> list[httpx2.Response]:
+    """Answers shaped as the model's would be, in the order of the turns. Not
+    recordings: the real `check_first` runs on what they produce."""
+    nothing: dict[str, Any] = {"facts": [], "nones": []}
+    hedged: dict[str, Any] = fact(
+        "service",
+        "החלקה נראה לי 500",
+        name="החלקה",
+        price_kind="fixed",
+        price_amount="500",
+    )
+    hedged["hedged"] = True
+    return [
+        whole(
+            {
+                **nothing,
+                "facts": [
+                    fact(
+                        "location",
+                        "אנחנו בחיפה, הטלפון של הסלון 04-0000000",
+                        city="חיפה",
+                        phone="04-0000000",
+                    ),
+                    fact(
+                        "service",
+                        "תספורת נשים 120 ש״ח",
+                        name="תספורת נשים",
+                        price_kind="fixed",
+                        price_amount="120",
+                    ),
+                    fact("service", "ויש גם החלקה", name="החלקה"),
+                ],
+            }
+        ),
+        reply("location.street", "נרשמו העיר, הטלפון והשירותים. באיזה רחוב הסלון?"),
+        whole(
+            {
+                **nothing,
+                "facts": [hedged],
+            }
+        ),
+        reply("location.street", "בסדר, ההחלקה נשארת בלי מחיר. באיזה רחוב הסלון?"),
+        whole(
+            {
+                **nothing,
+                "facts": [
+                    fact(
+                        "service",
+                        "זה 550 סופי",
+                        name="החלקה",
+                        price_kind="fixed",
+                        price_amount="550",
+                    )
+                ],
+            }
+        ),
+        reply("location.street", "החלקה: 550 ₪, נרשם. באיזה רחוב הסלון?"),
+        whole(nothing),
+        reply("none", "בשמחה."),
+    ]
+
+
+async def test_the_harness_records_and_replays_the_same_requests(
+    salon: Salon, tmp_path: Path
+) -> None:
+    served = iter(hand_built_answers())
+    recorded_to = tmp_path / f"{FIRST}.json"
+    transport = RecordTransport(
+        recorded_to, httpx2.MockTransport(lambda request: next(served))
+    )
+    turns = await salon.play(FIRST, replay_port(transport))
+    await check(salon, FIRST, turns)
+    assert next(served, None) is None  # eight calls, no more and no fewer
+    stored = recorded_to.read_text(encoding="utf-8")
+    assert '"stream": true' in stored and '"json_schema"' in stored
+    # The memory is in the recorded requests: the extraction of turn 3 carries the
+    # owner's hedge of turn 2 and no agent text.
+    assert "<recent_turns>" in stored and "החלקה נראה לי 500" in stored
+    # Again on a new salon, from the file alone: the same requests, the same checks.
+    salon.target.sql(f"delete from public.businesses where id = '{salon.business}'")
+    (salon.business,) = seed(salon.target, Seed(salon.user, "סלון בדיקה"))
+    replaying = ReplayTransport(recorded_to)
+    again = await salon.play(FIRST, replay_port(replaying))
+    assert len(replaying._used) == len(replaying._entries) == 8
+    assert [t.reply for t in again] == [t.reply for t in turns]
+    await check(salon, FIRST, again)
+
+
+# --- recording (opt-in: `make record-interview-v2`) -----------------------------------
+
+
+def recording_requested(config: pytest.Config) -> bool:
+    """`LLM_RECORD=1` AND this test named on the command line: a variable left in a
+    shell must never make `make integration` record."""
+    keyword = str(config.getoption("keyword", "") or "")
+    named = RECORD_TEST in keyword or any(RECORD_TEST in arg for arg in config.args)
+    return os.environ.get("LLM_RECORD") == "1" and named
+
+
+async def test_record_interview_v2_cassette(
+    request: pytest.FixtureRequest, salon: Salon
+) -> None:
+    """Records the conversation, once: real calls, Haiku only, under the cap."""
+    if not recording_requested(request.config):
+        pytest.skip("opt-in: `make record-interview-v2` makes the real calls")
+    settings = load_llm_settings()
+    assert settings.anthropic_api_key is not None, "no key: nothing was recorded"
+    if settings.llm_run_budget_usd > RECORD_BUDGET_USD:
+        pytest.fail(
+            f"refusing to record: LLM_RUN_BUDGET_USD is above {RECORD_BUDGET_USD}; "
+            "no call was made"
+        )
+    assert settings.llm_default_model == MODEL, "recording uses Haiku only"
+    existing = [name for name in CASSETTE_NAMES if cassette(name).exists()]
+    if existing:
+        pytest.fail(
+            f"refusing to record: {existing} exist; delete them on purpose to "
+            "re-record (one attempt, no retry loop); no call was made"
+        )
+    budget = Budget(settings.llm_run_budget_usd)
+    played: dict[str, list[InterviewTurn]] = {}
+    calls = 0
+    for name in CASSETTE_NAMES:
+        transport = RecordTransport(cassette(name), httpx2.AsyncHTTPTransport())
+        port = build_claude_port(
+            settings, transport=transport, budget=budget, max_retries=0
+        )
+        played[name] = await salon.play(name, port)
+        calls += transport.requests_seen
+        assert calls <= MAX_RECORDED_CALLS
+    print(f"INTERVIEW V2 RECORDING: {calls} real calls, total cost ${budget.spent}")
+    assert budget.spent < RECORD_BUDGET_USD
+    for name in CASSETTE_NAMES:
+        await check(salon, name, played[name])
+
+
+class _NoCall(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError("a refused recording made a call")
+
+
+async def test_the_recording_refuses_a_high_budget_and_an_existing_cassette(
+    request: pytest.FixtureRequest,
+    salon: Salon,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "recording_requested", lambda config: True)
+    monkeypatch.setattr(module.httpx2, "AsyncHTTPTransport", _NoCall)
+    monkeypatch.setattr(module, "CASSETTES", tmp_path)
+
+    def settings(budget: str) -> LLMSettings:
+        return LLMSettings(
+            anthropic_api_key=TEST_KEY, llm_run_budget_usd=Decimal(budget)
+        )
+
+    monkeypatch.setattr(module, "load_llm_settings", lambda: settings("1.00"))
+    with pytest.raises(pytest.fail.Exception, match="above 0.25"):
+        await test_record_interview_v2_cassette(request, salon)
+    monkeypatch.setattr(module, "load_llm_settings", lambda: settings("0.25"))
+    (tmp_path / f"{FIRST}.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(pytest.fail.Exception, match="exist"):
+        await test_record_interview_v2_cassette(request, salon)
+    assert salon.rows(
+        "select count(*) from public.onboarding_messages where business_id = :b"
+    ) == ["0"]

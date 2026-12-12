@@ -36,7 +36,12 @@ def extraction() -> ScriptItem:
 
 
 def reply(text: str, asks: str = "none") -> ScriptItem:
-    body = {"asks": asks, "acknowledges": [], "panel": None, "text": text}
+    body: dict[str, Any] = {
+        "asks": asks,
+        "acknowledges": [],
+        "panel": None,
+        "text": text,
+    }
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
