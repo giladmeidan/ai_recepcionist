@@ -806,8 +806,96 @@ async def test_without_a_context_every_operation_is_refused(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
+# T303 (criterion 5): a viewer or an operator of A is a member, so the membership shape
+# would let them read everything of A's. The connection's sealed secret and its connect
+# attempts are an owner's or an administrator's alone, even the ciphertext (PostgREST
+# exposes `public`), and the connection is written by them only.
+CALENDAR_SECRETS = (
+    "public.integration_credentials",
+    "public.integration_connect_attempts",
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.integrations') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T303's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T303's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    nonce, sealed = "decode(repeat('00', 12), 'hex')", "decode(repeat('ab', 32), 'hex')"
+    target.sql(
+        "insert into public.integrations (id, business_id, provider, scopes, "
+        f"connected_by) values ('{business_a}', '{business_a}', 'google_calendar', "
+        f"array['openid'], '{user_a.id}'); "
+        "insert into public.integration_credentials (business_id, integration_id, "
+        f"purpose, key_id, nonce, ciphertext) values ('{business_a}', '{business_a}', "
+        f"'google_calendar.refresh_token', 'k1', {nonce}, {sealed}); "
+        "insert into public.integration_connect_attempts (business_id, provider, "
+        "user_id, state_hash, verifier_key_id, verifier_nonce, verifier_ciphertext, "
+        f"return_locale, expires_at) values ('{business_a}', 'google_calendar', "
+        f"'{user_a.id}', decode(md5('{business_a}') || md5('{role}'), 'hex'), 'k1', "
+        f"{nonce}, {sealed}, 'he', now() + interval '10 minutes'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    tables = ("public.integrations", *CALENDAR_SECRETS)
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ]
+    one = "select business_id from {table} where business_id = :id"
+    # The control: the owner reads all three, and B, a member, reads the connection.
+    for table in tables:
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+    assert await read_ids(
+        factory, user_b.id, one.format(table="public.integrations"), id=business_a
+    ) == [business_a]
+    for table in CALENDAR_SECRETS:
+        assert (
+            await read_ids(factory, user_b.id, one.format(table=table), id=business_a)
+            == []
+        ), table
+        everything = f"select count(*) from {table} where business_id = :id"
+        assert await read_ids(factory, user_b.id, everything, id=business_a) == [0]
+    # Writing the connection, its secret or an attempt: 0 rows or the policy's refusal.
+    for table in tables:
+        for sql in (
+            f"update {table} set business_id = business_id where business_id = :id",
+            f"delete from {table} where business_id = :id",
+        ):
+            assert await trial(factory, user_b.id, sql, id=business_a) == (
+                None,
+                None,
+                0,
+            ), (table, sql)
+    refused = await trial(
+        factory,
+        user_b.id,
+        "insert into public.integrations (business_id, provider, scopes) "
+        "values (:id, 'other', array['openid'])",
+        id=business_a,
+    )
+    assert refused.sqlstate == "42501"
+    assert refused.message is not None and "row-level security" in refused.message
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ] == before
+
+
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",

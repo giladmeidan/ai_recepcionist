@@ -489,6 +489,62 @@ CHANNEL_MESSAGE_INSERT = (
 )
 
 
+# T303 (ADR-033, ADR-034): the calendar connection, its sealed secret, its connect
+# attempts and the booking claims. The bytes are made up: a nonce of zeros and a
+# "ciphertext" of 0xab, never anything sealed with a real key.
+NONCE = "decode(repeat('00', 12), 'hex')"
+CIPHERTEXT = "decode(repeat('ab', 32), 'hex')"
+INTEGRATION_INSERT = (
+    "insert into public.integrations (business_id, provider, scopes) "
+    "values (:business, 'google_calendar', array['openid'])"
+)
+SEED_INTEGRATION = (
+    "insert into public.integrations (id, business_id, provider, scopes, "
+    "capabilities, account_email, connected_by) values ('{business}', '{business}', "
+    "'google_calendar', array['openid'], array['check_availability'], "
+    "'seed@example.com', '{owner}'); "
+)
+CREDENTIAL_INSERT = (
+    "insert into public.integration_credentials (business_id, integration_id, "
+    f"purpose, key_id, nonce, ciphertext) values (:business, :integration, "
+    f"'google_calendar.refresh_token', 'k1', {NONCE}, {CIPHERTEXT})"
+)
+ATTEMPT_INSERT = (
+    "insert into public.integration_connect_attempts (business_id, provider, "
+    "state_hash, verifier_key_id, verifier_nonce, verifier_ciphertext, "
+    "return_locale, expires_at) values (:business, 'google_calendar', "
+    "decode(md5(random()::text) || md5(random()::text), 'hex'), 'k1', "
+    f"{NONCE}, {CIPHERTEXT}, 'he', now() + interval '5 minutes')"
+)
+CLAIM_INSERT = (
+    "insert into public.booking_claims (business_id, booking_key, starts_at, "
+    "ends_at) values (:business, 'create_booking:' || gen_random_uuid(), "
+    "'2027-03-03 08:00+00', '2027-03-03 08:30+00')"
+)
+
+
+def own_credential(user: uuid.UUID) -> list[SqlAndParams]:
+    """The user's business, its connection, then the connection's secret."""
+    integration = uuid.uuid4()
+    return [
+        *own_member(user),
+        (
+            INTEGRATION_INSERT.replace("(business_id,", "(id, business_id,").replace(
+                "values (:business,", "values (:integration, :business,"
+            ),
+            {"integration": integration},
+        ),
+        (CREDENTIAL_INSERT, {"integration": integration}),
+    ]
+
+
+def forge_credential(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # The business's own connection id (the seed's): the policy, not the key, refuses.
+    return CREDENTIAL_INSERT, {"business": business, "integration": business}
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -943,6 +999,89 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "'wamid.seed', 'text', now());"
         ),
         grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T303 (ADR-033, ADR-034): the calendar connection (every member reads, an owner or
+    # an administrator writes), its sealed secret and its connect attempts (an owner's
+    # or an administrator's alone, even to read: `test_a_viewer_or_operator_...` in the
+    # matrix), and the booking claims (any member; settled by UPDATE, never deleted).
+    # Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.integrations",
+        "business_id",
+        forging(INTEGRATION_INSERT),
+        owning(INTEGRATION_INSERT),
+        seed_row=seeded(SEED_INTEGRATION),
+        id_insert=with_id(
+            "insert into public.integrations (business_id, id, provider, scopes) "
+            "values (:business, :id, 'other_{n}', array['openid'])"
+        ),
+        touch="updated_at",
+        grants=ALL_FOUR,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.integration_credentials",
+        "business_id",
+        forge_credential,
+        own_credential,
+        seed_row=seeded(
+            SEED_INTEGRATION
+            + "insert into public.integration_credentials (business_id, "
+            "integration_id, purpose, key_id, nonce, ciphertext) values ('{business}', "
+            f"'{{business}}', 'google_calendar.refresh_token', 'k1', {NONCE}, "
+            f"{CIPHERTEXT})"
+        ),
+        touch="updated_at",
+        grants=ALL_FOUR,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.integration_connect_attempts",
+        "business_id",
+        forging(ATTEMPT_INSERT),
+        owning(ATTEMPT_INSERT),
+        seed_row=seeded(
+            "insert into public.integration_connect_attempts (business_id, provider, "
+            "user_id, state_hash, verifier_key_id, verifier_nonce, "
+            "verifier_ciphertext, return_locale, expires_at, used_at) values "
+            "('{business}', 'google_calendar', '{owner}', "
+            "decode(md5('{business}') || md5('{owner}'), 'hex'), 'k1', "
+            f"{NONCE}, {CIPHERTEXT}, 'he', now() + interval '10 minutes', now())"
+        ),
+        id_insert=with_id(
+            "insert into public.integration_connect_attempts (business_id, id, "
+            "provider, state_hash, verifier_key_id, verifier_nonce, "
+            "verifier_ciphertext, return_locale, expires_at) values (:business, :id, "
+            "'other_{n}', decode(md5(random()::text) || md5(random()::text), 'hex'), "
+            f"'k1', {NONCE}, {CIPHERTEXT}, 'en', now() + interval '5 minutes')"
+        ),
+        # `used_at`: the seeded attempt was used, so the update cases can move it (a
+        # moved `created_at` would break the 10-minute expiry check).
+        touch="used_at",
+        grants=ALL_FOUR,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.booking_claims",
+        "business_id",
+        forging(CLAIM_INSERT),
+        owning(CLAIM_INSERT),
+        seed_row=seeded(
+            "insert into public.booking_claims (business_id, booking_key, starts_at, "
+            "ends_at, outcome, settled_at) values ('{business}', "
+            "'create_booking:seed', '2027-03-02 08:00+00', '2027-03-02 08:30+00', "
+            "'kept', now())"
+        ),
+        id_insert=with_id(
+            "insert into public.booking_claims (business_id, id, booking_key, "
+            "starts_at, ends_at, outcome, settled_at) values (:business, :id, "
+            "'create_booking:k{n}', '2027-03-1{n} 08:00+00', '2027-03-1{n} 08:30+00', "
+            "'kept', now())"
+        ),
+        # `settled_at`: a moved `created_at` would break the lease's 60-second check.
+        touch="settled_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
         absent_on=frozenset({"real"}),
     ),
     # T201: the suggestions and the owner's changes. UPDATE but never DELETE.

@@ -1106,6 +1106,26 @@ T315_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T303 (owner, 2026-12-11, question 4; ADR-034 decision 9): the worker books in Google.
+T303_SELECT = ("booking_claims", "integration_credentials", "integrations")
+T303_WRITTEN = ("booking_claims",)
+T303_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("booking_claims", "UPDATE"): ["lease_ends_at", "outcome", "settled_at"],
+    ("integrations", "UPDATE"): [
+        "last_check_code",
+        "last_checked_at",
+        "status",
+        "updated_at",
+    ],
+}
+
+
+def t303_applied(database: str) -> bool:
+    return psql(database, "select to_regclass('public.integrations') is not null") == [
+        "t"
+    ]
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
@@ -1113,6 +1133,13 @@ def expected_job_acl(database: str) -> list[str]:
         return sorted(JOB_ACL)
     later = T207_COLUMNS if t207_applied(database) else {}
     chat = T315_COLUMNS if t315_applied(database) else {}
+    calendar = T303_COLUMNS if t303_applied(database) else {}
+    calendar_relations = (
+        [f"relation public.{table} SELECT" for table in T303_SELECT]
+        + [f"relation public.{table} INSERT" for table in T303_WRITTEN]
+        if calendar
+        else []
+    )
     chat_relations = (
         [f"relation public.{table} SELECT" for table in T315_SELECT]
         + [f"relation public.{table} INSERT" for table in T315_WRITTEN]
@@ -1125,12 +1152,14 @@ def expected_job_acl(database: str) -> list[str]:
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + chat_relations
+        + calendar_relations
         + [
             f"column public.{table}.{column} {privilege}"
             for (table, privilege), columns in [
                 *T206_COLUMNS.items(),
                 *later.items(),
                 *chat.items(),
+                *calendar.items(),
             ]
             for column in columns
         ]
@@ -1266,6 +1295,7 @@ T206_SUFFIXES = (
     "_website_sources.sql",  # T207's: it needs T206's tables
     "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
     "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
+    "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
 )
 
 

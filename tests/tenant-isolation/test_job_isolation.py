@@ -89,6 +89,12 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.snapshots": {"SELECT"},
     "public.active_snapshots": {"SELECT"},
     "public.channel_connections": {"SELECT"},
+    # T303 (owner, 2026-12-11, question 4; ADR-034 decision 9): the worker books in
+    # Google: it reads the connection and its sealed token, marks the connection, and
+    # takes and settles a booking claim. Nothing on the connect attempts.
+    "public.integrations": {"SELECT", "UPDATE"},
+    "public.integration_credentials": {"SELECT"},
+    "public.booking_claims": {"SELECT", "INSERT", "UPDATE"},
 }
 # What T315's migration added, by table: a database without it (`real`, until the merge
 # window) holds JOB_HOLDS minus these.
@@ -127,6 +133,9 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.handoffs": {"INSERT"},
     "public.bookings": {"INSERT"},
     "public.leads": {"INSERT"},
+    # T303: `test_the_job_roles_calendar_writes_stay_inside_its_business`.
+    "public.integrations": {"UPDATE"},
+    "public.booking_claims": {"INSERT", "UPDATE"},
 }
 
 
@@ -1089,3 +1098,147 @@ def test_the_job_roles_chat_writes_stay_inside_its_business(
         "and a.attnum = d.adnum where d.adrelid = 'public.conversations'::regclass "
         "and a.attname = 'started_by'"
     ) == ["t"]
+
+
+# --- T303: the job role and the calendar connection (owner, 2026-12-11, question 4) ---
+
+
+def integrations_applied(target: Target) -> bool:
+    """T303's tables and grants are on this database (not yet on `real` before the merge
+    window)."""
+    return target.sql("select to_regclass('public.integrations') is not null") == ["t"]
+
+
+def seed_calendar(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    """A connection, its sealed secret (made-up bytes), a connect attempt and a settled
+    claim, all with the business's own id where an id is needed."""
+    target.sql(
+        "insert into public.integrations (id, business_id, provider, scopes, "
+        f"connected_by) values ('{business}', '{business}', 'google_calendar', "
+        f"array['openid'], '{owner}'); "
+        "insert into public.integration_credentials (business_id, integration_id, "
+        f"purpose, key_id, nonce, ciphertext) values ('{business}', '{business}', "
+        "'google_calendar.refresh_token', 'k1', decode(repeat('00', 12), 'hex'), "
+        "decode(repeat('ab', 32), 'hex')); "
+        "insert into public.integration_connect_attempts (business_id, provider, "
+        "user_id, state_hash, verifier_key_id, verifier_nonce, verifier_ciphertext, "
+        f"return_locale, expires_at) values ('{business}', 'google_calendar', "
+        f"'{owner}', decode(md5('{business}') || md5('{owner}'), 'hex'), 'k1', "
+        "decode(repeat('00', 12), 'hex'), decode(repeat('ab', 32), 'hex'), 'he', "
+        "now() + interval '10 minutes'); "
+        "insert into public.booking_claims (id, business_id, booking_key, starts_at, "
+        f"ends_at) values ('{business}', '{business}', 'create_booking:seed', "
+        "'2027-03-02 08:00+00', '2027-03-02 08:30+00')"
+    )
+
+
+CLAIM_FOR = (
+    "insert into public.booking_claims (business_id, booking_key, starts_at, ends_at) "
+    "values (%(business)s, 'create_booking:' || gen_random_uuid(), "
+    "'2027-03-04 08:00+00', '2027-03-04 08:30+00')"
+)
+
+
+def test_the_job_roles_calendar_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """Each grant of T303 in its granted branch: the job for A reads A's connection and
+    secret, marks A's connection (four columns only), takes and settles A's claims
+    (three columns only); B's rows match nothing, B's business is refused by `with
+    check`, nothing is deleted, and a connect attempt is never reachable."""
+    if not integrations_applied(target):
+        pytest.skip(f"T303's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_calendar(target, a, user_a.id)
+    seed_calendar(target, b, user_b.id)
+    tables = (
+        "public.integrations",
+        "public.integration_credentials",
+        "public.integration_connect_attempts",
+        "public.booking_claims",
+    )
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in tables
+    ]
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table in ("public.integrations", "public.integration_credentials"):
+            assert job(f"select business_id from {table}") == ([(a,)], None), table
+            assert job(f"delete from {table}") == ([], "42501"), table
+        assert job(
+            "insert into public.integrations (business_id, provider, scopes, "
+            "connected_by) values (%(business)s, 'other', array['x'], %(user)s)",
+            business=a,
+            user=user_a.id,
+        ) == ([], "42501")
+        assert job("update public.integration_credentials set key_id = key_id") == (
+            [],
+            "42501",
+        )
+        # The attempts hold a sealed verifier and are a person's act: nothing at all.
+        assert job("select business_id from public.integration_connect_attempts") == (
+            [],
+            "42501",
+        )
+        # Marking the connection: its four columns, A's row only.
+        mark = (
+            "update public.integrations set status = 'needs_reconnect', "
+            "last_checked_at = now(), last_check_code = 'invalid_grant', "
+            "updated_at = now() where business_id = %(id)s returning business_id"
+        )
+        assert job(mark, id=a) == ([(a,)], None)
+        assert job(mark, id=b) == ([], None)  # B's row matches nothing under A's policy
+        for column in (
+            "business_id",
+            "id",
+            "provider",
+            "scopes",
+            "capabilities",
+            "account_email",
+            "connected_by",
+            "connected_at",
+            "created_at",
+        ):
+            assert job(f"update public.integrations set {column} = {column}") == (
+                [],
+                "42501",
+            ), column
+        # The claims: A takes one; one naming B is refused by `with check`.
+        assert job(CLAIM_FOR, business=a) == ([], None)
+        assert job(CLAIM_FOR, business=b) == ([], "42501")
+        assert job("delete from public.booking_claims") == ([], "42501")
+        settle = (
+            "update public.booking_claims set outcome = 'released', "
+            "settled_at = now(), lease_ends_at = created_at where id = %(id)s "
+            "returning business_id"
+        )
+        assert job(settle, id=a) == ([(a,)], None)
+        assert job(settle, id=b) == ([], None)
+        for column in (
+            "business_id",
+            "id",
+            "booking_key",
+            "starts_at",
+            "ends_at",
+            "created_at",
+        ):
+            assert job(f"update public.booking_claims set {column} = {column}") == (
+                [],
+                "42501",
+            ), column
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in tables
+    ] == before
