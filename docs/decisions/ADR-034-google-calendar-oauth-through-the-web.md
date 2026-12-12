@@ -78,7 +78,10 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
     that overlaps a live claim of the same business with another booking key, so a retry never meets its own claim and
     two chats cannot both book. A claim is live for a lease of at most 60 seconds (= ADR-030's booking bound, so a dead
     process stops blocking); `released` ends the lease at once (nothing was created), `kept` lets it run out (covers
-    Google's free/busy lag after an insert). Claims are not deleted yet (`BEFORE_PILOT`).
+    Google's free/busy lag after an insert). Claims are not deleted yet (`BEFORE_PILOT`). Every member reads claims;
+    only an owner, an administrator or the job principal takes or settles one, naming the slot and key only on insert
+    and the outcome and lease only on update (T303 review S1: a viewer could otherwise release a live claim or block
+    every slot).
 13. **The fake.** `GOOGLE_CALENDAR_FAKE=1` with an explicit `APP_ENV=local` (else the settings refuse to start) puts the
     fake Google inside the API for the e2e test; its codes are stateless, so any process's fake accepts them. It needs
     the credentials key and no Google client. Not for a person's use; `make start` leaves it off.
