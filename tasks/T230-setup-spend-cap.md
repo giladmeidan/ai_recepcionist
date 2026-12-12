@@ -314,7 +314,7 @@ Commit 1dac4b2a, branch `task/T230-setup-spend-cap`, shared local stack (T229 an
 
 ## Outcome — written by the orchestrator
 
-- **Draft (task session; the orchestrator applies the board, BEFORE_PILOT and handoff lines).** A business whose setup-interview spend in
+- A business whose setup-interview spend in
   the last 24 h reached `SETUP_DAILY_CAP_USD` (0.50) gets the approved Hebrew line in the setup chat, with no model call and nothing
   written; over by at most one turn's two reservations (~0.03–0.04 USD at Haiku). Panel: 1 major and 9 minors in total, all fixed in
   d8610425 and 702794ae (see "Fixes"); verifier 11/11, plus CI. Paid: 0 USD.
