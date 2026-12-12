@@ -49,11 +49,25 @@ const card = (page: Page) => page.locator("[data-calendar-state]");
 // Connects through the button, and lands back on the card with `notice`.
 async function connect(page: Page, id: string, grant: Grant, button: string, notice: string) {
   await playGoogle(page, grant);
+  const landed = page.waitForURL(`${webUrl}${page_(id)}?calendar=${notice}`);
   await card(page).getByRole("button", { name: button, exact: true }).click();
-  await page.waitForURL(`${webUrl}${page_(id)}?calendar=${notice}`);
-  // The address bar holds where the owner landed and the notice, never Google's code or state.
-  expect(page.url()).not.toMatch(/code=|state=|fakecode/);
+  await landed;
   await expect(card(page).locator(`[data-notice="${notice}"]`)).toBeVisible();
+  // Once shown, the notice is taken out of the address (UX2): it holds where the owner landed and nothing else,
+  // never Google's code or state.
+  await expect(page).toHaveURL(`${webUrl}${page_(id)}`);
+  expect(page.url()).not.toMatch(/code=|state=|fakecode|calendar=/);
+}
+
+// Presses Tab from where the focus is until a control named `name` has it (UX5: the card's buttons are reachable
+// from the keyboard).
+async function tabTo(page: Page, name: string) {
+  for (let presses = 0; presses < 40; presses += 1) {
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    if (focused === name) return;
+  }
+  throw new Error(`Tab never reached "${name}"`);
 }
 
 async function noSidewaysScroll(page: Page) {
@@ -100,6 +114,10 @@ test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the s
   await connect(page, id, "denied", c("connect"), "cancelled");
   await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
   await expect(card(page)).toContainText(c("notices.cancelled.title"));
+  // A reload does not say it again (UX2).
+  await page.reload();
+  await expect(card(page).locator("[data-notice]")).toHaveCount(0);
+  await tabTo(page, c("connect"));
 
   // The owner unticks one of the two permissions: refused, and said so.
   await connect(page, id, "partial", c("connect"), "missing_scope");
@@ -122,6 +140,7 @@ test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the s
     .getByRole("button", { name: c("check"), exact: true })
     .click();
   await expect(card(page).locator('[data-result="checked"]')).toHaveText(c("result.checked.ok"));
+  await expect(card(page).locator("[data-notice]")).toHaveCount(0);
   await expect(card(page).locator("[data-last-check]")).toContainText(c("checkResult.ok"));
   await page.goto(page_(id));
   await look(page, "connected");
@@ -176,15 +195,42 @@ test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the s
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(card(page)).toHaveAttribute("data-calendar-state", "connected");
-  await card(page)
-    .getByRole("button", { name: c("disconnect"), exact: true })
-    .click();
+
+  // Both buttons are reachable from the keyboard (UX5).
+  await page.goto(page_(id));
+  await tabTo(page, c("check"));
+  await tabTo(page, c("disconnect"));
+
+  // While the disconnect runs (its server action held back here), the dialog is busy: Escape does not close it and
+  // its cancel is off (m7). Then it ends: not connected, no notice left from the connect, the focus on the card.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const thisPage = (url: URL) => url.pathname === page_(id);
+  await page.route(thisPage, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.keyboard.press("Enter");
   await dialog.getByRole("button", { name: c("dialog.confirm"), exact: true }).click();
+  const confirm = dialog.getByRole("button", { name: c("dialog.confirm"), exact: true });
+  await expect(confirm).toHaveAttribute("aria-busy", "true");
+  await expect(
+    dialog.getByRole("button", { name: c("dialog.cancel"), exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
   await expect(card(page)).toHaveAttribute("data-calendar-state", "not_connected");
+  await page.unroute(thisPage);
   await expect(card(page).locator('[data-result="disconnected"]')).toHaveText(
     c("result.disconnected"),
   );
   await expect(buttons(card(page))).toHaveText([c("connect")]);
+  await expect(card(page).locator("[data-notice]")).toHaveCount(0);
+  expect(page.url()).not.toContain("calendar=");
+  await expect(card(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, "integrations-after-disconnect-he-390");
 });
 
 test("חיבורים: an operator reads the connected calendar and has no button", async ({
