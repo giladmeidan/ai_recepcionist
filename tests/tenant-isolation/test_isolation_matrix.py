@@ -27,8 +27,10 @@ Because naming `id` is refused before any policy runs there, no forged insert he
 it: each forge leg is refused by the policy ("row-level security").
 """
 
+import base64
 import inspect
 import json
+import os
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Iterator
@@ -69,7 +71,7 @@ from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
-from pydantic import AliasChoices, AliasPath, BaseModel, Field
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, SecretStr
 from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -1041,7 +1043,9 @@ class RouteCase(NamedTuple):
     marks the setup interview's send (T203 step 3): it needs the scripted model, so it
     runs in its own test below the walk. `upload` marks the document upload (T206) and
     the website's address (T207): the first's body is the file, not JSON, and both
-    need a fake Storage and queue, so they run in their own tests below."""
+    need a fake Storage and queue, so they run in their own tests below. `google`
+    marks the calendar connection's routes (T303): they run on an app with the fake
+    Google and a key of the test's own, and A has a connection row (no secret)."""
 
     ok: int = 200
     body: Any = None
@@ -1056,6 +1060,7 @@ class RouteCase(NamedTuple):
     said_none: bool = False
     interview: bool = False
     upload: bool = False
+    google: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -1219,6 +1224,20 @@ ROUTE_CASES: dict[str, RouteCase] = {
         "public.conversations",
         chat=True,
     ),
+    # T303: the calendar connection. A is connected (a row with no secret, so the
+    # check answers `needs_reconnect` for A without calling Google); the connect
+    # answers Google's address for A.
+    **{
+        f"{verb} {BUSINESS}/integrations{tail}": RouteCase(
+            200, body, google=True, tables=("public.integrations",)
+        )
+        for verb, tail, body in (
+            ("GET", "", None),
+            ("POST", "/google-calendar/connect", {"locale": "he"}),
+            ("POST", "/google-calendar/check", None),
+            ("DELETE", "/google-calendar", None),
+        )
+    },
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
@@ -1523,6 +1542,32 @@ def scripted() -> ScriptedLLM:
 
 
 @pytest.fixture
+async def http_with_google(target: Target) -> AsyncIterator[httpx.AsyncClient]:
+    """`http` on an app whose Google is the fake (local only) with a key of the
+    test's own: the calendar routes answer as on a machine that is set up."""
+    key = "k1:" + base64.urlsafe_b64encode(os.urandom(32)).decode()
+    settings = target.settings.model_copy(
+        update={
+            "app_env": "local",
+            "google_calendar_fake": True,
+            "connection_credentials_key": SecretStr(key),
+        }
+    )
+    app = create_app(settings)
+    engine = create_engine(settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await app.state.google_http.aclose()
+        await engine.dispose()
+
+
+@pytest.fixture
 async def http_with_model(
     target: Target, scripted: ScriptedLLM
 ) -> AsyncIterator[httpx.AsyncClient]:
@@ -1586,6 +1631,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     route: str,
     target: Target,
     http: httpx.AsyncClient,
+    http_with_google: httpx.AsyncClient,
     auth_users: AuthUsers,
     registry_names: dict[str, frozenset[str]],
 ) -> None:
@@ -1593,6 +1639,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     entry: B, on B's own business, gets for A's entry what a random id gets."""
     method, path = route.split(" ", 1)
     case = ROUTE_CASES[route]
+    if case.google:
+        http = http_with_google
     if case.writes:
         tables_or_skip(target, registry_names, ("public.proposals",))
     if case.tables:
@@ -1608,6 +1656,12 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
     seen = {}
+    if case.google:
+        target.sql(
+            "insert into public.integrations (business_id, provider, scopes, "
+            f"connected_by) values ('{business_a}', 'google_calendar', "
+            f"array['openid'], '{user_a.id}')"
+        )
     if case.said_none:
         target.sql(
             "insert into public.brain_nones (business_id, kind, field, quote) "
