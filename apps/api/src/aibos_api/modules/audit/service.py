@@ -75,6 +75,12 @@ class AuditAction(StrEnum):
     # A business got its WhatsApp connection (T315: the simulator's, made by the CLI as
     # the owner; T318: Meta's).
     CHANNEL_CONNECTED = "channel.connected"
+    # T303 (ADR-034): a business's Google Calendar connection made, removed, or found
+    # expired or revoked (by whichever process saw it; the job has no actor). Ids and
+    # codes only: never a token, a code, a state or an address.
+    INTEGRATION_CONNECTED = "integration.connected"
+    INTEGRATION_DISCONNECTED = "integration.disconnected"
+    INTEGRATION_NEEDS_RECONNECT = "integration.needs_reconnect"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -106,6 +112,7 @@ class AuditTarget(StrEnum):
     LEAD = "lead"
     ONBOARDING_SESSION = "onboarding_session"  # its id is the business's
     KNOWLEDGE_SOURCE = "knowledge_source"
+    INTEGRATION = "integration"  # a row of `integrations`
 
 
 AuditValue = str | int | bool | None

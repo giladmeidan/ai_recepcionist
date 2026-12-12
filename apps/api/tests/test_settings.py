@@ -61,7 +61,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
     env_file.write_text(
         "ANTHROPIC_API_KEY=k-sentinel\n"
         "SUPABASE_SECRET_KEY=s-sentinel\n"
-        "GOOGLE_OAUTH_CLIENT_ID=g-sentinel\n"
+        "SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=g-sentinel\n"
         "LOG_LEVEL=WARNING\n" + DB_LINE
     )
     settings = load_settings(env_file=env_file)
@@ -78,6 +78,11 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_verify_token",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
+        "connection_credentials_key",
+        "google_oauth_client_id",
+        "google_oauth_client_secret",
+        "google_calendar_redirect_uri",
+        "google_calendar_fake",
     }
     assert "sentinel" not in repr(settings)
 
