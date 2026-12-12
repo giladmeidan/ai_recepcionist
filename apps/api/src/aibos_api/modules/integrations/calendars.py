@@ -10,12 +10,24 @@ The demo calendar's events are in memory and the `bookings` rows are not, so the
 time a business's calendar is used after a start it is SEEDED from that business's own
 rows (`prepare`, under the caller's own scope: a member reads only their business):
 without it the same time could be booked twice after a restart (review R3).
+
+T303: A REAL CALENDAR, ASKED PER TURN. With `google` (the process's `GoogleCalendars`),
+`prepare` first reads the business's Google connection under the caller's own scope (the
+user's session or the job's side transaction), every turn, so a disconnect or a
+`needs_reconnect` made by the other process is seen at its next turn (ADR-034 decision
+11): a `connected` connection wins; a connection that needs reconnecting, or that this
+machine cannot use (no key, no client), is NO calendar, never the demo one (she takes a
+message: criterion 9); a caller who may not write to it (`writer=False`: an operator or
+a viewer in the playground, ADR-030 S3) gets no calendar either. Only a business with no
+connection falls back to the demo calendar (when `CALENDAR_DEMO` is on) or none.
 """
 
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.settings import Settings
 from aibos_api.modules.integrations.calendar_port import (
@@ -26,6 +38,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarEvent,
     CalendarPort,
 )
+from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.demo_calendar import (
     DemoCalendar,
     build_demo_calendar,
@@ -94,24 +107,45 @@ class FollowingCalendar:
 
 
 class CalendarDirectory:
-    """`make(business_id)` builds a business's calendar the first time it is asked for;
-    the directory keeps it, so a business gets the same calendar every time."""
+    """`make(business_id)` builds a business's calendar without a connection (the demo
+    one, or a test's) the first time it is asked for; the directory keeps it, so a
+    business gets the same one every time. `google`, when given, is asked first, per
+    turn (see the module docstring)."""
 
-    def __init__(self, make: Maker) -> None:
+    def __init__(self, make: Maker, *, google: GoogleCalendars | None = None) -> None:
         self._make = make
+        self._google = google
         self._calendars: dict[uuid.UUID, CalendarPort | None] = {}
         self._locks: dict[uuid.UUID, asyncio.Lock] = {}
 
+    @property
+    def google(self) -> GoogleCalendars | None:
+        return self._google
+
     def calendar_for(self, business_id: uuid.UUID) -> CalendarPort | None:
+        """The calendar of a business with no connection: the demo one, a test's, or
+        none."""
         if business_id not in self._calendars:
             self._calendars[business_id] = self._make(business_id)
         return self._calendars[business_id]
 
     async def prepare(
-        self, business_id: uuid.UUID, load: Loader
+        self,
+        business_id: uuid.UUID,
+        load: Loader,
+        *,
+        scope: Scope | None = None,
+        writer: bool = True,
     ) -> CalendarPort | None:
-        """The business's calendar, seeded from its booking rows if it keeps its events
-        in memory and has not been seeded yet since the start."""
+        """The business's calendar for one turn. With `google` and a `scope`, its
+        Google connection decides first; else the calendar without a connection, seeded
+        from its booking rows if it keeps its events in memory."""
+        if self._google is not None and scope is not None:
+            found = await self._google.lookup(scope, business_id, writer=writer)
+            if found.kind == "connected":
+                return found.calendar  # None for a caller who may not write to it
+            if found.kind != "none":
+                return None  # needs reconnect, or not usable here: no booking
         calendar = self.calendar_for(business_id)
         if isinstance(calendar, DemoCalendar):
             async with self._locks.setdefault(business_id, asyncio.Lock()):
@@ -122,6 +156,21 @@ class CalendarDirectory:
             return FollowingCalendar(calendar, load)
         return calendar
 
+    async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
+        """What the settings line shows (`GET /brain`'s `calendar`), read in the
+        caller's session: `google` or `needs_reconnect` for a Google connection, else
+        the provider of the calendar without one (`demo`), else `none`. A connected
+        business on a machine that cannot use Google (no key or no client) is `none`:
+        its turns get no calendar there, never the demo one (review R5)."""
+        if self._google is not None:
+            status = await self._google.status(session, business_id)
+            if status == "needs_reconnect":
+                return "needs_reconnect"
+            if status is not None:
+                return "google" if self._google.configured else "none"
+        calendar = self.calendar_for(business_id)
+        return "none" if calendar is None else calendar.capabilities.provider
+
 
 def same_calendar_for_all(calendar: CalendarPort | None) -> CalendarDirectory:
     """A directory that gives every business the one calendar it was handed (a test)."""
@@ -129,8 +178,14 @@ def same_calendar_for_all(calendar: CalendarPort | None) -> CalendarDirectory:
 
 
 def demo_directory(
-    settings: Settings, clock: Callable[[], datetime]
+    settings: Settings,
+    clock: Callable[[], datetime],
+    *,
+    google: GoogleCalendars | None = None,
 ) -> CalendarDirectory:
     """Each business gets a demo calendar of its own when `settings` turned the demo on
-    (`build_demo_calendar` answers none otherwise)."""
-    return CalendarDirectory(lambda _business: build_demo_calendar(settings, clock))
+    (`build_demo_calendar` answers none otherwise); with `google`, a business's Google
+    connection comes first."""
+    return CalendarDirectory(
+        lambda _business: build_demo_calendar(settings, clock), google=google
+    )

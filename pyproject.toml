@@ -237,7 +237,7 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-snapshots"
-name = "snapshots may import only identity, audit, brain, proposals (overview §3)"
+name = "snapshots may import only identity, audit, brain, proposals, integrations (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.snapshots"]
 forbidden_modules = [
@@ -245,7 +245,6 @@ forbidden_modules = [
   "aibos_api.modules.llm",
   "aibos_api.modules.sources",
   "aibos_api.modules.onboarding",
-  "aibos_api.modules.integrations",
   "aibos_api.modules.tools",
   "aibos_api.modules.receptionist",
   "aibos_api.modules.simulation",

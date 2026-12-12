@@ -9,6 +9,7 @@ Step-by-step scripts a person follows.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.
 - `book-in-playground.md` — booking and keeping a lead in the playground (T301): the demo calendar, the conversation step by step, what was written, the booking evals.
 - `whatsapp-simulator.md` — a WhatsApp customer of the demo salon on the laptop (T315): `make start`, `make whatsapp-sim`, the commands, what is written, and what stays unverified until the real number (T318).
+- `connect-google-calendar.md` — connecting the business's real Google Calendar (T303): the owner's one-time Google steps, the try at `127.0.0.1:3000`, the weekly reconnect while in Testing, what each error means, and the owner's manual check (criterion 16).
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.

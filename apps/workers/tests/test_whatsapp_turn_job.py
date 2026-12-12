@@ -28,8 +28,17 @@ BUSINESS = uuid.uuid4()
 PAYLOAD = WhatsappTurnPayload(contact_id=uuid.uuid4(), connection_id=uuid.uuid4())
 
 
+class NoRows:
+    def one_or_none(self) -> None:
+        return None
+
+
 class Session:
-    """The side transaction's session: the fake queue never touches it."""
+    """The side transaction's session: the fake queue never touches it; the calendar
+    lookup (T303) finds no Google Calendar connection in it."""
+
+    async def execute(self, *_args: Any, **_kwargs: Any) -> NoRows:
+        return NoRows()
 
 
 @asynccontextmanager

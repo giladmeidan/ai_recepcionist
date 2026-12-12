@@ -30,10 +30,12 @@ from aibos_api.modules.proposals.rules import KnownEntries, Suggested
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts
 from aibos_api.modules.snapshots.gates import (
+    CALENDAR_NEEDS_RECONNECT,
     CHECK_READS,
     GATES,
     HANDOFF_OFF,
     NO_HANDOFF_RULE,
+    CalendarStatus,
     GateId,
     GateInputs,
     GateResult,
@@ -89,11 +91,19 @@ def gates_of(
     nones: tuple[OwnerSaidNone, ...] = (),
     waiting: tuple[OpenSuggestion, ...] = (),
     conflicts: tuple[Conflict, ...] = (),
+    calendar: CalendarStatus | None = None,
 ) -> dict[GateId, GateResult]:
     compiled = compile_document(FACTS, brain)
     found = coverage(brain, nones, waiting, CATALOG)
     results = evaluate(
-        GateInputs(compiled.document, compiled.size_chars, found, conflicts, CATALOG)
+        GateInputs(
+            compiled.document,
+            compiled.size_chars,
+            found,
+            conflicts,
+            CATALOG,
+            calendar=calendar,
+        )
     )
     return {r.id: r for r in results}
 
@@ -185,6 +195,26 @@ def test_the_handoff_gate_needs_handing_over_on_and_a_when_to_do_it() -> None:
     results = gates_of(brain, nones=(said,))
     assert not results[GateId.HANDOFF].passed  # a none is not a when
     assert results[GateId.CRITICAL_FACTS].apart == []
+
+
+def test_the_calendar_gate_fails_only_when_booking_on_meets_a_reconnect() -> None:
+    booking = with_configuration(words=None, book=True)
+    no_booking = with_configuration(words=None, book=False)
+    cases: dict[str, tuple[Brain, CalendarStatus | None, list[str]]] = {
+        "booking on, reconnect": (
+            booking,
+            "needs_reconnect",
+            [CALENDAR_NEEDS_RECONNECT],
+        ),
+        "booking on, connected": (booking, "connected", []),
+        "booking on, no connection": (booking, None, []),
+        "booking off, reconnect": (no_booking, "needs_reconnect", []),
+        # Nothing chosen is T301's defaults: booking off.
+        "nothing chosen, reconnect": (complete(), "needs_reconnect", []),
+    }
+    for name, (brain, calendar, items) in cases.items():
+        found = gates_of(brain, calendar=calendar)[GateId.CALENDAR]
+        assert (found.passed, found.items) == (not items, items), name
 
 
 def test_a_price_on_consultation_is_a_price_and_no_price_kind_is_not() -> None:

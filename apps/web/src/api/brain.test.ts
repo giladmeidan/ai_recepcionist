@@ -44,7 +44,9 @@ describe("readBrain", () => {
     for (const [sent, kept] of [
       ["demo", "demo"],
       ["none", "none"],
-      ["google", "none"],
+      ["google", "google"],
+      ["needs_reconnect", "needs_reconnect"],
+      ["outlook", "none"],
       [undefined, "none"],
     ]) {
       const fetcher = answering(200, { business_id: ID, ...empty, calendar: sent });

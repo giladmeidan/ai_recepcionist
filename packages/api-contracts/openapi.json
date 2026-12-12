@@ -114,7 +114,7 @@
       },
       "BrainView": {
         "additionalProperties": false,
-        "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\nprovider of the calendar this process has (the local demo calendar, `\"demo\"`; Google\nfrom T303) or `\"none\"`, so the settings screen can say whether the receptionist can\nbook. A snapshot compiles from `Brain`, never from this.",
+        "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\ncalendar the business has: its Google Calendar connection (`\"google\"`, or\n`\"needs_reconnect\"` when Google refused its token: she takes messages until the\nowner reconnects; T303), else the local demo calendar (`\"demo\"`), else `\"none\"`, so\nthe settings screen can say whether the receptionist can book. A snapshot compiles\nfrom `Brain`, never from this.",
         "properties": {
           "business_id": {
             "format": "uuid",
@@ -124,6 +124,8 @@
           "calendar": {
             "default": "none",
             "enum": [
+              "google",
+              "needs_reconnect",
               "demo",
               "none"
             ],
@@ -316,6 +318,108 @@
           "created_at"
         ],
         "title": "BusinessView",
+        "type": "object"
+      },
+      "CallbackRequest": {
+        "additionalProperties": false,
+        "description": "What Google sent the browser back with, as the web's callback route read it.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "state": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CallbackRequest",
+        "type": "object"
+      },
+      "CallbackResult": {
+        "additionalProperties": false,
+        "description": "Where the browser lands and what it is told. `business_id` and `locale` are the\nattempt's, null when no attempt was found (`unknown_state`, `not_set_up`). Any\noutcome but `connected` and `reconnected` stored nothing.",
+        "properties": {
+          "business_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Id"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "he",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "outcome": {
+            "enum": [
+              "connected",
+              "reconnected",
+              "not_set_up",
+              "unknown_state",
+              "other_user",
+              "used",
+              "expired",
+              "not_allowed",
+              "cancelled",
+              "google_error",
+              "token_failed",
+              "missing_scope",
+              "no_refresh_token"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "business_id",
+          "locale"
+        ],
+        "title": "CallbackResult",
         "type": "object"
       },
       "Category": {
@@ -626,6 +730,36 @@
         ],
         "title": "ChatEvent"
       },
+      "CheckResult": {
+        "additionalProperties": false,
+        "description": "After \"בדיקת חיבור\": the connection's status and what the check found (`ok`;\n`invalid_grant` or `unreadable`: it needs reconnecting; `unavailable`: Google did\nnot answer, nothing was marked).",
+        "properties": {
+          "code": {
+            "enum": [
+              "ok",
+              "invalid_grant",
+              "unreadable",
+              "unavailable"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "needs_reconnect"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "code"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
       "ChoiceOption": {
         "additionalProperties": false,
         "properties": {
@@ -780,6 +914,40 @@
         "title": "ConfigurationEntry",
         "type": "object"
       },
+      "ConnectRequest": {
+        "additionalProperties": false,
+        "description": "`locale`: the language the browser comes back in.",
+        "properties": {
+          "locale": {
+            "enum": [
+              "he",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "ConnectRequest",
+        "type": "object"
+      },
+      "ConnectStarted": {
+        "additionalProperties": false,
+        "description": "Google's authorization address: the web redirects the browser there.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url"
+        ],
+        "title": "ConnectStarted",
+        "type": "object"
+      },
       "ConversationStart": {
         "additionalProperties": false,
         "properties": {
@@ -910,6 +1078,21 @@
         ],
         "title": "DetailKind",
         "type": "string"
+      },
+      "Disconnected": {
+        "additionalProperties": false,
+        "description": "`revoked`: Google confirmed the access was revoked. False still disconnected:\nthe secret is deleted either way.",
+        "properties": {
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "Disconnected",
+        "type": "object"
       },
       "DoneEvent": {
         "additionalProperties": false,
@@ -1428,7 +1611,8 @@
           "document",
           "critical_facts",
           "critical_conflicts",
-          "handoff"
+          "handoff",
+          "calendar"
         ],
         "title": "GateId",
         "type": "string"
@@ -1466,6 +1650,82 @@
           "items"
         ],
         "title": "GateResult",
+        "type": "object"
+      },
+      "GoogleCalendarCard": {
+        "additionalProperties": false,
+        "description": "The connection as the card shows it. `capabilities` are what she can do with it\n(`check_availability`, `create_booking`); cancel and move are not supported.",
+        "properties": {
+          "account_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Email"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "connected_at": {
+            "format": "date-time",
+            "title": "Connected At",
+            "type": "string"
+          },
+          "last_check_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "invalid_grant",
+                  "unreadable",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Code"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "needs_reconnect"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "account_email",
+          "capabilities",
+          "connected_at",
+          "last_checked_at",
+          "last_check_code"
+        ],
+        "title": "GoogleCalendarCard",
         "type": "object"
       },
       "GroupReadiness": {
@@ -1862,6 +2122,32 @@
           "updated_at"
         ],
         "title": "HoursEntry",
+        "type": "object"
+      },
+      "IntegrationsView": {
+        "additionalProperties": false,
+        "description": "`configured`: a Google client and a credentials key are set on this machine, so\nconnecting can work (else the card says it is not set up here). `google_calendar`:\nthe business's connection, or null.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "google_calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleCalendarCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "google_calendar"
+        ],
+        "title": "IntegrationsView",
         "type": "object"
       },
       "InterviewDone": {
@@ -6575,7 +6861,7 @@
     },
     "/v1/businesses/{business_id}/brain": {
       "get": {
-        "description": "Everything the business has told us. A null is \"not known\". `calendar` says\nwhich calendar is behind booking: its provider (`demo`; `google` from T303) or\n`none`.",
+        "description": "Everything the business has told us. A null is \"not known\". `calendar` says\nwhich calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`\nor `none`.",
         "operationId": "get_brain",
         "parameters": [
           {
@@ -9164,6 +9450,402 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/integrations": {
+      "get": {
+        "description": "The business's connections as the card shows them. Any member.",
+        "operationId": "get_integrations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Integrations",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/integrations/google-calendar": {
+      "delete": {
+        "description": "\"ניתוק\": the connection and its secret are deleted and the access is revoked at\nGoogle, best effort (a failed revoke still disconnects). 404 when there is no\nconnection. Owner and administrator only.",
+        "operationId": "disconnect_google_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disconnected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Disconnect Google Calendar",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/integrations/google-calendar/check": {
+      "post": {
+        "description": "\"בדיקת חיבור\": a live token refresh and a one-day free/busy. Healthy: the last\ncheck is updated; expired or revoked: the connection needs reconnecting; Google\ndown: nothing is marked and the code is `unavailable`. 404 when there is no\nconnection. Owner and administrator only.",
+        "operationId": "check_google_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable: not set up on this machine; also auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Google Calendar",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/integrations/google-calendar/connect": {
+      "post": {
+        "description": "Start connecting the business's Google Calendar: an attempt is stored (10\nminutes, single use; a new start replaces the earlier one) and Google's\nauthorization address is answered. Owner and administrator only.",
+        "operationId": "connect_google_calendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable: connecting is not set up on this machine (no Google client or no credentials key); also auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Connect Google Calendar",
+        "tags": [
+          "integrations"
         ]
       }
     },
@@ -12932,6 +13614,73 @@
         "summary": "Add Source Website",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/v1/integrations/google-calendar/callback": {
+      "post": {
+        "description": "Finish a connect with what Google sent back. The attempt is found by the\nstate's hash among the caller's own; it must be the caller's, unused, unexpired,\nand the caller still an owner or an administrator. A refusal stores nothing and is\nthe outcome's code, not an error.",
+        "operationId": "finish_google_calendar_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Google Calendar Connect",
+        "tags": [
+          "integrations"
         ]
       }
     },

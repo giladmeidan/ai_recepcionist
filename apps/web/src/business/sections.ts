@@ -24,6 +24,9 @@ export const receptionistPath = (businessId: string) => `/businesses/${businessI
 // Publishing (T307), with no locale: the gates, what changes, the history and the restore.
 export const publishPath = (businessId: string) => `/businesses/${businessId}/publish`;
 
+// The business's connections (T303), with no locale: the Google Calendar card.
+export const integrationsPath = (businessId: string) => `/businesses/${businessId}/integrations`;
+
 // The details page of a business, or one section of it, with no locale. `businessId` is a checked id. The
 // preferences section has a screen of its own (T211): every link to it, and every page that returns to it, goes
 // there, and `/details/preferences` is only a redirect.

@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, buttonVariants, Card } from "@aibos/ui";
 import type { Gate, GateId } from "../api/snapshots";
-import { detailsPath, receptionistPath } from "../business/sections";
+import { detailsPath, integrationsPath, receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { setupPath } from "../setup/paths";
 import { useCatalog } from "./setup-parts";
@@ -14,6 +14,7 @@ import { useCatalog } from "./setup-parts";
 
 const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
 const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
+const CALENDAR_CODES = ["calendar_needs_reconnect"] as const;
 // Where each is put right on "הגדרות מזכירה" (T301's cards): the switch, or the rules.
 const HANDOFF_ANCHOR = {
   handoff_off: "receptionist-permissions",
@@ -53,6 +54,10 @@ function useItemNames(gate: GateId) {
       if (gate === "handoff") {
         const code = HANDOFF_CODES.find((known) => known === item);
         return code ? t(`handoff.items.${code}`) : t("unknownItem");
+      }
+      if (gate === "calendar") {
+        const code = CALENDAR_CODES.find((known) => known === item);
+        return code ? t(`calendar.items.${code}`) : t("unknownItem");
       }
       return catalog(item, "label") ?? t("unknownItem");
     });
@@ -108,6 +113,13 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
         });
         break;
       }
+      // T303: the Google Calendar needs reconnecting while booking is on; it is reconnected on "חיבורים".
+      case "calendar":
+        fixes.push({
+          label: t("calendar.toIntegrations"),
+          href: href(integrationsPath(businessId)),
+        });
+        break;
     }
   }
   return (

@@ -8,7 +8,17 @@ import type { Options } from "./request";
 // are shallow on purpose (the right business, lists are lists): the API checked every field.
 type Schemas = components["schemas"];
 
-export type Brain = Required<Schemas["BrainView"]>;
+// `calendar` as `toBrain` reads it: a value this client does not know is "none".
+export type Brain = Omit<Required<Schemas["BrainView"]>, "calendar"> & {
+  calendar: Calendar;
+};
+export type Calendar = Schemas["BrainView"]["calendar"] & string;
+const CALENDARS: readonly string[] = [
+  "google",
+  "needs_reconnect",
+  "demo",
+  "none",
+] satisfies Calendar[];
 // Of a version the screens show its number and when it was published, and nothing else of it leaves
 // the server.
 export type LiveVersion = Pick<Schemas["SnapshotSummary"], "version" | "created_at">;
@@ -49,8 +59,8 @@ function toBrain(value: unknown, businessId: string): Brain | null {
   const location = value.location ?? null;
   const preferences = value.preferences ?? null;
   const configuration = value.configuration ?? null;
-  // What is behind booking (T301). Anything but "demo" is no calendar: an older API says nothing.
-  const calendar = value.calendar === "demo" ? "demo" : "none";
+  // What is behind booking (T301, T303). Anything else is no calendar: an older API says nothing.
+  const calendar = CALENDARS.includes(value.calendar as string) ? value.calendar : "none";
   if (location !== null && !(isRecord(location) && typeof location.city === "string")) return null;
   if (preferences !== null && !isRecord(preferences)) return null;
   if (configuration !== null && !isRecord(configuration)) return null;

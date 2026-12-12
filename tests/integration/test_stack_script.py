@@ -79,13 +79,13 @@ class SecretSet:
 
 
 def run_status(
-    base: Path, directory: Path
+    base: Path, directory: Path, env_text: str = "KEEP=me\n"
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """`sh scripts/stack.sh status` with a scratch HOME, secrets dir and ENV_FILE."""
     home = base / "home"
     home.mkdir(exist_ok=True)
     env_file = base / "env"
-    env_file.write_text("KEEP=me\n")
+    env_file.write_text(env_text)
     env = {k: v for k, v in os.environ.items() if not k.startswith("AIBOS_")}
     env["HOME"] = str(home)
     env["DOCKER_CONFIG"] = os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker"))
@@ -602,3 +602,228 @@ def test_status_never_prints_the_google_values(tmp_path: Path) -> None:
     assert line.search(result.stdout), result.stdout
     assert client_id not in result.stdout + result.stderr
     assert secret not in result.stdout + result.stderr
+
+
+# --- The connection credentials key (T303, ADR-033): its own file, made by `up` ---
+
+CRED_VAR = "CONNECTION_CREDENTIALS_KEY"
+CRED_RE = re.compile(r"^k[0-9a-f]{8}:[A-Za-z0-9_-]{43}$")
+
+
+def cred_value() -> str:
+    """A generated, well-formed key: never a committed one."""
+    return f"k{secrets.token_hex(4)}:{secrets.token_urlsafe(32)}"
+
+
+def shell_functions(*names: str) -> str:
+    """`function_source`, also for the script's one-line functions."""
+    text = SCRIPT.read_text()
+    parts = []
+    for name in names:
+        one_line = re.search(rf"^{name}\(\) \{{ .* \}}$", text, re.MULTILINE)
+        parts.append(one_line.group(0) if one_line else function_source(name))
+    return "\n".join(parts)
+
+
+def cred_file(directory: Path) -> Path:
+    return directory / f"credentials-{project_id()}.env"
+
+
+def creds_line(output: str) -> str:
+    lines = [
+        line
+        for line in output.splitlines()
+        if re.match(r"\s*(ok|WARN|FAIL)\s+creds\s", line)
+    ]
+    assert len(lines) == 1, f"no creds line (is the stack up? make up):\n{output}"
+    return lines[0]
+
+
+def test_status_says_ok_when_the_key_file_and_env_agree_and_never_prints_it(
+    tmp_path: Path,
+) -> None:
+    s = SecretSet(tmp_path)
+    value = cred_value()
+    cred_file(s.dir).write_text(f"{CRED_VAR}={value}\n")
+    cred_file(s.dir).chmod(0o600)
+    result, env_file = run_status(tmp_path, s.dir, f"KEEP=me\n{CRED_VAR}={value}\n")
+    assert re.match(r"\s*ok\s+creds\s", creds_line(result.stdout)), result.stdout
+    assert value not in result.stdout + result.stderr
+    assert env_file.read_text() == f"KEEP=me\n{CRED_VAR}={value}\n"
+    # .env without it (a worktree that has not run `make up` since): a WARN, not a FAIL.
+    stale, _ = run_status(tmp_path, s.dir)
+    line = creds_line(stale.stdout)
+    assert re.match(r"\s*WARN\s+creds\s", line) and "run make up" in line
+    assert value not in stale.stdout + stale.stderr
+
+
+@pytest.mark.parametrize("defect", ["missing", "malformed", "symlink", "empty"])
+def test_status_warns_about_a_missing_or_bad_key_file_and_changes_nothing(
+    tmp_path: Path, defect: str
+) -> None:
+    s = SecretSet(tmp_path)
+    target = cred_file(s.dir)
+    value = cred_value()
+    if defect == "malformed":
+        target.write_text(f"{CRED_VAR}={value[:-5]}\n")
+    elif defect == "empty":
+        target.write_text(f"{CRED_VAR}=\n")
+    elif defect == "symlink":
+        real = tmp_path / "elsewhere.env"
+        real.write_text(f"{CRED_VAR}={value}\n")
+        target.symlink_to(real)
+    before = listing(s.dir)
+    result, env_file = run_status(tmp_path, s.dir)
+    line = creds_line(result.stdout)
+    assert re.match(r"\s*WARN\s+creds\s", line), result.stdout
+    assert "run make up" in line
+    # The key is a WARN: the T020 secrets line, and the stack, are not failed by it.
+    assert re.match(r"\s*ok\s+secrets\b", secrets_line(result.stdout))
+    assert listing(s.dir) == before
+    assert env_file.read_text() == "KEEP=me\n"
+    assert value not in result.stdout + result.stderr
+    assert value[:-5] not in result.stdout + result.stderr
+
+
+def run_ensure_key(directory: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """`ensure_credentials_key` alone, as `up` runs it once the directory exists."""
+    text = SCRIPT.read_text()
+    assigns = [
+        re.search(rf"^{name}=.*$", text, re.MULTILINE)
+        for name in ("SEC_CRED", "CRED_VAR", "CRED_RE")
+    ]
+    assert all(assigns), "stack.sh does not name the key file, variable and pattern"
+    source = "\n".join(
+        [
+            f"SECRETS_DIR={directory}\nPROJECT_ID={project_id()}\nGEN_TMP=''",
+            *[a.group(0) for a in assigns if a],
+            'fail() { echo "fail: $1"; exit 1; }',
+            shell_functions(
+                "rand_hex",
+                "rand_key",
+                "cred_val",
+                "file_mode",
+                "credentials_problem",
+                "ensure_credentials_key",
+            ),
+        ]
+    )
+    return subprocess.run(
+        ["sh", "-c", f"{source}\nensure_credentials_key"],
+        env={"PATH": os.environ["PATH"]},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_up_makes_the_key_once_with_mode_600_and_never_rewrites_it(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    first = run_ensure_key(directory, tmp_path)
+    assert first.returncode == 0, first.stdout + first.stderr
+    target = cred_file(directory)
+    assert target.stat().st_mode & 0o777 == 0o600
+    lines = target.read_text().splitlines()
+    assert len(lines) == 1 and lines[0].startswith(f"{CRED_VAR}=")
+    value = lines[0].split("=", 1)[1]
+    assert CRED_RE.match(value), "not <id>:<43 base64url characters>"
+    assert value not in first.stdout + first.stderr
+    assert "created" in first.stdout
+    # The key opens with the API's own parser: 32 bytes.
+    from aibos_api.core.credentials import parse_credentials_key
+
+    assert len(parse_credentials_key(value)[0][1]) == 32
+    target.chmod(0o644)
+    again = run_ensure_key(directory, tmp_path)
+    assert again.returncode == 0, again.stdout
+    assert target.read_text() == f"{CRED_VAR}={value}\n", "a second run rewrote it"
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert "created" not in again.stdout
+    assert listing(directory) == [target.name], "a temporary file was left"
+    # Another machine (directory) gets another key.
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    assert run_ensure_key(other, tmp_path).returncode == 0
+    assert cred_file(other).read_text() != target.read_text()
+
+
+def test_up_refuses_a_bad_key_file_and_leaves_it(tmp_path: Path) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    target = cred_file(directory)
+    target.write_text(f"{CRED_VAR}=not-a-key\n")
+    result = run_ensure_key(directory, tmp_path)
+    assert result.returncode == 1
+    assert "malformed" in result.stdout
+    assert target.read_text() == f"{CRED_VAR}=not-a-key\n"
+    assert "not-a-key" not in result.stdout + result.stderr
+
+
+def run_write_credentials_env(
+    tmp_path: Path, existing: str, value: str
+) -> tuple[str, str]:
+    """`write_credentials_env` on a scratch .env; returns its text and the output."""
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    cred_file(directory).write_text(f"{CRED_VAR}={value}\n")
+    env_file = tmp_path / "root.env"
+    env_file.write_bytes(existing.encode())
+    env_file.chmod(0o600)
+    text = SCRIPT.read_text()
+    assigns = [
+        re.search(rf"^{name}=.*$", text, re.MULTILINE)
+        for name in ("SEC_CRED", "CRED_VAR")
+    ]
+    source = "\n".join(
+        [
+            f"SECRETS_DIR={directory}\nPROJECT_ID={project_id()}\nGEN_TMP=''",
+            f"ENV_FILE={env_file}",
+            *[a.group(0) for a in assigns if a],
+            'fail() { echo "fail: $1"; exit 1; }',
+            shell_functions("cred_val", "write_credentials_env"),
+        ]
+    )
+    out = subprocess.run(
+        ["sh", "-c", f"{source}\nwrite_credentials_env"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    assert value not in out, "the key was printed"
+    assert listing(tmp_path).count("root.env") == 1
+    assert not [p for p in listing(tmp_path) if ".env.creds" in p], "a temp file stayed"
+    return env_file.read_bytes().decode(), out  # bytes: read_text would fold the CRLF
+
+
+def test_the_key_is_written_into_env_once_keeping_every_other_line(
+    tmp_path: Path,
+) -> None:
+    value = cred_value()
+    text, out = run_write_credentials_env(
+        tmp_path,
+        f"A=1\r\nexport {CRED_VAR}=old\r\nB=2\n{CRED_VAR}=duplicate\n",
+        value,
+    )
+    assert text == f"A=1\r\nexport {CRED_VAR}={value}\r\nB=2\n"
+    assert "written" in out
+
+
+def test_a_missing_key_line_is_appended_and_a_second_run_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    value = cred_value()
+    text, out = run_write_credentials_env(tmp_path, "KEEP=me\n", value)
+    assert text == f"KEEP=me\n{CRED_VAR}={value}\n"
+    again = tmp_path / "again"
+    again.mkdir()
+    same, out = run_write_credentials_env(again, text, value)
+    assert same == text
+    assert "up to date" in out

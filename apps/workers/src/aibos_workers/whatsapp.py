@@ -8,9 +8,14 @@ settings it loaded; a handler never reads settings itself):
 
 - the spend cap and the quiet gap (`WHATSAPP_DAILY_CAP_USD`,
   `WHATSAPP_QUIET_GAP_SECONDS`);
-- the business calendars, the SAME local demo calendar the API has when `CALENDAR_DEMO`
-  is on (`demo_directory`), so a slot booked here is busy in the playground and the
-  reverse (each read takes in the `bookings` rows, `FollowingCalendar`);
+- the business calendars: per turn, the business's Google Calendar connection, read and
+  opened under the job principal (T303: the worker refreshes its own access token, and
+  marks the connection `needs_reconnect` itself when Google says `invalid_grant`), else
+  the SAME local demo calendar the API has when `CALENDAR_DEMO` is on
+  (`demo_directory`), so a slot booked here is busy in the playground and the reverse
+  (each read takes in the `bookings` rows, `FollowingCalendar`). Google is reached
+  through one HTTP client for the process (the fake Google with
+  `GOOGLE_CALENDAR_FAKE=1`, local only);
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because the worker is one process for every business;
@@ -32,6 +37,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import httpx
 from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import WHATSAPP_TURN, MessagingPort, WhatsappTurnPayload
@@ -39,6 +45,8 @@ from aibos_api.modules.channels.jobs import turn_lock_name
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
 from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
+from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
+from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.tools import booked_events
 
 from aibos_workers.extract import process_llm
@@ -46,6 +54,7 @@ from aibos_workers.extract import process_llm
 __all__ = [
     "WHATSAPP_TURN",
     "WhatsappConfig",
+    "business_calendar",
     "configure",
     "handle_whatsapp_turn",
     "use_queue",
@@ -57,8 +66,26 @@ _NO_ADAPTER = (
 )
 
 
+# One request to Google: inside the 10 s bound of one calendar call (ADR-030).
+GOOGLE_HTTP_SECONDS = 8.0
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+async def business_calendar(
+    calendars: CalendarDirectory, side: Scope, business_id: uuid.UUID
+) -> CalendarPort | None:
+    """The business's calendar for one WhatsApp turn, read under the job principal's
+    side transactions (`side`): its Google connection when connected (the job may write
+    to it), else the demo calendar seeded from its booking rows, else none."""
+
+    async def load() -> list[CalendarEvent]:
+        async with side() as session:
+            return await booked_events(session, business_id)
+
+    return await calendars.prepare(business_id, load, scope=side, writer=True)
 
 
 @dataclass(frozen=True)
@@ -78,11 +105,18 @@ def configure(
     settings: Settings, *, messaging: MessagingPort | None = None
 ) -> WhatsappConfig:
     """Build and keep the process's WhatsApp configuration from its settings.
-    `messaging` is the adapter the process started with (the simulator's, or none)."""
+    `messaging` is the adapter the process started with (the simulator's, or none).
+    The HTTP client to Google lives as long as the process."""
+    http = (
+        FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
+        if settings.google_calendar_fake
+        else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
+    )
+    google = GoogleCalendars.from_settings(settings, http, _utc_now)
     made = WhatsappConfig(
         daily_cap_usd=Decimal(str(settings.whatsapp_daily_cap_usd)),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
-        calendars=demo_directory(settings, _utc_now),
+        calendars=demo_directory(settings, _utc_now, google=google),
         messaging=messaging,
     )
     _config[:] = [made]
@@ -119,11 +153,9 @@ async def handle_whatsapp_turn(
             )
 
     async def calendar() -> CalendarPort | None:
-        async def load() -> list[CalendarEvent]:
-            async with context.side_transaction() as session:
-                return await booked_events(session, business_id)
-
-        return await config.calendars.prepare(business_id, load)
+        return await business_calendar(
+            config.calendars, context.side_transaction, business_id
+        )
 
     deps = TurnDeps(
         side=context.side_transaction,

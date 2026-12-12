@@ -32,8 +32,15 @@ NO DOUBLE BOOKING. Right before it creates, the call reads live free/busy and ch
 start with `is_open_slot` (the same function that made the offer), so a time taken since
 the offer, by another chat or by the owner, is `slot_taken` with other times. The
 adapter is the second guard: the fake and the demo calendar refuse an overlapping
-create. An adapter that does not (Google, T303) leaves a window between the read and the
-create that only a claim made before the call can close (ADR-030): T303's.
+create. An adapter that does not (Google, T303) would leave a window between the read
+and the create, so for it A also takes a BOOKING CLAIM (T303, ADR-030 "Bad"): a row of
+`booking_claims` for the slot, inserted before the re-read, which the database refuses
+when it overlaps a live claim of the same business with another booking key (two chats
+racing for one slot: the second is `slot_taken`, and only one event is made). C settles
+it in its own transaction: `kept` when the calendar has the event (the lease, at most
+`BOOKING_SECONDS`, covers the moment before Google's free/busy shows it), `released`
+otherwise (the slot is free at once). A claim older than `BOOKING_SECONDS` blocks
+nobody, so a process that died between A and C never blocks a slot for long.
 
 REFUSED WITH A CODE, NOTHING WRITTEN: booking off or no configuration (`not_permitted`),
 no calendar (`no_calendar`), closed now under `message_only` (`outside_hours`), a
@@ -63,6 +70,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
@@ -141,7 +149,11 @@ MAX_BOOKINGS_PER_CHAT = 3
 MAX_BOOKINGS_PER_TURN = 1
 # B and C of one booking together (a few calendar calls and the writes), beyond which
 # the work is given up: it keeps running when the turn's deadline cancels its caller.
+# Also the lease of a booking claim (`booking_claims.lease_ends_at`'s default and bound,
+# pinned together by a test).
 BOOKING_SECONDS = 60.0
+# The SQLSTATE of an exclusion constraint's refusal (`booking_claims_no_overlap`).
+_EXCLUSION_VIOLATION = "23P01"
 # One calendar call. Beyond it the call counts as a timeout: its result is unknown.
 CALENDAR_CALL_SECONDS = 10.0
 _SUMMARY_SEPARATOR = " · "
@@ -768,12 +780,15 @@ async def execute_calendar_tool(
                 return already
             if over:
                 return await refuse(session, context, tool, "booking_limit")
+            claim: _Claim | None = None
+            if not plan.calendar.capabilities.refuses_overlap:
+                claim = await _take_claim(session, context, plan)
 
     # --- B: the calendar; no transaction, no connection, no lock ---
     if isinstance(parsed, CreateBookingInput):
         # B and C of a booking are shielded from the turn's deadline (review R2).
         return await _shielded(
-            _confirm_and_write(scope, context, plan, parsed.name, enter, leave)
+            _confirm_and_write(scope, context, plan, parsed.name, enter, leave, claim)
         )
     horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
     last = min(parsed.to_date or parsed.from_date, horizon)
@@ -804,16 +819,23 @@ async def _confirm_and_write(
     name: str,
     enter: Enter | None,
     leave: Leave | None,
+    claim: "_Claim | None" = None,
 ) -> ToolOutcome:
-    """B and C of `create_booking`: the calendar, then the answer written."""
+    """B and C of `create_booking`: the calendar, then the answer written. A claim
+    that another chat's live claim refused is `slot_taken` with no write to the
+    calendar; a claim that was taken is settled in C."""
     tool = plan.tool
-    verdict = await _confirm(plan, name)
+    if claim is not None and claim.id is None:
+        verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
+    else:
+        verdict = await _confirm(plan, name)
 
     # --- C: the answer, written ---
     try:
         async with scope() as session:
             if enter is not None:
                 await enter(session)
+            await _settle(session, context, claim, kept=verdict.event is not None)
             if verdict.event is None:
                 assert verdict.code is not None
                 extra = (
@@ -831,24 +853,31 @@ async def _confirm_and_write(
             return outcome
     except Exception:
         if verdict.event is None:
+            # Nothing was made: free the slot now rather than when the lease ends.
+            await _release_alone(scope, context, claim)
             raise
         # The calendar HAS the event and this transaction did not keep its row: the
         # turn was closed meanwhile (`enter` raised) or `leave` failed. Keep the row
         # anyway, in a transaction of its own, so the event never blocks the slot with
         # no booking behind it; a retry of the call (the same key) then answers as a
         # repeat. The turn still gets the original error: nothing is reported as booked.
-        await _keep_row(scope, context, plan, verdict.event)
+        await _keep_row(scope, context, plan, verdict.event, claim)
         raise
 
 
 async def _keep_row(
-    scope: Scope, context: ToolContext, plan: _Plan, event: CalendarEvent
+    scope: Scope,
+    context: ToolContext,
+    plan: _Plan,
+    event: CalendarEvent,
+    claim: "_Claim | None" = None,
 ) -> None:
     """The booking's row, invocation and audit event for an event the calendar made,
     when the turn that asked for it can no longer take the answer. A second failure is
     logged by its class and not raised: the first error is the one that matters."""
     try:
         async with scope() as session:
+            await _settle(session, context, claim, kept=True)
             await _write_booking(session, context, plan, event)
     except Exception as error:  # noqa: BLE001 - the caller re-raises the first one
         _log.error(
@@ -860,6 +889,86 @@ async def _keep_row(
                     "conversation_id": str(context.conversation_id),
                 }
             },
+        )
+
+
+# --- the booking claim (T303) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """The claim phase A tried to take: its id, or None when a live claim of another
+    booking refused it."""
+
+    id: uuid.UUID | None
+
+
+async def _take_claim(
+    session: AsyncSession, context: ToolContext, plan: _Plan
+) -> _Claim:
+    """Hold the slot for this booking key, in A's transaction, in a savepoint so a
+    refusal leaves the transaction usable (the refusal is written in C)."""
+    assert plan.start is not None and plan.end is not None
+    try:
+        async with session.begin_nested():
+            made = (
+                await session.execute(
+                    text(
+                        "insert into public.booking_claims (business_id, booking_key, "
+                        "starts_at, ends_at) values (:b, :k, :s, :e) returning id"
+                    ),
+                    {
+                        "b": context.business_id,
+                        "k": plan.key,
+                        "s": plan.start,
+                        "e": plan.end,
+                    },
+                )
+            ).scalar_one()
+    except IntegrityError as error:
+        if getattr(error.orig, "sqlstate", None) != _EXCLUSION_VIOLATION:
+            raise
+        return _Claim(None)
+    return _Claim(made)
+
+
+_SETTLE_KEPT = (
+    "update public.booking_claims set outcome = 'kept', settled_at = now() "
+    "where business_id = :b and id = :id and outcome is null"
+)
+# A released claim's lease becomes empty, so it blocks nothing from now on.
+_SETTLE_RELEASED = (
+    "update public.booking_claims set outcome = 'released', settled_at = now(), "
+    "lease_ends_at = created_at where business_id = :b and id = :id "
+    "and outcome is null"
+)
+
+
+async def _settle(
+    session: AsyncSession, context: ToolContext, claim: _Claim | None, *, kept: bool
+) -> None:
+    if claim is None or claim.id is None:
+        return
+    await session.execute(
+        text(_SETTLE_KEPT if kept else _SETTLE_RELEASED),
+        {"b": context.business_id, "id": claim.id},
+    )
+
+
+async def _release_alone(
+    scope: Scope, context: ToolContext, claim: _Claim | None
+) -> None:
+    """Release a claim in a transaction of its own, best effort: its lease ends by
+    itself anyway."""
+    if claim is None or claim.id is None:
+        return
+    try:
+        async with scope() as session:
+            await _settle(session, context, claim, kept=False)
+    except Exception as error:  # noqa: BLE001 - the caller re-raises the first one
+        _log.warning(
+            "a booking claim was not released",
+            extra={"fields": {"error": type(error).__name__}},
         )
 
 

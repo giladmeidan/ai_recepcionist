@@ -13,12 +13,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T301** `security` · *T303 (a real calendar)*
+- **T301** `security` · *before the pilot (T303 owner Q5)*
 
-  Before a real calendar is connected: the playground books only into the demo calendar, or only the owner or an administrator
-  may book from it (T301 review S3). Reconcile orphan events: a process that dies between the calendar's create and the row
-  leaves an event that blocks the slot until the same customer retries; list events by our id prefix and write or remove them
-  (ADR-030). The claim row for an adapter that does not refuse an overlap (still true).
+  Reconcile orphan events: a process that dies between the calendar's create and the row leaves an event that blocks
+  the slot until the same customer retries; list events by our id prefix and write or remove them (ADR-030). T303 built
+  the playground's right to write (owner and administrator only on Google) and the claim row.
 
 - **T301** `ui` · *T309*
 
@@ -68,11 +67,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
-- **T216** `ui` · *the first task that uses `ConfirmDialog` (T224 took the `Dialog` part)*
-
-  A Playwright check that a busy ConfirmDialog ignores Escape (T216 review R2, R3; node tests cannot run it). The
-  kit `Dialog`'s check (`showModal`, Escape calls `onClose`, focus back on the opener) is in T224's e2e.
-
 - **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
 
   Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the
@@ -83,7 +77,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
   the source's counts; residual accepted until here. From T315 (owner, 2026-12-11, ADR-032): the job role also INSERTs the
   WhatsApp chat rows (10 tables), UPDATEs `contacts`' phone and `channel_messages`' status and provider id, and EXECUTEs
-  `aibos_enqueue_v2`; residual accepted until here.
+  `aibos_enqueue_v2`; residual accepted until here. From T303 (owner, 2026-12-11, question 4): the job role also SELECTs
+  `integrations`, `integration_credentials` (the sealed Google token) and `booking_claims`, UPDATEs `integrations`'
+  `status` and `updated_at`, INSERTs `booking_claims` (business, key, start, end) and UPDATEs their outcome and lease;
+  residual accepted until here.
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -223,6 +220,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The owner can change the business's name, category and time zone (WS-4). It needs an UPDATE grant and policy on
   `businesses`, an audit action and a form (T102)
+
+- **Google Calendar connection** `security` `ui` · *before the pilot*
+
+  From T303: (1) a command that re-seals every stored secret under the current key, so a previous key can be dropped
+  (ADR-033 rotation procedure; today by hand); (2) `booking_claims` rows are never deleted: a sweep of settled and
+  expired claims; (3) a callback link with an unknown state opened in a browser that never started a connect lands
+  on the businesses list with no notice (nothing is stored); (4) one Google account connected to two businesses:
+  disconnecting one revokes the project's grant and the other shows "reconnect" (ADR-034 decision 10), say so on the
+  card; (5) Google's app verification and Production publishing before real owners (T406).
 
 - **Request limits** `security`
 

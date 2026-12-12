@@ -213,7 +213,15 @@ describe("isRecoveryCallbackPath", () => {
 
 // T215: the same rule for the Google callback, exact and on the raw path.
 describe("isGoogleCallbackPath", () => {
-  it.each(["/auth/google", "/en/auth/google", "/he/auth/google"])("is true for %s", (path) => {
+  it.each([
+    "/auth/google",
+    "/en/auth/google",
+    "/he/auth/google",
+    // T303: the calendar's callback, the same branch.
+    "/auth/google-calendar",
+    "/en/auth/google-calendar",
+    "/he/auth/google-calendar",
+  ])("is true for %s", (path) => {
     expect(isGoogleCallbackPath(path)).toBe(true);
   });
 
@@ -223,6 +231,9 @@ describe("isGoogleCallbackPath", () => {
     "/auth/googlex",
     "/auth/google/",
     "/auth/google/x",
+    "/auth/google-calendarx",
+    "/auth/google-calendar/",
+    "/auth/google-",
     "/xx/auth/google",
     "/en/en/auth/google",
     "/auth/recovery",

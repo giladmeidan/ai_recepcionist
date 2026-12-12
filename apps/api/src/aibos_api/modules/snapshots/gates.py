@@ -24,11 +24,18 @@ one check and one line of `GATES`.
   handing over on and no typed rule the words are the only when (the prompt says so),
   so a receptionist with nobody to hand to, or no when, is not published. Items are
   `handoff_off` and `no_handoff_rule`.
+- `calendar` (T303, Q3): booking is on in the draft and the business's Google Calendar
+  connection needs reconnecting, so she would offer bookings she cannot make. Booking
+  off, no connection (she takes a message, and the settings line says so) or a healthy
+  one: passed. Its item is `calendar_needs_reconnect`. The connection is live state,
+  not the draft's: the service reads it with the rest (`integrations.connections`). A
+  rollback is never gated.
 """
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -51,6 +58,10 @@ from aibos_api.modules.snapshots.document import SnapshotDocument, publish_block
 HANDOFF_REQUIREMENT = "preferences.handoff_rules"
 HANDOFF_OFF = "handoff_off"
 NO_HANDOFF_RULE = "no_handoff_rule"
+CALENDAR_NEEDS_RECONNECT = "calendar_needs_reconnect"
+
+# The business's Google Calendar connection, as `GateInputs` carries it (None: none).
+type CalendarStatus = Literal["connected", "needs_reconnect"]
 
 
 class GateId(StrEnum):
@@ -58,6 +69,7 @@ class GateId(StrEnum):
     CRITICAL_FACTS = "critical_facts"
     CRITICAL_CONFLICTS = "critical_conflicts"
     HANDOFF = "handoff"
+    CALENDAR = "calendar"
 
 
 class GateResult(BaseModel):
@@ -79,6 +91,7 @@ class GateInputs:
     coverage: Coverage
     conflicts: Sequence[Conflict]
     catalog: Catalog
+    calendar: CalendarStatus | None = None
 
 
 # --- critical conflicts (D4) ------------------------------------------------------
@@ -185,12 +198,24 @@ def _handoff(inputs: GateInputs) -> GateResult:
     return GateResult(id=GateId.HANDOFF, passed=not items, items=items)
 
 
+def _calendar(inputs: GateInputs) -> GateResult:
+    configuration = getattr(inputs.document, "configuration", None)
+    stuck = (
+        configuration is not None
+        and configuration.book
+        and inputs.calendar == "needs_reconnect"
+    )
+    items = [CALENDAR_NEEDS_RECONNECT] if stuck else []
+    return GateResult(id=GateId.CALENDAR, passed=not items, items=items)
+
+
 # The order the screen lists them in.
 GATES: tuple[tuple[GateId, Callable[[GateInputs], GateResult]], ...] = (
     (GateId.DOCUMENT, _document),
     (GateId.CRITICAL_FACTS, _critical_facts),
     (GateId.CRITICAL_CONFLICTS, _critical_conflicts),
     (GateId.HANDOFF, _handoff),
+    (GateId.CALENDAR, _calendar),
 )
 
 

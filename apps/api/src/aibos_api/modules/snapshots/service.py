@@ -58,6 +58,7 @@ from aibos_api.modules.brain.coverage import coverage
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import Role, get_business, require_role
+from aibos_api.modules.integrations.connections import connection_status
 from aibos_api.modules.proposals.reads import read_waiting
 from aibos_api.modules.snapshots.changes import Changes, diff_documents
 from aibos_api.modules.snapshots.compiler import CompiledSnapshot, compile_document
@@ -459,6 +460,7 @@ async def _draft(session: AsyncSession, business_id: uuid.UUID) -> _Draft:
             coverage=found,
             conflicts=waiting.conflicts,
             catalog=catalog,
+            calendar=await connection_status(session, business_id),
         )
     )
     return _Draft(compiled, gates)

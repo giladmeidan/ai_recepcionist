@@ -27,8 +27,10 @@ Because naming `id` is refused before any policy runs there, no forged insert he
 it: each forge leg is refused by the policy ("row-level security").
 """
 
+import base64
 import inspect
 import json
+import os
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Iterator
@@ -69,7 +71,7 @@ from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
-from pydantic import AliasChoices, AliasPath, BaseModel, Field
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, SecretStr
 from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -110,6 +112,8 @@ class Entry(Protocol):
     def absent_on(self) -> frozenset[str]: ...
     @property
     def grants(self) -> frozenset[str]: ...
+    @property
+    def key_updatable(self) -> bool: ...
     @property
     def id_insert(
         self,
@@ -517,7 +521,12 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
             moved = await trial(factory, user_b.id, move, **params)
             assert moved.sqlstate == "42501", label
             assert moved.message is not None, label
-            assert "row-level security" in moved.message, (label, moved.message)
+            # A table whose UPDATE is granted on some columns only, `business_id` not
+            # among them, refuses the move before any policy (T303 review S1).
+            refusal = (
+                "row-level security" if entry.key_updatable else "permission denied"
+            )
+            assert refusal in moved.message, (label, moved.message)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
     # The controls: each user's own row can be updated, so the 0 and the 42501 above
     # are the policy's, not a table nobody can write.
@@ -806,8 +815,178 @@ async def test_without_a_context_every_operation_is_refused(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
+# T303 (criterion 5): a viewer or an operator of A is a member, so the membership shape
+# would let them read everything of A's. The connection's sealed secret and its connect
+# attempts are an owner's or an administrator's alone, even the ciphertext (PostgREST
+# exposes `public`), and the connection is written by them only.
+CALENDAR_SECRETS = (
+    "public.integration_credentials",
+    "public.integration_connect_attempts",
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.integrations') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T303's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T303's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    nonce, sealed = "decode(repeat('00', 12), 'hex')", "decode(repeat('ab', 32), 'hex')"
+    target.sql(
+        "insert into public.integrations (id, business_id, provider, scopes, "
+        f"connected_by) values ('{business_a}', '{business_a}', 'google_calendar', "
+        f"array['openid'], '{user_a.id}'); "
+        "insert into public.integration_credentials (business_id, integration_id, "
+        f"purpose, key_id, nonce, ciphertext) values ('{business_a}', '{business_a}', "
+        f"'google_calendar.refresh_token', 'k1', {nonce}, {sealed}); "
+        "insert into public.integration_connect_attempts (business_id, provider, "
+        "user_id, state_hash, verifier_key_id, verifier_nonce, verifier_ciphertext, "
+        f"return_locale, expires_at) values ('{business_a}', 'google_calendar', "
+        f"'{user_a.id}', decode(md5('{business_a}') || md5('{role}'), 'hex'), 'k1', "
+        f"{nonce}, {sealed}, 'he', now() + interval '10 minutes'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    tables = ("public.integrations", *CALENDAR_SECRETS)
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ]
+    one = "select business_id from {table} where business_id = :id"
+    # The control: the owner reads all three, and B, a member, reads the connection.
+    for table in tables:
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+    assert await read_ids(
+        factory, user_b.id, one.format(table="public.integrations"), id=business_a
+    ) == [business_a]
+    for table in CALENDAR_SECRETS:
+        assert (
+            await read_ids(factory, user_b.id, one.format(table=table), id=business_a)
+            == []
+        ), table
+        everything = f"select count(*) from {table} where business_id = :id"
+        assert await read_ids(factory, user_b.id, everything, id=business_a) == [0]
+    # Writing the connection, its secret or an attempt: 0 rows or the policy's refusal.
+    for table in tables:
+        for sql in (
+            f"update {table} set business_id = business_id where business_id = :id",
+            f"delete from {table} where business_id = :id",
+        ):
+            assert await trial(factory, user_b.id, sql, id=business_a) == (
+                None,
+                None,
+                0,
+            ), (table, sql)
+    refused = await trial(
+        factory,
+        user_b.id,
+        "insert into public.integrations (business_id, provider, scopes) "
+        "values (:id, 'other', array['openid'])",
+        id=business_a,
+    )
+    assert refused.sqlstate == "42501"
+    assert refused.message is not None and "row-level security" in refused.message
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ] == before
+
+
+# T303 review S1: a booking claim holds a slot for every chat of the business. A viewer
+# or an operator who could write claims could release a live one (two bookings for one
+# slot) or plant enough to make every booking `slot_taken`. Only an owner or an
+# administrator takes or settles one (they alone book into Google from the playground),
+# and even they name four columns on insert (the lease is the default's) and three on
+# update.
+LIVE_CLAIM = (
+    "insert into public.booking_claims (business_id, booking_key, starts_at, ends_at) "
+    "values (:id, 'create_booking:' || gen_random_uuid(), '2027-03-05 08:00+00', "
+    "'2027-03-05 08:30+00')"
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.booking_claims') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T303's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T303's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.booking_claims (business_id, booking_key, starts_at, "
+        f"ends_at) values ('{business_a}', 'create_booking:live', "
+        "'2027-03-02 08:00+00', '2027-03-02 08:30+00'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    before = target.sql(
+        "select md5(t::text) from public.booking_claims t "
+        f"where business_id = '{business_a}'"
+    )
+    # The control, in a rolled-back trial: the owner takes and settles one.
+    assert await trial(factory, user_a.id, LIVE_CLAIM, id=business_a) == (
+        None,
+        None,
+        1,
+    )
+    settle = (
+        "update public.booking_claims set outcome = 'released', settled_at = now(), "
+        "lease_ends_at = created_at where business_id = :id"
+    )
+    assert await trial(factory, user_a.id, settle, id=business_a) == (None, None, 1)
+    # B reads it (a member), and can neither take one nor settle A's live one.
+    assert await read_ids(
+        factory,
+        user_b.id,
+        "select business_id from public.booking_claims where business_id = :id",
+        id=business_a,
+    ) == [business_a]
+    refused = await trial(factory, user_b.id, LIVE_CLAIM, id=business_a)
+    assert refused.sqlstate == "42501"
+    assert refused.message is not None and "row-level security" in refused.message
+    assert await trial(factory, user_b.id, settle, id=business_a) == (None, None, 0)
+    # Even the owner names no lease, no id and no outcome on insert, and moves no slot.
+    for column, value in (
+        ("lease_ends_at", "now() + interval '50 seconds'"),
+        ("created_at", "now()"),
+        ("id", "gen_random_uuid()"),
+        ("outcome", "null"),
+    ):
+        sql = LIVE_CLAIM.replace("ends_at)", f"ends_at, {column})").replace(
+            "'2027-03-05 08:30+00')", f"'2027-03-05 08:30+00', {value})"
+        )
+        assert (await trial(factory, user_a.id, sql, id=business_a)).sqlstate == (
+            "42501"
+        ), column
+    for column in ("starts_at", "ends_at", "booking_key", "business_id", "created_at"):
+        moved = f"update public.booking_claims set {column} = {column}"
+        assert (await trial(factory, user_a.id, moved)).sqlstate == "42501", column
+    assert (
+        target.sql(
+            "select md5(t::text) from public.booking_claims t "
+            f"where business_id = '{business_a}'"
+        )
+        == before
+    )
+
+
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
+    "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
@@ -864,7 +1043,9 @@ class RouteCase(NamedTuple):
     marks the setup interview's send (T203 step 3): it needs the scripted model, so it
     runs in its own test below the walk. `upload` marks the document upload (T206) and
     the website's address (T207): the first's body is the file, not JSON, and both
-    need a fake Storage and queue, so they run in their own tests below."""
+    need a fake Storage and queue, so they run in their own tests below. `google`
+    marks the calendar connection's routes (T303): they run on an app with the fake
+    Google and a key of the test's own, and A has a connection row (no secret)."""
 
     ok: int = 200
     body: Any = None
@@ -879,6 +1060,7 @@ class RouteCase(NamedTuple):
     said_none: bool = False
     interview: bool = False
     upload: bool = False
+    google: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -1042,6 +1224,20 @@ ROUTE_CASES: dict[str, RouteCase] = {
         "public.conversations",
         chat=True,
     ),
+    # T303: the calendar connection. A is connected (a row with no secret, so the
+    # check answers `needs_reconnect` for A without calling Google); the connect
+    # answers Google's address for A.
+    **{
+        f"{verb} {BUSINESS}/integrations{tail}": RouteCase(
+            200, body, google=True, tables=("public.integrations",)
+        )
+        for verb, tail, body in (
+            ("GET", "", None),
+            ("POST", "/google-calendar/connect", {"locale": "he"}),
+            ("POST", "/google-calendar/check", None),
+            ("DELETE", "/google-calendar", None),
+        )
+    },
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
@@ -1346,6 +1542,32 @@ def scripted() -> ScriptedLLM:
 
 
 @pytest.fixture
+async def http_with_google(target: Target) -> AsyncIterator[httpx.AsyncClient]:
+    """`http` on an app whose Google is the fake (local only) with a key of the
+    test's own: the calendar routes answer as on a machine that is set up."""
+    key = "k1:" + base64.urlsafe_b64encode(os.urandom(32)).decode()
+    settings = target.settings.model_copy(
+        update={
+            "app_env": "local",
+            "google_calendar_fake": True,
+            "connection_credentials_key": SecretStr(key),
+        }
+    )
+    app = create_app(settings)
+    engine = create_engine(settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await app.state.google_http.aclose()
+        await engine.dispose()
+
+
+@pytest.fixture
 async def http_with_model(
     target: Target, scripted: ScriptedLLM
 ) -> AsyncIterator[httpx.AsyncClient]:
@@ -1409,6 +1631,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     route: str,
     target: Target,
     http: httpx.AsyncClient,
+    http_with_google: httpx.AsyncClient,
     auth_users: AuthUsers,
     registry_names: dict[str, frozenset[str]],
 ) -> None:
@@ -1416,6 +1639,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     entry: B, on B's own business, gets for A's entry what a random id gets."""
     method, path = route.split(" ", 1)
     case = ROUTE_CASES[route]
+    if case.google:
+        http = http_with_google
     if case.writes:
         tables_or_skip(target, registry_names, ("public.proposals",))
     if case.tables:
@@ -1431,6 +1656,12 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
     seen = {}
+    if case.google:
+        target.sql(
+            "insert into public.integrations (business_id, provider, scopes, "
+            f"connected_by) values ('{business_a}', 'google_calendar', "
+            f"array['openid'], '{user_a.id}')"
+        )
     if case.said_none:
         target.sql(
             "insert into public.brain_nones (business_id, kind, field, quote) "

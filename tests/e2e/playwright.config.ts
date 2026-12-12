@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { ports } from "./support/ports";
@@ -30,6 +31,20 @@ const unsetSecrets = [
   .filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
   .map((name) => `-u ${name}`)
   .join(" ");
+// T303: the API's fake Google (`GOOGLE_CALENDAR_FAKE=1`, which needs an explicit `APP_ENV=local`): every call to
+// Google goes to an in-process fake, so no run reaches Google. Its credentials key is made here for this run only (never
+// the machine's key from the root .env), the client id and secret are emptied (the fake needs none), and Google returns
+// the browser to this run's own web server, whose callback is the one under test. `integrations.spec.ts` plays
+// Google's page itself by intercepting `https://accounts.google.com/`.
+const googleFake = [
+  "APP_ENV=local",
+  "GOOGLE_CALENDAR_FAKE=1",
+  `CONNECTION_CREDENTIALS_KEY=e2e:${randomBytes(32).toString("base64url")}`,
+  "GOOGLE_OAUTH_CLIENT_ID=",
+  "GOOGLE_OAUTH_CLIENT_SECRET=",
+  `GOOGLE_CALENDAR_REDIRECT_URI=http://127.0.0.1:${ports.web}/auth/google-calendar`,
+].join(" ");
+
 // API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
 const startWeb = (port: number) =>
   `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
@@ -67,7 +82,7 @@ export default defineConfig({
       // Not `aibos_api.app:create_app`: that factory builds the real Claude port from the root .env.
       // `chat_api` is the same app with a scripted model, so a run can never read the key or spend. The key is
       // also taken out of this process's environment, like the web servers' (nothing here reads it).
-      command: `env -u ANTHROPIC_API_KEY uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {

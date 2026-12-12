@@ -8,6 +8,9 @@ dependencies = [
   "fastapi>=0.165,<0.166",
   # T206: the Storage adapter (core/storage.py); already locked for the tests.
   "httpx>=0.29,<0.30",
+  # T303 (ADR-033): AES-256-GCM for connection credentials (core/credentials.py). Already in
+  # uv.lock as a transitive dependency; declared because the code imports it.
+  "cryptography>=50.0.2,<51",
   # T207: the guarded fetch adapter (core/fetch.py) builds httpcore's connection pool itself, so
   # that every connection is checked. It is httpx's own locked dependency; declared here because
   # the code imports it. Not `httpcore2`, which is the other SDK's.

@@ -110,6 +110,9 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 ## Web
 
+- Open the app at `http://127.0.0.1:3000`, not `localhost`, whenever a flow returns from a provider: Google's redirect URI for
+  the calendar (T303) is `http://127.0.0.1:3000/auth/google-calendar`, and a session cookie made on `localhost` is not sent
+  there, so the return arrives signed out and the connect is refused.
 - A new page puts `HeaderFrame` or `AppSidebar` around itself; a signed-in page with `HeaderFrame` passes `account`.
   `frames.test.ts` and `account-entries.test.ts` fail otherwise.
 - Never put a `loading.tsx` or a `<Suspense>` above `businesses/[id]`, `businesses/new` or `reset-password`: a 404 or a

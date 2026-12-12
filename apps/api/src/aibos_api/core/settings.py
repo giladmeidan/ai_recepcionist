@@ -12,6 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
+from aibos_api.core.credentials import InvalidCredentialsKey, parse_credentials_key
+
 # core/ -> aibos_api/ -> src/ -> api/ -> apps/ -> repo root. Computed from this file so
 # it works from any working directory; test_settings.py fails loudly if the file moves.
 ENV_FILE = Path(__file__).resolve().parents[5] / ".env"
@@ -48,6 +50,19 @@ _WHATSAPP_TEST_VALUES_REFUSED = (
     "WHATSAPP_APP_SECRET or WHATSAPP_VERIFY_TOKEN is the committed local test value, "
     "which anyone who can read the repository knows: it is accepted only with "
     "APP_ENV=local set explicitly. Use the real values, or turn the webhook off."
+)
+_GOOGLE_FAKE_REFUSED = (
+    "GOOGLE_CALENDAR_FAKE is on, and the fake Google is for a local stack that says "
+    "so: it needs APP_ENV=local set explicitly."
+)
+_CREDENTIALS_KEY_INVALID = (
+    "CONNECTION_CREDENTIALS_KEY does not parse: it is one or two entries "
+    "<key_id>:<32 bytes in base64url>, comma-separated. Run make up to write this "
+    "machine's key."
+)
+_REDIRECT_URI_INVALID = (
+    "GOOGLE_CALENDAR_REDIRECT_URI must be a plain http:// or https:// address such as "
+    "http://127.0.0.1:3000/auth/google-calendar: no user name, query or fragment."
 )
 # The two committed test values (`.env.example`, `make start`, the simulator window):
 # they sign a webhook for the local stack and nothing else.
@@ -103,6 +118,20 @@ class Settings(BaseSettings):
     # burst of messages is one turn. Read by the worker.
     whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
+    # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
+    # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
+    # this machine". A value that does not parse stops the settings from loading.
+    connection_credentials_key: SecretStr = SecretStr("")
+    # T303 (ADR-034 decision 1): the calendar's own Google Web client, read by the API
+    # and the worker (a refresh needs the secret), never by the web app. Either one
+    # empty: the card says "not set up on this machine". The redirect URI is the one
+    # address listed in that client.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = SecretStr("")
+    google_calendar_redirect_uri: str = "http://127.0.0.1:3000/auth/google-calendar"
+    # T303: a fake Google in the API process for the e2e test. On with anything but an
+    # explicit `APP_ENV=local` and the settings do not load (as CALENDAR_DEMO).
+    google_calendar_fake: bool = False
 
     @model_validator(mode="after")
     def _check_whatsapp_webhook(self) -> Self:
@@ -142,6 +171,42 @@ class Settings(BaseSettings):
         ):
             raise ValueError(_CALENDAR_DEMO_REFUSED)
         return self
+
+    @model_validator(mode="after")
+    def _check_google_calendar_fake(self) -> Self:
+        if self.google_calendar_fake and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_GOOGLE_FAKE_REFUSED)
+        return self
+
+    @field_validator("connection_credentials_key")
+    @classmethod
+    def _check_credentials_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            parse_credentials_key(value.get_secret_value())
+        except InvalidCredentialsKey:
+            raise ValueError(_CREDENTIALS_KEY_INVALID) from None
+        return value
+
+    @field_validator("google_calendar_redirect_uri")
+    @classmethod
+    def _check_redirect_uri(cls, value: str) -> str:
+        raw = value.strip()
+        if "?" in raw or "#" in raw:
+            raise ValueError(_REDIRECT_URI_INVALID)
+        try:
+            parts = urlsplit(raw)
+            parts.port  # noqa: B018 - raises ValueError for a port that is not a number
+        except ValueError:
+            raise ValueError(_REDIRECT_URI_INVALID) from None
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or "@" in parts.netloc
+        ):
+            raise ValueError(_REDIRECT_URI_INVALID)
+        return raw
 
     @field_validator("database_url")
     @classmethod

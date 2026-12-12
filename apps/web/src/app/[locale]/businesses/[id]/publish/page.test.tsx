@@ -58,8 +58,8 @@ const gate = (id: string, over: object = {}) => ({
   apart: [],
   ...over,
 });
-const PASSED = ["document", "critical_facts", "critical_conflicts", "handoff"].map((id) =>
-  gate(id),
+const PASSED = ["document", "critical_facts", "critical_conflicts", "handoff", "calendar"].map(
+  (id) => gate(id),
 );
 const entry = (version: number, over: object = {}) => ({
   version,
@@ -162,9 +162,9 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(m.Publish.liveVersion.replace("{version}", "2")));
     expect(out).toContain(esc(m.Publish.draftNext.replace("{version}", "3")));
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "4").replace("{total}", "4")),
+      esc(m.Publish.gates.summary.replace("{passed}", "5").replace("{total}", "5")),
     );
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(4);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(5);
     // The four rows, by what happened to them, with the codes in words.
     expect([...out.matchAll(/<tr data-kind="(\w+)"/g)].map((row) => row[1])).toEqual([
       "changed",
@@ -398,12 +398,13 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
         }),
         gate("critical_conflicts", { passed: false, items: ["services.prices"] }),
         gate("handoff", { passed: false, items: ["handoff_off", "no_handoff_rule"] }),
+        gate("calendar", { passed: false, items: ["calendar_needs_reconnect"] }),
       ],
     });
     const out = await draw(locale);
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(4);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(5);
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "4")),
+      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "5")),
     );
     for (const text of [
       m.Publish.gates.document.no_services,
@@ -413,6 +414,8 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       m.Catalog.services.prices.label,
       m.Publish.gates.handoff.items.handoff_off,
       m.Publish.gates.handoff.items.no_handoff_rule,
+      m.Publish.gates.calendar.title,
+      m.Publish.gates.calendar.items.calendar_needs_reconnect,
       // Said to be none: passes, and is listed apart.
       m.Publish.gates.apartTitle,
       m.Catalog.policies.deposit.label,
@@ -428,6 +431,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       `${prefix}/businesses/${ID}/setup`,
       `${prefix}/businesses/${ID}/details`,
       `${prefix}/businesses/${ID}/receptionist#receptionist-permissions`,
+      `${prefix}/businesses/${ID}/integrations`,
     ]) {
       expect(links).toContain(target);
     }

@@ -323,6 +323,9 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "knowledge_source.failed",
         "channel.message_skipped",
         "channel.connected",
+        "integration.connected",
+        "integration.disconnected",
+        "integration.needs_reconnect",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -338,6 +341,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "lead",
         "onboarding_session",
         "knowledge_source",
+        "integration",
     }
 
 

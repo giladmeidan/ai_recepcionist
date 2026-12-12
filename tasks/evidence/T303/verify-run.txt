@@ -1,0 +1,267 @@
+# T303 verifier run, 2026-12-12, HEAD 25605440. API :8130 (tests/e2e/support/chat_api.py + verifier hooks on the in-process fake Google, GOOGLE_CALENDAR_FAKE=1, APP_ENV=local, a key made for this run), web :3130 (next build of HEAD). Scripted model, no Google contact, cost 0 USD.
+
+===== drive.log
+dir rtl lang he
+initial {"state":"not_connected","notice":null,"buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+shot not-connected-he-1280 1280 sideways-overflow 0
+google-asked https://accounts.google.com/o/oauth2/v2/auth {"scope":"https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.owned openid email","access_type":"offline","prompt":"consent","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:3130/auth/google-calendar","include_granted_scopes":null}
+navigations ["http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=cancelled#","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=cancelled","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"]
+card after denied {"state":"not_connected","notice":"cancelled","buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+notice text true
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-refused-cancelled-he-390 390 sideways-overflow 0
+after reload notice count 0
+google-asked https://accounts.google.com/o/oauth2/v2/auth {"scope":"https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.owned openid email","access_type":"offline","prompt":"consent","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:3130/auth/google-calendar","include_granted_scopes":null}
+navigations ["http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=missing_scope#","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=missing_scope","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"]
+card after partial {"state":"not_connected","notice":"missing_scope","buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+shot refused-missing-scope-he-1280 1280 sideways-overflow 0
+google-asked https://accounts.google.com/o/oauth2/v2/auth {"scope":"https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.owned openid email","access_type":"offline","prompt":"consent","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:3130/auth/google-calendar","include_granted_scopes":null}
+navigations ["http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=no_refresh_token#","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=no_refresh_token","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"]
+card after norefresh {"state":"not_connected","notice":"no_refresh_token","buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+bogus state -> landed http://127.0.0.1:3130/businesses notice none העסקים שלי בחרו עסק כדי לנהל את המזכירה שלו, או צרו עסק חדש. יצירת עסק חדש מ מספרת דנה סלון שיער בעלים
+google-asked https://accounts.google.com/o/oauth2/v2/auth {"scope":"https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.owned openid email","access_type":"offline","prompt":"consent","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:3130/auth/google-calendar","include_granted_scopes":null}
+navigations ["http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=connected#","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=connected","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"]
+card after full {"state":"connected","notice":"connected","buttons":["בדיקת חיבור","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+card text has {"email":true,"primary":true,"can_check":true,"can_book":true,"cannot":true,"events":true}
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-connected-he-1280 1280 sideways-overflow 0
+shot connected-he-390 390 sideways-overflow 0
+after check {"state":"connected","notice":null,"buttons":["בדיקת חיבור","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=connected"} G Google Calendar salon.test@example.com · יומן ראשי מחובר מה המזכירה יכולה לעשות ביומן בדיקת שעות פנויות קביעת תור ביטול והזזה של תורים עדיין לא נתמך כל תור נרשם ביומן עם שם השירות ושם הלקוח. מחובר מאז 12 בדצמ׳ 2026, 15:38 בדיקה אחרונה 12 בדצמ׳ 2026, 15:38 · תקין בדיקת חיבור ניתוק החיבור תקין.
+en dir ltr {"state":"connected","notice":null,"buttons":["Check connection","Disconnect"],"url":"http://127.0.0.1:3130/en/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+shot connected-en-1280 1280 sideways-overflow 0
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-connected-en-390 390 sideways-overflow 0
+landed with notice, url now http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations {"state":"connected","notice":"connected","buttons":["בדיקת חיבור","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+after check url http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=connected
+after reload {"state":"connected","notice":"connected","buttons":["בדיקת חיבור","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+offered ["13.12 09:00","13.12 09:30","13.12 10:00"] reply: לקוח: היי, אפשר לקבוע תור? מזכירה יש כמה זמנים פנויים. איזה מתאים? 13.12 09:00 13.12 09:30 13.12 10:00
+after time: לקוח: 13.12 09:00 מזכירה מצוין. מה השם והטלפון שלך?
+readback: לקוח: קוראים לי דנה כהן, 050-123-4567 מזכירה לאשר תספורת אישה, 13.12 09:00, דנה כהן, 050-123-4567? כן, לקבוע לא
+booked line before yes: 0
+after yes: לקוח: כן, לקבוע המזכירה קבעה תור ביומן נקבע פרטים טכניים מזכירה התור נקבע. נתראה! booked line: 1
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-playground-booked-google-he-1280 1280 sideways-overflow 0
+operator card {"state":"connected","notice":null,"buttons":[],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"} G Google Calendar salon.test@example.com · יומן ראשי מחובר מה המזכירה יכולה לעשות ביומן בדיקת שעות פנויות קביעת תור ביטול והזזה של תורים עדיין לא נתמך כל תור נרשם ביומן עם שם השירות ושם הלקוח. מחובר מאז 12 בדצמ׳ 2026, 15:38 בדיקה אחרונה 12 בדצמ׳ 2026, 15:39 · תקין רק בעלי העסק ומנהלים יכולים לחבר, ל
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-operator-readonly-he-390 390 sideways-overflow 0
+shot operator-he-1280 1280 sideways-overflow 0
+operator chat: לקוח: היי, אפשר לקבוע תור? מזכירה שלום, אני המזכירה של הסלון. במה אפשר לעזור? מה המחיר של תספורת? להשאיר הודעה choices: ["מה המחיר של תספורת?","להשאיר הודעה"]
+offered ["13.12 12:00","13.12 12:30","13.12 13:00"]
+revoke-all at fake google {"revoked":3}
+after yes (revoked): לקוח: כן, לקבוע מזכירה לא הצלחתי, אפשר להשאיר הודעה. booked line: 0
+shot playground-revoked-he-1280 1280 sideways-overflow 0
+next chat after mark: לקוח: היי, אפשר לקבוע תור? מזכירה שלום, אני המזכירה של הסלון. במה אפשר לעזור? מה המחיר של תספורת? להשאיר הודעה choices: ["מה המחיר של תספורת?","להשאיר הודעה"]
+card after mark {"state":"needs_reconnect","notice":null,"buttons":["חיבור מחדש","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+shot /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t303-google-calendar-afec5f/tasks/evidence/T303/verify-needs-reconnect-he-390 390 sideways-overflow 0
+shot needs-reconnect-he-1280 1280 sideways-overflow 0
+publish gate texts {"title":"יומן Google לא דורש חיבור מחדש","hint":"המזכירה לא תוכל לקבוע תורים:","toIntegrations":"לחיבורים","items":{"calendar_needs_reconnect":"קביעת תורים מופעלת, אבל צריך לחבר מחדש את יומן Google."}}
+publish page excerpt פרסום שום שינוי לא מגיע ללקוחות עד שאתם מאשרים במפורש. גרסה 1 חיה פורסמה ב-12 בדצמבר 2026 בשעה 15:35 הטיוטה תהיה גרסה 2. תנאים לפרסום 4 מתוך 5 עברו המסמך שהמזכירה תענה ממנו תקין עבר כל העובדות הקריטיות מולאו עבר אין סתירה בעובדה קריטית עבר כללי ההעברה לאדם מוגדרים עבר יומן Google לא דורש חיבור מחדש לא עבר המזכירה לא תוכל לקבוע תורים: קביעת תורים מופעלת, אבל צריך לחבר מחדש את יומן Google. לחיבורים מה משתנה מגרסה 1 אין שינויים מגרסה 1. אין מה לפרסם. היסטוריית גרסאות כל גרסה קבועה וניתנת לשחזור. גרסה מצב תאריך פורסמה על ידי שחזור גרסה 1 חיה 12 בדצמ׳ 2026, 15:35 אתם פרסום גרסה 2 שיחות שכבר מתנהלות ימשיכו לפי הגרסה שלהן עד שיסתיימו. שיחות חדשות יענו לפי גרסה 2. אין שינויים לפרסם. אי אפשר לפרסם עד שכל התנאים עוברים. פרסום גרסה 2 שיחת ניסיון
+shot publish-gate-he-1280 1280 sideways-overflow 0
+google-asked https://accounts.google.com/o/oauth2/v2/auth {"scope":"https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.owned openid email","access_type":"offline","prompt":"consent","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:3130/auth/google-calendar","include_granted_scopes":null}
+navigations ["http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=reconnected#","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations?calendar=reconnected","http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"]
+card after full {"state":"connected","notice":"reconnected","buttons":["בדיקת חיבור","ניתוק"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+after reconnect offered ["13.12 12:00","13.12 12:30","13.12 13:00"]
+dialog לנתק את יומן Google? המזכירה תפסיק לבדוק שעות פנויות ולקבוע תורים ביומן, ותציע ללקוחות להשאיר הודעה. תורים שכבר נקבעו נשארים ביומן. ביטול ניתוק
+shot disconnect-dialog-he-390 390 sideways-overflow 0
+after disconnect {"state":"not_connected","notice":null,"buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"} G Google Calendar לא מחובר חברו את יומן Google של העסק, והמזכירה תבדוק בו שעות פנויות ותקבע בו תורים. מה המזכירה תוכל לעשות כשהיומן יהיה מחובר בדיקת שעות פנויות קביעת תור ביטול והזזה של תורים עדיין לא נתמך כל תור נרשם ביומן עם שם השירות ושם הלקוח. חיבור ל-Google היומן נותק.
+focused H2:Google Calendar
+shot after-disconnect-he-1280 1280 sideways-overflow 0
+next chat after disconnect: לקוח: היי, אפשר לקבוע תור? מזכירה יש כמה זמנים פנויים. איזה מתאים? 13.12 09:00 13.12 09:30 13.12 10:00 choices: ["13.12 09:00","13.12 09:30","13.12 10:00"]
+extra: first button חיבור ל-Google
+forged state landed http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations {"state":"not_connected","notice":"unknown_state","buttons":["חיבור ל-Google"],"url":"http://127.0.0.1:3130/businesses/2e41d161-2ac0-4564-ae36-b90c98de0d47/integrations"}
+tab order ["סקירה","סוכן הקמה","מוח עסקי","הגדרות מזכירה","חיבורים","שיחת ניסיון","פרסום","כל העסקים","החשבון שלי","התנתקותמתנתקים…","English","חיבור ל-Google","AI Business OSתפריטממספרת דנהת","סקירה","סוכן הקמה","מוח עסקי","הגדרות מזכירה","חיבורים","שיחת ניסיון","פרסום","כל העסקים","החשבון שלי","התנתקותמתנתקים…","English","חיבור ל-Google","AI Business OSתפריטממספרת דנהת","סקירה","סוכן הקמה","מוח עסקי","הגדרות מזכירה","חיבורים","שיחת ניסיון","פרסום","כל העסקים","החשבון שלי","התנתקותמתנתקים…","English","חיבור ל-Google","AI Business OSתפריטממספרת דנהת","סקירה"]
+sidebar link page
+
+===== fake-after-book.json
+{"calls":["token","token","token","token","token","refresh","free_busy","refresh","free_busy","free_busy","get","free_busy","insert"],"problems":[],"inserts":[{"query":{"sendUpdates":"none"},"body":{"id":"o486l2c5tird34icml19hm3h8jdpc0pu3768stdp9issksn32si0","summary":"בלייאז׳ · דנה כהן","start":{"dateTime":"2026-12-13T09:00:00+02:00","timeZone":"Asia/Jerusalem"},"end":{"dateTime":"2026-12-13T12:00:00+02:00","timeZone":"Asia/Jerusalem"}}}],"events":{"o486l2c5tird34icml19hm3h8jdpc0pu3768stdp9issksn32si0":{"start":"2026-12-13T07:00:00+00:00","end":"2026-12-13T10:00:00+00:00","summary":"בלייאז׳ · דנה כהן","time_zone":"Asia/Jerusalem"}}}
+===== sql-after-book.txt
+ service_name |       starts_at        |                       event_id                       
+--------------+------------------------+------------------------------------------------------
+ בלייאז׳      | 2026-12-13 07:00:00+00 | o486l2c5tird34icml19hm3h8jdpc0pu3768stdp9issksn32si0
+(1 row)
+
+    provider     |  status   |                                                                                 scopes                                                                                 |            capabilities             | last_check_code 
+-----------------+-----------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------------------------+-----------------
+ google_calendar | connected | {https://www.googleapis.com/auth/calendar.events.freebusy,https://www.googleapis.com/auth/calendar.events.owned,https://www.googleapis.com/auth/userinfo.email,openid} | {check_availability,create_booking} | ok
+(1 row)
+
+            purpose            | key_id | ct_bytes | plaintext_refresh_at 
+-------------------------------+--------+----------+----------------------
+ google_calendar.refresh_token | verify |       60 |                    0
+(1 row)
+
+ERROR:  column "metadata" does not exist
+LINE 1: select action, metadata from public.audit_events where busin...
+                       ^
+        action         |                       payload                       
+-----------------------+-----------------------------------------------------
+ integration.connected | {"provider": "google_calendar", "reconnect": false}
+(1 row)
+
+ used | total 
+------+-------
+    0 |     0
+(1 row)
+
+ERROR:  cannot cast type timestamp with time zone to tstzrange
+LINE 1: ...ettled_at is not null settled, upper(lease_ends_at::tstzrang...
+                                                             ^
+ outcome | settled |  lease   
+---------+---------+----------
+ kept    | t       | 00:01:00
+(1 row)
+
+
+===== curl-roles.txt
+== operator
+GET  integrations         200
+POST connect              {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"43f8fdb864f44e028a93b086c28848be"}} 403
+POST check                {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"51f4ad8b1bab412581fe9b08465be01c"}} 403
+DELETE google-calendar    {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"0d5969f36585496fb8a176c3a9fb1954"}} 403
+== viewer
+GET  integrations         200
+POST connect              {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"ce78d091321248e49573f83b083e0ac4"}} 403
+POST check                {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"47fd5d71c5f94e6b990db1b4405142b6"}} 403
+DELETE google-calendar    {"error":{"code":"forbidden","message":"Your role does not allow this action.","request_id":"294ccec2e7d94a829658536be55df9db"}} 403
+== stranger
+GET  integrations         404
+POST connect              {"error":{"code":"not_found","message":"Business not found.","request_id":"65657a03646b4670b2d54eb138c9e8ea"}} 404
+POST check                {"error":{"code":"not_found","message":"Business not found.","request_id":"522a5e07ce364af093cec040d88a41f8"}} 404
+DELETE google-calendar    {"error":{"code":"not_found","message":"Business not found.","request_id":"96daaee01c0643edb45b92c820a8a442"}} 404
+
+===== sql-direct-rls.txt
+owner     integrations=1 credentials=1 claims=1 attempts=0
+viewer    integrations=1 credentials=0 claims=1 attempts=0
+operator  integrations=1 credentials=0 claims=1 attempts=0
+stranger  integrations=0 credentials=0 claims=0 attempts=0
+
+===== gate-needs-reconnect.txt
+$ GET /snapshots/publish (booking on, needs_reconnect)
+{'id': 'calendar', 'passed': False, 'items': ['calendar_needs_reconnect'], 'apart': []}
+$ POST /snapshots (publish)
+{"error":{"code":"validation_error","message":"Request validation failed.","request_id":"14acc48595f942f292de3a5d7fd963d4","details":[{"loc":["body","approved_hash"],"msg":"Field required","type":"missing"},{"loc":["body","draft_hash"],"msg":"Extra inputs are not permitted","type":"extra_forbidden"}]}} 422
+$ POST /integrations/google-calendar/check (revoked at Google)
+{"status":"needs_reconnect","code":"invalid_grant"} 200
+$ GET /brain .calendar
+needs_reconnect
+$ POST /snapshots {approved_hash} (gate calendar failing)
+{"error":{"code":"publish_refused","message":"Publish refused: calendar","request_id":"3cc7089a26ca4ba4a7fc02bfff4db614","details":[{"loc":["calendar","calendar_needs_reconnect"],"msg":"A release gate is not passed.","type":"calendar"}]}} 409
+
+===== check-cases.txt
+$ POST /__verify/google/fail/free_busy/server_error; POST .../check
+{"status":"connected","code":"unavailable"} 200
+$ GET integrations (status after Google down)
+{'status': 'connected', 'capabilities': ['check_availability', 'create_booking'], 'last_check_code': 'unavailable'}
+$ POST .../check (healthy)
+{"status":"connected","code":"ok"} 200
+{
+    "configured": true,
+    "google_calendar": {
+        "status": "connected",
+        "account_email": "salon.test@example.com",
+        "capabilities": [
+            "check_availability",
+            "create_booking"
+        ],
+        "connected_at": "2026-12-12T13:41:01.787411Z",
+        "last_checked_at": "2026-12-12T13:41:06.707227Z",
+        "last_check_code": "ok"
+    }
+}
+
+===== sql-final.txt
+ integrations 
+--------------
+            0
+(1 row)
+
+ secrets 
+---------
+       0
+(1 row)
+
+           action            |                         payload                          |          created_at           
+-----------------------------+----------------------------------------------------------+-------------------------------
+ integration.connected       | {"provider": "google_calendar", "reconnect": false}      | 2026-12-12 13:38:31.421514+00
+ integration.needs_reconnect | {"code": "invalid_grant", "provider": "google_calendar"} | 2026-12-12 13:40:28.709606+00
+ integration.connected       | {"provider": "google_calendar", "reconnect": true}       | 2026-12-12 13:41:01.787411+00
+ integration.disconnected    | {"provider": "google_calendar"}                          | 2026-12-12 13:41:11.882824+00
+(4 rows)
+
+ service_name |       starts_at        |                       event_id                       
+--------------+------------------------+------------------------------------------------------
+ בלייאז׳      | 2026-12-13 07:00:00+00 | o486l2c5tird34icml19hm3h8jdpc0pu3768stdp9issksn32si0
+(1 row)
+
+
+===== c4-callback-curl.txt
+$ curl -I http://127.0.0.1:3130/auth/google-calendar?code=x&state=y
+HTTP/1.1 405 Method Not Allowed
+allow: GET
+$ curl -i (signed out) GET /auth/google-calendar?code=x&state=y
+HTTP/1.1 303 See Other
+cache-control: private, no-store
+location: /sign-in?next=%2Fbusinesses#
+referrer-policy: no-referrer
+
+===== c2-build.txt
+$ grep -rlE "GOOGLE_OAUTH_CLIENT_SECRET|CONNECTION_CREDENTIALS_KEY" apps/web/.next | wc -l
+       0
+$ grep -rlE "GOCSPX-|fakerefresh\.|fakeaccess\.|fakecode\.|e2e:[A-Za-z0-9_-]{43}|verify:[A-Za-z0-9_-]{43}|sk-ant-" apps/web/.next | wc -l
+       0
+$ grep -rlE "GOOGLE_OAUTH_CLIENT_ID|client_secret" apps/web/.next | wc -l
+       6
+$ OpenAPI property names matching token|code_verifier|verifier|ciphertext|secret|key|nonce|state|code (packages/api-contracts)
+README.md
+node_modules
+openapi.json
+package.json
+scripts
+src
+tests
+tsconfig.json
+GoogleCalendarCard ['account_email', 'capabilities', 'connected_at', 'last_check_code', 'last_checked_at', 'status']
+IntegrationsView ['configured', 'google_calendar']
+ConnectRequest ['locale']
+ConnectStarted ['authorization_url']
+CallbackRequest ['code', 'error', 'state']
+CallbackResult ['business_id', 'locale', 'outcome']
+CheckResult ['code', 'status']
+Disconnected ['revoked']
+sensitive-looking property names in all schemas: []
+response schemas with state/code fields: [('CheckResult', 'code'), ('ErrorBody', 'code'), ('InterviewTurn', 'state'), ('OnboardingSession', 'state'), ('TurnView', 'state'), ('WeekRow', 'state')]
+
+===== c2-logs.txt
+$ wc -l api.log
+     245
+$ grep -cE "fakerefresh|fakeaccess|fakecode|code_verifier|code_challenge|state=|refresh_token\"?:|access_token|Bearer|eyJ|verify:" api.log
+0
+$ grep -c "integration\|google" api.log
+84
+$ grep -i "google\|integration" api.log | grep -v "aibos_api.access" | cut -c1-220
+{"ts": "2026-12-12T13:37:32.526+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "72f1fe6977d747f7a9a20c3f41fba482", "code": "cancelled"}
+{"ts": "2026-12-12T13:37:34.612+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "b6302c9c8add4186bc59356a900ca1dd", "code": "missing_scope"}
+{"ts": "2026-12-12T13:37:36.636+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "835b33ca80594478963a57aaa1fa2c37", "code": "no_refresh_token"}
+{"ts": "2026-12-12T13:37:38.165+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "94ccdf1cd33a41f08effa4f276708476", "code": "unknown_state"}
+{"ts": "2026-12-12T13:38:21.003+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "349e647afbdc4a5382e7c3ebe1bf48c0", "code": "cancelled"}
+{"ts": "2026-12-12T13:38:23.123+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "142c069ffaa8435c9da3a4c1ea1171d5", "code": "missing_scope"}
+{"ts": "2026-12-12T13:38:25.165+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "aa48d9bd40124f2c996f0e1c02cf3f38", "code": "no_refresh_token"}
+{"ts": "2026-12-12T13:38:26.693+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "89e8ec2b1cb14fff8ee362c2fb39cff1", "code": "unknown_state"}
+{"ts": "2026-12-12T13:40:28.714+00:00", "level": "WARNING", "logger": "aibos_api.modules.integrations.connections", "message": "calendar connection needs reconnect", "request_id": "5b587aa9d40d42a4aa5cce3aed815717", "business_id": "2e41d161-2ac0-4564-ae36-b90c
+{"ts": "2026-12-12T13:41:22.357+00:00", "level": "INFO", "logger": "aibos_api.modules.integrations", "message": "calendar connect refused", "request_id": "ad69c063ffb144bb920b5dc967462157", "code": "unknown_state"}
+$ web.log same grep
+0
+
+===== targeted tests
+$ pytest apps/api/tests/test_credentials.py test_google_oauth.py test_google_calendar.py test_publish_gates.py
+........................................................................ [ 92%]
+......                                                                   [100%]
+78 passed in 0.20s
+$ pytest tests/integration/test_google_booking.py test_worker_google.py test_integrations_routes.py test_publish_view.py
+........................................................................ [ 94%]
+....                                                                     [100%]
+76 passed in 49.31s
+$ pytest tests/tenant-isolation -k "integration or credential or claim or attempt or google_calendar"
+............................................................             [100%]
+132 passed, 1260 deselected in 76.91s (0:01:16)
+$ vitest integrations-calendar-card.test.tsx src/business
+ Test Files  23 passed (23)
+      Tests  610 passed (610)
+   Start at  15:44:20
+   Duration  907ms (import 60%, transform 21%, tests 16%, worker 3%)
+

@@ -101,6 +101,7 @@ async def test_before_the_first_publish_the_view_has_a_hash_no_changes_and_no_hi
         "critical_facts",
         "critical_conflicts",
         "handoff",
+        "calendar",
     ]
     assert only_failing(shown) == {}
     assert state(salon.target, salon.id) == ([], [], 0)  # reading wrote nothing
@@ -223,6 +224,68 @@ async def test_the_handoff_gate_needs_handing_over_on_and_a_when_to_do_it(
         f"where business_id = '{salon.id}'"
     )
     assert only_failing(await view(salon)) == {}
+
+
+def booking_sql(business: uuid.UUID, on: bool) -> str:
+    return (
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{business}', {str(on).lower()}) on conflict (business_id) do update "
+        f"set book = {str(on).lower()}"
+    )
+
+
+def google_sql(salon: Salon, status: str) -> str:
+    """The business's Google Calendar connection, as `postgres` (T303): no secret is
+    needed for the gate, which reads the status only."""
+    return (
+        "insert into public.integrations (business_id, provider, status, scopes, "
+        f"connected_by) values ('{salon.id}', 'google_calendar', '{status}', "
+        f"'{{openid}}', '{salon.user.id}') on conflict (business_id, provider) do "
+        f"update set status = '{status}'"
+    )
+
+
+async def test_the_calendar_gate_stops_booking_on_a_calendar_that_needs_reconnect(
+    salon: Salon,
+) -> None:
+    """T303 criterion 13: booking on and the Google connection needs reconnecting fails
+    with its reason; booking off, no connection or a healthy one passes; a rollback is
+    never gated."""
+    fill(salon.target, salon.id)
+    salon.target.sql(booking_sql(salon.id, True))
+    assert only_failing(await view(salon)) == {}  # no connection: she takes a message
+    salon.target.sql(google_sql(salon, "connected"))
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    # Version 1: booking on, the calendar connected.
+    first = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert first["snapshot"]["version"] == 1
+    salon.target.sql(google_sql(salon, "needs_reconnect"))
+    shown = await view(salon)
+    assert only_failing(shown) == {"calendar": ["calendar_needs_reconnect"]}
+    answer = await publish_hash(salon, shown["draft_hash"], ok=409)
+    assert refused(answer) == (
+        409,
+        "publish_refused",
+        [(["calendar", "calendar_needs_reconnect"], "calendar")],
+    )
+    # Version 2: booking off passes.
+    salon.target.sql(booking_sql(salon.id, False))
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    second = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert second["snapshot"]["version"] == 2
+    salon.target.sql(booking_sql(salon.id, True))
+    shown = await view(salon)
+    assert only_failing(shown) == {"calendar": ["calendar_needs_reconnect"]}
+    await publish_hash(salon, shown["draft_hash"], ok=409)
+    # A rollback is never gated (review M4): version 1 books and the calendar still
+    # needs reconnecting, yet it is live again.
+    restored = (
+        await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
+    ).json()
+    assert restored["changed"] is True and restored["snapshot"]["version"] == 1
+    assert (await view(salon))["live"]["version"] == 1
 
 
 # --- publishing what was shown ------------------------------------------------------

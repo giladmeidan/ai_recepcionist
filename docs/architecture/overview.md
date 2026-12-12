@@ -57,13 +57,13 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 
 | Process | May | May not |
 |---|---|---|
-| `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE. | Hold provider secrets; query Postgres tables directly; decide permissions. |
-| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021). | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
-| `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends) under a business-scoped context; call module services and ports. | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
+| `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE; receive the browser's return from Google (`/auth/google-calendar`, T303) and hand its `code` and `state` to the API with the user's own token. | Hold provider secrets; query Postgres tables directly; decide permissions. |
+| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021); exchange the Google authorization code, seal the refresh token (ADR-033) and refresh access tokens in memory (T303, ADR-034). | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
+| `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends) under a business-scoped context; call module services and ports, a business's Google Calendar included (it reads the sealed token under the job principal and keeps its own access token in memory, T303). | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
 | `apps/voice-agent` (M4) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
 | Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS and constraints (no triggers, no business rules in functions). |
 | Claude API | Return text or schema-constrained output when asked. | Be authoritative; execute anything; see data from other businesses. |
-| Google Calendar | Answer free/busy; create the event. | Be treated as the source of business hours, services or durations. |
+| Google Calendar | Answer free/busy on the business's `primary` calendar; create the event with the id the booking key makes; confirm it by id. | Be treated as the source of business hours, services or durations; be sent the customer's contact details or an invitation (no attendees, `sendUpdates=none`). |
 | WhatsApp provider (M2) | Deliver customer messages to the webhook; send replies; report delivery status. | Choose the business (only the channel connection does); be trusted without a valid signature. |
 
 ## 3. Module map: `apps/api`
@@ -79,7 +79,7 @@ through another file. Two contracts of T206 close the rest: `sources-proposals` 
 `proposals/suggest.py` and no other file of `proposals`) and `routers` (a module's `router.py` is imported by
 `aibos_api.app` only).
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
-only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module (since T203 it also holds the turn runner, `core/turns.py`, and the event stream, `core/streams.py`, which the receptionist and the setup interview share). Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
+only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module (since T203 it also holds the turn runner, `core/turns.py`, and the event stream, `core/streams.py`, which the receptionist and the setup interview share; since T303 also the connection credentials scheme, `core/credentials.py`, AES-256-GCM bound to its business, connection and purpose, which `integrations` and later `channels` use, ADR-033). Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |
 |---|---|---|---|
@@ -90,9 +90,9 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, which also records and takes back what the owner said there is none of, and the facts said in the interview, T203), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup session, states, chapters (`sessions.py`, `states.py`, `chapters.py`: `created → sources → discovery → review → ready`; the stored `chapter` agrees with the state; a chapter move is a compare-and-set that carries questions passed (`onboarding.passed`, forward only) and a requirement opened, read back from `audit_events`; the sources step writes `has_sources`); readiness (`status.py`); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, said to the owner's path, inferred to suggestions (ADR-025); answer panels (T225: the catalog's per-requirement `panel`, the model's `Asked.panel` checked by `panels.py`, stored on the reply row, drawn from `question.py`'s `OpenQuestion.panel`; a panel's answer is plain text through the same path) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
-| snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash, never stored (T307). Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read) |
-| integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
-| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301) | identity, audit, snapshots (read), integrations |
+| snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash, never stored (T307). Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read), integrations (read) |
+| integrations | Provider connections and the calendar a turn books in (T303, ADR-033, ADR-034): the `CalendarPort` and its two adapters, the demo calendar and Google (`calendar_port.py`, `demo_calendar.py`, `google_calendar.py` over an injected `httpx` client, `fake_google.py` for every test); the Google OAuth flow and the connection's life, connect, check, disconnect, mark `needs_reconnect` (`google_oauth.py`, `connections.py`, `router.py`); the per-turn `CalendarDirectory` (`calendars.py`), which in the API and in the worker asks, under the caller's own scope, for a `connected` Google connection, else the demo calendar when `CALENDAR_DEMO` is on, else none, and caches nothing across turns. Secrets are sealed with `core/credentials.py` | `integrations`, `integration_credentials` (owner and administrator members and the job principal only), `integration_connect_attempts` (owner and administrator members only) (T303) | identity, audit |
+| tools | Typed tool contracts, validation, execution, idempotency; the booking's own claim on a slot while a calendar that does not refuse overlaps is called (`tools/booking.py`, T303) | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (T301); `booking_claims` (T303: every member reads, an owner, an administrator or the job principal takes and settles) | identity, audit, snapshots (read), integrations |
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`); what she may do, from the pinned configuration, as a fixed-sentence block (`configuration.py`, ADR-030); the four outcomes that need a row (`message_taken`, `handed_off`, `booked`, `lead_captured`) | `conversations`, `conversation_events` (T105, ADR-023); `contacts`, `contact_identities` (T315, `contacts.py`: found by the channel's user id, a phone verified only when the channel sent it, ADR-021 decision 5) | identity, audit, llm, snapshots (read), tools |
 | channels | Messaging providers behind `MessagingPort` (T315, ADR-021 decision 7, ADR-031): the port with its capability metadata, its fake and the signature checks (`port.py`, `fake.py`, `signature.py`); the webhook's one lookup from a provider account to a business (`connections.py`, ADR-032); the public webhook itself (`router.py`: signature, size cap and handshake; `door.py`: the lookup on the API login, then one job-principal transaction per business; `webhook.py`, `store.py`, `updates.py`: store once, statuses forward only, wake one `channels.whatsapp_turn` per contact) the signed-payload builder the simulator and the tests use (`builder.py`), the worker turn (`inbox.py`, `render.py`, `outbox.py`, `turn.py`) and the simulator's local-only adapter (`simulator.py`, on only with `WHATSAPP_SIM=1` and an explicit `APP_ENV=local`) with `ensure_simulated_connection` (the demo salon's connection, made as its owner). The window is `scripts/whatsapp_sim.py` (`make whatsapp-sim`); the eval set (`scripts/whatsapp_evals.py`, `make eval EVAL_ARGS="--set whatsapp"`) plays a customer's batches through `store.py` and `turn.py` on the fake port. `receptionist` never imports it, so the core stays channel-agnostic by contract. Contacts are the receptionist's | `channel_connections`, `channel_messages` (T315) | identity, audit, integrations, receptionist |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
@@ -110,7 +110,7 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 | `StoragePort` | Store original files and derived artifacts (`put` only so far; T206, ADR-026), with the caller's own token | Supabase Storage | `FakeStorage`, in memory, recording the token of each call |
 | `FetchPort` | Read one public web page for an owner-given address: one GET, no redirect followed, 2 MB, 10 s, no proxy or cookie; the guarded adapter checks every address a name resolves to at connect time (T207, ADR-027) | `GuardedFetcher` (httpcore, `core/fetch.py`) | `FakeFetcher`: URL to canned answer, records every request |
 | `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
-| `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
+| `CalendarPort` | Free/busy query, create event, read an event back by id; capability metadata (`provider`, `refuses_overlap`, T303) | Google Calendar on `primary` (T303, ADR-034): free/busy, `events.insert` with the id of the booking key, `sendUpdates=none`, an IANA `timeZone` on every call; 409 is `DUPLICATE_ID`, rate limits back off within ADR-030's bound, `invalid_grant` marks the connection `needs_reconnect`; the demo calendar (`CALENDAR_DEMO=1`, local only) | In-memory calendar with scripted busy times and failures; `fake_google.py`, an httpx transport that plays Google's token, free/busy, insert, get and revoke endpoints with scripted `invalid_grant`, 409, 429, 5xx, timeouts and a partial `scope` (no test reaches Google) |
 | `MessagingPort` (T315, ADR-031) | Send text, up to three reply buttons and a list; verify webhook signatures; capability metadata (limits, 24 h window). A send takes no idempotency key and is never resent after an unknown result (ADR-031 decision 4). Fetching media is out of scope for T315 | Meta's WhatsApp Cloud API, direct (the Graph adapter is T318) | `FakeMessaging`, in memory (scriptable failures); `SimulatorMessaging`, local only (`WHATSAPP_SIM=1` with `APP_ENV=local`, else the API and the worker refuse to start): it posts the Cloud-API send body to the window of `make whatsapp-sim` on 127.0.0.1:8765, which answers with signed status webhooks |
 | `STTPort` (M4) | Speech to text | Chosen by the M4 benchmark (ADR-015) | Canned transcripts |
 | `TTSPort` (M4) | Text to speech | Chosen by the M4 benchmark | Records text, returns silent audio |
@@ -196,7 +196,9 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 **(e) Booking**
 
 0. The tools the model is shown follow the pinned configuration and whether a calendar exists
-   (`tools/chat.py`): booking off or no calendar, no booking tool. `message_only` refuses all three
+   (`tools/chat.py`): booking off or no calendar, no booking tool. Which calendar is asked per turn
+   (`CalendarDirectory`, T303): a connected Google calendar, else the demo one, else none; a connection
+   that needs reconnect, or one a playground operator or viewer may not write to, is no calendar. `message_only` refuses all three
    booking tools outside opening hours, in code, from the turn's clock.
 1. The model requests `check_availability` for a service and date range.
 2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,
@@ -204,7 +206,10 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 3. The customer picks a slot; the model requests `create_booking`. Code makes the idempotency key
    from (conversation, service, start), never the model, and no database transaction is open
    while the calendar is called (steps 4 and 5; ADR-030).
-4. `tools` validates the slot again against snapshot rules and live free/busy.
+4. `tools` validates the slot again against snapshot rules and live free/busy. When the calendar does
+   not refuse an overlap itself (Google), it first takes a short-lived claim on the slot in its own `booking_claims`
+   (the database refuses an overlapping live claim of the same business, so two chats cannot both book
+   it), and releases it when nothing was created or keeps it until its lease runs out (T303).
 5. It calls `CalendarPort` to create the event; on timeout or conflict it records the failure,
    returns no success, and the receptionist offers other times or takes a message. After a timeout
    or an unknown failure the event is read back once by its id: one that is there was confirmed.
@@ -224,6 +229,23 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 4. The channel renders the structured reply (text, reply buttons or a list) and sends it through
    `MessagingPort` (at most once, ADR-031 decision 4), only inside the customer-service window.
 5. Delivery status arrives on the same webhook and is recorded on the outbound message.
+
+**(g) The owner connects a Google Calendar (T303, ADR-033, ADR-034)**
+
+1. An owner or administrator presses "חיבור ל-Google" on "חיבורים". The API stores one attempt per business
+   (the hash of a random `state`, the PKCE verifier sealed with `core/credentials.py`, the user, the locale, an
+   expiry of 10 minutes) and answers Google's authorization address; a server action redirects to it.
+2. Google returns the browser to the web app's `/auth/google-calendar` (`127.0.0.1:3000`, so the session cookie
+   comes along). The route posts `code` and `state` to the API with the user's own token; nothing about them stays
+   in the address bar, a log or a page.
+3. The API finds the attempt in the caller's scope (same user, still owner or administrator, unexpired, unused),
+   marks it used and commits, and only then calls Google (no transaction is open during a Google call). It
+   exchanges the code, refuses unless both calendar scopes were granted and a refresh token came back, seals the
+   refresh token, and writes the connection, its credential and `integration.connected` in one transaction.
+4. Each turn (API and worker) the `CalendarDirectory` reads the connection under its own principal; a writer's
+   process opens the token in memory and refreshes its own access token. `invalid_grant` marks the connection
+   `needs_reconnect` (the card says so, the next turn books nothing, the publish gate `calendar` fails while
+   booking is on). "ניתוק" deletes the connection and its secret, then asks Google to revoke, best effort.
 
 ## 6. Invariants
 
