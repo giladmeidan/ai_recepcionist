@@ -85,7 +85,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 |---|---|---|---|
 | identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
-| llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
+| llm | Runs `LLMPort` calls; logs every call; prompt versions; `spent_since` (T230) sums a business's recent spend by purpose for a caller's cap, in the caller's RLS session | `llm_calls` | (none) |
 | brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected`. The vertical's requirement catalog (`catalog.py`, loading `packages/domain-schemas/salon-template.json`) and `coverage.py`, pure and never stored: readiness, what is missing, the next question's candidates (ADR-025). `nones.py` reads what the owner said there is none of | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `brain_nones`, what the owner said there is none of (T203, outside the snapshot, written only through `proposals/owner.py`, ADR-025); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
 | proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, which also records and takes back what the owner said there is none of, and the facts said in the interview, T203), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
@@ -123,7 +123,9 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 1. Owner sends a message with a `message_key`; the web app posts it to `onboarding` with the user's JWT.
    The message is stored as the claim of a turn in one short transaction under the interview's lock (a
    retried key returns the stored turn; a second send while one runs is 409 `turn_in_progress`).
-2. A task the app holds (90 s) reads the Brain, the nones and the last question, then calls `llm`
+2. A task the app holds (90 s) reads the Brain, the nones and the last question, and checks the business's
+   interview spend of the last 24 hours against its cap (`llm.spent_since`; at the cap the turn ends
+   `turn_failed` `budget_exhausted` with no model call, T230), then calls `llm`
    (`interview-extract`, schema-constrained) with no transaction open. The owner's text and the Brain's
    values are delimited data.
 3. Code decides (`onboarding/said.py`): a fact whose quote is found verbatim in this message is said; one

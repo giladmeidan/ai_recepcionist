@@ -118,6 +118,11 @@ class Settings(BaseSettings):
     # burst of messages is one turn. Read by the worker.
     whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
+    # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
+    # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
+    # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
+    # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
+    setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
     # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
     # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
     # this machine". A value that does not parse stops the settings from loading.

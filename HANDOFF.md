@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-12 (T303 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-12 (T230 merged).
 
 ## Where we are
 
@@ -17,14 +17,10 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - **T301 (#130), merged 2026-12-11: book in the playground.** "הגדרות מזכירה" sets booking, leads, upselling, outside hours and
   typed handoff rules (one sticky Save); "שיחת ניסיון" offers the demo calendar's free slots as choices, reads back, books only after
   a yes (code refuses `create_booking` unless her last reply named the time), says "booked" only after the calendar confirmed, and
-  takes a lead when nothing suits. Prompt `receptionist-v7`, snapshot schema v2, ADR-030, guide `docs/runbooks/book-in-playground.md`.
-  Try it: `make demo`, `make start`, publish, then the playground ("אפשר תספורת אישה ביום שלישי?").
-- **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim`: type Hebrew as a
-  customer of the demo salon, see her replies as WhatsApp shows them (text, buttons, a list), book from a list; `/dup`, `/swap`,
-  `/burst`, `/voice`, `/late` show one reply per burst, a fixed line for non-text, nothing after 24 h. Real path: signed webhook,
-  stored once, worker turn after a 3 s quiet gap, send at most once; 1.00 USD a day per business. ADR-031, ADR-032, guide
-  `docs/runbooks/whatsapp-simulator.md`. Evidence: WhatsApp eval on Haiku 51/51 (safety 3/3, booking 6/6), verifier 13/13 (14 by
-  the eval), live transcript `tasks/evidence/T315/`. Paid ≈ $0.10 (Haiku).
+  takes a lead when nothing suits. `receptionist-v7`, ADR-030, guide `docs/runbooks/book-in-playground.md` (`make demo`, `make start`).
+- **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim` (`/dup`, `/burst`,
+  `/voice`, `/late`); signed webhook, worker turn after a 3 s quiet gap, send at most once; 1.00 USD a day per business. ADR-031,
+  ADR-032, guide `docs/runbooks/whatsapp-simulator.md`; WhatsApp eval 51/51 on Haiku.
 - **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by gates (document, critical facts, an open critical
   conflict, a handoff with no "when", and T303's `calendar`); the changes against the live version in owner words; only the
   draft the owner saw is published (409 `draft_changed`); history and restore. Try it: `make start`, "פרסום" in the sidebar.
@@ -33,10 +29,14 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   administrator only) and the WhatsApp worker land in Google; a claim row stops double booking; an expired connection says
   "צריך חיבור מחדש" and she takes a message; "בדיקת חיבור", "ניתוק"; the token sealed (ADR-033, key made by `make up`), ADR-034.
   Guide `docs/runbooks/connect-google-calendar.md`. Verifier 15/15 (fake Google, 0 USD). Run `make up`, then restart `make start`.
+- **T230 (#134), merged 2026-12-12: setup spend cap.** The setup interview stops at 0.50 USD a day per business (rolling 24 h,
+  `SETUP_DAILY_CAP_USD`): the approved Hebrew line, no model call, nothing written. Guide `docs/runbooks/setup-agent.md`.
 
 ## In flight
 
-- Nothing building. T303's criterion 16 waits for the owner: connect the real Google test account from `make start` and
+- **T229 building** (own session and worktree): the setup agent's conversation benchmark, Haiku baseline of today's agent;
+  a Sonnet/Opus comparison runs only on the owner's yes with a measured estimate. Setup Agent v2 audit: `docs/plan/setup-agent-v2-audit.md`.
+- T303's criterion 16 waits for the owner: connect the real Google test account from `make start` and
   follow the runbook's steps (board, "Waiting on the owner"). The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
   haircut 85, reply length detailed, upselling on); live is v23. Undo them on "מוח עסקי" before `make demo-versions`.
 - `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.

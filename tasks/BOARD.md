@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** nothing. T303 merged 2026-12-12 (pull request #133; its criterion 16, the owner's real Google connect, waits for the owner); next T306, then T309; T318 once the Meta app exists.
+**In progress:** T229 (setup agent conversation benchmark, Setup Agent v2's first step: `docs/plan/setup-agent-v2-audit.md`). T230 merged 2026-12-12 (#134). Phase 3 next: T306, then T309; T318 once the Meta app exists.
 
 ## Waiting on the owner
 
@@ -66,6 +66,9 @@ migration slot from a phase task without the owner's word.
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
 | T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
+| T229 | `make eval EVAL_ARGS="--set conversation"`: a Haiku baseline of today's setup agent in multi-turn Hebrew conversations (memory, owner questions, follow-ups, multi-fact, topic change, redundant questions, naturalness), each failure labelled model vs architecture/prompt; a costed Sonnet/Opus comparison, run only on the owner's yes | full | `ai` `paid` | — | `packages/eval-datasets`, `scripts`, `Makefile`, `apps/api` (llm prices), `tests`, `docs/plan` | building |
+
+Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark) and T230 (spend cap) beside Phase 3; T4–T9 of the audit are planned only after the owner sees T229's results, each re-checked against the code first.
 
 Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one
 after another (each writes a migration and builds on the screen before it). T226 is the receptionist-settings upgrade's
@@ -188,3 +191,4 @@ How each task went is in its task file and pull request.
 | T307 | "פרסום": publish is blocked by four gates (a document, critical facts, an open critical conflict, a handoff with no "when"), shows what changed against the live version in owner words, publishes only the draft the owner saw (`draft_changed`), history and restore; "מוח עסקי" links to it | 2026-12-11, pull request #129 |
 | T315 | A customer on WhatsApp, simulated on the laptop: `make whatsapp-sim` plays a customer through the real path (signed webhook, stored once, worker turn after a 3 s quiet gap, rendered send at most once): text, reply buttons, a list, booking from a list with the verified phone; duplicates, out-of-order and bursts get one reply, a voice note or image one fixed line, nothing outside the 24 h window, 1.00 USD a day per business on WhatsApp turns; `channels` module, ADR-031, ADR-032, WhatsApp eval set (17 cases) | 2026-12-12, pull request #132 |
 | T303 | Connect Google Calendar on "חיבורים" (OAuth through the web, state + PKCE, fixed redirect `127.0.0.1:3000/auth/google-calendar`): the card shows the account, what she can do, "בדיקת חיבור" and "ניתוק"; bookings from the playground (owner and administrator only) and the WhatsApp worker land in Google (free/busy, insert with the booking key's id, read back on retry), a database claim stops two chats double-booking; an expired or revoked connection says "צריך חיבור מחדש" and she takes a message; the `calendar` publish gate; the refresh token sealed with AES-256-GCM bound to its row, the key made by `make up`; four tables, ADR-033, ADR-034; CI on a fake Google | 2026-12-12, pull request #133 |
+| T230 | The setup interview stops at 0.50 USD a day per business (rolling 24 h, `SETUP_DAILY_CAP_USD`): the next message gets the approved Hebrew line, no model call, nothing written, the message kept; checked on the server at each turn's start, turns of one business serialised, failed and re-sent turns counted, read through `llm.spent_since` | 2026-12-12, pull request #134 |
