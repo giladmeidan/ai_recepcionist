@@ -6,11 +6,13 @@
 -- files (tests/integration/test_job_role.py) leave it out.
 --
 -- The grants (the owner's Q4 of 2026-12-11 accepts them under ADR-018/020's residual until T043):
---   - `integrations`: SELECT; UPDATE of `status`, `last_checked_at`, `last_check_code` and
---     `updated_at` only (column grants), so a job can mark a connection and nothing else of it.
+--   - `integrations`: SELECT; UPDATE of `status` and `updated_at` only (column grants), so a job
+--     can mark a connection `needs_reconnect` and nothing else of it (the last check is the
+--     owner's "בדיקת חיבור", never the worker's).
 --   - `integration_credentials`: SELECT only (the worker opens the refresh token; it never
 --     writes or deletes one).
---   - `booking_claims`: SELECT, INSERT, and UPDATE of `outcome`, `settled_at` and
+--   - `booking_claims`: SELECT; INSERT of `business_id`, `booking_key`, `starts_at` and
+--     `ends_at` only (the lease from its default); UPDATE of `outcome`, `settled_at` and
 --     `lease_ends_at` only (settle a claim; never DELETE).
 --   - `integration_connect_attempts`: nothing (connecting is a person's act in the web app).
 -- Every policy is the one shape of ADR-020 decision 2. Residual until T043: code on an `aibos_api`
@@ -41,7 +43,7 @@ create policy booking_claims_update_job on public.booking_claims
 
 grant select on public.integrations, public.integration_credentials, public.booking_claims
   to aibos_job;
-grant update (status, last_checked_at, last_check_code, updated_at)
-  on public.integrations to aibos_job;
-grant insert on public.booking_claims to aibos_job;
+grant update (status, updated_at) on public.integrations to aibos_job;
+grant insert (business_id, booking_key, starts_at, ends_at) on public.booking_claims
+  to aibos_job;
 grant update (outcome, settled_at, lease_ends_at) on public.booking_claims to aibos_job;

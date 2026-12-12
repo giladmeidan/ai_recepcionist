@@ -55,9 +55,15 @@
 --
 -- 6. WHO WRITES WHAT (`authenticated`). The role check of owner or administrator is in the
 --    policies (pinned in the self-check's `PINNED_POLICIES`): `integrations` insert, update and
---    delete; all four on the credentials and the attempts. The claims keep the membership shape
---    (the booking tool runs in the chat's session; the service decides who may book, ADR-030 S3),
---    with no DELETE.
+--    delete (an insert names its caller as `connected_by`); all four on the credentials and the
+--    attempts; insert and update of the claims. Every member reads the claims (no secret in
+--    them), but only an owner or an administrator takes or settles one: they are the only
+--    members whose playground turn books into a calendar that needs a claim (ADR-034 decision
+--    11), and a viewer who could write claims could release a live one or plant enough to make
+--    every booking `slot_taken` (T303 review S1). No DELETE. Column grants: an insert names
+--    `business_id`, `booking_key`, `starts_at` and `ends_at` only (the id, `created_at` and the
+--    lease come from their defaults, so nobody chooses a lease), and an update sets `outcome`,
+--    `settled_at` and `lease_ends_at` only (settling; the slot and the key never move).
 --
 -- `btree_gist` is created in `extensions` (Supabase's place for extensions; its objects belong to
 -- `supabase_admin`, so no function of ours appears). `create schema if not exists extensions`
@@ -227,7 +233,8 @@ create policy integrations_select on public.integrations
 create policy integrations_insert on public.integrations
   for insert to authenticated
   with check (
-    business_id in (
+    connected_by = (select auth.uid())
+    and business_id in (
       select m.business_id from public.business_members m
       where m.user_id = (select auth.uid())
         and m.role in ('owner', 'administrator')
@@ -351,7 +358,8 @@ create policy integration_connect_attempts_delete on public.integration_connect_
     )
   );
 
--- Decision 4: the claims, any member, settled by UPDATE (no DELETE).
+-- Decision 4 and 6: every member reads the claims; an owner or an administrator takes and
+-- settles one (no DELETE).
 create policy booking_claims_select on public.booking_claims
   for select to authenticated
   using (
@@ -366,6 +374,7 @@ create policy booking_claims_insert on public.booking_claims
     business_id in (
       select m.business_id from public.business_members m
       where m.user_id = (select auth.uid())
+        and m.role in ('owner', 'administrator')
     )
   );
 create policy booking_claims_update on public.booking_claims
@@ -374,19 +383,24 @@ create policy booking_claims_update on public.booking_claims
     business_id in (
       select m.business_id from public.business_members m
       where m.user_id = (select auth.uid())
+        and m.role in ('owner', 'administrator')
     )
   )
   with check (
     business_id in (
       select m.business_id from public.business_members m
       where m.user_id = (select auth.uid())
+        and m.role in ('owner', 'administrator')
     )
   );
 
 grant select, insert, update, delete on public.integrations to authenticated;
 grant select, insert, update, delete on public.integration_credentials to authenticated;
 grant select, insert, update, delete on public.integration_connect_attempts to authenticated;
-grant select, insert, update on public.booking_claims to authenticated;
+grant select on public.booking_claims to authenticated;
+grant insert (business_id, booking_key, starts_at, ends_at) on public.booking_claims
+  to authenticated;
+grant update (outcome, settled_at, lease_ends_at) on public.booking_claims to authenticated;
 
 comment on table public.integrations is
   'A business''s connection to an external provider (T303, ADR-034): Google Calendar, its status, granted scopes, capabilities, the connected address, who connected it and the last check. No secret: the sealed token is in integration_credentials.';

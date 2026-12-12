@@ -164,6 +164,9 @@ class IsolationEntry:
       one more row into `business` that names `id` (`n` is 0 or 1 and keeps any other
       unique column apart). None for a table with no `id`. The matrix uses it to show
       that an id which exists in another business gets the same answer as a random one.
+    - `key_updatable`: False where UPDATE is granted on some columns only and the key is
+      not one (T303's claims): moving a row to another business is refused by the
+      privilege, before any policy.
     """
 
     table: str
@@ -175,6 +178,7 @@ class IsolationEntry:
     absent_on: frozenset[str] = field(default_factory=frozenset)
     grants: frozenset[str] = frozenset({"SELECT", "INSERT"})
     id_insert: Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None = None
+    key_updatable: bool = True
 
 
 def forge_business(
@@ -1073,15 +1077,11 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "'create_booking:seed', '2027-03-02 08:00+00', '2027-03-02 08:30+00', "
             "'kept', now())"
         ),
-        id_insert=with_id(
-            "insert into public.booking_claims (business_id, id, booking_key, "
-            "starts_at, ends_at, outcome, settled_at) values (:business, :id, "
-            "'create_booking:k{n}', '2027-03-1{n} 08:00+00', '2027-03-1{n} 08:30+00', "
-            "'kept', now())"
-        ),
+        # No `id_insert`: a user names four columns only (T303 review S1), not the id.
         # `settled_at`: a moved `created_at` would break the lease's 60-second check.
         touch="settled_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
         absent_on=frozenset({"real"}),
     ),
     # T201: the suggestions and the owner's changes. UPDATE but never DELETE.

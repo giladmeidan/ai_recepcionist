@@ -152,11 +152,13 @@ LLM_CALL_INSERT_COLUMNS = (
 
 
 class ColumnGrant(NamedTuple):
-    """T4r for one table: the exact column-level INSERT set of `authenticated`, and the
-    columns the server makes, which it never holds."""
+    """T4r for one table: the exact column-level INSERT set of `authenticated`, the
+    columns the server makes, which it never holds, and the exact column-level UPDATE
+    set (T303: settling a booking claim; empty for every other table)."""
 
     insert: tuple[str, ...]
     server_made: tuple[str, ...]
+    update: tuple[str, ...] = ()
 
 
 # The only tables that may have column grants. A literal, so a new one is a reviewed
@@ -168,6 +170,14 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         AUDIT_INSERT_COLUMNS, ("id", "actor_user_id", "created_at")
     ),
     "public.llm_calls": ColumnGrant(LLM_CALL_INSERT_COLUMNS, ("id", "created_at")),
+    # T303 review S1: a claim names its slot and key; its id, `created_at` (the lease's
+    # start), the lease and the outcome are the server's on insert; settling sets the
+    # outcome and may end the lease, and nothing else of it moves.
+    "public.booking_claims": ColumnGrant(
+        ("booking_key", "business_id", "ends_at", "starts_at"),
+        ("id", "created_at", "lease_ends_at", "outcome", "settled_at"),
+        ("lease_ends_at", "outcome", "settled_at"),
+    ),
 }
 # T101: tables whose rows never change. `authenticated` holds no UPDATE and no DELETE on
 # them and no policy for either exists (T4a, T5a). A table joins this set on purpose.
@@ -205,6 +215,10 @@ ADMIN_MEMBERSHIP = (
     "'administrator'::text])))))"
 )
 ADMIN_SELF = f"((user_id = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+# T303 review N1: a connection an owner or an administrator inserts names them.
+ADMIN_CONNECTED_BY = (
+    f"((connected_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+)
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
 # policy of the same clauses re-created `for all` is a finding. Only the policies of
@@ -260,7 +274,7 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             (
                 "public.integrations",
                 {
-                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "insert": ("a", None, ADMIN_CONNECTED_BY),
                     "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
                     "delete": ("d", ADMIN_MEMBERSHIP, None),
                 },
@@ -281,6 +295,15 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                     "insert": ("a", None, ADMIN_SELF),
                     "update": ("w", ADMIN_MEMBERSHIP, ADMIN_SELF),
                     "delete": ("d", ADMIN_MEMBERSHIP, None),
+                },
+            ),
+            # T303 review S1: every member reads the claims (membership shape), but
+            # only an owner or an administrator takes or settles one.
+            (
+                "public.booking_claims",
+                {
+                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
                 },
             ),
         )
@@ -310,6 +333,10 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             "public.integration_connect_attempts",
         )
     },
+    # The claims: select, insert and update, no DELETE.
+    "public.booking_claims": frozenset(
+        {"booking_claims_select", "booking_claims_insert", "booking_claims_update"}
+    ),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
 CHANGING_POLICY_COMMANDS = ("w", "d", "*")
@@ -442,13 +469,13 @@ JOB_GRANTS_T315: dict[str, tuple[str, ...]] = {
     "public.llm_calls": ("SELECT",),
 }
 # T303 (owner, 2026-12-11, question 4; ADR-034 decision 9): the worker books in Google.
-# It reads the connection and its sealed token, takes a booking claim, and (in
-# `JOB_COLUMN_GRANTS`) marks the connection and settles a claim. Nothing on the connect
+# It reads the connection and its sealed token, and (in `JOB_COLUMN_GRANTS`) marks the
+# connection, takes a booking claim and settles it. Nothing on the connect
 # attempts, no DELETE anywhere. Required only where `job["integrations"]`.
 JOB_GRANTS_T303: dict[str, tuple[str, ...]] = {
     "public.integrations": ("SELECT",),
     "public.integration_credentials": ("SELECT",),
-    "public.booking_claims": ("INSERT", "SELECT"),
+    "public.booking_claims": ("SELECT",),
 }
 _JOB_GRANT_SETS = (JOB_GRANTS_T206, JOB_GRANTS_T315, JOB_GRANTS_T303)
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
@@ -522,11 +549,13 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "public.contacts": {"UPDATE": ("phone", "phone_verified")},
     # T303 (owner, 2026-12-11, question 4): a job marks a connection `needs_reconnect`
-    # (and its last check), and settles a booking claim. Nothing else of either row.
-    "public.integrations": {
-        "UPDATE": ("last_check_code", "last_checked_at", "status", "updated_at")
+    # (review S3: not its last check, which is the owner's), takes a claim naming four
+    # columns (the lease is the default's) and settles it. Nothing else of either row.
+    "public.integrations": {"UPDATE": ("status", "updated_at")},
+    "public.booking_claims": {
+        "INSERT": ("booking_key", "business_id", "ends_at", "starts_at"),
+        "UPDATE": ("lease_ends_at", "outcome", "settled_at"),
     },
-    "public.booking_claims": {"UPDATE": ("lease_ends_at", "outcome", "settled_at")},
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -535,7 +564,11 @@ T315_COLUMN_KEYS = frozenset(
 )
 # The same for T303's (required only where `job["integrations"]`).
 T303_COLUMN_KEYS = frozenset(
-    {("public.integrations", "UPDATE"), ("public.booking_claims", "UPDATE")}
+    {
+        ("public.integrations", "UPDATE"),
+        ("public.booking_claims", "INSERT"),
+        ("public.booking_claims", "UPDATE"),
+    }
 )
 # What T207's migration added to the list above: required only on a database that has
 # `knowledge_sources.address` (`job["websites"]`), allowed on every one.
@@ -1002,7 +1035,11 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
     ]
     entries = [e for e in rel["column_acl"] if e[1] != OWNER and e[1] != rel["owner"]]
     for column, grantee, privilege, grantable in entries:
-        if (grantee, privilege) != ("authenticated", "INSERT"):
+        if (grantee, privilege) == ("authenticated", "UPDATE") and column in (
+            grant.update
+        ):
+            pass
+        elif (grantee, privilege) != ("authenticated", "INSERT"):
             found.append(
                 f"{name}: {grantee} holds {privilege} on column {column} [T4r]"
             )
@@ -1025,6 +1062,16 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
         found.append(
             f"{name}: authenticated's column-level INSERT set drifted: {inserted}, "
             f"expected {sorted(grant.insert)} [T4r]"
+        )
+    updated = sorted(
+        column
+        for column, grantee, privilege, _ in entries
+        if (grantee, privilege) == ("authenticated", "UPDATE")
+    )
+    if grant.update and updated != sorted(grant.update):
+        found.append(
+            f"{name}: authenticated's column-level UPDATE set drifted: {updated}, "
+            f"expected {sorted(grant.update)} [T4r]"
         )
     return found
 

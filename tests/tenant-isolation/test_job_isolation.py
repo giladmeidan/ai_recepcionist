@@ -1143,9 +1143,10 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
     """Each grant of T303 in its granted branch: the job for A reads A's connection and
-    secret, marks A's connection (four columns only), takes and settles A's claims
-    (three columns only); B's rows match nothing, B's business is refused by `with
-    check`, nothing is deleted, and a connect attempt is never reachable."""
+    secret, marks A's connection (two columns only), takes A's claims (four columns)
+    and settles them (three columns only); B's rows match nothing, B's business is
+    refused by `with check`, nothing is deleted, and a connect attempt is never
+    reachable."""
     if not integrations_applied(target):
         pytest.skip(f"T303's tables are not on the {target.name} ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
@@ -1188,10 +1189,9 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
             [],
             "42501",
         )
-        # Marking the connection: its four columns, A's row only.
+        # Marking the connection: its two columns, A's row only.
         mark = (
             "update public.integrations set status = 'needs_reconnect', "
-            "last_checked_at = now(), last_check_code = 'invalid_grant', "
             "updated_at = now() where business_id = %(id)s returning business_id"
         )
         assert job(mark, id=a) == ([(a,)], None)
@@ -1206,6 +1206,9 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
             "connected_by",
             "connected_at",
             "created_at",
+            # Review S3: the last check is the owner's "בדיקת חיבור", never the job's.
+            "last_checked_at",
+            "last_check_code",
         ):
             assert job(f"update public.integrations set {column} = {column}") == (
                 [],
@@ -1214,6 +1217,17 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
         # The claims: A takes one; one naming B is refused by `with check`.
         assert job(CLAIM_FOR, business=a) == ([], None)
         assert job(CLAIM_FOR, business=b) == ([], "42501")
+        # Four columns only: a job names no lease, no id and no outcome (review S1).
+        for column, value in (
+            ("lease_ends_at", "now() + interval '50 seconds'"),
+            ("created_at", "now()"),
+            ("id", "gen_random_uuid()"),
+            ("outcome", "null"),
+        ):
+            named = CLAIM_FOR.replace("ends_at)", f"ends_at, {column})").replace(
+                "'2027-03-04 08:30+00')", f"'2027-03-04 08:30+00', {value})"
+            )
+            assert job(named, business=a) == ([], "42501"), column
         assert job("delete from public.booking_claims") == ([], "42501")
         settle = (
             "update public.booking_claims set outcome = 'released', "

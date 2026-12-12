@@ -111,6 +111,8 @@ class Entry(Protocol):
     @property
     def grants(self) -> frozenset[str]: ...
     @property
+    def key_updatable(self) -> bool: ...
+    @property
     def id_insert(
         self,
     ) -> Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None: ...
@@ -517,7 +519,12 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
             moved = await trial(factory, user_b.id, move, **params)
             assert moved.sqlstate == "42501", label
             assert moved.message is not None, label
-            assert "row-level security" in moved.message, (label, moved.message)
+            # A table whose UPDATE is granted on some columns only, `business_id` not
+            # among them, refuses the move before any policy (T303 review S1).
+            refusal = (
+                "row-level security" if entry.key_updatable else "permission denied"
+            )
+            assert refusal in moved.message, (label, moved.message)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
     # The controls: each user's own row can be updated, so the 0 and the 42501 above
     # are the policy's, not a table nobody can write.
@@ -893,8 +900,90 @@ async def test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_writ
     ] == before
 
 
+# T303 review S1: a booking claim holds a slot for every chat of the business. A viewer
+# or an operator who could write claims could release a live one (two bookings for one
+# slot) or plant enough to make every booking `slot_taken`. Only an owner or an
+# administrator takes or settles one (they alone book into Google from the playground),
+# and even they name four columns on insert (the lease is the default's) and three on
+# update.
+LIVE_CLAIM = (
+    "insert into public.booking_claims (business_id, booking_key, starts_at, ends_at) "
+    "values (:id, 'create_booking:' || gen_random_uuid(), '2027-03-05 08:00+00', "
+    "'2027-03-05 08:30+00')"
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.booking_claims') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T303's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T303's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.booking_claims (business_id, booking_key, starts_at, "
+        f"ends_at) values ('{business_a}', 'create_booking:live', "
+        "'2027-03-02 08:00+00', '2027-03-02 08:30+00'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    before = target.sql(
+        "select md5(t::text) from public.booking_claims t "
+        f"where business_id = '{business_a}'"
+    )
+    # The control, in a rolled-back trial: the owner takes and settles one.
+    assert await trial(factory, user_a.id, LIVE_CLAIM, id=business_a) == (
+        None,
+        None,
+        1,
+    )
+    settle = (
+        "update public.booking_claims set outcome = 'released', settled_at = now(), "
+        "lease_ends_at = created_at where business_id = :id"
+    )
+    assert await trial(factory, user_a.id, settle, id=business_a) == (None, None, 1)
+    # B reads it (a member), and can neither take one nor settle A's live one.
+    assert await read_ids(
+        factory,
+        user_b.id,
+        "select business_id from public.booking_claims where business_id = :id",
+        id=business_a,
+    ) == [business_a]
+    refused = await trial(factory, user_b.id, LIVE_CLAIM, id=business_a)
+    assert refused.sqlstate == "42501"
+    assert refused.message is not None and "row-level security" in refused.message
+    assert await trial(factory, user_b.id, settle, id=business_a) == (None, None, 0)
+    # Even the owner names no lease, no id and no outcome on insert, and moves no slot.
+    for column, value in (
+        ("lease_ends_at", "now() + interval '50 seconds'"),
+        ("created_at", "now()"),
+        ("id", "gen_random_uuid()"),
+        ("outcome", "null"),
+    ):
+        sql = LIVE_CLAIM.replace("ends_at)", f"ends_at, {column})").replace(
+            "'2027-03-05 08:30+00')", f"'2027-03-05 08:30+00', {value})"
+        )
+        assert (await trial(factory, user_a.id, sql, id=business_a)).sqlstate == (
+            "42501"
+        ), column
+    for column in ("starts_at", "ends_at", "booking_key", "business_id", "created_at"):
+        moved = f"update public.booking_claims set {column} = {column}"
+        assert (await trial(factory, user_a.id, moved)).sqlstate == "42501", column
+    assert (
+        target.sql(
+            "select md5(t::text) from public.booking_claims t "
+            f"where business_id = '{business_a}'"
+        )
+        == before
+    )
+
+
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
