@@ -734,7 +734,7 @@ Fallback codes are free text of the form `^[a-z][a-z0-9_]{0,63}$` in the table (
 
 ### 10.3 The flag flipped in the middle of a session, and rollback
 
-The flag is read once when the turn is claimed (`onboarding/router.py:269`, where the cap is read today) and passed down: a turn in flight finishes on the path it began, the next claim reads the flag again. Both paths use the same tables; each reads the other's rows:
+The flag is read once when the turn is claimed (`onboarding/router.py:270`, where the cap is read today) and passed down: a turn in flight finishes on the path it began, the next claim reads the flag again. Both paths use the same tables; each reads the other's rows:
 
 | v1 reads what v2 wrote | Result |
 |---|---|

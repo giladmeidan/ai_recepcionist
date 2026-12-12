@@ -279,6 +279,49 @@ Fixed in 354ab1fa: C1, S1, S2, C2 (§6.3 rewritten: code picks the target, code 
 
 ## Verification — written by `verifier`
 
+Commit `a43fca8b`, PR #136. Docs only, no code run, no model call, no `make verify`. Scripts in the session scratchpad (not committed).
+
+1. **Criterion 1, grounded: PASS with 1 off-by-one.**
+   - Extracted 356 `path` and `path:line` references from the design and ADR-035; 323 resolve (module-relative `onboarding/` etc. under `apps/api/src/aibos_api/modules/`, `core/` under `apps/api/src/aibos_api/`, bare basenames by `git ls-files` suffix). 0 `file:line` points past the end of its file.
+   - 33 do not exist, all expected as `new`: `onboarding/{agent,agent_tools,confirm,reply}.py`, `sources/search.py`, tests `test_{always_check,conversation_scripts,engine_has_no_salon_words,said_grounded,v2_engine_with_a_toy_catalog,confirm*,interview_v2*}.py`, `tests/e2e/setup-v2.spec.ts`, `interview.v2.{he.yaml,baseline.json,thresholds.json}`, `conversation.v2.{he.yaml,baseline.json}`, `asks.he.yaml`, `scripts/eval_asks.py`. Each is marked new or a build row's file (e.g. design :123 "`onboarding/agent.py` | new", :169 "new, built last", :795 "The new files", :400 the rule that the engine files carry no salon words). The one external path, `setup-agent-v2-claude-code-plan.md` (design :7), is declared "outside the repo".
+   - Read 45 `file:line` references over §2 (5), §3 (5), §4 (5), §6 (5), §8 (5), §9 (5), §10 (5), §12 (5), §13 (5). All show what the text claims, for example `interview.py:366 async def _write`, `said.py:495 def claims_a_record`, `review.py:430 async def approve`, `turns.py:34 MAX_RUNNING_TURNS = 20`, `messages.py:455 begin_turn`, `messages.py:53 STALE_TURN_SECONDS = 120.0`, `loop.py:106 MAX_TOOL_CALLS_PER_REPLY = 3`, `prompts.py:58 EXTRACT_MAX_TOKENS = 6000`, `bounds.py:31 INPUT_OVERHEAD_TOKENS = 1_024`, `spend.py:35 spent_since`, `knowledge_sources.sql:170 create policy knowledge_sources_select`, `setup-screen.tsx:894 {asking && question === null && idle && (`, `catalog.py:85 class Check`, `service.py:142 TABLES`.
+   - One imprecise reference: design §10 (line 737) cites `onboarding/router.py:269` for "where the cap is read today". Line 269 is `else:`, the cap read is line 270. Harmless, off by one.
+2. **Criteria 2 to 14: PASS.**
+   - 2: the §3 component table (3.1 to 3.4) has `reuse unchanged` / `extend` / `new` per file, with a reason for `new` (e.g. :123, :120).
+   - 3: D1 to D7 in §4.1 to §4.7. Marked confirmed (D1, D2, D3, D4, D7) and changed (D5). D6 is headed "Owner decision O1; both answers specified" with a two-column table, so it carries no confirmed, changed or rejected word. This is by design (it is O1) but is not literally one of the three marks. Nothing is rejected.
+   - 4: §6.1 has one row per owner item (verbatim, provenance, suggestions, undo, `brain_nones`, RLS, idempotent turns, lock, safe persistence). §6.2 says recent turns, open items, tool results and excerpts are never evidence. §6.3 is rule C with the unhappy paths. `thursday-early`, `same-as-women-minus-50` and `friday-like-thursday` are handled "by confirmation and never by the digits rule" (:506-509).
+   - 5: all 17 failed check ids read from `conversation.baseline.json` (`passed < of`) are present in §7: `missing from §7: []`. §7.3 maps unanswered re-ask (b) to V2 and naturalness to V1 to V3. `deposit-amount-asked` is §7.2, OD-9.
+   - 6 to 10: §8 read tools (8.1 to 8.5), §9 limits and cost (9.1 to 9.5, with arithmetic), §10 persistence and rollback, §11 eval plan, §12 contracts and web files.
+   - 9: all 55 `interview.he.yaml` ids (55 unique ids) are in §11: `missing from §11: []`. §11.5 to 11.8 cover baselines, `--set all`, larger models and per-run estimates.
+   - 11: §13 paper test (13.1 to 13.3). 12: §14 has six conversations, A to F, all marked drafts for O4. They cover an earlier-turn reference and hedge (A), an owner question and "not known yet" (B), a decline (C), a deferral and return (D), a correction, a confirmation and thanks (E), and a source value with a "yes" that approves nothing (F).
+   - 13: ADR-035 has Decision, "ADR-007's trigger, tested" (not met, LangGraph not adopted), Alternatives (LangGraph, loop from day one and others), Revisit when. ADR-007, 009, 010, 024 and 025 carry amendment notes. Non-goals (12 lines) are in design §15 at :1067, not in the ADR file. The criterion text reads as either place; flagged for the orchestrator.
+   - 14: §16.1 rows V1 to V7 each have track (full), tags, depends, touches, status. §16.2 gives migration, paid runs with estimates, targets, owner decisions and BEFORE_PILOT per row. Migrations are one at a time (:1118). The "owner can try" and "waits for owner" flags are present.
+   - O1 and O4 are listed in §16.3 with defaults ("No: the gate stays", "builder's drafts, marked as drafts") and are not decided.
+3. **Criterion 15, docs only: PASS.**
+```
+$ git diff --stat origin/main | tail -6
+ docs/decisions/ADR-035-setup-agent-v2-plain-code-no-framework.md |  94 ++
+ docs/decisions/README.md                           |    1 +
+ docs/plan/setup-agent-v2-design.md                 | 1151 ++++++++++++++++++++
+ tasks/BOARD.md                                     |    3 +-
+ tasks/T231-setup-agent-v2-design.md                |  288 +++++
+ tasks/evidence/T231/owner-request-2026-12-12.md    |   77 ++
+ 11 files changed, 1623 insertions(+), 1 deletion(-)
+$ git diff --name-only origin/main | sh scripts/docs-only.sh; echo $?
+0
+$ git diff origin/main --name-only | grep -vE '^(docs/plan|docs/decisions|tasks)/'
+(nothing; grep exit 1)
+$ gh pr checks 136
+GitGuardian Security Checks pass | gate (checks) pass | gate (integration-rest) pass | gate (integration-timeouts) pass | gate (integration-worker) pass | gate (isolation-e2e) pass | verify pass
+```
+   No file under `apps/`, `supabase/` or `packages/` changed. This covers 8 ADR files (007, 009, 010, 024, 025, 035 and the README) plus 2 plan files and 3 task files.
+4. **Owner requirement 1, safety architecture unchanged: PASS.**
+   - `said.plan` (`said.py:364`): design says "does not change its signature or body, and passes it `turn.text`, never a window" (:414); §3 table marks `plan`, `is_verbatim`, `is_hedged`, `digits_shown`, `takes_the_none_back` "reuse unchanged" (:118); §6.3 element 10 and :506 say `said.plan`, `digits_shown` and `structured_digits_shown` are not touched.
+   - `owner.say_facts` and `say_none`: "reuse unchanged" (:153). `review.approve` (`review.py:430`): "reuse unchanged", no `via` parameter added (:155), and `confirm.apply` calls it with no edit and no settle. `messages.begin_turn`: "unchanged" (:74, :126). RLS: no migration by default; every new read takes the caller's session (§6.1), and OD-2, OD-3, OD-4 are the only paths to a migration.
+   - Grep for loosening: every `digit` or `verbatim` hit says kept or "The digits rule is not relaxed" (:65, :506). No hit loosens it. New code is additive (`said.grounded`, `set_aside`, `confirm.py`).
+
+Result: 15 criteria passed, 0 failed, 0 unverified. Not met definition-of-done: none for a docs task (no code, no tests, no UI). Notes for the orchestrator: (a) D6 has no confirmed, changed or rejected word, (b) non-goals live in the design §15 and not in the ADR file, (c) `router.py:269` should read `:270`.
+
 ---
 
 ## Outcome — written by the orchestrator
