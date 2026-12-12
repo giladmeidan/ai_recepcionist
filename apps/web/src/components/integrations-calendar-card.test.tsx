@@ -26,6 +26,11 @@ vi.mock("../business/integrations-actions", () => ({
   checkCalendarAction: vi.fn(),
   disconnectCalendarAction: vi.fn(),
 }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => router,
+}));
 vi.mock("@aibos/ui", async (original) => {
   const real = await original<typeof import("@aibos/ui")>();
   return {
@@ -269,5 +274,26 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
   it("with nothing done, both regions are there and empty", () => {
     const out = html(locale, <ActionResult said={{ status: "idle" }} />);
     expect(out).toBe('<p role="status" class="sr-only"></p><p role="alert" class="sr-only"></p>');
+  });
+
+  // A booking that met `invalid_grant` marks the calendar after a check that was fine: no "תקין" beside the red pill.
+  it("needs reconnect after a check that was fine: the last check is its time, not its result", () => {
+    const out = draw({
+      google_calendar: { ...CONNECTED, status: "needs_reconnect", last_check_code: "ok" },
+    });
+    const line = /<dd[^>]*data-last-check[^>]*>(.*?)<\/dd>/s.exec(out)![1]!;
+    expect(line).not.toContain(esc(c.checkResult.ok));
+    expect(line).toMatch(/2026/);
+    // A check that found the reconnect says so.
+    const found = draw({
+      google_calendar: {
+        ...CONNECTED,
+        status: "needs_reconnect",
+        last_check_code: "invalid_grant",
+      },
+    });
+    expect(/<dd[^>]*data-last-check[^>]*>(.*?)<\/dd>/s.exec(found)![1]).toContain(
+      esc(c.checkResult.invalid_grant),
+    );
   });
 });

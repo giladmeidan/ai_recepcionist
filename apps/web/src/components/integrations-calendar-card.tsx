@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Alert, Badge, Button, Card, CheckIcon, ConfirmDialog, StrokeIcon } from "@aibos/ui";
 import type { CalendarCard as CalendarCardView } from "../api/integrations";
@@ -131,6 +132,10 @@ export function CalendarCard({
   const [gone, disconnectAction, disconnecting] = useActionState(disconnect, START);
   const [asking, setAsking] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const router = useRouter();
+  // The notice the page was opened with, kept here: the address loses it below, and the page drawn again without it
+  // must not take it away while it is still being read.
+  const [kept] = useState(notice);
 
   // An answer of the disconnect closes the dialog; the result is said under the buttons.
   const [answered, setAnswered] = useState(gone);
@@ -146,15 +151,16 @@ export function CalendarCard({
     setSaid(connected !== seen.connected ? connected : checked !== seen.checked ? checked : gone);
   }
 
-  // The notice is said once: out of the address (no navigation, no new request), so a reload, the "refresh" the
-  // `unavailable` notice asks for, or a link copied from here does not bring it back.
+  // The notice is said once: out of the address through the router (a `history.replaceState` alone is undone by the
+  // router at the next server action or refresh), so a reload, the "refresh" the `unavailable` notice asks for, or a
+  // link copied from here does not bring it back.
   useEffect(() => {
-    if (notice === null) return;
+    if (kept === null) return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has(NOTICE_PARAM)) return;
     url.searchParams.delete(NOTICE_PARAM);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
-  }, [notice]);
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }, [kept, router]);
 
   // After a disconnect the button that had the focus is gone: the focus goes to the card's heading.
   useEffect(() => {
@@ -168,7 +174,7 @@ export function CalendarCard({
   // She checks free times and books only with a connected calendar that this machine can reach.
   const available = state === "connected" && configured;
   // Shown until the owner does anything else here.
-  const shownNotice = said.status === "idle" && !busy ? notice : null;
+  const shownNotice = said.status === "idle" && !busy ? kept : null;
   // One paragraph for the state: "not set up here" wins over what the connection says; someone who cannot connect
   // is told the fact, not asked to connect.
   const stateText = !configured
@@ -292,10 +298,14 @@ export function CalendarCard({
           <dt>{t("lastCheck")}</dt>
           <dd className="text-foreground" data-last-check>
             {card.last_checked_at
-              ? t("lastCheckAt", {
-                  date: when(card.last_checked_at),
-                  result: t(`checkResult.${card.last_check_code ?? "ok"}`),
-                })
+              ? // A calendar marked for reconnect after its last check (a booking met `invalid_grant`) does not
+                // show that check's "תקין" beside the red pill: the time only.
+                state === "needs_reconnect" && (card.last_check_code ?? "ok") === "ok"
+                ? when(card.last_checked_at)
+                : t("lastCheckAt", {
+                    date: when(card.last_checked_at),
+                    result: t(`checkResult.${card.last_check_code ?? "ok"}`),
+                  })
               : t("neverChecked")}
           </dd>
         </dl>
