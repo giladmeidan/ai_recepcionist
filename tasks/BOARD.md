@@ -26,7 +26,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Phase 2: the fixes you saw in the demo ("some stuff to fix but not for now") | Board rows when you name them | not now (2026-12-11) |
 
 Decided by the owner on 2026-12-12:
-- Setup Agent v2, O1: chapters become a progress display only (no server gate, no forced "ממשיכים"); this partly reverses 2026-12-09 decision 3 of `docs/plan/setup-ux-plan.md`. Row V4 of the design (§16) will be built after V2, and records the note in `setup-ux-plan.md`.
+- Setup Agent v2, O1: keep the chapters on the screen (nicer for owners: header, clean chat, end card, "ממשיכים"), but the server stops enforcing them; the agent may go back to an earlier chapter when the conversation leads there. This partly reverses 2026-12-09 decision 3 of `docs/plan/setup-ux-plan.md`. Row V4 of the design (§4.6, §16) builds it after V2 and records the note in `setup-ux-plan.md`.
 
 Decided by the owner on 2026-12-11:
 - The monthly API spend limit is 10 USD (to revisit before deploy and real users). Google sign-in tried: it works.

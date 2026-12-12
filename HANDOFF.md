@@ -50,7 +50,7 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - Decisions of 2026-12-11 are on the board ("Waiting on the owner"); T228 logged, not started.
 - Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
-  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); approve the Setup Agent v2 design (T231) and answer O4, OD-2 to OD-11 (O1: yes, progress only).
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); approve the Setup Agent v2 design (T231) and answer O4, OD-2 to OD-11 (O1: chapters stay on screen, not enforced).
 
 ## Known issues (not blocking)
 
