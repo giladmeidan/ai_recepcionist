@@ -1,0 +1,489 @@
+"""A fake Google (T303): OAuth (authorize, token, revoke) and Calendar (freeBusy,
+events.insert, events.get) behind an `httpx.MockTransport`, so every test runs the
+real adapter (`google_calendar.py`, `google_oauth.py`) with no network. The API and
+the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit `APP_ENV=local`
+(`Settings` refuses it otherwise), for the e2e test.
+
+IT CHECKS WHAT GOOGLE WOULD, AND A LITTLE MORE. The authorization address (client,
+redirect, both scopes, offline, consent, S256, no `include_granted_scopes`); the code
+exchange (the PKCE verifier against the challenge the code was issued for, the redirect
+URI, the client secret); every Calendar call's bearer token; RFC3339 times WITH the
+offset the IANA `timeZone` has at that instant (stricter than Google, so a clock change
+the adapter gets wrong is a 400 here: criterion 15); `sendUpdates=none` and no attendees
+on an insert; a valid client event id. What it refused is in `problems`, for a test to
+read.
+
+CODES ARE STATELESS, so a process that never saw the authorization page still accepts
+one: `fakecode.<code_challenge>[.<grant>]`, where `<grant>` is `full` (the default),
+`partial` (the owner unticked `calendar.events.owned`) or `norefresh` (no refresh
+token). The e2e test reads `code_challenge` and `state` from the authorization address
+the API answered and opens `<redirect_uri>?code=fakecode.<challenge>&state=<state>`
+itself, skipping only Google's page (`callback_for`); `GET` on the authorization
+endpoint answers the same redirect (302). A refresh token is `fakerefresh.<random>` and
+is accepted in any process until revoked; an access token is valid only in the process
+that issued it (each process refreshes on its own, as with Google).
+
+SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
+`get`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict` (409),
+`rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
+`timeout` (raised before anything happens) or `timeout_after` (an insert that stored its
+event, then timed out). `before`, when set, is awaited at the start of each operation
+with its name (a test looks at the world while a call is in flight, or slows one down).
+"""
+
+import json
+import secrets
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
+from zoneinfo import ZoneInfo
+
+import httpx
+import jwt
+
+from aibos_api.modules.integrations.calendar_port import valid_event_id
+from aibos_api.modules.integrations.google_oauth import (
+    AUTHORIZATION_ENDPOINT,
+    REVOKE_ENDPOINT,
+    SCOPE_EVENTS_OWNED,
+    SCOPE_FREEBUSY,
+    TOKEN_ENDPOINT,
+    code_challenge,
+)
+from aibos_api.modules.integrations.zones import UnknownZone, business_zone
+
+__all__ = ["FAKE_CODE_PREFIX", "FakeGoogle", "callback_for"]
+
+FAKE_CODE_PREFIX = "fakecode."
+_REFRESH_PREFIX = "fakerefresh."
+_ACCESS_PREFIX = "fakeaccess."
+_CALENDAR = "https://www.googleapis.com/calendar/v3"
+_EVENTS = f"{_CALENDAR}/calendars/primary/events"
+GRANTS = ("full", "partial", "norefresh")
+ACCESS_SECONDS = 3600
+
+Hook = Callable[[str], Awaitable[None]]
+
+
+@dataclass
+class _Failure:
+    kind: str
+    times: int
+
+
+@dataclass
+class FakeEvent:
+    event_id: str
+    start: datetime
+    end: datetime
+    summary: str
+    time_zone: str
+
+
+@dataclass
+class FakeGoogle:
+    """One fake Google. `email` is the connected account's address in the ID token."""
+
+    email: str = "salon.test@example.com"
+    busy: list[tuple[datetime, datetime]] = field(default_factory=list)
+    events: dict[str, FakeEvent] = field(default_factory=dict)
+    # Every call, by operation name, in order (no bodies, no tokens).
+    calls: list[str] = field(default_factory=list)
+    # What it refused as malformed (a 400), by reason.
+    problems: list[str] = field(default_factory=list)
+    # Every insert's query and body as received (no token), for a test to read.
+    inserts: list[dict[str, Any]] = field(default_factory=list)
+    revoked: set[str] = field(default_factory=set, repr=False)
+    before: Hook | None = None
+    _access: set[str] = field(default_factory=set, repr=False)
+    _used_codes: set[str] = field(default_factory=set, repr=False)
+    _failures: dict[str, list[_Failure]] = field(default_factory=dict)
+
+    # --- scripting ---
+
+    def fail(self, operation: str, kind: str, *, times: int = 1) -> None:
+        self._failures.setdefault(operation, []).append(_Failure(kind, times))
+
+    def add_busy(self, start: datetime, end: datetime) -> None:
+        self.busy.append((start, end))
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handler)
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=self.transport())
+
+    def authorize(self, authorization_url: str, *, grant: str = "full") -> str:
+        """Google's consent page: the callback address the browser is sent back to.
+        `grant` may also be `denied` (the owner pressed cancel)."""
+        query = _query(authorization_url)
+        problem = _authorization_problem(authorization_url, query)
+        if problem is not None:
+            self.problems.append(problem)
+            raise AssertionError(problem)
+        return callback_for(authorization_url, grant=grant)
+
+    # --- the transport ---
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url).split("?", 1)[0]
+        if request.method == "GET" and url == AUTHORIZATION_ENDPOINT:
+            return httpx.Response(
+                302, headers={"location": callback_for(str(request.url))}
+            )
+        if request.method == "POST" and url == TOKEN_ENDPOINT:
+            form = _form(request)
+            operation = (
+                "refresh" if form.get("grant_type") == "refresh_token" else "token"
+            )
+            failure = await self._begin(operation)
+            if failure is not None:
+                return failure
+            if operation == "refresh":
+                return self._refresh(form)
+            return self._exchange(form)
+        if request.method == "POST" and url == REVOKE_ENDPOINT:
+            failure = await self._begin("revoke")
+            if failure is not None:
+                return failure
+            token = _form(request).get("token", "")
+            if not token:
+                return _error(400, "invalid_request")
+            self.revoked.add(token)
+            return httpx.Response(200, json={})
+        if request.method == "POST" and url == f"{_CALENDAR}/freeBusy":
+            return await self._calendar("free_busy", request, self._free_busy)
+        if request.method == "POST" and url == _EVENTS:
+            return await self._calendar("insert", request, self._insert)
+        if request.method == "GET" and url.startswith(_EVENTS + "/"):
+            return await self._calendar("get", request, self._get)
+        return httpx.Response(404, json={"error": {"code": 404}})
+
+    async def _begin(self, operation: str) -> httpx.Response | None:
+        self.calls.append(operation)
+        if self.before is not None:
+            await self.before(operation)
+        queue = self._failures.get(operation)
+        if not queue:
+            return None
+        failure = queue[0]
+        failure.times -= 1
+        if failure.times <= 0:
+            queue.pop(0)
+        kind = failure.kind
+        if kind == "timeout":
+            raise httpx.ReadTimeout("fake timeout")
+        if kind == "timeout_after":
+            return _TIMEOUT_AFTER
+        return _scripted(kind)
+
+    async def _calendar(
+        self,
+        operation: str,
+        request: httpx.Request,
+        answer: Callable[[httpx.Request], httpx.Response],
+    ) -> httpx.Response:
+        failure = await self._begin(operation)
+        after = failure is _TIMEOUT_AFTER
+        if failure is not None and not after:
+            return failure
+        bearer = request.headers.get("authorization", "")
+        if not bearer.startswith("Bearer ") or bearer[7:] not in self._access:
+            return _calendar_error(401, "authError")
+        response = answer(request)
+        if after:
+            raise httpx.ReadTimeout("fake timeout after the effect")
+        return response
+
+    # --- OAuth ---
+
+    def _exchange(self, form: dict[str, str]) -> httpx.Response:
+        code = form.get("code", "")
+        if not form.get("client_id") or not form.get("client_secret"):
+            return _error(401, "invalid_client")
+        if not form.get("redirect_uri"):
+            return _error(400, "redirect_uri_mismatch")
+        challenge, grant = _parse_code(code)
+        verifier = form.get("code_verifier", "")
+        if challenge is None or code in self._used_codes or not verifier:
+            return _error(400, "invalid_grant")
+        if code_challenge(verifier) != challenge:
+            return _error(400, "invalid_grant")
+        self._used_codes.add(code)
+        scopes = ["openid", "https://www.googleapis.com/auth/userinfo.email"]
+        scopes.append(SCOPE_FREEBUSY)
+        if grant != "partial":
+            scopes.append(SCOPE_EVENTS_OWNED)
+        body: dict[str, Any] = {
+            **self._new_access(),
+            "scope": " ".join(scopes),
+            "id_token": jwt.encode(
+                {"sub": "1234567890", "email": self.email, "email_verified": True},
+                "fake-google-signing-key-not-secret-0123456789",
+                algorithm="HS256",
+            ),
+        }
+        if grant != "norefresh":
+            body["refresh_token"] = _REFRESH_PREFIX + secrets.token_urlsafe(24)
+        return httpx.Response(200, json=body)
+
+    def _refresh(self, form: dict[str, str]) -> httpx.Response:
+        token = form.get("refresh_token", "")
+        if not form.get("client_id") or not form.get("client_secret"):
+            return _error(401, "invalid_client")
+        if not token.startswith(_REFRESH_PREFIX) or token in self.revoked:
+            return _error(400, "invalid_grant")
+        return httpx.Response(
+            200,
+            json={
+                **self._new_access(),
+                "scope": f"{SCOPE_FREEBUSY} {SCOPE_EVENTS_OWNED}",
+            },
+        )
+
+    def _new_access(self) -> dict[str, Any]:
+        token = _ACCESS_PREFIX + secrets.token_urlsafe(24)
+        self._access.add(token)
+        return {
+            "access_token": token,
+            "expires_in": ACCESS_SECONDS,
+            "token_type": "Bearer",
+        }
+
+    # --- Calendar ---
+
+    def _free_busy(self, request: httpx.Request) -> httpx.Response:
+        body = _body(request)
+        zone = self._zone(body.get("timeZone"))
+        start = self._moment(body.get("timeMin"), zone, "timeMin")
+        end = self._moment(body.get("timeMax"), zone, "timeMax")
+        if zone is None or start is None or end is None or not start < end:
+            return _calendar_error(400, "badRequest")
+        if body.get("items") != [{"id": "primary"}]:
+            self.problems.append("items")
+            return _calendar_error(400, "badRequest")
+        taken = [
+            *self.busy,
+            *((event.start, event.end) for event in self.events.values()),
+        ]
+        busy = sorted((s, e) for s, e in taken if s < end.astimezone(UTC) and e > start)
+        return httpx.Response(
+            200,
+            json={
+                "kind": "calendar#freeBusy",
+                "timeMin": body["timeMin"],
+                "timeMax": body["timeMax"],
+                "calendars": {
+                    "primary": {
+                        "busy": [
+                            {
+                                "start": _rfc3339(s, zone),
+                                "end": _rfc3339(e, zone),
+                            }
+                            for s, e in busy
+                        ]
+                    }
+                },
+            },
+        )
+
+    def _insert(self, request: httpx.Request) -> httpx.Response:
+        body = _body(request)
+        query = dict(request.url.params)
+        self.inserts.append({"query": query, "body": body})
+        if query.get("sendUpdates") != "none":
+            self.problems.append("sendUpdates")
+            return _calendar_error(400, "badRequest")
+        if "attendees" in body:
+            self.problems.append("attendees")
+            return _calendar_error(400, "badRequest")
+        event_id = body.get("id")
+        if not isinstance(event_id, str) or not valid_event_id(event_id):
+            self.problems.append("id")
+            return _calendar_error(400, "invalid")
+        times = []
+        for edge in ("start", "end"):
+            part = body.get(edge)
+            if not isinstance(part, dict):
+                self.problems.append(edge)
+                return _calendar_error(400, "required")
+            zone = self._zone(part.get("timeZone"))
+            moment = self._moment(part.get("dateTime"), zone, edge)
+            if zone is None or moment is None:
+                return _calendar_error(400, "invalid")
+            times.append((moment, part["timeZone"]))
+        (start, zone_name), (end, _) = times
+        if not start < end:
+            self.problems.append("range")
+            return _calendar_error(400, "timeRangeEmpty")
+        if event_id in self.events:
+            return _calendar_error(409, "duplicate")
+        summary = body.get("summary")
+        event = FakeEvent(
+            event_id,
+            start.astimezone(UTC),
+            end.astimezone(UTC),
+            summary if isinstance(summary, str) else "",
+            zone_name,
+        )
+        self.events[event_id] = event
+        return httpx.Response(200, json=_event_json(event))
+
+    def _get(self, request: httpx.Request) -> httpx.Response:
+        event_id = str(request.url.path).rsplit("/", 1)[-1]
+        event = self.events.get(event_id)
+        if event is None:
+            return _calendar_error(404, "notFound")
+        return httpx.Response(200, json=_event_json(event))
+
+    def _zone(self, name: object) -> ZoneInfo | None:
+        if not isinstance(name, str):
+            self.problems.append("timeZone")
+            return None
+        try:
+            return business_zone(name)
+        except UnknownZone:
+            self.problems.append("timeZone")
+            return None
+
+    def _moment(
+        self, value: object, zone: ZoneInfo | None, name: str
+    ) -> datetime | None:
+        """An RFC3339 time with an explicit offset, and that offset is the one `zone`
+        has at that instant (a clock change the adapter got wrong is refused)."""
+        if not isinstance(value, str) or zone is None:
+            self.problems.append(name)
+            return None
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError:
+            self.problems.append(name)
+            return None
+        offset = moment.utcoffset()
+        if offset is None or "T" not in value or value.endswith("Z"):
+            self.problems.append(f"{name}_offset")
+            return None
+        if offset != moment.astimezone(zone).utcoffset():
+            self.problems.append(f"{name}_offset")
+            return None
+        return moment
+
+
+_TIMEOUT_AFTER = httpx.Response(599)
+
+
+def callback_for(authorization_url: str, *, grant: str = "full") -> str:
+    """Where Google's page sends the browser back: the redirect URI with a code issued
+    for the address's `code_challenge` (or `error=access_denied` for `denied`) and its
+    `state`. What the e2e test does itself, in TypeScript, from the same address."""
+    query = _query(authorization_url)
+    state = query.get("state", "")
+    redirect = query.get("redirect_uri", "")
+    if grant == "denied":
+        answer = {"error": "access_denied", "state": state}
+    else:
+        if grant not in GRANTS:
+            raise ValueError("grant is full, partial, norefresh or denied")
+        code = FAKE_CODE_PREFIX + query.get("code_challenge", "")
+        if grant != "full":
+            code += f".{grant}"
+        answer = {"code": code, "state": state}
+    return f"{redirect}?{urlencode(answer)}"
+
+
+def _authorization_problem(url: str, query: dict[str, str]) -> str | None:
+    if not url.startswith(AUTHORIZATION_ENDPOINT + "?"):
+        return "authorization_endpoint"
+    scopes = set(query.get("scope", "").split())
+    wanted = {
+        "response_type": query.get("response_type") == "code",
+        "client_id": bool(query.get("client_id")),
+        "redirect_uri": bool(query.get("redirect_uri")),
+        "scope": {SCOPE_FREEBUSY, SCOPE_EVENTS_OWNED, "openid", "email"} <= scopes,
+        "access_type": query.get("access_type") == "offline",
+        "prompt": query.get("prompt") == "consent",
+        "state": len(query.get("state", "")) >= 32,
+        "code_challenge": len(query.get("code_challenge", "")) == 43,
+        "code_challenge_method": query.get("code_challenge_method") == "S256",
+        "include_granted_scopes": "include_granted_scopes" not in query,
+    }
+    return next((name for name, ok in wanted.items() if not ok), None)
+
+
+def _parse_code(code: str) -> tuple[str | None, str]:
+    if not code.startswith(FAKE_CODE_PREFIX):
+        return None, ""
+    challenge, _, grant = code[len(FAKE_CODE_PREFIX) :].partition(".")
+    grant = grant or "full"
+    if len(challenge) != 43 or grant not in GRANTS:
+        return None, ""
+    return challenge, grant
+
+
+def _query(url: str) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def _form(request: httpx.Request) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+
+
+def _body(request: httpx.Request) -> dict[str, Any]:
+    try:
+        body = json.loads(request.content or b"{}")
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _rfc3339(moment: datetime, zone: ZoneInfo) -> str:
+    return moment.astimezone(zone).isoformat(timespec="seconds")
+
+
+def _event_json(event: FakeEvent) -> dict[str, Any]:
+    zone = business_zone(event.time_zone)
+    return {
+        "kind": "calendar#event",
+        "id": event.event_id,
+        "status": "confirmed",
+        "summary": event.summary,
+        "start": {"dateTime": _rfc3339(event.start, zone), "timeZone": event.time_zone},
+        "end": {"dateTime": _rfc3339(event.end, zone), "timeZone": event.time_zone},
+    }
+
+
+def _error(status: int, error: str) -> httpx.Response:
+    return httpx.Response(
+        status, json={"error": error, "error_description": "fake description"}
+    )
+
+
+def _calendar_error(status: int, reason: str) -> httpx.Response:
+    return httpx.Response(
+        status,
+        json={
+            "error": {
+                "code": status,
+                "message": "fake message",
+                "errors": [{"reason": reason, "message": "fake message"}],
+            }
+        },
+    )
+
+
+def _scripted(kind: str) -> httpx.Response:
+    if kind == "invalid_grant":
+        return _error(400, "invalid_grant")
+    if kind == "conflict":
+        return _calendar_error(409, "duplicate")
+    if kind == "rate_limit":
+        return _calendar_error(429, "rateLimitExceeded")
+    if kind == "rate_limit_403":
+        return _calendar_error(403, "rateLimitExceeded")
+    if kind == "unauthorized":
+        return _calendar_error(401, "authError")
+    if kind == "server_error":
+        return _calendar_error(500, "backendError")
+    raise ValueError(f"unknown scripted failure: {kind}")

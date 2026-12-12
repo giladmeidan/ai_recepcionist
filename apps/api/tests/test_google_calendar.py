@@ -1,0 +1,334 @@
+"""The Google Calendar adapter (T303) against the fake Google: what it sends (the id,
+`sendUpdates=none`, no attendees, the IANA zone and its offset on every time), what
+Google's answers mean (409, rate limits with a bounded backoff, 401, 5xx, timeouts,
+`invalid_grant`), the access token kept in memory, and both 2027 clock changes of
+`Asia/Jerusalem` (criterion 15: the fake refuses an offset that is not the zone's)."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
+    CalendarError,
+    event_id_from_key,
+)
+from aibos_api.modules.integrations.fake_google import FakeGoogle
+from aibos_api.modules.integrations.google_calendar import (
+    BACKOFF_SECONDS,
+    GOOGLE_CAPABILITIES,
+    JITTER_SECONDS,
+    AccessTokens,
+    GoogleCalendar,
+    GoogleConnection,
+)
+from aibos_api.modules.integrations.google_oauth import GoogleOAuth, OAuthClient
+from aibos_api.modules.tools.booking import CALENDAR_CALL_SECONDS
+from pydantic import SecretStr
+
+pytestmark = pytest.mark.anyio
+
+ZONE = "Asia/Jerusalem"
+JERUSALEM = ZoneInfo(ZONE)
+NOW = datetime(2027, 3, 20, 7, 0, tzinfo=UTC)
+EVENT = event_id_from_key("create_booking:k1")
+OTHER = event_id_from_key("create_booking:k2")
+
+
+def local(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    return datetime(year, month, day, hour, minute, tzinfo=JERUSALEM)
+
+
+class Rig:
+    def __init__(self) -> None:
+        self.fake = FakeGoogle()
+        self.now = NOW
+        self.http = self.fake.client()
+        self.oauth = GoogleOAuth(
+            self.http,
+            OAuthClient("id", SecretStr("secret"), "http://127.0.0.1:3000/cb"),
+            clock=lambda: self.now,
+        )
+        self.tokens = AccessTokens(lambda: self.now)
+        self.marks = 0
+        self.slept: list[float] = []
+        self.connection = GoogleConnection(
+            uuid.uuid4(),
+            uuid.uuid4(),
+            b"k1|nonce",
+            SecretStr("fakerefresh.sealed-in-the-database"),
+            ZONE,
+        )
+
+    async def mark(self) -> None:
+        self.marks += 1
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+
+    def calendar(self) -> GoogleCalendar:
+        return GoogleCalendar(
+            self.http,
+            self.oauth,
+            self.tokens,
+            self.connection,
+            on_invalid_grant=self.mark,
+            sleep=self.sleep,
+        )
+
+
+@pytest.fixture
+def rig() -> Rig:
+    return Rig()
+
+
+async def test_it_is_google_and_does_not_refuse_an_overlap(rig: Rig) -> None:
+    assert rig.calendar().capabilities == GOOGLE_CAPABILITIES
+    assert GOOGLE_CAPABILITIES.provider == "google"
+    assert GOOGLE_CAPABILITIES.refuses_overlap is False
+
+
+async def test_an_event_is_inserted_as_adr_030_says_and_read_back_by_its_id(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    made = await calendar.create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(hours=1),
+        summary="תספורת · דנה כהן",
+    )
+    assert made.event_id == EVENT and made.start == start
+    (insert,) = rig.fake.inserts
+    assert insert["query"] == {"sendUpdates": "none"}
+    assert insert["body"] == {
+        "id": EVENT,
+        "summary": "תספורת · דנה כהן",
+        "start": {"dateTime": "2027-06-01T10:00:00+03:00", "timeZone": ZONE},
+        "end": {"dateTime": "2027-06-01T11:00:00+03:00", "timeZone": ZONE},
+    }
+    assert await calendar.get_event(EVENT) == made
+    assert await calendar.get_event(OTHER) is None
+    with pytest.raises(CalendarError) as twice:
+        await calendar.create_event(
+            event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+        )
+    assert twice.value.code is CalendarCode.DUPLICATE_ID
+    assert rig.fake.problems == []
+
+
+async def test_free_busy_is_read_on_primary_in_the_zone(rig: Rig) -> None:
+    rig.fake.add_busy(local(2027, 6, 1, 9, 0), local(2027, 6, 1, 9, 30))
+    rig.fake.add_busy(local(2027, 6, 3, 9, 0), local(2027, 6, 3, 9, 30))  # outside
+    calendar = rig.calendar()
+    busy = await calendar.free_busy(local(2027, 6, 1, 0, 0), local(2027, 6, 2, 0, 0))
+    assert [(b.start, b.end) for b in busy] == [
+        (local(2027, 6, 1, 9, 0), local(2027, 6, 1, 9, 30))
+    ]
+    with pytest.raises(CalendarError) as empty:
+        await calendar.free_busy(local(2027, 6, 2, 0, 0), local(2027, 6, 1, 0, 0))
+    assert empty.value.code is CalendarCode.BAD_REQUEST
+    assert rig.fake.problems == []
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # Summer time begins: Friday 26 March 2027, 02:00 becomes 03:00 (+02 to +03).
+        (local(2027, 3, 25, 10, 0), local(2027, 3, 26, 10, 0)),
+        # Summer time ends: Sunday 31 October 2027, 02:00 becomes 01:00 (+03 to +02).
+        (local(2027, 10, 30, 10, 0), local(2027, 10, 31, 10, 0)),
+    ],
+)
+async def test_both_2027_clock_changes_keep_the_wall_clock_time(
+    rig: Rig, before: datetime, after: datetime
+) -> None:
+    """Criterion 15: an event the day before and the day of a change keeps 10:00 on the
+    wall; the fake refuses any offset that is not the zone's at that instant."""
+    assert before.utcoffset() != after.utcoffset()
+    calendar = rig.calendar()
+    for n, start in enumerate((before, after)):
+        made = await calendar.create_event(
+            event_id=event_id_from_key(f"k{n}"),
+            start=start,
+            end=start + timedelta(minutes=30),
+            summary="x",
+        )
+        assert made.start == start
+        assert made.start.astimezone(JERUSALEM).hour == 10
+    busy = await calendar.free_busy(
+        before - timedelta(days=1), after + timedelta(days=1)
+    )
+    assert [b.start for b in busy] == [before, after]
+    assert [b.start.astimezone(JERUSALEM).hour for b in busy] == [10, 10]
+    sent = [i["body"]["start"]["dateTime"] for i in rig.fake.inserts]
+    assert sent == [before.isoformat(), after.isoformat()]
+    assert rig.fake.problems == []
+
+
+async def test_the_fake_refuses_an_offset_that_is_not_the_zones(rig: Rig) -> None:
+    """The check above is real: the summer offset on a winter day is a 400."""
+    token = await rig.tokens.get(
+        rig.connection, lambda: rig.oauth.refresh(rig.connection.refresh_token)
+    )
+    answer = await rig.http.post(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        params={"sendUpdates": "none"},
+        headers={"Authorization": f"Bearer {token.get_secret_value()}"},
+        json={
+            "id": EVENT,
+            "start": {"dateTime": "2027-03-25T10:00:00+03:00", "timeZone": ZONE},
+            "end": {"dateTime": "2027-03-25T10:30:00+03:00", "timeZone": ZONE},
+        },
+    )
+    assert answer.status_code == 400
+    assert rig.fake.problems == ["start_offset"]
+
+
+async def test_a_rate_limit_waits_within_the_bound_then_succeeds(rig: Rig) -> None:
+    rig.fake.fail("free_busy", "rate_limit")
+    rig.fake.fail("free_busy", "rate_limit_403")
+    busy = await rig.calendar().free_busy(
+        local(2027, 6, 1, 0, 0), local(2027, 6, 2, 0, 0)
+    )
+    assert busy == []
+    assert len(rig.slept) == 2
+    assert rig.fake.calls.count("free_busy") == 3
+
+
+async def test_a_rate_limit_that_lasts_is_unavailable_within_one_calls_bound(
+    rig: Rig,
+) -> None:
+    rig.fake.fail("insert", "rate_limit", times=10)
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().create_event(
+            event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+        )
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert len(rig.slept) == len(BACKOFF_SECONDS)
+    bound = sum(BACKOFF_SECONDS) + JITTER_SECONDS * len(BACKOFF_SECONDS)
+    assert sum(rig.slept) <= bound < CALENDAR_CALL_SECONDS
+    assert EVENT not in rig.fake.events
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("server_error", CalendarCode.UNAVAILABLE),
+        ("timeout", CalendarCode.TIMEOUT),
+    ],
+)
+async def test_no_answer_is_never_success(
+    rig: Rig, kind: str, code: CalendarCode
+) -> None:
+    rig.fake.fail("insert", kind)
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().create_event(
+            event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+        )
+    assert error.value.code is code
+    assert rig.slept == []
+
+
+async def test_an_insert_that_timed_out_after_it_was_made_is_found_by_its_id(
+    rig: Rig,
+) -> None:
+    rig.fake.fail("insert", "timeout_after")
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await calendar.create_event(
+            event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+        )
+    assert error.value.code is CalendarCode.TIMEOUT
+    found = await calendar.get_event(EVENT)
+    assert found is not None and found.start == start
+
+
+async def test_the_access_token_is_kept_in_memory_and_refreshed_on_a_401(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    day = (local(2027, 6, 1, 0, 0), local(2027, 6, 2, 0, 0))
+    await calendar.free_busy(*day)
+    await calendar.free_busy(*day)
+    assert rig.fake.calls.count("refresh") == 1
+    rig.fake.fail("free_busy", "unauthorized")
+    await calendar.free_busy(*day)
+    assert rig.fake.calls.count("refresh") == 2
+    # It runs out: a new one.
+    rig.now += timedelta(hours=2)
+    await calendar.free_busy(*day)
+    assert rig.fake.calls.count("refresh") == 3
+    # A reconnect's new credential is never served the old token.
+    rig.connection = GoogleConnection(
+        rig.connection.business_id,
+        rig.connection.connection_id,
+        b"k1|other-nonce",
+        rig.connection.refresh_token,
+        ZONE,
+    )
+    await rig.calendar().free_busy(*day)
+    assert rig.fake.calls.count("refresh") == 4
+
+
+async def test_invalid_grant_marks_the_connection_and_fails_unavailable(
+    rig: Rig,
+) -> None:
+    rig.fake.revoked.add(rig.connection.refresh_token.get_secret_value())
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await calendar.create_event(
+            event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+        )
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert rig.marks == 1
+    assert not rig.tokens.holds(rig.connection.connection_id)
+    assert "insert" not in rig.fake.calls
+    # A refresh that only failed (Google down) marks nothing.
+    rig.fake.revoked.clear()
+    rig.fake.fail("refresh", "server_error")
+    with pytest.raises(CalendarError):
+        await calendar.free_busy(start, start + timedelta(hours=1))
+    assert rig.marks == 1
+
+
+async def test_a_mark_that_fails_still_fails_the_call_as_unavailable(
+    rig: Rig,
+) -> None:
+    async def broken() -> None:
+        raise RuntimeError("database down")
+
+    rig.fake.fail("refresh", "invalid_grant")
+    calendar = GoogleCalendar(
+        rig.http, rig.oauth, rig.tokens, rig.connection, on_invalid_grant=broken
+    )
+    with pytest.raises(CalendarError) as error:
+        await calendar.get_event(EVENT)
+    assert error.value.code is CalendarCode.UNAVAILABLE
+
+
+async def test_a_cancelled_event_is_not_the_bookings(rig: Rig) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "a", "expires_in": 3600})
+        return httpx.Response(200, json={"id": EVENT, "status": "cancelled"})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    oauth = GoogleOAuth(
+        http, OAuthClient("id", SecretStr("s"), "http://x/cb"), clock=lambda: NOW
+    )
+    calendar = GoogleCalendar(
+        http,
+        oauth,
+        AccessTokens(lambda: NOW),
+        rig.connection,
+        on_invalid_grant=rig.mark,
+    )
+    assert await calendar.get_event(EVENT) is None
