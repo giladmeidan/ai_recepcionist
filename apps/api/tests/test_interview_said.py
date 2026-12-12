@@ -31,6 +31,7 @@ from aibos_api.modules.llm._claude import build_params
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import (
     AskStreamer,
+    SetupCapReached,
     TurnClosed,
     failure_code,
 )
@@ -834,6 +835,7 @@ def test_the_requests_go_out_as_the_provider_takes_them() -> None:
         (InvalidOutput("x"), "model_invalid_output"),
         (BudgetExceeded("x"), "budget_exhausted"),
         (SpendLimitReached("x"), "budget_exhausted"),
+        (SetupCapReached(), "budget_exhausted"),
         (AuthenticationFailed("x"), "model_unavailable"),
         (ProviderUnavailable("x"), "model_error"),
         (TimeoutError(), "turn_timeout"),

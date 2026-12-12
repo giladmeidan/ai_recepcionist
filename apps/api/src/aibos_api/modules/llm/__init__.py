@@ -56,6 +56,7 @@ from aibos_api.modules.llm.port import (
 )
 from aibos_api.modules.llm.runner import Reply, SinkBinder
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
+from aibos_api.modules.llm.spend import spent_since
 
 __all__ = [
     "PRICES",
@@ -108,4 +109,5 @@ __all__ = [
     "load_llm_settings",
     "persisting_sinks",
     "scripted_reply",
+    "spent_since",
 ]
