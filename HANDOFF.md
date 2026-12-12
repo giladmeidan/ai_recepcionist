@@ -40,14 +40,10 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 
 ## Waiting on the owner
 
-- **T301 Hebrew drafts** (merged as drafts): the settings and playground strings, the slot choice's weekday, the booking line,
-  "רק הבעלים…", and the lead's promise (BEFORE_PILOT, T309). T307's "פרסום" strings (gates, changes, history) and the
-  dashboard's "ready to publish" while a gate may block (T307 U7).
-- **Setup Hebrew drafts** (merged as drafts, owner's call 2026-12-10): the Strings tables in `tasks/T223-sources-first.md`,
-  `tasks/T224-chapters.md` (55 under `Setup.chapters.*`) and `tasks/T225-answer-panels.md` (`Setup.answer.*`, `Catalog.policies.*.panel.*`);
-  T224's open D1–D4 and `later`'s unnumbered header; which policies get panels (T225 P1).
-- On the board: a monthly spend limit, the web chat link beside WhatsApp, GitGuardian false positives, older Hebrew drafts
-  (T102 to T211, T226/T227), who may read test chats, the Phase 2 demo with Q4 (D8).
+- Decisions of 2026-12-11 are on the board ("Waiting on the owner"): all Hebrew drafts approved; T228 (screen name, `/`
+  redirect) logged, not started; no CI split for now.
+- Open: GitGuardian false positives; the Meta app and `cloudflared` (after the small tasks); the Google Calendar project
+  (before T303's last step); the raw time zone and user ID on the account page.
 
 ## Known issues (not blocking)
 
