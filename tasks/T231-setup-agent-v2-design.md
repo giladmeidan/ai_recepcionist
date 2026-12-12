@@ -114,6 +114,14 @@ Not needed for this brief (tag `ai`, docs only, no scope change); the design wai
 
 ## Build log — written by `builder`
 
+**Step 1 of 3 (docs only; criteria 1 to 4).**
+- Wrote `docs/plan/setup-agent-v2-design.md` sections 1 to 6 (behaviour, turn, components, D1 to D7, engine/domain boundary, trust boundary with D5 as "rule C"); sections 7 to 16 are placeholders for steps 2 and 3. Every path and line was re-read at the head of the branch.
+- D1 changed: K = 8 exchanges within 6,000 characters (clipped), and the open items hold only what rows can say (hedged answers are never stored). D3: declines kept through `onboarding_sessions.passed`/`skipped` (no none, no migration) plus a 3-turn re-ask cooldown the audit lacked. D5 narrowed: an approval of an existing suggestion by `review.approve`, source unchanged, never tier 1. D7: `SETUP_AGENT_V2`, process-wide, default off.
+- Audit corrections are in design section 4.8 (hedge items, "Brain read tool", 7 `salon_catalog()` callers in `apps/api/src`, the stale overview line 137).
+- Owner decisions raised, none decided: O1 (chapters), OD-2 (D5 columns), OD-3 (keep hedges), OD-4 (per-business flag), OD-5 (share two receptionist loop helpers), O4 (Hebrew yes list).
+- Open: the Hebrew weekday table and the closed "yes" list are drafts; the baseline does not say whether `thursday-early` ends as a suggestion or is refused (a build row pins it).
+- No code, test, prompt, migration or model call was made; no command beyond reading and `grep`.
+
 ---
 
 ## Review — one round
