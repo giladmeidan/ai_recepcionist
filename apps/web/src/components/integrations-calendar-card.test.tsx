@@ -1,12 +1,26 @@
 // The Google Calendar card of "חיבורים" (T303), rendered to markup in both locales: every state, who has the buttons,
-// each notice a connect lands with, and what the disconnect's dialog is given. The app has no DOM test environment;
-// the dialog's own behaviour (Escape ignored while busy) is the kit's, and the browser's in the e2e test.
+// each notice a connect lands with, and what the disconnect's dialog is given. The app has no DOM test environment:
+// `useActionState` is a stand-in here, so a test can say that an action is running (the three are asked for in the
+// order connect, check, disconnect). Escape ignored while the dialog is busy is proven in the browser (e2e).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID, view } from "../test-support/businesses";
 import type { CalendarCard as CardView, IntegrationsView } from "../api/integrations";
 import { NOTICES, type Notice } from "../business/calendar-callback";
+import type { CalendarActionState } from "../business/integrations-actions";
 
 const dialog = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
+const actions = vi.hoisted(() => ({ calls: 0, pending: [false, false, false] }));
+vi.mock("react", async (original) => {
+  const real = await original<typeof import("react")>();
+  return {
+    ...real,
+    useActionState: (action: unknown, start: unknown) => [
+      start,
+      action,
+      actions.pending[actions.calls++ % 3],
+    ],
+  };
+});
 vi.mock("../business/integrations-actions", () => ({
   connectCalendarAction: vi.fn(),
   checkCalendarAction: vi.fn(),
@@ -23,6 +37,7 @@ vi.mock("@aibos/ui", async (original) => {
   };
 });
 
+import { ActionResult } from "./integrations-calendar-card";
 import { IntegrationsScreen } from "./integrations-screen";
 
 const EMAIL = "salon.test@example.com";
@@ -37,6 +52,8 @@ const CONNECTED: CardView = {
 
 beforeEach(() => {
   dialog.props = null;
+  actions.calls = 0;
+  actions.pending = [false, false, false];
 });
 
 describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) => {
@@ -77,7 +94,9 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
   it("connected: the address, the primary calendar, what she can and cannot do, the events line, the check", () => {
     const out = draw({ google_calendar: CONNECTED });
     expect(out).toContain('data-calendar-state="connected"');
-    expect(out).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${EMAIL}</bdi>`));
+    // The address breaks before its "@" when it does not fit, never inside a word.
+    expect(out).toContain(`<bdi dir="ltr">salon.test<wbr/>@example.com</bdi>`);
+    expect(out).toContain('data-capabilities="now"');
     for (const text of [
       c.primary,
       c.status.connected,
@@ -170,5 +189,85 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
   it("never shows a code or a raw outcome", () => {
     const out = draw({ google_calendar: CONNECTED }, { notice: "missing_scope" });
     expect(out).not.toMatch(/missing_scope<|>missing_scope|invalid_grant</);
+  });
+
+  // UX1: the checks are for what she does now; in any other state the same two are what she will do once connected.
+  it.each([
+    ["needs_reconnect", { google_calendar: { ...CONNECTED, status: "needs_reconnect" as const } }],
+    ["not_connected", {}],
+    ["not_set_up", { configured: false }],
+    [
+      "connected here, not set up on this machine",
+      { configured: false, google_calendar: CONNECTED },
+    ],
+  ] as const)("%s: what she can do is said as for later, with no check mark", (_, integrations) => {
+    const out = draw(integrations);
+    const block = /<div[^>]*data-capabilities="([a-z]+)"[^>]*>(.*?)<\/ul>/s.exec(out)!;
+    expect(block[1]).toBe("later");
+    expect(block[2]).toContain(esc(c.canTitleLater));
+    expect(block[2]).not.toContain(esc(c.canTitle) + "<");
+    expect(block[2]).not.toContain('d="M3.5 8.5l3 3 6-7"');
+    expect(block[2]).toContain('<circle cx="8" cy="8" r="5">');
+  });
+
+  // UX6: someone who cannot connect is told the fact, not asked to connect.
+  it.each(["operator", "viewer"])("%s on a business with no calendar reads a fact", (role) => {
+    const out = draw({}, { role });
+    expect(out).toContain(esc(c.stateText.not_connected_read));
+    expect(out).not.toContain(esc(c.stateText.not_connected));
+  });
+
+  // UX7: a connection this machine cannot use has one paragraph for its state.
+  it("a connection on a machine that is not set up says only that", () => {
+    for (const status of ["connected", "needs_reconnect"] as const) {
+      const out = draw({ configured: false, google_calendar: { ...CONNECTED, status } });
+      expect([...out.matchAll(/data-state-text/g)]).toHaveLength(1);
+      expect(out).toContain(esc(c.stateText.not_set_up));
+      expect(out).not.toContain(esc(c.stateText.needs_reconnect));
+    }
+  });
+
+  // m7: while the disconnect runs, the dialog is busy (no cancel, Escape ignored: the kit) and nothing else can start;
+  // the notice a connect landed with is gone as soon as anything is done here (UX2).
+  it("while the disconnect runs: the dialog is busy, every button is off, the notice is hidden", () => {
+    actions.pending = [false, false, true];
+    const out = draw({ google_calendar: CONNECTED }, { notice: "connected" });
+    expect(dialog.props).toMatchObject({ loading: true });
+    const tags = [...out.matchAll(/<button\b[^>]*>/g)].map((b) => b[0]);
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) expect(tag).toContain('disabled=""');
+    expect(out).not.toContain("data-notice");
+  });
+
+  it("the last check that Google did not answer is said in the last-check line", () => {
+    const out = draw({ google_calendar: { ...CONNECTED, last_check_code: "unavailable" } });
+    const line = /<dd[^>]*data-last-check[^>]*>(.*?)<\/dd>/s.exec(out)![1]!;
+    expect(line).toContain(esc(c.checkResult.unavailable));
+  });
+
+  // UX4: a failure is an alert, read at once; a success a status. Both regions are always there, empty until said.
+  it.each([
+    [{ status: "checked", code: "unavailable" }, "alert", c.result.checked.unavailable],
+    [{ status: "checked", code: "invalid_grant" }, "alert", c.result.checked.invalid_grant],
+    [{ status: "forbidden" }, "alert", c.result.forbidden],
+    [{ status: "gone" }, "alert", c.result.gone],
+    [{ status: "unavailable" }, "alert", c.result.unavailable],
+    [{ status: "error" }, "alert", c.result.error],
+    [{ status: "checked", code: "ok" }, "status", c.result.checked.ok],
+    [{ status: "disconnected", revoked: true }, "status", c.result.disconnected],
+    [{ status: "disconnected", revoked: false }, "status", c.result.disconnectedNotRevoked],
+  ] as const)("the result %j is a %s", (said, role, text) => {
+    const out = html(locale, <ActionResult said={said as CalendarActionState} />);
+    const filled = new RegExp(
+      `<p role="${role}"[^>]*data-result="${said.status}"[^>]*>${esc(text)}</p>`,
+    );
+    expect(out).toMatch(filled);
+    const other = role === "alert" ? "status" : "alert";
+    expect(out).toContain(`<p role="${other}" class="sr-only"></p>`);
+  });
+
+  it("with nothing done, both regions are there and empty", () => {
+    const out = html(locale, <ActionResult said={{ status: "idle" }} />);
+    expect(out).toBe('<p role="status" class="sr-only"></p><p role="alert" class="sr-only"></p>');
   });
 });

@@ -20,3 +20,7 @@ export function parseCalendarReturn(value: string | undefined): CalendarReturn |
   if (rest.length > 0 || businessId === null || (locale !== "he" && locale !== "en")) return null;
   return { businessId, locale };
 }
+
+// The query parameter the callback lands with (`?calendar=<notice>`). Here, not in `calendar-callback.ts`
+// (server-only), because the card takes it out of the address once it has shown the notice.
+export const NOTICE_PARAM = "calendar";

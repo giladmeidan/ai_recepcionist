@@ -1,10 +1,11 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Alert, Badge, Button, Card, CheckIcon, ConfirmDialog, StrokeIcon } from "@aibos/ui";
 import type { CalendarCard as CalendarCardView } from "../api/integrations";
 import type { Notice } from "../business/calendar-callback";
+import { NOTICE_PARAM } from "../business/calendar-return";
 import {
   checkCalendarAction,
   connectCalendarAction,
@@ -20,8 +21,10 @@ import { orUnavailable } from "../business/or-unavailable";
 // at the top. The owner and an administrator have the buttons; an operator and a viewer read it.
 //
 // The connect is a form whose server action redirects the browser to Google (a 303, and only to Google). The check
-// and the disconnect stay here: the page is drawn again and a status line says what happened. The disconnect asks
-// first, in a dialog that cannot be dismissed (Escape included) while it runs.
+// and the disconnect stay here: the page is drawn again and a line says what happened (a status, or an alert for a
+// failure). The disconnect asks first, in a dialog that cannot be dismissed (Escape included) while it runs; after
+// it the focus goes to the card's heading. The notice is taken out of the address once shown (a reload or a later
+// visit does not show it again) and is hidden as soon as the owner does something else here.
 
 const START: CalendarActionState = { status: "idle" };
 const unavailable = (): CalendarActionState => ({ status: "unavailable" });
@@ -34,6 +37,15 @@ const CAPABILITIES = ["check_availability", "create_booking"] as const;
 const GOOD_NOTICES: readonly Notice[] = ["connected", "reconnected"];
 
 type State = "connected" | "needs_reconnect" | "not_connected" | "not_set_up";
+
+// A capability she does not have now (not connected, needs a reconnect, not set up here): an empty circle.
+function LaterIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <circle cx="8" cy="8" r="5" />
+    </StrokeIcon>
+  );
+}
 
 function CrossIcon({ className }: { className?: string }) {
   return (
@@ -62,6 +74,39 @@ function Hidden({ businessId }: { businessId: string }) {
   );
 }
 
+// What the last check, connect or disconnect came to: a success is a status (polite), a failure an alert (read at
+// once). Both regions are always in the page, empty until filled, so a screen reader announces the message.
+export function ActionResult({ said }: { said: CalendarActionState }) {
+  const t = useTranslations("Integrations.calendar");
+  const message =
+    said.status === "idle"
+      ? null
+      : said.status === "checked"
+        ? t(`result.checked.${said.code}`)
+        : said.status === "disconnected"
+          ? t(said.revoked ? "result.disconnected" : "result.disconnectedNotRevoked")
+          : t(`result.${said.status}`);
+  const bad =
+    said.status === "checked"
+      ? said.code !== "ok"
+      : !["idle", "disconnected"].includes(said.status);
+  const region = (role: "status" | "alert", shown: boolean) => (
+    <p
+      role={role}
+      className={shown ? (bad ? "text-sm text-destructive" : "text-sm") : "sr-only"}
+      data-result={shown ? said.status : undefined}
+    >
+      {shown ? message : null}
+    </p>
+  );
+  return (
+    <>
+      {region("status", message !== null && !bad)}
+      {region("alert", message !== null && bad)}
+    </>
+  );
+}
+
 export function CalendarCard({
   businessId,
   timeZone,
@@ -85,6 +130,7 @@ export function CalendarCard({
   const [checked, checkAction, checking] = useActionState(check, START);
   const [gone, disconnectAction, disconnecting] = useActionState(disconnect, START);
   const [asking, setAsking] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   // An answer of the disconnect closes the dialog; the result is said under the buttons.
   const [answered, setAnswered] = useState(gone);
@@ -100,23 +146,39 @@ export function CalendarCard({
     setSaid(connected !== seen.connected ? connected : checked !== seen.checked ? checked : gone);
   }
 
+  // The notice is said once: out of the address (no navigation, no new request), so a reload, the "refresh" the
+  // `unavailable` notice asks for, or a link copied from here does not bring it back.
+  useEffect(() => {
+    if (notice === null) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(NOTICE_PARAM)) return;
+    url.searchParams.delete(NOTICE_PARAM);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+  }, [notice]);
+
+  // After a disconnect the button that had the focus is gone: the focus goes to the card's heading.
+  useEffect(() => {
+    if (gone.status === "disconnected") heading.current?.focus();
+  }, [gone]);
+
   const state: State = card === null ? (configured ? "not_connected" : "not_set_up") : card.status;
   const when = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short", timeZone });
   const busy = connecting || checking || disconnecting;
-
-  const message =
-    said.status === "idle"
+  // She checks free times and books only with a connected calendar that this machine can reach.
+  const available = state === "connected" && configured;
+  // Shown until the owner does anything else here.
+  const shownNotice = said.status === "idle" && !busy ? notice : null;
+  // One paragraph for the state: "not set up here" wins over what the connection says; someone who cannot connect
+  // is told the fact, not asked to connect.
+  const stateText = !configured
+    ? t("stateText.not_set_up")
+    : state === "connected"
       ? null
-      : said.status === "checked"
-        ? t(`result.checked.${said.code}`)
-        : said.status === "disconnected"
-          ? t(said.revoked ? "result.disconnected" : "result.disconnectedNotRevoked")
-          : t(`result.${said.status}`);
-  const bad =
-    said.status === "checked"
-      ? said.code !== "ok"
-      : !["idle", "disconnected"].includes(said.status);
+      : state === "not_connected" && !manage
+        ? t("stateText.not_connected_read")
+        : t(`stateText.${state}`);
+  const [local, domain] = card?.account_email ? splitAddress(card.account_email) : [null, null];
 
   const pill = {
     connected: (
@@ -140,58 +202,73 @@ export function CalendarCard({
 
   return (
     <Card className="flex flex-col gap-4" data-calendar-state={state}>
-      <div className="flex flex-wrap items-start gap-3">
+      {/* The pill stays at the end of the title row, as in the design; the name and the address wrap instead. */}
+      <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
           className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-sm font-semibold text-foreground"
         >
           {t("mark")}
         </span>
-        <div className="flex min-w-0 flex-[1_1_14rem] flex-col">
-          <h2 className="text-h3 text-foreground">{t("name")}</h2>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h2 ref={heading} tabIndex={-1} className="text-h3 text-foreground">
+            {t("name")}
+          </h2>
           {card !== null && (
-            // The address whole where it fits, "יומן ראשי" after it or on the next line; on a phone the pill goes under the name.
-            <p className="flex flex-wrap gap-x-1 text-small text-muted-foreground">
-              {card.account_email ? (
+            <p className="text-small break-words text-muted-foreground">
+              {local !== null ? (
                 <>
-                  <bdi dir="ltr" className="max-w-full break-all">
-                    {card.account_email}
+                  {/* An address that does not fit breaks before its "@", never in the middle of a word. */}
+                  <bdi dir="ltr">
+                    {local}
+                    <wbr />
+                    {domain}
                   </bdi>
-                  <span aria-hidden="true">·</span>
+                  {" · "}
                 </>
               ) : null}
-              <span>{t("primary")}</span>
+              {t("primary")}
             </p>
           )}
         </div>
-        {pill}
+        <span className="shrink-0">{pill}</span>
       </div>
 
-      {notice !== null && (
+      {shownNotice !== null && (
         <Alert
-          tone={GOOD_NOTICES.includes(notice) ? "success" : "warning"}
-          title={t(`notices.${notice}.title`)}
-          data-notice={notice}
+          tone={GOOD_NOTICES.includes(shownNotice) ? "success" : "warning"}
+          title={t(`notices.${shownNotice}.title`)}
+          data-notice={shownNotice}
         >
-          <p>{t(`notices.${notice}.text`)}</p>
+          <p>{t(`notices.${shownNotice}.text`)}</p>
         </Alert>
       )}
 
-      {state !== "connected" && (
+      {stateText !== null && (
         <p className="text-sm text-muted-foreground" data-state-text>
-          {t(`stateText.${state}`)}
+          {stateText}
         </p>
       )}
-      {card !== null && !configured && (
-        <p className="text-sm text-muted-foreground">{t("stateText.not_set_up")}</p>
-      )}
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium text-foreground">{t("canTitle")}</h3>
+      <div className="flex flex-col gap-2" data-capabilities={available ? "now" : "later"}>
+        <h3 className="text-sm font-medium text-foreground">
+          {t(available ? "canTitle" : "canTitleLater")}
+        </h3>
         <ul className="flex flex-col gap-1.5 text-sm">
           {CAPABILITIES.map((capability) => (
-            <li key={capability} className="flex items-center gap-2">
-              <CheckIcon className="size-3.5 text-brand" />
+            <li
+              key={capability}
+              className={
+                available
+                  ? "flex items-center gap-2"
+                  : "flex items-center gap-2 text-muted-foreground"
+              }
+            >
+              {available ? (
+                <CheckIcon className="size-3.5 text-brand" />
+              ) : (
+                <LaterIcon className="size-3.5" />
+              )}
               {t(`can.${capability}`)}
             </li>
           ))}
@@ -224,7 +301,7 @@ export function CalendarCard({
         <div className="flex flex-wrap items-center gap-2">
           {state === "not_connected" && connectForm(t("connect"))}
           {state === "needs_reconnect" && configured && connectForm(t("reconnect"))}
-          {state === "connected" && configured && (
+          {available && (
             <form action={checkAction}>
               <Hidden businessId={businessId} />
               <Button type="submit" variant="secondary" loading={checking} disabled={busy}>
@@ -245,13 +322,7 @@ export function CalendarCard({
         </p>
       )}
 
-      <p
-        role="status"
-        className={message === null ? "sr-only" : bad ? "text-sm text-destructive" : "text-sm"}
-        data-result={said.status}
-      >
-        {message}
-      </p>
+      <ActionResult said={said} />
 
       <ConfirmDialog
         open={asking}
@@ -271,4 +342,10 @@ export function CalendarCard({
       />
     </Card>
   );
+}
+
+// "salon.test@example.com" as ["salon.test", "@example.com"]; an address with no "@" is all local.
+function splitAddress(address: string): [string, string] {
+  const at = address.lastIndexOf("@");
+  return at <= 0 ? [address, ""] : [address.slice(0, at), address.slice(at)];
 }

@@ -4,6 +4,7 @@ import { AuthUnavailableError, currentSession, type Session } from "../auth/sess
 import { getPathname } from "../i18n/navigation";
 import {
   CALENDAR_RETURN_COOKIE,
+  NOTICE_PARAM,
   parseCalendarReturn,
   type CalendarReturn,
 } from "./calendar-return";
@@ -43,7 +44,7 @@ export const NOTICES: readonly Notice[] = [
   "unavailable",
 ];
 
-export const NOTICE_PARAM = "calendar";
+export { NOTICE_PARAM };
 
 export function parseNotice(value: unknown): Notice | null {
   return NOTICES.find((notice) => notice === value) ?? null;
