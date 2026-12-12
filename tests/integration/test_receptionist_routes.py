@@ -1008,6 +1008,16 @@ async def wait_for_running(rig: Rig, count: int) -> None:
     raise AssertionError(f"{rig.app.state.turn_runner.running} running, not {count}")
 
 
+async def wait_for_model_requests(rig: Rig, count: int) -> None:
+    """A running turn reads its calendar (T303) before it asks the model, so "running"
+    comes a moment before the model sees the request."""
+    for _ in range(200):
+        if len(rig.model.requests) >= count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"{len(rig.model.requests)} model requests, not {count}")
+
+
 async def test_one_business_may_run_five_turns_and_the_sixth_is_429_with_nothing_stored(
     rig: Rig,
 ) -> None:
@@ -1017,6 +1027,7 @@ async def test_one_business_may_run_five_turns_and_the_sixth_is_429_with_nothing
     rig.model.hold = True
     running = [drive(rig, c) for c in conversations[:5]]
     await wait_for_running(rig, 5)
+    await wait_for_model_requests(rig, 5)
     sixth = await rig.send(conversations[5])
     assert sixth.status_code == 429
     assert sixth.json()["error"]["code"] == "receptionist_busy"
