@@ -278,6 +278,13 @@ Verdict: **changes needed (one major, the missing two-businesses-one-user test).
 
 ---
 
+### Fixes — checked by the orchestrator against each finding
+- QA 1 (major) = reviewer 1: fixed in d8610425 (same user's second business seeded over cap in criteria 3 and 7; red without the
+  `business_id` filter, 2 tests). QA 2, 3, 4, 5: fixed in d8610425 (route test released and bounded at 10 s; deadline 2 s, call held 30 s;
+  route re-send of the failed key; real purpose names). Reviewer 2: fixed in 702794ae (duplicate removed). Reviewer 3: fixed in d8610425
+  (`overview.md` flow (a) and llm row). Eval E3: fixed in d8610425 (bound figures at Haiku's prices). Eval E1, E2 and security S1–S3: no
+  change (accepted residuals; E2 sent to T229; S1–S3 in the Outcome draft).
+
 ## Verification — written by `verifier`
 
 ---
