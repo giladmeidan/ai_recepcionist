@@ -1108,15 +1108,17 @@ T315_COLUMNS: dict[tuple[str, str], list[str]] = {
 
 # T303 (owner, 2026-12-11, question 4; ADR-034 decision 9): the worker books in Google.
 T303_SELECT = ("booking_claims", "integration_credentials", "integrations")
-T303_WRITTEN = ("booking_claims",)
+# Its writes are column grants only (review S1, S3): no table-wide INSERT on the claims.
+T303_WRITTEN: tuple[str, ...] = ()
 T303_COLUMNS: dict[tuple[str, str], list[str]] = {
-    ("booking_claims", "UPDATE"): ["lease_ends_at", "outcome", "settled_at"],
-    ("integrations", "UPDATE"): [
-        "last_check_code",
-        "last_checked_at",
-        "status",
-        "updated_at",
+    ("booking_claims", "INSERT"): [
+        "booking_key",
+        "business_id",
+        "ends_at",
+        "starts_at",
     ],
+    ("booking_claims", "UPDATE"): ["lease_ends_at", "outcome", "settled_at"],
+    ("integrations", "UPDATE"): ["status", "updated_at"],
 }
 
 
