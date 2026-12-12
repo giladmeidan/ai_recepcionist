@@ -33,7 +33,7 @@ Owner decisions raised (each is marked **Owner decision** where it arises; none 
 
 | Id | Question | Where | Default if the owner says nothing |
 |---|---|---|---|
-| O1 | Chapters become a progress display only (no server gate, no forced "ממשיכים")? | 4.6 | Both answers are specified; no build row assumes either |
+| O1 | Chapters become a progress display only (no server gate, no forced "ממשיכים")? | 4.6 | **Answered 2026-12-12: yes, progress only.** V4 is built; V1 to V3 are the same either way |
 | OD-2 | A migration of two nullable columns on `onboarding_messages` (`confirms`, `confirmed_ids`) so D5 stores the target. **Recommendation: no, option 1** (the target is the suggestion whose recomputed line equals the stored reply's last line; the reasons are in §6.3 element 8) | 6.3 | No migration: fails closed |
 | OD-3 | A migration that stores what an answer left unsaid (hedged, deferred) so it survives past K turns | 4.1 | No migration: it is forgotten after K turns |
 | OD-4 | Per-business scope for the v2 flag (a column or a table) | 4.7 | One flag for the whole API process |
@@ -308,7 +308,7 @@ The audit: "כן" to a value the agent proposed approves that suggestion through
 
 The rule, with every element and every unhappy path, is §6.3. It is the riskiest idea in the design; the security reviewer reads §6.3 first.
 
-### 4.6 D6 Chapters as progress only — **Owner decision O1; both answers specified**
+### 4.6 D6 Chapters as progress only — **O1 answered by the owner on 2026-12-12: yes, progress only** (both answers stay specified below; the "O1 = yes" column is the plan, built in V4)
 
 The 2026-12-09 decision made chapters a stored, owner-moved gate (`docs/plan/setup-ux-plan.md`, "Owner decisions" 3). Where the gate sits in code: `candidates_of` returns `[]` outside an asking chapter and
 keeps only the chapter's requirements (`onboarding/status.py:109-125`); a chapter with nothing left makes no ask call and replies `chapter_done` (`onboarding/interview.py:161`, `:606-609`); the open question and the
@@ -1133,7 +1133,7 @@ Nothing below is decided in this design. The default is what happens if the owne
 
 | Id | Question | Default if no answer |
 |---|---|---|
-| **O1** | Chapters as a progress display only: no server gate, no forced "ממשיכים" (partly reverses the 2026-12-09 decision 3)? | No: the gate stays; V4 is not built. V1 to V3 are the same either way |
+| **O1** | Chapters as a progress display only: no server gate, no forced "ממשיכים" (partly reverses the 2026-12-09 decision 3)? | **Answered 2026-12-12: yes, progress only.** V4 is built after V2; V1 to V3 are the same either way |
 | **O4** | The Hebrew voice of §14, the closed list of "yes" words, the fallback lines | The builder's drafts are used and marked as drafts; the owner's blind rating of the transcripts decides naturalness (target 4.3) |
 | **OD-2** | Rule C: find the target by the equality of the recomputed line with the stored reply's last line (option 1), or add two nullable columns to `onboarding_messages` (option 2, a migration). **Recommendation: option 1** (§6.3 element 8) | Option 1: no migration, fails closed |
 | **OD-3** | A migration to keep hedged and deferred answers past eight exchanges | No migration: they are forgotten after eight exchanges |

@@ -20,9 +20,12 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | The account page shows the raw time zone and user ID (from T216–T221): keep or change? | One screen; nothing waits for it | open |
 | Rate T229's 18 blind setup-agent transcripts 1–5 for naturalness in `tasks/evidence/T229/ratings.csv` (open `key.json` only after) | Setup Agent v2's naturalness baseline (the Haiku judge is uncalibrated) | open |
-| Setup Agent v2: approve the design (`docs/plan/setup-agent-v2-design.md`, T231) or name changes; O1 chapters as progress only; O4 the Hebrew voice of its §14; OD-2 to OD-11 (§16.3, each with a default) | Rows V1–V7 (design §16), which then get board numbers | open |
+| Setup Agent v2: approve the design (`docs/plan/setup-agent-v2-design.md`, T231) or name changes; O4 the Hebrew voice of its §14; OD-2 to OD-11 (§16.3, each with a default). O1 answered 2026-12-12 (below) | Rows V1–V7 (design §16), which then get board numbers | open |
 | Optional: a real salon website (T207) and real salon documents (T206) to try locally | Nothing waits for it | not now (2026-12-11) |
 | Phase 2: the fixes you saw in the demo ("some stuff to fix but not for now") | Board rows when you name them | not now (2026-12-11) |
+
+Decided by the owner on 2026-12-12:
+- Setup Agent v2, O1: chapters become a progress display only (no server gate, no forced "ממשיכים"); this partly reverses 2026-12-09 decision 3 of `docs/plan/setup-ux-plan.md`. Row V4 of the design (§16) will be built after V2, and records the note in `setup-ux-plan.md`.
 
 Decided by the owner on 2026-12-11:
 - The monthly API spend limit is 10 USD (to revisit before deploy and real users). Google sign-in tried: it works.
