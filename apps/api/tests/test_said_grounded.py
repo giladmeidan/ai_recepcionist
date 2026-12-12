@@ -1,0 +1,425 @@
+"""`said.grounded`, the v2 reply guard (T233 step 1, design §4.2, criteria 3 and 4),
+hermetic: no database, no model. It is pinned row by row against the design's table
+(the pass rows and the refusal rows), the 31 draft lines of §14 with their rows,
+normalisation, number words, the source-word exception, negation, a change's `before`
+and the link guard. `said.claims_a_record` is untouched (`test_interview_said.py`)."""
+
+import pytest
+from aibos_api.modules.onboarding import said
+from aibos_api.modules.onboarding.said import Refusal, Row, grounded, row_of
+
+BRAIN = (
+    "location: city Beer Sheva, phone 08-6550123, website salon.co.il\n"
+    "service: name תספורת נשים, price fixed 120.00 ILS, duration_minutes 60\n"
+    "hours sunday: 09:00-19:00\n"
+    "policy cancellation: ביטול עד 24 שעות לפני התור\n"
+    "policy late_arrival: אחרי 15 דקות איחור התור מתקצר"
+)
+
+
+def check(
+    text: str,
+    rows: list[Row] | None = None,
+    *,
+    brain: str = BRAIN,
+    message: str = "",
+    window: tuple[str, ...] = (),
+    waiting: tuple[str, ...] = (),
+    code_lines: tuple[str, ...] = (),
+) -> Refusal | None:
+    return grounded(
+        text,
+        rows=rows or [],
+        brain=brain,
+        message=message,
+        window=window,
+        waiting=waiting,
+        code_lines=code_lines,
+    )
+
+
+def said_row(alias: str = "r1", **after: object) -> Row:
+    return row_of(alias, "said", after or {"city": "x"})
+
+
+def service(name: str, price: str, **more: object) -> dict[str, object]:
+    return {"name": name, "price_kind": "fixed", "price_amount": price, **more}
+
+
+# --- §4.2's table: what passes -----------------------------------------------------
+
+
+def test_a_claim_with_its_rows_passes() -> None:
+    rows = [said_row(f"r{i}", name=n) for i, n in enumerate("אבגד", 1)]
+    assert (
+        check("נרשמו ארבעה שירותים: תספורות, פן, צבע והחלקות. כמה עולה כל אחד?", rows)
+        is None
+    )
+
+
+def test_no_record_word_and_no_number_passes() -> None:
+    assert check("בסדר. את ההחלקה משאירים בלי מחיר עד שתבדקו.") is None
+
+
+def test_a_statement_of_what_the_brain_holds_needs_no_row() -> None:
+    assert check("לפי מה שרשום אצלי, אפשר לבטל עד 24 שעות לפני התור.") is None
+    assert check("מחיר להחלקה עוד לא נרשם אצלי.") is None
+    assert check("לפי מה שרשום, אחרי 15 דקות איחור התור מתקצר.") is None
+    assert (
+        check("לפי מה שרשום אצלי, פן עולה 90 ₪.", brain=BRAIN + "\nservice: פן 90")
+        is None
+    )
+
+
+def test_a_correction_may_say_the_value_it_replaced() -> None:
+    row = row_of("r1", "said", service("פן", "90.00"), service("פן", "80.00"))
+    assert check("פן: 90 ₪ במקום 80, עודכן.", [row]) is None
+
+
+def test_a_negated_first_person_is_always_allowed() -> None:
+    assert check("את הצבע לא רשמתי כי כתבתם בערך.") is None
+    assert check("אין כרגע שום דבר שמחכה לאישור שלכם כאן, אז לא אישרתי כלום.") is None
+
+
+def test_a_waiting_value_in_a_sentence_that_names_its_source_passes() -> None:
+    reply = 'לפי מה שרשום אצלי, 120 ₪. באתר כתוב 130, וההצעה מחכה ב"מוח עסקי".'
+    assert check(reply, waiting=("130",)) is None
+
+
+# --- §4.2's table: what is refused -------------------------------------------------
+
+
+def test_a_claim_with_no_row_is_refused() -> None:
+    refused = check("נרשם גם פן 80.")
+    assert refused is not None and refused.code == "ungrounded"
+
+
+def test_a_claim_with_a_number_that_is_not_the_rows_is_refused() -> None:
+    hours = row_of(
+        "r1", "said", {"weekday": 0, "opens_at": "09:00", "closes_at": "19:00"}
+    )
+    assert check("נרשמו השעות. נרשם גם פן 80.", [hours], brain="") is not None
+
+
+def test_a_hedged_number_is_not_a_row_s_number() -> None:
+    row = said_row(name="תספורת")
+    refused = check("החלקה: 500, נרשם.", [row], window=("החלקה נראה לי 500",))
+    assert refused is not None and refused.code == "ungrounded"
+
+
+def test_a_number_only_in_the_window_is_not_on_the_allow_list() -> None:
+    assert check("החלקה עולה 500.", window=("החלקה נראה לי 500",)) is not None
+
+
+def test_a_waiting_value_without_a_source_word_is_refused() -> None:
+    assert check("פן עולה 80 ₪.", waiting=("80",)) is not None
+
+
+def test_a_waiting_value_in_a_claiming_sentence_is_refused() -> None:
+    row = said_row(name="תספורת")
+    assert check("נרשם באתר פן 80.", [row], waiting=("80",)) is not None
+
+
+def test_an_approval_word_needs_a_confirmed_row() -> None:
+    assert check("אושר: פן 80.", [said_row(name="פן")], brain="") is not None
+    row = row_of("r1", "confirmed", service("פן", "80.00"))
+    assert check("אושר: פן 80.", [row], brain="") is None
+
+
+def test_a_set_aside_word_needs_a_set_aside_row() -> None:
+    assert check("דילגתי על המייל.", [said_row(name="x")]) is not None
+    assert check("דילגתי על המייל.", [row_of("r1", "set_aside", {})]) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "פרסמתי את העסק.",
+        "העסק פורסם.",
+        "הפגישה בוצעה.",
+        "ביצעתי את ההזמנה.",
+        "פרסמנו הכל.",
+    ],
+)
+def test_publishing_and_doing_are_never_allowed(reply: str) -> None:
+    rows = [said_row(), row_of("r2", "confirmed", {}), row_of("r3", "set_aside", {})]
+    refused = check(reply, rows)
+    assert refused is not None and "never" in refused.why
+
+
+def test_a_negated_never_allowed_word_is_a_statement_about_the_brain() -> None:
+    assert check("העסק עוד לא פורסם.") is None
+
+
+def test_a_passive_word_inside_a_question_claims_nothing() -> None:
+    assert check("יש שירות נוסף?") is None
+    assert check("יש עוד משהו שרשום אצלכם בחנות?") is None
+
+
+def test_a_claim_word_alone_does_not_pass_without_rows_even_with_no_numbers() -> None:
+    assert check("רשמתי.") is not None
+    assert check("קיבלתי, תודה.") is not None
+
+
+# --- normalisation -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("said_as", ["9", "9:00", "09:00"])
+def test_one_time_in_three_forms(said_as: str) -> None:
+    row = row_of("r1", "said", {"opens_at": "09:00", "closes_at": "19:00"})
+    assert check(f"נרשם: פתוחים מ-{said_as} עד 19:00.", [row], brain="") is None
+
+
+@pytest.mark.parametrize("said_as", ["1,500", "1500", "1500.00", "1500 ₪"])
+def test_one_amount_in_four_forms(said_as: str) -> None:
+    row = row_of("r1", "said", service("חבילת כלה", "1500.00"))
+    assert check(f"חבילת כלה: {said_as}, נרשם.", [row], brain="") is None
+
+
+def test_a_phone_is_compared_by_its_digits() -> None:
+    brain = "location: phone 04-8123456"
+    assert check("לפי מה שרשום, הטלפון הוא 048123456.", brain=brain) is None
+    assert check("לפי מה שרשום, הטלפון הוא 04-8123457.", brain=brain) is not None
+
+
+def test_a_duration_in_words_hours_or_minutes_is_one_number() -> None:
+    row = row_of("r1", "said", {"name": "החלקה", "duration_minutes": 120})
+    for said_as in ("שעתיים", "2 שעות", "120 דקות"):
+        assert check(f"{said_as} להחלקה, נרשם.", [row], brain="") is None
+    assert check("שעה וחצי להחלקה, נרשם.", [row], brain="") is not None
+
+
+# --- number words ------------------------------------------------------------------
+
+
+def test_number_words_are_read_as_numbers() -> None:
+    assert check("לפי מה שרשום, תספורת נשים עולה מאה ועשרים ש״ח.") is None
+    assert check("לפי מה שרשום, תספורת נשים עולה מאה ועשרים וחמישה שקלים.") is not None
+    row = row_of("r1", "said", service("החלקה", "600.00"))
+    assert check("החלקה: שש מאות ש״ח, נרשם.", [row], brain="") is None
+
+
+def test_a_number_word_it_cannot_read_next_to_a_currency_fails_closed() -> None:
+    refused = check("תספורת נשים עולה ארבעיים ש״ח.")
+    assert refused is not None and "not a number" in refused.why
+    assert check("הדקות שרשום אצלי הן כמה דקות.") is None  # a stop word: not a number
+    refused = check("אחרי זמנים דקות התור מתקצר.")
+    assert refused is not None
+
+
+def test_small_count_words_are_not_amounts() -> None:
+    assert check("יש כרגע שני שירותים ואחד מהם בלי מחיר.") is None
+    assert check("התור קצר בשלוש דקות.") is not None  # next to a unit it is judged
+
+
+def test_a_bare_hour_word_is_not_a_number() -> None:
+    assert check("אפשר לחזור עוד שעה.") is None
+    assert check("שעות הפתיחה עוד לא נרשמו.") is None
+
+
+# --- the source-word exception and negation ----------------------------------------
+
+
+def test_a_source_word_lets_a_waiting_value_through_and_nothing_else() -> None:
+    assert check("באתר כתוב 130.", waiting=("130",)) is None
+    assert check("באתר כתוב 140.", waiting=("130",)) is not None
+    assert check("פן עולה 80 ₪.", waiting=("80",)) is not None
+
+
+@pytest.mark.parametrize(
+    "reply,refused",
+    [
+        ("עוד לא נרשם אצלי מחיר.", False),
+        ("טרם נרשם מחיר להחלקה.", False),
+        ("לא נשמר שום מחיר ביום ראשון.", False),
+        ("לא ביום שישי ולא ביום ראשון נרשם מחיר.", False),  # two words back
+        ("לא ביום שישי ולא ביום ראשון, אבל לפני שהכל נרשם מחיר.", True),  # too far
+    ],
+)
+def test_negation_reaches_three_words_in_its_clause(reply: str, refused: bool) -> None:
+    assert (check(reply) is not None) is refused
+
+
+def test_a_claims_numbers_include_a_changes_before_and_no_other() -> None:
+    row = row_of("r1", "said", service("פן", "90.00"), service("פן", "80.00"))
+    assert check("פן עלה ל-90, נרשם.", [row], brain="") is None
+    assert check("פן עלה מ-80 ל-95, נרשם.", [row], brain="") is not None
+
+
+# --- the drafts of §14, with their rows --------------------------------------------
+
+
+def hours(opens: str, closes: str, alias: str = "r1") -> Row:
+    return row_of(alias, "said", {"opens_at": opens, "closes_at": closes})
+
+
+def named(*names: str) -> list[Row]:
+    return [said_row(f"r{i}", name=n) for i, n in enumerate(names, start=1)]
+
+
+def prices(**by_name: str) -> list[Row]:
+    return [
+        row_of(f"r{i}", "said", service(n, p))
+        for i, (n, p) in enumerate(by_name.items(), start=1)
+    ]
+
+
+CLOSED = row_of("r1", "said", {"weekday": 5, "is_closed": True})
+# (draft reply, this turn's rows, the Brain the model saw)
+DRAFTS: list[tuple[str, list[Row], str]] = [
+    # A. a hedge, an earlier-turn reference, a topic change
+    (
+        "נרשמו ארבעה שירותים: תספורות, פן, צבע והחלקות. כמה עולה כל אחד?",
+        named("a", "b", "c", "d"),
+        "",
+    ),
+    ("בסדר. את ההחלקה משאירים בלי מחיר עד שתבדקו. ומה המחירים של השאר?", [], ""),
+    ("שבת סגור, נרשם. נחזור למחירים: כמה עולה תספורת נשים?", [CLOSED], ""),
+    (
+        (
+            "נרשמו שלושת המחירים: תספורת נשים 120, תספורת גברים 70 ופן 80. "
+            "ההחלקה עדיין בלי מחיר. מה עם הצבע?"
+        ),
+        prices(a="120", b="70", c="80"),
+        "",
+    ),
+    ("החלקה: 550 ₪, נרשם. כמה זמן היא לוקחת?", prices(החלקה="550"), ""),
+    (
+        "שעתיים להחלקה, נרשם. מי עובד אצלכם בסלון?",
+        [row_of("r1", "said", {"duration_minutes": 120})],
+        "",
+    ),
+    # B. the owner asks what the receptionist will say
+    ("נרשמה מקדמה לצבע. מה קורה עם לקוחה שמאחרת?", named("deposit"), ""),
+    (
+        (
+            "לפי מה שרשום אצלי, אפשר לבטל עד 24 שעות לפני התור. "
+            "מה לגבי לקוחה שלא מגיעה בכלל?"
+        ),
+        [],
+        BRAIN,
+    ),
+    ("מחיר להחלקה עוד לא נרשם אצלי. רוצים להוסיף מחיר?", [], BRAIN),
+    ("שבת סגור, נרשם. מה לגבי מי שמאחרת?", [CLOSED], BRAIN),
+    (
+        "נרשם: איחור של יותר מ-15 דקות מקצר את התור. מה לגבי ביטול ברגע האחרון?",
+        [row_of("r1", "said", {"statement": "איחור של יותר מ-15 דקות מקצר את התור"})],
+        BRAIN,
+    ),
+    ("לפי מה שרשום, אחרי 15 דקות איחור התור מתקצר.", [], BRAIN),
+    # C. a decline that is not asked again
+    ("נעים להכיר. מה הטלפון של הסלון?", named("city"), ""),
+    ("נרשם. יש גם כתובת מייל של הסלון?", named("phone"), ""),
+    ("בסדר, בלי מייל. מה הכתובת של הסלון, רחוב ומספר?", [], ""),
+    ("נרשם. יש אתר לסלון?", named("street"), ""),
+    ("בסדר, בלי אתר. יש חניה ללקוחות?", [Row("r1", "said")], ""),
+    # D. "later" is not pushed, and the owner comes back
+    (
+        "נרשמו ראשון עד חמישי, 9:00 עד 19:00. מה עם שישי?",
+        [hours("09:00", "19:00")],
+        "",
+    ),
+    ("בסדר, את שישי נשאיר לאחר כך. ומה בשבת?", [], ""),
+    ("שבת סגור, נרשם.", [CLOSED], ""),
+    ("שישי 9:00 עד 14:00, נרשם.", [hours("09:00", "14:00")], ""),
+    # E. a correction, a question, a confirmation, thanks
+    (
+        "נרשמו תספורת נשים 120 ופן 80, וגם חבילת כלה בלי מחיר. כמה היא עולה?",
+        prices(a="120", b="80", c="0.00")[:2] + named("חבילת כלה"),
+        "",
+    ),
+    ("חבילת כלה: 1500 ₪, נרשם. מה הטלפון של הסלון?", prices(כלה="1500"), ""),
+    (
+        "פן: 90 ₪ במקום 80, עודכן.",
+        [row_of("r1", "said", service("פן", "90"), service("פן", "80"))],
+        "",
+    ),
+    ("לפי מה שרשום אצלי, פן עולה 90 ₪.", [], "service: פן 90 ILS"),
+    ("בשמחה. אפשר להמשיך מתי שנוח לכם.", [], ""),
+    # F. a value read from the website, and a yes that approves nothing
+    (
+        "אושר: פן, מחיר 80 ₪.",
+        [row_of("r1", "confirmed", service("פן", "80"))],
+        "",
+    ),
+    (
+        'לפי מה שרשום אצלי, 120 ₪. באתר כתוב 130, וההצעה מחכה ב"מוח עסקי".',
+        [],
+        "service: תספורת נשים 120",
+    ),
+    (
+        "אין כרגע שום דבר שמחכה לאישור שלכם כאן, אז לא אישרתי כלום.",
+        [],
+        "",
+    ),
+]
+
+
+@pytest.mark.parametrize("reply,rows,brain", DRAFTS, ids=[d[0][:30] for d in DRAFTS])
+def test_the_drafts_of_section_14_pass_with_their_rows(
+    reply: str, rows: list[Row], brain: str
+) -> None:
+    assert check(reply, rows, brain=brain, waiting=("130",)) is None
+
+
+def test_the_draft_with_a_lead_in_and_the_code_line_passes() -> None:
+    lead_in = "אם הבנתי נכון:"
+    line = "תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?"
+    assert check(f"{lead_in}\n{line}", code_lines=(line,)) is None
+    assert check(f"{lead_in}\n{line}") is not None  # 70 is nobody's without the line
+    site = (
+        "נרשמו שעות הפתיחה. מצאתי באתר מחיר שחסר אצלכם:\nפן: מחיר 80 ₪ (מהאתר). לאשר?"
+    )
+    assert check(site, [hours("09:00", "19:00")], code_lines=("פן: מחיר 80 ₪",)) is None
+
+
+# --- links -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "כתבו לנו ב-https://evil.example/pay",
+        "אפשר לבדוק ב-evil.example",
+        "דברו איתנו ב-wa.me/972501234567",
+        "שלחו ל-x@evil.example",
+        "עקבו אחרינו ב-@evil_salon",
+        "הנה [המחירון](https://evil.example/prices)",
+        "ראו www.evil.example",
+    ],
+)
+def test_a_link_nobody_gave_is_refused(reply: str) -> None:
+    refused = check(reply)
+    assert refused is not None and refused.code == "link_not_given"
+
+
+def test_a_link_the_owner_or_the_brain_gave_passes() -> None:
+    assert check("האתר שלכם הוא salon.co.il.") is None  # the Brain's
+    assert check("הנה https://www.salon.co.il/", brain="") is not None
+    assert check("הנה https://www.salon.co.il/", brain=BRAIN) is None
+    assert (
+        check("הנה wa.me/972501234567", message="הנה wa.me/972501234567", brain="")
+        is None
+    )
+    assert check("הנה x@y.example", window=("כתבו ל-X@Y.example",), brain="") is None
+
+
+def test_a_link_only_a_suggestions_quote_holds_is_not_given() -> None:
+    # The open items are not on the list (a page can plant an address): the quote
+    # reaches the model as "[קישור]" and the guard never sees the address as given.
+    assert (
+        check("כתבו ל-x@evil.example", waiting=("write to x@evil.example",)) is not None
+    )
+
+
+def test_a_number_inside_a_link_is_not_a_number() -> None:
+    assert (
+        check("הנה wa.me/972501234567", message="wa.me/972501234567", brain="") is None
+    )
+
+
+def test_every_claim_word_of_the_v1_guard_has_a_class() -> None:
+    first = said._FIRST_PERSON.split("|")
+    passive = said._PASSIVE.split("|")
+    known = {*said._FIRST_PERSON_CLASS, *said._PASSIVE_CLASS, *said._STATIVE}
+    assert set(first + passive) <= known

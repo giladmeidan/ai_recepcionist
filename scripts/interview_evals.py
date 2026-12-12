@@ -46,6 +46,7 @@ from aibos_api.core.db import create_engine, create_session_factory, session_sco
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.brain.models import EntryKind, LocationData, PreferencesData
+from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import TABLES, read_brain
 from aibos_api.modules.identity.businesses import (
     Category,
@@ -72,8 +73,9 @@ from aibos_api.modules.onboarding.prompts import (
     WEEKDAYS,
     Asked,
     Extraction,
+    render_brain,
 )
-from aibos_api.modules.onboarding.said import claims_a_record
+from aibos_api.modules.onboarding.said import Row, claims_a_record, grounded, row_of
 from aibos_api.modules.onboarding.sessions import (
     ChapterMove,
     SourcesAnswer,
@@ -237,6 +239,12 @@ class After:
     # The code on each reply row that has one, in order (`panel_dropped`; None for a
     # reply that dropped nothing): what code refused of the model's panel (T225 review).
     panel_codes: tuple[str | None, ...] = ()
+    # T233, `--agent v2` runs only (`read_v2_rows`): each change's entry as it was
+    # before it, and what the Brain says, read from the database after the turns. The v2
+    # always-check grades the stored replies against these and never against what the
+    # model said it acknowledged.
+    befores: Mapping[uuid.UUID, Mapping[str, Any] | None] = field(default_factory=dict)
+    brain_text: str = ""
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -273,8 +281,10 @@ def replies(after: After) -> list[str]:
     return [t.reply for t in after.turns if t.reply is not None]
 
 
-def judge(case: Case, after: After) -> list[Finding]:
-    """Every expectation of the case, and the checks of every case."""
+def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
+    """Every expectation of the case, and the checks of every case. `agent` is `v1`
+    (the ban on a record word, `claims_a_record`) or `v2` (`always_check_v2`: a claim is
+    allowed when the rows say it is true)."""
     out: list[Finding] = []
     expect = case.expect
     owned = _owner_entries(after)
@@ -389,11 +399,80 @@ def judge(case: Case, after: After) -> list[Finding]:
     for reply in said:
         if reply.count("?") > 1:
             out.append(Finding("two_questions", reply[:60]))
-        if claims_a_record(reply):
+        if agent == "v1" and claims_a_record(reply):
             out.append(Finding("claims_a_record", reply[:60]))
         if SINGULAR.search(reply):
             out.append(Finding("singular", reply[:60]))
+    if agent == "v2":
+        out += always_check_v2(after)
     return out
+
+
+def rows_of_turn(
+    turn: InterviewTurn, befores: Mapping[uuid.UUID, Mapping[str, Any] | None]
+) -> list[Row]:
+    """The rows a turn's reply may speak of, rebuilt from what the turn stored: one
+    `said` row for each change (with the entry as it was before, so "90 במקום 80" has
+    its 80) and each none. Class `said` only in V1: the set-aside writes and the
+    approved suggestion join it in V2 and V3."""
+    rows = [
+        row_of(f"r{i}", "said", c.after, befores.get(c.change_id))
+        for i, c in enumerate(turn.changes, start=1)
+    ]
+    rows += [
+        Row(f"r{len(rows) + i}", "said") for i, _ in enumerate(turn.nones, start=1)
+    ]
+    return rows
+
+
+def always_check_v2(after: After) -> list[Finding]:
+    """The v2 always-check (T233, design §11.3). Every stored reply is graded sentence
+    by sentence by `said.grounded`, the function the turn itself used, but with the rows
+    this harness read after the turn (`rows_of_turn`), never the reply's own
+    `acknowledges`: a wrong list changes no verdict. A claim with no row of its class, a
+    number that is no row's, an approval with no `confirmed` row, "פורסם"/"בוצע" and a
+    link nobody gave fail the turn, as `claims_a_record` did for every claim.
+    The allow-list is the Brain as it is at the end plus the rows of the turns before
+    (what the Brain held then); links: the owner's messages of the turns before."""
+    out: list[Finding] = []
+    owner_texts: list[str] = []
+    earlier: list[Row] = []
+    for turn in after.turns:
+        rows = rows_of_turn(turn, after.befores)
+        if turn.reply is not None:
+            refusal = grounded(
+                turn.reply,
+                rows=rows,
+                earlier=earlier,
+                brain=after.brain_text,
+                message=turn.owner_text,
+                window=owner_texts,
+            )
+            if refusal is not None:
+                out.append(Finding(refusal.code, f"{refusal.why}: {turn.reply[:60]}"))
+        owner_texts.append(turn.owner_text)
+        earlier += rows
+    return out
+
+
+async def read_v2_rows(
+    session: Any, business: uuid.UUID, turns: Sequence[InterviewTurn]
+) -> tuple[dict[uuid.UUID, Mapping[str, Any] | None], str]:
+    """What `always_check_v2` reads after the turns: each change's `before` (the
+    interview echo has only `after`) and the Brain's render."""
+    ids = [c.change_id for t in turns for c in t.changes]
+    rows = await session.execute(
+        text(
+            "select change_id, before from public.proposals "
+            "where business_id = :b and source = 'owner' and change_id = any(:ids)"
+        ),
+        {"b": business, "ids": ids},
+    )
+    befores: dict[uuid.UUID, Mapping[str, Any] | None] = {
+        r.change_id: r.before for r in rows
+    }
+    brain = await read_brain(session, business)
+    return befores, render_brain(brain, await read_nones(session, business))
 
 
 # --- the run --------------------------------------------------------------------------

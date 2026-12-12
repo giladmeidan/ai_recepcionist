@@ -112,6 +112,11 @@ Needed: no tag requires it; the design and its §16.3 defaults were approved by 
 
 ## Build log — written by `builder`
 
+Step 1 (always-check, own commit): `said.grounded(text, *, rows, brain, message, earlier, window, waiting, code_lines)` returns `Refusal(code, why) | None`, codes `ungrounded` / `link_not_given`; `said.row_of` builds a `Row` (alias, class, number keys of `after` and `before`); link guard is `said.links_in` / `given_links` (the stream will reuse them in step 6). `scripts/interview_evals.py`: `always_check_v2(After)` and `judge(case, after, agent="v2")` (v1 default unchanged; `After` gained `befores`, `brain_text`); `read_v2_rows` reads each change's `before` and the Brain render, to be called from `_after` when `--agent` lands (step 9, not exercised before then). Numbers: a time `9:00` is `t:9:00`+`n:9`, durations are minutes, number words 1-10 with no unit are counts (unjudged), a bare word before a currency unit or "דקות" that is neither digit, lexicon nor stop word fails closed ("שעות" left out: "שעות הפתיחה").
+Decisions: harness allow-list = final Brain render + rows of earlier turns (`earlier`), not the Brain of each turn; the owner's `message` numbers are on the allow-list as in §4.2, so a number hedged in the same message may be repeated as a fact (a residual the eval can show). Waiting-suggestion values are not passed by the harness yet (stricter: step 9 adds `setup.suggestions`).
+New Hebrew drafts (O4): the number-word lexicon (units, tens, מאה/מאתיים/מאות/אלף/אלפיים/אלפים), the stop-word list before a unit (כמה, הרבה, כל, עוד, גם, רק, של, מספר, אלה, אלו, אותן, אותם, מעט, קצת, אחרי, לפני, תוך, בעוד, עד, בערך, פחות, יותר, מעל, מתחת, בין, עם, ללא, בלי, את, ה) and `SOURCE_WORDS` (באתר, בקובץ, במסמך, בהצעה, מהאתר, מהקובץ, מהמסמך), all in `said.py`; the claim words are v1's, classed.
+Run: `pytest test_said_grounded.py` 83 passed; `test_always_check.py` 18 passed; `make lint`, `make typecheck`, `make imports` (23 kept), full `pytest` 3602 passed, 1 skipped.
+
 ---
 
 ## Review — one round
