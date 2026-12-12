@@ -109,7 +109,7 @@ def test_a_conversation_pins_a_snapshot_of_its_own_business_for_every_role(
         ),
         "a_channel_that_does_not_exist": (
             "insert into public.conversations (business_id, snapshot_id, channel) "
-            f"values ('{world.a}', '{world.snap_a}', 'whatsapp')"
+            f"values ('{world.a}', '{world.snap_a}', 'sms')"
         ),
     }
     assert world.target.sqlstates(cases) == {

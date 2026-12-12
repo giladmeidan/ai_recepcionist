@@ -22,7 +22,7 @@ scopes of their own. Nothing here holds a connection while a model works.
 
 import json
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
@@ -50,7 +50,9 @@ from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
     Snapshot,
     get_live_snapshot,
+    get_live_snapshot_for_job,
     get_snapshot,
+    get_snapshot_for_job,
     list_snapshots,
 )
 
@@ -359,6 +361,15 @@ class BegunTurn:
     stored: TurnView | None = None
 
 
+def _claim_payload(inbound: Inbound) -> dict[str, Any]:
+    """What a turn's first event holds: the words, and the channel's ids of the messages
+    they are made of (only when there are any, so a playground turn is unchanged)."""
+    payload: dict[str, Any] = {"text": inbound.text}
+    if inbound.sources:
+        payload["sources"] = list(inbound.sources)
+    return payload
+
+
 def _busy() -> AppError:
     return AppError(
         ErrorCode.TURN_IN_PROGRESS, 409, "The receptionist is still answering."
@@ -372,7 +383,8 @@ async def begin_turn(
     *,
     stale_seconds: float = STALE_TURN_SECONDS,
 ) -> BegunTurn:
-    """Claim a turn: store the customer's message, or find the one this key already is.
+    """Claim a turn for a signed-in member: store the customer's message, or find the
+    one this key already is.
 
     Runs in the caller's session, which commits before the model is called. Any member
     may. `not_found` for a conversation that is not this business's, or whose channel is
@@ -381,6 +393,35 @@ async def begin_turn(
     while the last turn runs (younger than `stale_seconds`), 409 `conversation_full`
     after `MAX_TURNS` turns; an older open turn is closed as `interrupted` first."""
     await require_member(session, business_id)
+    return await _claim(
+        session, business_id, inbound, stale_seconds, snapshot_of=get_snapshot
+    )
+
+
+async def begin_turn_as_job(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    inbound: Inbound,
+    *,
+    stale_seconds: float = STALE_TURN_SECONDS,
+) -> BegunTurn:
+    """`begin_turn` for a session of the job principal (T315, ADR-032): a channel's
+    worker has no member to check, and the session's business is the job's own, so
+    Row-Level Security already shows it nothing else. Same claim, same lock, same
+    refusals. Never call it with a user's session."""
+    return await _claim(
+        session, business_id, inbound, stale_seconds, snapshot_of=get_snapshot_for_job
+    )
+
+
+async def _claim(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    inbound: Inbound,
+    stale_seconds: float,
+    *,
+    snapshot_of: Callable[..., Awaitable[Snapshot]],
+) -> BegunTurn:
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
         raise _not_found()
@@ -425,7 +466,7 @@ async def begin_turn(
         view = next(v for v in turn_views(rows) if v.turn == retried.turn)
         if view.state == "replied":
             # The same turn a first send returns: with the entries its facts point at.
-            snapshot = await get_snapshot(session, business_id, row.snapshot_id)
+            snapshot = await snapshot_of(session, business_id, row.snapshot_id)
             view = with_facts(view, entry_index(snapshot.document))
         return begun(retried.turn, stored=view)
 
@@ -445,7 +486,7 @@ async def begin_turn(
                 seq=(rows[-1].seq + 1) if rows else 1,
                 turn=last_turn + 1,
                 kind="customer_message",
-                payload={"text": inbound.text},
+                payload=_claim_payload(inbound),
                 message_key=inbound.message_key,
             )
     except IntegrityError:
@@ -485,3 +526,188 @@ async def append_ending(
             )
             rows = await read_events(session, turn.business_id, turn.conversation_id)
         return next(v for v in turn_views(rows) if v.turn == turn.turn)
+
+
+# --- a channel's contact and its chats (T315, ADR-021 decisions 5 and 6)
+# ----------------- These run in a session of the JOB principal (ADR-032): a channel's
+# worker has no member. Row-Level Security shows the session its own business only;
+# every statement names it too.
+
+
+async def start_contact_conversation(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    *,
+    channel: Channel,
+) -> ConversationStart | None:
+    """A new chat of the contact on the version live NOW, for good (a chat pins its
+    version, ADR-005). None when no version is live: the customer's message stays stored
+    and she has no Brain to answer from."""
+    snapshot = await get_live_snapshot_for_job(session, business_id)
+    if snapshot is None:
+        return None
+    made = (
+        await session.execute(
+            text(
+                "insert into public.conversations "
+                "(business_id, snapshot_id, channel, contact_id) "
+                "values (:b, :s, :channel, :contact) returning id"
+            ),
+            {
+                "b": business_id,
+                "s": snapshot.id,
+                "channel": channel,
+                "contact": contact_id,
+            },
+        )
+    ).scalar_one()
+    return ConversationStart(
+        conversation_id=made,
+        version=snapshot.version,
+        greeting=greeting_of(snapshot.document),
+        channel=channel,
+    )
+
+
+@dataclass(frozen=True)
+class ContactChat:
+    """The contact's newest chat on a channel: its id, its turns so far and how long ago
+    anything was written in it (the database's clock)."""
+
+    conversation_id: uuid.UUID
+    turns: int
+    idle_seconds: float
+
+
+async def latest_contact_chat(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    channel: Channel,
+) -> ContactChat | None:
+    row = (
+        await session.execute(
+            text(
+                "select c.id, "
+                "coalesce((select max(e.turn) from public.conversation_events e "
+                "where e.business_id = c.business_id and e.conversation_id = c.id), 0) "
+                "as turns, "
+                "extract(epoch from (now() - coalesce((select max(e.created_at) "
+                "from public.conversation_events e "
+                "where e.business_id = c.business_id and e.conversation_id = c.id), "
+                "c.created_at)))::float8 as idle "
+                "from public.conversations c "
+                "where c.business_id = :b and c.contact_id = :contact "
+                "and c.channel = :channel order by c.created_at desc, c.id desc limit 1"
+            ),
+            {"b": business_id, "contact": contact_id, "channel": channel},
+        )
+    ).first()
+    return None if row is None else ContactChat(row.id, row.turns, row.idle)
+
+
+async def settle_open_turn(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    stale_seconds: float = STALE_TURN_SECONDS,
+) -> bool:
+    """The open-turn rule (ADR-023 decision 4) for a caller that must not raise: True
+    when the chat's last turn is still running (no ending, younger than `stale_seconds`:
+    wait for it), False when there is none, or when it was dead and is now closed as
+    `interrupted` (a crash, a restart). Under the conversation's lock."""
+    await lock_conversation(session, conversation_id)
+    rows = await read_events(session, business_id, conversation_id)
+    if not rows:
+        return False
+    last_turn = rows[-1].turn
+    if ending_of(rows, last_turn) is not None:
+        return False
+    message = message_of(rows, last_turn)
+    assert message is not None
+    if message.age_seconds < stale_seconds:
+        return True
+    await write_event(
+        session,
+        business_id,
+        conversation_id,
+        seq=rows[-1].seq + 1,
+        turn=last_turn,
+        kind="turn_failed",
+        payload={"code": "interrupted"},
+    )
+    return False
+
+
+async def write_closed_turn(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    inbound: Inbound,
+    ending_kind: str,
+    ending_payload: dict[str, Any],
+) -> BegunTurn | None:
+    """A turn that is claimed and ended in one transaction with no model call (a voice
+    note, a day's spend cap: T315): the customer's message and its ending, so the
+    chat's log says what happened and the channel's messages in `inbound.sources` count
+    as taken. Under the conversation's lock and the open-turn rule (409
+    `turn_in_progress` while a turn runs). None when the chat is full or the key is
+    already there (a repeat writes nothing)."""
+    await lock_conversation(session, conversation_id)
+    rows = await read_events(session, business_id, conversation_id)
+    if any(r.message_key == inbound.message_key for r in rows):
+        return None
+    last_turn = rows[-1].turn if rows else 0
+    if last_turn and ending_of(rows, last_turn) is None:
+        # The open-turn rule (ADR-023 decision 4): a running turn is waited for, a dead
+        # one is closed.
+        message = message_of(rows, last_turn)
+        assert message is not None
+        if message.age_seconds < STALE_TURN_SECONDS:
+            raise _busy()
+        await write_event(
+            session,
+            business_id,
+            conversation_id,
+            seq=rows[-1].seq + 1,
+            turn=last_turn,
+            kind="turn_failed",
+            payload={"code": "interrupted"},
+        )
+        rows = await read_events(session, business_id, conversation_id)
+    if last_turn >= MAX_TURNS:
+        return None
+    row = await _conversation_row(session, business_id, conversation_id)
+    seq = (rows[-1].seq + 1) if rows else 1
+    await write_event(
+        session,
+        business_id,
+        conversation_id,
+        seq=seq,
+        turn=last_turn + 1,
+        kind="customer_message",
+        payload=_claim_payload(inbound),
+        message_key=inbound.message_key,
+    )
+    await write_event(
+        session,
+        business_id,
+        conversation_id,
+        seq=seq + 1,
+        turn=last_turn + 1,
+        kind=ending_kind,
+        payload=ending_payload,
+    )
+    contact = inbound.contact
+    return BegunTurn(
+        business_id=business_id,
+        conversation_id=conversation_id,
+        turn=last_turn + 1,
+        snapshot_id=row.snapshot_id,
+        channel=inbound.channel,
+        text=inbound.text,
+        contact_phone=None if contact is None else contact.phone,
+        contact_name=None if contact is None else contact.name,
+    )

@@ -1,0 +1,82 @@
+"""channels: messaging providers behind `MessagingPort` (T315, ADR-021 decision 7,
+ADR-031, ADR-032). Owns `channel_connections` and `channel_messages`; may import
+identity, audit, integrations and receptionist. `receptionist` never imports it, so
+the conversation core stays channel-agnostic by contract (`make imports`). Contacts
+are `receptionist`'s (ADR-021 decision 5).
+
+Step 2 holds the port, its fake, the signature checks and the webhook lookup; step 3
+the webhook (`router`, `webhook`, `store`, `updates`, `door`: import them from their
+files, only `app.py` imports the router), the turn job's definition and the payload
+builder the simulator, the tests and the evals use; step 4 the worker turn (`inbox`,
+`render`, `outbox`, `turn`); step 5 the simulator's adapter (`simulator`, local only)
+and `ensure_simulated_connection` (the demo salon's connection, made as its owner). The
+window itself is `scripts/whatsapp_sim.py`."""
+
+from aibos_api.modules.channels.builder import (
+    Customer,
+    Delivery,
+    PayloadBuilder,
+    Update,
+)
+from aibos_api.modules.channels.connections import (
+    ConnectionRef,
+    SimulatedConnection,
+    connection_for_webhook,
+    ensure_simulated_connection,
+)
+from aibos_api.modules.channels.fake import FakeMessaging, Sent
+from aibos_api.modules.channels.jobs import (
+    CHANNEL_JOBS,
+    WHATSAPP_TURN,
+    WhatsappTurnPayload,
+)
+from aibos_api.modules.channels.port import (
+    ButtonsMessage,
+    Choice,
+    ListMessage,
+    MessagingCapabilities,
+    MessagingCode,
+    MessagingError,
+    MessagingPort,
+    SendResult,
+    TextMessage,
+)
+from aibos_api.modules.channels.signature import (
+    sign,
+    verify_signature,
+    verify_token_matches,
+)
+from aibos_api.modules.channels.simulator import (
+    SimulatorMessaging,
+    simulator_messaging,
+)
+
+__all__ = [
+    "CHANNEL_JOBS",
+    "WHATSAPP_TURN",
+    "ButtonsMessage",
+    "Choice",
+    "ConnectionRef",
+    "Customer",
+    "Delivery",
+    "FakeMessaging",
+    "ListMessage",
+    "MessagingCapabilities",
+    "MessagingCode",
+    "MessagingError",
+    "MessagingPort",
+    "PayloadBuilder",
+    "SendResult",
+    "Sent",
+    "SimulatedConnection",
+    "SimulatorMessaging",
+    "TextMessage",
+    "Update",
+    "WhatsappTurnPayload",
+    "connection_for_webhook",
+    "ensure_simulated_connection",
+    "sign",
+    "simulator_messaging",
+    "verify_signature",
+    "verify_token_matches",
+]

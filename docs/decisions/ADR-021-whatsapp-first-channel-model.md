@@ -5,6 +5,13 @@
 Accepted, 1 December 2026. Partly supersedes ADR-001 (when the voice runtime arrives), ADR-011
 (the M3 channel line; adds the asynchronous channel shape) and ADR-015 (the gate moves to M4).
 
+T315, 11 December 2026 (ADR-031, ADR-032): the spike chose Meta's Cloud API, direct (decision 8), with no blocker found.
+Decision 2's per-channel overrides in the snapshot are not built: there is no snapshot v3; WhatsApp is on when a business has
+an active connection, and an override becomes a new schema version when the owner first asks (ADR-031 decision 6).
+Decision 4's "idempotency key" does not exist on Meta's send: our own outbound row and at-most-once rule replace it
+(ADR-031 decision 4). Decision 5's contact identity is the BSUID, always present; the phone is optional (ADR-031
+decision 3). Decision 9's webhook principal is ADR-032. No Decision text above is edited.
+
 ## Context
 
 v1.1 made voice the first real customer channel (M3), before the pilot (M4). The owner decided on

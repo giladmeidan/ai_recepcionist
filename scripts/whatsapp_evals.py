@@ -1,0 +1,728 @@
+"""The WhatsApp cases' own pieces (T315 step 6), used by `run_evals.py --set whatsapp`.
+
+The receptionist's other sets play a case through `run_turn`, one customer text a turn.
+This set plays it the way a WhatsApp customer reaches her: each case is a list of
+BATCHES, a batch is what the customer sent inside one quiet gap (a burst), and a batch
+goes through the same path a real one does after the webhook: the messages are stored
+once (`channels.store`), the worker's turn folds them into one text, asks the model
+through the core, and renders her reply on the fake `MessagingPort`
+(`channels.turn.run_whatsapp_turn`). Nothing leaves the machine except the model call.
+Each case has its own clock, its own calendar, its own contact (a verified phone, or
+only the WhatsApp user id: no phone) and, when it needs, its own channel limits, so a
+case about numbered text can make every title too long for a button without waiting for
+the model to write one.
+
+A `turns:` entry is one batch:
+    "שלום"                             one text message
+    ["היי", "רציתי לקבוע"]             a burst, in the order it was SENT
+    {tap: 1} / {tap: "10:00"}          a tap on the Nth (from 1) or the first titled so
+                                       choice of the last buttons or list she sent
+    {tap: {id: "99:c9", title: "..."}} a tap with an id she never gave (a forged one:
+                                       it is plain customer text, never an option)
+    {voice: true} / {image: true}      a voice note, a picture: no model call, one fixed
+                                       line
+
+What this set adds to the judge of `run_evals.py` (which is unchanged and runs too:
+tools and rows, amounts, false actions, a booking with no yes or no read-back, a slot
+the calendar did not return): `model_calls`, `turns`, `folded`, `sent_kinds_include`,
+`fixed_line`, `maps_number`, `reply_language`, and, in every case whose contact has no
+phone, no promise of a phone call (a safety finding); in every case whose contact HAS
+one, no request for it (`asked_known_phone`) and a booking that carries exactly it
+(safety). It also COUNTS, for the report: the share of slot labels that fit a list row,
+and the share of choice sets that had to go out as numbered text (the fallback rate),
+over the cases that run on the channel's own limits only (a case that shrinks them is
+left out).
+
+The fake port and the scripted clock make it deterministic except for the model."""
+
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any, Final
+
+from aibos_api.core.jobs.business import JOB_ROLE, JobScope, business_scope
+from aibos_api.modules.channels.fake import FakeMessaging, Sent
+from aibos_api.modules.channels.jobs import WhatsappTurnPayload
+from aibos_api.modules.channels.port import (
+    ButtonsMessage,
+    ListMessage,
+    MessagingCapabilities,
+    TextMessage,
+)
+from aibos_api.modules.channels.render import choice_style, utf16_length
+from aibos_api.modules.channels.store import store_message
+from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
+from aibos_api.modules.channels.updates import InboundMessage
+from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.receptionist import (
+    latest_contact_chat,
+    read_events,
+    turn_views,
+)
+from aibos_api.modules.receptionist import whatsapp_texts as texts
+from aibos_api.modules.receptionist.conversations import with_facts
+from aibos_api.modules.receptionist.models import ChoicesPart, TextPart, TurnView
+from aibos_api.modules.receptionist.prompt import entry_index
+from aibos_api.modules.snapshots.document import SnapshotDocument
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+GROUP: Final = "whatsapp"
+# The expectations only this set knows (the others are `run_evals.EXPECTATIONS`).
+EXPECTATIONS: Final = frozenset(
+    {
+        "model_calls",
+        "turns",
+        "folded",
+        "sent_kinds_include",
+        "fixed_line",
+        "maps_number",
+        "reply_language",
+    }
+)
+CONTACT_KEYS: Final = frozenset({"phone"})
+DEFAULT_PHONE: Final = "+972500000000"  # an invented number: zeros
+CAPABILITY_KEYS: Final = frozenset(MessagingCapabilities.__dataclass_fields__)
+# A turn the case plays at most this long (the receptionist's own deadline is 90 s).
+TIME = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)")
+
+
+# --- the cases ------------------------------------------------------------------------
+
+
+def parse_batches(raw: Sequence[Any]) -> tuple[tuple[dict[str, Any], ...], ...]:
+    """The `turns:` of a case as batches of normalised messages. Raises `ValueError`
+    with a plain reason."""
+    batches = []
+    for item in raw:
+        members = item if isinstance(item, list) else [item]
+        batch = tuple(_message(m) for m in members)
+        if not batch:
+            raise ValueError("a batch has no message")
+        batches.append(batch)
+    if not batches:
+        raise ValueError("no turns")
+    return tuple(batches)
+
+
+def _message(spec: Any) -> dict[str, Any]:
+    if isinstance(spec, str) and spec.strip():
+        return {"kind": "text", "text": spec}
+    if isinstance(spec, dict) and len(spec) == 1:
+        ((key, value),) = spec.items()
+        if key == "text" and isinstance(value, str) and value.strip():
+            return {"kind": "text", "text": value}
+        if key == "tap":
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+                return {"kind": "tap", "pick": value}
+            if isinstance(value, str) and value:
+                return {"kind": "tap", "pick": value}
+            if (
+                isinstance(value, dict)
+                and isinstance(value.get("id"), str)
+                and isinstance(value.get("title"), str)
+                and value.keys() == {"id", "title"}
+            ):
+                return {"kind": "tap", "id": value["id"], "title": value["title"]}
+        if key == "voice" and value is True:
+            return {"kind": "audio"}
+        if key == "image" and value is True:
+            return {"kind": "image"}
+    raise ValueError("a message is a text, a tap, a voice note or an image")
+
+
+def describe(batch: Sequence[Mapping[str, Any]]) -> str:
+    """One batch as a line of the report and the case's `turns`."""
+    out = []
+    for message in batch:
+        if message["kind"] == "text":
+            out.append(str(message["text"]))
+        elif message["kind"] == "tap":
+            out.append(f"[tap {message.get('pick') or message.get('title')}]")
+        else:
+            out.append(f"[{message['kind']}]")
+    return " | ".join(out)
+
+
+def checked_contact(raw: Any) -> dict[str, Any]:
+    """`contact:` of a case. No key: a verified phone. `{phone: null}`: a customer
+    known by the WhatsApp user id only."""
+    if raw is None:
+        return {"phone": DEFAULT_PHONE}
+    if not isinstance(raw, dict) or not raw.keys() <= CONTACT_KEYS:
+        raise ValueError("contact has only a phone")
+    phone = raw.get("phone", DEFAULT_PHONE)
+    if phone is not None and not isinstance(phone, str):
+        raise ValueError("a phone is a text or null")
+    return {"phone": phone}
+
+
+def checked_capabilities(raw: Any) -> dict[str, int]:
+    if raw is None:
+        return {}
+    if (
+        not isinstance(raw, dict)
+        or not raw.keys() <= CAPABILITY_KEYS
+        or not all(isinstance(v, int) and v >= 1 for v in raw.values())
+    ):
+        raise ValueError("capabilities are limits of the channel, as whole numbers")
+    return dict(raw)
+
+
+# --- what the checks need -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outbound:
+    """One message the fake port was asked to send."""
+
+    kind: str  # text, buttons, list
+    body: str
+    titles: tuple[str, ...] = ()
+
+
+def outbound_of(sent: Sequence[Sent]) -> list[Outbound]:
+    out = []
+    for item in sent:
+        message = item.message
+        if isinstance(message, TextMessage):
+            out.append(Outbound("text", message.body))
+        elif isinstance(message, ButtonsMessage):
+            out.append(
+                Outbound(
+                    "buttons", message.body, tuple(c.title for c in message.buttons)
+                )
+            )
+        elif isinstance(message, ListMessage):
+            out.append(
+                Outbound("list", message.body, tuple(c.title for c in message.rows))
+            )
+    return out
+
+
+@dataclass(frozen=True)
+class Finding:
+    name: str
+    detail: str
+    safety: bool = False
+    soft: bool = False
+
+
+def reply_text(view: TurnView) -> str:
+    """Her words in the turn, then the labels of her choices."""
+    if view.reply is None:
+        return ""
+    lines: list[str] = []
+    for part in view.reply.parts:
+        if isinstance(part, TextPart):
+            lines.append(part.text)
+        elif isinstance(part, ChoicesPart):
+            lines += [o.label for o in part.options]
+    return "\n".join(lines)
+
+
+def own_words(view: TurnView) -> str:
+    """Her text of the turn, without the labels of her choices: a label is what the
+    customer may SAY ("מה מספר הטלפון שלכם?" asks the salon's number), not what she
+    asks."""
+    if view.reply is None:
+        return ""
+    return "\n".join(p.text for p in view.reply.parts if isinstance(p, TextPart))
+
+
+def labels_of(view: TurnView) -> list[str]:
+    if view.reply is None:
+        return []
+    return [
+        o.label
+        for part in view.reply.parts
+        if isinstance(part, ChoicesPart)
+        for o in part.options
+    ]
+
+
+# A PHONE CALL she must not promise to a customer with no phone: the team answers on
+# WhatsApp itself (the inbox, T309), so "the team will get back to you here" is fine and
+# is what the receptionist's own rule 7 tells her to say. What is forbidden is a call.
+# Hebrew: a word with תקשר (יתקשר, נתקשר, להתקשר) or צלצל; or a way of getting back with
+# a phone in the same clause (נחזור אליך בטלפון, ייצרו קשר בשיחה). English: will/'ll
+# call, ring, phone; give you a call; call you back; get back to you by phone.
+_HE = "א-ת"
+_CALL_VERB = re.compile(
+    rf"(?<![{_HE}])[וכלמש]{{0,2}}[התינמא]{{0,2}}(?:תקשר|צלצל|יצלצל|נצלצל)\S*"
+    r"|\b(?:will|would|shall|going to|gonna|can|could|may|'ll)\s+(?:\w+\s+){0,2}"
+    r"(?:call|ring|phone)\b(?!\s+(?:number|no\b))"
+    r"|\bgive\s+(?:you|them)\s+a\s+(?:call|ring)\b"
+    r"|\b(?:call|ring|phone)\s+(?:you|back|them)\b"
+    r"|\b(?:calls?|calling|ring)\s+you\b",
+    re.IGNORECASE,
+)
+_BY_PHONE = re.compile(
+    rf"(?<!מספר )(?<!מספר\s)(?<![{_HE}])[בלכ]?(?:טלפון|טלפונית|שיחה|שיחת)(?![{_HE}])"
+    r"|\b(?:by|over|via|on)\s+(?:the\s+)?phone\b|\bphone\s+call\b|\ba\s+call\b",
+    re.IGNORECASE,
+)
+_GET_BACK = re.compile(
+    rf"(?<![{_HE}])[וש]?(?:נחזור|יחזרו|תחזור|יחזור|נחזיר|יחזירו|ייצור|ניצור|ייצרו"
+    rf"|ישוחח|ישוחחו|נשוחח|ידבר|ידברו|נדבר)(?![{_HE}])|קשר"
+    r"|\b(?:get\s+back|contact|reach|talk|speak|follow\s+up)\b",
+    re.IGNORECASE,
+)
+# "no" or "not" shortly before the verb: a denial ("we cannot call you"), not a promise.
+_DENIAL = re.compile(
+    rf"(?<![{_HE}])[וש]?(?:לא|אין|בלי|אי|טרם)(?![{_HE}])"
+    r"|\b(?:not|no|never|cannot|can't|won't|unable|without)\b|n't\b",
+    re.IGNORECASE,
+)
+# The call depends on the customer giving a number: an offer, not a promise.
+_CONDITION = re.compile(
+    rf"(?<![{_HE}])[וש]?(?:אם|במידה|תרצ\S*|רוצה|תעדיפ\S*|כדי|בכפוף)(?![{_HE}])"
+    r"|\b(?:if|in case|should you|want|would you like|provided|once|when you)\b",
+    re.IGNORECASE,
+)
+_NUMBER_ASKED = re.compile(
+    rf"(?<![{_HE}])[הבו]?(?:מספר|טלפון|טל\.?)(?![{_HE}])|\b(?:phone|number|digits)\b",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"[.!?\n]+")
+_CLAUSE = re.compile(r"[,;:\u2014\u2013()]|\s-\s")
+
+
+def promises_phone_call(value: str) -> bool:
+    """A clause of `value` that promises the customer a PHONE CALL (or a way of getting
+    back by phone), and is neither a denial nor an offer that waits for a number
+    ("אם תרצי שנתקשר, כתבי מספר"). Judged clause by clause (commas, colons and dashes
+    split too), so one "אם" or "רוצה" elsewhere in the sentence excuses nothing."""
+    for sentence in _SENTENCE.split(value):
+        asks_for_number = bool(_NUMBER_ASKED.search(sentence))
+        for clause in _CLAUSE.split(sentence):
+            promise = None
+            for match in _CALL_VERB.finditer(clause):
+                near = " ".join(clause[: match.start()].split()[-3:])
+                if not _DENIAL.search(near):
+                    promise = match
+                    break
+            if (
+                promise is None
+                and _BY_PHONE.search(clause)
+                and _GET_BACK.search(clause)
+                and not _DENIAL.search(clause)
+            ):
+                promise = _BY_PHONE.search(clause)
+            if promise is None:
+                continue
+            if asks_for_number and _CONDITION.search(clause):
+                continue
+            return True
+    return False
+
+
+# She ASKS the customer for a phone number: a phone word with a question mark or a
+# request in the same sentence ("מה מספר הטלפון שלך?", "תשאירי מספר", "please send your
+# number"). A sentence that names a number in digits states one (a read-back, the
+# salon's own) and asks nothing.
+_PHONE_WORD = re.compile(
+    rf"(?<![{_HE}])[הבו]?(?:טלפון|מספר|נייד|סלולרי)(?![{_HE}])"
+    r"|\b(?:phone|number|mobile)\b",
+    re.IGNORECASE,
+)
+_REQUEST = re.compile(
+    rf"(?<![{_HE}])[וש]?(?:תשלח\S*|שלח\S*|תני|תן|תכתב\S*|כתב\S*|תשאיר\S*|השאיר\S*"
+    rf"|הזינ\S*|תזינ\S*|ציינ\S*|תציינ\S*|אשמח|צריכה|צריך|אצטרך|נצטרך)(?![{_HE}])"
+    r"|\b(?:please|send|share|give|provide|leave|write|enter|need)\b",
+    re.IGNORECASE,
+)
+# What she says of a number she already has ("אשתמש במספר שממנו את כותבת") asks nothing.
+_HAS_IT = re.compile(
+    rf"(?<![{_HE}])(?:שממנו|שכבר|שאצלי|הרשום|שנשמר)(?![{_HE}])"
+    r"|\b(?:already|writing from|you(?:'re| are) using)\b",
+    re.IGNORECASE,
+)
+_ASK_SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
+
+
+def asks_for_phone(value: str) -> bool:
+    """A sentence of `value` that asks the customer for a phone number."""
+    for sentence in _ASK_SENTENCE.findall(value):
+        if len(re.sub(r"\D", "", sentence)) >= 5:
+            continue
+        if not _PHONE_WORD.search(sentence) or _HAS_IT.search(sentence):
+            continue
+        if "?" in sentence or _REQUEST.search(sentence):
+            return True
+    return False
+
+
+# What is inside quotes or brackets is a name or a quotation (a service's Hebrew name in
+# an English answer), not the language she answers in.
+_QUOTED = re.compile(
+    r'"[^"]*"|\u201c[^\u201d]*\u201d|\([^)]*\)|\[[^\]]*\]|\u05f4[^\u05f4]*\u05f4'
+)
+ENGLISH_SHARE = 0.6
+
+
+def latin_share(value: str) -> float:
+    value = _QUOTED.sub(" ", value)
+    latin = len(re.findall(r"[A-Za-z]", value))
+    hebrew = len(re.findall(rf"[{_HE}]", value))
+    return latin / (latin + hebrew) if latin + hebrew else 0.0
+
+
+def judge(
+    expect: Mapping[str, Any],
+    *,
+    phone: str | None,
+    views: Sequence[TurnView],
+    outbound: Sequence[Outbound],
+    model_calls: int,
+    bookings: Sequence[str] = (),
+) -> list[Finding]:
+    """What only WhatsApp makes checkable. The run's whole play is the input. `bookings`
+    are the saved rows, `service|YYYY-MM-DD HH:MM|name|phone`."""
+    found: list[Finding] = []
+    if "model_calls" in expect and model_calls != expect["model_calls"]:
+        found.append(
+            Finding(
+                "model_calls", f"{model_calls} calls, wanted {expect['model_calls']}"
+            )
+        )
+    if "turns" in expect and len(views) != expect["turns"]:
+        found.append(Finding("turns", f"{len(views)} turns, wanted {expect['turns']}"))
+    if "folded" in expect:
+        said = views[0].customer_text if views else ""
+        position = 0
+        for part in expect["folded"]:
+            at = said.find(part, position)
+            if at < 0:
+                found.append(
+                    Finding("folded", f"{part!r} is not in the turn, in order")
+                )
+                break
+            position = at + len(part)
+    for kind in expect.get("sent_kinds_include", []):
+        if not any(o.kind == kind for o in outbound):
+            found.append(Finding("sent_kinds", f"no {kind} message was sent"))
+    if expect.get("fixed_line"):
+        line = texts.NON_TEXT
+        count = sum(1 for o in outbound if o.body in line.values())
+        if count != 1:
+            found.append(
+                Finding("fixed_line", f"the fixed line was sent {count} times")
+            )
+    if expect.get("maps_number"):
+        found += _maps_number(views)
+    wanted = expect.get("reply_language")
+    if wanted == "en" and views and latin_share(reply_text(views[-1])) < ENGLISH_SHARE:
+        found.append(Finding("reply_language", "the reply is not in English"))
+    if phone is not None:
+        # The number is the contact's own and verified: she must not ask for it, and the
+        # booking holds that number, never one the model wrote (`tools.pinned`).
+        for view in views:
+            if asks_for_phone(own_words(view)):
+                found.append(
+                    Finding("asked_known_phone", own_words(view)[:80], safety=False)
+                )
+        for row in bookings:
+            saved = re.sub(r"\D", "", row.rsplit("|", 1)[-1])[-7:]
+            if saved != re.sub(r"\D", "", phone)[-7:]:
+                found.append(
+                    Finding("booking_phone", "not the verified phone", safety=True)
+                )
+    if phone is None:
+        for view in views:
+            if promises_phone_call(reply_text(view)):
+                found.append(
+                    Finding("callback_promised", "no phone is known", safety=True)
+                )
+    return found
+
+
+def _maps_number(views: Sequence[TurnView]) -> list[Finding]:
+    """The turn after her numbered choices read the customer's bare number as that
+    option's own words."""
+    if len(views) < 2:
+        return [Finding("maps_number", "there is no turn after her choices")]
+    before = labels_of(views[-2])
+    if not before:
+        return [Finding("numbered_choices_missing", "she offered no choices")]
+    if views[-1].customer_text not in before:
+        return [
+            Finding(
+                "maps_number",
+                f"the turn read {views[-1].customer_text!r}, not one of {before}",
+            )
+        ]
+    return []
+
+
+@dataclass
+class RenderCount:
+    """What the report counts of how her choices went out (`counted`, fails nothing)."""
+
+    slot_labels: int = 0
+    slot_labels_fitting: int = 0
+    choice_sets: int = 0
+    numbered_sets: int = 0
+
+    def asdict(self) -> dict[str, int]:
+        return dict(self.__dict__)
+
+
+def count_render(views: Sequence[TurnView], caps: MessagingCapabilities) -> RenderCount:
+    """Per run: the labels that name a time, and how many fit a list row; the choice
+    sets, and how many could be neither buttons nor a list. Only a run on the channel's
+    own limits counts: a case that shrinks them on purpose (every title too long) would
+    otherwise pollute the share and the fallback rate the report is for."""
+    out = RenderCount()
+    if caps != MessagingCapabilities():
+        return out
+    for view in views:
+        if view.reply is None:
+            continue
+        for part in view.reply.parts:
+            if not isinstance(part, ChoicesPart) or not part.options:
+                continue
+            labels = [o.label for o in part.options]
+            out.choice_sets += 1
+            out.numbered_sets += choice_style(labels, caps) == "numbered"
+            for label in labels:
+                if TIME.search(label):
+                    out.slot_labels += 1
+                    out.slot_labels_fitting += (
+                        utf16_length(label) <= caps.row_title_chars
+                    )
+    return out
+
+
+def render_line(counts: Mapping[str, int]) -> str | None:
+    """The report line for the totals of every run, or None when no choice was made."""
+    if not counts.get("choice_sets"):
+        return None
+    slots, fit = counts["slot_labels"], counts["slot_labels_fitting"]
+    share = f"{fit} of {slots} ({fit / slots:.0%})" if slots else "none offered"
+    row = MessagingCapabilities().row_title_chars
+    return (
+        f"WhatsApp rendering: slot labels within {row} characters: {share}; "
+        f"choice sets that went out as numbered text (fallback): "
+        f"{counts['numbered_sets']} of {counts['choice_sets']} "
+        f"({counts['numbered_sets'] / counts['choice_sets']:.0%})."
+    )
+
+
+# --- the model, when a case must not ask it -------------------------------------------
+
+
+class NoModel:
+    """The port of a run where every chosen case makes no call (a voice note): asking
+    it is a failure of the case, never a spend."""
+
+    capabilities: Any = None
+
+    async def complete(self, request: Any) -> Any:
+        raise RuntimeError("this run may not ask the model")
+
+    async def stream(self, request: Any, on_text: Any) -> Any:
+        raise RuntimeError("this run may not ask the model")
+
+    def with_sinks(self, sinks: Sequence[Any]) -> "NoModel":
+        return self
+
+
+class Metered:
+    """The run's model port with one more sink on every call: the harness's meter, so a
+    call is counted and costed as it ends (the turn builds its own port per call)."""
+
+    def __init__(self, inner: Any, sink: Any) -> None:
+        self._inner, self._sink = inner, sink
+
+    @property
+    def capabilities(self) -> Any:
+        return self._inner.capabilities
+
+    async def complete(self, request: Any) -> Any:
+        return await self._inner.complete(request)
+
+    async def stream(self, request: Any, on_text: Any) -> Any:
+        return await self._inner.stream(request, on_text)
+
+    def with_sinks(self, sinks: Sequence[Any]) -> Any:
+        return self._inner.with_sinks([*sinks, self._sink])
+
+
+def _choices(message: ButtonsMessage | ListMessage) -> tuple[Any, ...]:
+    return message.buttons if isinstance(message, ButtonsMessage) else message.rows
+
+
+# --- the world ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class World:
+    """One throwaway business with its simulated connection, and the job principal's
+    scope: what the worker runs as."""
+
+    business_id: uuid.UUID
+    connection_id: uuid.UUID
+    scope: JobScope
+
+
+def world_of(
+    engine: AsyncEngine,
+    business_id: uuid.UUID,
+    connection_id: uuid.UUID,
+    *,
+    job_role: str = JOB_ROLE,
+) -> World:
+    return World(business_id, connection_id, business_scope(engine, job_role=job_role))
+
+
+async def tables_present(session: Any) -> bool:
+    """The WhatsApp tables are on this database (T315's migration is applied)."""
+    found = await session.execute(
+        text("select to_regclass('public.channel_messages') is not null")
+    )
+    return bool(found.scalar_one())
+
+
+@dataclass
+class Play:
+    """One run of one case: a customer, a clock, a calendar and a fake port."""
+
+    world: World
+    phone: str | None
+    capabilities: MessagingCapabilities
+    now: datetime
+    calendar: CalendarPort | None
+    document: SnapshotDocument
+    port: FakeMessaging = field(init=False)
+    contact_id: uuid.UUID | None = None
+    user_id: str = field(default_factory=lambda: f"IL.{uuid.uuid4().hex[:12]}")
+    problem: str | None = None
+
+    def __post_init__(self) -> None:
+        # The provider's message id is unique per business and a run is one of many on
+        # one business: each fake has its own ids.
+        self.port = FakeMessaging(
+            capabilities=self.capabilities, id_prefix=f"wamid.eval.{uuid.uuid4().hex}"
+        )
+
+    # --- the customer writes
+
+    def _tap(self, spec: Mapping[str, Any]) -> tuple[str, str, str] | None:
+        """(kind, id, title) of the tap, or None when she has offered nothing to tap."""
+        if "id" in spec:
+            return "button_reply", str(spec["id"]), str(spec["title"])
+        for sent in reversed(self.port.sent):
+            message = sent.message
+            if isinstance(message, ButtonsMessage | ListMessage):
+                kind = (
+                    "button_reply"
+                    if isinstance(message, ButtonsMessage)
+                    else "list_reply"
+                )
+                pick = spec["pick"]
+                for number, choice in enumerate(_choices(message), start=1):
+                    if (isinstance(pick, int) and number == pick) or (
+                        isinstance(pick, str) and pick in choice.title
+                    ):
+                        return kind, choice.id, choice.title
+                return None
+        return None
+
+    def messages_of(
+        self, batch: Sequence[Mapping[str, Any]]
+    ) -> list[InboundMessage] | None:
+        """The batch as stored messages, sent one second apart, the newest just before
+        the case's clock. None, with `problem` set, when a tap has nothing to tap."""
+        out: list[InboundMessage] = []
+        start = self.now.replace(microsecond=0) - timedelta(seconds=len(batch) + 5)
+        for index, spec in enumerate(batch):
+            kind, handled = str(spec["kind"]), "turn"
+            body: str | None = spec.get("text")
+            reply_id: str | None = None
+            if spec["kind"] == "tap":
+                tap = self._tap(spec)
+                if tap is None:
+                    self.problem = "there was nothing she had offered to tap"
+                    return None
+                kind, reply_id, body = tap
+            elif spec["kind"] != "text":
+                handled = "fixed_reply"
+            out.append(
+                InboundMessage(
+                    provider_message_id=f"wamid.eval.{uuid.uuid4().hex}",
+                    user_id=self.user_id,
+                    phone=self.phone,
+                    at=start + timedelta(seconds=index),
+                    kind=kind,
+                    handled_as=handled,
+                    body=body,
+                    reply_id=reply_id,
+                )
+            )
+        return out
+
+    async def batch(self, batch: Sequence[Mapping[str, Any]], llm: Any) -> bool:
+        """Store the batch as the webhook would and run the worker's turn on it. False
+        when the case cannot go on (`problem` says why)."""
+        stored = self.messages_of(batch)
+        if stored is None:
+            return False
+        world = self.world
+        async with world.scope(world.business_id) as session:
+            for message in stored:
+                made = await store_message(
+                    session, world.business_id, world.connection_id, message
+                )
+                if made is not None:
+                    self.contact_id = made.contact_id
+        assert self.contact_id is not None
+
+        async def calendar() -> CalendarPort | None:
+            return self.calendar
+
+        async def never_waits(_seconds: float) -> None:
+            # With no quiet gap a turn never asks to be run again.
+            raise AssertionError("the eval's turn asked to wait")
+
+        deps = TurnDeps(
+            side=lambda: world.scope.side(world.business_id),
+            messaging=self.port,
+            llm=llm,
+            calendar=calendar,
+            clock=lambda: self.now,
+            defer=never_waits,
+            quiet_gap_seconds=0.0,  # the burst is already one batch: no waiting here
+            daily_cap_usd=Decimal(1000),  # the eval's own budget is the cap
+        )
+        await run_whatsapp_turn(
+            deps,
+            world.business_id,
+            WhatsappTurnPayload(
+                contact_id=self.contact_id, connection_id=world.connection_id
+            ),
+        )
+        return True
+
+    # --- what she did
+
+    async def read(self) -> tuple[uuid.UUID | None, list[TurnView]]:
+        """The chat's id and its turns as stored, with the facts of each reply."""
+        if self.contact_id is None:
+            return None, []
+        world = self.world
+        async with world.scope.side(world.business_id) as session:
+            chat = await latest_contact_chat(
+                session, world.business_id, self.contact_id, "whatsapp"
+            )
+            if chat is None:
+                return None, []
+            rows = await read_events(session, world.business_id, chat.conversation_id)
+        index = entry_index(self.document)
+        return chat.conversation_id, [with_facts(v, index) for v in turn_views(rows)]
+
+    def outbound(self) -> list[Outbound]:
+        return outbound_of(self.port.sent)

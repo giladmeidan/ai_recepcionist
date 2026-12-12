@@ -526,6 +526,22 @@ def now_block(now: datetime, time_zone: str, *, open_now: bool | None = None) ->
     )
 
 
+# T315 review E1: on WhatsApp the customer's number is the one the message came
+# from, and it is verified. Rule 6(b) and the tools' phone field ("null only if you
+# were told the number is already known") ask for a phone, so this per-turn line TELLS
+# her, in the last message, only when the channel knows it. Code-written, not part of
+# `RULES`: a chat with no verified phone (the playground, a customer known by the
+# WhatsApp id only) gets no such line, and its prompt is the same as before.
+PHONE_KNOWN = (
+    "<contact_phone>known: the customer is writing on WhatsApp and their phone number "
+    "is already known and verified. Never ask for it and never write it out. Wherever "
+    "these rules ask for or name the customer's phone (a booking, a message, a lead), "
+    "do not ask: in the read-back say you will use the number they are writing from "
+    '("the number you are writing from"), and pass phone as null to a tool.'
+    "</contact_phone>"
+)
+
+
 def _assistant_json(turn: TurnView) -> str:
     """A past reply as the JSON the model itself returned for it."""
     reply = turn.reply
@@ -572,12 +588,14 @@ def build_prompt(
     *,
     now: datetime,
     calendar: CalendarPort | None = None,
+    phone_known: bool = False,
 ) -> Prompt:
     """The whole request body of one turn. `history` is the turns before this one. A
     turn that failed leaves its customer message and no reply; a running turn (which
     only an interrupted one can be, by now) is the same. `calendar` is the one behind
     booking, if any: with the pinned configuration it decides the tools and the
-    permissions block."""
+    permissions block. `phone_known`: the channel has the customer's verified phone
+    (`PHONE_KNOWN` goes in the last message)."""
     system = (
         SystemBlock(text=RULES),
         SystemBlock(text=render_configuration(document, calendar=calendar is not None)),
@@ -612,10 +630,14 @@ def build_prompt(
         [*(turn.customer_text for turn in history), text],
         wishes.languages if wishes is not None else [HEBREW],
     )
+    known = f"{PHONE_KNOWN}\n" if phone_known else ""
     messages.append(
         Message(
             role="user",
-            content=f"{clock}\n{reply_language_block(language)}\n{customer_block(text)}",
+            content=(
+                f"{clock}\n{reply_language_block(language)}\n{known}"
+                f"{customer_block(text)}"
+            ),
         )
     )
     index = entry_index(document)

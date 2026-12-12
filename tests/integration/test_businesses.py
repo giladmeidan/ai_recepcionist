@@ -61,7 +61,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.support.migration_window import flag_is_on, require_t052
+from tests.support.migration_window import flag_is_on, require_t052, t315_applied
 from tests.support.throwaway_db import (
     MIGRATIONS,
     STALE_SECONDS,
@@ -694,10 +694,13 @@ def test_the_function_acl_search_path_and_owner(target: Target) -> None:
         )
         == []
     )
+    # T315 gave the API login USAGE on `private` for the webhook's lookup (the one
+    # function there it may execute); `real` has the older answer until the window.
+    api_usage = "t" if t315_applied(target.database) else "f"
     assert target.sql(
         "select has_schema_privilege('aibos_api', 'private', 'USAGE'), "
         "has_schema_privilege('authenticated', 'private', 'USAGE')"
-    ) == ["f|t"]
+    ) == [f"{api_usage}|t"]
 
 
 def test_migration_sorts_after_the_ones_that_were_already_merged() -> None:

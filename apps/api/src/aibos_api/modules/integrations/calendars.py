@@ -18,7 +18,14 @@ from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 
 from aibos_api.core.settings import Settings
-from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendar_port import (
+    BusyInterval,
+    CalendarCapabilities,
+    CalendarCode,
+    CalendarError,
+    CalendarEvent,
+    CalendarPort,
+)
 from aibos_api.modules.integrations.demo_calendar import (
     DemoCalendar,
     build_demo_calendar,
@@ -26,6 +33,7 @@ from aibos_api.modules.integrations.demo_calendar import (
 
 __all__ = [
     "CalendarDirectory",
+    "FollowingCalendar",
     "Loader",
     "Maker",
     "demo_directory",
@@ -35,6 +43,54 @@ __all__ = [
 type Maker = Callable[[uuid.UUID], CalendarPort | None]
 # The events a business's booking rows say exist (the caller reads them in its scope).
 type Loader = Callable[[], Awaitable[Iterable[CalendarEvent]]]
+
+
+class FollowingCalendar:
+    """A demo calendar that takes in its business's `bookings` rows before EVERY read
+    and create (T315): the demo's events live in one process's memory, and a booking
+    made by the other process (the API's playground, the worker's WhatsApp turn) is only
+    in the rows. Without this, the same slot could be booked once in each. `load` is the
+    caller's own, in its own scope, so nothing of a request outlives it.
+
+    A read that cannot load the rows is `UNAVAILABLE`: a time that may already be taken
+    is never offered or booked. Residual (demo only): two processes that create at the
+    same instant, before either wrote its row, can both succeed; the real calendar
+    (T303) refuses an overlap itself."""
+
+    def __init__(self, calendar: DemoCalendar, load: Loader) -> None:
+        self._calendar = calendar
+        self._load = load
+
+    @property
+    def demo(self) -> DemoCalendar:
+        """The demo calendar behind it (its events, for a test)."""
+        return self._calendar
+
+    @property
+    def capabilities(self) -> CalendarCapabilities:
+        return self._calendar.capabilities
+
+    async def _take_in(self) -> None:
+        try:
+            self._calendar.seed(await self._load())
+        except Exception:  # noqa: BLE001 - only the code is told
+            raise CalendarError(CalendarCode.UNAVAILABLE) from None
+
+    async def free_busy(self, start: datetime, end: datetime) -> list[BusyInterval]:
+        await self._take_in()
+        return await self._calendar.free_busy(start, end)
+
+    async def create_event(
+        self, *, event_id: str, start: datetime, end: datetime, summary: str
+    ) -> CalendarEvent:
+        await self._take_in()
+        return await self._calendar.create_event(
+            event_id=event_id, start=start, end=end, summary=summary
+        )
+
+    async def get_event(self, event_id: str) -> CalendarEvent | None:
+        await self._take_in()
+        return await self._calendar.get_event(event_id)
 
 
 class CalendarDirectory:
@@ -57,10 +113,13 @@ class CalendarDirectory:
         """The business's calendar, seeded from its booking rows if it keeps its events
         in memory and has not been seeded yet since the start."""
         calendar = self.calendar_for(business_id)
-        if isinstance(calendar, DemoCalendar) and not calendar.seeded:
+        if isinstance(calendar, DemoCalendar):
             async with self._locks.setdefault(business_id, asyncio.Lock()):
                 if not calendar.seeded:
                     calendar.seed(await load())
+            # Other processes book in the same demo calendar: look at the rows again on
+            # every read, not only once since the start.
+            return FollowingCalendar(calendar, load)
         return calendar
 
 

@@ -4,11 +4,26 @@ the tools it asks for (`tools`) and stores one ending. Channels (playground, sim
 call the core with an `Inbound` and a session scope.
 """
 
+from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.receptionist.contacts import (
+    ContactRecord,
+    contact_for_core,
+    normalize_phone,
+    resolve_contact,
+)
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
+    ContactChat,
     begin_turn,
+    begin_turn_as_job,
     get_conversation,
+    latest_contact_chat,
+    read_events,
+    settle_open_turn,
+    start_contact_conversation,
     start_conversation,
+    turn_views,
+    write_closed_turn,
 )
 from aibos_api.modules.receptionist.models import (
     Contact,
@@ -18,6 +33,7 @@ from aibos_api.modules.receptionist.models import (
     StoredReply,
     TurnOutput,
     TurnView,
+    sanitize_customer_text,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION
 from aibos_api.modules.receptionist.turn import finish_turn, run_turn
@@ -26,15 +42,29 @@ __all__ = [
     "PROMPT_VERSION",
     "BegunTurn",
     "Contact",
+    "ContactChat",
+    "ContactRecord",
     "ConversationStart",
     "ConversationView",
     "Inbound",
+    "SinkBinder",
     "StoredReply",
     "TurnOutput",
     "TurnView",
     "begin_turn",
+    "begin_turn_as_job",
+    "contact_for_core",
     "finish_turn",
     "get_conversation",
+    "latest_contact_chat",
+    "normalize_phone",
+    "read_events",
+    "resolve_contact",
     "run_turn",
+    "sanitize_customer_text",
+    "settle_open_turn",
+    "start_contact_conversation",
     "start_conversation",
+    "turn_views",
+    "write_closed_turn",
 ]

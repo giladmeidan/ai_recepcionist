@@ -275,14 +275,26 @@ async def _summary(
     return None if row is None else SnapshotSummary.model_validate(dict(row))
 
 
+# The job principal cannot run `auth.uid()` (no USAGE on schema `auth`), and a job is
+# nobody's "you": the same summary with that column false.
+_JOB_SUMMARY = _SUMMARY.replace(
+    "coalesce(s.published_by = (select auth.uid()), false)", "false"
+)
+
+
 async def _full(
-    session: AsyncSession, business_id: uuid.UUID, where: str, **params: Any
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    where: str,
+    *,
+    summary: str = _SUMMARY,
+    **params: Any,
 ) -> Snapshot | None:
     row = (
         (
             await session.execute(
                 text(
-                    f"select {_SUMMARY}, s.document {_FROM} "
+                    f"select {summary}, s.document {_FROM} "
                     f"where s.business_id = :b and {where}"
                 ),
                 {"b": business_id, **params},
@@ -311,6 +323,30 @@ async def get_live_snapshot(
     """The live snapshot, or `None` when the business has never published."""
     await require_role(session, business_id, READERS)
     return await _full(session, business_id, "a.snapshot_id is not null")
+
+
+async def get_live_snapshot_for_job(
+    session: AsyncSession, business_id: uuid.UUID
+) -> Snapshot | None:
+    """`get_live_snapshot` for a session of the job principal (T315, ADR-032): the
+    business is the job's own and Row-Level Security already shows it nothing else, so
+    no membership is asked for (a job has none). Never call it with a user's session: it
+    would skip the member check."""
+    return await _full(
+        session, business_id, "a.snapshot_id is not null", summary=_JOB_SUMMARY
+    )
+
+
+async def get_snapshot_for_job(
+    session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> Snapshot:
+    """`get_snapshot` for a job principal's session (`get_live_snapshot_for_job`)."""
+    found = await _full(
+        session, business_id, "s.id = :id", summary=_JOB_SUMMARY, id=snapshot_id
+    )
+    if found is None:
+        raise _not_found()
+    return found
 
 
 async def get_live_summary(

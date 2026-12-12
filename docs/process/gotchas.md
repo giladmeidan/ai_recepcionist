@@ -104,6 +104,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   running turns are ended `interrupted` inside the script's 10 s kill (`test_receptionist_wiring.py` pins the sum).
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
+- A worker running older code (for example `make start` left running in another checkout) takes queued jobs of kinds it
+  does not know and marks them failed. A branch that adds a job kind is verified with no other worker on the queue, and
+  every `make start` is restarted after the merge (T315).
+
 ## Web
 
 - A new page puts `HeaderFrame` or `AppSidebar` around itself; a signed-in page with `HeaderFrame` passes `account`.

@@ -217,6 +217,12 @@ later table grants more.
 - **Window.** Apply the three T047 files with `migration up` in the orchestrator's window, run
   the zero-skip suite with `REQUIRE_JOB_ROLE=1` added, then `make worker` with the sample and
   check the job ran as `aibos_job` (the worker's log line, and `pg_stat_activity` during the run).
+- **A delayed, one-at-a-time enqueue (T315).** `aibos_enqueue_v2(task, payload, queueing_lock,
+  delay_seconds)` (`*_procrastinate_enqueue_once.sql`; `JobQueuePort.enqueue_once`) queues a job
+  that waits `delay_seconds` on the database's clock, with at most one `todo` job per business
+  and lock (a second call returns nothing and writes nothing). Its only EXECUTE is the job
+  role's, in the WhatsApp migration. A job that must wait schedules itself again with it
+  instead of sleeping on the one worker (ADR-032 decision 6).
 - **Task names.** `aibos_enqueue_v1` refuses a name that starts with `procrastinate.` (the
   library's own built-in tasks) with the same fixed error, `job rejected` (22023). Job names
   are `domain.name` and never start with that word.

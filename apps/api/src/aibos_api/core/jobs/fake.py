@@ -28,6 +28,7 @@ from aibos_api.core.jobs.port import (
     execute_job,
     should_retry,
     validate_enqueue,
+    validate_once,
 )
 
 
@@ -57,6 +58,8 @@ class JobRecord:
     status: JobStatus = JobStatus.TODO
     attempts: int = 0
     last_error: str | None = None
+    queueing_lock: str | None = None
+    delay_seconds: float = 0.0
 
 
 class InMemoryJobQueue:
@@ -82,6 +85,34 @@ class InMemoryJobQueue:
             name=job.name,
             business_id=business_id,
             stored=stored,
+        )
+        self._jobs.append(record)
+        return record.id
+
+    async def enqueue_once[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: UUID,
+        payload: P,
+        queueing_lock: str,
+        delay_seconds: float = 0.0,
+    ) -> JobId | None:
+        stored = validate_enqueue(self._known, job, business_id, payload)
+        validate_once(job, queueing_lock, delay_seconds)
+        scoped = f"{business_id}:{queueing_lock}"
+        if any(
+            r.queueing_lock == scoped and r.status is JobStatus.TODO for r in self._jobs
+        ):
+            return None
+        record = JobRecord(
+            id=JobId(len(self._jobs) + 1),
+            name=job.name,
+            business_id=business_id,
+            stored=stored,
+            queueing_lock=scoped,
+            delay_seconds=delay_seconds,
         )
         self._jobs.append(record)
         return record.id

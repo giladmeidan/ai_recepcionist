@@ -60,6 +60,7 @@ from tests.support.migration_window import (
     t047_state,
     t206_applied,
     t207_applied,
+    t315_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1074,20 +1075,62 @@ T207_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T315 (owner, 2026-12-11, question 1 and two follow-ups; ADR-032 decision 3).
+T315_WRITTEN = (
+    "bookings",
+    "channel_messages",
+    "contact_identities",
+    "contacts",
+    "conversation_events",
+    "conversations",
+    "handoffs",
+    "leads",
+    "messages_taken",
+    "tool_invocations",
+)
+T315_SELECT = (
+    *T315_WRITTEN,
+    "active_snapshots",
+    "channel_connections",
+    "llm_calls",
+    "snapshots",
+)
+T315_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("channel_messages", "UPDATE"): [
+        "delivery_error_code",
+        "delivery_status",
+        "delivery_status_at",
+        "provider_message_id",
+    ],
+    ("contacts", "UPDATE"): ["phone", "phone_verified"],
+}
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
     if not t206_applied(database):
         return sorted(JOB_ACL)
     later = T207_COLUMNS if t207_applied(database) else {}
+    chat = T315_COLUMNS if t315_applied(database) else {}
+    chat_relations = (
+        [f"relation public.{table} SELECT" for table in T315_SELECT]
+        + [f"relation public.{table} INSERT" for table in T315_WRITTEN]
+        # the delayed, deduplicated enqueue the webhook and the turn call (ADR-032)
+        + ["function procrastinate.aibos_enqueue_v2 EXECUTE"]
+        if chat
+        else []
+    )
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
+        + chat_relations
         + [
             f"column public.{table}.{column} {privilege}"
             for (table, privilege), columns in [
                 *T206_COLUMNS.items(),
                 *later.items(),
+                *chat.items(),
             ]
             for column in columns
         ]
@@ -1186,9 +1229,14 @@ order by 1
 # A record about one of T206's two tables, by the table the record is ABOUT (a policy
 # `policy <table> <name> ...`, `acl public.<table> ...`, `column <table>.<column> ...`),
 # not by a word anywhere in it (review Q5).
+# T315's four tables are left out the same way (their grants are the tenant-isolation
+# suite's too).
+_OWN_TABLES = (
+    "knowledge_sources|documents|channel_connections|channel_messages|contacts"
+    "|contact_identities"
+)
 OWN_TABLE_RECORD = (
-    r"(policy (knowledge_sources|documents) |acl public\.(knowledge_sources|documents) "
-    r"|column (knowledge_sources|documents)\.)"
+    rf"(policy ({_OWN_TABLES}) |acl public\.({_OWN_TABLES}) |column ({_OWN_TABLES})\.)"
 )
 
 
@@ -1217,6 +1265,7 @@ T206_SUFFIXES = (
     "_documents_storage.sql",
     "_website_sources.sql",  # T207's: it needs T206's tables
     "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
+    "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
 )
 
 

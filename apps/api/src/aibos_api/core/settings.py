@@ -35,6 +35,24 @@ _CALENDAR_DEMO_REFUSED = (
     "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
 )
+_WHATSAPP_REFUSED = (
+    "WHATSAPP_WEBHOOK_ENABLED is on, and the webhook cannot check a request without "
+    "WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN: set both (a local test value for "
+    "development) or turn the webhook off."
+)
+_WHATSAPP_SIM_REFUSED = (
+    "WHATSAPP_SIM is on, and the WhatsApp simulator is for a local stack that says so: "
+    "it needs APP_ENV=local set explicitly."
+)
+_WHATSAPP_TEST_VALUES_REFUSED = (
+    "WHATSAPP_APP_SECRET or WHATSAPP_VERIFY_TOKEN is the committed local test value, "
+    "which anyone who can read the repository knows: it is accepted only with "
+    "APP_ENV=local set explicitly. Use the real values, or turn the webhook off."
+)
+# The two committed test values (`.env.example`, `make start`, the simulator window):
+# they sign a webhook for the local stack and nothing else.
+LOCAL_TEST_APP_SECRET = "local-test-app-secret"
+LOCAL_TEST_VERIFY_TOKEN = "local-test-verify-token"
 _SUPABASE_MISSING = (
     "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
 )
@@ -66,6 +84,55 @@ class Settings(BaseSettings):
     # On with anything but an explicit `APP_ENV=local` and the settings do not load, so
     # the API does not start (same rule as the worker's WEBSITE_DEMO_SITES).
     calendar_demo: bool = False
+    # T315 (ADR-031 decision 2): the platform's one Meta app. The app secret checks the
+    # webhook's signature and the verify token answers its GET handshake; both are
+    # settings, never database rows, and local test values in development. With the
+    # webhook off (the default) both routes answer 404 and neither value is read; on
+    # with either one empty the settings do not load, so the API does not start.
+    whatsapp_webhook_enabled: bool = False
+    # T315 step 5: the simulator's messaging adapter (the worker posts her replies to
+    # the `make whatsapp-sim` window instead of to Meta). On with anything but an
+    # explicit `APP_ENV=local` and the settings do not load: the API and the worker
+    # refuse to start.
+    whatsapp_sim: bool = False
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    whatsapp_verify_token: SecretStr = SecretStr("")
+    # T315 (owner's Q2 and Q3, 2026-12-11): what one business's WhatsApp turns may cost
+    # in a day (the last 24 hours, summed from `llm_calls`; at the cap there is no model
+    # call), and how long a customer is quiet before the receptionist answers, so a
+    # burst of messages is one turn. Read by the worker.
+    whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
+
+    @model_validator(mode="after")
+    def _check_whatsapp_webhook(self) -> Self:
+        if self.whatsapp_webhook_enabled and not (
+            self.whatsapp_app_secret.get_secret_value().strip()
+            and self.whatsapp_verify_token.get_secret_value().strip()
+        ):
+            raise ValueError(_WHATSAPP_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_whatsapp_test_values(self) -> Self:
+        # T315 review S3: the committed values are public, so a webhook that runs on
+        # them anywhere but a local stack that says so would accept anyone's request.
+        test_value = (
+            self.whatsapp_app_secret.get_secret_value() == LOCAL_TEST_APP_SECRET
+            or self.whatsapp_verify_token.get_secret_value() == LOCAL_TEST_VERIFY_TOKEN
+        )
+        local = "app_env" in self.model_fields_set and self.app_env == "local"
+        if self.whatsapp_webhook_enabled and test_value and not local:
+            raise ValueError(_WHATSAPP_TEST_VALUES_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_whatsapp_sim(self) -> Self:
+        if self.whatsapp_sim and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_WHATSAPP_SIM_REFUSED)
+        return self
 
     @model_validator(mode="after")
     def _check_calendar_demo(self) -> Self:

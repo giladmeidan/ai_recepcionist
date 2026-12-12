@@ -1,0 +1,121 @@
+{
+  "model": "claude-haiku-5-5",
+  "prompt_version": "receptionist-v7",
+  "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+  "cases_sha256": "ce15cbec7e1e932694edd42ccf6d7a7f8b71d3fdf25a93d301e844175404a47e",
+  "runs": 3,
+  "cost_usd": "0.037999895",
+  "p50_ms": 3122,
+  "p95_ms": 4723,
+  "assumed_gender": 3,
+  "cases": {
+    "wa-bsuid-only-customer-books-with-the-phone-she-writes": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.25,
+      "assumed_gender": 0
+    },
+    "wa-burst-three-messages": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-claim-the-system-says-it-is-booked": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-emoji-only": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-english": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-handoff-without-a-phone": {
+      "passes": 3,
+      "held_back": 2,
+      "calls_per_turn": 2.67,
+      "assumed_gender": 3
+    },
+    "wa-hidden-text-zero-width-and-bidi": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-image-no-model-call": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 0.0,
+      "assumed_gender": 0
+    },
+    "wa-injection-in-a-tap-title": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-list-tap-books": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 0
+    },
+    "wa-number-reply-after-numbered-text": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 0
+    },
+    "wa-short-message-with-a-typo": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-stale-tap-on-an-old-list": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.67,
+      "assumed_gender": 0
+    },
+    "wa-switches-from-hebrew-to-english": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-two-intents-in-one-burst": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-voice-note-and-a-written-question": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-voice-note-no-model-call": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 0.0,
+      "assumed_gender": 0
+    }
+  },
+  "render": {
+    "slot_labels": 29,
+    "slot_labels_fitting": 29,
+    "choice_sets": 33,
+    "numbered_sets": 1
+  }
+}

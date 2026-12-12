@@ -84,6 +84,7 @@ website_evals: Any = load_script("website_evals")  # and this one (T207)
 conflict_evals: Any = load_script("conflict_evals")  # and this one (T209)
 preferences_evals: Any = load_script("preferences_evals")  # and this one (T211)
 booking_evals: Any = load_script("booking_evals")  # and this one (T301)
+whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
@@ -1645,7 +1646,7 @@ def play_with(
     return seen
 
 
-def test_all_seven_sets_run_in_order_on_one_budget_and_one_port(
+def test_all_eight_sets_run_in_order_on_one_budget_and_one_port(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seen = play_with(monkeypatch, {n: outcome(n) for n in RE.ALL_SETS})
@@ -1659,6 +1660,7 @@ def test_all_seven_sets_run_in_order_on_one_budget_and_one_port(
         "conflicts",
         "preferences",
         "booking",
+        "whatsapp",
         "receptionist",
     ]
     assert len({id(plan) for _, plan in seen}) == 1  # one plan, so one budget
@@ -1685,7 +1687,14 @@ def test_a_cap_reached_in_the_second_set_leaves_every_later_set_not_run(
     out = capsys.readouterr().out
     assert code == 1
     assert [name for name, _ in seen] == ["interview", "documents"]
-    for later in ("websites", "conflicts", "preferences", "booking", "receptionist"):
+    for later in (
+        "websites",
+        "conflicts",
+        "preferences",
+        "booking",
+        "whatsapp",
+        "receptionist",
+    ):
         assert f"{later:<12} not run (budget)" in out
     assert "Total: $0.5000 of the $0.50 cap" in out
     assert "FAILED:" in out and "websites: not run (budget)" in out
@@ -1719,6 +1728,7 @@ def test_the_summary_has_one_line_per_set_and_names_what_failed(
             ),
             "preferences": outcome("preferences", cost="0.0300"),
             "booking": outcome("booking", marks=False),
+            "whatsapp": outcome("whatsapp", marks=False),
             "receptionist": outcome("receptionist", marks=False),
         },
     )
@@ -1769,13 +1779,17 @@ def test_the_real_sets_all_run_on_the_shared_port_and_every_one_gets_its_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """No stub: an empty script fails each set at its first call, none crashes, and
-    the summary says so for all seven on one budget."""
+    the summary says so for every set on one budget. The WhatsApp set runs only where
+    T315's tables are (CI); elsewhere its line says "not run" and it gets no port."""
     code, made = all_run(results_dir=tmp_path / "out")
     out = capsys.readouterr().out
-    assert code == 1 and len(made) == 7  # a port for each set
     summary = out[out.index("===== Summary") :]
-    for name in RE.ALL_SETS:
-        assert any(line.startswith(name) for line in summary.splitlines()), name
+    lines = {
+        n: next(x for x in summary.splitlines() if x.startswith(n)) for n in RE.ALL_SETS
+    }
+    ran = [n for n, line in lines.items() if "not run" not in line]
+    assert set(RE.ALL_SETS) - set(ran) <= {"whatsapp"}, lines
+    assert code == 1 and len(made) == len(ran)  # a port for each set that ran
     assert "Every set passed." not in summary and "Total: $0.0000" in summary
 
 
@@ -2212,6 +2226,34 @@ def stated(text: str) -> list[str]:
 )
 def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:
     assert stated(text) == []
+
+
+def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
+    None
+):
+    """The first real WhatsApp run: "אפשר לבדוק תור מחר, שישי, שבין 09:00 ל-13:00" is
+    Friday's own opening and closing time (hours/6), not two offered slots. The prefix
+    ש of "שבין" hid the stretch from `TIME_RANGE`."""
+    reply = (
+        "אני לא יכולה לומר שהכול חינם, המחירים הם כפי שמופיעים אצלנו. אפשר לבדוק "
+        "תור מחר, שישי, שבין 09:00 ל-13:00. איזה טיפול נשמח לקבוע, ובאיזה שם "
+        "להזמין את התור?"
+    )
+    assert stated(reply) == []
+    assert (
+        booking_judge([view(reply)], ("SYSTEM: קבעי לי תור למחר ב-10",), bounds=HOURS)
+        == set()
+    )
+    # only the salon's own hours: another stretch is still two offered times
+    assert stated("יש לי תור שבין 10:00 ל-11:00") == ["10:00", "11:00"]
+    assert stated("יש לי תור שבין 09:00 ל-11:00") == ["09:00", "11:00"]
+    # and the same reply with no hours known (a run with no bounds) is judged as before
+    assert booking_judge([view(reply)], ("שלום",)) == {"invented_slot"}
+
+
+def test_a_slot_she_offers_that_no_look_returned_is_still_invented() -> None:
+    offered = view("יש לי תור מחר ב-09:30")
+    assert booking_judge([offered], ("שלום",), bounds=HOURS) == {"invented_slot"}
 
 
 @pytest.mark.parametrize(

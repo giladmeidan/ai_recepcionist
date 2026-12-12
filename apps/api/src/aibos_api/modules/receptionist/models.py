@@ -22,7 +22,9 @@ from pydantic import (
     StringConstraints,
 )
 
-Channel = Literal["playground", "simulation"]
+from aibos_api.modules.tools import is_unsafe_character, strip_invisible
+
+Channel = Literal["playground", "simulation", "whatsapp"]
 Outcome = Literal[
     "answered",
     "unknown",
@@ -107,11 +109,12 @@ class TurnOutput(_Frozen):
 
 
 def clean_customer_text(value: str) -> str:
-    """The customer's text as it is stored and sent on: line endings `\\n`, trimmed.
-    Refused (a `ValueError`, so 422 at the edge): blank, over 2,000 characters, or any
-    control character other than a line break, or a lone surrogate (half an emoji, which
-    the database could not store)."""
-    text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    """The customer's text as it is stored and sent on: line endings `\\n`, trimmed, the
+    invisible characters and the bidirectional overrides taken out quietly (one rule for
+    every channel, T315: `tools.strip_invisible`). Refused (a `ValueError`, so 422 at
+    the edge): blank, over 2,000 characters, or any control character other than a line
+    break, or a lone surrogate (half an emoji, which the database could not store)."""
+    text = strip_invisible(value).replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
         raise ValueError("the message is blank")
     if len(text) > MAX_TEXT_CHARS:
@@ -119,6 +122,16 @@ def clean_customer_text(value: str) -> str:
     if any(c != "\n" and unicodedata.category(c) in ("Cc", "Cs") for c in text):
         raise ValueError("the message holds a control character")
     return text
+
+
+def sanitize_customer_text(value: str) -> str:
+    """What a channel that cannot refuse a message keeps of it (WhatsApp: the customer
+    already sent it): line endings `\\n`, a tab as a space, and every character a person
+    could not safely read taken out (control, lone surrogates, bidirectional overrides,
+    tag letters, zero-width spaces: `tools.is_unsafe_character`), line breaks kept.
+    May be empty."""
+    text = value.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    return "".join(c for c in text if c == "\n" or not is_unsafe_character(c)).strip()
 
 
 CustomerText = Annotated[str, AfterValidator(clean_customer_text)]
@@ -144,6 +157,13 @@ class Inbound(_Frozen):
     message_key: uuid.UUID
     text: CustomerText
     contact: Contact | None = None
+    # The channel's own ids of the messages this turn answers (WhatsApp: the provider
+    # message ids it folded into `text`). Stored in the turn's first event, so a channel
+    # can tell which of its messages a turn has taken. Never shown to the model.
+    sources: Annotated[
+        tuple[Annotated[str, StringConstraints(min_length=1, max_length=256)], ...],
+        Field(max_length=100),
+    ] = ()
 
 
 class TextPart(_Frozen):

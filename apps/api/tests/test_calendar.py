@@ -16,7 +16,11 @@ from aibos_api.modules.integrations.calendar_port import (
     event_id_from_key,
     valid_event_id,
 )
-from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
+from aibos_api.modules.integrations.calendars import (
+    CalendarDirectory,
+    FollowingCalendar,
+    demo_directory,
+)
 from aibos_api.modules.integrations.demo_calendar import (
     DEMO_CALENDAR_FILE,
     DemoCalendar,
@@ -411,3 +415,32 @@ async def test_a_demo_calendar_is_seeded_once_from_its_own_booking_rows(
         end=start + timedelta(minutes=30),
         summary="b",
     )
+
+
+# --- the demo calendar that follows the booking rows (T315 review QA 10) ---
+
+
+async def test_a_demo_calendar_that_cannot_read_the_rows_is_unavailable() -> None:
+    """A time that may already be taken is never offered or booked: every read and
+    every create says `UNAVAILABLE`, and nothing is created behind it."""
+    demo = DemoCalendar(lambda: START)
+    broken = True
+
+    async def load() -> list[CalendarEvent]:
+        if broken:
+            raise RuntimeError("the database is gone: secret detail")
+        return []
+
+    following = FollowingCalendar(demo, load)
+    for call in (
+        following.free_busy(START, END),
+        following.create_event(event_id=EVENT, start=START, end=END, summary="x"),
+        following.get_event(EVENT),
+    ):
+        with pytest.raises(CalendarError) as error:
+            await call
+        assert error.value.code is CalendarCode.UNAVAILABLE
+        assert "secret" not in str(error.value)
+    assert EVENT not in demo.events  # nothing was created behind the failed read
+    broken = False  # and when the rows can be read again, it works
+    assert await following.free_busy(START, END) == await demo.free_busy(START, END)

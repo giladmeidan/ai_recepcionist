@@ -1,0 +1,57 @@
+Salon: מספרת דנה. WhatsApp connection: reused (acc-a).
+Script: chat.txt (16 lines)
+  # ברכה
+  me> שלום
+  ┌─ her ─────────────
+  │ שלום! כאן הקבלה של מספרת דנה. במה אפשר לעזור?
+  ├─ reply buttons ───
+  │ [1] תור לתספורת
+  │ [2] מחירון
+  │ [3] שעות פתיחה
+  └───────────────────
+  # a tap on a reply button
+  me> [tap 1] תור לתספורת
+  ┌─ her ─────────────
+  │ בשמחה. איזה יום נוח לך?
+  └───────────────────
+  # a list of hours, and a tap on its second row
+  me> אפשר תספורת אישה ביום שלישי?
+  ┌─ her ─────────────
+  │ יש לי כמה שעות פנויות ביום שלישי:
+  ├─ list: ( בחירה ) ───
+  │ (1) יום שלישי 09:00
+  │ (2) יום שלישי 10:00
+  │ (3) יום שלישי 11:00
+  │ (4) יום שלישי 14:00
+  └───────────────────
+  me> [tap 2] יום שלישי 10:00
+  ┌─ her ─────────────
+  │ לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?
+  └───────────────────
+  me> כן, קבעי
+  ┌─ her ─────────────
+  │ התור נקבע: שלישי 1.6 בשעה 10:00.
+  └───────────────────
+  # a retry of the same message: no second reply
+  me> [the same message again]
+  # no reply, as expected
+  # three at once, then two out of order: one reply each
+  me> היי
+  me> רציתי עוד תור
+  me> תספורת
+  ┌─ her ─────────────
+  │ סבבה, אני על זה.
+  └───────────────────
+  me> שנייה
+  me> ראשונה
+  ┌─ her ─────────────
+  │ קיבלתי.
+  └───────────────────
+  # not text, and older than a day
+  me> [voice note]
+  ┌─ her ─────────────
+  │ אני יכולה לקרוא רק הודעות כתובות. אפשר לכתוב לי כאן במילים, ואם תרצו, אשאיר הודעה לצוות.
+  └───────────────────
+  me> [sent 25 hours ago] מה שלומך
+  # no reply, as expected
+Transcript page: /private/var/folders/gs/snt20yxs0jl109v26jqk7cpr0000gn/T/pytest-of-giladmeidan/pytest-2195/test_a_scripted_conversation_r0/chat.html

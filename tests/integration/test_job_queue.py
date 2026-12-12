@@ -308,11 +308,15 @@ def drop_job_role(admin_sql: Callable[[str], list[str]], name: str) -> None:
 
 def job_grants_sql(schema: str, job_role: str) -> str:
     """The principal migration's two grants to `aibos_job` on the queue schema (USAGE,
-    and EXECUTE on `aibos_enqueue_v1`), for a throwaway schema and job role."""
+    and EXECUTE on `aibos_enqueue_v1`) and the WhatsApp migration's one (EXECUTE on
+    `aibos_enqueue_v2`), for a throwaway schema and job role."""
     return (
         f'grant usage on schema "{schema}" to {job_role};\n'
         f'grant execute on function "{schema}".aibos_enqueue_v1(text, jsonb)'
         f" to {job_role};\n"
+        # T315: the WhatsApp migration's grant of the delayed, deduplicated enqueue
+        f'grant execute on function "{schema}".aibos_enqueue_v2'
+        f"(text, jsonb, text, double precision) to {job_role};\n"
     )
 
 
@@ -888,11 +892,13 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     assert entry.fields["job_id"] == job_id  # type: ignore[attr-defined]
     assert scope.business_ids == [business]
     assert scope.events == ["enter", "exit"]
-    # T206 binds `sources.extract` beside the sample, T207 `sources.read_website`.
+    # T206 binds `sources.extract` beside the sample, T207 `sources.read_website`,
+    # T315 `channels.whatsapp_turn`.
     assert {b.definition.name for b in HANDLERS} == {
         PING.name,
         "sources.extract",
         "sources.read_website",
+        "channels.whatsapp_turn",
     }
 
 
@@ -966,6 +972,139 @@ async def test_a_success_runs_once_with_the_payload_and_the_business(
         "test.note",
     )
     assert isinstance(context.session, AsyncSession)
+
+
+# `enqueue_once` (T315, ADR-032): one waiting job per lock, delayed on the db clock
+
+
+async def enqueue_once(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    lock: str,
+    *,
+    job_role: str,
+    delay: float = 0.0,
+    business_id: uuid.UUID = BUSINESS,
+) -> JobId | None:
+    """As a job does: the business, then the job role, then the enqueue (the only
+    callers of `aibos_enqueue_v2` are the webhook's and the turn's job sessions)."""
+    async with session_scope(create_session_factory(engine)) as session:
+        await apply_job_business(session, business_id)
+        await session.execute(text(f"set local role {job_role}"))
+        return await queue.enqueue_once(
+            session,
+            NOTE_JOB,
+            business_id=business_id,
+            payload=Note(note="a"),
+            queueing_lock=lock,
+            delay_seconds=delay,
+        )
+
+
+async def test_enqueue_once_keeps_one_waiting_job_per_business_and_lock(
+    engine: AsyncEngine,
+    job_role: str,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    other = uuid.UUID("44444444-4444-4444-8444-444444444444")
+    first = await enqueue_once(engine, queue, "contact:1", job_role=job_role)
+    again = await enqueue_once(engine, queue, "contact:1", job_role=job_role)
+    assert first is not None and again is None  # no error, no second job
+    assert await enqueue_once(engine, queue, "contact:2", job_role=job_role) is not None
+    assert (
+        await enqueue_once(
+            engine, queue, "contact:1", business_id=other, job_role=job_role
+        )
+        is not None
+    )
+    assert await count_jobs(engine, queue_schema) == 3
+    # the lock is stored in front of the business, so another business cannot block it
+    locks = admin_sql(
+        f'select queueing_lock from "{queue_schema}".procrastinate_jobs order by id'
+    )
+    assert locks == [
+        f"{BUSINESS}:contact:1",
+        f"{BUSINESS}:contact:2",
+        f"{other}:contact:1",
+    ]
+
+
+async def test_enqueue_once_is_free_again_once_the_job_has_been_fetched(
+    engine: AsyncEngine,
+    job_role: str,
+    queue: ProcrastinateJobQueue,
+    job_scope: BusinessScope,
+) -> None:
+    """The lock holds only while the job waits (`todo`): a job that is running or done
+    does not block the next one, which is what lets a message that arrives while a turn
+    runs wake a new turn instead of being lost."""
+    handler = Calls()
+    assert await enqueue_once(engine, queue, "contact:1", job_role=job_role) is not None
+    assert await enqueue_once(engine, queue, "contact:1", job_role=job_role) is None
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+    assert len(handler.calls) == 1
+    assert await enqueue_once(engine, queue, "contact:1", job_role=job_role) is not None
+
+
+async def test_enqueue_once_delays_on_the_databases_clock_and_a_drained_run_skips_it(
+    engine: AsyncEngine,
+    job_role: str,
+    queue: ProcrastinateJobQueue,
+    job_scope: BusinessScope,
+    queue_schema: QueueSchema,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    handler = Calls()
+    job_id = await enqueue_once(
+        engine, queue, "contact:1", delay=600.0, job_role=job_role
+    )
+    assert job_id is not None
+    (ahead,) = admin_sql(
+        f'select extract(epoch from scheduled_at - now()) from "{queue_schema}"'
+        f".procrastinate_jobs where id = {int(job_id)}"
+    )
+    assert 590 < float(ahead) <= 600
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+    assert handler.calls == []  # not due yet
+    assert (await queue.job_status(job_id)).status is JobStatus.TODO
+
+
+@pytest.mark.parametrize(
+    ("lock", "delay"), [("", 0.0), ("x" * 129, 0.0), ("ok", -1.0), ("ok", 1e9)]
+)
+async def test_enqueue_once_refuses_a_bad_lock_or_delay_and_queues_nothing(
+    engine: AsyncEngine,
+    job_role: str,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    lock: str,
+    delay: float,
+) -> None:
+    with pytest.raises(JobRejected):
+        await enqueue_once(engine, queue, lock, delay=delay, job_role=job_role)
+    assert await count_jobs(engine, queue_schema) == 0
+
+
+async def test_enqueue_once_for_another_business_than_the_one_set_is_refused(
+    engine: AsyncEngine,
+    job_role: str,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+) -> None:
+    other = uuid.UUID("44444444-4444-4444-8444-444444444444")
+    with pytest.raises(JobRejected):
+        async with session_scope(create_session_factory(engine)) as session:
+            await apply_job_business(session, BUSINESS)
+            await queue.enqueue_once(
+                session,
+                NOTE_JOB,
+                business_id=other,
+                payload=Note(note="a"),
+                queueing_lock="contact:1",
+            )
+    assert await count_jobs(engine, queue_schema) == 0
 
 
 async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run(

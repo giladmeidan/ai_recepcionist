@@ -10,6 +10,7 @@ import pytest
 from aibos_api import app as app_module
 from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
+from aibos_api.modules.channels import CHANNEL_JOBS
 from aibos_api.modules.llm import LLMSettings, _claude
 from aibos_workers.sample import PING
 from aibos_workers.worker import HANDLERS
@@ -29,4 +30,7 @@ def test_the_api_queue_knows_exactly_what_the_worker_handles_but_the_sample_job(
     )
     queue = create_app().state.job_queue
     handled = {b.definition.name for b in HANDLERS} - {PING.name}
+    # T315 step 3: the webhook queues `channels.whatsapp_turn`; the worker binds its
+    # handler in step 4, which deletes this line and the import.
+    handled |= {job.name for job in CHANNEL_JOBS}
     assert set(queue._known) == handled

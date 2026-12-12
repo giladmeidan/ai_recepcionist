@@ -26,6 +26,9 @@ from aibos_api.core.settings import Settings, load_settings
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.brain.router import router as brain_router
+from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
+from aibos_api.modules.channels.jobs import CHANNEL_JOBS
+from aibos_api.modules.channels.router import router as channels_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -53,6 +56,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(app.state.settings)
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    if app.state.webhook_door is None:
+        # The webhook's two doors on the one engine (T315, ADR-032): nothing connects
+        # until a webhook arrives.
+        app.state.webhook_door = DatabaseDoor(engine)
     try:
         # A reachable database whose login can bypass RLS stops the app here. An
         # unreachable one does not: every later connection is checked as it is made.
@@ -74,6 +81,7 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     calendar: CalendarPort | None = None,
     calendars: CalendarDirectory | None = None,
+    webhook_door: WebhookDoor | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, one budget); an app given settings gets the `llm` it is handed, or
@@ -109,8 +117,15 @@ def create_app(
     app.state.job_queue = (
         jobs
         if jobs is not None
-        else (ProcrastinateJobQueue(settings, SOURCE_JOBS) if real_process else None)
+        else (
+            ProcrastinateJobQueue(settings, (*SOURCE_JOBS, *CHANNEL_JOBS))
+            if real_process
+            else None
+        )
     )
+    # The webhook's database door (T315): None here means the lifespan builds the real
+    # one on the engine; a test hands over a fake or one on a throwaway database.
+    app.state.webhook_door = webhook_door
     # One upload in flight per business, and the day the daily cap counts (T206 review
     # S1):
     # the clock is injected so a test can say what day it is.
@@ -144,5 +159,6 @@ def create_app(
     app.include_router(receptionist_router)
     app.include_router(onboarding_router)
     app.include_router(sources_router)
+    app.include_router(channels_router)
     install_event_streams(app)
     return app

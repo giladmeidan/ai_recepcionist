@@ -50,6 +50,8 @@ from aibos_api.modules.tools.validation import (
     is_unsafe_character,
     normalize_phone,
     phone_in_texts,
+    phone_written,
+    strip_invisible,
 )
 
 __all__ = [
@@ -89,4 +91,6 @@ __all__ = [
     "normalize_phone",
     "opening_hours_of",
     "phone_in_texts",
+    "phone_written",
+    "strip_invisible",
 ]

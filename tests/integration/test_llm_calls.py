@@ -220,7 +220,10 @@ def test_llm_calls_shape_row_security_and_policies(throwaway: Target) -> None:
         "select policyname, cmd, permissive from pg_policies "
         "where schemaname = 'public' and tablename = 'llm_calls' "
         "and roles::text <> '{authenticated}' order by 1"
-    ) == ["llm_calls_insert_job|INSERT|PERMISSIVE"]
+    ) == [
+        "llm_calls_insert_job|INSERT|PERMISSIVE",
+        "llm_calls_select_job|SELECT|PERMISSIVE",  # T315: the daily spend sums it
+    ]
     assert throwaway.sql(
         "select pg_get_indexdef(indexrelid) from pg_index "
         "where indrelid = 'public.llm_calls'::regclass and not indisprimary"
@@ -260,7 +263,7 @@ def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_co
 ) -> None:
     assert throwaway.sql(
         "select relacl::text from pg_class where oid = 'public.llm_calls'::regclass"
-    ) == ["{postgres=arwdDxtm/postgres,authenticated=r/postgres}"]
+    ) == ["{postgres=arwdDxtm/postgres,authenticated=r/postgres,aibos_job=r/postgres}"]
     held = throwaway.sql(
         "select a.attname from pg_attribute a "
         "where a.attrelid = 'public.llm_calls'::regclass and a.attnum > 0 "
@@ -292,10 +295,12 @@ def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_co
     )
     for role in (*OTHER_ROLES, *job_role):
         for privilege in TABLE_PRIVILEGES:
+            # T315: the job role reads the table (the WhatsApp spend cap sums it).
+            wanted = "t" if (role, privilege) == (job_role[0], "SELECT") else "f"
             assert throwaway.sql(
                 f"select has_table_privilege('{role}', 'public.llm_calls', "
                 f"'{privilege}')"
-            ) == ["f"], (role, privilege)
+            ) == [wanted], (role, privilege)
     for role in OTHER_ROLES:
         assert throwaway.sql(
             f"select has_any_column_privilege('{role}', 'public.llm_calls', 'INSERT')"
@@ -309,7 +314,9 @@ def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_co
         f"and not a.attisdropped and has_column_privilege('{role}', a.attrelid, "
         "a.attnum, 'INSERT') order by 1"
     ) == list(GRANTED_COLUMNS)
-    for privilege in ("SELECT", "UPDATE", "REFERENCES"):
+    # T315 (owner, 2026-12-11, question 1): and it reads the table, for the WhatsApp
+    # spend cap; it still cannot change a row.
+    for privilege in ("UPDATE", "REFERENCES"):
         assert throwaway.sql(
             f"select has_any_column_privilege('{role}', 'public.llm_calls', "
             f"'{privilege}')"

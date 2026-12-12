@@ -7,7 +7,7 @@ paths:
 
 - One package per module under `apps/api/src/aibos_api/modules/<name>`: identity, brain,
   proposals, sources, onboarding, snapshots, receptionist, tools, integrations, simulation,
-  audit, llm. A module exposes a service interface; other modules call that, never its
+  audit, llm, channels (T315: `MessagingPort`, its fake, the webhook; `receptionist` never imports it). A module exposes a service interface; other modules call that, never its
   tables or internals.
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
@@ -16,7 +16,7 @@ paths:
 - Validate input with Pydantic at the edge. Return the standard error envelope with a stable code; do not override the `default` error response, and give an explicit error status `ErrorEnvelope`. Operation IDs are handler names and must be unique. A streaming route (SSE) takes `response_class=StreamingResponse` (errors stay the JSON envelope), declares its 200 with `event_stream_response(<event model>)` and `openapi_extra=EVENT_STREAM` (`core/openapi.py`), and never raises inside its body generator. Work that outlives its request (a turn) takes `UserScopeDep` beside `UserSessionDep` and runs in a task the app holds.
 - Mutations that can be retried take an idempotency key. Mutations write an audit event.
 - External systems are reached only through a port (`LLMPort`, `StoragePort`, `JobQueuePort`,
-  `CalendarPort`). Each port has a fake; tests use the fake.
+  `CalendarPort`, `MessagingPort`). Each port has a fake; tests use the fake.
 - Tell a customer an action succeeded only after the external system confirmed it.
 - Anything about time takes an injected clock and an explicit IANA time zone. Never server local time.
 - Long work goes to the job queue; request handlers stay fast. Jobs are idempotent.

@@ -51,11 +51,18 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.channels import simulator_messaging
 from pydantic import ValidationError
 
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
+from aibos_workers.whatsapp import (
+    WHATSAPP_TURN,
+    configure,
+    handle_whatsapp_turn,
+    use_queue,
+)
 
 __all__ = [
     "DEFINITIONS",
@@ -75,6 +82,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(PING, handle_ping),
     Binding(EXTRACT, handle_extract),
     Binding(READ_WEBSITE, handle_read_website),
+    Binding(WHATSAPP_TURN, handle_whatsapp_turn),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -215,6 +223,10 @@ def run_process(
         # T207: the invented demo sites, for a local stack that says so; the worker
         # does not start with them on anywhere else.
         enable_demo_sites(settings)
+        # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
+        # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
+        # stack only); Meta's is T318.
+        configure(settings, messaging=simulator_messaging(settings))
         asyncio.run(
             _serve(
                 settings,
@@ -308,6 +320,7 @@ async def _run(
         settings, definitions, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
+    use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         try:
