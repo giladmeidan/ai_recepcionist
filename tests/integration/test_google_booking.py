@@ -928,6 +928,27 @@ async def test_the_demo_calendar_keeps_its_rule_and_loses_to_google(
     assert got is not None and got.capabilities.provider == "demo"
 
 
+async def test_a_machine_that_cannot_use_google_says_none_not_google(
+    google: Google, throwaway: Target
+) -> None:
+    """Review R5: the settings line must not promise booking on a machine that has no
+    key or no Google client: such a turn gets no calendar (never the demo one), so it
+    says `none`."""
+    await google.connect()
+    demo = throwaway.settings.model_copy(
+        update={"app_env": "local", "calendar_demo": True}
+    )
+    for process in (
+        google.process(CredentialKeyring(())),
+        google.process(client=False),
+    ):
+        directory = demo_directory(demo, lambda: MONDAY_MORNING, google=process)
+        async with google.scope()() as session:
+            assert await directory.provider_of(session, google.business) == "none"
+    async with google.scope()() as session:
+        assert await google.directory.provider_of(session, google.business) == "google"
+
+
 async def test_a_machine_that_cannot_open_the_token_gets_no_calendar(
     google: Google,
 ) -> None:

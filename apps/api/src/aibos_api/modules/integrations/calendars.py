@@ -159,11 +159,15 @@ class CalendarDirectory:
     async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
         """What the settings line shows (`GET /brain`'s `calendar`), read in the
         caller's session: `google` or `needs_reconnect` for a Google connection, else
-        the provider of the calendar without one (`demo`), else `none`."""
+        the provider of the calendar without one (`demo`), else `none`. A connected
+        business on a machine that cannot use Google (no key or no client) is `none`:
+        its turns get no calendar there, never the demo one (review R5)."""
         if self._google is not None:
             status = await self._google.status(session, business_id)
+            if status == "needs_reconnect":
+                return "needs_reconnect"
             if status is not None:
-                return "google" if status == "connected" else "needs_reconnect"
+                return "google" if self._google.configured else "none"
         calendar = self.calendar_for(business_id)
         return "none" if calendar is None else calendar.capabilities.provider
 
