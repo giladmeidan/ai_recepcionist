@@ -215,19 +215,23 @@ export function CalendarCard({
             {t("name")}
           </h2>
           {card !== null && (
-            <p className="text-small break-words text-muted-foreground">
+            // The address, then "· יומן ראשי" after it or whole on the next line; an address that does not fit breaks
+            // before its "@", never in the middle of a word.
+            <p className="flex flex-wrap gap-x-1 text-small text-muted-foreground">
               {local !== null ? (
-                <>
-                  {/* An address that does not fit breaks before its "@", never in the middle of a word. */}
+                // The page's direction aligns the lines; the address inside reads left to right.
+                <span className="min-w-0 break-words">
                   <bdi dir="ltr">
                     {local}
                     <wbr />
                     {domain}
                   </bdi>
-                  {" · "}
-                </>
+                </span>
               ) : null}
-              {t("primary")}
+              <span className="whitespace-nowrap">
+                {local !== null ? "· " : null}
+                {t("primary")}
+              </span>
             </p>
           )}
         </div>
