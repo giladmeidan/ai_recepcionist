@@ -1303,6 +1303,26 @@ def _day_name(weekday: Any, web: Mapping[str, Any]) -> str:
         return str(weekday)
 
 
+def _label(key: str, value: str, web: Mapping[str, Any]) -> str:
+    """A policy topic in the screen's Hebrew ("late_arrival" -> "איחורים",
+    `Playground.facts.topics`); any other value as it is."""
+    if key != "topic":
+        return value
+    topics = web.get("Playground", {}).get("facts", {}).get("topics", {})
+    return str(topics.get(value, value))
+
+
+def _field_name(field: str, web: Mapping[str, Any]) -> str:
+    """A "none" field in the screen's Hebrew ("email" -> "אימייל",
+    `Playground.facts.fields`, then `.topics`); unknown names as they are."""
+    facts = web.get("Playground", {}).get("facts", {})
+    return str(
+        facts.get("fields", {}).get(field)
+        or facts.get("topics", {}).get(field)
+        or field
+    )
+
+
 def _entry_text(after: Mapping[str, Any], web: Mapping[str, Any]) -> str:
     """One recorded row in a few words, from what the row holds (a neutral line: the
     screen draws the same fields in its own panel)."""
@@ -1311,7 +1331,7 @@ def _entry_text(after: Mapping[str, Any], web: Mapping[str, Any]) -> str:
         parts.append(_day_name(after["weekday"], web))
     for key in ("name", "topic", "question", "city", "street", "phone", "email"):
         if after.get(key):
-            parts.append(str(after[key]))
+            parts.append(_label(key, str(after[key]), web))
     if after.get("website"):
         parts.append(str(after["website"]))
     if after.get("price_amount"):
@@ -1342,7 +1362,9 @@ def echo_text(view: InterviewTurn, web: Mapping[str, Any]) -> str:
         if c.after is not None and not c.undone
     ]
     nones = [
-        str(web["Setup"]["echo"]["none"]).replace("{what}", n.field or n.kind or "")
+        str(web["Setup"]["echo"]["none"]).replace(
+            "{what}", _field_name(n.field or n.kind or "", web)
+        )
         for n in view.nones
         if not n.undone
     ]

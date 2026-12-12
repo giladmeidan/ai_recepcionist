@@ -1977,9 +1977,18 @@ def test_the_echo_is_the_recorded_rows_of_the_turn_in_one_bracketed_line(
     assert line.startswith("[נרשם במוח העסקי: ") and line.endswith("]")
     assert "פן 80 ₪" in line and "יום שישי 09:00-14:00" in line
     assert "צבע" not in line  # an undone row is not shown
-    assert "אמרתם שאין: website" in line
+    assert "אמרתם שאין: אתר" in line  # the screen's Hebrew, never "website"
     assert "id" not in line and "owner" not in line  # no ids, no source
     assert CE.echo_text(played(CE, 1).view, web) == ""  # nothing recorded: no line
+
+
+def test_the_echo_names_a_policy_topic_in_the_screens_hebrew(CE: Any) -> None:
+    web = CE.load_web_strings()
+    late = change("policy", {"topic": "late_arrival", "statement": "עד 10 דקות"})
+    view = played(CE, 1, changes=(late,), nones=(none("location", "email"),)).view
+    line = CE.echo_text(view, web)
+    assert "איחורים עד 10 דקות" in line and "late_arrival" not in line
+    assert "אמרתם שאין: אימייל" in line and "email" not in line
 
 
 def test_the_judges_and_the_owners_transcript_show_the_screens_line(CE: Any) -> None:
