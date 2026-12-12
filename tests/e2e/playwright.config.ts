@@ -3,13 +3,15 @@ import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { ports } from "./support/ports";
 
-// `make e2e` builds the web app, picks four free ports and runs this. Five processes, four of them on
-// 127.0.0.1: the API (with a scripted model, `support/chat_api.py`), the job worker (a scripted reading of documents, T206), the web app (a production build), a stub that answers every /v1 write with
+// `make e2e` builds the web app, picks six free ports and runs this. Seven processes, six of them on
+// 127.0.0.1 (the last two are T233's, for the project `chromium-v2`: a second API with `SETUP_AGENT_V2=1`, and a web
+// server of the same build that talks to it): the API (with a scripted model, `support/chat_api.py`), the job worker (a scripted reading of documents, T206), the web app (a production build), a stub that answers every /v1 write with
 // 503 and passes reads to the API, and a second web server of the same build that talks to the stub. Playwright starts them,
 // waits until each answers, and stops them whatever the result. See docs/process/testing.md.
 const root = path.resolve(__dirname, "../..");
 const api = `http://127.0.0.1:${ports.api}`;
 const stub = `http://127.0.0.1:${ports.stub}`;
+const apiV2 = `http://127.0.0.1:${ports.apiV2}`;
 const PNPM = ["pnpm", "--config.verify-deps-before-run=error", "--filter", "@aibos/web"];
 
 // The web servers must never see a secret from the caller's shell (the web app reads none; its
@@ -75,7 +77,16 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  // `setup-v2.spec.ts` runs against the API with the flag on and nothing else does; the flag is one per process
+  // (T233, ADR-035), so it is a project of its own, with its own base URL.
+  projects: [
+    { name: "chromium", testIgnore: /setup-v2\.spec\.ts/, use: { browserName: "chromium" } },
+    {
+      name: "chromium-v2",
+      testMatch: /setup-v2\.spec\.ts/,
+      use: { browserName: "chromium", baseURL: `http://127.0.0.1:${ports.webV2}` },
+    },
+  ],
   webServer: [
     {
       ...common,
@@ -84,6 +95,12 @@ export default defineConfig({
       // also taken out of this process's environment, like the web servers' (nothing here reads it).
       command: `env -u ANTHROPIC_API_KEY ${googleFake} uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
+    },
+    {
+      ...common,
+      // The same API with the setup agent's v2 turn on (`SETUP_AGENT_V2`, read once per process).
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} SETUP_AGENT_V2=1 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.apiV2} --timeout-graceful-shutdown 2`,
+      url: `${apiV2}/health`,
     },
     {
       ...common,
@@ -111,6 +128,12 @@ export default defineConfig({
       command: startWeb(ports.webDown),
       url: `http://127.0.0.1:${ports.webDown}/`,
       env: { API_BASE_URL: stub },
+    },
+    {
+      ...common,
+      command: startWeb(ports.webV2),
+      url: `http://127.0.0.1:${ports.webV2}/`,
+      env: { API_BASE_URL: apiV2 },
     },
   ],
 });

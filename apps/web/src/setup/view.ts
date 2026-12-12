@@ -110,6 +110,11 @@ export function questionOf(turn: InterviewTurn): Question {
   return { kind: "nothingLeft" };
 }
 
+// A v2 reply that asks nothing (a thanks, an answer, an acknowledgement; T233): text, no question, no fallback. The
+// open question stays the server's, but it is not drawn under this reply, and the chapter is not done.
+const answersOnly = (turn: InterviewTurn | undefined): boolean =>
+  turn?.state === "replied" && Boolean(turn.reply) && !turn.asked && !turn.fallback;
+
 // The open question is the server's (`InterviewView.open_question`, the same one the next answer is read against):
 // null when the step asks nothing (SOURCES, REVIEW, READY) or has nothing left. It is drawn at the bottom of the chat
 // unless it is already there as the last turn's own question; after a failed turn, a "לא עכשיו" or a move it is
@@ -121,7 +126,7 @@ export function openBubble(
 ): OpenQuestion | null {
   if (question === null) return null;
   const last = turns.at(-1);
-  if (last?.state === "running") return null;
+  if (last?.state === "running" || answersOnly(last)) return null;
   const shownAbove = last?.state === "replied" && last.asked === question.requirement;
   return shownAbove ? null : question;
 }
@@ -131,7 +136,7 @@ export function questionAfter(
   turn: InterviewTurn,
   before: OpenQuestion | null,
 ): OpenQuestion | null {
-  if (turn.state !== "replied") return before;
+  if (turn.state !== "replied" || answersOnly(turn)) return before;
   return turn.asked ? { requirement: turn.asked, text: turn.reply ?? null } : null;
 }
 

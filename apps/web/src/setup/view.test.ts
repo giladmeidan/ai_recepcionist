@@ -114,6 +114,23 @@ describe("the open question", () => {
     expect(questionAfter(turn({ state: "failed", reply: null }), phone)).toBe(phone);
   });
 
+  it("a no-question reply keeps the open question and shows no bubble under the answer", () => {
+    const thanks = turn({ reply: "בבקשה.", asked: null });
+    expect(questionAfter(thanks, phone)).toBe(phone);
+    expect(questionAfter(thanks, null)).toBeNull();
+    expect(openBubble([turn(), thanks], phone)).toBeNull();
+    // The answer is the agent's text under the turn, as any reply.
+    expect(questionOf(thanks)).toEqual({ kind: "text", text: "בבקשה." });
+    // What is not a no-question reply is read as before: a chapter's end, nothing said, a refused reply, a failure.
+    expect(
+      questionAfter(turn({ reply: null, asked: null, fallback: CHAPTER_DONE }), phone),
+    ).toBeNull();
+    expect(questionAfter(turn({ reply: null, asked: null }), phone)).toBeNull();
+    expect(openBubble([thanks, turn({ turn: 2, state: "failed", reply: null })], phone)).toEqual(
+      phone,
+    );
+  });
+
   it("may be put off once", () => {
     expect(skippable("location.phone", session({ skipped: ["location.phone"] }))).toBe(false);
     expect(skippable("location.street", session())).toBe(true);
