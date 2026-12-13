@@ -139,6 +139,39 @@ rising by tier; 80 messages per second per number. Irrelevant for a small pilot.
 gives a valid-TLS random hostname per run (re-register the webhook each time), no uptime guarantee.
 ngrok's free plan needs an account. (Cloudflare TryCloudflare docs; ngrok free-plan limits)
 
+## Connecting a salon's own number without our own business (researched 2026-12-13)
+
+The owner has no registered business, so we cannot become a Tech Provider (business verification first). The
+salon is a business, so it can be the client of a partner (BSP) that already is one. Checked against four questions:
+
+| | 360dialog (direct client) | Twilio | Meta direct (the salon's own app) |
+|---|---|---|---|
+| Salon signs up alone, no partner needed from us | Yes: Client Hub direct sign-up, payment method, then Meta's Embedded Signup; the salon generates one API key per number (shown once; a new one revokes the old) | Self sign-up in the Twilio console, but Account SID and auth token, and its ISV path needs our own Meta app approved | Yes, but a developer app, a system user and a token: 30+ minutes of developer screens |
+| Price | €49 (about $59) a month per number, Meta's fees passed through, no setup fee (360dialog's page; higher tiers vary by source) | $0.005 a message on top of Meta's | Meta's fees only |
+| Keeps the number in the WhatsApp Business app (coexistence) | Yes, in its Embedded Signup: the app at 2.24.17 or later, used for some days (one guide says 7), a QR scan; open the app every 13 days or it disconnects | Not in its docs; one second-hand report says not for Tech Provider numbers | Only through a Tech Provider's Embedded Signup |
+| Israel (+972) | A third-party table lists Israel as fully supported for coexistence; not on a Meta page | Not checked | Not on a Meta page |
+
+Also: 360dialog can submit a salon's business documents to Meta for it (partner-led verification, up to 3 tries),
+so the salon's display name can show. Its number-level webhooks are authenticated by a static header we set (for
+example Basic auth), not by an HMAC like Meta's; partner-level webhooks carry `x-360dialog-signature` (HMAC-SHA256
+of the raw body). Two sources disagree: confirm on a real account.
+
+**Recommendation:** for the pilot, the salon becomes a 360dialog direct client and pastes its API key into
+"חיבורים"; we add a 360dialog adapter behind `MessagingPort` (its API mirrors the Cloud API, base URL
+`waba-v2.360dialog.io`, header `D360-API-KEY`). The key itself proves the salon controls the number: we read the
+number from 360dialog with it before writing a `channel_connections` row. Cost €49 a month per salon (the salon's
+or ours: the owner's call). Later, once there is a registered business, our own Tech Provider app with
+Embedded Signup removes the copy-paste and the partner fee.
+
+Sources: https://360dialog.com/whatsapp-api, https://docs.360dialog.com/docs/hub/create-account,
+https://docs.360dialog.com/docs/hub/api-key, https://docs.360dialog.com/docs/hub/embedded-signup/whatsapp-coexistence,
+https://docs.360dialog.com/docs/hub/embedded-signup/coexistence-onboarding,
+https://docs.360dialog.com/docs/resources/meta-business-verification/plbv,
+https://docs.360dialog.com/partner/get-started/tech-provider-program/become-a-meta-tech-provider,
+https://hookdeck.com/webhooks/360dialog/verify, https://docs.kapso.ai/docs/migrate/from-360dialog,
+https://www.twilio.com/docs/whatsapp/isv/tech-provider-program, https://github.com/Pulsar-dating-app/ai-employees/pull/149,
+https://chakrahq.com/product/whatsapp/tools/whatsapp-coexistence-support/
+
 ## Recommended approach for this project
 
 Go direct to the Cloud API behind `MessagingPort` unless T314 finds a blocker. Verify the HMAC on
@@ -171,7 +204,8 @@ Providers: Twilio adds $0.005 per message; 360dialog charges about €49 a month
 
 - Israel rates on Meta's own rate card (only in its downloadable files); a second source says $0.0053.
 - Whether the test number needs business verification.
-- Coexistence for +972 numbers (a vendor says yes; Meta lists no countries).
+- Coexistence for +972 numbers (a vendor says yes; Meta lists no countries; a second third-party table says yes, 2026-12-13).
+- 360dialog: today's tiers, whether number-level webhooks can be signed, and that coexistence works for a +972 number in its Embedded Signup.
 - Any RTL rendering of Hebrew mixed with Latin text or digits in buttons and lists: Meta's pages say nothing and
   a search found only third-party samples with Hebrew titles. Test on real iOS and Android in T318.
 - Whether Meta counts characters by code point or UTF-16 unit for the 20 and 24 limits (Hebrew letters are one
