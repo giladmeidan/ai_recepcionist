@@ -999,6 +999,9 @@ NOT_PER_TABLE = {
     "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
     "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
     "test_a_decline_in_a_leaves_the_session_of_b_unchanged",
+    # the two "yes" cases (T235): a scripted v2 chat of A's each, not a table's
+    "test_a_viewers_yes_is_a_403_and_approves_nothing",
+    "test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
