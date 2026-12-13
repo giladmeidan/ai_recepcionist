@@ -16,7 +16,7 @@ from aibos_api.modules.onboarding import chapters
 from tests.integration.test_brain import sessions
 from tests.integration.test_brain_routes import Salon, http, salon
 from tests.integration.test_businesses import AuthUsers, throwaway
-from tests.integration.test_interview import PRICE_FACT
+from tests.integration.test_interview import PRICE_FACT, fact
 from tests.integration.test_interview_v2 import (
     MONDAY,
     V2Rig,
@@ -79,6 +79,26 @@ async def test_a_question_whose_group_this_message_touched_is_not_cooled(
     await rig.turn("היי", ex(), replied("ביום ראשון?", SUNDAY))
     await rig.turn("ביום שני פתוחים 9–19", ex([MONDAY]), replied("ביום ראשון?", SUNDAY))
     assert sent(rig)[0] == SUNDAY
+
+
+async def test_a_question_asked_twice_running_is_cooled_even_when_the_group_is_touched(
+    rig: V2Rig,
+) -> None:
+    """E2: three turns in the policies group. The owner keeps answering other policy
+    questions, the reply asks the same one twice; the third may not ask it again."""
+    cancellation = "policies.cancellation"
+    await rig.chapter("policies")
+    await rig.turn("היי", ex(), replied("ומה מדיניות הביטול?", cancellation))
+    pets = fact("policy", "אין חיות", topic="pets", statement="אין חיות")
+    await rig.turn("אין חיות", ex([pets]), replied("ומה מדיניות הביטול?", cancellation))
+    assert sent(rig)[0] == cancellation  # asked once: the group exemption holds
+    refunds = fact("policy", "אין החזרים", topic="refunds", statement="אין החזרים")
+    await rig.turn(
+        "אין החזרים",
+        ex([refunds]),
+        replied("ומה בנושא איחורים?", "policies.late_arrival"),
+    )
+    assert cancellation not in sent(rig)
 
 
 async def test_the_focus_of_a_move_beats_the_cooldown(rig: V2Rig) -> None:

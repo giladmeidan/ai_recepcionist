@@ -53,3 +53,17 @@ def test_the_cut_comes_after_the_cooldown() -> None:
     four = picks(SUNDAY, MONDAY, TUESDAY, WEDNESDAY)
     assert ids(cooled(four, [SUNDAY])) == [MONDAY, TUESDAY, WEDNESDAY]
     assert ids(cooled(four, [SUNDAY], limit=None)) == [MONDAY, TUESDAY, WEDNESDAY]
+
+
+def test_a_question_asked_in_both_of_the_last_two_replies_stays_cooled() -> None:
+    """E2: staying on the group is no reason to ask the same thing a third time. Asked
+    once, the group exemption holds; asked twice, only `focus` exempts it."""
+    once = cooled(picks(SUNDAY, MONDAY), [SUNDAY, TUESDAY], touched={"hours"})
+    assert ids(once) == [SUNDAY, MONDAY]
+    twice = cooled(picks(SUNDAY, MONDAY), [SUNDAY, SUNDAY], touched={"hours"})
+    assert ids(twice) == [MONDAY]
+    focused = cooled(picks(SUNDAY, MONDAY), [SUNDAY, SUNDAY], focus=SUNDAY)
+    assert ids(focused) == [SUNDAY, MONDAY]
+    # never empties the list
+    only = cooled(picks(SUNDAY), [SUNDAY, SUNDAY], touched={"hours"})
+    assert ids(only) == [SUNDAY]
