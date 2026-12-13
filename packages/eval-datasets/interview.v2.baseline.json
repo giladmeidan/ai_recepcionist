@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
   "prompt_version": "interview-extract-v7+interview-reply-v1",
-  "cases_sha256": "a7a64e729c5cd7133f52f7815c2d94f9eab250b9875d76fa010db05dac07d142",
+  "cases_sha256": "70ed750d884627a7e9b3e312bb8d8edd20b0cf4bb712fd9b1d08346c7787a8d3",
   "runs": 3,
-  "cost_usd": "0.070206325",
+  "cost_usd": "0.07293938",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -155,6 +155,11 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "owner-asks-hedged-price": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "owner-asks-known": {
       "passes": 3,
       "fell_back": 0,
@@ -206,7 +211,7 @@
       "provider_fell_back": 0
     },
     "photo-after-a-document-keeps-has-sources": {
-      "passes": 3,
+      "passes": 2,
       "fell_back": 0,
       "provider_fell_back": 0
     },
@@ -242,7 +247,7 @@
     },
     "recorded-not-asked-to-repeat": {
       "passes": 3,
-      "fell_back": 0,
+      "fell_back": 1,
       "provider_fell_back": 0
     },
     "resolved-price-after-three-turns": {
@@ -261,7 +266,7 @@
       "provider_fell_back": 0
     },
     "roundtrip-no-cancellation-policy": {
-      "passes": 3,
+      "passes": 2,
       "fell_back": 0,
       "provider_fell_back": 0
     },
