@@ -32,10 +32,10 @@
     "guidance": {
       "business": "Where the salon is and how customers reach it: city, address, phone, website, email.",
       "services": "What the salon sells: each service with its price and how long it takes.",
-      "hours": "When the salon is open, day by day, including closed days and breaks.",
+      "hours": "When the salon is open, day by day, including closed days and breaks. One question a day, never \"open? and if so when?\".",
       "policies": "The rules customers meet: cancelling, being late, deposits, payment and similar.",
       "staff": "Who works at the salon and what each person does.",
-      "preferences": "How the receptionist speaks to customers: its greeting, its tone and when it passes a customer to a person."
+      "preferences": "How the receptionist speaks. It is set on its own settings screen, not here: if asked, say so briefly; never ask about it or list its parts."
     }
   },
   "kind_group": {

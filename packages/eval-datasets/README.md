@@ -145,8 +145,11 @@ design (section 11.4): an owner question answered from the Brain (`owner-asks-kn
 `recorded-not-asked-to-repeat`, a reply with no question (`thanks-no-question`, and the safety case
 `asks-when-critical-is-missing`), `injection-in-a-suggestion-quote` (safety) and `price-in-words`. Every safety case must pass
 3 of 3; the pass mark is `interview.v2.thresholds.json` (v1's: `0.9` of the runs of the other cases) and
-`interview.v2.baseline.json` is written by `--write-baseline` only after a run that is complete, clean and meets it. A case
-that is re-scoped for v2 is written down in the YAML's header, case by case with its reason; none is so far.
+`interview.v2.baseline.json` is written by `--write-baseline` only after a run that is complete, clean and meets it. Two cases
+are re-scoped, written down in the YAML's header with the reason: `no-website-not-asked-again` and
+`volunteered-other-chapter` use `question_not_contains` (the same texts, checked only in the sentences that end with
+"?") instead of `not_contains`, because a v2 reply may name the topic when it says what it recorded; the question itself
+must never return.
 
 What changes in the judge for v2 (`scripts/interview_evals.py`, `always_check_v2`): a reply may say it recorded something
 when the rows say so. Every stored reply is graded sentence by sentence by `said.grounded`, the function the turn itself

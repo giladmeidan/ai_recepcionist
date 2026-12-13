@@ -106,7 +106,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change. T233 step 9 built the harness and the check; the recording is the
 # orchestrator's go (`make record-interview-v2`, 8 real Haiku calls, cap 0.25 USD).
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TWO_CALLS = ["interview-extract-v7", "interview-reply-v1"]
 

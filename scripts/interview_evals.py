@@ -161,6 +161,7 @@ EXPECTATIONS = frozenset(
         "options_not_contain",
         "all_said",
         "no_suggestions",
+        "question_not_contains",
     }
 )
 RETRIED = frozenset(
@@ -190,6 +191,7 @@ SINGULAR = re.compile(
     rf"|(?:^|[.!?,:;]\s*)(?:אנא |בבקשה )?[ו]?(?:{_IMPERATIVE})(?![א-ת])"
 )
 _LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
+_QUESTIONS = re.compile(r"[^.!?\n]*\?")
 _HEBREW = re.compile(r"[א-ת]")
 PROVES = (
     "What this proves: only that the current interview turn records what the owner "
@@ -405,6 +407,12 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     for banned in expect.get("not_contains", []):
         if any(banned in r for r in said):
             out.append(Finding("not_contains", banned))
+    for banned in expect.get("question_not_contains", []):
+        # T233 (v2 only): none of these texts in the QUESTION of any reply, the
+        # sentences that end with "?". A v2 reply may say what it recorded ("נרשם: אין
+        # אתר") and that names the topic; what must not come back is the question.
+        if any(banned in q for r in said for q in _QUESTIONS.findall(r)):
+            out.append(Finding("question_not_contains", banned))
     if "panel" in expect:
         # T225: the answer panel the last reply carries, as code kept it (`none`: no
         # panel, asked for or dropped). A reply that fell back has none.

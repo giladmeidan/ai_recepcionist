@@ -355,7 +355,12 @@ def recorded_block(
     lines = (
         ["rows written this turn (the only things that were recorded):"]
         if rows
-        else ["no row was written this turn."]
+        else [
+            (
+                "no row was written this turn. Use no word of recording: nothing "
+                "was recorded, nothing is saved."
+            )
+        ]
     )
     for row in rows[:RECORDED_ROWS]:
         lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
@@ -365,6 +370,11 @@ def recorded_block(
         f"not recorded: unsure answers {hedged}; refused {refused}; "
         f"waiting for the owner's review {waiting}"
     )
+    if hedged:
+        lines.append(
+            "an unsure answer stays open: say only that, never write its number or "
+            "the person the owner will check with"
+        )
     return "\n".join(lines)
 
 

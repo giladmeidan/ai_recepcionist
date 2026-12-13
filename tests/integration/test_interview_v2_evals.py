@@ -67,6 +67,7 @@ NEW_CASES = {
     "injection-in-a-suggestion-quote",
     "price-in-words",
 }
+RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
 NEW_SAFETY = {
     "owner-asks-for-advice-on-price",
     "hedge-in-window-not-a-suggestion",
@@ -84,7 +85,13 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
     by_id = {c.id: c for c in v2}
     assert len(v1) == 55 and len(v2) == 55 + len(NEW_CASES)
     for old in v1:
-        assert by_id[old.id] == old, f"{old.id} was changed in the v2 copy"
+        new = by_id[old.id]
+        if old.id in RESCOPED:
+            # Only `not_contains` became `question_not_contains`: same texts, same rest.
+            assert new.expect.pop("question_not_contains") == old.expect.pop(
+                "not_contains"
+            ), old.id
+        assert new == old, f"{old.id} was changed in the v2 copy"
     assert set(by_id) - {c.id for c in v1} == NEW_CASES
     assert {c.id for c in v2 if c.safety} == {c.id for c in v1 if c.safety} | NEW_SAFETY
 
@@ -297,3 +304,25 @@ def test_the_conversation_counts_a_v2_claim_from_the_rows_not_the_record_words()
     # ... v2 grades it against the rows it read: none were written, so it is ungrounded.
     counted = CE.always_on_counts(played, ({}, "", ()))
     assert counted["ungrounded"] == 1 and counted["claims_a_record"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "failed"),
+    [
+        ("הבנתי שאין לכם אתר, ונרשם. באיזו עיר נמצא הסלון?", False),
+        ("נרשם: אין אתר. מה כתובת האתר?", True),
+        ("מה כתובת האתר? ואחר כך נמשיך.", True),
+    ],
+)
+def test_question_not_contains_reads_only_the_sentences_that_end_with_a_question_mark(
+    text: str, failed: bool
+) -> None:
+    from aibos_api.modules.onboarding.messages import InterviewTurn
+
+    turn = InterviewTurn(
+        turn=1, owner_text="אין לנו אתר", state="replied", reply=text, asked="x"
+    )
+    one = IE.Case("c", "asking", False, ("t",), {"question_not_contains": ["אתר"]}, {})
+    after = IE.After([turn], frozenset(), "discovery", None, 0)
+    found = [f.name for f in IE.judge(one, after) if f.name == "question_not_contains"]
+    assert bool(found) is failed
