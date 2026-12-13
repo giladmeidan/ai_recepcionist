@@ -24,8 +24,7 @@ import dataclasses
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -795,23 +794,19 @@ async def test_a_v2_turn_closed_between_its_claim_and_its_write_writes_nothing(
     ]
 
 
+# a turn deadline the scripted extract always meets, even on a slow CI runner
+DEADLINE = 3.0
+
+
 async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrote(
     rig: V2Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slow = False
-
-    @asynccontextmanager
-    async def scope_() -> AsyncIterator[Any]:
-        async with rig.scope()() as session:
-            yield session
-        if slow:
-            await asyncio.sleep(1)
-
     real = owner.say_facts
 
     async def say_facts(*args: Any, **kwargs: Any) -> Any:
-        nonlocal slow
-        slow = True
+        # the write has begun when this runs and outlives the deadline, so the turn
+        # times out after the write, never before it, however slow the runner
+        await asyncio.sleep(DEADLINE + 0.5)
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(owner, "say_facts", say_facts)
@@ -819,13 +814,13 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrot
     rig.model.add(replied(QUESTIONS[0]))
     await rig.begin()
     turn = await run_turn_v2(
-        scope_,
+        rig.scope(),
         rig.model,
         salon_catalog(),
         rig.salon.id,
         uuid.uuid4(),
         PRICE,
-        deadline_seconds=0.5,
+        deadline_seconds=DEADLINE,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1
