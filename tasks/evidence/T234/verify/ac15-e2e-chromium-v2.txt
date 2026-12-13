@@ -1,0 +1,13 @@
+$ make e2e E2E_ARGS="--project chromium-v2"
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 59169
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 59171
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 59173
+
+Running 2 tests using 1 worker
+
+  ✓  1 [chromium-v2] › tests/e2e/setup-v2.spec.ts:61:3 › setup with the v2 turn › a no-question reply, a reply naming what was recorded, a refused reply (7.9s)
+  ✓  2 [chromium-v2] › tests/e2e/setup-v2.spec.ts:126:3 › setup with the v2 turn › a viewer reads the setup and has no composer (690ms)
+e2e cleanup: run ba857118: removed 2 users and 1 businesses and 0 mail messages, 0 left
+
+  2 passed (16.2s)

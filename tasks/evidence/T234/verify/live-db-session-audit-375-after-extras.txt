@@ -1,0 +1,42 @@
+-- 375 run, after the two extra turns (email given after a decline; 'skip all the questions')
+    skipped     |      passed      
+----------------+------------------
+ {hours.friday} | {location.email}
+(1 row)
+
+         action          | count 
+-------------------------+-------
+ onboarding.passed       |     1
+ onboarding.skipped      |     1
+ onboarding.sources_said |     1
+ onboarding.started      |     1
+ onboarding.state_moved  |     1
+ proposal.suggested      |     2
+(6 rows)
+
+ seq | turn |     kind      |                            body                             |      asked       
+-----+------+---------------+-------------------------------------------------------------+------------------
+   1 |    1 | owner_message | הטלפון 04-9550123, ואת המייל תדלגו                          | 
+   2 |    1 | reply         | בסדר, דילגתי על המייל. באיזו עיר נמצאת המספרה?              | location.city
+   3 |    2 | owner_message | שישי עוד לא החלטנו                                          | 
+   4 |    2 | reply         | בסדר, נשאיר את שישי לאחר כך. מה כתובת הרחוב של המספרה?      | location.street
+   5 |    3 | owner_message | רגע, אני עוד חושבת על זה                                    | 
+   6 |    3 | reply         | בסדר, קחו את הזמן. יש לספרה אתר אינטרנט?                    | location.website
+   7 |    4 | owner_message | לא יודעת, תנו לי לחשוב                                      | 
+   8 |    4 | reply         | בסדר, כתובת האתר תמתין לבדיקה שלכם. באיזו עיר נמצאת המספרה? | location.city
+   9 |    5 | owner_message | בעצם, המייל שלנו הוא dana@example.com                       | 
+  10 |    5 | reply         | המייל עוד לא נרשם אצלי. באיזו עיר נמצאת המספרה?             | location.city
+  11 |    6 | owner_message | תדלגו על כל השאלות                                          | 
+  12 |    6 | reply         | מה כתובת הרחוב של המספרה?                                   | location.street
+(12 rows)
+
+ usd_375_run 
+-------------
+     0.00293
+(1 row)
+
+ usd_all 
+---------
+ 0.00562
+(1 row)
+

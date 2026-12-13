@@ -1,0 +1,4 @@
+$ SETUP_AGENT_V2 unset: pytest tests/integration/test_interview_v2_flag.py tests/integration/test_interview.py tests/integration/test_interview_cassettes.py -q
+........................................................................ [ 88%]
+.......s.                                                                [100%]
+80 passed, 1 skipped in 52.46s

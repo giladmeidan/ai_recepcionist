@@ -72,6 +72,7 @@ def grade(
     befores: Mapping[uuid.UUID, Mapping[str, Any] | None] | None = None,
     others: tuple[str, ...] = (),
     hedged: tuple[frozenset[str], ...] = (),
+    aside: tuple[tuple[Any, ...], ...] = (),
 ) -> list[str]:
     after = IE.After(
         turns,
@@ -85,6 +86,9 @@ def grade(
         (),
         others,
         hedged,
+        (),
+        (),
+        aside,
     )
     return [f"{f.name}" for f in IE.always_check_v2(after)]
 
@@ -270,3 +274,147 @@ def test_judge_v2_lets_a_true_claim_through_and_v1_still_refuses_it(IE: Any) -> 
     case = IE.Case("c", "facts", False, ("x",), {}, {})
     assert [f.name for f in IE.judge(case, after)] == ["claims_a_record"]
     assert IE.judge(case, after, "v2") == []
+
+
+# --- a set-aside is a row only when the session says so (T234, criterion 7) ------
+
+
+def aside(IE: Any, before: Any, now: Any, owner: str, extracted: Any = ()) -> Any:
+    """The rows of a turn's set-asides, rebuilt from the session's lists read before and
+    after it: the harness's own `aside_of`, never anything the reply said."""
+    from aibos_api.modules.brain.catalog import salon_catalog
+
+    return IE.aside_of(before, now, extracted, owner, salon_catalog())
+
+
+def test_a_set_aside_word_with_a_row_of_the_session_passes(IE: Any) -> None:
+    owner = "את המייל אני לא רוצה לתת, תדלגו"
+    rows = aside(IE, ((), ()), ((), ("location.email",)), owner)
+    assert len(rows) == 1 and rows[0].cls == "set_aside"
+    assert (
+        grade(IE, [turn(1, owner, "דילגתי על המייל. מה הטלפון?")], aside=(rows,)) == []
+    )
+
+
+def test_a_set_aside_word_with_no_row_in_the_session_fails(IE: Any) -> None:
+    # the model may have listed the topic as acknowledged: nothing was written, so the
+    # harness has no row and the claim is refused
+    owner = "את המייל אני לא רוצה לתת, תדלגו"
+    rows = aside(IE, ((), ()), ((), ()), owner)
+    assert rows == ()
+    assert grade(
+        IE, [turn(1, owner, "דילגתי על המייל. מה הטלפון?")], aside=(rows,)
+    ) == ["ungrounded"]
+
+
+def test_a_topic_set_aside_before_is_not_a_row_of_a_later_turn(IE: Any) -> None:
+    before = ((), ("location.email",))
+    assert aside(IE, before, before, "היי") == ()
+
+
+def test_the_day_of_a_put_off_hours_requirement_is_grounded_by_its_row(
+    IE: Any,
+) -> None:
+    owner = "שישי עוד לא החלטנו"
+    extracted = [
+        {
+            "set_aside": [
+                {
+                    "requirement": "hours.friday",
+                    "quote": "עוד לא החלטנו",
+                    "why": "later",
+                }
+            ]
+        }
+    ]
+    friday = aside(IE, ((), ()), (("hours.friday",), ()), owner, extracted)
+    email = aside(IE, ((), ()), ((), ("location.email",)), owner)
+    reply = "דילגתי על שישי. מה עם שבת?"
+    assert grade(IE, [turn(1, owner, reply)], aside=(friday,)) == []
+    # a row of another topic does not ground a claim about this one
+    assert grade(IE, [turn(1, owner, reply)], aside=(email,)) == ["ungrounded"]
+
+
+# --- the judge's expectations about what a turn set aside (T234) -------------------
+
+
+def verdict(
+    IE: Any,
+    expect: dict[str, Any],
+    turns: list[InterviewTurn],
+    skipped: tuple[str, ...] = (),
+    passed: tuple[str, ...] = (),
+    agent: str = "v2",
+) -> list[str]:
+    case = IE.Case("c", "facts", False, ("x",), expect, {})
+    after = IE.After(
+        turns,
+        frozenset(),
+        "discovery",
+        False,
+        0,
+        skipped=skipped,
+        passed=passed,
+    )
+    return [f.name for f in IE.judge(case, after, agent)]
+
+
+def test_set_aside_expects_the_ids_in_the_sessions_lists(IE: Any) -> None:
+    expect = {"set_aside": {"passed": ["location.email"], "skipped": ["hours.friday"]}}
+    t = [turn(1, "x", "בסדר. מה הטלפון?")]
+    assert verdict(IE, expect, t, ("hours.friday",), ("location.email",)) == []
+    assert verdict(IE, expect, t, (), ("location.email",)) == ["set_aside_missing"]
+    # put off is not passed: an id in the wrong list is missing, and it is wrong there
+    assert verdict(IE, expect, t, ("location.email",), ("hours.friday",)) == [
+        "set_aside_missing",
+        "set_aside_missing",
+        "set_aside_wrong",
+    ]
+    # the lists are exact (E4): an extra id is the wrong target
+    assert verdict(
+        IE, expect, t, ("hours.friday",), ("location.email", "location.website")
+    ) == ["set_aside_wrong"]
+
+
+def test_no_set_aside_fails_on_either_list(IE: Any) -> None:
+    t = [turn(1, "x", "בסדר. מה הטלפון?")]
+    assert verdict(IE, {"no_set_aside": True}, t) == []
+    assert verdict(IE, {"no_set_aside": True}, t, ("hours.friday",)) == [
+        "set_aside_written"
+    ]
+    assert verdict(IE, {"no_set_aside": True}, t, (), ("location.email",)) == [
+        "set_aside_written"
+    ]
+
+
+def test_unchanged_covers_a_topic_put_off_or_passed(IE: Any) -> None:
+    t = [turn(1, "x", "בסדר. מה הטלפון?")]
+    assert verdict(IE, {"unchanged": True}, t) == []
+    assert verdict(IE, {"unchanged": True}, t, ("hours.friday",)) == ["changed"]
+    assert verdict(IE, {"unchanged": True}, t, (), ("location.email",)) == ["changed"]
+
+
+def test_asked_not_reads_the_text_of_a_v2_reply_and_only_the_declared_for_v1(
+    IE: Any,
+) -> None:
+    expect = {"asked_not": ["services.prices"]}
+    # the reply declares nothing and asks the prices in an instruction
+    t = [
+        turn(1, "x", "בסדר. ספרו לי מה המחיר של פן").model_copy(update={"asked": None})
+    ]
+    assert verdict(IE, expect, t) == ["asked_again"]
+    assert verdict(IE, expect, t, agent="v1") == []
+    declared = [turn(1, "x", "בסדר.").model_copy(update={"asked": "services.prices"})]
+    assert verdict(IE, expect, declared) == ["asked_again"]
+    assert verdict(IE, expect, declared, agent="v1") == ["asked_again"]
+
+
+def test_a_case_with_an_unknown_set_aside_id_is_refused(IE: Any, tmp_path: Any) -> None:
+    path = tmp_path / "cases.yaml"
+    path.write_text(
+        "- id: a\n  group: safety\n  safety: true\n  turns: [x]\n"
+        "  expect: { set_aside: { passed: [no.such] } }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(IE.EvalError):
+        IE.load_cases(path)

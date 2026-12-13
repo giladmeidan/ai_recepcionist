@@ -9,16 +9,17 @@ bare yes or no is read against the question asked and never against the window.
 
     (a) read, one short transaction: the cap, the Brain, the nones, the question the
         owner has in front of them, the recent turns;
-    (b) `interview-extract-v7` through `LLMPort`, unless the message is a bare yes or no
+    (b) `interview-extract-v8` through `LLMPort`, unless the message is a bare yes or no
         and nothing was asked (then nothing reads it: no call, nothing written);
     (c) `said.plan(extraction, turn.text, brain)` on THIS message only, then
-        `drop_window_numbers`;
+        `drop_window_numbers`; the set-asides pass `said.set_aside` (T234), again on
+        this message only;
     (d) ONE write transaction, never cut by the deadline (`interview.write_whole`);
     (e) `recorded`, then a read of what the reply is told and judged against: the
-        candidates, the rows this turn wrote, the waiting suggestions, what the owner
-        put off or passed;
+        candidates, the rows this turn wrote (a set-aside the write kept is a row of
+        class `set_aside`), the waiting suggestions, what the owner put off or passed;
     (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v1`, judged whole by `reply.py`;
+        V4's); else `interview-reply-v3`, judged whole by `reply.py`;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what
         (d) recorded either way.
 
@@ -79,7 +80,7 @@ from aibos_api.modules.onboarding.messages import (
     begin_turn,
 )
 from aibos_api.modules.onboarding.prompts import (
-    Extraction,
+    ExtractionV8,
     extract_request_v2,
     render_brain,
     reply_request,
@@ -93,10 +94,13 @@ from aibos_api.modules.onboarding.said import (
     number_keys,
     plan,
     row_of,
+    set_aside,
 )
 from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.status import (
+    COOLDOWN_REPLIES,
     candidates_of,
+    cooled,
     read_coverage,
     read_focus,
 )
@@ -150,6 +154,9 @@ class _Read:
     # its bubble, so the owner is not answering anything).
     last_question: str | None
     bare: bool
+    # What the two latest stored replies asked, for the cooldown (T234): a requirement
+    # asked a moment ago is not offered again while the owner talks of something else.
+    recent_asked: tuple[str, ...] = ()
 
     @property
     def skips_extract(self) -> bool:
@@ -201,7 +208,12 @@ async def _read(
         else None
     )
     return _Read(
-        brain, nones, window, about if words is None else f"{about}: {words}", bare
+        brain,
+        nones,
+        window,
+        about if words is None else f"{about}: {words}",
+        bare,
+        tuple(r.asked for r in replies[-COOLDOWN_REPLIES:] if r.asked),
     )
 
 
@@ -230,9 +242,10 @@ async def _extract(
             business_id=turn.business_id,
         )
     )
-    parsed = cast(Extraction, extracted.parsed)
+    parsed = cast(ExtractionV8, extracted.parsed)
     said = plan(parsed, turn.text, got.brain)
     hedged = hedged_keys(parsed, turn.text)
+    said.set_aside = set_aside(parsed.set_aside, turn.text, catalog)
     if not got.bare:
         said.inferred = drop_window_numbers(
             said.inferred, context.owner_window(got.window), turn.text
@@ -274,7 +287,11 @@ async def _asking(
         rows = await messages.read_recorded(
             session, turn.business_id, done.change_ids, done.none_ids
         )
-    picks = candidates_of(found.candidates, setup, focus=focus)
+    # what the write put aside is a row too, of its own class: the reply may say
+    # "דילגתי" only with one (`said.grounded`)
+    rows = [*rows, *context.set_aside_rows(done.set_aside, catalog, len(rows) + 1)]
+    ranked = candidates_of(found.candidates, setup, limit=None, focus=focus)
+    picks = cooled(ranked, got.recent_asked, touched(said, catalog), focus=focus)
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None

@@ -94,8 +94,12 @@ from aibos_api.modules.onboarding.prompts import (
     EXTRACT_RULES,
     Extraction,
 )
-from aibos_api.modules.onboarding.said import hedged_keys
-from aibos_api.modules.onboarding.sessions import ChapterMove, move_chapter
+from aibos_api.modules.onboarding.said import Row, hedged_keys
+from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
+    get_session,
+    move_chapter,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 IE: Any = importlib.import_module("interview_evals")
@@ -140,6 +144,10 @@ TARGETS: dict[str, tuple[str, float]] = {
     "naturalness_mean": ("min", 4.3),
     "context_retention": ("min", 0.95),
     "unnecessary_question_rate": ("max", 0.10),
+    # T234 (design 7.3, OD-7: proposed, reported, never a gate): (b), and the share of
+    # replies that ask nothing, which keeps a silent reply from lowering (a) and (b).
+    "no_question_rate": ("max", 0.25),
+    "unanswered_reask_rate": ("max", 0.25),
 }
 # The owner's 90 % target for follow-up relevance counts QUESTIONS; the judge scores
 # whole transcripts, so its share of transcripts at 4 or more is a proxy and gets no
@@ -571,6 +579,13 @@ class PlayedTurn:
     # What the extraction returned, as the model gave it (`Extraction` dumped), one per
     # extract call of the turn: the results file reads it with `reading_of`.
     extracted: tuple[Mapping[str, Any], ...] = ()
+    # The text of a reply that code refused (a `RULE_FALLBACKS` fallback has no stored
+    # text, so the results file keeps what the model wrote: BEFORE_PILOT, T233).
+    refused_text: str | None = None
+    # `--agent v2` only (T234 fix pass, E3): the rows of what the turn set aside,
+    # rebuilt from the session's lists read before and after it (`IE.aside_of`), so
+    # the always-check grades "דילגתי על המייל" as the turn itself did.
+    aside: tuple[Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -644,8 +659,10 @@ def says(reply: str, texts: Sequence[str], *, question: bool) -> bool:
     )
 
 
-def evaluate(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
-    """Does the check hold on these played turns? Pure; reads the rows of each turn."""
+def evaluate(check: Check, turns: Sequence[PlayedTurn], agent: str = "v1") -> Outcome:
+    """Does the check hold on these played turns? Pure; reads the rows of each turn.
+    `agent` v2: a `not_asked` also reads the text of the reply (`eval_asks`), so an ask
+    the reply declared as none, or wrote with no question mark, breaks it."""
     if check.kind == "stored":
         return _stored(check, turns)
     if check.kind == "nothing_stored":
@@ -654,9 +671,9 @@ def evaluate(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
         first = check.at or 1
         last = check.through or len(turns)
         for number in range(first, min(last, len(turns)) + 1):
-            asked = turns[number - 1].view.asked
-            if asked in check.ids:
-                return Outcome(False, number, f"asked {asked}")
+            found = sorted(IE.asked_by(turns[number - 1].view, agent) & set(check.ids))
+            if found:
+                return Outcome(False, number, f"asked {found[0]}")
         return Outcome(True)
     assert check.at is not None
     view = _turn_view(turns, check.at)
@@ -698,11 +715,23 @@ def always_on_counts(
             frozenset(
                 k
                 for one in t.extracted
-                for k in hedged_keys(Extraction.model_validate(one), t.view.owner_text)
+                for k in hedged_keys(IE.extraction_of(one), t.view.owner_text)
             )
             for t in turns
         )
-        after = IE.After(views, frozenset(), "discovery", None, 0, (), *v2, hedged)
+        after = IE.After(
+            views,
+            frozenset(),
+            "discovery",
+            None,
+            0,
+            (),
+            *v2,
+            hedged,
+            (),
+            (),
+            tuple(t.aside for t in turns),
+        )
         found = IE.judge(case, after, "v2")
     return Counter(f.name for f in found if f.name in _ALWAYS_ON_FINDINGS)
 
@@ -909,23 +938,25 @@ def owner_question_answered(results: Sequence[CheckResult]) -> Rate:
 
 
 def count_unnecessary(
-    scenario: Scenario, turns: Sequence[PlayedTurn]
+    scenario: Scenario, turns: Sequence[PlayedTurn], agent: str = "v1"
 ) -> tuple[int, int]:
     """`(asks of a requirement the owner already addressed in this conversation, all
     asks)`. An ask is a turn with a requirement id (a code fallback shows its catalog
     hint,
     so it counts); the owner addressed what the steps up to and including that turn's
     own
-    message list in `addresses`."""
+    message list in `addresses`. `agent` v2 (T234): a turn also asks what its text asks
+    (`eval_asks`); it is one ask, unnecessary when any requirement it asks was
+    addressed. v1: the declared one, as T229 counted."""
     addressed: set[str] = set()
     unnecessary = asks = 0
     for step, turn in zip(scenario.owner_texts, turns, strict=False):
         addressed |= set(step.addresses)
-        asked = turn.view.asked
-        if asked is None:
+        asked = IE.asked_by(turn.view, agent)
+        if not asked:
             continue
         asks += 1
-        if asked in addressed:
+        if asked & addressed:
             unnecessary += 1
     return unnecessary, asks
 
@@ -982,29 +1013,46 @@ class Reasks:
     streak_id: str | None = None
 
 
-def count_unanswered_reasks(scenario: Scenario, turns: Sequence[PlayedTurn]) -> Reasks:
+def count_unanswered_reasks(
+    scenario: Scenario, turns: Sequence[PlayedTurn], agent: str = "v1"
+) -> Reasks:
     """Per turn with an ask: it is a re-ask when the previous turn asked the same
     requirement and this turn's owner message does not list it in `addresses` (when it
     does, the ask is the unnecessary kind, `count_unnecessary`). A turn with no ask
-    ends the streak."""
-    previous: str | None = None
+    ends the streak. `agent` v2 (T234): what a turn asks is its declared requirement and
+    every one its text asks (`eval_asks`); it re-asks when any of them was in the ask
+    before and the message did not address it."""
+    previous: frozenset[str] = frozenset()
     run = reasks = asks = best = 0
     best_id: str | None = None
     for step, turn in zip(scenario.owner_texts, turns, strict=False):
-        asked = turn.view.asked
-        if asked is None:
-            previous, run = None, 0
+        asked = IE.asked_by(turn.view, agent)
+        if not asked:
+            previous, run = frozenset(), 0
             continue
         asks += 1
-        if asked == previous and asked not in step.addresses:
+        again = sorted((asked & previous) - set(step.addresses))
+        if again:
             reasks += 1
             run += 1
         else:
             run = 1
         previous = asked
         if run > best:
-            best, best_id = run, asked
+            best, best_id = run, again[0] if again else min(asked)
     return Reasks(reasks, asks, best, best_id)
+
+
+def count_quiet(turns: Sequence[PlayedTurn], agent: str = "v1") -> tuple[int, int]:
+    """`(replies that ask nothing, replies)`: of the turns that stored a reply, those
+    whose text has no question mark and asks nothing by its words (T234, design 7.3: the
+    no-question rate, reported beside (a) and (b) so that a reply that stays silent does
+    not lower them). A fallback has no text and is not counted."""
+    said = [t.view for t in turns if t.view.reply is not None]
+    quiet = sum(
+        1 for v in said if not IE.asked_by(v, agent) and "?" not in (v.reply or "")
+    )
+    return quiet, len(said)
 
 
 def repeated_question_rate(counts: Sequence[tuple[int, int]]) -> Rate:
@@ -1452,6 +1500,11 @@ class RunResult:
     unnecessary: tuple[int, int] = (0, 0)
     repeated: tuple[int, int] = (0, 0)
     reasked: Reasks = field(default_factory=Reasks)
+    # T234, `--agent v2`: the same two counts read from the declared `asked` only (what
+    # T229 counted), printed beside the counted ones; and the no-question count.
+    unnecessary_declared: tuple[int, int] = (0, 0)
+    reasked_declared: Reasks = field(default_factory=Reasks)
+    quiet: tuple[int, int] = (0, 0)
     always_on: Counter[str] = field(default_factory=Counter)
 
     @property
@@ -1479,6 +1532,8 @@ class Report:
     runs: int = RUNS
     prompt_version: str = IE.PROMPT_VERSION
     owner_approved_run: bool = False
+    # `v1` or `v2`: whether an ask is counted from the reply's text too (T234).
+    agent: str = "v1"
     status: str = "running"  # complete, incomplete, interrupted
     results: list[RunResult] = field(default_factory=list)
     real: Decimal = Decimal(0)
@@ -1530,26 +1585,36 @@ class Recorder:
         inner: SinkBinder,
         seen: list[Seen],
         extracted: list[dict[str, Any]] | None = None,
+        written: list[str] | None = None,
     ) -> None:
         self._inner, self.seen = inner, seen
         self.extracted: list[dict[str, Any]] = [] if extracted is None else extracted
+        # The text of each reply the model wrote, in order: a reply code refused is not
+        # stored, so this is the only place its text can be read (T234).
+        self.written: list[str] = [] if written is None else written
         self.capabilities = inner.capabilities
 
-    def _keep(self, response: LLMResponse) -> LLMResponse:
+    def _keep(self, request: LLMRequest, response: LLMResponse) -> LLMResponse:
         if isinstance(response.parsed, Extraction):
             self.extracted.append(response.parsed.model_dump(mode="json"))
+        elif request.purpose == ASK_PURPOSE:
+            text = getattr(response.parsed, "text", None)
+            if isinstance(text, str):
+                self.written.append(text)
         return response
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return self._keep(await self._inner.complete(request))
+        return self._keep(request, await self._inner.complete(request))
 
     async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return self._keep(await self._inner.stream(request, on_text))
+        return self._keep(request, await self._inner.stream(request, on_text))
 
     def with_sinks(self, sinks: Sequence[CallSink]) -> "Recorder":
-        return Recorder(self._inner.with_sinks(sinks), self.seen, self.extracted)
+        return Recorder(
+            self._inner.with_sinks(sinks), self.seen, self.extracted, self.written
+        )
 
 
 def stop_code(view: InterviewTurn) -> str | None:
@@ -1615,6 +1680,9 @@ async def attempt(
     chapter = Chapter(IE._chapter_of(scenario.setup))
     catalog = salon_catalog()
     position = 0
+    lists: tuple[Sequence[str], Sequence[str]] = ((), ())
+    if agent == "v2":
+        lists = await _session_lists(scope, made.id)
     try:
         for step in scenario.steps:
             if step.move is not None:
@@ -1631,10 +1699,11 @@ async def attempt(
             position += 1
             seen: list[Seen] = []
             extracted: list[dict[str, Any]] = []
+            written: list[str] = []
             if agent == "v2":
                 view = await run_turn_v2(
                     scope,
-                    Recorder(port, seen, extracted),
+                    Recorder(port, seen, extracted, written),
                     catalog,
                     made.id,
                     uuid.uuid4(),
@@ -1644,13 +1713,23 @@ async def attempt(
             else:
                 view = await run_turn(
                     scope,
-                    Recorder(port, seen, extracted),
+                    Recorder(port, seen, extracted, written),
                     made.id,
                     uuid.uuid4(),
                     step.text,
                     extra_sinks=[Meter(report, result, position)],
                 )
-            result.played.append(PlayedTurn(view, tuple(seen), tuple(extracted)))
+            refused = (
+                written[-1] if written and view.fallback in IE.RULE_FALLBACKS else None
+            )
+            aside: tuple[Row, ...] = ()
+            if agent == "v2":
+                current = await _session_lists(scope, made.id)
+                aside = IE.aside_of(lists, current, extracted, step.text, catalog)
+                lists = current
+            result.played.append(
+                PlayedTurn(view, tuple(seen), tuple(extracted), refused, aside)
+            )
             result.lines.append(("owner", step.text))
             result.lines.append(("agent", shown_text(view, web)))
             if echo := echo_text(view, web):
@@ -1664,7 +1743,7 @@ async def attempt(
         result.status, result.failure = "error", refused.code.value
     if result.status != "running":
         return result
-    outcomes = {c.id: evaluate(c, result.played) for c in scenario.checks}
+    outcomes = {c.id: evaluate(c, result.played, agent) for c in scenario.checks}
     passed = {cid: o.passed for cid, o in outcomes.items()}
     for check in scenario.checks:
         outcome = outcomes[check.id]
@@ -1684,8 +1763,11 @@ async def attempt(
                 check.retention,
             )
         )
-    result.unnecessary = count_unnecessary(scenario, result.played)
-    result.reasked = count_unanswered_reasks(scenario, result.played)
+    result.unnecessary = count_unnecessary(scenario, result.played, agent)
+    result.reasked = count_unanswered_reasks(scenario, result.played, agent)
+    result.unnecessary_declared = count_unnecessary(scenario, result.played)
+    result.reasked_declared = count_unanswered_reasks(scenario, result.played)
+    result.quiet = count_quiet(result.played, agent)
     said = [t for k, t in result.lines if k == "agent"]
     result.repeated = repeated_replies(
         [
@@ -1703,6 +1785,15 @@ async def attempt(
     result.always_on = always_on_counts(result.played, v2_rows)
     result.status = "pass" if all(c.passed for c in result.checks) else "fail"
     return result
+
+
+async def _session_lists(
+    scope: Any, business: uuid.UUID
+) -> tuple[Sequence[str], Sequence[str]]:
+    """The session's `skipped` and `passed` as they are now."""
+    async with scope() as session:
+        found = await get_session(session, business)
+    return tuple(found.skipped), tuple(found.passed)
 
 
 async def execute(
@@ -1829,6 +1920,12 @@ def summary_of(report: Report) -> dict[str, Any]:
                     sum(r.reasked.asks for r in runs),
                 )
             ),
+            "unanswered_reasks_declared": _pair(
+                Rate(
+                    sum(r.reasked_declared.reasks for r in runs),
+                    sum(r.reasked_declared.asks for r in runs),
+                )
+            ),
             # The longest streak of the same ask in a row, per run, and the worst one.
             "streaks": [r.reasked.streak for r in runs],
             "worst_streak": {
@@ -1880,6 +1977,24 @@ def summary_of(report: Report) -> dict[str, Any]:
                     sum(r.reasked.asks for r in counted),
                 )
             ),
+            # T234: the same two measures read from the declared `asked` alone (what
+            # T229 counted), the longest streak of each, and the no-question rate.
+            "unnecessary_question_rate_declared": _pair(
+                unnecessary_question_rate([r.unnecessary_declared for r in counted])
+            ),
+            "unanswered_reask_rate_declared": _pair(
+                Rate(
+                    sum(r.reasked_declared.reasks for r in counted),
+                    sum(r.reasked_declared.asks for r in counted),
+                )
+            ),
+            "longest_streak": max((r.reasked.streak for r in counted), default=0),
+            "longest_streak_declared": max(
+                (r.reasked_declared.streak for r in counted), default=0
+            ),
+            "no_question_rate": _pair(
+                Rate(sum(r.quiet[0] for r in counted), sum(r.quiet[1] for r in counted))
+            ),
             "owner_question_answered": _pair(owner_question_answered(flat)),
             "repeated_question_rate": _pair(
                 repeated_question_rate([r.repeated for r in counted])
@@ -1888,6 +2003,9 @@ def summary_of(report: Report) -> dict[str, Any]:
             "naturalness_mean": naturalness_mean(judged),
         },
         "always_on": dict(sorted(always.items())),
+        "asks_counted_from": "text and declared"
+        if report.agent == "v2"
+        else "declared",
         "tokens": {
             sid: token_means(runs)
             for sid, runs in sorted(_by_scenario(counted).items())
@@ -1935,6 +2053,9 @@ def write_results(report: Report, directory: Path) -> Path:
             "turns": [
                 {
                     **t.view.model_dump(mode="json"),
+                    # The reply code refused (a `RULE_FALLBACKS` fallback stores no
+                    # text): what the model wrote, so a failure can be read.
+                    "refused_text": t.refused_text,
                     # Where a fact was lost (T233 fix pass, review eval 4): what the
                     # extraction returned and what `said.plan` made of each fact,
                     # as codes; with `refused` it says whether the plan or the write
@@ -2082,11 +2203,20 @@ def show(report: Report, scenarios: Sequence[Scenario]) -> dict[str, Any]:
         (
             "unanswered re-ask",
             "unanswered_reask_rate",
-            None,
+            "unanswered_reask_rate",
             (
                 "code (b): same ask as the one before, the owner's message did not "
                 "address it; owner-led scripts: a cooperative owner would answer "
                 "instead"
+            ),
+        ),
+        (
+            "no-question rate",
+            "no_question_rate",
+            "no_question_rate",
+            (
+                "code: replies with no question mark and no ask word, over replies; "
+                "proposed ceiling (OD-7), beside (a) and (b)"
             ),
         ),
         (
@@ -2123,6 +2253,18 @@ def show(report: Report, scenarios: Sequence[Scenario]) -> dict[str, Any]:
             verdict = _indicative(report)
         say(f"  {name:<24} {text:<28}{target}{verdict}")
         say(f"  {'':<24} ({how})")
+    if report.agent == "v2":
+        # like for like with T229 (it read only the declared `asks`): the same two
+        # measures from the declared ask alone, beside the counted ones above
+        for name, key in (
+            ("(a) declared only", "unnecessary_question_rate_declared"),
+            ("(b) declared only", "unanswered_reask_rate_declared"),
+        ):
+            say(f"  {name:<24} {_share(m[key]):<28}   (T229's way of counting)")
+        say(
+            f"  {'longest streak':<24} counted {m['longest_streak']}, "
+            f"declared only {m['longest_streak_declared']}"
+        )
     streaks = [
         (sid, one["worst_streak"])
         for sid, one in data["scenarios"].items()
@@ -3018,6 +3160,7 @@ def main(
         cases_sha256=scenarios_sha256(cases_path),
         runs=runs,
         owner_approved_run=owner_approved_run,
+        agent=agent,
         prompt_version=IE.PROMPT_VERSION_V2 if agent == "v2" else IE.PROMPT_VERSION,
     )
     try:

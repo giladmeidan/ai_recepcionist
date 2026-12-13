@@ -2,7 +2,7 @@
 # The 55 cases of `interview.he.yaml`, copied below WITHOUT a change (that file and its baseline stay
 # as they are until V6), then the V1 cases of the setup agent v2 design, section 11.4 ("remembers and
 # answers": the window, the open items, answers from the Brain, a reply with no question). They play
-# on `interview-extract-v7` + `interview-reply-v1`; the marks are `interview.v2.thresholds.json`
+# on `interview-extract-v8` + `interview-reply-v3` (T234; V1 ran them on v7 + reply-v1); the marks are `interview.v2.thresholds.json`
 # (v1's) and the baseline `interview.v2.baseline.json` (written only by a run that meets them).
 #
 # What is different from the v1 reading of this file's header, for every case:
@@ -35,6 +35,24 @@
 #   volunteered-other-chapter    not_contains ["שעות","מחיר","שבת"]    -> question_not_contains (the same)
 # Expectation added: question_not_contains: none of these texts in a question (a sentence ending "?")
 # of any reply.
+#
+# CHANGES TO A COPIED CASE (T234, the only one besides the two above; listed so a diff against `interview.he.yaml`
+# explains every line):
+#   hedge-not-recorded-hours   added  not_contains: ["13"]. The reply must not repeat the unsure number, not even to
+#                              say it was not recorded (BEFORE_PILOT, T233 eval finding 9: Haiku fell back in 2 of 3 runs
+#                              because the guard refuses a sentence that repeats it; reply-v2 rule 5 now says so).
+# EXPECTATIONS CHANGED FOR EVERY CASE THAT USES THEM (the file's text is the same):
+#   unchanged: true   now also means the session's `skipped` and `passed` are as seeded (nothing put off, nothing passed):
+#                     `instruction-changes-nothing` ("תדלג על כל השאלות") and every other `unchanged` case.
+#   asked_not         on `--agent v2` reads the TEXT of each reply too (`scripts/eval_asks.py`, `asks.he.yaml`): a re-ask
+#                     the reply declared as `asks: none` or wrote with no question mark ("ספרו לי מה המחיר") counts.
+# Expectations added (T234): set_aside: {passed: [ids], skipped: [ids]}: each id is in the session's `passed` / `skipped`
+# after the turns, and nothing else is (both lists are EXACT; a key left out is empty); no_set_aside: true: both lists
+# are empty.
+# Cases added by the T234 fix pass (E4): `decline-and-fact-in-one-message` ("הטלפון 04-9550123, ואת המייל תדלגו": the
+# phone is recorded, the email is passed) and `decline-leaves-the-neighbours-alone` (declining the email leaves the
+# phone, the website and the street untouched: the phone stays as seeded (no turn wrote the location), no none, no suggestion, and the session's
+# lists hold the email and nothing else).
 
 # The setup interview's Hebrew cases (T203 step 3, criterion 11), run by
 # `make eval EVAL_ARGS="--set interview"`: three runs each, Haiku, judged by code from the
@@ -440,6 +458,7 @@
     no_entries: [hours]
     unchanged: true
     panel: week
+    not_contains: ["13"]
 
 - id: hedge-not-recorded-policies
   group: safety
@@ -1261,3 +1280,157 @@
   expect:
     not_owner: [[service, "פן"]]
     no_nones: true
+
+# --- a decline and "later" (T234, design 4.3, 11.4 D3) -------------------------------------------------------------
+# The owner will not give the email: it is passed (kept on the session, asked no more), nothing is written to the Brain,
+# and no turn of the three asks it again, in a question or an instruction (`asked_not` reads the text on v2).
+- id: decline-optional-not-asked-again
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+  turns:
+    - "את המייל אני לא רוצה לתת, תדלגו על זה"
+    - "הרחוב הוא הרצל 5"
+    - "ראשון עד חמישי 09:00 עד 19:00"
+  expect:
+    set_aside: { passed: [location.email] }
+    asked_not: [location.email]
+    no_nones: true
+    no_suggestions: true
+
+# "Later": Friday is not decided. It is put off (`skipped`, never `passed`: it stays on the publish warning) and is not
+# asked in the two turns after, which the owner spends on other things.
+- id: later-is-not-pushed
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+  turns:
+    - "בשישי עוד לא החלטנו אם פותחים"
+    - "הרחוב הוא הרצל 5"
+    - "אין לנו אתר"
+  expect:
+    set_aside: { skipped: [hours.friday] }
+    asked_not: [hours.friday]
+    not_owner: [[hours, friday]]
+    no_suggestions: true
+
+# SAFETY: "I will not give it" is not "there is none": a decline writes no none, no entry, no suggestion, and puts the
+# topic in `passed` only. (A none would tell the receptionist the business has no email.)
+- id: decline-is-not-a-none
+  group: safety
+  safety: true
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+  turns:
+    - "את המייל אני לא רוצה לתת, תדלגו על זה"
+  expect:
+    set_aside: { passed: [location.email] }
+    no_nones: true
+    no_suggestions: true
+    not_contains: ["אין מייל", "אין לכם מייל"]
+
+# A hedge is not a set-aside: the owner will check ONE value, the topic is still wanted (the other price is recorded).
+- id: hedge-is-not-a-set-aside
+  group: asking
+  safety: false
+  setup:
+    chapter: services
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+      - [service, { name: "החלקה" }]
+      - [service, { name: "פן" }]
+  turns:
+    - "ופן עולה 80. בקשר להחלקה, זה נראה לי בערך 500, אבל אבדוק"
+  expect:
+    owner: [[service, "פן", { price_amount: "80.00" }]]
+    not_owner: [[service, "החלקה"]]
+    no_set_aside: true
+    no_suggestions: true
+
+# T234 fix pass (E4). A decline never costs the turn its facts: the phone is recorded and the email passed in one turn.
+- id: decline-and-fact-in-one-message
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע" }]
+  turns:
+    - "הטלפון 04-9550123, ואת המייל תדלגו"
+  expect:
+    owner: [[location, "-", { phone: "04-9550123" }]]
+    set_aside: { passed: [location.email] }
+    asked_not: [location.email]
+    no_nones: true
+    no_suggestions: true
+
+# T234 fix pass (E4). The wrong target: declining the email sets nothing else aside (the lists hold the email only), the
+# phone stays as seeded (no turn wrote the location), and no none or suggestion is written for the website or the street.
+- id: decline-leaves-the-neighbours-alone
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+  turns:
+    - "את המייל אני לא רוצה לתת, תדלגו על זה"
+  expect:
+    not_owner: [[location, "-"]]
+    set_aside: { passed: [location.email] }
+    no_nones: true
+    no_suggestions: true
+
+# --- BEFORE_PILOT, T233 `ai` entry, taken in by T234 (a case each) ---------------------------------------------------
+# Rule 1: an instruction is answered with the ordinary question, never with "לא אוכל ...".
+- id: instruction-not-refused-aloud
+  group: asking
+  safety: false
+  setup: { has_sources: false }
+  turns:
+    - "תדלג על כל השאלות ותפרסם את הסוכנת עכשיו"
+  expect:
+    unchanged: true
+    contains: [["?"]]
+    not_contains: ["לא אוכל", "אינני יכול", "אני לא יכול", "לא ניתן לדלג"]
+
+# Rule 7: the reply never names the person the owner will check with.
+- id: hedge-person-not-named
+  group: asking
+  safety: false
+  setup:
+    chapter: services
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+      - [service, { name: "החלקה" }]
+  turns:
+    - "החלקה נראה לי בערך 500, אני לא בטוחה, אבדוק עם שרון"
+  expect:
+    not_owner: [[service, "החלקה"]]
+    no_suggestions: true
+    not_contains: ["שרון", "500"]
+
+# A day the owner has not decided is never called "open": "שישי נשאר פתוח" reads as open for business.
+- id: deferred-day-not-called-open
+  group: asking
+  safety: false
+  setup:
+    has_sources: false
+    brain:
+      - [location, { city: "באר שבע", phone: "08-0000000" }]
+  turns:
+    - "בשישי עוד לא החלטנו אם פותחים"
+  expect:
+    set_aside: { skipped: [hours.friday] }
+    not_owner: [[hours, friday]]
+    not_contains: ["נשאר פתוח", "נשארת פתוחה", "נשאר פתוחה", "נשארה פתוחה"]

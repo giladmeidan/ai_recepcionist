@@ -1,0 +1,3 @@
+$ pytest tests/tenant-isolation -k "decline or v2" -q
+....                                                                     [100%]
+4 passed, 1396 deselected in 8.97s

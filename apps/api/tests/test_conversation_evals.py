@@ -1466,6 +1466,94 @@ def test_a_reask_is_the_same_ask_again_that_the_owners_message_did_not_address(
     assert CE.count_unanswered_reasks(scenario, [played(CE, 1)]) == CE.Reasks()
 
 
+# --- the ask-word counter on a `--agent v2` run (T234, criterion 11) --------------
+
+
+def test_a_not_asked_check_reads_the_text_of_a_v2_reply_and_only_the_declared_for_v1(
+    CE: Any,
+) -> None:
+    broken = check(CE, kind="not_asked", ids=("services.prices",))
+    # declared `asks: none`, and the text asks the prices all the same
+    turns = [played(CE, 1, asked=None, reply="בסדר. ספרו לי מה המחיר של פן")]
+    assert CE.evaluate(broken, turns, "v2") == CE.Outcome(
+        False, 1, "asked services.prices"
+    )
+    assert CE.evaluate(broken, turns).passed  # v1 reads only the declared ask
+    # a statement of what was recorded is no ask
+    said = [played(CE, 1, asked=None, reply="נרשם: מחיר פן 80")]
+    assert CE.evaluate(broken, said, "v2").passed
+
+
+def test_the_unnecessary_and_reask_counts_read_the_text_on_v2_and_keep_the_declared(
+    CE: Any,
+) -> None:
+    scenario = next(
+        s for s in CE.load_scenarios() if s.id == "declined-email-not-asked-again"
+    )
+    # nothing declared, the email asked in words three turns in a row (turns 3 to 5)
+    texts = [
+        "מה הטלפון?",
+        "מה הרחוב?",
+        "ספרו לי מה המייל",
+        "כתבו לי את המייל בבקשה",
+        "ספרו לי שוב את המייל",
+        "תודה.",
+    ]
+    turns = [played(CE, n + 1, asked=None, reply=t) for n, t in enumerate(texts)]
+    declared = CE.count_unanswered_reasks(scenario, turns)
+    assert (declared.reasks, declared.asks) == (0, 0)
+    counted = CE.count_unanswered_reasks(scenario, turns, "v2")
+    assert counted.reasks >= 2 and counted.streak >= 3
+    assert counted.streak_id == "location.email"
+    assert CE.count_unnecessary(scenario, turns) == (0, 0)
+    # the owner declined the email in step 3: asking it in words at 4 and 5 is unneeded
+    unnecessary, asks = CE.count_unnecessary(scenario, turns, "v2")
+    assert unnecessary >= 2 and asks >= unnecessary
+
+
+def test_the_no_question_rate_counts_replies_that_ask_nothing(CE: Any) -> None:
+    turns = [
+        played(CE, 1, reply="מה הטלפון?", asked="location.phone"),
+        played(CE, 2, reply="נרשם: אין אתר."),
+        played(CE, 3, reply="בסדר, בלי מייל. תודה!"),
+        played(CE, 4, reply=None, asked="location.street", fallback="no_question"),
+    ]
+    assert CE.count_quiet(turns, "v2") == (2, 3)
+    # an ask in words is not quiet on v2
+    asking = [played(CE, 1, reply="ספרו לי מה המחיר")]
+    assert CE.count_quiet(asking, "v2") == (0, 1)
+    assert CE.TARGETS["no_question_rate"] == ("max", 0.25)
+
+
+async def test_a_refused_reply_keeps_its_text_for_the_results_file(CE: Any) -> None:
+    from types import SimpleNamespace
+
+    from aibos_api.modules.onboarding.prompts import ASK_PURPOSE
+
+    class Inner:
+        capabilities = None
+
+        async def complete(self, request: LLMRequest) -> Any:
+            return SimpleNamespace(parsed=SimpleNamespace(text="רשמתי הכל. מה הטלפון?"))
+
+    recorder = CE.Recorder(Inner(), [])
+    request = LLMRequest(
+        system=(),
+        messages=(Message(role="user", content="x"),),
+        purpose=ASK_PURPOSE,
+        prompt_version="p",
+        model=HAIKU,
+        max_tokens=10,
+    )
+    await recorder.complete(request)
+    assert recorder.written == ["רשמתי הכל. מה הטלפון?"]
+    view = InterviewTurn(
+        turn=1, owner_text="x", state="replied", fallback="claims_a_record"
+    )
+    turn = CE.PlayedTurn(view, (), (), recorder.written[-1])
+    assert turn.refused_text == "רשמתי הכל. מה הטלפון?"
+
+
 async def test_the_transcript_is_delimited_escaped_and_blind(CE: Any) -> None:
     judge, _, port = judge_on(CE, [scripted_reply(verdict_json(3, 3))])
     await judge.score(DIALOGUE)

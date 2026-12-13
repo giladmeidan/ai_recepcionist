@@ -27,10 +27,18 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from aibos_api.modules.brain.catalog import Catalog
+from aibos_api.modules.brain.catalog import Catalog, Check, CheckIs
 from aibos_api.modules.brain.models import Brain
 from aibos_api.modules.onboarding.prompts import WEEKDAYS, escape
-from aibos_api.modules.onboarding.said import Row, RowClass, mask_links, row_of
+from aibos_api.modules.onboarding.said import (
+    Row,
+    RowClass,
+    SetAside,
+    entry_words,
+    mask_links,
+    row_of,
+    words_of,
+)
 from aibos_api.modules.proposals.reads import Pending, PendingItem
 
 RECENT_EXCHANGES = 8
@@ -301,8 +309,10 @@ def open_items(
 class RecordedRow:
     """One row this turn wrote, for the reply: an owner's change (`after` the entry as
     it is now, `before` as it was; None for a new entry) or a none (`none` the field it
-    says there is none of, the kind's when `field` is None). `cls` is the row's class
-    for `said.grounded`: `said` in V1."""
+    says there is none of, the kind's when `field` is None) or, of class `set_aside`
+    (T234), a topic the owner declined or put off: `kind` is the template's topic,
+    `why` `declined` or `later`, `quote` the owner's words. `cls` is the row's class
+    for `said.grounded`."""
 
     alias: str
     cls: RowClass
@@ -311,15 +321,79 @@ class RecordedRow:
     before: Mapping[str, Any] | None = None
     none: bool = False
     field: str | None = None
+    why: str | None = None
+    quote: str | None = None
+    # `set_aside` only (T234 fix pass): the Hebrew words of the requirement's own topic
+    # (the template's `topic_words`) and the topic phrases of every other requirement
+    words: tuple[str, ...] = ()
+    foreign: tuple[str, ...] = ()
 
 
 def grounding_rows(rows: Sequence[RecordedRow]) -> list[Row]:
     """The rows as `said.grounded` takes them: each with the numbers of its values and
     of its `before`."""
+    return [_grounding_row(r) for r in rows]
+
+
+def _grounding_row(row: RecordedRow) -> Row:
+    if row.cls == "set_aside":
+        # nothing was written to the Brain: no number is the row's. The topic is named
+        # by the template's Hebrew words for it and, for a weekday's requirement, by
+        # the day's name ("דילגתי על שישי" is grounded by the row of Friday's hours even
+        # when the owner's words did not say the day). The owner's quote is NOT among
+        # the words: what the owner said grounds nothing the reply claims (R1)
+        words = {
+            *(w for phrase in row.words for w in words_of(phrase)),
+            *entry_words(row.after),
+        }
+        return Row(
+            row.alias,
+            row.cls,
+            frozenset(),
+            frozenset(words),
+            tuple(tuple(words_of(p)) for p in row.foreign),
+        )
+    return row_of(
+        row.alias, row.cls, None if row.none else row.after, row.before, named=True
+    )
+
+
+def set_aside_rows(
+    items: Sequence[SetAside], catalog: Catalog, first: int
+) -> list[RecordedRow]:
+    """The set-asides this turn wrote as rows of class `set_aside`, aliased from
+    `r<first>` on (after the turn's `said` rows)."""
     return [
-        row_of(r.alias, r.cls, None if r.none else r.after, r.before, named=True)
-        for r in rows
+        RecordedRow(
+            f"r{first + i}",
+            "set_aside",
+            catalog.topic_of(item.requirement),
+            after=_weekday_of(catalog, item.requirement),
+            why=item.why,
+            quote=item.quote,
+            words=catalog.requirement(item.requirement).topic_words,
+            foreign=tuple(
+                w
+                for r in catalog.requirements
+                if r.id != item.requirement
+                for w in r.topic_words
+            ),
+        )
+        for i, item in enumerate(items)
     ]
+
+
+def _weekday_of(catalog: Catalog, rid: str) -> Mapping[str, Any] | None:
+    """`{"weekday": n}` when the requirement is about one day of the week (the catalog's
+    check), so the day's name is among the words of its row; else None."""
+    check = catalog.requirement(rid).satisfied_by
+    if (
+        isinstance(check, CheckIs)
+        and check.check == Check.WEEKDAY_KNOWN
+        and isinstance(check.arg, int)
+    ):
+        return {"weekday": check.arg}
+    return None
 
 
 def other_entries(brain: Brain, pending: Pending) -> list[str]:
@@ -356,6 +430,9 @@ def _shown(name: str, value: Any) -> str:
 
 
 def _row_text(row: RecordedRow) -> str:
+    if row.cls == "set_aside":
+        said = f' | the owner said: "{_safe(row.quote, 120)}"' if row.quote else ""
+        return f"set aside ({_safe(row.why or '', 20)}): {_safe(row.kind, 120)}{said}"
     if row.none:
         about = row.kind if row.field is None else f"{row.kind}.{row.field}"
         return f"none of {_safe(about, 80)}"
@@ -382,9 +459,10 @@ def recorded_block(
     """The `<recorded>` block: each row this turn wrote with its alias and class, then
     the counts of what was NOT recorded (an unsure answer, a refused fact, a suggestion
     waiting for review). A suggestion is never a row: it is only counted."""
+    recorded = [r for r in rows if r.cls != "set_aside"]
     lines = (
         ["rows written this turn (the only things that were recorded):"]
-        if rows
+        if recorded
         else [
             (
                 "no row was written this turn. Use no word of recording: nothing "
@@ -394,6 +472,11 @@ def recorded_block(
     )
     for row in rows[:RECORDED_ROWS]:
         lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
+    if len(recorded) != len(rows):
+        lines.append(
+            "a set_aside row is not a record: it says only that the owner set the "
+            "topic aside, so say it with no word of recording"
+        )
     if len(rows) > RECORDED_ROWS:
         lines.append(f"(+{len(rows) - RECORDED_ROWS} more rows)")
     lines.append(
@@ -402,8 +485,9 @@ def recorded_block(
     )
     if hedged:
         lines.append(
-            "an unsure answer stays open: say only that, never write its number or "
-            "the person the owner will check with"
+            "an unsure answer waits for the owner's check: say only that, naming the "
+            'item ("המחיר של <שירות> ימתין לבדיקה שלכם"), never its number, never '
+            '"זה", never the person the owner will check with'
         )
     return "\n".join(lines)
 
@@ -428,5 +512,6 @@ __all__ = [
     "question_words",
     "recorded_block",
     "reply_window",
+    "set_aside_rows",
     "waiting_values",
 ]

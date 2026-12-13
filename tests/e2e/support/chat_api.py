@@ -46,9 +46,10 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
-The v2 reply (T233, `interview-reply-v1`, same purpose `interview_ask`; the API of the
+The v2 reply (T233, `interview-reply-v3`, same purpose `interview_ask`; the API of the
 `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by its prompt
-version, and listens to the owner's words, the extraction being the one above:
+version, and listens to the owner's words, the extraction being the one above (its
+v8 output adds `set_aside`, always empty here):
 
     תודה              no question (`asks: none`), no record word, no `?`
     בחולון            names the row it was told was written, then the first question
@@ -219,7 +220,7 @@ def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
     }
 
 
-def _extraction(text: str) -> Reply:
+def _extraction(text: str, *, v8: bool = False) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
     if "אין לנו אתר" in text:
@@ -245,7 +246,9 @@ def _extraction(text: str) -> Reply:
                 price_amount=price.group(1),
             )
         )
-    body = {"facts": facts, "nones": nones}
+    body: dict[str, object] = {"facts": facts, "nones": nones}
+    if v8:  # `interview-extract-v8` also returns what the owner sets aside (T234)
+        body["set_aside"] = []
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
@@ -322,7 +325,7 @@ def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
 
 
 def _reply_v2(request: LLMRequest) -> Reply:
-    """The v2 reply (`interview-reply-v1`): its fields are `asks`, `acknowledges`,
+    """The v2 reply (`interview-reply-v3`): its fields are `asks`, `acknowledges`,
     `panel`, `text`. A text with no question has no `?` and no record word (the code
     refuses both); one that names a row says it only when `<recorded>` lists a row."""
     owner = _owner_text(request)
@@ -353,7 +356,7 @@ def _reply_v2(request: LLMRequest) -> Reply:
 
 
 def _question(request: LLMRequest) -> Reply:
-    if request.prompt_version == "interview-reply-v1":
+    if request.prompt_version == "interview-reply-v3":
         return _reply_v2(request)
     found = _first_candidate(request)
     asks = found.group(1) if found else "none"
@@ -478,7 +481,9 @@ class _Script:
             if "תקלה" in owner and owner not in self._failed:
                 self._failed.add(owner)
                 raise ProviderOverloaded("scripted: overloaded the first time")
-            return _extraction(owner)
+            return _extraction(
+                owner, v8=request.prompt_version == "interview-extract-v8"
+            )
         if request.purpose == "interview_ask":
             return _question(request)
         if request.purpose == "preferences_suggest":

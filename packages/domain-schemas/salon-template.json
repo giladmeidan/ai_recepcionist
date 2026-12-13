@@ -36,7 +36,51 @@
       "policies": "The rules customers meet: cancelling, being late, deposits, payment and similar.",
       "staff": "Who works at the salon and what each person does.",
       "preferences": "How the receptionist speaks. It is set on its own settings screen, not here: if asked, say so briefly; never ask about it or list its parts."
-    }
+    },
+    "decline_markers": [
+      "תדלג",
+      "דלג",
+      "נדלג",
+      "לא רוצה",
+      "לא רוצים",
+      "לא מעוניין",
+      "לא מעוניינת",
+      "לא מעוניינים",
+      "בלי",
+      "ללא",
+      "לא צריך",
+      "לא צריכה",
+      "לא צריכים",
+      "אין צורך",
+      "לא נותן",
+      "לא נותנת",
+      "לא נותנים",
+      "לא לתת",
+      "לא לשאול",
+      "אל תשאל",
+      "תפסיקו לשאול",
+      "לא רלוונטי",
+      "לא רלוונטית",
+      "עוד לא",
+      "עדיין לא",
+      "לא החלטנו",
+      "לא החלטתי",
+      "נחליט",
+      "אחליט",
+      "אחר כך",
+      "אחרי זה",
+      "לא עכשיו",
+      "לא כרגע",
+      "כרגע לא",
+      "מאוחר יותר",
+      "בהמשך",
+      "אחזור",
+      "נחזור",
+      "נשאיר",
+      "אשאיר",
+      "תשאירו",
+      "תשאיר"
+    ]
   },
   "kind_group": {
     "location": "business",
@@ -61,7 +105,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.city.hint",
       "why": "Catalog.location.city.why",
-      "topic": "the city the salon is in"
+      "topic": "the city the salon is in",
+      "topic_words": ["עיר", "יישוב", "ישוב"]
     },
     {
       "id": "location.phone",
@@ -76,7 +121,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.phone.hint",
       "why": "Catalog.location.phone.why",
-      "topic": "the salon's phone number for customers"
+      "topic": "the salon's phone number for customers",
+      "topic_words": ["טלפון", "נייד", "וואטסאפ", "מספר טלפון", "מספר הטלפון"]
     },
     {
       "id": "location.street",
@@ -91,7 +137,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.street.hint",
       "why": "Catalog.location.street.why",
-      "topic": "the street address"
+      "topic": "the street address",
+      "topic_words": ["רחוב", "כתובת"]
     },
     {
       "id": "location.website",
@@ -106,7 +153,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.website.hint",
       "why": "Catalog.location.website.why",
-      "topic": "the salon's website address"
+      "topic": "the salon's website address",
+      "topic_words": ["אתר", "אינטרנט", "וובסייט"]
     },
     {
       "id": "location.email",
@@ -121,7 +169,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.email.hint",
       "why": "Catalog.location.email.why",
-      "topic": "the salon's email address"
+      "topic": "the salon's email address",
+      "topic_words": ["מייל", "אימייל", "דואר"]
     },
     {
       "id": "location.arrival_notes",
@@ -136,7 +185,17 @@
       "source_usually_answers": false,
       "hint": "Catalog.location.arrival_notes.hint",
       "why": "Catalog.location.arrival_notes.why",
-      "topic": "how customers find and reach the salon"
+      "topic": "how customers find and reach the salon",
+      "topic_words": [
+        "חניה",
+        "חנייה",
+        "הוראות הגעה",
+        "דרך הגעה",
+        "להגיע",
+        "מגיעים",
+        "כניסה",
+        "קומה"
+      ]
     },
     {
       "id": "hours.sunday",
@@ -153,6 +212,7 @@
       "hint": "Catalog.hours.sunday.hint",
       "why": "Catalog.hours.sunday.why",
       "topic": "whether the salon is open on Sunday, and its hours",
+      "topic_words": ["יום ראשון"],
       "panel": {
         "kind": "week"
       }
@@ -172,6 +232,7 @@
       "hint": "Catalog.hours.monday.hint",
       "why": "Catalog.hours.monday.why",
       "topic": "whether the salon is open on Monday, and its hours",
+      "topic_words": ["יום שני"],
       "panel": {
         "kind": "week"
       }
@@ -191,6 +252,7 @@
       "hint": "Catalog.hours.tuesday.hint",
       "why": "Catalog.hours.tuesday.why",
       "topic": "whether the salon is open on Tuesday, and its hours",
+      "topic_words": ["יום שלישי"],
       "panel": {
         "kind": "week"
       }
@@ -210,6 +272,7 @@
       "hint": "Catalog.hours.wednesday.hint",
       "why": "Catalog.hours.wednesday.why",
       "topic": "whether the salon is open on Wednesday, and its hours",
+      "topic_words": ["יום רביעי"],
       "panel": {
         "kind": "week"
       }
@@ -229,6 +292,7 @@
       "hint": "Catalog.hours.thursday.hint",
       "why": "Catalog.hours.thursday.why",
       "topic": "whether the salon is open on Thursday, and its hours",
+      "topic_words": ["חמישי"],
       "panel": {
         "kind": "week"
       }
@@ -248,6 +312,7 @@
       "hint": "Catalog.hours.friday.hint",
       "why": "Catalog.hours.friday.why",
       "topic": "whether the salon is open on Friday, and its hours",
+      "topic_words": ["שישי"],
       "panel": {
         "kind": "week"
       }
@@ -267,6 +332,7 @@
       "hint": "Catalog.hours.saturday.hint",
       "why": "Catalog.hours.saturday.why",
       "topic": "whether the salon is open on Saturday, and its hours",
+      "topic_words": ["שבת"],
       "panel": {
         "kind": "week"
       }
@@ -285,6 +351,7 @@
       "hint": "Catalog.services.any.hint",
       "why": "Catalog.services.any.why",
       "topic": "which services the salon offers",
+      "topic_words": ["שירותים", "שירות", "טיפולים", "תפריט"],
       "panel": {
         "kind": "services"
       }
@@ -305,6 +372,7 @@
       "hint": "Catalog.services.prices.hint",
       "why": "Catalog.services.prices.why",
       "topic": "the price of each service that has none yet",
+      "topic_words": ["מחיר", "מחירים", "מחירון", "עלות", "עלויות"],
       "panel": {
         "kind": "services"
       }
@@ -325,6 +393,7 @@
       "hint": "Catalog.services.durations.hint",
       "why": "Catalog.services.durations.why",
       "topic": "how long each service takes",
+      "topic_words": ["משך", "משכים", "כמה זמן", "דקות", "אורך הטיפול"],
       "panel": {
         "kind": "services"
       }
@@ -344,6 +413,7 @@
       "hint": "Catalog.policies.cancellation.hint",
       "why": "Catalog.policies.cancellation.why",
       "topic": "the salon's policy on cancelling an appointment",
+      "topic_words": ["ביטול", "ביטולים", "לבטל", "מבטלים"],
       "panel": {
         "kind": "choice_detail",
         "options": [
@@ -371,7 +441,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.policies.late_arrival.hint",
       "why": "Catalog.policies.late_arrival.why",
-      "topic": "the salon's policy on arriving late"
+      "topic": "the salon's policy on arriving late",
+      "topic_words": ["איחור", "איחורים", "מאחרים"]
     },
     {
       "id": "policies.no_show",
@@ -387,7 +458,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.policies.no_show.hint",
       "why": "Catalog.policies.no_show.why",
-      "topic": "the salon's policy on not showing up"
+      "topic": "the salon's policy on not showing up",
+      "topic_words": ["אי הגעה", "לא מגיעה", "לא מגיע", "לא מגיעים", "לא הגיע", "נו שואו"]
     },
     {
       "id": "policies.deposit",
@@ -404,6 +476,7 @@
       "hint": "Catalog.policies.deposit.hint",
       "why": "Catalog.policies.deposit.why",
       "topic": "the salon's policy on a deposit when booking (whether one is taken)",
+      "topic_words": ["מקדמה", "מקדמות", "פיקדון", "דמי רצינות"],
       "panel": {
         "kind": "choice_detail",
         "options": [
@@ -432,6 +505,7 @@
       "hint": "Catalog.policies.payment_methods.hint",
       "why": "Catalog.policies.payment_methods.why",
       "topic": "the salon's policy on the ways customers can pay",
+      "topic_words": ["תשלום", "תשלומים", "מזומן", "אשראי", "ביט", "פייבוקס"],
       "panel": {
         "kind": "multi",
         "options": [
@@ -469,6 +543,7 @@
       "hint": "Catalog.policies.children.hint",
       "why": "Catalog.policies.children.why",
       "topic": "the salon's policy on children (as customers or coming along)",
+      "topic_words": ["ילדים", "ילד", "ילדות", "תינוקות"],
       "panel": {
         "kind": "choice",
         "options": [
@@ -496,6 +571,7 @@
       "hint": "Catalog.policies.walk_ins.hint",
       "why": "Catalog.policies.walk_ins.why",
       "topic": "the salon's policy on coming in without an appointment",
+      "topic_words": ["ללא תור", "בלי תור", "בלי תיאום", "ללא תיאום", "מזדמנים", "מזדמנות"],
       "panel": {
         "kind": "choice",
         "options": [
@@ -522,7 +598,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.policies.refunds.hint",
       "why": "Catalog.policies.refunds.why",
-      "topic": "the salon's policy on refunds"
+      "topic": "the salon's policy on refunds",
+      "topic_words": ["החזר", "החזרים", "החזר כספי", "זיכוי"]
     },
     {
       "id": "policies.sensitivity_test",
@@ -539,6 +616,7 @@
       "hint": "Catalog.policies.sensitivity_test.hint",
       "why": "Catalog.policies.sensitivity_test.why",
       "topic": "the salon's policy on a sensitivity (patch) test before colouring",
+      "topic_words": ["בדיקת רגישות", "רגישות", "פאץ"],
       "panel": {
         "kind": "choice",
         "options": [
@@ -566,6 +644,7 @@
       "hint": "Catalog.policies.gift_vouchers.hint",
       "why": "Catalog.policies.gift_vouchers.why",
       "topic": "the salon's policy on gift vouchers",
+      "topic_words": ["שוברים", "שובר", "גיפט קארד", "כרטיס מתנה", "מתנה"],
       "panel": {
         "kind": "choice",
         "options": [
@@ -592,7 +671,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.policies.product_returns.hint",
       "why": "Catalog.policies.product_returns.why",
-      "topic": "the salon's policy on returning products bought at the salon"
+      "topic": "the salon's policy on returning products bought at the salon",
+      "topic_words": ["החזרת מוצרים", "החזרת מוצר", "החזרות", "מוצרים", "מוצר"]
     },
     {
       "id": "policies.pets",
@@ -609,6 +689,7 @@
       "hint": "Catalog.policies.pets.hint",
       "why": "Catalog.policies.pets.why",
       "topic": "the salon's policy on bringing pets",
+      "topic_words": ["חיות", "חיית מחמד", "חיות מחמד", "כלבים", "כלב", "חתולים"],
       "panel": {
         "kind": "choice",
         "options": [
@@ -634,7 +715,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.faqs.any.hint",
       "why": "Catalog.faqs.any.why",
-      "topic": "questions customers often ask, with their answers"
+      "topic": "questions customers often ask, with their answers",
+      "topic_words": ["שאלות נפוצות", "שאלות ותשובות", "שאלות של לקוחות"]
     },
     {
       "id": "staff.any",
@@ -649,7 +731,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.staff.any.hint",
       "why": "Catalog.staff.any.why",
-      "topic": "who works at the salon and what they do"
+      "topic": "who works at the salon and what they do",
+      "topic_words": ["עובדים", "עובדות", "עובד", "עובדת", "צוות", "ספרים", "ספריות"]
     },
     {
       "id": "staff.specialties",
@@ -666,7 +749,8 @@
       "source_usually_answers": false,
       "hint": "Catalog.staff.specialties.hint",
       "why": "Catalog.staff.specialties.why",
-      "topic": "what each person on the team specialises in"
+      "topic": "what each person on the team specialises in",
+      "topic_words": ["התמחות", "התמחויות", "מתמחה", "מתמחים", "מתמחות", "מומחיות"]
     },
     {
       "id": "preferences.handoff_rules",

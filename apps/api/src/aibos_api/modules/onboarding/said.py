@@ -47,6 +47,7 @@ cannot be read, or that has nothing left but its key once a field is left out, i
 refused whole.
 """
 
+import functools
 import re
 import unicodedata
 import uuid
@@ -55,6 +56,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
 
+from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
 from aibos_api.modules.brain.service import TABLES
@@ -64,6 +66,7 @@ from aibos_api.modules.onboarding.prompts import (
     Extraction,
     FactOut,
     NoneOut,
+    SetAsideOut,
 )
 from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.sources import numbers
@@ -72,6 +75,8 @@ MIN_QUOTE_CHARS = 2
 # At most this many facts and nones of one message are read; the rest are dropped.
 MAX_FACTS = 30
 MAX_NONES = 10
+# At most this many set-asides of one message are read (T234); the rest are dropped.
+MAX_SET_ASIDE = 5
 MAX_ASK_CHARS = 1000
 # Words of doubt, in Hebrew (found anywhere in a word: "ואולי" is "אולי") and in English
 # (whole words, any case). "כ-" before a number is doubt too (`_ABOUT_A_NUMBER`).
@@ -353,16 +358,30 @@ class SaidNoneFact:
     quote: str
 
 
+@dataclass(frozen=True)
+class SetAside:
+    """A topic the owner declined or put off, as code keeps it (`set_aside`): the
+    requirement, why, the owner's words, and whether the catalog calls it critical
+    (a critical one is put off, never passed)."""
+
+    requirement: str
+    why: Literal["declined", "later"]
+    quote: str
+    critical: bool
+
+
 @dataclass
 class Plan:
     """What the turn writes. `changes` are the owner's changes, each a list of facts
-    (one list is one change). `refused` counts what could not be read at all."""
+    (one list is one change). `refused` counts what could not be read at all.
+    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it."""
 
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
     nones: list[SaidNoneFact] = field(default_factory=list)
     refused: int = 0
     hedged: int = 0
+    set_aside: list[SetAside] = field(default_factory=list)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
@@ -420,6 +439,78 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
     return out
+
+
+def set_aside(
+    items: Sequence[SetAsideOut], owner_text: str, catalog: Catalog
+) -> list[SetAside]:
+    """T234, design 4.3. The set-asides of this message that code keeps. One is
+    kept only when (a) its requirement is one the catalog has and the interview
+    asks (not a `settings` one, not the sources question), (b) its quote is
+    verbatim in THIS message (`is_verbatim`: no context block, no earlier turn can
+    be one), (c) the quote holds a Hebrew word of ITS OWN requirement's topic
+    (`Requirement.topic_words`, prefix letters allowed: "תודה" names no topic, so
+    it silences nothing) and (d) outside those words it holds a decline or a later
+    marker (`Discovery.decline_markers`; both lists are the template's data). One
+    quote may serve several requirements only when it names each one's topic. The
+    hedge check does not apply: "אחזור אליכם" is how an owner puts a topic off. A
+    false refusal only asks the question again; a false keep silences one, so the
+    check errs to refusing. At most `MAX_SET_ASIDE` are read, one per requirement
+    (the first), and none from a bare yes or no, which can only answer the
+    question asked. Whether the requirement is still missing is judged in the
+    write transaction, after this turn's facts."""
+    if is_bare_answer(owner_text) or catalog.discovery is None:
+        return []
+    markers = catalog.discovery.decline_markers
+    asked = {r.id: r for r in catalog.requirements if r.state == AskedIn.DISCOVERY}
+    kept: dict[str, SetAside] = {}
+    for item in items[:MAX_SET_ASIDE]:
+        requirement = asked.get(item.requirement)
+        if (
+            requirement is None
+            or item.requirement in kept
+            or not is_verbatim(item.quote, owner_text)
+            or not _declines_its_topic(item.quote, requirement.topic_words, markers)
+        ):
+            continue
+        kept[item.requirement] = SetAside(
+            item.requirement,
+            item.why,
+            item.quote.strip(),
+            requirement.tier == Tier.CRITICAL,
+        )
+    return list(kept.values())
+
+
+def _declines_its_topic(
+    quote: str, topic_words: Sequence[str], markers: Sequence[str]
+) -> bool:
+    """The quote names the topic (one of `topic_words`) and, in the words that are not
+    the topic's, a decline or later marker ("בלי תור" names the topic and declines
+    nothing)."""
+    tokens = words_of(quote)
+    used: set[int] = set()
+    for phrase in topic_words:
+        parts = words_of(phrase)
+        for i in range(len(tokens) - len(parts) + 1):
+            if all(_is_word(tokens[i + j], w) for j, w in enumerate(parts)):
+                used.update(range(i, i + len(parts)))
+    if not used:
+        return False
+    rest = " ".join(t for i, t in enumerate(tokens) if i not in used)
+    return _marker_pattern(tuple(markers)).search(rest) is not None
+
+
+@functools.lru_cache(maxsize=4)
+def _marker_pattern(markers: tuple[str, ...]) -> re.Pattern[str]:
+    """The markers as one pattern: each at the start of a word (a Hebrew prefix letter
+    or two before it allowed), its end open ("תדלג" is also "תדלגו")."""
+    alternatives = "|".join(
+        r"\s+".join(re.escape(part) for part in marker.split()) for marker in markers
+    )
+    return re.compile(
+        rf"(?<![א-ת])[{_PREFIX_LETTERS}]{{0,2}}(?:{alternatives or '(?!)'})"
+    )
 
 
 def hedged_keys(extraction: Extraction, owner_text: str) -> frozenset[str]:
@@ -683,6 +774,10 @@ class Row:
     # rows' is refused (T233 fix pass, design 4.2). None: the row was built without its
     # kind and says nothing about which entry it is, so no name is judged against it.
     words: frozenset[str] | None = None
+    # A `set_aside` row only (T234 fix pass): the Hebrew topic phrases of the OTHER
+    # requirements, as word tuples. "דילגתי על המייל" beside only Friday's row names a
+    # topic that no row is about and is refused.
+    foreign: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1203,17 +1298,21 @@ def _names(tokens: Sequence[str], phrase: Sequence[str]) -> bool:
 
 
 def _other_entry(clause: str, rows: Sequence[Row], others: Sequence[str]) -> str | None:
-    """A known entry the clause names that none of this turn's rows is about: the
-    phrase, else None. Only entries code knows (`others`: the Brain's, the waiting
-    suggestions'; the days) can be told: an invented name is not found. A phrase whose
-    every word is a row's is the row's own entry."""
+    """A known entry the clause names that none of these rows is about: the phrase,
+    else None. Only entries code knows (`others`: the Brain's, the waiting
+    suggestions'; the days; the other topics a `set_aside` row lists) can be told: an
+    invented name is not found. A phrase whose every word is a row's is the row's own
+    entry. The caller gives the rows of the claim's own class only: a set-aside's words
+    never ground "נרשם" and a record's never ground "דילגתי" (T234 fix pass)."""
     if any(row.words is None for row in rows):
         return None
     mine: set[str] = set()
+    foreign: list[tuple[str, ...]] = []
     for row in rows:
         mine |= row.words or frozenset()
+        foreign += row.foreign
     tokens = words_of(clause)
-    phrases = [tuple(words_of(o)) for o in others] + list(_DAY_WORDS)
+    phrases = [tuple(words_of(o)) for o in others] + list(_DAY_WORDS) + foreign
     for phrase in phrases:
         if phrase and not all(w in mine for w in phrase) and _names(tokens, phrase):
             return " ".join(phrase)
@@ -1268,7 +1367,12 @@ def grounded(
             if cls not in by_class:
                 return Refusal("ungrounded", f"a {cls} claim with no {cls} row")
         for hit in hits:
-            other = _other_entry(_claim_clause(sentence, hit.start), rows, others)
+            # a claim is judged against the rows of its own kind: a set-aside's words
+            # never ground a record claim, nor a record's a "דילגתי"
+            own = [
+                r for r in rows if (r.cls == "set_aside") == (hit.cls == "set_aside")
+            ]
+            other = _other_entry(_claim_clause(sentence, hit.start), own, others)
             if other is not None:
                 return Refusal("ungrounded", f"names an entry not recorded: {other}")
         numbers, unknown = _numbers_in(sentence)

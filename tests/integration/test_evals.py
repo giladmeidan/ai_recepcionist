@@ -78,6 +78,7 @@ def load_script(name: str) -> Any:
 
 
 demo_salon: Any = load_script("demo_salon")  # `run_evals` imports it by name
+eval_asks: Any = load_script("eval_asks")  # `interview_evals` imports it by name (T234)
 interview_evals: Any = load_script("interview_evals")  # and this one
 document_evals: Any = load_script("document_evals")  # and this one (T206)
 website_evals: Any = load_script("website_evals")  # and this one (T207)

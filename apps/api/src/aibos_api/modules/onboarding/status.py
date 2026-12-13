@@ -18,7 +18,7 @@ questions it still has (`to_ask`, and the critical ones among them), and
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -82,6 +82,7 @@ class OnboardingStatus(BaseModel):
 
 
 MAX_CANDIDATES = 3
+COOLDOWN_REPLIES = 2  # T234: how many of the latest replies a question stays cooled
 
 
 def _asks(requirement_id: str) -> bool:
@@ -128,6 +129,37 @@ def candidates_of(
     return [
         Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL) for rid in picked
     ][:limit]
+
+
+def cooled(
+    picks: Sequence[Candidate],
+    recent: Collection[str],
+    touched: Collection[str] = (),
+    *,
+    focus: str | None = None,
+    limit: int | None = MAX_CANDIDATES,
+) -> list[Candidate]:
+    """T234 (v2 only), design 4.3 item 5: the cooldown, then the cut to `limit`.
+    `picks` is `candidates_of(..., limit=None)`; `recent` the requirements the latest
+    two stored replies asked (a fallback's included), one entry per reply. One of them
+    that is still among the picks is left out, so the owner is not asked the same thing
+    three turns in a row, unless this message was about its group (`touched`: the owner
+    is on that topic and a follow-up is natural) or it is `focus` (a move opened it on
+    purpose). A requirement asked in BOTH of the latest two replies is cooled whatever
+    `touched` says (only `focus` exempts it): staying on a topic is no reason to ask
+    the same thing a third time (T234 fix pass, E2). Never
+    empties the list: if every pick is cooled they all stay, in rank, because an empty
+    list means the chapter is done. v1's `candidates_of` does not call this."""
+    catalog = salon_catalog()
+    twice = [r for r in recent if list(recent).count(r) >= COOLDOWN_REPLIES]
+    kept = [
+        c
+        for c in picks
+        if c.id not in recent
+        or c.id == focus
+        or (c.id not in twice and catalog.requirement(c.id).group in touched)
+    ]
+    return list(kept or picks)[:limit]
 
 
 def _chapter(requirement_id: str) -> Chapter:

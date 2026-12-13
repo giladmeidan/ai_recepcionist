@@ -998,6 +998,7 @@ NOT_PER_TABLE = {
     "test_the_setup_agent_prompt_of_b_holds_nothing_of_a",
     "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
     "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
+    "test_a_decline_in_a_leaves_the_session_of_b_unchanged",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
@@ -2248,7 +2249,7 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
 # waiting suggestions and the Brain of ITS business, and the scripted model records
 # every request, so "nothing of A's reached B's prompt" is a search of the requests.
 
-V2_EXTRACT = json.dumps({"facts": [], "nones": []})
+V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": []})
 V2_REPLY = json.dumps(
     {"asks": "none", "acknowledges": [], "panel": None, "text": "בסדר גמור, ממשיכים."},
     ensure_ascii=False,
@@ -2281,12 +2282,13 @@ async def real_turn_v2(
     who: AuthUser,
     business: uuid.UUID,
     text: str = "שלום",
+    extract: str = V2_EXTRACT,
 ) -> list[str]:
     """One v2 turn through the API (an extraction, then a reply that asks nothing):
     everything the model was sent, system and user text of each request, in order."""
     await begin_interview(http, who, business)
     seen = len(scripted.requests)
-    scripted.add(scripted_reply(V2_EXTRACT))
+    scripted.add(scripted_reply(extract))
     scripted.add(scripted_reply(V2_REPLY))
     sent = await http.post(
         f"/v1/businesses/{business}{INTERVIEW}",
@@ -2373,6 +2375,61 @@ async def test_the_setup_agent_prompt_of_b_holds_nothing_of_a(
     in_a = await real_turn_v2(http, scripted, user_a, business_a, "עוד משהו")
     assert holds(in_a, *marks_of_a) == [m for m in marks_of_a if m != "ZQXa-page"]
     assert holds(in_a, *marks_of("ZQXb")) == []
+
+
+async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T234: A's owner declines a question and puts one off; the turn writes A's
+    `passed` and `skipped`. B's session row, and every other row of B, is as it was,
+    and B's own next turn reads none of it."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "decliner")
+    business_b = seed_salon(target, user_b.id, "bystander")
+    await begin_interview(http, user_b, business_b)
+    before_b = everything_of(target, registry_names, business_b)
+    text = "את המייל לא רוצה לתת, ואת האתר עוד לא החלטנו"
+    declined = json.dumps(
+        {
+            "facts": [],
+            "nones": [],
+            "set_aside": [
+                {
+                    "requirement": "location.email",
+                    "quote": "את המייל לא רוצה לתת",
+                    "why": "declined",
+                },
+                {
+                    "requirement": "location.website",
+                    "quote": "ואת האתר עוד לא החלטנו",
+                    "why": "later",
+                },
+            ],
+        },
+        ensure_ascii=False,
+    )
+    await real_turn_v2(http, scripted, user_a, business_a, text, extract=declined)
+    (row,) = target.sql(
+        "select array_to_string(passed, ',') || '|' || array_to_string(skipped, ',') "
+        f"from public.onboarding_sessions where business_id = '{business_a}'"
+    )
+    assert row == "location.email|location.website"
+    assert everything_of(target, registry_names, business_b) == before_b
+    (row_b,) = target.sql(
+        "select coalesce(array_to_string(passed, ','), '') || '|' || "
+        "coalesce(array_to_string(skipped, ','), '') "
+        f"from public.onboarding_sessions where business_id = '{business_b}'"
+    )
+    assert row_b == "|"
+    # B's own next turn reads none of it: A's words are in none of B's prompts
+    seen_by_b = await real_turn_v2(http, scripted, user_b, business_b, "שלום")
+    assert not any(text in prompt for prompt in seen_by_b)
 
 
 async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation(  # noqa: E501

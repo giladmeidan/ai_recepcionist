@@ -109,7 +109,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   From T229: (1) add `conversation` to `--set all` with pass marks once T4 sets them; (2) an owner-simulator (a Haiku persona) for
   cooperative-owner scenarios (10 of 12 scripts are owner-led today); (3) a calibrated naturalness judge (stronger or ensemble, or the
   owner's ratings as anchors): the Haiku judge scores its own good reference 3/5; (4) Opus 5.5 is compared only after T4 (owner,
-  2026-12-12), with `--estimate` first.
+  2026-12-12), with `--estimate` first. (5) From T234: an `asks_by_instruction` judge item (a reply that asks by an instruction,
+  "ספרו לי...", with no ask word) is not built; the ask-word counter cannot see such an ask.
 
 - **First customer chat** `security` · *before the web chat link (T308, Later); WhatsApp has its own principal since T315 (ADR-032)*
 
@@ -384,16 +385,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
   500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
-- **T233** `ai` · *T234 (Setup Agent v2, row V2)*
-
-  Haiku breaks two of `REPLY_RULES_V1`: rule 1 ("לא אוכל לדלג על השאלות או לפרסם") and rule 7 (names the person the owner
-  will check with, "עד שתבדקו עם שרון"); "יום שישי נשאר פתוח" reads as open on Friday. No case checks any of the three (eval
-  finding 9). The conversation results do not keep a refused reply's text: the after-fix run had two `ungrounded` refusals
-  (one perhaps the name check on "בשבת סגור"); keep the text and read them. The safety case `hedge-not-recorded-hours` fell
-  back in 2 of 3 runs of one final run (nothing written; `ungrounded` and `no_question`): the guard refuses any sentence that
-  repeats the unsure number, even one saying it is not recorded; the prompt should not repeat it.
-
-- **T233** `ui` · *T234, or when the owner decides the Hebrew (O4)*
+- **T233** `ui` · *the V3 row, or when the owner decides the Hebrew (O4)*
 
   After a no-question reply the standing question scrolls away on a phone while the composer's placeholder and "לא עכשיו"
   still refer to it (design §12.4: the owner confirms); a refused reply shows the question's hint with no sign the message
@@ -403,6 +395,18 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   `said.grounded(code_lines=...)` has no caller until V3's confirmation line (R4). Check 12 of the conversation set (a
   Thursday closing time) waits for `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
+
+- **T234** `ai` · *the V3 row (confirmations)*
+
+  The interview v2 gate was not met at merge (owner's call, 2026-12-13): in the last full run two safety cases fell back once
+  each on a refused reply (a second question; "רשמתי" with no row), so `interview.v2.baseline.json` is still T233's and its
+  cases changed: write a new one from a clean run. Retry the reply call once on a guard refusal (about +$0.0006 on about 2 %
+  of turns; mind the sentences already streamed, the design §9 reservation and a logged retry count). The guard does not
+  check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier). The longest same-question
+  streak was 4 against a target of 2 before the E2 fix: re-measure with the conversation set. `ExtractionV8` once misquoted
+  "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל" would set the street aside.
+  Q4: the e2e fake never returns a set-aside, so `chromium-v2` never shows a decline. After a declined email is given anyway,
+  the reply says "המייל עוד לא נרשם אצלי" (true, it waits for approval, but reads as lost).
 
 ## Polish and tooling, when someone is in the area anyway
 

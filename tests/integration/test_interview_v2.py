@@ -20,11 +20,11 @@ a reply that asked nothing takes one. What is pinned:
 - ATOMICITY: the v1 twins, on the v2 path."""
 
 import asyncio
+import dataclasses
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -40,9 +40,9 @@ from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.events import InterviewDone, closing
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
-    EXTRACT_V7_VERSION,
+    EXTRACT_V8_VERSION,
     NO_QUESTION,
-    REPLY_VERSION,
+    REPLY_V2_VERSION,
 )
 from aibos_api.modules.onboarding.said import plan as said_plan
 from aibos_api.modules.proposals import owner
@@ -105,6 +105,9 @@ def says(text: str, **kw: Any) -> Any:
 
 
 # Distinct questions, so a test can tell which agent text reached which request.
+# T234: with the cooldown a second reply cannot ask the city again
+PHONE = "location.phone"
+STREET = "location.street"
 QUESTIONS = [
     "באיזו עיר נמצא הסלון?",
     "באיזו עיר אתם נמצאים?",
@@ -149,6 +152,19 @@ MONDAY = fact(
 )
 
 
+def with_set_aside(item: Any) -> Any:
+    """v1's `extracted()` has no `set_aside`; the v2 turn's extract call (v8) returns
+    one, empty unless the test wrote it. Any other scripted item is returned as is."""
+    text = getattr(item, "text", None)
+    if not isinstance(text, str) or not text.startswith('{"facts"'):
+        return item
+    body = json.loads(text)
+    if "set_aside" in body:
+        return item
+    body["set_aside"] = []
+    return dataclasses.replace(item, text=json.dumps(body, ensure_ascii=False))
+
+
 class V2Rig(Rig):
     """The rig of the v1 tests, its turns on the v2 path."""
 
@@ -156,7 +172,7 @@ class V2Rig(Rig):
         self, text: str, *script: Any, key: uuid.UUID | None = None, **kw: Any
     ) -> InterviewTurn:
         for item in script:
-            self.model.add(item)
+            self.model.add(with_set_aside(item))
         await self.begin()
         return await run_turn_v2(
             self.scope(),
@@ -224,8 +240,8 @@ async def test_a_plain_v2_turn_records_the_answer_and_leaves_its_two_calls(
     assert heard.order == ["recorded", "partial", "partial"]
     assert heard.texts == ["נרשם: תספורת נשים 120.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V7_VERSION}:ok",
-        f"interview_ask:{REPLY_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
 
 
@@ -434,7 +450,9 @@ async def test_a_waiting_value_may_be_said_with_its_source_word(rig: V2Rig) -> N
     )
     # the same number with no source word is refused (the guard still judges it)
     refused = await rig.turn(
-        "ועוד משהו", extracted(), replied(f"פן עולה 130 ₪. {QUESTIONS[1]}")
+        "ועוד משהו",
+        extracted(),
+        replied(f"פן עולה 130 ₪. {QUESTIONS[1]}", PHONE),
     )
     assert (refused.fallback, refused.reply) == ("ungrounded", None)
 
@@ -463,14 +481,14 @@ async def test_a_claim_naming_a_known_entry_the_turn_did_not_write_is_refused(
     turn = await rig.turn(
         "ביום ראשון פתוחים 9–19",
         extracted([SUNDAY]),
-        replied(f"נרשמו השעות. נרשם גם תספורת נשים. {QUESTIONS[1]}"),
+        replied(f"נרשמו השעות. נרשם גם תספורת נשים. {QUESTIONS[1]}", PHONE),
     )
     assert (turn.fallback, turn.reply) == ("ungrounded", None)
     assert len(turn.changes) == 1  # the answer stays recorded
     ok = await rig.turn(
         "ביום שני פתוחים 9–19",
         extracted([MONDAY]),
-        replied(f"נרשמו השעות של יום שני. {QUESTIONS[2]}"),
+        replied(f"נרשמו השעות של יום שני. {QUESTIONS[2]}", STREET),
     )
     assert ok.fallback is None
 
@@ -595,8 +613,8 @@ async def test_a_thanks_is_stored_as_a_reply_with_no_question_and_writes_nothing
     )
     assert rig.nothing_written() and heard.texts == ["בשמחה.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V7_VERSION}:ok",
-        f"interview_ask:{REPLY_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
     view = (await rig.salon.call("GET", "/onboarding/messages", ok=200)).json()
     assert view["turns"][0]["reply"] == turn.reply and view["turns"][0]["asked"] is None
@@ -669,8 +687,8 @@ async def test_a_bare_yes_with_nothing_asked_writes_nothing_and_makes_no_extract
     assert [r.purpose for r in new] == ["interview_ask"]  # no extract call
     assert "<system_note>\nbare_answer_without_question" in text_of(new[0])
     assert rig.nothing_written()
-    assert rig.calls()[-1] == f"interview_ask:{REPLY_VERSION}:ok"
-    assert rig.calls().count(f"interview_extract:{EXTRACT_V7_VERSION}:ok") == 1
+    assert rig.calls()[-1] == f"interview_ask:{REPLY_V2_VERSION}:ok"
+    assert rig.calls().count(f"interview_extract:{EXTRACT_V8_VERSION}:ok") == 1
 
 
 async def test_a_bare_yes_is_read_against_the_last_question_only(rig: V2Rig) -> None:
@@ -776,37 +794,33 @@ async def test_a_v2_turn_closed_between_its_claim_and_its_write_writes_nothing(
     ]
 
 
+# a turn deadline the scripted extract always meets, even on a slow CI runner
+DEADLINE = 3.0
+
+
 async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrote(
     rig: V2Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slow = False
-
-    @asynccontextmanager
-    async def scope_() -> AsyncIterator[Any]:
-        async with rig.scope()() as session:
-            yield session
-        if slow:
-            await asyncio.sleep(1)
-
     real = owner.say_facts
 
     async def say_facts(*args: Any, **kwargs: Any) -> Any:
-        nonlocal slow
-        slow = True
+        # the write has begun when this runs and outlives the deadline, so the turn
+        # times out after the write, never before it, however slow the runner
+        await asyncio.sleep(DEADLINE + 0.5)
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(owner, "say_facts", say_facts)
-    rig.model.add(extracted([PRICE_FACT]))
+    rig.model.add(with_set_aside(extracted([PRICE_FACT])))
     rig.model.add(replied(QUESTIONS[0]))
     await rig.begin()
     turn = await run_turn_v2(
-        scope_,
+        rig.scope(),
         rig.model,
         salon_catalog(),
         rig.salon.id,
         uuid.uuid4(),
         PRICE,
-        deadline_seconds=0.5,
+        deadline_seconds=DEADLINE,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1

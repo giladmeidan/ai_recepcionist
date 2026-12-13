@@ -333,6 +333,95 @@ def test_the_rows_carry_the_words_of_their_entries_and_the_others_are_named() ->
     )
 
 
+def test_a_set_aside_row_carries_the_topic_of_its_requirement_and_grounds_its_day() -> (
+    None
+):
+    from aibos_api.modules.onboarding.said import SetAside
+
+    catalog = salon_catalog()
+    friday = SetAside("hours.friday", "later", "עוד לא החלטנו", True)
+    email = SetAside("location.email", "declined", "לא רוצה לתת", False)
+    rows = context.set_aside_rows([friday, email], catalog, 1)
+    grounding = context.grounding_rows(rows)
+    # the owner's quote did not say the day: the row of the day's hours still names it
+    assert (
+        said.grounded("דילגתי על שישי.", rows=grounding[:1], brain="", message="")
+        is None
+    )
+    assert (
+        said.grounded(
+            "נשאיר את שישי לאחר כך.", rows=grounding[:1], brain="", message=""
+        )
+        is None
+    )
+    # a claim that names another day than the row's, or another topic, is refused
+    assert (
+        said.grounded("דילגתי על חמישי.", rows=grounding[:1], brain="", message="")
+        is not None
+    )
+    assert (
+        said.grounded("דילגתי על שישי.", rows=grounding[1:], brain="", message="")
+        is not None
+    )
+    # the template's Hebrew words for the topic (not engine code) are the row's words,
+    # and the owner's quote is not
+    assert "מייל" in (grounding[1].words or ())
+    assert not {"לא", "רוצה", "לתת"} & set(grounding[1].words or ())
+    assert grounding[1].keys == frozenset()
+
+
+def test_a_set_aside_claim_names_its_own_topic_only() -> None:
+    """R3: with only Friday's row, "דילגתי על המייל." is refused; with the email's it
+    passes, and "דילגתי על זה." (no topic named) passes with any row."""
+    from aibos_api.modules.onboarding.said import SetAside
+
+    catalog = salon_catalog()
+    friday = SetAside("hours.friday", "later", "שישי עוד לא החלטנו", True)
+    email = SetAside("location.email", "declined", "המייל לא רוצה", False)
+    only_friday = context.grounding_rows(context.set_aside_rows([friday], catalog, 1))
+    only_email = context.grounding_rows(context.set_aside_rows([email], catalog, 1))
+
+    def say(text: str, rows: list[said.Row]) -> object:
+        return said.grounded(text, rows=rows, brain="", message="")
+
+    assert say("דילגתי על המייל.", only_friday) is not None
+    assert say("דילגתי על שישי.", only_friday) is None
+    assert say("דילגתי על המייל.", only_email) is None
+    assert say("דילגתי על זה.", only_email) is None
+
+
+def test_a_set_aside_never_grounds_a_record_claim() -> None:
+    """R1: "עדכנתי את החלקה ל-80." is refused beside a set-aside whose quote spoke of
+    the same service; the service is another entry than the record row's."""
+    from aibos_api.modules.onboarding.said import SetAside
+
+    catalog = salon_catalog()
+    aside = SetAside("services.prices", "later", "על החלקה עוד לא החלטנו", True)
+    rows = context.set_aside_rows([aside], catalog, 2)
+    record = context.RecordedRow(
+        "r1", "said", "service", after={"name": "פן", "price": "90"}
+    )
+    grounding = context.grounding_rows([record, *rows])
+    refused = said.grounded(
+        "עדכנתי את החלקה ל-80.",
+        rows=grounding,
+        brain="",
+        message="",
+        others=["החלקה", "פן"],
+    )
+    assert refused is not None
+    assert (
+        said.grounded(
+            "עדכנתי את פן ל-90.",
+            rows=grounding,
+            brain="",
+            message="",
+            others=["החלקה", "פן"],
+        )
+        is None
+    )
+
+
 def test_a_turn_with_no_row_says_nothing_was_written() -> None:
     block = context.recorded_block([], hedged=0, refused=0, waiting=0)
     assert block.startswith("no row was written this turn.")

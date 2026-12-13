@@ -79,11 +79,14 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Protocol, cast
 
+from pydantic import ValidationError
 from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
+from aibos_api.modules.audit.service import AuditValue
 from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.coverage import Status
 from aibos_api.modules.brain.models import Brain, EntryKind
 from aibos_api.modules.brain.nones import SaidNone, read_nones
 from aibos_api.modules.brain.service import read_brain
@@ -130,6 +133,7 @@ from aibos_api.modules.onboarding.question import prompt_line, read_open_questio
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    SetAside,
     asks_a_question,
     asks_more_than_one,
     chosen,
@@ -138,7 +142,12 @@ from aibos_api.modules.onboarding.said import (
     plan,
     shown_text,
 )
-from aibos_api.modules.onboarding.sessions import get_session
+from aibos_api.modules.onboarding.sessions import (
+    Skip,
+    get_session,
+    pass_requirement,
+    skip,
+)
 from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.onboarding.status import (
     candidates_of,
@@ -301,6 +310,9 @@ class _Done:
     change_ids: list[uuid.UUID] = field(default_factory=list)
     none_ids: list[uuid.UUID] = field(default_factory=list)
     suggestion_ids: list[uuid.UUID] = field(default_factory=list)
+    # The topics the owner set aside that the write kept on the session (T234, v2
+    # only: a v1 plan has none). Never a Brain row.
+    set_aside: list[SetAside] = field(default_factory=list)
     refused: int = 0
     # The Brain rows those changes wrote (a week is one change of several rows): what
     # the finished turn lists as `changes`.
@@ -402,12 +414,56 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
+        if said.set_aside:
+            found.set_aside = await _set_aside(session, turn, said.set_aside, found)
         found.rows = len(
             await read_changes(session, turn.business_id, found.change_ids)
         )
     done.rows = found.rows
+    done.set_aside = found.set_aside
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
+
+
+async def _set_aside(
+    session: AsyncSession, turn: BegunTurn, items: Sequence[SetAside], found: _Done
+) -> list[SetAside]:
+    """T234, design 4.3: keep on the session what the owner declined or put off, inside
+    the turn's one write transaction, after its facts, nones and suggestions. Judged
+    HERE, with those in: only a requirement that is still missing and in neither list
+    it would go into. An optional one that was declined is passed (and leaves
+    `skipped` in the same statement); a critical one, and every "later", is put off
+    (`skip` writes nothing for one already passed). Writes no Brain row, no none and no
+    suggestion. Returns what it wrote; a refusal of the writer is counted and the turn
+    goes on."""
+    covered = await read_coverage(session, turn.business_id)
+    missing = {r.id for r in covered.requirements if r.status == Status.MISSING}
+    setup = await get_session(session, turn.business_id)
+    written: list[SetAside] = []
+    for item in items:
+        if item.requirement not in missing or item.requirement in setup.passed:
+            continue
+        passing = item.why == "declined" and not item.critical
+        if not passing and item.requirement in setup.skipped:
+            continue
+        try:
+            data = Skip(requirement=item.requirement)
+        except ValidationError:  # an id of another template: dropped, never fatal
+            found.refused += 1
+            continue
+        # the audit event says it came from the chat, not from the owner's click
+        origin: dict[str, AuditValue] = {"source": "interview_turn", "turn": turn.turn}
+        try:
+            setup = await (
+                pass_requirement(session, turn.business_id, data, origin=origin)
+                if passing
+                else skip(session, turn.business_id, data, origin=origin)
+            )
+        except AppError:  # not a requirement the setup passes: counted, not fatal
+            found.refused += 1
+            continue
+        written.append(item)
+    return written
 
 
 async def _write_whole(
