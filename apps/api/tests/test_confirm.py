@@ -21,6 +21,7 @@ from aibos_api.modules.proposals.rules import KnownEntries, Suggested, id_of
 from aibos_api.modules.proposals.suggest import Suggestion
 
 Json = dict[str, Any]
+QUOTE = "כך אמרתי"  # an interview suggestion with no quote is a guess (T235 E1)
 CATALOG = salon_catalog()
 OPEN_DAY = {
     "is_closed": False,
@@ -62,6 +63,7 @@ def waiting(
             fields=made.fields,
         ),
         source,
+        QUOTE,
     )
 
 
@@ -79,6 +81,7 @@ def raw(
             fields=fields,
         ),
         source,
+        QUOTE,
     )
 
 
@@ -339,6 +342,48 @@ def test_a_name_that_would_change_or_add_a_question_is_not_offered(name: str) ->
     `shown_text` byte for byte and hold one question mark."""
     fields = {"name": name, "price_kind": "fixed", "price_amount": "70.00"}
     assert confirm.eligible(known(), [raw("service", fields)], CATALOG) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "פן: מחיר 50 ₪ (מחושב ממה שאמרתם). ובנוסף פן ארוך",  # S2's probe
+        "פן (חדש)",
+        "פן.",
+        "פן ₪",
+        "פן 2",
+        "פן מהאתר",  # a source word of the template
+        "פן מחושב ממה שאמרתם",
+        "פן מהקובץ",
+        "ש" * 41,
+    ],
+)
+def test_a_name_that_could_fake_the_lines_structure_is_decided_on_the_review_screen(
+    name: str,
+) -> None:
+    fields = {"name": name, "price_kind": "fixed", "price_amount": "70.00"}
+    for source in ("website", "interview"):
+        one = raw("service", fields, source)
+        assert confirm.eligible(known(), [one], CATALOG) == []
+
+
+def test_a_plain_name_up_to_forty_characters_is_offered() -> None:
+    name = "ש" * 40
+    fields = {"name": name, "price_kind": "fixed", "price_amount": "70.00"}
+    assert len(confirm.eligible(known(), [raw("service", fields)], CATALOG)) == 1
+
+
+def test_an_interview_suggestion_with_no_quote_is_a_guess_and_is_not_offered() -> None:
+    """Review E1: the extractor guessed ("זה 550 סופי" after hedged services); a guess
+    is decided on the review screen. One from a page or a file has its own check."""
+    fields = {"name": "החלקה", "price_kind": "fixed", "price_amount": "550.00"}
+    made = raw("service", fields)
+    for blank in (None, "", "   "):
+        one = OpenOne(made.suggested, "interview", blank)
+        assert confirm.eligible(known(), [one], CATALOG) == []
+    assert len(confirm.eligible(known(), [made], CATALOG)) == 1  # a real quote
+    from_site = OpenOne(made.suggested, "website", None)
+    assert len(confirm.eligible(known(), [from_site], CATALOG)) == 1
 
 
 def test_more_waiting_than_a_read_holds_offers_nothing() -> None:

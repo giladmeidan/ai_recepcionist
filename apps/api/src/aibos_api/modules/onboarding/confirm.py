@@ -93,6 +93,11 @@ BLOCKS = frozenset(
 )
 # A line longer than this is not offered: it would not read as one line.
 MAX_LINE_CHARS = 300
+# The name a line is about (page text, up to 120 characters) may not fake the line's own
+# structure (T235 S2): no more than this, and none of `HEAD_FORBIDDEN`, a digit or a
+# source word; a name that does is decided on the review screen.
+MAX_HEAD_CHARS = 40
+HEAD_FORBIDDEN = frozenset(":().?؟₪")
 # An offer is not made again for this many turns after it was made (the owner answered
 # something else), and a suggestion is offered at most this many times in the window.
 OFFER_PAUSE_TURNS = 3
@@ -205,8 +210,10 @@ def _offer(one: OpenOne, known: KnownEntries, catalog: Catalog) -> Offer | None:
     seen = foresee(known, suggested)
     if seen.result is None or BLOCKS.intersection(seen.blocks):
         return None
+    if one.source == "interview" and not (one.quote or "").strip():
+        return None  # a guess: nobody quoted the owner
     head = _head(one, kind, words)
-    if head is None:
+    if head is None or _fakes_the_line(head, words):
         return None
     old: dict[str, Any] = (
         {} if seen.entry is None else known.fields(suggested.kind, seen.entry)
@@ -244,6 +251,17 @@ def _offer(one: OpenOne, known: KnownEntries, catalog: Catalog) -> Offer | None:
         return None
     return Offer(
         suggested.id, line, approved, suggested.kind.value, dict(suggested.fields)
+    )
+
+
+def _fakes_the_line(head: str, words: ConfirmWords) -> bool:
+    """The name holds a mark of the line's structure, a digit, a word the line says its
+    source with, or is long: a name from a page could end the line early and start
+    another (review S2)."""
+    return (
+        len(head) > MAX_HEAD_CHARS
+        or any(c in HEAD_FORBIDDEN or c.isdecimal() for c in head)
+        or any(source in head for source in words.sources.values())
     )
 
 

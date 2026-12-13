@@ -242,7 +242,8 @@ async def read_pending(
 # tell that none of them disagrees with the one it would approve.
 OPEN_FOR_RULES_MAX = 200
 _OPEN_FOR_RULES = (
-    "select id, kind, entry_id, match_key, suggested, source from public.proposals "
+    "select id, kind, entry_id, match_key, suggested, source, quote "
+    "from public.proposals "
     "where business_id = :business_id and status = 'proposed' "
     "order by created_at, id limit :limit"
 )
@@ -254,6 +255,9 @@ class OpenOne:
 
     suggested: Suggested
     source: str
+    # The verified quote (T235 E1: an `interview` suggestion with none is a guess, and a
+    # guess is decided on the review screen, never by a bare yes). Never shown.
+    quote: str | None = None
 
 
 @dataclass(frozen=True)
@@ -284,7 +288,7 @@ async def read_open_for_rules(
     return OpenForRules(
         known=known,
         waiting=tuple(
-            OpenOne(suggested_of(row), str(row["source"]))
+            OpenOne(suggested_of(row), str(row["source"]), row["quote"])
             for row in rows[:OPEN_FOR_RULES_MAX]
         ),
         complete=len(rows) <= OPEN_FOR_RULES_MAX,
