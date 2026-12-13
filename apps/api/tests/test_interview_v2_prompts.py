@@ -1,5 +1,5 @@
 """The v2 setup agent's two prompts and their request builders (T233 step 4, design 4.1,
-4.2, 6.2, criterion 14; T234 step 2: `interview-extract-v8` and `interview-reply-v2`).
+4.2, 6.2, criterion 14; T234 step 2: `interview-extract-v8` and `interview-reply-v3`).
 
 What is pinned: each request carries its version and the purpose the daily cap counts;
 the extract request holds no agent reply text (the window has the topic of each reply
@@ -98,12 +98,12 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v2",
+        "interview-reply-v3",
         ASK_PURPOSE,
     )
     assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v2",
+        "interview-reply-v3",
     )
     assert first.output_model is ExtractionV8 and second.output_model is Reply
 
@@ -256,10 +256,19 @@ def test_the_reply_rules_hold_the_set_aside_and_the_t233_review_findings() -> No
     rules = prompts.reply_rules_v2(CATALOG)
     assert "A row of class set_aside means the owner set that topic aside" in rules
     assert "with no such row never say that anything was skipped" in rules
-    assert '"שישי נשאר פתוח" reads as open for business' in rules  # never "open"
-    assert 'Wrong: "לא אוכל לדלג על השאלות"' in rules  # rule 1
-    assert 'never "עד שתבדקו עם שרון"' in rules  # rule 7: no name of the person
-    assert "or to say it was not recorded" in rules  # rule 5: the unsure number
+    # the wrong/right pairs are one block of their own (E1)
+    block = rules.split("Wrong, then right")[1].split("Reply with one JSON object")[0]
+    assert '"שישי נשאר פתוח" (put off) -> "נשאיר את שישי לאחר כך."' in block
+    assert '"לא אוכל לדלג על השאלות"' in block  # rule 1
+    assert (
+        '"עד שתבדקו עם שרון" -> "עד שתבדקו"' in block
+    )  # rule 7: no name of the person
+    assert '"הבנתי שזה בערך 500"' in block and "<שירות> ימתין לבדיקה שלכם" in block
+    # R5/E1: what was taken out stays out
+    assert "נרשם: אין אתר" not in rules
+    assert "is a statement that ends" not in rules
+    assert "Never conditional" in rules and '"נרשם: 550."' in rules
+    assert 'never "זה"' in rules and "ask the next candidate instead" in rules
 
 
 def test_the_reply_rules_set_no_question_and_forbid_the_words_of_action() -> None:
@@ -311,7 +320,7 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     reply_one = reply(window=big, open_items="ת" * 1500, recorded="ר" * 1500)
     assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.0178")
     # T234: the reply rules grew by the set-aside words and by the first evals' fixes
-    # (0.011262 at Haiku's prices, was 0.0111); the turn's two calls are 0.01778 +
-    # 0.01126 = 0.02904, still "about 0.029" (runbook), and the 50 KB Brain's 0.0414
-    # becomes 0.0415: the runbook says "about 0.042"
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01127")
+    # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
+    # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
+    # 0.0414 becomes 0.0415: the runbook says "about 0.042"
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01126")

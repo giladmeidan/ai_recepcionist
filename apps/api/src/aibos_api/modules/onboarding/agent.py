@@ -19,7 +19,7 @@ bare yes or no is read against the question asked and never against the window.
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
     (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v2`, judged whole by `reply.py`;
+        V4's); else `interview-reply-v3`, judged whole by `reply.py`;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what
         (d) recorded either way.
 

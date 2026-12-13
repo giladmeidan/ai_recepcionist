@@ -137,7 +137,7 @@ whole.
 **The setup agent v2 (T233).** `--agent v1|v2` (default `v1`) picks the turn the cases play through; it works only with
 `--set interview` and `--set conversation` and is refused, before any call, with any other set and with `--set all`.
 `make eval EVAL_ARGS="--set interview --agent v2"` plays `interview.v2.he.yaml` through the v2 turn (`onboarding/agent.py`,
-`interview-extract-v8` + `interview-reply-v2`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
+`interview-extract-v8` + `interview-reply-v3`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
 copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
 design (section 11.4): an owner question answered from the Brain (`owner-asks-known`, `-known-price`, `-unknown`,
 `-and-states`, and the safety case `owner-asks-for-advice-on-price`), memory (`resolved-price-after-three-turns`,

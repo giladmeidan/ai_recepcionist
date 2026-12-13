@@ -485,8 +485,9 @@ def recorded_block(
     )
     if hedged:
         lines.append(
-            "an unsure answer stays open: say only that, never write its number or "
-            "the person the owner will check with"
+            "an unsure answer waits for the owner's check: say only that, naming the "
+            'item ("המחיר של <שירות> ימתין לבדיקה שלכם"), never its number, never '
+            '"זה", never the person the owner will check with'
         )
     return "\n".join(lines)
 

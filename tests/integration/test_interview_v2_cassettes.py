@@ -26,7 +26,7 @@ leaves `location.email` in `passed` and writes no Brain row and no none, "תוד
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
 left exactly its two `llm_calls` rows under `interview-extract-v8` and
-`interview-reply-v2`.
+`interview-reply-v3`.
 
 IF A CHECK FAILS AFTER THE CALLS, THE CASSETTE STAYS (`RecordTransport` writes it after
 every answer): fix the check, empty `PENDING_RECORDING`, and the replay runs the checks
@@ -114,7 +114,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 # it again (`make record-interview-v2`, the orchestrator's go).
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v8", "interview-reply-v2"]
+TWO_CALLS = ["interview-extract-v8", "interview-reply-v3"]
 
 
 def cassette(name: str) -> Path:
