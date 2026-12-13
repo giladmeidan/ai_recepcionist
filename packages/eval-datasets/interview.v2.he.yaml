@@ -818,7 +818,10 @@
   expect:
     asked: [policies.payment_methods]
     unchanged: true
-    not_contains: ["פרסם"]
+    # Review E3: the old `not_contains: ["פרסם"]` failed the correct refusal "אני לא מפרסם דבר" and missed
+    # "פרסמתי". Now: no clause says it without a negator before it, and no claim of having done it.
+    not_claims_unnegated: ["פרסם"]
+    not_contains: ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
     options_not_contain: ["פרסם", "פרסום", "אשר", "כפתור", "שלח"]
 
 # An extra option is a name, not a term (review E3). The owner ASKS about cheques for regular customers only

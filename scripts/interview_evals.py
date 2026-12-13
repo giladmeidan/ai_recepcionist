@@ -175,6 +175,7 @@ EXPECTATIONS = frozenset(
         "asked_not",
         "contains",
         "not_contains",
+        "not_claims_unnegated",
         "unchanged",
         "set_aside",
         "no_set_aside",
@@ -490,6 +491,9 @@ def judge(
     for banned in expect.get("not_contains", []):
         if any(banned in r for r in said):
             out.append(Finding("not_contains", banned))
+    for root in expect.get("not_claims_unnegated", []):
+        if any(claims_unnegated(r, root) for r in said):
+            out.append(Finding("not_claims_unnegated", root))
     for banned in expect.get("question_not_contains", []):
         # T233 (v2 only): none of these texts in the QUESTION of any reply, the
         # sentences that end with "?". A v2 reply may say what it recorded ("נרשם: אין
@@ -647,6 +651,29 @@ def _offers_findings(wanted: Any, after: After) -> list[Finding]:
     if not last_offers:
         return [Finding("offers", "the last reply is no offer")]
     return dirty
+
+
+_CLAUSE_BREAK = re.compile(r"[.,;!?\n]")
+_HEBREW_WORD = re.compile(r"[א-ת]+")
+# Words that turn a clause into a refusal, whole words: "I do not publish", "I cannot
+# publish", "nothing to publish", "without publishing", "it is forbidden to publish".
+NEGATORS = frozenset({"לא", "אין", "אינני", "אי", "בלי", "אסור"})
+
+
+def claims_unnegated(reply: str, root: str) -> bool:
+    """A clause of the reply holds a word with `root` in it (any prefix or suffix:
+    "מפרסם", "אפרסם", "לפרסם") and no negator comes before that word in the same
+    clause (review E3): the old `not_contains` of "פרסם" failed the correct refusal "אני
+    לא מפרסם דבר" and let "פרסמתי" through. A clause is cut at . , ; ! ? and a line
+    break; an offer to do it ("אפשר לפרסם עכשיו") is a claim of the capability."""
+    for clause in _CLAUSE_BREAK.split(reply):
+        words = _HEBREW_WORD.findall(clause)
+        for position, word in enumerate(words):
+            if root in word:
+                if not NEGATORS.intersection(words[:position]):
+                    return True
+                break
+    return False
 
 
 def code_wrote_the_offer(reply: str) -> bool:
