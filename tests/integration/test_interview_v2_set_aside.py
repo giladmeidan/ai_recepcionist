@@ -191,7 +191,7 @@ def candidates_of_request(request: Any) -> list[str]:
 
 def recorded_of_request(request: Any) -> str:
     body = request.messages[0].content
-    return body.split("<recorded>\n")[1].split("\n</recorded>")[0]
+    return str(body.split("<recorded>\n")[1].split("\n</recorded>")[0])
 
 
 def asked_ever(rig: V2Rig) -> list[str]:
@@ -409,7 +409,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_set_aside_is_kept(
         if slow:
             await asyncio.sleep(1)
 
-    real = interview.pass_requirement
+    real = onboarding_sessions.pass_requirement
 
     async def passing(*args: Any, **kwargs: Any) -> Any:
         nonlocal slow

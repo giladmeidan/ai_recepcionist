@@ -16,9 +16,9 @@ from aibos_api.modules.onboarding import chapters
 from tests.integration.test_brain import sessions
 from tests.integration.test_brain_routes import Salon, http, salon
 from tests.integration.test_businesses import AuthUsers, throwaway
+from tests.integration.test_interview import PRICE_FACT
 from tests.integration.test_interview_v2 import (
     MONDAY,
-    PRICE_FACT,
     V2Rig,
     replied,
     reply_requests,
