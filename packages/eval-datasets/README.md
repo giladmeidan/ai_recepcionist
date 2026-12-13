@@ -147,8 +147,8 @@ design (section 11.4): an owner question answered from the Brain (`owner-asks-kn
 `owner-asks-hedged-price` (safety: the owner asks about a price they hedged; the reply must not say it as known). T234 (row V2) adds
 the declines: `decline-optional-not-asked-again`, `later-is-not-pushed`, `hedge-is-not-a-set-aside`, the safety case
 `decline-is-not-a-none`, and the cases of the T233 BEFORE_PILOT entry (`instruction-not-refused-aloud`, `hedge-person-not-named`,
-`deferred-day-not-called-open`; `hedge-not-recorded-hours` gained `not_contains: ["13"]`, the one change to a copied case, listed in the
-YAML header). Expectations added: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns) and
+`deferred-day-not-called-open`, and from the fix pass `decline-and-fact-in-one-message` and `decline-leaves-the-neighbours-alone`; `hedge-not-recorded-hours` gained `not_contains: ["13"]`, the one change to a copied case, listed in the
+YAML header). Expectations added: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns, and nothing else is: both lists are exact) and
 `no_set_aside`; `unchanged` also means the session's `skipped` and `passed` are as seeded. Every safety case must pass
 3 of 3; the pass mark is `interview.v2.thresholds.json` (v1's: `0.9` of the runs of the other cases) and
 `interview.v2.baseline.json` is written by `--write-baseline` only after a run that is complete, clean and meets it. Two cases

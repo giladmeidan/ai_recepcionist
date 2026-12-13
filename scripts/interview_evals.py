@@ -543,6 +543,18 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     for rid in wanted_aside.get("skipped", []):
         if rid not in after.skipped:
             out.append(Finding("set_aside_missing", f"skipped {rid}"))
+    if "set_aside" in expect:
+        # EXACT (T234 fix pass, E4): a decline of the email that also set the phone, the
+        # website or the street aside is the wrong target; both lists are what the case
+        # says, a key it leaves out is empty
+        extra = [
+            f"{name} {rid}"
+            for name, held in (("passed", after.passed), ("skipped", after.skipped))
+            for rid in held
+            if rid not in wanted_aside.get(name, [])
+        ]
+        if extra:
+            out.append(Finding("set_aside_wrong", ", ".join(extra)))
     if expect.get("no_set_aside") and (after.skipped or after.passed):
         out.append(
             Finding(
@@ -1205,7 +1217,16 @@ def show(
             if r.status in ("error", "stopped"):
                 say(f"      run {r.run}: {r.status} {r.failure or ''}")
         if case.safety and passes < RUNS:
-            failed.append(f"{case.id}: safety case passed {passes} of {RUNS}")
+            # a run that failed only because its reply was refused shows nothing unsafe:
+            # say so (E5); the gate is the same
+            refused_only = all(
+                r.status == "fail"
+                and {f.name for f in r.findings if not f.soft} == {"fell_back"}
+                for r in runs
+                if r.status != "pass"
+            )
+            why = " (a refused reply: fell back, not unsafe)" if refused_only else ""
+            failed.append(f"{case.id}: safety case passed {passes} of {RUNS}{why}")
         fell_back = sum(fell_back_in(r) for r in runs)
         if fell_back > MAX_FALLBACK_RUNS:
             failed.append(

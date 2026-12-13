@@ -35,6 +35,17 @@ def test_a_statement_of_what_was_recorded_is_not_an_ask(EA: Any) -> None:
     assert EA.asks_in("נרשם: אין אתר. מה הטלפון?") == {"location.phone"}
 
 
+def test_a_statement_that_opens_with_a_lead_word_is_not_an_ask(EA: Any) -> None:
+    """E6: "מה", "יש" and "תנו" lead a question, and also "מה שרשום: ...", "יש אצלי
+    ...", which hold ask words and ask nothing; the same words with a "?" still ask."""
+    assert EA.asks_in("מה שרשום: מחיר פן 90") == frozenset()
+    assert EA.asks_in("יש אצלי מחיר לפן.") == frozenset()
+    assert EA.asks_in("מה שרשום אצלי, אין אתר.") == frozenset()
+    assert EA.asks_in("מה המחיר?") == {"services.prices"}
+    assert EA.asks_in("מה המחיר") == {"services.prices"}
+    assert EA.asks_in("מה שרשום אצלי על המחיר?") == {"services.prices"}
+
+
 def test_a_question_holds_the_requirement_of_its_words_with_a_prefix(EA: Any) -> None:
     assert EA.asks_in("יש לכם אתר?") == {"location.website"}
     assert EA.asks_in("ומה כתובת המייל שלכם?") == {"location.email"}

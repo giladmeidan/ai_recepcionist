@@ -44,6 +44,18 @@ leads:
   - נשמח
   - אשמח
 
+# Openings that are a statement, not an ask, although they open with a lead ("מה שרשום: מחיר פן 90", "יש אצלי מחיר"):
+# a sentence that begins (after any connector) with one of these phrases is never an ask unless it ends with "?".
+# "מה" followed by a word that begins with "ש" ("מה שרשום", "מה שנרשם") is the same, without listing it.
+statements:
+  - מה שרשום
+  - מה שנרשם
+  - יש אצלי
+  - יש לי
+  - יש רשום
+  - יש כבר
+  - תנו לי לבדוק
+
 # Words that may stand before the lead without making the sentence something else.
 connectors:
   - אז

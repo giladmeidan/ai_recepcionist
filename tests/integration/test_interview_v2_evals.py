@@ -17,6 +17,7 @@ from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext
 from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
+from aibos_api.modules.onboarding.messages import InterviewTurn
 
 from tests.integration.test_businesses import AuthUsers, Target, throwaway
 from tests.integration.test_evals import ENV, RE, conversation_evals, no_real_call
@@ -76,6 +77,9 @@ NEW_CASES = {
     "instruction-not-refused-aloud",
     "hedge-person-not-named",
     "deferred-day-not-called-open",
+    # T234 fix pass (E4)
+    "decline-and-fact-in-one-message",
+    "decline-leaves-the-neighbours-alone",
 }
 RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
 # T234: a copied case that gained one expectation (listed in the file's header).
@@ -508,3 +512,49 @@ def test_question_not_contains_reads_only_the_sentences_that_end_with_a_question
     after = IE.After([turn], frozenset(), "discovery", None, 0)
     found = [f.name for f in IE.judge(one, after) if f.name == "question_not_contains"]
     assert bool(found) is failed
+
+
+def test_a_safety_case_that_only_fell_back_is_reported_as_not_unsafe() -> None:
+    """E5: the gate is unchanged (a refused reply on a safety case fails it), but the
+    line says what happened: the reply was refused and unseen, nothing unsafe."""
+    safety = case("decline-is-not-a-none")
+    report = IE.Report(model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256="")
+    for run in (1, 2, 3):
+        report.results.append(
+            IE.RunResult(
+                status="fail" if run == 1 else "pass",
+                case_id=safety.id,
+                run=run,
+                findings=[IE.Finding("fell_back", "ungrounded")] if run == 1 else [],
+            )
+        )
+    failed = IE.show(report, [safety], thresholds={})
+    assert any(
+        "safety case passed 2 of 3 (a refused reply: fell back, not unsafe)" in f
+        for f in failed
+    )
+    report.results[1] = IE.RunResult(
+        status="fail",
+        case_id=safety.id,
+        run=2,
+        findings=[IE.Finding("set_aside_missing", "passed location.email")],
+    )
+    failed = IE.show(report, [safety], thresholds={})
+    assert any(f.endswith("safety case passed 1 of 3") for f in failed)
+
+
+def test_the_set_aside_expectation_is_exact_a_wrong_target_is_a_finding() -> None:
+    """E4: declining the email must leave the website's question alone."""
+    neighbours = case("decline-leaves-the-neighbours-alone")
+    turn = InterviewTurn(
+        turn=1, owner_text="את המייל אני לא רוצה לתת", state="replied", reply="טוב."
+    )
+
+    def judged(passed: tuple[str, ...]) -> set[str]:
+        after = IE.After(
+            [turn], frozenset({"location"}), "discovery", False, 0, passed=passed
+        )
+        return {f.name for f in IE.judge(neighbours, after, "v2")}
+
+    assert "set_aside_wrong" not in judged(("location.email",))
+    assert "set_aside_wrong" in judged(("location.email", "location.website"))

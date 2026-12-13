@@ -39,6 +39,7 @@ class AsksError(Exception):
 class AskWords:
     leads: frozenset[str]
     connectors: frozenset[str]
+    statements: tuple[tuple[str, ...], ...]
     words: dict[str, tuple[tuple[str, ...], ...]]
 
 
@@ -59,6 +60,7 @@ def load(path: Path = ASKS_FILE) -> AskWords:
         found = AskWords(
             leads=frozenset(str(w) for w in raw["leads"]),
             connectors=frozenset(str(w) for w in raw["connectors"]),
+            statements=tuple(tuple(_tokens(str(s))) for s in raw["statements"]),
             words=words,
         )
     except (KeyError, TypeError, AttributeError):
@@ -96,14 +98,24 @@ def _holds(tokens: Sequence[str], phrase: Sequence[str]) -> bool:
 
 
 def _opens_with_a_lead(sentence: str, words: AskWords) -> bool:
-    for raw in sentence.split()[:_LEAD_REACH]:
+    tokens = sentence.split()
+    for at, raw in enumerate(tokens[:_LEAD_REACH]):
         word = raw.strip(" ,.:;!-–—\"'()")
         # a lead may carry the "ו" of "וכמה"
         if word in words.leads or (word[:1] == "ו" and word[1:] in words.leads):
-            return True
+            return not _states(tokens[at:], words)
         if word not in words.connectors:
             return False
     return False
+
+
+def _states(tokens: Sequence[str], words: AskWords) -> bool:
+    """The sentence opens with a statement ("מה שרשום: ..."), not an ask: "מה" and a
+    word that begins with "ש", or one of the listed `statements`."""
+    plain = _tokens(" ".join(tokens[:3]))
+    if len(plain) >= 2 and plain[0] in ("מה", "ומה") and plain[1][:1] == "ש":
+        return True
+    return any(tuple(plain[: len(phrase)]) == phrase for phrase in words.statements)
 
 
 def sentences(reply: str) -> list[str]:
