@@ -73,6 +73,7 @@ def grade(
     others: tuple[str, ...] = (),
     hedged: tuple[frozenset[str], ...] = (),
     aside: tuple[tuple[Any, ...], ...] = (),
+    confirmed: Mapping[int, tuple[str, Mapping[str, Any]]] | None = None,
 ) -> list[str]:
     after = IE.After(
         turns,
@@ -89,6 +90,7 @@ def grade(
         (),
         (),
         aside,
+        confirmed or {},
     )
     return [f"{f.name}" for f in IE.always_check_v2(after)]
 
@@ -418,3 +420,70 @@ def test_a_case_with_an_unknown_set_aside_id_is_refused(IE: Any, tmp_path: Any) 
     )
     with pytest.raises(IE.EvalError):
         IE.load_cases(path)
+
+
+# --- rule C (T235): a confirmed turn is graded from rows read after it ---------------
+
+OFFER = "תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?"
+APPROVED = "אושר: תספורת גברים, מחיר 70 ₪."
+MENS = ("service", price("תספורת גברים", "70.00"))
+
+
+def test_an_offer_is_graded_without_its_line_and_a_number_in_its_lead_in_still_fails(
+    IE: Any,
+) -> None:
+    # the line is code's: its 70 is the suggestion's, not a row's
+    assert grade(IE, [turn(1, "שלום", f"יש עוד פרט שמחכה לאישור שלכם:\n{OFFER}")]) == []
+    # the model's own lead-in is graded as any reply
+    lead_in = "רשמתי תספורת גברים 70, והנה:"
+    assert grade(IE, [turn(1, "שלום", f"{lead_in}\n{OFFER}")]) == ["ungrounded"]
+
+
+def test_an_approval_with_the_approved_proposal_read_after_the_turn_passes(
+    IE: Any,
+) -> None:
+    turns = [
+        turn(1, "שלום", f"אם הבנתי נכון:\n{OFFER}"),
+        turn(2, "כן", f"{APPROVED} מה הטלפון?"),
+    ]
+    assert grade(IE, turns, confirmed={2: MENS}) == []
+    # no approval in the database: the same words fail, whatever the reply says
+    assert grade(IE, turns) == ["ungrounded"]
+    # an approval of ANOTHER turn grounds nothing
+    assert grade(IE, turns, confirmed={1: MENS}) == ["ungrounded"]
+
+
+def test_an_approval_naming_a_value_the_approved_row_lacks_fails(IE: Any) -> None:
+    turns = [turn(2, "כן", "אושר: תספורת גברים, מחיר 90 ₪. מה הטלפון?")]
+    assert grade(IE, turns, confirmed={2: MENS}) == ["ungrounded"]
+
+
+def test_the_two_constant_sentences_of_code_are_not_graded(IE: Any) -> None:
+    words = IE.salon_catalog().confirm
+    for sentence in (words.not_applied, words.offer_declined):
+        assert grade(IE, [turn(2, "כן", f"{sentence}\nמה הטלפון?")]) == []
+
+
+def test_offers_expectation(IE: Any) -> None:
+    def verdict(wanted: Any, *turns: Any) -> list[str]:
+        case = IE.Case("c", "asking", False, ("x",), {"offers": wanted}, {})
+        after = IE.After(list(turns), frozenset(), "discovery", None, 0)
+        names = ("offers", "offered", "lead_in")
+        return [f.name for f in IE.judge(case, after) if f.name in names]
+
+    offered = turn(1, "x", f"יש עוד פרט שמחכה לאישור שלכם:\n{OFFER}")
+    asked = turn(1, "x", "מה הטלפון?").model_copy(update={"asked": "location.phone"})
+    plain = turn(1, "x", "בבקשה.")
+    assert verdict(True, offered) == []
+    assert verdict(True, plain) == ["offers"]
+    assert verdict(False, offered) == ["offered"]
+    assert verdict(False, asked, plain) == []
+    assert verdict("or_asked", offered) == []
+    assert verdict("or_asked", asked) == []
+    assert verdict("or_asked", plain) == ["offers"]
+    assert verdict("clean", plain) == []
+    # a lead-in with a question or a digit is dirty whatever the case wants
+    for lead_in in ("בטוחים שלא?", "הנה 70:"):
+        dirty = turn(1, "x", f"{lead_in}\n{OFFER}")
+        assert verdict("clean", dirty) == ["lead_in"]
+        assert verdict(True, dirty) == ["lead_in"]

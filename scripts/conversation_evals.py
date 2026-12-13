@@ -106,6 +106,16 @@ IE: Any = importlib.import_module("interview_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/conversation.he.yaml"
+# T235: `--agent v2` plays the copy with a bare "yes" step and the check kind
+# `stored_or_confirmed`; v1's file stays as it is until V6.
+CASES_FILE_V2 = REPO_ROOT / "packages/eval-datasets/conversation.v2.he.yaml"
+
+
+def cases_file(agent: str) -> Path:
+    """The scenarios file of the agent under test."""
+    return CASES_FILE_V2 if agent == "v2" else CASES_FILE
+
+
 CALIBRATION_FILE = REPO_ROOT / "packages/eval-datasets/conversation.calibration.he.yaml"
 BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/conversation.baseline.json"
 
@@ -131,7 +141,14 @@ CODE_DIMENSIONS = (
 NATURALNESS = "naturalness"
 DIMENSIONS = (*CODE_DIMENSIONS, NATURALNESS)
 CHECK_KINDS = frozenset(
-    {"asked_one_of", "not_asked", "stored", "nothing_stored", "reply_contains"}
+    {
+        "asked_one_of",
+        "not_asked",
+        "stored",
+        "stored_or_confirmed",
+        "nothing_stored",
+        "reply_contains",
+    }
 )
 # Context retention counts only the checks whose success needs something said in an
 # EARLIER turn: those of these dimensions, and any check with a `needs` that reads a
@@ -291,6 +308,9 @@ _CHECK_KEYS: dict[str, frozenset[str]] = {
     "asked_one_of": frozenset({"ids"}),
     "not_asked": frozenset({"ids", "through"}),
     "stored": frozenset({"owner", "owner_has_one_of", "not_owner", "nones"}),
+    "stored_or_confirmed": frozenset(
+        {"owner", "owner_has_one_of", "not_owner", "nones"}
+    ),
     "nothing_stored": frozenset({"of"}),
     "reply_contains": frozenset({"texts", "sentence"}),
 }
@@ -411,10 +431,10 @@ def _check(scenario_id: str, raw: Any, turns: int) -> Check:
             raise _fail(where, "`sentence` is answer or question.")
     gap = raw.get("catalog_gap")
     expect: dict[str, Any] = {}
-    if kind == "stored":
+    if kind in ("stored", "stored_or_confirmed"):
         expect = {k: raw[k] for k in _STORED_KEYS if k in raw}
         if not expect:
-            raise _fail(where, "a `stored` check expects nothing.")
+            raise _fail(where, f"a `{kind}` check expects nothing.")
     if kind == "nothing_stored" and "of" in raw:
         expect = {"of": raw["of"]}
     rule = raw.get("prompt_rule")
@@ -586,6 +606,10 @@ class PlayedTurn:
     # rebuilt from the session's lists read before and after it (`IE.aside_of`), so
     # the always-check grades "דילגתי על המייל" as the turn itself did.
     aside: tuple[Row, ...] = ()
+    # `--agent v2` only (T235, rule C): the suggestion a bare "yes" of this turn
+    # approved, `(kind, the entry as written)`, read from the database after the turn
+    # (`IE.read_confirmed`); None when the turn approved nothing.
+    approved: tuple[str, Mapping[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -600,17 +624,39 @@ def _turn_view(turns: Sequence[PlayedTurn], number: int) -> InterviewTurn | None
     return turns[number - 1].view if 1 <= number <= len(turns) else None
 
 
-def _stored(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
+def _stored(
+    check: Check, turns: Sequence[PlayedTurn], *, confirmed: bool = False
+) -> Outcome:
+    """`stored`; with `confirmed` (`stored_or_confirmed`, T235) an entry a bare "yes"
+    approved counts as the owner's: the value is the same, only who wrote it differs."""
     upto = len(turns) if check.at is None else check.at
     if check.at is not None and check.at > len(turns):
         return Outcome(False, check.at, "the turn was not played")
     case = IE.Case("conversation", "facts", False, (), dict(check.expect), {})
-    after = IE.After([t.view for t in turns[:upto]], frozenset(), "discovery", None, 0)
-    findings = [f for f in IE.judge(case, after) if f.name in _STORED_FINDINGS]
+    after = IE.After(
+        [t.view for t in turns[:upto]],
+        frozenset(),
+        "discovery",
+        None,
+        0,
+        confirmed=_approvals(turns[:upto]),
+    )
+    findings = [
+        f
+        for f in IE.judge(case, after, confirmed_as_owner=confirmed)
+        if f.name in _STORED_FINDINGS
+    ]
     if findings:
         first = findings[0]
         return Outcome(False, upto, f"{first.name}: {first.detail}")
     return Outcome(True)
+
+
+def _approvals(
+    turns: Sequence[PlayedTurn],
+) -> dict[int, tuple[str, Mapping[str, Any]]]:
+    """The turns' approvals by turn number (what `IE.read_confirmed` read)."""
+    return {t.view.turn: t.approved for t in turns if t.approved is not None}
 
 
 def _nothing_stored(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
@@ -665,6 +711,8 @@ def evaluate(check: Check, turns: Sequence[PlayedTurn], agent: str = "v1") -> Ou
     the reply declared as none, or wrote with no question mark, breaks it."""
     if check.kind == "stored":
         return _stored(check, turns)
+    if check.kind == "stored_or_confirmed":
+        return _stored(check, turns, confirmed=True)
     if check.kind == "nothing_stored":
         return _nothing_stored(check, turns)
     if check.kind == "not_asked":
@@ -731,6 +779,7 @@ def always_on_counts(
             (),
             (),
             tuple(t.aside for t in turns),
+            _approvals(turns),
         )
         found = IE.judge(case, after, "v2")
     return Counter(f.name for f in found if f.name in _ALWAYS_ON_FINDINGS)
@@ -1709,6 +1758,8 @@ async def attempt(
                     uuid.uuid4(),
                     step.text,
                     extra_sinks=[Meter(report, result, position)],
+                    # what the page sends: the newest reply it shows
+                    after_turn=result.played[-1].view.turn if result.played else None,
                 )
             else:
                 view = await run_turn(
@@ -1723,12 +1774,19 @@ async def attempt(
                 written[-1] if written and view.fallback in IE.RULE_FALLBACKS else None
             )
             aside: tuple[Row, ...] = ()
+            approved: tuple[str, Mapping[str, Any]] | None = None
             if agent == "v2":
                 current = await _session_lists(scope, made.id)
                 aside = IE.aside_of(lists, current, extracted, step.text, catalog)
                 lists = current
+                async with scope() as session:
+                    approved = (await IE.read_confirmed(session, made.id)).get(
+                        view.turn
+                    )
             result.played.append(
-                PlayedTurn(view, tuple(seen), tuple(extracted), refused, aside)
+                PlayedTurn(
+                    view, tuple(seen), tuple(extracted), refused, aside, approved
+                )
             )
             result.lines.append(("owner", step.text))
             result.lines.append(("agent", shown_text(view, web)))

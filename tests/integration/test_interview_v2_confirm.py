@@ -44,6 +44,7 @@ from tests.integration.test_interview import (
     extracted,
     fact,
 )
+from tests.integration.test_interview_evals import IE
 from tests.integration.test_interview_v2 import (
     CITY,
     PHONE,
@@ -214,6 +215,34 @@ async def test_a_yes_approves_exactly_what_was_offered_and_keeps_its_source(
     assert approvals(rig) == ["onboarding.confirmed"]
     (confirmed,) = [p for a, p in events if a == "onboarding.confirmed"]
     assert confirmed == {"turn": turn.turn}
+
+
+async def test_the_eval_harness_reads_the_approval_and_grades_the_reply_from_it(
+    rig: V2Rig,
+) -> None:
+    """`interview_evals.read_confirmed` finds what a bare yes approved (turn, kind and
+    the entry as written), and `always_check_v2` grades "אושר" from that row, never from
+    the reply: with no approval read, the same words fail."""
+    first = await offered(rig, website())
+    yes = await rig.turn("כן", replied(QUESTIONS[0]), after_turn=first.turn)
+    async with scope(rig.sessions, rig.salon.user.id) as session:
+        confirmed = await IE.read_confirmed(session, rig.salon.id)
+    assert list(confirmed) == [yes.turn]
+    kind, entry = confirmed[yes.turn]
+    assert (kind, entry["name"], str(entry["price_amount"])) == (
+        "service",
+        "פן",
+        "130.00",
+    )
+
+    def graded(found: dict[int, Any]) -> list[str]:
+        after = IE.After(
+            [first, yes], frozenset(), "discovery", None, 0, confirmed=found
+        )
+        return [f.name for f in IE.always_check_v2(after)]
+
+    assert graded(confirmed) == []
+    assert graded({}) == ["ungrounded"]
 
 
 NOT_APPLIED = salon_catalog().confirm.not_applied  # type: ignore[union-attr]
