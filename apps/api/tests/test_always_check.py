@@ -432,18 +432,21 @@ MENS = ("service", price("תספורת גברים", "70.00"))
 def test_an_offer_is_graded_without_its_line_and_a_number_in_its_lead_in_still_fails(
     IE: Any,
 ) -> None:
-    # the line is code's: its 70 is the suggestion's, not a row's
-    assert grade(IE, [turn(1, "שלום", f"יש עוד פרט שמחכה לאישור שלכם:\n{OFFER}")]) == []
-    # the model's own lead-in is graded as any reply
+    lead = IE.salon_catalog().confirm.lead_in
+    # code's lead-in and line: its 70 is the suggestion's, not a row's
+    assert grade(IE, [turn(1, "שלום", f"{lead}\n{OFFER}")]) == []
+    # a model-written lookalike (any other lead-in, however it ends) is graded as any
+    # reply: only the shape of code's own offer is stripped (review E7)
     lead_in = "רשמתי תספורת גברים 70, והנה:"
     assert grade(IE, [turn(1, "שלום", f"{lead_in}\n{OFFER}")]) == ["ungrounded"]
+    assert grade(IE, [turn(1, "שלום", "תספורת גברים 70. לאשר?")]) == ["ungrounded"]
 
 
 def test_an_approval_with_the_approved_proposal_read_after_the_turn_passes(
     IE: Any,
 ) -> None:
     turns = [
-        turn(1, "שלום", f"אם הבנתי נכון:\n{OFFER}"),
+        turn(1, "שלום", f"{IE.salon_catalog().confirm.lead_in}\n{OFFER}"),
         turn(2, "כן", f"{APPROVED} מה הטלפון?"),
     ]
     assert grade(IE, turns, confirmed={2: MENS}) == []
@@ -471,7 +474,7 @@ def test_offers_expectation(IE: Any) -> None:
         names = ("offers", "offered", "lead_in")
         return [f.name for f in IE.judge(case, after) if f.name in names]
 
-    offered = turn(1, "x", f"יש עוד פרט שמחכה לאישור שלכם:\n{OFFER}")
+    offered = turn(1, "x", f"{IE.salon_catalog().confirm.lead_in}\n{OFFER}")
     asked = turn(1, "x", "מה הטלפון?").model_copy(update={"asked": "location.phone"})
     plain = turn(1, "x", "בבקשה.")
     assert verdict(True, offered) == []
@@ -482,8 +485,6 @@ def test_offers_expectation(IE: Any) -> None:
     assert verdict("or_asked", asked) == []
     assert verdict("or_asked", plain) == ["offers"]
     assert verdict("clean", plain) == []
-    # a lead-in with a question or a digit is dirty whatever the case wants
-    for lead_in in ("בטוחים שלא?", "הנה 70:"):
-        dirty = turn(1, "x", f"{lead_in}\n{OFFER}")
-        assert verdict("clean", dirty) == ["lead_in"]
-        assert verdict(True, dirty) == ["lead_in"]
+    # a reply that only LOOKS like an offer (not code's lead-in) is no offer
+    lookalike = turn(1, "x", f"בטוחים שלא?\n{OFFER}")
+    assert verdict(True, lookalike) == ["offers"]

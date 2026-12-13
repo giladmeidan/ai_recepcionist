@@ -174,6 +174,8 @@ FOLLOW_UP_PROXY = "judge proxy: share of transcripts scored 4 or more"
 LABEL_INPUT_ABSENT = "architecture:input_absent"
 LABEL_CANDIDATES = "architecture:candidates"
 LABEL_CATALOG = "architecture:catalog"
+# the rule that decides refused the value, so it never reached the Brain (T235 E4)
+LABEL_REFUSED = "architecture:refused"
 CASCADE_PREFIX = "cascade:"
 LABEL_UNDECIDED = "undecided"
 # After a comparison (one label per check, from the passes of each model):
@@ -840,7 +842,9 @@ def label_failure(
     not among the candidates), or `cascade:<check>` when that need reads a fact an
     earlier check (`after_check`) failed to store in this run (`passed`: check id to
     whether it passed); a `not_asked` broken when the forbidden ids were the only
-    candidates: `architecture:candidates`; `prompt:<rule>` when it cites one; else
+    candidates: `architecture:candidates`; a stored value on a turn whose `refused`
+    count is above 0 (code refused it, so it never reached the Brain):
+    `architecture:refused`; `prompt:<rule>` when it cites one; else
     `undecided` (one model cannot tell the model from the prompt)."""
     turn = outcome.turn or check.at or len(turns)
     view = _turn_view(turns, turn)
@@ -867,6 +871,14 @@ def label_failure(
         return f"{CASCADE_PREFIX}{cascades[0]}"
     if _only_forbidden_candidates(check, turn, turns):
         return LABEL_CANDIDATES
+    # a stored value that code refused on the turn (`stated_fields`, the window's
+    # numbers): the value never reached the Brain and no prompt would change that
+    if (
+        check.kind in ("stored", "stored_or_confirmed")
+        and view is not None
+        and view.refused > 0
+    ):
+        return LABEL_REFUSED
     if check.prompt_rule is not None:
         return f"prompt:{check.prompt_rule}"
     return LABEL_UNDECIDED

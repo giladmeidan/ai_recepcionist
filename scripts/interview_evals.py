@@ -623,9 +623,7 @@ def _offers_findings(wanted: Any, after: After) -> list[Finding]:
     words = salon_catalog().confirm
     assert words is not None
     offered = [
-        t
-        for t in after.turns
-        if t.reply is not None and confirm.looks_like_offer(t.reply, words)
+        t for t in after.turns if t.reply is not None and code_wrote_the_offer(t.reply)
     ]
     last = after.turns[-1] if after.turns else None
     last_offers = last is not None and last in offered
@@ -651,10 +649,25 @@ def _offers_findings(wanted: Any, after: After) -> list[Finding]:
     return dirty
 
 
+def code_wrote_the_offer(reply: str) -> bool:
+    """The stored reply has the shape of an offer turn since review S1: code's own
+    lead-in (template data), one line break and ONE line that ends with the template's
+    question. A model-written reply that merely ends with "לאשר?" is not one (the
+    harness grades it as any reply; production's guards stop it), and the line's own
+    content is `confirm.py`'s and the integration tests', not recomputed here."""
+    words = salon_catalog().confirm
+    if words is None or not reply.startswith(f"{words.lead_in}\n"):
+        return False
+    line = reply[len(words.lead_in) + 1 :]
+    return "\n" not in line and confirm.looks_like_offer(line, words)
+
+
 def code_text_free(reply: str) -> str:
-    """The reply as the always-check grades it: without what code wrote. The offer's
-    line (its numbers are the suggestion's, not a row's) and the two sentences that are
-    constants of the template (not applied, offer declined) are code's, not the model's;
+    """The reply as the always-check grades it: without what code wrote. An offer turn's
+    whole reply (code's lead-in and line; its numbers are the suggestion's, not a
+    row's), stripped only when its shape shows code wrote it (`code_wrote_the_offer`,
+    review E7), and the two sentences that are constants of the template (not applied,
+    offer declined) are code's, not the model's;
     the sentence that says an approval (`approved`) stays in, so the class `confirmed`
     is what grounds it."""
     words = salon_catalog().confirm
@@ -662,8 +675,8 @@ def code_text_free(reply: str) -> str:
         return reply
     for constant in (words.not_applied, words.offer_declined):
         reply = reply.replace(constant, "")
-    if confirm.looks_like_offer(reply, words):
-        reply = reply.rsplit("\n", 1)[0] if "\n" in reply else ""
+    if code_wrote_the_offer(reply):
+        return ""  # code's lead-in and code's line: nothing the model wrote
     return reply.strip()
 
 

@@ -99,6 +99,7 @@ def played(
     nones: tuple[RecordedNone, ...] = (),
     fallback: str | None = None,
     requests: tuple[tuple[str, str], ...] = (),
+    refused: int = 0,
 ) -> Any:
     view = InterviewTurn(
         turn=number,
@@ -109,6 +110,7 @@ def played(
         fallback=fallback,
         changes=list(changes),
         nones=list(nones),
+        refused=refused,
     )
     return CE.PlayedTurn(view, tuple(CE.Seen(p, t) for p, t in requests))
 
@@ -355,6 +357,26 @@ def test_label_input_absent_when_a_text_it_needs_is_not_in_the_request(CE: Any) 
         played(CE, 2, requests=((EXTRACT, "service name: החלקה"),)),
     ]
     assert CE.label_failure(c, withit, out) == "undecided"
+
+
+def test_a_stored_value_the_rules_refused_is_labelled_architecture(CE: Any) -> None:
+    """T235 E4 (Q1 (a)): turn 4 shows `refused: 1` and the value never reached the
+    Brain: no prompt changes that, so the label is not `undecided`."""
+    c = check(
+        CE,
+        kind="stored",
+        at=2,
+        expect={"owner": [["hours", "friday", {}]]},
+    )
+    refused = [played(CE, 1), played(CE, 2, refused=1)]
+    out = CE.evaluate(c, refused)
+    assert not out.passed
+    assert CE.label_failure(c, refused, out) == "architecture:refused"
+    quiet = [played(CE, 1), played(CE, 2)]
+    assert CE.label_failure(c, quiet, CE.evaluate(c, quiet)) == "undecided"
+    # only a stored value: a reply check on a turn that refused something is not it
+    reply = check(CE, kind="reply_contains", at=2, texts=("24",))
+    assert CE.label_failure(reply, refused, CE.evaluate(reply, refused)) == "undecided"
 
 
 def test_label_candidates_when_the_expected_id_is_not_among_the_candidates(
