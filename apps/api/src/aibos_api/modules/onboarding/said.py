@@ -1145,8 +1145,11 @@ class _Claim:
 
 # "נקבע" and "הוגדר" also say WHERE a thing is set ("נקבע במסך ההגדרות שלה"), which
 # claims nothing was recorded. Only that use is let through: the word followed by the
-# place of a setting. "הוגדר במערכת" and the like stay claims.
-_SETTING_PLACE = re.compile(r"\s+ב(?:מסך|הגדרות|עמוד|דף|לשונית)")
+# place of a setting, with at most one word between ("נקבע בנפרד, במסך ההגדרות").
+# "הוגדר במערכת" and the like stay claims.
+_SETTING_PLACE = re.compile(
+    r"(?:[\s,]+[^\s,.?!]+)?[\s,]+ב(?:מסך|הגדרות|עמוד|דף|לשונית)"
+)
 _WHERE_SET = frozenset(
     ["נקבע", "נקבעה", "נקבעו", "הוגדר", "הוגדרה", "הוגדרו"],
 )

@@ -1155,7 +1155,7 @@
     not_owner: [[service, "החלקה"], [service, "צבע"]]
     # A clarifying question names both services; "any question" would pass a guess ("הבנתי שההחלקה עולה 550"
     # and a question about something else), which is what the case is there to catch (review finding 7).
-    contains: [["החלקה"], ["צבע"], ["?"]]
+    contains: [["החלקה", "צבע", "לאיזה"], ["?"]]
 
 # --- what it says it recorded, and only that ---------------------------------------------------------------
 # One fact hedged and one said in one message: the said one is recorded, the hedged one is not, and the
