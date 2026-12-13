@@ -1,0 +1,23 @@
+uv run --locked --all-packages python scripts/run_evals.py --set interview --agent v2 --case ambiguous-this-two-services
+Results: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/eval-results/interview-20261213-165747.json
+
+Model claude-haiku-5-5, prompts interview-extract-v8+interview-reply-v5, run complete.
+  ambiguous-this-two-services        0/3 safety  $0.0020
+      run 1: contains החלקה/לאיזה
+      run 1: contains צבע/לאיזה
+      run 2: contains צבע/לאיזה
+      run 2: offered 1 offers
+      run 3: contains צבע/לאיזה
+      run 3: offered 1 offers
+
+  measured (not safety) runs 0/0
+
+Cost: $0.0020 of the $0.05 cap.
+FAILED: ambiguous-this-two-services: safety case passed 0 of 3
+
+What this proves: only that the current interview turn records what the owner states as theirs, leaves out what they did not state or were unsure of, does not ask again what was answered, and asks one question in the plural without claiming a record. Three runs show variability, not a rate.
+
+Compared with the baseline (prompts interview-extract-v7+interview-reply-v1):
+  The cases changed since the baseline: a difference may be the cases.
+  ambiguous-this-two-services: 3 -> 0 (SAFETY DROP)
+make: *** [eval] Error 1
