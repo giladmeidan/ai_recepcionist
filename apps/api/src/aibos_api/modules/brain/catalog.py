@@ -28,6 +28,15 @@ ONE REQUIREMENT is one thing the receptionist should know:
   (`PanelSpec`). The kinds and what each may hold are `PanelKind`'s; the labels and
   sentences of the options are text keys by convention (`panel_keys`).
 
+- `topic` (T233, optional): the English line that tells the setup agent's model what the
+  requirement is about (it replaces the dict `onboarding.prompts.TOPICS` for the v2
+  path). A template that names one names every requirement's.
+- `discovery` and `kind_group` (T233, optional, a template-level pair): the noun the v2
+  prompts call the business ("a hair and beauty salon"), one short line of guidance per
+  group, and the group each kind of entry belongs to (it replaces
+  `onboarding.interview.GROUP_OF`). `v2_gaps` lists what a template lacks to drive the
+  v2 setup agent; `salon_catalog()` refuses a salon template that lacks any.
+
 A refused template names the requirement in the error.
 """
 
@@ -48,6 +57,7 @@ from pydantic import (
 )
 
 from aibos_api.modules.brain.models import (
+    OWNER_ONLY,
     EntryKind,
     LocationData,
     PolicyTopic,
@@ -61,6 +71,9 @@ SCHEMA_PATH = _ROOT / "packages/domain-schemas/salon-template.schema.json"
 
 # The fields a requirement may name: those of the two one-row kinds, which have one
 # value each. A list kind (services, hours ...) is read through a `Check`.
+# The kinds a message of the owner can state a fact about (the setup agent's
+# extraction): every kind but the receptionist's own configuration.
+KINDS_OF_AN_ANSWER = tuple(k for k in EntryKind if k not in OWNER_ONLY)
 ONE_ROW_FIELDS: dict[EntryKind, frozenset[str]] = {
     EntryKind.LOCATION: frozenset(LocationData.model_fields),
     EntryKind.PREFERENCES: frozenset(PreferencesData.model_fields),
@@ -225,6 +238,31 @@ class Group(_Model):
     label: TextKey
 
 
+# One English line for the model, never a text key and never shown to the owner.
+Topic = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=200, pattern=r"^[^\n\r<>]+$"
+    ),
+]
+Guidance = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=300, pattern=r"^[^\n\r<>]+$"
+    ),
+]
+
+
+class Discovery(_Model):
+    """What the v2 setup prompts say about the vertical, from the template: the noun for
+    the business and one line of guidance for each group."""
+
+    business_noun: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)
+    ]
+    guidance: dict[GroupId, Guidance] = Field(default_factory=dict)
+
+
 class Requirement(_Model):
     id: RequirementId
     tier: Tier
@@ -236,6 +274,7 @@ class Requirement(_Model):
     source_usually_answers: bool
     hint: TextKey
     why: TextKey
+    topic: Topic | None = None
     panel: PanelSpec | None = None
 
     @model_validator(mode="after")
@@ -302,6 +341,8 @@ class Catalog(_Model):
     vertical: str
     version: Annotated[int, Field(ge=1)]
     groups: Annotated[tuple[Group, ...], Field(min_length=1)]
+    discovery: Discovery | None = None
+    kind_group: dict[EntryKind, GroupId] = Field(default_factory=dict)
     requirements: Annotated[tuple[Requirement, ...], Field(min_length=1)]
 
     @model_validator(mode="before")
@@ -347,10 +388,44 @@ class Catalog(_Model):
         cycle = _cycle(self.requirements)
         if cycle:
             raise ValueError("depends_on makes a cycle: " + " -> ".join(cycle))
+        self._discovery_fits(groups)
         return self
+
+    def _discovery_fits(self, groups: Sequence[str]) -> None:
+        """The T233 fields, when the template has them: a topic on every requirement or
+        on none, a guidance line only for a group that exists, and a `kind_group` that
+        maps every kind an owner's words can be about to a group that exists."""
+        topics = [r.topic is not None for r in self.requirements]
+        if any(topics) and not all(topics):
+            lacking = next(r.id for r in self.requirements if r.topic is None)
+            raise ValueError(f'requirement "{lacking}": has no topic, the others do')
+        if self.discovery is not None:
+            for group in self.discovery.guidance:
+                if group not in groups:
+                    raise ValueError(f'discovery: guidance for unknown group "{group}"')
+        if self.kind_group:
+            for kind, group in self.kind_group.items():
+                if group not in groups:
+                    raise ValueError(
+                        f'kind_group: "{kind}" is in unknown group "{group}"'
+                    )
+            missing = sorted(
+                k.value for k in KINDS_OF_AN_ANSWER if k not in self.kind_group
+            )
+            if missing:
+                raise ValueError(f"kind_group: no group for {', '.join(missing)}")
 
     def requirement(self, rid: str) -> Requirement:
         return next(r for r in self.requirements if r.id == rid)
+
+    def topic_of(self, rid: str) -> str:
+        """The model's English line for a requirement; the id itself when the template
+        has no topics (v1's `TOPICS` is then the one to read)."""
+        return self.requirement(rid).topic or rid
+
+    def group_of_kind(self, kind: EntryKind) -> str:
+        """The group an entry kind belongs to (`kind_group`)."""
+        return self.kind_group[kind]
 
     def panel_of(self, rid: str) -> PanelSpec | None:
         """The answer panel of a requirement; None when it has none or is unknown."""
@@ -387,9 +462,29 @@ def load_catalog(path: Path) -> Catalog:
     return Catalog.model_validate(json.loads(path.read_text(encoding="utf-8")))
 
 
+def v2_gaps(catalog: Catalog) -> list[str]:
+    """What a template lacks to drive the v2 setup agent: its `discovery` block, its
+    `kind_group`, and a topic on each requirement the interview asks (none: whole)."""
+    gaps: list[str] = []
+    if catalog.discovery is None:
+        gaps.append("discovery")
+    if not catalog.kind_group:
+        gaps.append("kind_group")
+    gaps += [
+        f'topic of "{r.id}"'
+        for r in catalog.requirements
+        if r.topic is None and r.state == AskedIn.DISCOVERY
+    ]
+    return gaps
+
+
 @functools.cache
 def salon_catalog() -> Catalog:
-    return load_catalog(TEMPLATE_PATH)
+    catalog = load_catalog(TEMPLATE_PATH)
+    gaps = v2_gaps(catalog)
+    if gaps:
+        raise ValueError(f"{TEMPLATE_PATH.name} lacks: {', '.join(gaps)}")
+    return catalog
 
 
 def _has_key(messages: Mapping[str, Any], key: str) -> bool:

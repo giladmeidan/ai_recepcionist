@@ -160,6 +160,14 @@ record-receptionist: ## Record the receptionist's cassettes: about 14 real Haiku
 record-interview: ## Record the setup interview's cassette: 8 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_interview_cassettes.py -k test_record_interview_cassettes -rs -s
 
+# T233: the same for the v2 setup agent (`onboarding/agent.py`; the flag's path, called directly): one conversation
+# of four turns, eight real Haiku calls, into `cassettes/interview/interview_v2_first.json`. NOT a stage of
+# `make verify`. Needs ANTHROPIC_API_KEY in the root .env and the stack (`make up`); it refuses when the cassette
+# exists, and the test refuses any budget above 0.25. After it succeeds, empty `PENDING_RECORDING` in the test.
+.PHONY: record-interview-v2
+record-interview-v2: ## Record the v2 setup interview's cassette: 8 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_interview_v2_cassettes.py -k test_record_interview_v2_cassette -rs -s
+
 # T206: the one recording session of the document reading's cassettes. NOT a stage of
 # `make verify`: three real Haiku calls (two uploaded documents; well under a cent, the budget the
 # run enforces on itself is 0.25), needs ANTHROPIC_API_KEY in the root .env and the stack (`make up`;
@@ -208,7 +216,7 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 	@$(PNPM) exec node tests/e2e/support/check-browser.mjs || { echo "e2e: Playwright's Chromium is not installed; run: make setup" >&2; exit 1; }
 	$(MAKE) build
 	@ports=$$(node tests/e2e/support/free-ports.mjs) && eval "$$ports" && \
-		export E2E_API_PORT E2E_WEB_PORT E2E_STUB_PORT E2E_WEB_DOWN_PORT && \
+		export E2E_API_PORT E2E_WEB_PORT E2E_STUB_PORT E2E_WEB_DOWN_PORT E2E_API_V2_PORT E2E_WEB_V2_PORT && \
 		$(PNPM) exec playwright test -c tests/e2e/playwright.config.ts $(E2E_ARGS)
 
 # T108: the receptionist's Hebrew cases on the real model (Haiku only), three runs each, judged by code, on a

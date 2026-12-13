@@ -19,6 +19,8 @@ import {
   nextStep,
   openBubble,
   questionAfter,
+  questionHidden,
+  redrawnOnLoad,
   questionOf,
   skippable,
   sourcesAnswer,
@@ -112,6 +114,58 @@ describe("the open question", () => {
     expect(questionAfter(turn(), null)).toEqual(phone);
     expect(questionAfter(turn({ reply: null, asked: null }), phone)).toBeNull();
     expect(questionAfter(turn({ state: "failed", reply: null }), phone)).toBe(phone);
+  });
+
+  it("a no-question reply keeps the open question and shows no bubble under the answer", () => {
+    const thanks = turn({ reply: "בבקשה.", asked: null });
+    expect(questionAfter(thanks, phone)).toBe(phone);
+    expect(questionAfter(thanks, null)).toBeNull();
+    expect(openBubble([turn(), thanks], phone)).toBeNull();
+    // The answer is the agent's text under the turn, as any reply.
+    expect(questionOf(thanks)).toEqual({ kind: "text", text: "בבקשה." });
+    // What is not a no-question reply is read as before: a chapter's end, nothing said, a refused reply, a failure.
+    expect(
+      questionAfter(turn({ reply: null, asked: null, fallback: CHAPTER_DONE }), phone),
+    ).toBeNull();
+    expect(questionAfter(turn({ reply: null, asked: null }), phone)).toBeNull();
+    expect(openBubble([thanks, turn({ turn: 2, state: "failed", reply: null })], phone)).toEqual(
+      phone,
+    );
+  });
+
+  it("after a reply that asks nothing is drawn again once the owner moves the setup or starts it, never by itself", () => {
+    const thanks = turn({ reply: "בבקשה.", asked: null, at: "2026-12-12T10:00:00Z" });
+    const city = { requirement: "location.city", text: null };
+    // No move: hidden, whatever the question (it is what the owner has not been asked).
+    expect(openBubble([thanks], phone)).toBeNull();
+    expect(openBubble([thanks], city)).toBeNull();
+    // A move (or a skip after one) made the server's question a new one: the screen passes it as redrawn.
+    expect(openBubble([thanks], city, "location.city")).toEqual(city);
+    expect(openBubble([thanks], phone, "location.city")).toBeNull();
+    // A reply that asks something is read as before, whatever `redrawn` says.
+    expect(openBubble([turn()], phone, "location.phone")).toBeNull();
+  });
+
+  it("is not offered to put off, nor as a panel, while it is hidden", () => {
+    const thanks = turn({ reply: "בבקשה.", asked: null });
+    expect(questionHidden([thanks], phone)).toBe(true);
+    expect(questionHidden([thanks], phone, "location.phone")).toBe(false);
+    expect(questionHidden([turn()], phone)).toBe(false);
+    expect(questionHidden([thanks, turn({ turn: 2, state: "failed", reply: null })], phone)).toBe(
+      false,
+    );
+    expect(questionHidden([thanks], null)).toBe(false);
+    expect(questionHidden([], phone)).toBe(false);
+  });
+
+  it("a page opened after a move that followed a reply that asked nothing draws the question", () => {
+    const thanks = turn({ reply: "בבקשה.", asked: null, at: "2026-12-12T10:00:00Z" });
+    const move = (at: string) => ({ at, chapter: "services" as const });
+    expect(redrawnOnLoad([thanks], [move("2026-12-12T10:05:00Z")], phone)).toBe("location.phone");
+    expect(redrawnOnLoad([thanks], [move("2026-12-12T09:00:00Z")], phone)).toBeNull();
+    expect(redrawnOnLoad([thanks], [], phone)).toBeNull();
+    expect(redrawnOnLoad([turn()], [move("2026-12-12T10:05:00Z")], phone)).toBeNull();
+    expect(redrawnOnLoad([thanks], [move("2026-12-12T10:05:00Z")], null)).toBeNull();
   });
 
   it("may be put off once", () => {

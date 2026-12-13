@@ -34,11 +34,13 @@ from aibos_api.core.openapi import (
 )
 from aibos_api.core.streams import PING_SECONDS, EventChannel
 from aibos_api.core.turns import Slot, TurnRunner
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.service import WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.onboarding import (
+    agent,
     interview,
     messages,
     preferences,
@@ -267,8 +269,12 @@ async def send_interview_message(
         channel.put(closing(begun.stored))
         channel.close()
     else:
-        cap = Decimal(str(request.app.state.settings.setup_daily_cap_usd))
-        runner.start(_run(scope, llm, begun, channel, cap), slot)
+        settings = request.app.state.settings
+        cap = Decimal(str(settings.setup_daily_cap_usd))
+        # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
+        # flight finishes on the path it began, the next claim reads it again.
+        v2 = bool(settings.setup_agent_v2)
+        runner.start(_run(scope, llm, begun, channel, cap, v2), slot)
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -324,18 +330,29 @@ async def _run(
     begun: BegunTurn,
     channel: EventChannel,
     daily_cap_usd: Decimal,
+    v2: bool = False,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
-    and is closed."""
+    and is closed. `v2`: the setup agent's v2 path (the flag as it was at the claim)."""
     ending: InterviewDone | InterviewFailed
     try:
-        view = await interview.finish_turn(
-            scope,
-            llm,
-            begun,
-            sink=_ChannelSink(channel),
-            daily_cap_usd=daily_cap_usd,
-        )
+        if v2:
+            view = await agent.finish_turn_v2(
+                scope,
+                llm,
+                begun,
+                salon_catalog(),
+                sink=_ChannelSink(channel),
+                daily_cap_usd=daily_cap_usd,
+            )
+        else:
+            view = await interview.finish_turn(
+                scope,
+                llm,
+                begun,
+                sink=_ChannelSink(channel),
+                daily_cap_usd=daily_cap_usd,
+            )
         ending = closing(view)
     except asyncio.CancelledError:
         channel.put(failed(begun.turn, begun.text, "interrupted"))

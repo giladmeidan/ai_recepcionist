@@ -1,0 +1,41 @@
+[
+ {
+  "business": "77904d55-c7cc-4cef-95ae-205af5573226",
+  "flagMode": "v1"
+ },
+ {
+  "firstScreen": "שיחה עם סוכן ההקמה | סוכן ההקמה | סוכן ההקמה | נתחיל בפרטים הבסיסיים: איפה העסק ואיך יוצרים איתכם קשר. זה ייקח כדקה. | סוכן ההקמה | באיזו עיר נמצא העסק? | למה אני שואל: לקוחות שואלים איפה אתם לפני שהם קובעים תור. | התשובה שלכם | שליחה | לא עכשיו | Enter שולח, Shift+Enter יורד שורה."
+ },
+ {
+  "sent": "אנחנו בחולון",
+  "reply": "מה מספר הטלפון שלכם שהלקוחות מתקשרים אליו?",
+  "asked": "location.phone",
+  "fallback": null,
+  "changes": [
+   {
+    "kind": "location",
+    "after": {
+     "city": "חולון",
+     "updated_at": "2026-12-13T04:28:18.804191Z"
+    }
+   }
+  ],
+  "open_question": "location.phone",
+  "endCards": 0,
+  "overflow": 0
+ },
+ {
+  "sent": "תודה",
+  "reply": "מה מספר הטלפון שבו הלקוחות מתקשרים אליכם?",
+  "asked": "location.phone",
+  "fallback": null,
+  "changes": [],
+  "open_question": "location.phone",
+  "endCards": 0,
+  "overflow": 0
+ },
+ {
+  "shot": "v1-flagoff-thanks-he-375",
+  "overflow": 0
+ }
+]

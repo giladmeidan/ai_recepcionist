@@ -79,6 +79,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
         "setup_daily_cap_usd",
+        "setup_agent_v2",
         "connection_credentials_key",
         "google_oauth_client_id",
         "google_oauth_client_secret",
@@ -98,6 +99,16 @@ def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
     for bad in (-0.01, 100.01):
         with pytest.raises(ValidationError, match="setup_daily_cap_usd"):
             make_settings(setup_daily_cap_usd=bad)
+
+
+def test_settings_setup_agent_v2_is_off_by_default_and_read_from_the_environment(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T233: the v2 setup agent is opt-in, `SETUP_AGENT_V2=1`."""
+    assert make_settings().setup_agent_v2 is False
+    assert make_settings(setup_agent_v2=True).setup_agent_v2 is True
+    monkeypatch.setenv("SETUP_AGENT_V2", "1")
+    assert make_settings().setup_agent_v2 is True
 
 
 def test_settings_reject_an_unknown_log_level(

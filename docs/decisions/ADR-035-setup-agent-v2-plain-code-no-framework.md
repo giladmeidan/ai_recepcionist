@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed, 12 December 2026 (T231). Accepted when the owner approves `docs/plan/setup-agent-v2-design.md`; the orchestrator
-marks it. If accepted it amends ADR-025 decision 6 and its T224 amendment (dated note there, nothing rewritten) and
-confirms ADR-007. Dated notes in ADR-007, ADR-009, ADR-010 and ADR-024 point here. Nothing below is built yet.
+Accepted, 12 December 2026: the owner approved `docs/plan/setup-agent-v2-design.md` with the defaults of its section 16.3
+(T231 wrote it, T233 builds its first row). It amends ADR-025 decision 6 and its T224 amendment (dated note there, nothing
+rewritten) and confirms ADR-007. Dated notes in ADR-007, ADR-009, ADR-010 and ADR-024 point here. Built so far: row V1 (T233),
+behind `SETUP_AGENT_V2`; the rest of the design is built by its later rows.
 
 ## Context
 

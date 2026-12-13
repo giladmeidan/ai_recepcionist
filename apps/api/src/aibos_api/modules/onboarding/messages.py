@@ -39,6 +39,17 @@ from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.onboarding.chapters import Chapter
+from aibos_api.modules.onboarding.context import (
+    OWNER_CLIP,
+    RECENT_CHARS,
+    RECENT_EXCHANGES,
+    REPLY_CLIP,
+    Exchange,
+    RecordedRow,
+    aliases,
+    clip,
+    fit,
+)
 from aibos_api.modules.onboarding.prompts import PanelOut
 from aibos_api.modules.onboarding.question import (
     LastReply,
@@ -47,6 +58,7 @@ from aibos_api.modules.onboarding.question import (
 )
 from aibos_api.modules.onboarding.sessions import start_session
 from aibos_api.modules.proposals.owner import read_changes
+from aibos_api.modules.proposals.reads import read_befores
 
 # An open turn older than this is a dead one (a crash, a restart): the next claim
 # closes it as `interrupted`, and a page reads it as failed.
@@ -217,6 +229,63 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
     ]
 
 
+async def read_recent(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    before_turn: int,
+    *,
+    exchanges: int = RECENT_EXCHANGES,
+    chars: int = RECENT_CHARS,
+) -> list[Exchange]:
+    """The turns before `before_turn` (the one being claimed) for the v2 agent's window
+    (T233, design 4.1): at most `exchanges` of them, newest kept, in order, oldest
+    first. The owner's text is clipped to `OWNER_CLIP` characters and a reply to
+    `REPLY_CLIP`, each clip marked; the texts together are at most `chars` characters
+    and older exchanges are dropped whole (`context.fit`). A turn that failed or never
+    ended is `processed=False`. Reads only this business's rows: the query names
+    `business_id`, because a user in two businesses passes the policy for both.
+    A stranger gets nothing."""
+    result = await session.execute(
+        text(
+            "select turn, kind, body, asked, failure_code, fallback, refused "
+            "from public.onboarding_messages "
+            "where business_id = :b and turn in ("
+            "select distinct turn from public.onboarding_messages "
+            "where business_id = :b and turn < :before order by turn desc limit :k) "
+            "order by seq"
+        ),
+        {"b": business_id, "before": before_turn, "k": exchanges},
+    )
+    rows = result.all()
+    found: list[Exchange] = []
+    for number in sorted({r.turn for r in rows}):
+        mine = [r for r in rows if r.turn == number]
+        message = next((r for r in mine if r.kind == "owner_message"), None)
+        ending = next((r for r in mine if r.kind in _ENDINGS), None)
+        if message is None:
+            continue
+        replied = ending is not None and ending.kind == "reply"
+        found.append(
+            Exchange(
+                turn=number,
+                owner=clip(message.body or "", OWNER_CLIP),
+                processed=replied,
+                reply=(
+                    clip(ending.body, REPLY_CLIP)
+                    if replied and ending is not None and ending.body
+                    else None
+                ),
+                asked=ending.asked if replied and ending is not None else None,
+                fallback=ending.fallback if replied and ending is not None else None,
+                failure_code=(
+                    ending.failure_code if ending is not None and not replied else None
+                ),
+                refused=ending.refused if replied and ending is not None else 0,
+            )
+        )
+    return fit(found, chars)
+
+
 def message_of(rows: Sequence[Row], turn: int) -> Row | None:
     return next((r for r in rows if r.turn == turn and r.kind == "owner_message"), None)
 
@@ -328,6 +397,42 @@ async def _with_records(
             )
         out.append(view.model_copy(update={"changes": recorded, "nones": nones}))
     return out
+
+
+async def read_recorded(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    change_ids: Sequence[uuid.UUID],
+    none_ids: Sequence[uuid.UUID],
+) -> list[RecordedRow]:
+    """The rows a turn wrote, for the reply stage (T233, design 4.2): each change as the
+    entry it left with its `before`, then each none still standing, aliased `r1`, `r2`
+    ... in that order, all class `said`. Read from the database in the caller's own
+    session, never from what the model said it recorded. An undone change or none is
+    not a row. Any member."""
+    changes = await read_changes(session, business_id, change_ids)
+    befores = await read_befores(session, business_id, change_ids)
+    present = {n.id: n for n in await read_nones(session, business_id)}
+    gone = [c for c in changes if not c.undone]
+    nones = [present[i] for i in none_ids if i in present]
+    names = aliases(len(gone) + len(nones))
+    rows = [
+        RecordedRow(
+            names[i],
+            "said",
+            c.kind.value,
+            after=c.after,
+            before=befores.get((c.change_id, c.entry_id)),
+        )
+        for i, c in enumerate(gone)
+    ]
+    rows += [
+        RecordedRow(
+            names[len(gone) + i], "said", n.kind.value, none=True, field=n.field
+        )
+        for i, n in enumerate(nones)
+    ]
+    return rows
 
 
 _LEGACY_CHAPTER = {

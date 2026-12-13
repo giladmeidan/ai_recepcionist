@@ -124,6 +124,31 @@ describe("the setup chat's reducer", () => {
     expect(reduce(state, { type: "refreshed", turns: [replied(1)] }).turns).toEqual([replied(1)]);
   });
 
+  it("a reply refused after a sentence was shown is replaced by the fallback on done", () => {
+    let state = reduce(initial(BIZ, [replied(1)]), {
+      type: "send",
+      chat: BIZ,
+      key: "k2",
+      text: "a2",
+    });
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k2",
+      event: { type: "partial", text: "נרשם פן." },
+    });
+    expect(state.pending?.partial).toBe("נרשם פן.");
+    const refused: InterviewTurn = { ...replied(2), reply: null, fallback: "ungrounded" };
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k2",
+      event: { type: "done", turn: refused },
+    });
+    expect(state.pending).toBeNull();
+    expect(state.turns.at(-1)).toEqual(refused);
+  });
+
   it("drops what belongs to another send", () => {
     const sent = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
     const other = reduce(sent, {

@@ -4,7 +4,7 @@ For the owner. T203 adds "סוכן הקמה": a chat in which the setup agent as
 recorded in the Business Brain beside the chat, with an undo. Publishing then needs the critical details (see "Publishing (T307)" below).
 
 The agent's questions and the reading of your answers come from the real model (Haiku), so this costs a little:
-well under a cent per answer (two calls; the recording of T203 cost $0.0015 for four answers). It needs the model key in the root `.env` (yours; agents never read it).
+well under a cent per answer (two calls, or one on the v2 path when nothing needs reading; the recording of T203 cost $0.0015 for four answers). It needs the model key in the root `.env` (yours; agents never read it).
 
 ## Run it
 
@@ -105,6 +105,21 @@ passes a customer to a person. Each save can be undone, and reaches customers at
 
 The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
 
+## The v2 agent (T233, off by default)
+
+A second setup agent, behind a flag, that remembers the last turns and answers you. The v1 agent above is what runs unless you turn it on.
+
+- **Turn it on:** `SETUP_AGENT_V2=1 make start` (or put `SETUP_AGENT_V2=1` in the root `.env`, see `.env.example`). **Turn it off:** start without it (`make start`) or remove the line, and restart. The API reads it at start and each turn once, at the moment you send: a turn already running finishes the way it began, and chats and turns stored on either path read on the other.
+- **What changes for you:** the agent sees your last 8 exchanges (so "זה מה שאמרתי קודם" and "כן" make sense); you can ask it a question ("מה היא תענה על ביטול?") and it answers from what is written in the Brain, or says it has nothing written; when it says it recorded something, it is only what was recorded in this turn, with your numbers; and it may reply with no question at all (after "תודה"): then the screen shows no question bubble and no end card. A number you hedged ("נראה לי 120") is not recorded and not suggested from memory later; say it again plainly and it is recorded.
+- **Try it (Hebrew), on a new business after "אין לי, נמשיך":**
+  1. `תספורת נשים נראה לי 120 ש״ח` : nothing recorded for the price (it is hedged); the agent asks what it still needs.
+  2. Answer two other questions, then: `התספורת עולה 120 ש״ח, בטוח` : "נרשם במוח העסקי" shows the price with your words.
+  3. `מה היא תענה על ביטול?` : an answer from the Brain's policy, or "עוד לא רשום", and no price or promise invented.
+  4. `תודה` : a short reply with no question.
+- **When a reply is refused.** A reply that claims a recording with no row, a claim that names another entry than the ones recorded this turn ("הגדרתי את החלקה" when only the cut was recorded), a number that is not in the Brain, your message or a row, a link nobody gave, or two questions is never shown. The turn still ends: you see the catalog's hint for the next question (the same line v1 shows when it falls back), and what was recorded stays listed with its undo.
+- **Cost:** a turn is one extract call and one reply call (no loop); a bare "כן" or "לא" when nothing was asked makes no extract call, and a finished chapter makes no reply call. The same `SETUP_DAILY_CAP_USD` holds, v1 and v2 calls counted together, checked once at the start of each turn. The worst-case overshoot is the cap plus one turn: about 0.029 USD (empty Brain) to 0.041 USD (Brain of 50 KB) at Haiku's prices; calls the SDK retries after a dropped connection write no row and are not counted (T080 in `tasks/BEFORE_PILOT.md`).
+- **Check it:** `make eval EVAL_ARGS="--set interview --agent v2"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
+
 ## The daily spend cap (T230)
 
 Each business's setup interview may spend `SETUP_DAILY_CAP_USD` (default 0.50 USD) in any rolling 24 hours: the model calls of the
@@ -116,7 +131,7 @@ call and ends the usual way, failed, and the chat shows "הגענו למכסת �
 - **Change it:** set `SETUP_DAILY_CAP_USD` in the API's `.env` (0 to 100; 0 refuses every turn, which is how to see the screen) and
   restart `make start`. The window is rolling: spend older than 24 hours stops counting by itself.
 - **The bound:** the check is made once per turn, and turns of a business run one at a time, so a business can pass the cap by at most
-  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger). The
+  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger; with `SETUP_AGENT_V2` on, a turn is still one extract and one reply call and the figures are 0.029 and 0.041, see "The v2 agent" below). The
   real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
 - It is separate from `WHATSAPP_DAILY_CAP_USD`, the process budget `LLM_RUN_BUDGET_USD` and the account's own limit.
 

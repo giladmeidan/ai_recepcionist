@@ -46,6 +46,16 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
+The v2 reply (T233, `interview-reply-v1`, same purpose `interview_ask`; the API of the
+`chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by its prompt
+version, and listens to the owner's words, the extraction being the one above:
+
+    תודה              no question (`asks: none`), no record word, no `?`
+    בחולון            names the row it was told was written, then the first question
+    בדיקת סירוב       a true sentence, then "נרשם גם פן 80" with no such row (code
+                      refuses it: `ungrounded`), then the question
+    anything else     the first candidate's question
+
 An owner text with "לאט" (T224) makes the question's first piece wait 3 seconds, after
 the answer is recorded, so a test can see the thinking stages and reload in the middle
 of the turn.
@@ -303,12 +313,49 @@ def _preferences(request: LLMRequest) -> Reply:
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
-def _question(request: LLMRequest) -> Reply:
+def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
     )
     block = content.split("<candidates>", 1)[-1].split("</candidates>", 1)[0]
-    found = CANDIDATE.search(block)
+    return CANDIDATE.search(block)
+
+
+def _reply_v2(request: LLMRequest) -> Reply:
+    """The v2 reply (`interview-reply-v1`): its fields are `asks`, `acknowledges`,
+    `panel`, `text`. A text with no question has no `?` and no record word (the code
+    refuses both); one that names a row says it only when `<recorded>` lists a row."""
+    owner = _owner_text(request)
+    found = _first_candidate(request)
+    asks = found.group(1) if found else "none"
+    question = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
+    acknowledges: list[str] = []
+    if "תודה" in owner:
+        asks, text = "none", "בבקשה, ממשיכים כשתרצו."
+    elif "בדיקת סירוב" in owner:
+        text = f"תודה על התשובה. נרשם גם פן 80. {question}"
+    elif "בחולון" in owner:
+        acknowledges = ["r1"]
+        text = f"נרשם: העיר חולון. {question}"
+    else:
+        text = question
+    return scripted_reply(
+        text=json.dumps(
+            {
+                "asks": asks,
+                "acknowledges": acknowledges,
+                "panel": None,
+                "text": text,
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def _question(request: LLMRequest) -> Reply:
+    if request.prompt_version == "interview-reply-v1":
+        return _reply_v2(request)
+    found = _first_candidate(request)
     asks = found.group(1) if found else "none"
     text = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
     if asks == "none":

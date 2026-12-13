@@ -404,6 +404,19 @@ def test_compare_prints_the_labels_across_models(
 # --- a run, on the stack --------------------------------------------------------------
 
 
+def test_export_with_a_directory_writes_the_blind_transcripts_there_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    interview_tables_or_skip()
+    elsewhere = tmp_path / "elsewhere"
+    ran = play(tmp_path, monkeypatch, ["--runs", "1", "--export", str(elsewhere)])
+    assert ran.code == 0, capsys.readouterr().out
+    assert (elsewhere / "key.json").is_file()
+    assert not ran.export.exists()  # the default directory was not used
+
+
 def test_a_run_plays_the_scenarios_through_run_turn_and_counts_what_the_rows_hold(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

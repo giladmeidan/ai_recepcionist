@@ -783,6 +783,32 @@ def test_the_flags_of_a_legitimate_run_are_not_refused(
     assert CE.flag_refusal(opts(CE, **fields), "conversation") is None
 
 
+def test_export_alone_keeps_the_default_directory_and_export_dir_names_one(
+    CE: Any,
+) -> None:
+    from argparse import Namespace
+
+    def parse(export: Any) -> Any:
+        return CE.Options.from_args(
+            Namespace(
+                case=(),
+                write_baseline=False,
+                model=None,
+                owner_approved_run=False,
+                estimate=False,
+                compare=None,
+                runs=None,
+                subset=None,
+                export=export,
+            )
+        )
+
+    assert (parse(None).export, parse(None).export_dir) == (False, None)
+    assert (parse(False).export, parse(False).export_dir) == (False, None)
+    assert (parse("").export, parse("").export_dir) == (True, None)
+    assert (parse("out/x").export, parse("out/x").export_dir) == (True, "out/x")
+
+
 def test_no_flag_of_the_set_means_nothing_to_other_sets(CE: Any) -> None:
     assert CE.flag_refusal(opts(CE), "receptionist") is None
     assert CE.flag_refusal(opts(CE, write_baseline=True), "all") is None

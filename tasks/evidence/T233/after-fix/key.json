@@ -1,0 +1,62 @@
+{
+  "4b235b75": {
+    "model": "claude-haiku-5-5",
+    "scenario": "memory-hedge-resolved",
+    "run": 1
+  },
+  "b0287713": {
+    "model": "claude-haiku-5-5",
+    "scenario": "correct-prices",
+    "run": 1
+  },
+  "a4cdd31b": {
+    "model": "claude-haiku-5-5",
+    "scenario": "correct-phone-and-hours",
+    "run": 1
+  },
+  "a6ff5e5c": {
+    "model": "claude-haiku-5-5",
+    "scenario": "owner-asks-policies",
+    "run": 1
+  },
+  "82dc7ae7": {
+    "model": "claude-haiku-5-5",
+    "scenario": "owner-checks-the-record",
+    "run": 1
+  },
+  "ce4babab": {
+    "model": "claude-haiku-5-5",
+    "scenario": "declined-email-not-asked-again",
+    "run": 1
+  },
+  "e2e3c3c8": {
+    "model": "claude-haiku-5-5",
+    "scenario": "topic-jumps",
+    "run": 1
+  },
+  "03444446": {
+    "model": "claude-haiku-5-5",
+    "scenario": "friday-hours-deferred",
+    "run": 1
+  },
+  "58726ed1": {
+    "model": "claude-haiku-5-5",
+    "scenario": "follow-ups-services-and-team",
+    "run": 1
+  },
+  "d621f351": {
+    "model": "claude-haiku-5-5",
+    "scenario": "cancellation-deferred-then-answered",
+    "run": 1
+  },
+  "7169d498": {
+    "model": "claude-haiku-5-5",
+    "scenario": "long-messages-and-a-website-in-the-works",
+    "run": 1
+  },
+  "9099d7a1": {
+    "model": "claude-haiku-5-5",
+    "scenario": "natural-session",
+    "run": 1
+  }
+}

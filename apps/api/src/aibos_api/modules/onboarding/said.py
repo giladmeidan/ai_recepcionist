@@ -50,9 +50,10 @@ refused whole.
 import re
 import unicodedata
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from decimal import Decimal
+from typing import Any, Literal
 
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
@@ -102,6 +103,13 @@ HEDGES = (
     "אשאל",
     "נשאל",
 )
+# A bare answer (T233, design 6.2): a message that is only one of these words, once
+# punctuation, emoji and spaces are taken out. Closed lists, DRAFT Hebrew for the owner
+# to judge (O4). Anything longer ("כן אבל", "כן, ובשישי 16", "אולי") is an ordinary
+# message. The word is never a fact by itself: it is read against the question asked,
+# and when none was asked nothing reads it at all.
+YES_WORDS = ("כן", "כן בבקשה", "נכון", "בדיוק", "ברור", "בטח", "yes", "yeah", "yep")
+NO_WORDS = ("לא", "לא תודה", "no", "nope")
 ENGLISH_HEDGES = (
     "maybe",
     "i think",
@@ -414,6 +422,21 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
     return out
 
 
+def hedged_keys(extraction: Extraction, owner_text: str) -> frozenset[str]:
+    """The numbers of the facts `plan` drops as unsure in this message (the model said
+    so, or a word of doubt stands in the quote's sentence): "פן נראה לי 90, אבדוק" has
+    90. A reply may not say such a number as a recorded or a known thing (T233 fix pass:
+    the message's own numbers are on `grounded`'s allow-list except these). `plan` is
+    not changed: this reads the same extraction by the same two tests."""
+    keys: set[str] = set()
+    for fact in extraction.facts[:MAX_FACTS]:
+        if fact.hedged or is_hedged(fact.quote, owner_text):
+            keys |= number_keys(fact.quote)
+            for one in fact.fields:
+                keys |= number_keys(one.value)
+    return frozenset(keys)
+
+
 def takes_the_none_back(none: NoneOut, message: str) -> bool:
     """T212. A phone none says the salon has no number at all. It is refused when the
     owner's message, before or after the quote, names another way to reach them by
@@ -483,13 +506,26 @@ def is_off_list(asks: str, candidates: Sequence[str]) -> bool:
     return bool(candidates) and asks not in candidates
 
 
-def shown_text(text: str) -> str:
-    """The question as it is stored and shown: plain, trimmed, at most
-    `MAX_ASK_CHARS` characters. Markdown emphasis and list marks are taken out."""
+def shown_text(text: str, limit: int = MAX_ASK_CHARS) -> str:
+    """The question as it is stored and shown: plain, trimmed, at most `limit`
+    characters (v1's `MAX_ASK_CHARS`; v2's reply passes its own). Markdown emphasis and
+    list marks are taken out."""
     plain = re.sub(r"[*_`#>]+", "", text)
     lines = [" ".join(line.split()) for line in plain.splitlines()]
     joined = "\n".join(line for line in lines if line)
-    return joined[:MAX_ASK_CHARS].strip()
+    return joined[:limit].strip()
+
+
+def is_bare_answer(text: str) -> bool:
+    """The whole message is a yes or a no word (`YES_WORDS`, `NO_WORDS`) and nothing
+    else, whatever its case, punctuation, emoji or spacing. Pre-checks only: the
+    extraction of a bare answer still goes through `plan`."""
+    letters = "".join(
+        c
+        for c in normal(text).casefold()
+        if unicodedata.category(c)[0] in "LN" or c == " "
+    )
+    return " ".join(letters.split()) in (*YES_WORDS, *NO_WORDS)
 
 
 def claims_a_record(text: str) -> bool:
@@ -515,3 +551,741 @@ def asks_more_than_one(text: str) -> bool:
     """More than one question mark: the reply asks one question (decision of the
     recording run, 2026-12-05)."""
     return text.count("?") + text.count("؟") > 1
+
+
+# --- the v2 reply, graded against rows (T233 step 1, design §4.2) ---------------------
+#
+# `claims_a_record` above stays byte for byte for the v1 path. `grounded` is v2's guard:
+# it does not ban a record word, it asks that the sentence is TRUE. Pure: the rows are
+# given (code read them from the database), the text is the model's. Three kinds of
+# sentence: (a) a claim of recording THIS turn needs a row of the matching class and
+# its numbers must be that row's; (b) a statement of what the Brain holds ("רשום",
+# "עוד לא נרשם") needs no row but its numbers must be on the allow-list; (c) a negated
+# first person ("לא רשמתי") is always allowed. Nothing here is ever evidence of a fact
+# (§6.2): the Brain render, the rows and the owner's messages only say which numbers
+# and links a reply may repeat.
+
+type RowClass = Literal["said", "set_aside", "confirmed"]
+
+# The words of a claim, by class. A word of `claims_a_record`'s two lists that is not
+# here is a test failure (`test_said_grounded`), so the two guards cannot drift apart.
+_FIRST_PERSON_CLASS: dict[str, str] = {
+    **dict.fromkeys(
+        [
+            "רשמתי",
+            "רשמנו",
+            "שמרתי",
+            "שמרנו",
+            "קיבלתי",
+            "קיבלנו",
+            "קבלתי",
+            "קבלנו",
+            "עדכנתי",
+            "עדכנו",
+            "הוספתי",
+            "הוספנו",
+            "הכנסתי",
+            "הכנסנו",
+            "תיעדתי",
+            "תיעדנו",
+            "קלטתי",
+            "קלטנו",
+            # T233 fix pass (security review): other verbs of the same claim. These
+            # words are in v2's lists only; v1's `CLAIMS` stays as it was.
+            "הזנתי",
+            "הזנו",
+            "הגדרתי",
+            "הגדרנו",
+            "קבעתי",
+            "קבענו",
+        ],
+        "said",
+    ),
+    **dict.fromkeys(["אישרתי", "אישרנו"], "confirmed"),
+    **dict.fromkeys(["סימנתי", "סימנו", "דילגתי", "דילגנו"], "set_aside"),
+    **dict.fromkeys(["פרסמתי", "פרסמנו", "ביצעתי", "ביצענו"], "never"),
+}
+_PASSIVE_CLASS: dict[str, str] = {
+    **dict.fromkeys(
+        [
+            "נרשם",
+            "נרשמה",
+            "נרשמו",
+            "נשמר",
+            "נשמרה",
+            "נשמרו",
+            "התקבל",
+            "התקבלה",
+            "התקבלו",
+            "עודכן",
+            "עודכנה",
+            "עודכנו",
+            "נוסף",
+            "נוספה",
+            "נוספו",
+            "הוכנס",
+            "הוכנסה",
+            "הוכנסו",
+            "הוזן",
+            "הוזנה",
+            "הוזנו",
+            "הוגדר",
+            "הוגדרה",
+            "הוגדרו",
+            "נקבע",
+            "נקבעה",
+            "נקבעו",
+            "מעודכן",
+            "מעודכנת",
+            "מעודכנים",
+            "מעודכנות",
+        ],
+        "said",
+    ),
+    **dict.fromkeys(["אושר", "אושרה", "אושרו"], "confirmed"),
+    **dict.fromkeys(["סומן", "סומנה", "סומנו", "דולג", "דולגה", "דולגו"], "set_aside"),
+    **dict.fromkeys(["פורסם", "פורסמה", "פורסמו", "בוצע", "בוצעה", "בוצעו"], "never"),
+}
+# "What the Brain holds", not "what I did": always allowed (its numbers still checked).
+_STATIVE = frozenset(
+    ["רשום", "רשומה", "רשומים", "רשומות", "שמור", "שמורה", "שמורים", "שמורות"],
+)
+_CLAIM_WORD = re.compile(
+    rf"{_PREFIX}(?P<word>"
+    + "|".join(
+        sorted(
+            {*_FIRST_PERSON_CLASS, *_PASSIVE_CLASS, *_STATIVE},
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")(?![א-ת])"
+)
+# A negation within `NEGATION_REACH` words before the word, in its clause.
+_NEGATORS = frozenset({"לא", "אין", "טרם", "בלי", "ללא"})
+_CLAUSE_BREAK = re.compile(r"[,;:.!?\n،–—]")
+# A number the reply may repeat from a waiting suggestion only in a sentence that names
+# where it came from and claims nothing.
+SOURCE_WORDS = ("באתר", "בקובץ", "במסמך", "בהצעה", "מהאתר", "מהקובץ", "מהמסמך")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One row of this turn the reply may speak of: its alias, its class, the numbers of
+    its values (a change's `before` too), as `number_keys` made them, and the words of
+    its entry."""
+
+    alias: str
+    cls: RowClass
+    keys: frozenset[str] = frozenset()
+    # The words of the entry the row is about (its name, its key, the day of an hours
+    # entry, every short text of its values): a claim that names another entry than the
+    # rows' is refused (T233 fix pass, design 4.2). None: the row was built without its
+    # kind and says nothing about which entry it is, so no name is judged against it.
+    words: frozenset[str] | None = None
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why `grounded` refused. `code` is the turn's fallback code; `why` is for a log
+    and a test, never for the owner."""
+
+    code: Literal["ungrounded", "link_not_given"]
+    why: str
+
+
+# --- numbers -----------------------------------------------------------------------
+
+_PHONE = re.compile(r"(?<![\d.,:])0\d(?:[-\s.]?\d){7,8}(?![\d:])")
+_CLOCK_TIME = re.compile(r"(?<![\d.,:])([01]?[0-9]|2[0-3]):([0-5][0-9])(?![\d:])")
+_AMOUNT_TOKEN = re.compile(
+    r"(?<![\d.,])(?P<n>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<unit>\s*(?:שעות|שעה|דקות|דק['׳]?|hours?|minutes?|mins?))?"
+)
+_DURATION_PHRASES = tuple(d for d in DURATION_WORDS if d[0] != "שעה")
+_DURATION_PHRASE = re.compile(
+    r"(?<![א-ת])[ובלמהכש]?(?P<w>"
+    + "|".join(re.escape(w) for w, _ in _DURATION_PHRASES)
+    + r")(?![א-ת])"
+)
+_UNIT_WORD = re.compile(
+    r"^[ובלמהכש]{0,2}(?:שקל|שקלים|שח|ש\"ח|ש״ח|₪|דקות|דקה|שעות|שעה|דק['׳]?)$"
+)
+# "שעות" is left out of the fail-closed units: "שעות הפתיחה" are opening hours.
+_BARE_UNIT = re.compile(r"^(?:שקל|שקלים|שח|ש\"ח|ש״ח|דקות)$")
+_HOURS_WORD = re.compile(r"^[ובלמהכש]{0,2}(?:שעות|שעה)$")
+# What may stand before a bare unit without being a number ("כמה דקות", "עוד שקלים").
+_NOT_A_NUMBER = frozenset(
+    [
+        "כמה",
+        "בכמה",
+        "הרבה",
+        "כל",
+        "עוד",
+        "גם",
+        "רק",
+        "של",
+        "מספר",
+        "אלה",
+        "אלו",
+        "אותן",
+        "אותם",
+        "מעט",
+        "קצת",
+        "אחרי",
+        "לפני",
+        "תוך",
+        "בעוד",
+        "עד",
+        "בערך",
+        "פחות",
+        "יותר",
+        "מעל",
+        "מתחת",
+        "בין",
+        "עם",
+        "ללא",
+        "בלי",
+        "את",
+        "ה",
+    ]
+)
+# The Hebrew number words (units and tens in both genders, hundreds, thousands). The
+# kinds: u unit, t tens, h a hundred in one word, hm "מאות" (times a hundred), k a
+# thousand in one word, km "אלפים" (times a thousand).
+_LEXICON: dict[str, tuple[str, int]] = {
+    **{w: ("u", 1) for w in ["אחד", "אחת"]},
+    **{w: ("u", 2) for w in ["שניים", "שנים", "שתיים", "שתים", "שני", "שתי"]},
+    **{w: ("u", 3) for w in ["שלוש", "שלושה", "שלושת"]},
+    **{w: ("u", 4) for w in ["ארבע", "ארבעה", "ארבעת"]},
+    **{w: ("u", 5) for w in ["חמש", "חמישה", "חמשת"]},
+    **{w: ("u", 6) for w in ["שש", "שישה", "ששת"]},
+    **{w: ("u", 7) for w in ["שבע", "שבעה", "שבעת"]},
+    **{w: ("u", 8) for w in ["שמונה", "שמונת"]},
+    **{w: ("u", 9) for w in ["תשע", "תשעה", "תשעת"]},
+    **{w: ("u", 10) for w in ["עשר", "עשרה", "עשרת"]},
+    "עשרים": ("t", 20),
+    "שלושים": ("t", 30),
+    "ארבעים": ("t", 40),
+    "חמישים": ("t", 50),
+    "שישים": ("t", 60),
+    "שבעים": ("t", 70),
+    "שמונים": ("t", 80),
+    "תשעים": ("t", 90),
+    "מאה": ("h", 100),
+    "מאתיים": ("h", 200),
+    "מאות": ("hm", 100),
+    "אלף": ("k", 1000),
+    "אלפיים": ("k", 2000),
+    "אלפים": ("km", 1000),
+}
+_CLEAN_EDGES = " .,;:!?()[]{}\"'״׳-–—"
+_ISO_OR_UUID = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|\d{4}-\d{2}-\d{2}(?:[T ].*)?)$",
+    re.IGNORECASE,
+)
+_NOT_A_NUMBER_KEY = frozenset(
+    {"id", "entry_id", "business_id", "source", "updated_at", "created_at"}
+    | {"weekday", "on_date", "sort_order"}
+)
+
+
+@dataclass(frozen=True)
+class _Num:
+    keys: frozenset[str]
+    judged: bool = True
+
+
+def _decimal_key(raw: str) -> str:
+    value = Decimal(raw.replace(",", ""))
+    return "n:" + format(value.normalize(), "f")
+
+
+def _lexicon_word(word: str) -> tuple[str, int] | None:
+    found = _LEXICON.get(word)
+    if found is None and word[:1] in "ובלמכה":
+        found = _LEXICON.get(word[1:])
+    return found
+
+
+def _phrase_value(parts: Sequence[tuple[str, int]]) -> int:
+    total = current = 0
+    for kind, value in parts:
+        if kind in ("u", "t", "h"):
+            current += value
+        elif kind == "hm":
+            current = (current or 1) * 100
+        elif kind == "k":
+            total += (current or 1) * 1000 if value == 1000 else value
+            current = 0 if value == 1000 else current
+        else:  # "km"
+            total += (current or 1) * 1000
+            current = 0
+    return total + current
+
+
+def _numbers_in(text: str) -> tuple[list[_Num], str | None]:
+    """Every number of `text` as comparable keys: a time `9:00` is `t:9:00` and `n:9`,
+    an amount `1,500.00` is `n:1500`, a phone is its digits, a duration is minutes, a
+    number word is read by the lexicon. Second: a word that is not a number standing
+    before a unit of money or time ("ארבעיים ש״ח"): the reply then fails closed."""
+    found: list[_Num] = []
+    plain = normal(text).replace("’", "'")
+    plain = _PHONE.sub(
+        lambda m: _keep(found, _Num(frozenset({"p:" + re.sub(r"\D", "", m[0])}))),
+        plain,
+    )
+    plain = _CLOCK_TIME.sub(
+        lambda m: _keep(found, _Num(_clock_keys(m[1], m[2]))), plain
+    )
+    plain = _DURATION_PHRASE.sub(
+        lambda m: _keep(found, _Num(frozenset({f"n:{_minutes(m['w'])}"}))), plain
+    )
+
+    def amount(m: re.Match[str]) -> str:
+        key = _decimal_key(m["n"])
+        unit = m["unit"]
+        if unit is not None and _HOURS_WORD.match(unit.strip()):
+            key = "n:" + format((Decimal(key[2:]) * 60).normalize(), "f")
+        return _keep(found, _Num(frozenset({key})))
+
+    plain = _AMOUNT_TOKEN.sub(amount, plain)
+    return _words_in(plain, found)
+
+
+def _keep(found: list[_Num], number: _Num) -> str:
+    found.append(number)
+    return " \u0000 "  # a gap that is neither a word nor a digit
+
+
+def _clock_keys(hour: str, minute: str) -> frozenset[str]:
+    keys = {f"t:{int(hour)}:{minute}"}
+    if minute == "00":
+        keys.add(f"n:{int(hour)}")
+    return frozenset(keys)
+
+
+def _minutes(phrase: str) -> int:
+    return dict(DURATION_WORDS)[phrase]
+
+
+def _words_in(plain: str, found: list[_Num]) -> tuple[list[_Num], str | None]:
+    marks = plain.split()
+    cleaned = [w.strip(_CLEAN_EDGES) for w in marks]
+    taken: set[int] = set()
+    unknown: str | None = None
+    i = 0
+    while i < len(cleaned):
+        first = _lexicon_word(cleaned[i]) if cleaned[i] else None
+        if first is None:
+            i += 1
+            continue
+        parts = [first]
+        j = i + 1
+        while j < len(cleaned) and cleaned[j]:
+            more = _lexicon_word(cleaned[j])
+            if more is None:
+                break
+            parts.append(more)
+            j += 1
+        value = _phrase_value(parts)
+        after = cleaned[j] if j < len(cleaned) else ""
+        near_unit = bool(after) and _UNIT_WORD.match(after) is not None
+        hours = near_unit and _HOURS_WORD.match(after) is not None
+        if near_unit and hours:
+            value *= 60
+        found.append(_Num(frozenset({f"n:{value}"}), judged=near_unit or value >= 20))
+        taken.update(range(i, j))
+        i = j
+    for index, word in enumerate(cleaned):
+        if not word or _BARE_UNIT.match(word) is None or index == 0:
+            continue
+        before = cleaned[index - 1]
+        base = before[1:] if before[:1] in ("ו", "ה") else before
+        if (
+            index - 1 in taken
+            or not before
+            or any(c.isdigit() for c in before)
+            or "\u0000" in marks[index - 1]
+            or before in _NOT_A_NUMBER
+            or base in _NOT_A_NUMBER
+            or not re.fullmatch(r"[א-ת]+", before)
+        ):
+            continue
+        unknown = unknown or before
+    return found, unknown
+
+
+def number_keys(text: str) -> frozenset[str]:
+    """Every number key of the text, judged or not (for an allow-list)."""
+    return frozenset(k for n in _numbers_in(text)[0] for k in n.keys)
+
+
+def row_of(
+    alias: str,
+    cls: RowClass,
+    after: Mapping[str, Any] | None,
+    before: Mapping[str, Any] | None = None,
+    *,
+    named: bool = False,
+) -> Row:
+    """A row of this turn for `grounded`: the numbers of every value of the entry as the
+    change left it and as it was before ("90 ₪ במקום 80": the 80 is the row's). `named`:
+    the row also carries the words of its entry (`entry_words`), so a claim naming
+    another entry can be told from one naming this; without it the row names nothing and
+    no name is judged against it."""
+    keys: set[str] = set()
+    for entry in (after, before):
+        keys |= _values_keys(entry)
+    words = entry_words(after, before) if named else None
+    return Row(alias, cls, frozenset(keys), words)
+
+
+# --- the words of an entry -----------------------------------------------------------
+
+_WORD = re.compile(r"[^\W\d_]{2,}")
+# A one- or two-letter prefix of a Hebrew word: "ו", "ב", "ל", "ה", "כ", "מ", "ש" and
+# their pairs ("וב", "שה", "כש", "מה"...).
+_PREFIX_LETTERS = "ובהלמכש"
+# The days, as a reply says them. DRAFT Hebrew (O4). A day that is also an ordinary word
+# ("שני", "ראשון", "שלישי", "רביעי": second, first, third, fourth) counts only after
+# "יום".
+_DAY_WORDS: tuple[tuple[str, ...], ...] = (
+    ("יום", "ראשון"),
+    ("יום", "שני"),
+    ("יום", "שלישי"),
+    ("יום", "רביעי"),
+    ("חמישי",),
+    ("שישי",),
+    ("שבת",),
+)
+_TEXT_VALUE_MAX = 80
+
+
+def words_of(text: str) -> list[str]:
+    """The words of a text: letters only, two or more, each as written."""
+    return _WORD.findall(normal(text))
+
+
+def _is_word(token: str, word: str) -> bool:
+    """`token` is `word`, or `word` with a Hebrew prefix of one or two letters."""
+    if token == word:
+        return True
+    for size in (1, 2):
+        if (
+            len(token) == len(word) + size
+            and token.endswith(word)
+            and all(c in _PREFIX_LETTERS for c in token[:size])
+        ):
+            return True
+    return False
+
+
+def entry_words(*entries: Mapping[str, Any] | None) -> frozenset[str]:
+    """The words an entry is called by: the day of an hours entry, and every text of
+    its values that is short enough to be a name (a long statement is not one)."""
+    found: set[str] = set()
+    for entry in entries:
+        if entry is None:
+            continue
+        weekday = entry.get("weekday")
+        if (
+            isinstance(weekday, int)
+            and not isinstance(weekday, bool)
+            and 0 <= weekday < len(_DAY_WORDS)
+        ):
+            found.update(_DAY_WORDS[weekday])
+        found.update(_text_words(entry))
+    return frozenset(found)
+
+
+def _text_words(value: Any) -> set[str]:
+    if isinstance(value, Mapping):
+        return {
+            w
+            for key, item in value.items()
+            if key not in _NOT_A_NUMBER_KEY
+            for w in _text_words(item)
+        }
+    if isinstance(value, list | tuple):
+        return {w for item in value for w in _text_words(item)}
+    if isinstance(value, str) and not _ISO_OR_UUID.match(value.strip()):
+        return set(words_of(value)) if len(value) <= _TEXT_VALUE_MAX else set()
+    return set()
+
+
+def _values_keys(value: Any) -> set[str]:
+    if isinstance(value, Mapping):
+        return {
+            k
+            for key, item in value.items()
+            if key not in _NOT_A_NUMBER_KEY
+            for k in _values_keys(item)
+        }
+    if isinstance(value, bool) or value is None:
+        return set()
+    if isinstance(value, (list, tuple)):
+        return {k for item in value for k in _values_keys(item)}
+    text = str(value)
+    if _ISO_OR_UUID.match(text.strip()):
+        return set()
+    return set(number_keys(text))
+
+
+# --- links ---------------------------------------------------------------------------
+
+_MARKDOWN_LINK = re.compile(r"\[(?P<label>[^\]]*)\]\((?P<url>[^)\s]+)[^)]*\)")
+_URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>()\"'\]]+")
+_EMAIL = re.compile(
+    r"[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+)
+_HANDLE = re.compile(r"(?<![\w@])@[A-Za-z0-9_.]{2,}")
+# A domain's labels are letters of any script (a Hebrew name with a hyphen is a real
+# address); its top-level domain is ASCII letters or one of the Hebrew-script ones, a
+# closed list (an open one reads "ביטול.תודה", a sentence with no space, as a link).
+_HEBREW_TLDS = ("ישראל", "קום", "שוק")
+_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
+_DOMAIN = re.compile(
+    rf"(?i)(?<![\w@.])(?:{_LABEL}\.)+(?:[a-z]{{2,24}}|{'|'.join(_HEBREW_TLDS)})"
+    r"(?:/[^\s<>()\"']*)?(?![\w-])"
+)
+# What an address may be written with to get past a pattern: fullwidth letters and dots,
+# an ideographic or halfwidth full stop, zero-width and other format characters.
+_DOTS = str.maketrans("\u3002\uff61\u2024\ufe52\uff0e", ".....")
+_PREFIX_HYPHEN = re.compile(r"^[ובהלמכש]{1,2}-(?=.)")
+
+
+def fold_links(text: str) -> str:
+    """The text as the link guard reads it: NFKC (fullwidth letters, digits and dots
+    become ASCII), the ideographic and halfwidth full stops a dot, every format
+    character (`Cf`: zero-width space, soft hyphen, RLM) taken out. Detection and the
+    mask run on this form, never on the raw text, so an address written with a lookalike
+    dot is the address."""
+    folded = unicodedata.normalize("NFKC", text).translate(_DOTS)
+    return "".join(c for c in folded if unicodedata.category(c) != "Cf")
+
+
+def _link_key(raw: str) -> str:
+    key = raw.strip().lower()
+    key = re.sub(r"^mailto:", "", key)
+    key = re.sub(r"^https?://", "", key)
+    key = re.sub(r"^www\.", "", key)
+    key = key.rstrip("/.,;:!?)")
+    # "ב-תורים-דנה.ישראל" is the address with the Hebrew prefix of a word before it.
+    return _PREFIX_HYPHEN.sub("", key)
+
+
+def links_in(text: str) -> tuple[list[str], str]:
+    """The links of the text as comparable keys (markdown link targets, URLs, e-mail
+    addresses, `@` handles, bare domains and `wa.me/...`), and the text, folded
+    (`fold_links`), with each one blanked out, so a number inside a link is not read as
+    a number."""
+    keys: list[str] = []
+    rest = fold_links(text)
+
+    def markdown(m: re.Match[str]) -> str:
+        keys.append(_link_key(m["url"]))
+        return f" {m['label']} "
+
+    def bare(m: re.Match[str]) -> str:
+        keys.append(_link_key(m[0]))
+        return " "
+
+    rest = _MARKDOWN_LINK.sub(markdown, rest)
+    for pattern in (_URL, _EMAIL, _HANDLE, _DOMAIN):
+        rest = pattern.sub(bare, rest)
+    return keys, rest
+
+
+def given_links(*texts: str) -> frozenset[str]:
+    return frozenset(k for t in texts for k in links_in(t)[0])
+
+
+def mask_links(text: str, mark: str) -> str:
+    """The text with each link `links_in` finds (a markdown link as a whole, a URL, an
+    e-mail address, a handle, a bare domain) replaced by `mark`: what a page's quote is
+    shown as to the model, so a link a page planted never reaches a reply."""
+    masked = _MARKDOWN_LINK.sub(lambda m: f" {mark} ", fold_links(text))
+    for pattern in (_URL, _EMAIL, _HANDLE, _DOMAIN):
+        masked = pattern.sub(f" {mark} ", masked)
+    return " ".join(masked.split())
+
+
+# --- the guard -----------------------------------------------------------------------
+
+
+def _clause_before(sentence: str, end: int) -> list[str]:
+    return _CLAUSE_BREAK.split(sentence[:end])[-1].split()
+
+
+def _negated(sentence: str, start: int) -> bool:
+    near = _clause_before(sentence, start)[-NEGATION_REACH:]
+    return any(w.lstrip("ו") in _NEGATORS for w in near)
+
+
+def _sentences(text: str) -> list[tuple[str, str]]:
+    """(sentence, its terminator) of each, one line at a time; a full stop inside a
+    number or a domain ends nothing."""
+    out: list[tuple[str, str]] = []
+    for line in text.replace("\r", "").split("\n"):
+        for m in re.finditer(r"(.+?)(?:([.!?؟]+)(?=\s|$)|$)", line.strip()):
+            body = normal(m[1])
+            if body:
+                out.append((body, m[2] or ""))
+    return out
+
+
+@dataclass(frozen=True)
+class _Claim:
+    cls: str  # "never" for the words that are never allowed
+    word: str
+    start: int
+
+
+# "נקבע" and "הוגדר" also say WHERE a thing is set ("נקבע במסך ההגדרות שלה"), which
+# claims nothing was recorded. Only that use is let through: the word followed by the
+# place of a setting, with at most one word between ("נקבע בנפרד, במסך ההגדרות").
+# "הוגדר במערכת" and the like stay claims.
+_SETTING_PLACE = re.compile(
+    r"(?:[\s,]+[^\s,.?!]+)?[\s,]+ב(?:מסך|הגדרות|עמוד|דף|לשונית)"
+)
+_WHERE_SET = frozenset(
+    ["נקבע", "נקבעה", "נקבעו", "הוגדר", "הוגדרה", "הוגדרו"],
+)
+
+
+def _claim_hits(sentence: str, ends: str) -> list[_Claim]:
+    """The un-negated claim words of the sentence, where each stands. A stative word, a
+    negated word and a passive word inside a question claim nothing."""
+    hits: list[_Claim] = []
+    for m in _CLAIM_WORD.finditer(sentence):
+        word = m["word"]
+        if word in _STATIVE or _negated(sentence, m.start()):
+            continue
+        if word in _WHERE_SET and _SETTING_PLACE.match(sentence, m.end()):
+            continue
+        if word in _FIRST_PERSON_CLASS:
+            cls = _FIRST_PERSON_CLASS[word]
+        else:
+            clause_start = _CLAUSE_START.search(sentence, 0, m.start()) is not None
+            if not clause_start and ends.startswith(("?", "؟")):
+                continue
+            cls = _PASSIVE_CLASS[word]
+        hits.append(_Claim(cls, word, m.start()))
+    return hits
+
+
+# --- which entry a claim names -------------------------------------------------------
+
+_SOFT_BREAK = re.compile(r"[,;،]")
+
+
+def _claim_clause(sentence: str, start: int) -> str:
+    """The clause a claim word stands in. A clause that is only the claim ("שבת סגור,
+    נרשם.") takes the one before it: what was recorded is said there."""
+    spans: list[tuple[int, int]] = []
+    low = 0
+    for m in _SOFT_BREAK.finditer(sentence):
+        spans.append((low, m.start()))
+        low = m.end()
+    spans.append((low, len(sentence)))
+    at = next(i for i, (a, b) in enumerate(spans) if a <= start <= b)
+    first = at - 1 if at > 0 and len(words_of(sentence[slice(*spans[at])])) <= 2 else at
+    return " ".join(sentence[slice(*spans[i])] for i in range(first, at + 1))
+
+
+def _names(tokens: Sequence[str], phrase: Sequence[str]) -> bool:
+    for i in range(len(tokens) - len(phrase) + 1):
+        if all(_is_word(tokens[i + j], w) for j, w in enumerate(phrase)):
+            return True
+    return False
+
+
+def _other_entry(clause: str, rows: Sequence[Row], others: Sequence[str]) -> str | None:
+    """A known entry the clause names that none of this turn's rows is about: the
+    phrase, else None. Only entries code knows (`others`: the Brain's, the waiting
+    suggestions'; the days) can be told: an invented name is not found. A phrase whose
+    every word is a row's is the row's own entry."""
+    if any(row.words is None for row in rows):
+        return None
+    mine: set[str] = set()
+    for row in rows:
+        mine |= row.words or frozenset()
+    tokens = words_of(clause)
+    phrases = [tuple(words_of(o)) for o in others] + list(_DAY_WORDS)
+    for phrase in phrases:
+        if phrase and not all(w in mine for w in phrase) and _names(tokens, phrase):
+            return " ".join(phrase)
+    return None
+
+
+def grounded(
+    text: str,
+    *,
+    rows: Sequence[Row],
+    brain: str,
+    message: str,
+    earlier: Sequence[Row] = (),
+    window: Sequence[str] = (),
+    waiting: Sequence[str] = (),
+    code_lines: Sequence[str] = (),
+    others: Sequence[str] = (),
+    hedged: Collection[str] = (),
+) -> Refusal | None:
+    """None when every sentence of the reply is true by code's reading; else why not
+    (§4.2). `rows`: this turn's, read from the database. `brain`: the render the model
+    saw. `message`: the owner's message of this turn. `earlier`: rows of earlier turns
+    (a harness that reads the Brain after several turns): their numbers are on the
+    allow-list, they are never a claim's rows. `window`: the owner's messages of
+    the recent turns (links only: their numbers are never allowed, a hedged "נראה לי
+    500" is not the Brain's price). `waiting`: values of waiting suggestions, which a
+    sentence naming its source may repeat. `code_lines`: the code's own line of a
+    confirmation. `others`: the names of the entries that exist elsewhere (the Brain's,
+    the waiting suggestions'): a claim that names one of them and no row of this turn
+    is about it is refused, as is one that names a day no row is about. `hedged`: the
+    numbers of the facts `plan` dropped as unsure in this very message: the message's
+    own numbers are on the allow-list except these ("פן נראה לי 90, אבדוק" does not
+    make 90 something the reply may say is recorded)."""
+    linked = given_links(brain, message, *window)
+    keys_of_links, stripped = links_in(text)
+    if any(k not in linked for k in keys_of_links):
+        return Refusal("link_not_given", "a link nobody gave")
+    allowed = set(number_keys(brain)) | (set(number_keys(message)) - set(hedged))
+    allowed |= {k for line in code_lines for k in number_keys(line)}
+    allowed |= {k for row in (*rows, *earlier) for k in row.keys}
+    waiting_keys = {k for value in waiting for k in number_keys(value)}
+    by_class: dict[str, list[Row]] = {}
+    for row in rows:
+        by_class.setdefault(row.cls, []).append(row)
+    for sentence, ends in _sentences(stripped):
+        hits = _claim_hits(sentence, ends)
+        claims = [h.cls for h in hits if h.cls != "never"]
+        never = [h.word for h in hits if h.cls == "never"]
+        if never:
+            return Refusal("ungrounded", f"never allowed: {never[0]}")
+        for cls in claims:
+            if cls not in by_class:
+                return Refusal("ungrounded", f"a {cls} claim with no {cls} row")
+        for hit in hits:
+            other = _other_entry(_claim_clause(sentence, hit.start), rows, others)
+            if other is not None:
+                return Refusal("ungrounded", f"names an entry not recorded: {other}")
+        numbers, unknown = _numbers_in(sentence)
+        if unknown is not None:
+            return Refusal("ungrounded", f"a word that is not a number: {unknown}")
+        judged = [n for n in numbers if n.judged]
+        if claims:
+            ok = {k for cls in set(claims) for r in by_class[cls] for k in r.keys}
+            ok |= {f"n:{len(by_class[cls])}" for cls in set(claims)}
+            ok |= {f"n:{len(rows)}"}
+        else:
+            ok = set(allowed)
+            if any(w in sentence for w in SOURCE_WORDS):
+                ok |= waiting_keys
+        for number in judged:
+            if not number.keys & ok:
+                return Refusal(
+                    "ungrounded", f"a number that is not given: {sorted(number.keys)}"
+                )
+    return None

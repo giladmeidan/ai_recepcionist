@@ -19,8 +19,9 @@ from aibos_api.modules.brain.catalog import (
     render_schema,
     salon_catalog,
     text_key_problems,
+    v2_gaps,
 )
-from aibos_api.modules.brain.models import PolicyTopic
+from aibos_api.modules.brain.models import EntryKind, PolicyTopic
 from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -462,3 +463,70 @@ def test_the_panel_of_a_requirement_is_found_by_its_id() -> None:
     assert found is not None and found.kind == PanelKind.CHOICE_DETAIL
     assert catalog.panel_of("location.city") is None
     assert catalog.panel_of("nothing.here") is None
+
+
+# --- the fields of the v2 setup agent (T233 step 2) -----------------------------------
+
+
+def test_the_salon_template_is_whole_for_the_v2_agent() -> None:
+    catalog = salon_catalog()
+    assert v2_gaps(catalog) == []
+    assert catalog.discovery is not None
+    assert catalog.discovery.business_noun == "a hair and beauty salon"
+    assert set(catalog.discovery.guidance) == {g.id for g in catalog.groups}
+
+
+def test_the_topics_and_the_kind_groups_are_the_ones_v1_keeps_in_code() -> None:
+    """The v2 path reads the template; v1 still reads `TOPICS` and `GROUP_OF`. Until v1
+    goes (V6) the two must say the same, so the v2 prompts are v1's words."""
+    from aibos_api.modules.onboarding.interview import GROUP_OF
+    from aibos_api.modules.onboarding.prompts import TOPICS
+
+    catalog = salon_catalog()
+    assert {r.id: r.topic for r in catalog.requirements} == TOPICS
+    assert {k.value: g for k, g in catalog.kind_group.items()} == {
+        k.value: g for k, g in GROUP_OF.items()
+    }
+    assert catalog.topic_of("hours.friday") == TOPICS["hours.friday"]
+    assert catalog.group_of_kind(EntryKind.FAQ) == "policies"
+
+
+def test_a_template_with_no_discovery_block_is_not_whole_for_v2() -> None:
+    data = raw()
+    del data["discovery"]
+    del data["kind_group"]
+    for r in data["requirements"]:
+        del r["topic"]
+    gaps = v2_gaps(Catalog.model_validate(data))
+    assert gaps[:2] == ["discovery", "kind_group"]
+    assert 'topic of "location.city"' in gaps
+    assert 'topic of "preferences.tone"' not in gaps  # settings: never asked
+
+
+def test_a_topic_on_some_requirements_and_not_all_is_refused_naming_the_id() -> None:
+    data = raw()
+    del requirement(data, "hours.friday")["topic"]
+    message = refused(data)
+    assert "hours.friday" in message and "no topic" in message
+
+
+@pytest.mark.parametrize("topic", ["a\nb", "<b>x</b>", "x", "y" * 201])
+def test_a_topic_is_one_short_line_with_no_markup(topic: str) -> None:
+    data = raw()
+    requirement(data, "hours.friday")["topic"] = topic
+    assert "hours.friday" in refused(data)
+
+
+def test_kind_group_must_name_known_groups_and_every_kind_an_owner_can_state() -> None:
+    data = raw()
+    data["kind_group"]["service"] = "nowhere"
+    assert "unknown group" in refused(data)
+    data = raw()
+    del data["kind_group"]["faq"]
+    assert "no group for faq" in refused(data)
+
+
+def test_a_guidance_line_for_an_unknown_group_is_refused() -> None:
+    data = raw()
+    data["discovery"]["guidance"]["nowhere"] = "a line"
+    assert "guidance for unknown group" in refused(data)

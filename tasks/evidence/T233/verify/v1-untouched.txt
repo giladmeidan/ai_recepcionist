@@ -1,0 +1,16 @@
+$ git diff origin/main --numstat -- prompts.py said.py interview.py
+8	0	apps/api/src/aibos_api/modules/onboarding/interview.py
+346	3	apps/api/src/aibos_api/modules/onboarding/prompts.py
+780	6	apps/api/src/aibos_api/modules/onboarding/said.py
+$ removed lines in prompts.py (v1 text)
+-from aibos_api.modules.brain.catalog import PanelKind, salon_catalog
+-def panel_note(requirement_id: str) -> str:
+-    spec = salon_catalog().panel_of(requirement_id)
+$ git diff origin/main --stat -- apps/web | tail
+ apps/web/src/components/setup-screen.tsx | 22 +++++++++++--
+ apps/web/src/setup/state.test.ts         | 25 +++++++++++++++
+ apps/web/src/setup/view.test.ts          | 54 ++++++++++++++++++++++++++++++++
+ apps/web/src/setup/view.ts               | 41 +++++++++++++++++++++---
+ 4 files changed, 135 insertions(+), 7 deletions(-)
+$ SETUP_AGENT_V2 default
+130:    setup_agent_v2: bool = False

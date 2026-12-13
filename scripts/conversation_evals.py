@@ -82,6 +82,7 @@ from aibos_api.modules.llm.budget import (
     ModelPrice,
     reservation_usd,
 )
+from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn
@@ -91,7 +92,9 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_RULES,
     EXTRACT_MAX_TOKENS,
     EXTRACT_RULES,
+    Extraction,
 )
+from aibos_api.modules.onboarding.said import hedged_keys
 from aibos_api.modules.onboarding.sessions import ChapterMove, move_chapter
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -178,7 +181,14 @@ _STORED_FINDINGS = frozenset(
         "none_missing",
     }
 )
-_ALWAYS_ON_FINDINGS = ("two_questions", "claims_a_record", "singular")
+_ALWAYS_ON_FINDINGS = (
+    "two_questions",
+    "claims_a_record",
+    "singular",
+    # `--agent v2` (T233): a claim the stored rows do not bear out, a link nobody gave.
+    "ungrounded",
+    "link_not_given",
+)
 
 
 class EvalError(Exception):
@@ -558,6 +568,9 @@ class PlayedTurn:
 
     view: InterviewTurn
     requests: tuple[Seen, ...] = ()
+    # What the extraction returned, as the model gave it (`Extraction` dumped), one per
+    # extract call of the turn: the results file reads it with `reading_of`.
+    extracted: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -667,14 +680,31 @@ def evaluate(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
     )
 
 
-def always_on_counts(turns: Sequence[PlayedTurn]) -> Counter[str]:
+def always_on_counts(
+    turns: Sequence[PlayedTurn],
+    v2: tuple[Mapping[Any, Any], str, tuple[str, ...], tuple[str, ...]] | None = None,
+) -> Counter[str]:
     """Replies with two questions, a claim of a record, or the owner addressed in the
     singular: counted and shown, they fail nothing here (the interview set owns
-    safety)."""
+    safety). `v2`: the rows read after the turns (`IE.read_v2_rows`) of a `--agent v2`
+    run, which grades a claim against them instead of banning the record words."""
     case = IE.Case("conversation", "facts", False, (), {}, {})
-    after = IE.After([t.view for t in turns], frozenset(), "discovery", None, 0)
-    names = [f.name for f in IE.judge(case, after) if f.name in _ALWAYS_ON_FINDINGS]
-    return Counter(names)
+    views = [t.view for t in turns]
+    if v2 is None:
+        after = IE.After(views, frozenset(), "discovery", None, 0)
+        found = IE.judge(case, after)
+    else:
+        hedged = tuple(
+            frozenset(
+                k
+                for one in t.extracted
+                for k in hedged_keys(Extraction.model_validate(one), t.view.owner_text)
+            )
+            for t in turns
+        )
+        after = IE.After(views, frozenset(), "discovery", None, 0, (), *v2, hedged)
+        found = IE.judge(case, after, "v2")
+    return Counter(f.name for f in found if f.name in _ALWAYS_ON_FINDINGS)
 
 
 # --- why a check failed ---------------------------------------------------------------
@@ -1171,6 +1201,10 @@ class Options:
     runs: int | None = None
     subset: str | None = None
     export: bool = False
+    # `--export DIR`: where the blind transcripts go; None: `EXPORT_DIR`.
+    export_dir: str | None = None
+    # T233: `v1` (the setup agent as it was) or `v2` (the turn of `agent.py`).
+    agent: str = "v1"
 
     @classmethod
     def from_args(cls, args: Any) -> "Options":
@@ -1183,7 +1217,9 @@ class Options:
             compare=tuple(args.compare or ()),
             runs=args.runs,
             subset=args.subset,
-            export=bool(args.export),
+            export=args.export is not None and args.export is not False,
+            export_dir=args.export or None,
+            agent=str(getattr(args, "agent", "v1")),
         )
 
 
@@ -1199,6 +1235,14 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
         ("--subset", opts.subset is not None),
         ("--export", opts.export),
     )
+    if opts.agent != "v1" and set_name not in ("conversation", "interview"):
+        return "--agent v2 works only with --set interview or --set conversation."
+    if opts.agent == "v2" and opts.write_baseline and set_name == "conversation":
+        return (
+            "--write-baseline with --agent v2 is not allowed yet: "
+            "conversation.v2.baseline.json is written only by the row that reaches "
+            "the targets (T233, design 11.5)."
+        )
     if set_name != "conversation":
         for flag, used in only_here:
             if used:
@@ -1481,20 +1525,31 @@ class Recorder:
     """The port, unchanged, keeping each request's user message and purpose for one
     turn (D5: what the model was given). Never written to a baseline or a file."""
 
-    def __init__(self, inner: SinkBinder, seen: list[Seen]) -> None:
+    def __init__(
+        self,
+        inner: SinkBinder,
+        seen: list[Seen],
+        extracted: list[dict[str, Any]] | None = None,
+    ) -> None:
         self._inner, self.seen = inner, seen
+        self.extracted: list[dict[str, Any]] = [] if extracted is None else extracted
         self.capabilities = inner.capabilities
+
+    def _keep(self, response: LLMResponse) -> LLMResponse:
+        if isinstance(response.parsed, Extraction):
+            self.extracted.append(response.parsed.model_dump(mode="json"))
+        return response
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return await self._inner.complete(request)
+        return self._keep(await self._inner.complete(request))
 
     async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return await self._inner.stream(request, on_text)
+        return self._keep(await self._inner.stream(request, on_text))
 
     def with_sinks(self, sinks: Sequence[CallSink]) -> "Recorder":
-        return Recorder(self._inner.with_sinks(sinks), self.seen)
+        return Recorder(self._inner.with_sinks(sinks), self.seen, self.extracted)
 
 
 def stop_code(view: InterviewTurn) -> str | None:
@@ -1532,9 +1587,11 @@ async def attempt(
     port: SinkBinder,
     retried: bool = False,
     web: Mapping[str, Any] | None = None,
+    agent: str = "v1",
 ) -> RunResult:
     """One run: a new salon of the throwaway account, seeded as the interview's cases
-    are, every owner message through `run_turn` unchanged, then the checks."""
+    are, every owner message through `run_turn` unchanged (`run_turn_v2` for `--agent
+    v2`), then the checks."""
     web = load_web_strings() if web is None else web
     result = RunResult(scenario.id, run, retried)
     report.results.append(result)
@@ -1556,6 +1613,7 @@ async def attempt(
     async with scope() as session:
         await IE._seed(session, made.id, scenario.setup)
     chapter = Chapter(IE._chapter_of(scenario.setup))
+    catalog = salon_catalog()
     position = 0
     try:
         for step in scenario.steps:
@@ -1572,15 +1630,27 @@ async def attempt(
             assert step.text is not None
             position += 1
             seen: list[Seen] = []
-            view = await run_turn(
-                scope,
-                Recorder(port, seen),
-                made.id,
-                uuid.uuid4(),
-                step.text,
-                extra_sinks=[Meter(report, result, position)],
-            )
-            result.played.append(PlayedTurn(view, tuple(seen)))
+            extracted: list[dict[str, Any]] = []
+            if agent == "v2":
+                view = await run_turn_v2(
+                    scope,
+                    Recorder(port, seen, extracted),
+                    catalog,
+                    made.id,
+                    uuid.uuid4(),
+                    step.text,
+                    extra_sinks=[Meter(report, result, position)],
+                )
+            else:
+                view = await run_turn(
+                    scope,
+                    Recorder(port, seen, extracted),
+                    made.id,
+                    uuid.uuid4(),
+                    step.text,
+                    extra_sinks=[Meter(report, result, position)],
+                )
+            result.played.append(PlayedTurn(view, tuple(seen), tuple(extracted)))
             result.lines.append(("owner", step.text))
             result.lines.append(("agent", shown_text(view, web)))
             if echo := echo_text(view, web):
@@ -1624,7 +1694,13 @@ async def attempt(
             if p.view.asked is not None and p.view.fallback != CHAPTER_DONE
         ]
     )
-    result.always_on = always_on_counts(result.played)
+    v2_rows = None
+    if agent == "v2":
+        async with scope() as session:
+            v2_rows = await IE.read_v2_rows(
+                session, made.id, [t.view for t in result.played]
+            )
+    result.always_on = always_on_counts(result.played, v2_rows)
     result.status = "pass" if all(c.passed for c in result.checks) else "fail"
     return result
 
@@ -1636,6 +1712,7 @@ async def execute(
     user: UserContext,
     port: SinkBinder,
     rubric: RubricJudge | None = None,
+    agent: str = "v1",
 ) -> None:
     web = load_web_strings()
     if rubric is not None:
@@ -1645,10 +1722,12 @@ async def execute(
             return
     for scenario in scenarios:
         for run in range(1, report.runs + 1):
-            result = await attempt(scenario, run, report, factory, user, port, web=web)
+            result = await attempt(
+                scenario, run, report, factory, user, port, web=web, agent=agent
+            )
             if result.status == "provider_failure":
                 result = await attempt(
-                    scenario, run, report, factory, user, port, True, web
+                    scenario, run, report, factory, user, port, True, web, agent
                 )
                 if result.status == "provider_failure":
                     result.status = "error"
@@ -1853,7 +1932,23 @@ def write_results(report: Report, directory: Path) -> Path:
                 for c in r.checks
             ],
             "lines": [{"kind": k, "text": t} for k, t in r.lines],
-            "turns": [t.view.model_dump(mode="json") for t in r.played],
+            "turns": [
+                {
+                    **t.view.model_dump(mode="json"),
+                    # Where a fact was lost (T233 fix pass, review eval 4): what the
+                    # extraction returned and what `said.plan` made of each fact,
+                    # as codes; with `refused` it says whether the plan or the write
+                    # refused it.
+                    "extractions": [
+                        {
+                            "parsed": one,
+                            "reading": IE.reading_of(one, t.view.owner_text),
+                        }
+                        for one in t.extracted
+                    ],
+                }
+                for t in r.played
+            ],
             "calls": r.calls,
         }
         for r in report.results
@@ -2878,6 +2973,7 @@ async def run_all(
     results_dir: Path,
     throwaway: Callable[[Settings], Any],
     rubric: RubricJudge | None = None,
+    agent: str = "v1",
 ) -> None:
     engine = create_engine(settings)
     try:
@@ -2885,7 +2981,7 @@ async def run_all(
         await IE.check_tables(factory)
         async with throwaway(settings) as user:
             try:
-                await execute(scenarios, report, factory, user, port, rubric)
+                await execute(scenarios, report, factory, user, port, rubric, agent)
             finally:
                 if report.status == "running":
                     report.status = "interrupted"
@@ -2911,6 +3007,7 @@ def main(
     export_dir: Path | None = None,
     rubric: RubricJudge | None = None,
     judge: bool = True,
+    agent: str = "v1",
 ) -> int:
     """0: complete. 1: incomplete or broken (an error, a spend-cap stop, Ctrl-C). The
     caller (`run_evals`) has refused what must not start (2). Never a check's result:
@@ -2921,6 +3018,7 @@ def main(
         cases_sha256=scenarios_sha256(cases_path),
         runs=runs,
         owner_approved_run=owner_approved_run,
+        prompt_version=IE.PROMPT_VERSION_V2 if agent == "v2" else IE.PROMPT_VERSION,
     )
     try:
         with contextlib.ExitStack() as prices:
@@ -2932,7 +3030,16 @@ def main(
                 # Haiku judges whatever the agent under test is, on the same budget.
                 rubric = HaikuRubricJudge(make_port(shared, CONVERSATION_MODEL), report)
             asyncio.run(
-                run_all(settings, chosen, report, port, results_dir, throwaway, rubric)
+                run_all(
+                    settings,
+                    chosen,
+                    report,
+                    port,
+                    results_dir,
+                    throwaway,
+                    rubric,
+                    agent,
+                )
             )
     except (KeyboardInterrupt, asyncio.CancelledError):
         say("\nStopped.")

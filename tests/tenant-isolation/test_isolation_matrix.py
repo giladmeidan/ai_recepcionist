@@ -995,6 +995,9 @@ NOT_PER_TABLE = {
     "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
     "test_b_pressing_with_a_description_gets_a_random_ids_404",
     "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
+    "test_the_setup_agent_prompt_of_b_holds_nothing_of_a",
+    "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
+    "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
@@ -2237,3 +2240,206 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
         "select business_id::text from public.onboarding_messages "
         f"where message_key = '{key_a}' order by 1"
     ) == sorted([str(business_a), str(business_b)])
+
+
+# --- the setup agent v2 (T233 step 7, design 8.5) -------------------------------------
+#
+# The same interview route with `SETUP_AGENT_V2` on: a turn reads the recent turns, the
+# waiting suggestions and the Brain of ITS business, and the scripted model records
+# every request, so "nothing of A's reached B's prompt" is a search of the requests.
+
+V2_EXTRACT = json.dumps({"facts": [], "nones": []})
+V2_REPLY = json.dumps(
+    {"asks": "none", "acknowledges": [], "panel": None, "text": "בסדר גמור, ממשיכים."},
+    ensure_ascii=False,
+)
+
+
+@pytest.fixture
+async def http_with_v2_model(
+    target: Target, scripted: ScriptedLLM
+) -> AsyncIterator[httpx.AsyncClient]:
+    """`http_with_model`, with the setup agent's v2 path on."""
+    settings = target.settings.model_copy(update={"setup_agent_v2": True})
+    app = create_app(settings, llm=scripted)
+    engine = create_engine(settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await app.state.turn_runner.shutdown(0.1)
+        await engine.dispose()
+
+
+async def real_turn_v2(
+    http: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    who: AuthUser,
+    business: uuid.UUID,
+    text: str = "שלום",
+) -> list[str]:
+    """One v2 turn through the API (an extraction, then a reply that asks nothing):
+    everything the model was sent, system and user text of each request, in order."""
+    await begin_interview(http, who, business)
+    seen = len(scripted.requests)
+    scripted.add(scripted_reply(V2_EXTRACT))
+    scripted.add(scripted_reply(V2_REPLY))
+    sent = await http.post(
+        f"/v1/businesses/{business}{INTERVIEW}",
+        json={"message_key": str(uuid.uuid4()), "text": text},
+        headers=bearer(who),
+    )
+    assert sent.status_code == 200 and "event: done" in sent.text, sent.text
+    assert "event: failed" not in sent.text, sent.text
+    prompts = [
+        "\n".join([*(b.text for b in r.system), *(str(m.content) for m in r.messages)])
+        for r in scripted.requests[seen:]
+    ]
+    assert len(prompts) == 2, "a v2 turn is an extraction and a reply"
+    return prompts
+
+
+def mark_a_business(
+    target: Target, business: uuid.UUID, mark: str, *, with_a_page: bool = False
+) -> None:
+    """Words of the business's own in a Brain value, a waiting suggestion's quote and
+    (when asked) a source page: each holds `mark`, so a prompt that holds it read this
+    business's rows."""
+    fields = {"name": f"{mark}-suggested"}
+    key = match_key(EntryKind("service"), fields)
+    target.sql(
+        f"update public.services set name = '{mark}-brain' "
+        f"where business_id = '{business}'; "
+        "insert into public.proposals (business_id, kind, source, suggested, "
+        f"match_key, quote) values ('{business}', 'service', 'website', "
+        f"'{json.dumps(fields)}', '{key}', '{mark}-quote')"
+    )
+    if with_a_page:
+        source = uuid.uuid4()
+        target.sql(
+            "insert into public.knowledge_sources (business_id, id, kind, name, "
+            "file_type, size_bytes, sha256, pages, characters, status) values "
+            f"('{business}', '{source}', 'file', '{mark}-source.txt', 'txt', 1, "
+            "repeat('a', 64), 1, 20, 'done'); "
+            "insert into public.documents (business_id, source_id, position, "
+            f"page_number, text) values ('{business}', '{source}', 1, 1, "
+            f"'{mark}-page')"
+        )
+
+
+def marks_of(mark: str, *, with_a_page: bool = False) -> tuple[str, ...]:
+    """What `mark_a_business` and a turn's text put in a business's words."""
+    page = (f"{mark}-page",) if with_a_page else ()
+    own = (f"{mark}-brain", f"{mark}-quote", f"{mark}-suggested")
+    return (*own, *page, f"{mark}-turn")
+
+
+def holds(prompts: list[str], *marks: str) -> list[str]:
+    """The marks that any of the prompts holds."""
+    return [m for m in marks if any(m in p for p in prompts)]
+
+
+async def test_the_setup_agent_prompt_of_b_holds_nothing_of_a(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A's words are in a Brain value, a waiting suggestion's quote, a source page and
+    an earlier turn. Every request B's turn sends (the extraction and the reply) holds
+    none of them: the window, the open items and the Brain render are B's own. The
+    control: A's next turn holds the Brain value, the quote and its own earlier turn."""
+    tables_or_skip(target, registry_names, ONBOARDING + SOURCES)
+    http = http_with_v2_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    mark_a_business(target, business_a, "ZQXa", with_a_page=True)
+    mark_a_business(target, business_b, "ZQXb")
+    marks_of_a = marks_of("ZQXa", with_a_page=True)
+    await real_turn_v2(http, scripted, user_a, business_a, "ZQXa-turn שלום")
+    before = everything_of(target, registry_names, business_a)
+
+    in_b = await real_turn_v2(http, scripted, user_b, business_b, "ZQXb-turn שלום")
+    assert holds(in_b, *marks_of_a) == []
+    assert holds(in_b, *marks_of("ZQXb")) == list(marks_of("ZQXb"))
+    assert everything_of(target, registry_names, business_a) == before
+    # The control: A's own turn is told its own words (not the page: V1 reads none).
+    in_a = await real_turn_v2(http, scripted, user_a, business_a, "עוד משהו")
+    assert holds(in_a, *marks_of_a) == [m for m in marks_of_a if m != "ZQXa-page"]
+    assert holds(in_a, *marks_of("ZQXb")) == []
+
+
+async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation(  # noqa: E501
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """One user owns A and B (every row of one passes RLS for both): the window, the
+    open items and the Brain of a turn are the business named in its path, never the
+    user's. The user talks to A, then B, then A. V1's half: the window and the open
+    items (and the Brain render). The confirmation half (a "yes" sent to B with the
+    `after_turn` of A's reply is no confirmation) arrives with V3, which owns rule C."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user, _ = auth_users
+    business_a = seed_salon(target, user.id, "first")
+    business_b = seed_salon(target, user.id, "second")
+    mark_a_business(target, business_a, "ZQXa")
+    mark_a_business(target, business_b, "ZQXb")
+    ours, theirs = marks_of("ZQXa"), marks_of("ZQXb")
+    first = await real_turn_v2(http, scripted, user, business_a, "ZQXa-turn שלום")
+    a_after_first = everything_of(target, registry_names, business_a)
+    second = await real_turn_v2(http, scripted, user, business_b, "ZQXb-turn שלום")
+    b_after_first = everything_of(target, registry_names, business_b)
+    assert holds(first, *theirs) == []
+    assert holds(second, *ours) == [] and holds(second, *theirs) == list(theirs)
+    # The user's own session rows of A are untouched by B's turn.
+    assert everything_of(target, registry_names, business_a) == a_after_first
+    third = await real_turn_v2(http, scripted, user, business_a, "ושוב")
+    assert holds(third, *theirs) == [] and holds(third, *ours) == list(ours)
+    assert everything_of(target, registry_names, business_b) == b_after_first
+    # Each business's turns are its own: the window of the third holds the first turn
+    # of A only (B's "second" turn is turn 1 of B).
+    turns = target.sql(
+        "select business_id::text || ':' || turn from public.onboarding_messages "
+        f"where kind = 'owner_message' and business_id in ('{business_a}', "
+        f"'{business_b}') order by 1"
+    )
+    assert f"{business_a}:2" in turns and f"{business_b}:2" not in turns
+
+
+async def test_a_viewer_of_a_still_cannot_send_to_the_v2_interview(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A reader of the business is a member, so the membership shape alone would let
+    them in: the send is a 403 before a turn is claimed or a model is asked, with the
+    flag on as it is with it off."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    await real_turn_v2(http, scripted, user_a, business_a)
+    target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', 'viewer')"
+    )
+    calls, before = (
+        len(scripted.requests),
+        everything_of(target, registry_names, business_a),
+    )
+    refused = await interview_send(http, user_b, business_a, uuid.uuid4())
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
+    assert len(scripted.requests) == calls
+    assert everything_of(target, registry_names, business_a) == before
