@@ -179,6 +179,17 @@ class V2Done(Done):
     approved (`recorded.confirmations`). `interview.py` stays as it was."""
 
     confirmations: int = 0
+    # Code's sentence of an approval that COMMITTED (set by `_decide` after it did):
+    # whatever fails later in the turn, that sentence is the reply, because the Brain
+    # already holds the row and the owner must be told (review R1).
+    said: str | None = None
+
+    def interrupted_or_said(self, code: str) -> Ending:
+        """The ending of a turn that failed or was cut short: failed with `code`, unless
+        a yes was already approved, then replied with the sentence that says so."""
+        if self.said is not None:
+            return self.ending(body=self.said)
+        return self.ending(failure_code=code)
 
     def counts(self) -> InterviewRecorded:
         counted = super().counts()
@@ -256,10 +267,17 @@ async def _read(
     asked = None if no_question or question is None else question.requirement
     bare = is_bare_answer(turn.text)
     words_c = catalog.confirm
-    newest = next((r for r in reversed(rows) if r.kind == "reply" and r.body), None)
+    # An offer stands only as the NEWEST reply row (with text or without: a fallback
+    # turn's row has none) of the turn right before this one, one that asked nothing of
+    # its own and did not fall back: a model question that ends "לאשר?", or a hint after
+    # a failed reply, is not an offer, and a "yes" to it is an ordinary answer (S3, R4).
+    newest = replies[-1] if replies else None
     offered = (
         words_c is not None
         and newest is not None
+        and newest.turn == turn.turn - 1
+        and newest.asked is None
+        and newest.fallback is None
         and confirm.looks_like_offer(newest.body, words_c)
     )
     about = context.question_about(catalog, asked)
@@ -279,10 +297,7 @@ async def _read(
         tuple(r.asked for r in replies[-COOLDOWN_REPLIES:] if r.asked),
         tuple((r.turn, r.body) for r in replies[-OFFER_HISTORY:] if r.body),
         confirming=offered and confirm.is_yes(turn.text),
-        declined=offered
-        and confirm.is_no(turn.text)
-        and newest is not None
-        and newest.turn == turn.turn - 1,
+        declined=offered and confirm.is_no(turn.text),
     )
 
 
@@ -360,6 +375,7 @@ async def _decide(
         )
     if outcome is not None and outcome.approved is not None:
         done.confirmations = 1
+        done.said = outcome.sentence
     return outcome
 
 
@@ -651,13 +667,13 @@ async def finish_turn_v2(
             asking = await _asking(scope, catalog, turn, got, said, hedged, done, code)
     except asyncio.CancelledError:
         await asyncio.shield(
-            append_ending(scope, turn, done.ending(failure_code="interrupted"))
+            append_ending(scope, turn, done.interrupted_or_said("interrupted"))
         )
         raise
     except Exception as error:  # noqa: BLE001 - every failure becomes a code
         failed = failure_code(error)
         warn("interview turn failed", turn, error, failed)
-        return await append_ending(scope, turn, done.ending(failure_code=failed))
+        return await append_ending(scope, turn, done.interrupted_or_said(failed))
     sentence = None if code is None else code.sentence
     try:
         if not asking.candidates:
@@ -685,7 +701,7 @@ async def finish_turn_v2(
                 )
     except asyncio.CancelledError:
         await asyncio.shield(
-            append_ending(scope, turn, done.ending(failure_code="interrupted"))
+            append_ending(scope, turn, done.interrupted_or_said("interrupted"))
         )
         raise
     except Exception as error:  # noqa: BLE001 - the answer is in: fall back
@@ -703,13 +719,13 @@ async def finish_turn_v2(
         return await append_ending(scope, turn, ending)
     except asyncio.CancelledError:
         await asyncio.shield(
-            append_ending(scope, turn, done.ending(failure_code="interrupted"))
+            append_ending(scope, turn, done.interrupted_or_said("interrupted"))
         )
         raise
     except Exception as error:  # noqa: BLE001 - the reply could not be stored
         warn("interview reply could not be stored", turn, error, "internal_error")
         return await append_ending(
-            scope, turn, done.ending(failure_code="internal_error")
+            scope, turn, done.interrupted_or_said("internal_error")
         )
 
 

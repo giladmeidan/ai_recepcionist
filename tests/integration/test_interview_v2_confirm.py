@@ -72,7 +72,7 @@ def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 DB_PREFIX = "t235c_"
-LEAD = salon_catalog().confirm.lead_in  # code's, template data (S1)
+LEAD = salon_catalog().confirm.lead_in  # type: ignore[union-attr]  # S1: code's
 LINE = "פן: מחיר 130 ₪ (מהאתר). לאשר?"
 
 
@@ -284,6 +284,10 @@ def nothing_decided(rig: V2Rig) -> bool:
     )
 
 
+async def extract_calls(rig: V2Rig) -> int:
+    return len([r for r in rig.model.requests if r.purpose == "interview_extract"])
+
+
 async def not_applied_turn(rig: V2Rig, text: str = "כן", **kw: Any) -> InterviewTurn:
     turn = await rig.turn(text, replied(QUESTIONS[1]), **kw)
     assert (turn.state, turn.fallback) == ("replied", None), turn
@@ -485,7 +489,13 @@ async def test_a_yes_after_a_failed_turn_approves_nothing(rig: V2Rig) -> None:
     first = await offered(rig, website())
     failed = await rig.turn("עוד משהו", ProviderOverloaded("down"))
     assert failed.state == "failed"
-    await not_applied_turn(rig, after_turn=first.turn)
+    # the offer is no longer the reply of the turn right before this one (S3): the yes
+    # is an ordinary answer, read by the extract call, and decides nothing
+    calls = await extract_calls(rig)
+    turn = await rig.turn(
+        "כן", extracted(), replied(QUESTIONS[1]), after_turn=first.turn
+    )
+    assert await extract_calls(rig) == calls + 1 and turn.state == "replied"
     assert nothing_decided(rig)
 
 
@@ -754,3 +764,306 @@ async def test_a_refused_reply_after_a_yes_is_retried_and_keeps_code_sentence_fi
     assert heard.texts[0] == APPROVED and heard.texts[-1] == turn.reply
     assert all(t.startswith(APPROVED) for t in heard.texts)
     assert approvals(rig) == ["onboarding.confirmed"]
+
+
+# --- the fix pass (T235 review S3, R4, R5, R1, Q1, Q3, Q5, Q6, Q7) --------------------
+
+DEADLINE = 3.0  # a turn deadline the scripted calls always meet, even on a slow runner
+HINT_BREAKS = replied("מה הטלפון? ובאיזו עיר?", PHONE)  # two questions: refused
+
+
+async def test_a_yes_to_the_hint_after_a_fallback_is_an_ordinary_answer(
+    rig: V2Rig,
+) -> None:
+    """S3: the newest reply row is a fallback turn's (no text, a hint question). The
+    older offer behind it is not an offer any more: the yes answers the hint, the
+    extract call is made, and the owner is not told something changed."""
+    await offered(rig, website())
+    fell = await rig.turn("עוד משהו", extracted(), HINT_BREAKS)
+    assert (fell.reply, fell.fallback) == (None, "two_questions")
+    calls = await extract_calls(rig)
+    turn = await rig.turn("כן", extracted(), says("בסדר."), after_turn=fell.turn)
+    assert await extract_calls(rig) == calls + 1  # read as an ordinary answer
+    assert turn.reply == "בסדר." and NOT_APPLIED not in (turn.reply or "")
+    assert nothing_decided(rig)
+
+
+async def test_a_model_question_that_ends_with_the_ask_word_is_no_offer(
+    rig: V2Rig,
+) -> None:
+    """R4: the model's own question ends "לאשר?" and sets `asks`: the owner's yes
+    answers that question (extracted), and decides nothing."""
+    await wait_for(rig, website())
+    asking = await rig.turn("שלום", extracted(), replied("רוצים לאשר?", CITY))
+    assert (asking.asked, (asking.reply or "").endswith("לאשר?")) == (CITY, True)
+    calls = await extract_calls(rig)
+    turn = await rig.turn(
+        "כן", extracted(), replied(QUESTIONS[1]), after_turn=asking.turn
+    )
+    assert await extract_calls(rig) == calls + 1
+    assert NOT_APPLIED not in (turn.reply or "") and nothing_decided(rig)
+
+
+@pytest.mark.parametrize(
+    ("message", "facts"),
+    [
+        ("כן אבל", []),
+        (
+            "כן, ובשישי 9-16",
+            [
+                fact(
+                    "hours",
+                    "בשישי 9-16",
+                    weekday="friday",
+                    opens_at="9",
+                    closes_at="16",
+                )
+            ],
+        ),
+        (
+            "כן אבל גוונים 75",
+            [
+                fact(
+                    "service",
+                    "גוונים 75",
+                    name="גוונים",
+                    price_kind="fixed",
+                    price_amount="75",
+                )
+            ],
+        ),
+    ],
+)
+async def test_a_yes_inside_a_longer_message_is_read_as_a_message_and_decides_nothing(
+    rig: V2Rig, message: str, facts: list[dict[str, Any]]
+) -> None:
+    """Q1: only a message that is the whole yes decides (a mutation that accepted any
+    message starting with "כן" fails here)."""
+    first = await offered(rig, website())
+    calls = await extract_calls(rig)
+    turn = await rig.turn(
+        message, extracted(facts), replied(QUESTIONS[1]), after_turn=first.turn
+    )
+    assert await extract_calls(rig) == calls + 1
+    assert len(turn.changes) == len(facts)  # what it said is recorded as said
+    assert approvals(rig) == [] and "proposed|website|" in decided(rig)
+    assert not [d for d in decided(rig) if d.startswith("approved|website")]
+    assert NOT_APPLIED not in (turn.reply or "")
+
+
+async def test_an_approval_survives_a_later_failure_of_the_turn(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1: the approval committed, then `_asking` raised: the turn is `replied` with
+    code's sentence (the row is in the Brain and the owner is told), and a second yes
+    approves nothing and is not told that something changed."""
+    first = await offered(rig, website())
+    real = agent._asking
+
+    async def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the read failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(agent, "_asking", broken)
+        turn = await rig.turn("כן", after_turn=first.turn)
+    assert (turn.state, turn.reply, turn.failure_code) == ("replied", APPROVED, None)
+    assert approvals(rig) == ["onboarding.confirmed"]
+    assert agent._asking is real
+    again = await rig.turn("כן", says("בסדר."), after_turn=turn.turn)
+    assert again.state == "replied" and NOT_APPLIED not in (again.reply or "")
+    assert approvals(rig) == ["onboarding.confirmed"]
+    assert len(rig.salon.rows("services")) == 1
+
+
+async def test_an_approval_survives_the_deadline_passing_before_the_reply(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await offered(rig, website())
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(DEADLINE + 0.5)  # the slow part outlives the deadline
+
+    monkeypatch.setattr(agent, "_asking", slow)
+    turn = await rig.turn("כן", after_turn=first.turn, deadline_seconds=DEADLINE)
+    assert (turn.state, turn.reply, turn.failure_code) == ("replied", APPROVED, None)
+    assert approvals(rig) == ["onboarding.confirmed"]
+
+
+async def test_a_deadline_that_passes_before_the_decision_approves_nothing(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await offered(rig, website())
+    real = agent._extract
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(DEADLINE + 0.5)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(agent, "_extract", slow)
+    turn = await rig.turn("כן", after_turn=first.turn, deadline_seconds=DEADLINE)
+    assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
+    assert nothing_decided(rig)
+
+
+async def test_both_reply_attempts_refused_after_a_yes_leave_the_code_sentence_alone(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 0.0)
+    first = await offered(rig, website())
+    asked_before = len(reply_requests(rig))
+    turn = await rig.turn("כן", HINT_BREAKS, HINT_BREAKS, after_turn=first.turn)
+    assert (turn.state, turn.reply, turn.fallback) == ("replied", APPROVED, None)
+    assert len(reply_requests(rig)) == asked_before + 2  # the reply and its one retry
+    assert approvals(rig) == ["onboarding.confirmed"]
+
+
+async def test_a_near_name_made_between_the_read_and_the_lock_rolls_the_approval_back(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R5: the review screen's approval of a near name lands after `eligible` and
+    before `approve` holds the Brain's lock. `apply` looks again after `approve` and
+    rolls the savepoint back: nothing is approved, the owner is told."""
+    near = Suggestion(
+        kind="service",  # type: ignore[arg-type]
+        fields={"name": "תספורת גברים", "price_kind": "fixed", "price_amount": "70"},
+        source="website",  # type: ignore[arg-type]
+        source_name="dana-salon.example",
+        quote="תספורת גברים 70",
+    )
+    await wait_for(rig, near)
+    first = await rig.turn("שלום", extracted(), offering())
+    assert first.reply is not None and "תספורת גברים" in first.reply
+    real = review.approve
+
+    async def after_a_neighbour(*args: Any, **kwargs: Any) -> Any:
+        async with scope(rig.sessions, rig.salon.user.id) as other:
+            await owner.say_facts(
+                other,
+                rig.salon.id,
+                [
+                    SaidFact(
+                        EntryKind.SERVICE,
+                        {
+                            "name": "תספורת גבר",
+                            "price_kind": "fixed",
+                            "price_amount": "65",
+                        },
+                        "תספורת גבר 65",
+                    )
+                ],
+            )
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(confirm, "approve", after_a_neighbour)
+    await not_applied_turn(rig, after_turn=first.turn)
+    assert approvals(rig) == []
+    assert len(rig.salon.rows("services")) == 1  # only the owner's own entry
+    assert [d for d in decided(rig) if d.startswith("approved|website")] == []
+
+
+async def test_a_replacement_target_deleted_between_the_offer_and_the_yes(
+    rig: V2Rig,
+) -> None:
+    first = await replacement_offered(rig)
+    rig.salon.target.sql(
+        f"delete from public.services where business_id = '{rig.salon.id}'"
+    )
+    await not_applied_turn(rig, after_turn=first.turn)
+    assert approvals(rig) == []
+    assert rig.salon.rows("services") == []
+
+
+async def test_an_entry_of_the_same_name_added_elsewhere_between_offer_and_yes(
+    rig: V2Rig,
+) -> None:
+    first = await offered(rig, website())
+    async with scope(rig.sessions, rig.salon.user.id) as session:
+        await owner.say_facts(
+            session,
+            rig.salon.id,
+            [
+                SaidFact(
+                    EntryKind.SERVICE,
+                    {"name": "פן", "price_kind": "fixed", "price_amount": "99"},
+                    "פן 99",
+                )
+            ],
+        )
+    await not_applied_turn(rig, after_turn=first.turn)
+    assert approvals(rig) == []
+    (service,) = rig.salon.target.sql(
+        "select price_amount::text from public.services "
+        f"where business_id = '{rig.salon.id}'"
+    )
+    assert service == "99.00"  # the owner's own value, untouched
+
+
+async def test_a_refused_yes_then_the_same_after_turn_again_is_an_ordinary_turn(
+    rig: V2Rig,
+) -> None:
+    """Q6: a stale tab's yes is refused (its reply is the newest now); the same yes
+    with the original `after_turn` again approves nothing and is answered like any
+    other bare yes."""
+    first = await offered(rig, website())
+    refused = await not_applied_turn(rig, after_turn=first.turn + 5)
+    assert refused.asked == CITY
+    calls = await extract_calls(rig)
+    again = await rig.turn("כן", extracted(), says("בסדר."), after_turn=first.turn)
+    assert await extract_calls(rig) == calls + 1
+    assert again.reply == "בסדר." and nothing_decided(rig)
+
+
+async def test_two_yes_sends_at_once_approve_exactly_once(rig: V2Rig) -> None:
+    """Q3: one send wins the interview lock; the other cannot claim a turn while the
+    first runs (409) or, when it does, finds the offer gone."""
+    first = await offered(rig, website())
+    rig.model.add(replied(QUESTIONS[0]))
+    rig.model.add(replied(QUESTIONS[1]))
+    results = await asyncio.gather(
+        *(
+            run_turn_v2(
+                rig.scope(),
+                rig.model,
+                salon_catalog(),
+                rig.salon.id,
+                uuid.uuid4(),
+                "כן",
+                after_turn=first.turn,
+            )
+            for _ in range(2)
+        ),
+        return_exceptions=True,
+    )
+    assert approvals(rig) == ["onboarding.confirmed"]
+    assert len(rig.salon.rows("services")) == 1
+    turns = [r for r in results if isinstance(r, InterviewTurn)]
+    others = [r for r in results if not isinstance(r, InterviewTurn)]
+    assert sum((t.reply or "").startswith(APPROVED) for t in turns) == 1
+    for loser in [t for t in turns if not (t.reply or "").startswith(APPROVED)]:
+        assert (loser.reply or "").startswith(NOT_APPLIED) or loser.state == "failed"
+    assert all(isinstance(e, AppError) and e.status_code == 409 for e in others), others
+
+
+async def test_the_interview_lock_is_held_while_the_decision_runs(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q3, deterministic: from another connection, the interview lock cannot be taken
+    while `confirm.apply` runs, and can once the turn is over. A decision made without
+    the lock fails this."""
+    first = await offered(rig, website())
+    real = review.approve
+    probe = (
+        "select pg_try_advisory_xact_lock(hashtext('onboarding.messages'), "
+        f"hashtext('{rig.salon.id}'))::text"
+    )
+    seen: list[str] = []
+
+    async def probing(*args: Any, **kwargs: Any) -> Any:
+        seen.extend(rig.salon.target.sql(probe))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(confirm, "approve", probing)
+    turn = await rig.turn("כן", replied(QUESTIONS[0]), after_turn=first.turn)
+    assert turn.reply is not None and turn.reply.startswith(APPROVED)
+    assert seen == ["false"]
+    assert rig.salon.target.sql(probe) == ["true"]

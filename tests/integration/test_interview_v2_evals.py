@@ -577,7 +577,7 @@ def test_the_set_aside_expectation_is_exact_a_wrong_target_is_a_finding() -> Non
     assert "set_aside_wrong" in judged(("location.email", "location.website"))
 
 
-LEAD_IN = salon_catalog().confirm.lead_in  # code's own (T235 S1)
+LEAD_IN = salon_catalog().confirm.lead_in  # type: ignore[union-attr]  # code's own (S1)
 
 
 @pytest.mark.anyio

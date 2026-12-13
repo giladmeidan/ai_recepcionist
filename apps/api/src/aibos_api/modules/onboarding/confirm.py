@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.catalog import Catalog, ConfirmableKind, ConfirmWords
+from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import DuplicateEntry, EntryLimitReached
 from aibos_api.modules.onboarding.messages import Row
 from aibos_api.modules.onboarding.said import is_no, is_yes, shown_text
@@ -61,8 +62,10 @@ from aibos_api.modules.proposals.rules import (
     disagreements,
     duplicates,
     foresee,
+    id_of,
     similar_names,
 )
+from aibos_api.modules.proposals.similar import near_key
 
 __all__ = [
     "BLOCKS",
@@ -372,6 +375,30 @@ def read_target(known: KnownEntries, one: OpenOne) -> datetime.datetime | None:
     return None if entry is None else entry.updated_at
 
 
+class _NearNameAppeared(Exception):
+    """A near name stood beside the new entry once the write lock was held."""
+
+
+async def _near_name_appeared(
+    session: AsyncSession, business_id: uuid.UUID, one: OpenOne
+) -> bool:
+    """After the approval of a NEW entry: another entry of its kind whose name is near
+    its own (`similar_names`' rule, the entries half), which a review-screen approval
+    may have made between the read and the lock. The approved entry is not its own
+    neighbour."""
+    name = one.suggested.fields.get("name")
+    if not isinstance(name, str):
+        return False
+    after = await read_open_for_rules(session, business_id)
+    mine = id_of(after.known.target(one.suggested).entry)
+    person = one.suggested.kind is EntryKind.EMPLOYEE
+    wanted = near_key(name, person=person)
+    return wanted is not None and any(
+        entry_id != mine and near_key(entry_name, person=person) == wanted
+        for entry_id, entry_name in after.known.names(one.suggested.kind)
+    )
+
+
 async def apply(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -395,7 +422,9 @@ async def apply(
     audit event, so a refusal for a reason of the data leaves nothing behind. A caller
     who may not write (`forbidden`) is not caught."""
     words = catalog.confirm
-    newest = next((r for r in reversed(rows) if r.kind == "reply" and r.body), None)
+    # the newest reply row, with text or without (a fallback turn's has none): an older
+    # offer behind a later turn is no offer (review S3)
+    newest = next((r for r in reversed(rows) if r.kind == "reply"), None)
     if words is None or newest is None or not looks_like_offer(newest.body, words):
         return None
     refused = Outcome(words.not_applied)
@@ -418,6 +447,10 @@ async def apply(
     try:
         async with session.begin_nested():
             await approve(session, business_id, found.id, seen, edited=None, settle=())
+            # `approve` holds the Brain's write lock now: look again for what the
+            # review screen would have asked about, in the Brain as it is (review R5).
+            if seen is None and await _near_name_appeared(session, business_id, one):
+                raise _NearNameAppeared
             await record(
                 session,
                 business_id=business_id,
@@ -426,6 +459,8 @@ async def apply(
                 target_id=found.id,
                 payload={"turn": turn},
             )
+    except _NearNameAppeared:
+        return refused  # the savepoint is rolled back: the approval wrote nothing
     except Exception as error:
         if not_applied(error):
             return refused

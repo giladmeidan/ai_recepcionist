@@ -1002,6 +1002,7 @@ NOT_PER_TABLE = {
     # the two "yes" cases (T235): a scripted v2 chat of A's each, not a table's
     "test_a_viewers_yes_is_a_403_and_approves_nothing",
     "test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere",
+    "test_b_with_the_same_offer_at_another_turn_is_not_approved_by_as_after_turn",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
@@ -2620,6 +2621,69 @@ async def test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywh
         f"service:{business_a}",
     ]
     assert everything_of(target, registry_names, business_b) == before_b
+
+
+async def test_b_with_the_same_offer_at_another_turn_is_not_approved_by_as_after_turn(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """B's newest reply IS the identical offer, at turn 1; A's offer is at turn 2. A
+    "yes" to B that carries A's `after_turn` (2) approves nothing anywhere: the number
+    is compared with B's own newest reply. A control business C, with the right
+    number, approves."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user, _ = auth_users
+    business_a = seed_salon(target, user.id, "first")
+    business_b = seed_salon(target, user.id, "second")
+    for business in (business_a, business_b):
+        wait_a_price(target, business, "פן", "130")
+    await begin_interview(http, user, business_a)
+    await begin_interview(http, user, business_b)
+    plain = await send_v2(
+        http, scripted, user, business_a, "שלום", V2_EXTRACT, V2_REPLY
+    )
+    assert "event: done" in plain.text, plain.text
+    offer_a = await send_v2(
+        http, scripted, user, business_a, "עוד", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_a.text, offer_a.text  # A's offer: turn 2
+    offer_b = await send_v2(
+        http, scripted, user, business_b, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_b.text, offer_b.text  # B's, identical: turn 1
+    before_a = everything_of(target, registry_names, business_a)
+    before_b = everything_of(target, registry_names, business_b)
+
+    wrong = await send_v2(
+        http, scripted, user, business_b, "כן", V2_REPLY, after_turn=2
+    )
+    assert "event: done" in wrong.text, wrong.text
+    assert approved_anywhere(target, business_a, business_b) == []
+    assert everything_of(target, registry_names, business_a) == before_a
+    assert everything_of(target, registry_names, business_b) != before_b  # its turn
+
+    # the control: the same setup with the right number approves (here, in C)
+    business_c = seed_salon(target, user.id, "third")
+    wait_a_price(target, business_c, "פן", "130")
+    await begin_interview(http, user, business_c)
+    offer_c = await send_v2(
+        http, scripted, user, business_c, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_c.text, offer_c.text
+    right = await send_v2(
+        http, scripted, user, business_c, "כן", V2_REPLY, after_turn=1
+    )
+    assert "event: done" in right.text, right.text
+    assert approved_anywhere(target, business_a, business_b, business_c) == [
+        f"approved:{business_c}",
+        f"event:{business_c}",
+        f"service:{business_c}",
+    ]
+    assert everything_of(target, registry_names, business_a) == before_a
 
 
 async def test_a_viewers_yes_is_a_403_and_approves_nothing(
