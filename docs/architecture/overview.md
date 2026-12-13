@@ -148,11 +148,20 @@ are v1's, shared in code. Differences: in 2 the extract call (`interview-extract
 (6,000 characters, read from `onboarding_messages`; the owner's words and the topic of each question, never an agent reply)
 and skips itself for a bare yes or no when nothing was asked; in 3, `said.plan` still reads this message only (memory is
 context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion; in 5 the
-reply call (`interview-reply-v4`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
+reply call (`interview-reply-v5`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
 suggestions, and may answer the owner's question from the Brain, say what was recorded, or ask nothing (`asks: none`).
 Code judges it sentence by sentence (`said.grounded`): a claim of recording needs a row written this turn and its numbers,
 a number elsewhere must be in the Brain, a row or this message. A reply refused or not delivered ends `replied` with a
 `fallback` code and the first candidate's hint, as in v1; a reply with no question shows no bubble and no end card.
+Rule C (T235, `confirm.py`): when a suggestion waits and the reply has nothing better to ask, code picks ONE eligible suggestion
+(the template's `confirmable` kinds and fields; anything the review screen would ask a person about is not eligible) and writes its
+line ("<head>: <field> <value> (<source>). לאשר?"); the reply call is told it as `<confirm_target>` and writes only a lead-in, the
+stored reply is the lead-in, a line break and code's line, and a refused reply is asked once more (`agent._may_retry`: time left,
+under the day's cap). On the next turn a bare "כן" (`said.YES_WORDS`, the whole message) approves that suggestion in the
+turn's write transaction under the interview lock, only when `after_turn` (the newest turn the page shows) is the newest reply and
+that reply is an offer whose recomputed line is the one shown; it calls `review.approve` with no edit (the Brain row keeps the
+suggestion's source), writes the audit event `onboarding.confirmed`, and the reply starts with code's sentence ("אושר: ..."). Anything
+else (a "כן" with no offer, a stale page, a changed suggestion, a duplicate) approves nothing and says so in a constant sentence.
 
 **(b) Website ingestion to proposals to approval**
 

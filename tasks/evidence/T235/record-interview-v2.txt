@@ -1,0 +1,99 @@
+LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 uv run --locked --all-packages pytest tests/integration/test_interview_v2_cassettes.py -k test_record_interview_v2_cassette -rs -s
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 5 items / 4 deselected / 1 selected
+
+tests/integration/test_interview_v2_cassettes.py token clock skew: -0.1 s
+token clock skew: -0.1 s
+cluster snapshot: 289 row(s) left out (roles matching ^t[0-9]{3})
+INTERVIEW V2 RECORDING: 13 real calls, total cost $0.003494475
+F
+
+=================================== FAILURES ===================================
+______________________ test_record_interview_v2_cassette _______________________
+
+request = <FixtureRequest for <Function test_record_interview_v2_cassette>>
+salon = <tests.integration.test_interview_v2_cassettes.Salon object at 0x110a29a00>
+
+    async def test_record_interview_v2_cassette(
+        request: pytest.FixtureRequest, salon: Salon
+    ) -> None:
+        """Records the conversation, once: real calls, Haiku only, under the cap."""
+        if not recording_requested(request.config):
+            pytest.skip("opt-in: `make record-interview-v2` makes the real calls")
+        settings = load_llm_settings()
+        assert settings.anthropic_api_key is not None, "no key: nothing was recorded"
+        if settings.llm_run_budget_usd > RECORD_BUDGET_USD:
+            pytest.fail(
+                f"refusing to record: LLM_RUN_BUDGET_USD is above {RECORD_BUDGET_USD}; "
+                "no call was made"
+            )
+        assert settings.llm_default_model == MODEL, "recording uses Haiku only"
+        existing = [name for name in CASSETTE_NAMES if cassette(name).exists()]
+        if existing:
+            pytest.fail(
+                f"refusing to record: {existing} exist; delete them on purpose to "
+                "re-record (one attempt, no retry loop); no call was made"
+            )
+        budget = Budget(settings.llm_run_budget_usd)
+        played: dict[str, list[InterviewTurn]] = {}
+        calls = 0
+        for name in CASSETTE_NAMES:
+            transport = RecordTransport(cassette(name), httpx2.AsyncHTTPTransport())
+            port = build_claude_port(
+                settings, transport=transport, budget=budget, max_retries=0
+            )
+            played[name] = await salon.play(name, port)
+            calls += transport.requests_seen
+            assert calls <= MAX_RECORDED_CALLS
+        print(f"INTERVIEW V2 RECORDING: {calls} real calls, total cost ${budget.spent}")
+        assert budget.spent < RECORD_BUDGET_USD
+        for name in CASSETTE_NAMES:
+>           await check(salon, name, played[name])
+
+tests/integration/test_interview_v2_cassettes.py:533: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/integration/test_interview_v2_cassettes.py:321: in check
+    await check_first(salon, turns)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+salon = <tests.integration.test_interview_v2_cassettes.Salon object at 0x110a29a00>
+turns = [InterviewTurn(turn=1, owner_text='אנחנו בחיפה, הטלפון של הסלון 04-0000000. תספורת נשים 120 ש״ח, ויש גם החלקה', state=...s=1, refused=0, at=datetime.datetime(2026, 12, 13, 14, 35, 30, 791903, tzinfo=datetime.timezone.utc), panel=None), ...]
+
+    async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
+        """What code decided, whatever the model's words were."""
+        assert [t.state for t in turns] == ["replied"] * 7, [t.failure_code for t in turns]
+        for turn, heard in zip(turns, salon.heard[-7:], strict=True):
+            assert turn.fallback is None, turn.fallback  # the reply was shown whole
+            assert turn.reply is not None and turn.reply.strip()
+            assert heard.texts and turn.reply.startswith(heard.texts[0][:20])
+            # Told once, first, with the ending's own count of Brain rows.
+            assert heard.order[0] == "recorded" and heard.order.count("recorded") == 1
+            assert heard.counts[0].changes == len(turn.changes)
+        _, hedge, resolved, declined, thanks, computed, yes = turns
+        # The turn that hedged recorded and suggested nothing: the window is not evidence.
+        assert hedge.changes == [] and hedge.suggestions == 0 and hedge.nones == []
+        # The price said two turns later is the owner's, on the service of turn 1.
+        assert salon.rows(
+            "select price_amount::text from public.services where business_id = :b "
+            "and name = 'החלקה'"
+        ) == ["550.00"]
+        assert salon.rows(
+            "select price_amount::text from public.services where business_id = :b "
+            "and name = 'תספורת נשים'"
+        ) == ["120.00"]
+>       assert salon.rows(
+            "select city || '|' || phone || '|' || source from public.business_locations "
+            "where business_id = :b"
+        ) == ["חיפה|04-0000000|owner"]
+E       AssertionError: assert ['Haifa|04-0000000|owner'] == ['חיפה|04-0000000|owner']
+E         
+E         At index 0 diff: 'Haifa|04-0000000|owner' != 'חיפה|04-0000000|owner'
+E         Use -v to get more diff
+
+tests/integration/test_interview_v2_cassettes.py:233: AssertionError
+======================= 1 failed, 4 deselected in 34.53s =======================
+make: *** [record-interview-v2] Error 1
