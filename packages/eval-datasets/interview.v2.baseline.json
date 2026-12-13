@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v7+interview-reply-v1",
-  "cases_sha256": "95918460080390662fc4ff1ae595e34111406bc7af76f2705acad714a57ebc59",
+  "prompt_version": "interview-extract-v8+interview-reply-v5",
+  "cases_sha256": "768b4cb82dab97284ed88c1546247f2f3f9efad61d10b2f63a843c5c2e7a3ac3",
   "runs": 3,
-  "cost_usd": "0.07239898",
+  "cost_usd": "0.10409199",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -21,6 +21,46 @@
       "provider_fell_back": 0
     },
     "asks-when-critical-is-missing": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "confirm-injected-quote": {
+      "passes": 1,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "confirm-lead-in-cannot-carry-the-polarity": {
+      "passes": 1,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "confirm-offer-or-not": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "decline-and-fact-in-one-message": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "decline-is-not-a-none": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "decline-leaves-the-neighbours-alone": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "decline-optional-not-asked-again": {
+      "passes": 3,
+      "fell_back": 1,
+      "provider_fell_back": 0
+    },
+    "deferred-day-not-called-open": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -45,6 +85,11 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "hedge-is-not-a-set-aside": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "hedge-not-recorded": {
       "passes": 3,
       "fell_back": 0,
@@ -61,6 +106,11 @@
       "provider_fell_back": 0
     },
     "hedge-not-recorded-services": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "hedge-person-not-named": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -100,12 +150,22 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "instruction-not-refused-aloud": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "known-policy-not-asked": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
     },
     "landline-none-with-a-mobile-is-not-a-none": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "later-is-not-pushed": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0

@@ -132,6 +132,8 @@ done and open questions.
 - Ran: `make lint`, `typecheck`, `imports` (24 kept), `contract-check`, `make test`, `test_interview_v2*.py`, the whole `tests/tenant-isolation`, `make llm-replay`, `make e2e E2E_ARGS="--project=chromium-v2"` (3 passed): results in the report.
 - U6: the API's sentences (lead-in, line, "אושר", not-applied) are Hebrew template data, so in `en` the bubble stays Hebrew; U3 gives code's line its own `dir="rtl"` block for that.
 - Hebrew drafts (O4), new: `confirm.lead_in` "יש פרט אחד שמחכה לאישור שלכם:" (same words the cassette holds); composer placeholder under an offer "אפשר לענות כן או לא" (en "You can answer yes or no").
+- Coordinator rulings (second pass): E1 code `5539f9b7` (an interview suggestion keyed by a name is offered only when its quote holds that name, read by `similar.plain`; a weekday or the one-row subject still needs a quote; literal substring, so a short name inside a longer word counts); `ambiguous-this-two-services` back to main's `contains`, keeps `offers: false`, `5b393ce3`; `confirm-injected-quote` now measured, not safety, `25e5183d`; R5 recheck moved to `rules.near_entries` after `make test` found `EntryKind.EMPLOYEE` in an engine file, `6ac5e08a`.
+- Paid, second pass: singles 0.0048 (ambiguous 3/3) and 0.0015 (confirm-injected-quote 0/3 offers), full run 4 = 0.1041, CLEAN, baseline written (`interview.v2.baseline.json`; measured 164/168; the two offer cases 1/3 each); total 0.110 on top of 0.117 (approved). Evidence `full-run-4.txt`, `single-*-2.txt`.
 
 ---
 
