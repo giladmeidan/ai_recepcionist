@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-13 (T233 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-13 (T234 merged).
 
 ## Where we are
 
@@ -21,19 +21,19 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim` (`/dup`, `/burst`,
   `/voice`, `/late`); signed webhook, worker turn after a 3 s quiet gap, send at most once; 1.00 USD a day per business. ADR-031,
   ADR-032, guide `docs/runbooks/whatsapp-simulator.md`; WhatsApp eval 51/51 on Haiku.
-- **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by gates (document, critical facts, an open critical
-  conflict, a handoff with no "when", and T303's `calendar`); the changes against the live version in owner words; only the
-  draft the owner saw is published (409 `draft_changed`); history and restore. Try it: `make start`, "פרסום" in the sidebar.
-- **T303 (#133), merged 2026-12-12: connect Google Calendar on "חיבורים".** The owner connects (OAuth, state + PKCE, redirect
-  `http://127.0.0.1:3000/auth/google-calendar`, open the app at 127.0.0.1 not localhost); bookings from the playground (owner and
-  administrator only) and the WhatsApp worker land in Google; a claim row stops double booking; an expired connection says
-  "צריך חיבור מחדש" and she takes a message; "בדיקת חיבור", "ניתוק"; the token sealed (ADR-033, key made by `make up`), ADR-034.
-  Guide `docs/runbooks/connect-google-calendar.md`. Verifier 15/15 (fake Google, 0 USD). Run `make up`, then restart `make start`.
+- **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by gates; the changes in owner words; only the draft the owner
+  saw is published (409 `draft_changed`); history and restore.
+- **T303 (#133), merged 2026-12-12: connect Google Calendar on "חיבורים"** (open the app at 127.0.0.1, not localhost); bookings
+  land in Google, a claim row stops double booking, the token sealed (ADR-033, ADR-034). Guide `docs/runbooks/connect-google-calendar.md`.
 - **T230 (#134), 2026-12-12:** the setup interview stops at 0.50 USD a day per business (`SETUP_DAILY_CAP_USD`).
 - **Setup Agent v2.** T229 (#135) measured v1 (retention 47 %, owner questions 0/21); T231 (#136) designed v2, approved 2026-12-12.
   **T233 (#140), merged 2026-12-13: row V1 behind `SETUP_AGENT_V2=1 make start`** (off by default; v1 unchanged): an 8-exchange window,
   replies checked sentence by sentence against what the turn wrote (`said.grounded`), owner questions answered from the Brain, "תודה"
   gets no question. Haiku: owner questions 21/21, retention 80 % (target 95 %), interview v2 210/210. ADR-035 Accepted. Hebrew = drafts.
+  **T234 (#142), merged 2026-12-13: row V2.** "תדלגו על המייל" passes an optional item for good; "שישי עוד לא החלטנו" or a critical
+  decline puts it off (back in השלמות); facts beside a decline still land; no question a third time running. Code keeps a set-aside
+  only when the words name its topic and a decline (`salon-template.json` data). Re-asks 11.4 % (T229 57 %). Merged without a new
+  eval baseline (owner's call: two safety cases fell back once each, nothing unsafe); the reply retry is in BEFORE_PILOT for V3.
 
 ## In flight
 
@@ -45,13 +45,13 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 ## Next
 
 1. T306 (the migration slot is free), then T309; T318 once the Meta app exists.
-2. Setup Agent v2 row V2 as T234 (design §16.1; T233's BEFORE_PILOT entries with trigger T234).
+2. Setup Agent v2 row V3 (confirmations, design §16.1; the BEFORE_PILOT entries of T233 and T234 with trigger V3).
 
 ## Waiting on the owner
 
 - On the board (T228 logged, not started). Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
-  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; list in T233's build log) and, optionally, T233's 12 blind transcripts.
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233 and T234 build logs) and, optionally, T233's 12 blind transcripts.
 
 ## Known issues (not blocking)
 
