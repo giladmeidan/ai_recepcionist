@@ -277,6 +277,7 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       nones: 1,
       suggestions: 0,
       refused: 0,
+      confirmations: 0,
     };
     world.dispatch!({ type: "event", chat: ID, key: "k1", event: recorded });
     const stage = s.chapters.stage.recorded.replace(
@@ -309,6 +310,32 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
     expect(said[0]).not.toContain(esc(one(s.announce.recorded)));
   });
 
+  it("a stage that confirmed a suggestion says so, in its own words (T235)", () => {
+    draw(locale);
+    world.dispatch!({ type: "send", chat: ID, key: "k3", text: "כן" });
+    world.dispatch!({
+      type: "event",
+      chat: ID,
+      key: "k3",
+      event: { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 },
+    });
+    expect(status(draw(locale)).filter(Boolean)).toEqual([esc(s.chapters.stage.nothing)]);
+    world.dispatch!({
+      type: "event",
+      chat: ID,
+      key: "k3",
+      event: {
+        type: "recorded",
+        changes: 0,
+        nones: 0,
+        suggestions: 0,
+        refused: 0,
+        confirmations: 1,
+      },
+    });
+    expect(status(draw(locale)).filter(Boolean)).toEqual([esc(s.chapters.stage.confirmed)]);
+  });
+
   it("a stage that found nothing says so, in its own words", () => {
     draw(locale);
     world.dispatch!({ type: "send", chat: ID, key: "k2", text: "שלום" });
@@ -316,7 +343,14 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       type: "event",
       chat: ID,
       key: "k2",
-      event: { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 },
+      event: {
+        type: "recorded",
+        changes: 0,
+        nones: 0,
+        suggestions: 0,
+        refused: 0,
+        confirmations: 0,
+      },
     });
     expect(status(draw(locale)).filter(Boolean)).toEqual([esc(s.chapters.stage.nothing)]);
   });
@@ -468,6 +502,16 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
         chat: ID,
         text: "ראשון עד שבת 10:00 עד 20:00",
       });
+    });
+
+    it("sends the newest turn it shows as after_turn, and none before the first turn (T235)", () => {
+      draw(locale, { ...asking, turns: [turn({ turn: 3 }), turn({ turn: 4 })] });
+      world.answer!.onSend("ראשון עד שבת 10:00 עד 20:00");
+      expect(vi.mocked(sendMessage).mock.calls[0]![1]).toMatchObject({ afterTurn: 4 });
+      open();
+      draw(locale, asking);
+      world.answer!.onSend("ראשון עד שבת 10:00 עד 20:00");
+      expect(vi.mocked(sendMessage).mock.calls[0]![1]).not.toHaveProperty("afterTurn");
     });
 
     it("once sent the panel is gone; refused, the sentence is back in the composer and the panel waits", () => {

@@ -28,7 +28,7 @@ from aibos_api.modules.proposals.reads import (
 )
 
 SRC = Path(__file__).resolve().parents[1] / "src/aibos_api/modules/onboarding"
-V2_FILES = ("agent.py", "reply.py", "context.py")
+V2_FILES = ("agent.py", "reply.py", "context.py", "confirm.py")
 NOUN = "a property management company"
 SALON_WORDS = ("salon", "hair", "beauty", "barber")
 
@@ -72,6 +72,34 @@ def toy() -> Catalog:
                 "policy": "tenants",
                 "faq": "tenants",
                 "preferences": "office",
+            },
+            "confirmable": [
+                {
+                    "kind": "service",
+                    "fields": ["price_kind", "price_amount"],
+                    "only": {"price_kind": ["fixed"]},
+                }
+            ],
+            "confirm": {
+                "fields": {
+                    "price_kind": {"silent": True},
+                    "price_amount": {"label": "fee", "format": "money"},
+                },
+                "weekdays": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+                "sources": {
+                    "interview": "worked out",
+                    "website": "from the site",
+                    "file": "from the file",
+                },
+                "money": "EUR {}",
+                "minutes": "{} min",
+                "now": "now",
+                "after": "after",
+                "ask": "Approve?",
+                "lead_in": "One item is waiting for you:",
+                "approved": "Approved: {}.",
+                "not_applied": "Not approved: something changed.",
+                "offer_declined": "Fine, not approved.",
             },
             "requirements": [
                 need("location.city", "office", "the town of the management office"),
@@ -217,3 +245,38 @@ def test_the_search_finds_what_it_looks_for(tmp_path: Path) -> None:
     planted = tmp_path / "planted.py"
     planted.write_text("from x import GROUP_OF\nprint(prompts.TOPICS)\n")
     assert _names(planted) >= {"GROUP_OF", "TOPICS"}
+
+
+def test_rule_c_reads_the_templates_kinds_and_words_and_names_no_salon_id(
+    poisoned: None,
+) -> None:
+    """`confirm.eligible` on an invented vertical: the kind, the field, the label, the
+    currency and the source word are the template's; a field the template does not list
+    is not confirmable, whatever the salon's template says."""
+    from aibos_api.modules.onboarding import confirm
+    from aibos_api.modules.proposals.entries import match_key
+    from aibos_api.modules.proposals.reads import OpenOne
+    from aibos_api.modules.proposals.rules import KnownEntries, Suggested
+
+    def one(fields: dict[str, Any], source: str = "website") -> OpenOne:
+        return OpenOne(
+            Suggested(
+                uuid.uuid4(),
+                EntryKind.SERVICE,
+                None,
+                match_key(EntryKind.SERVICE, fields),
+                fields,
+            ),
+            source,
+        )
+
+    fee = one({"name": "Annual fee", "price_kind": "fixed", "price_amount": "90.00"})
+    listed = one({"name": "Inspection", "duration_minutes": 30})
+    [offer] = confirm.eligible(KnownEntries({}), [fee, listed], TOY)
+    assert offer.line == "Annual fee: fee EUR 90 (from the site). Approve?"
+    assert offer.approved == "Approved: Annual fee, fee EUR 90."
+    for word in SALON_WORDS:
+        assert word not in offer.line.lower()
+    # the same suggestion on a template that lists nothing is not offered
+    bare = TOY.model_copy(update={"confirmable": (), "confirm": None})
+    assert confirm.eligible(KnownEntries({}), [fee], bare) == []

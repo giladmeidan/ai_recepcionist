@@ -42,10 +42,11 @@ A refused template names the requirement in the error.
 
 import functools
 import json
+import re
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -63,6 +64,7 @@ from aibos_api.modules.brain.models import (
     PolicyTopic,
     PreferencesData,
 )
+from aibos_api.modules.brain.service import TABLES
 
 # .../apps/api/src/aibos_api/modules/brain/catalog.py -> the repository root.
 _ROOT = Path(__file__).resolve().parents[6]
@@ -278,6 +280,98 @@ class Discovery(_Model):
     decline_markers: tuple[HebrewWords, ...] = ()
 
 
+# One short line of the owner's language that the confirmation line or a code sentence
+# is built from (T235): a label, a weekday, a source word. No line break, no markup and
+# no question mark: the line's one "?" is the ask word's (`ConfirmWords._one_question`).
+ConfirmText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\n\r<>?؟]+$"
+    ),
+]
+# A sentence of code with a place for what it speaks of: `{}`, once.
+ConfirmSentence = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=200, pattern=r"^[^\n\r<>]+$"
+    ),
+]
+ConfirmValue = str | bool | None
+
+
+class ConfirmableKind(_Model):
+    """One kind of entry whose suggestion a bare "yes" may approve (T235, rule C), and
+    the fields that make it up: a suggestion that states any other field is decided on
+    the review screen. `only` narrows a field to the values a yes may approve (a
+    price that is "fixed", a day that is not closed, a day with no break: null).
+    `subject` names a kind that has no key of its own (the one-row location); the
+    others are named by the suggestion's own name or weekday."""
+
+    kind: EntryKind
+    fields: Annotated[tuple[str, ...], Field(min_length=1)]
+    only: dict[str, Annotated[tuple[ConfirmValue, ...], Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
+    subject: ConfirmText | None = None
+
+
+class ConfirmField(_Model):
+    """How a field is shown in the line: its `label` and `format` (`text`, `money` or
+    `minutes`), or `silent`: never shown, and it may not change a value the Brain
+    already holds."""
+
+    label: ConfirmText | None = None
+    format: Literal["text", "money", "minutes"] = "text"
+    silent: bool = False
+
+    @model_validator(mode="after")
+    def _label_or_silent(self) -> "ConfirmField":
+        if self.silent == (self.label is not None):
+            raise ValueError("a field has a label, or is silent, not both")
+        return self
+
+
+class ConfirmWords(_Model):
+    """The owner's-language words of rule C's line and its three code sentences. Data
+    of the template, so the engine holds no salon word and the API (which cannot read
+    the web's messages) can store the line as the reply's text."""
+
+    fields: dict[str, ConfirmField]
+    weekdays: Annotated[tuple[ConfirmText, ...], Field(min_length=7, max_length=7)]
+    # the three places a suggestion can come from, as the line says it
+    sources: dict[str, ConfirmText]
+    money: ConfirmSentence  # "{} ₪"
+    minutes: ConfirmSentence  # "{} דקות"
+    now: ConfirmText
+    after: ConfirmText
+    ask: ConfirmSentence  # the line's one question
+    # The sentence before the line on an offer turn: code's, never the model's (T235 S1:
+    # a model sentence could invert what "yes" means). No question, no number.
+    lead_in: ConfirmSentence
+    approved: ConfirmSentence  # "אושר: {}."
+    not_applied: ConfirmSentence
+    offer_declined: ConfirmSentence
+
+    @model_validator(mode="after")
+    def _one_question(self) -> "ConfirmWords":
+        if self.ask.count("?") + self.ask.count("؟") != 1 or not self.ask.endswith(
+            ("?", "؟")
+        ):
+            raise ValueError("ask holds exactly one question mark, at its end")
+        for name in ("approved", "not_applied", "offer_declined", "lead_in"):
+            text = getattr(self, name)
+            if "?" in text or "؟" in text:
+                raise ValueError(f"{name} asks nothing: no question mark")
+        if any(c.isdecimal() for c in self.lead_in) or "{}" in self.lead_in:
+            raise ValueError("lead_in holds no number and no place for a value")
+        if re.search(r"[*_`#>]", self.lead_in):
+            raise ValueError("lead_in holds no markup")
+        for name in ("money", "minutes", "approved"):
+            if getattr(self, name).count("{}") != 1:
+                raise ValueError(f"{name} holds one place for the value: {{}}")
+        return self
+
+
 class Requirement(_Model):
     id: RequirementId
     tier: Tier
@@ -361,6 +455,11 @@ class Catalog(_Model):
     groups: Annotated[tuple[Group, ...], Field(min_length=1)]
     discovery: Discovery | None = None
     kind_group: dict[EntryKind, GroupId] = Field(default_factory=dict)
+    # T235, rule C: the suggestions a bare "yes" may approve, and the words of the line
+    # that asks it (optional on the model; `v2_gaps` names them for a template that
+    # drives the v2 setup agent).
+    confirmable: tuple[ConfirmableKind, ...] = ()
+    confirm: ConfirmWords | None = None
     requirements: Annotated[tuple[Requirement, ...], Field(min_length=1)]
 
     @model_validator(mode="before")
@@ -407,6 +506,7 @@ class Catalog(_Model):
         if cycle:
             raise ValueError("depends_on makes a cycle: " + " -> ".join(cycle))
         self._discovery_fits(groups)
+        self._confirm_fits()
         return self
 
     def _discovery_fits(self, groups: Sequence[str]) -> None:
@@ -433,8 +533,41 @@ class Catalog(_Model):
             if missing:
                 raise ValueError(f"kind_group: no group for {', '.join(missing)}")
 
+    def _confirm_fits(self) -> None:
+        """T235: a kind listed once, its fields real fields of that kind, a way to say
+        each of them (`confirm.fields`), and `only` naming listed fields. With words and
+        no kind, or the other way round, the template is half of the feature."""
+        kinds = [c.kind for c in self.confirmable]
+        if len(set(kinds)) != len(kinds):
+            raise ValueError("confirmable: a kind is listed more than once")
+        if self.confirmable and self.confirm is None:
+            raise ValueError("confirmable: the template has no confirm words")
+        for one in self.confirmable:
+            if one.kind not in TABLES:
+                raise ValueError(f'confirmable: "{one.kind}" has no table')
+            real = set(TABLES[one.kind].data.model_fields)
+            for name in one.fields:
+                if name not in real:
+                    raise ValueError(f'confirmable: "{one.kind}" has no field "{name}"')
+                if self.confirm is not None and name not in self.confirm.fields:
+                    raise ValueError(f'confirm: no words for the field "{name}"')
+            for name in one.only:
+                if name not in one.fields:
+                    raise ValueError(f'confirmable: "only" names unlisted "{name}"')
+        if self.confirm is not None:
+            if set(self.confirm.sources) != {"interview", "website", "file"}:
+                raise ValueError("confirm: sources are interview, website and file")
+            used = {name for one in self.confirmable for name in one.fields}
+            for name in self.confirm.fields:
+                if name not in used:
+                    raise ValueError(f'confirm: words for the unlisted field "{name}"')
+
     def requirement(self, rid: str) -> Requirement:
         return next(r for r in self.requirements if r.id == rid)
+
+    def confirmable_kind(self, kind: EntryKind) -> ConfirmableKind | None:
+        """What a yes may approve of this kind of entry; None: nothing."""
+        return next((c for c in self.confirmable if c.kind == kind), None)
 
     def topic_of(self, rid: str) -> str:
         """The model's English line for a requirement; the id itself when the template
@@ -483,7 +616,8 @@ def load_catalog(path: Path) -> Catalog:
 def v2_gaps(catalog: Catalog) -> list[str]:
     """What a template lacks to drive the v2 setup agent: its `discovery` block, its
     `kind_group`, a topic and its Hebrew topic words on each requirement the interview
-    asks (none: whole), and the decline markers."""
+    asks (none: whole), the decline markers, and (T235) what a yes may approve
+    (`confirmable`) with the words of its line (`confirm`)."""
     gaps: list[str] = []
     if catalog.discovery is None:
         gaps.append("discovery")
@@ -501,6 +635,10 @@ def v2_gaps(catalog: Catalog) -> list[str]:
         for r in catalog.requirements
         if not r.topic_words and r.state == AskedIn.DISCOVERY
     ]
+    if not catalog.confirmable:
+        gaps.append("confirmable")
+    if catalog.confirm is None:
+        gaps.append("confirm")
     return gaps
 
 

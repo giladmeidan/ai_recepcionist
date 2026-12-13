@@ -999,6 +999,10 @@ NOT_PER_TABLE = {
     "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
     "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
     "test_a_decline_in_a_leaves_the_session_of_b_unchanged",
+    # the two "yes" cases (T235): a scripted v2 chat of A's each, not a table's
+    "test_a_viewers_yes_is_a_403_and_approves_nothing",
+    "test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere",
+    "test_b_with_the_same_offer_at_another_turn_is_not_approved_by_as_after_turn",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
@@ -2251,7 +2255,13 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
 
 V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": []})
 V2_REPLY = json.dumps(
-    {"asks": "none", "acknowledges": [], "panel": None, "text": "בסדר גמור, ממשיכים."},
+    {
+        "asks": "none",
+        "acknowledges": [],
+        "confirms": None,
+        "panel": None,
+        "text": "בסדר גמור, ממשיכים.",
+    },
     ensure_ascii=False,
 )
 
@@ -2443,7 +2453,7 @@ async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_
     open items and the Brain of a turn are the business named in its path, never the
     user's. The user talks to A, then B, then A. V1's half: the window and the open
     items (and the Brain render). The confirmation half (a "yes" sent to B with the
-    `after_turn` of A's reply is no confirmation) arrives with V3, which owns rule C."""
+    `after_turn` of A's reply is no confirmation) is the test below (T235)."""
     tables_or_skip(target, registry_names, ONBOARDING)
     http = http_with_v2_model
     user, _ = auth_users
@@ -2500,3 +2510,211 @@ async def test_a_viewer_of_a_still_cannot_send_to_the_v2_interview(
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
     assert len(scripted.requests) == calls
     assert everything_of(target, registry_names, business_a) == before
+
+
+# --- the setup agent v2: rule C, a "yes" and its business (T235, design 6.3, 8.5) -----
+
+OFFER_LEAD = "אם הבנתי נכון:"
+V2_OFFER = json.dumps(
+    {
+        "asks": "none",
+        "acknowledges": [],
+        "confirms": "p1",
+        "panel": None,
+        "text": OFFER_LEAD,
+    },
+    ensure_ascii=False,
+)
+
+
+def wait_a_price(target: Target, business: uuid.UUID, name: str, price: str) -> None:
+    """A website's suggestion of a new service with its price, waiting for review."""
+    fields = {"name": name, "price_kind": "fixed", "price_amount": price}
+    key = match_key(EntryKind("service"), fields)
+    target.sql(
+        "insert into public.proposals (business_id, kind, source, suggested, "
+        f"match_key, quote) values ('{business}', 'service', 'website', "
+        f"'{json.dumps(fields, ensure_ascii=False)}', '{key}', '{name} {price}')"
+    )
+
+
+async def send_v2(
+    http: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    who: AuthUser,
+    business: uuid.UUID,
+    text: str,
+    *script: str,
+    after_turn: int | None = None,
+) -> httpx.Response:
+    for item in script:
+        scripted.add(scripted_reply(item))
+    body: dict[str, object] = {"message_key": str(uuid.uuid4()), "text": text}
+    if after_turn is not None:
+        body["after_turn"] = after_turn
+    return await http.post(
+        f"/v1/businesses/{business}{INTERVIEW}", json=body, headers=bearer(who)
+    )
+
+
+def approved_anywhere(target: Target, *businesses: uuid.UUID) -> list[str]:
+    """What a confirmation leaves: approved suggestions, their services and events."""
+    ids = ", ".join(f"'{b}'" for b in businesses)
+    return target.sql(
+        "select 'approved:' || business_id::text from public.proposals "
+        f"where status = 'approved' and business_id in ({ids}) "
+        "union all select 'event:' || business_id::text from public.audit_events "
+        f"where action = 'onboarding.confirmed' and business_id in ({ids}) "
+        "union all select 'service:' || business_id::text from public.services "
+        f"where name = 'פן' and business_id in ({ids}) order by 1"
+    )
+
+
+async def test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """One user owns A and B; both have the same waiting suggestion, and A's reply
+    OFFERS it (turn 1). A "yes" sent to B with turn 1, A's offer's turn, approves
+    nothing in either business: B's newest reply offers nothing. A's own "yes" then
+    approves A's suggestion and leaves B exactly as it was."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user, _ = auth_users
+    business_a = seed_salon(target, user.id, "first")
+    business_b = seed_salon(target, user.id, "second")
+    for business in (business_a, business_b):
+        wait_a_price(target, business, "פן", "130")
+    await begin_interview(http, user, business_a)
+    await begin_interview(http, user, business_b)
+    offered = await send_v2(
+        http, scripted, user, business_a, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "event: done" in offered.text and "לאשר?" in offered.text, offered.text
+    plain = await send_v2(
+        http, scripted, user, business_b, "שלום", V2_EXTRACT, V2_REPLY
+    )
+    assert "event: done" in plain.text, plain.text
+    before_a = everything_of(target, registry_names, business_a)
+    before_b = everything_of(target, registry_names, business_b)
+
+    # B's "yes", carrying A's offer's turn number (1, which is also B's newest turn)
+    wrong = await send_v2(
+        http, scripted, user, business_b, "כן", V2_REPLY, after_turn=1
+    )
+    assert "event: done" in wrong.text, wrong.text
+    assert approved_anywhere(target, business_a, business_b) == []
+    assert everything_of(target, registry_names, business_a) == before_a
+
+    # A's own "yes" approves A's suggestion; B is as it was after its own turns
+    before_b = everything_of(target, registry_names, business_b)
+    right = await send_v2(
+        http, scripted, user, business_a, "כן", V2_REPLY, after_turn=1
+    )
+    assert "event: done" in right.text, right.text
+    assert approved_anywhere(target, business_a, business_b) == [
+        f"approved:{business_a}",
+        f"event:{business_a}",
+        f"service:{business_a}",
+    ]
+    assert everything_of(target, registry_names, business_b) == before_b
+
+
+async def test_b_with_the_same_offer_at_another_turn_is_not_approved_by_as_after_turn(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """B's newest reply IS the identical offer, at turn 1; A's offer is at turn 2. A
+    "yes" to B that carries A's `after_turn` (2) approves nothing anywhere: the number
+    is compared with B's own newest reply. A control business C, with the right
+    number, approves."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user, _ = auth_users
+    business_a = seed_salon(target, user.id, "first")
+    business_b = seed_salon(target, user.id, "second")
+    for business in (business_a, business_b):
+        wait_a_price(target, business, "פן", "130")
+    await begin_interview(http, user, business_a)
+    await begin_interview(http, user, business_b)
+    plain = await send_v2(
+        http, scripted, user, business_a, "שלום", V2_EXTRACT, V2_REPLY
+    )
+    assert "event: done" in plain.text, plain.text
+    offer_a = await send_v2(
+        http, scripted, user, business_a, "עוד", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_a.text, offer_a.text  # A's offer: turn 2
+    offer_b = await send_v2(
+        http, scripted, user, business_b, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_b.text, offer_b.text  # B's, identical: turn 1
+    before_a = everything_of(target, registry_names, business_a)
+    before_b = everything_of(target, registry_names, business_b)
+
+    wrong = await send_v2(
+        http, scripted, user, business_b, "כן", V2_REPLY, after_turn=2
+    )
+    assert "event: done" in wrong.text, wrong.text
+    assert approved_anywhere(target, business_a, business_b) == []
+    assert everything_of(target, registry_names, business_a) == before_a
+    assert everything_of(target, registry_names, business_b) != before_b  # its turn
+
+    # the control: the same setup with the right number approves (here, in C)
+    business_c = seed_salon(target, user.id, "third")
+    wait_a_price(target, business_c, "פן", "130")
+    await begin_interview(http, user, business_c)
+    offer_c = await send_v2(
+        http, scripted, user, business_c, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "לאשר?" in offer_c.text, offer_c.text
+    right = await send_v2(
+        http, scripted, user, business_c, "כן", V2_REPLY, after_turn=1
+    )
+    assert "event: done" in right.text, right.text
+    assert approved_anywhere(target, business_a, business_b, business_c) == [
+        f"approved:{business_c}",
+        f"event:{business_c}",
+        f"service:{business_c}",
+    ]
+    assert everything_of(target, registry_names, business_a) == before_a
+
+
+async def test_a_viewers_yes_is_a_403_and_approves_nothing(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A reader is a member, so membership alone would let them answer: the send is a
+    403 before a turn is claimed, and no model is asked, whatever the body says."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    wait_a_price(target, business_a, "פן", "130")
+    await begin_interview(http, user_a, business_a)
+    offered = await send_v2(
+        http, scripted, user_a, business_a, "שלום", V2_EXTRACT, V2_OFFER
+    )
+    assert "event: done" in offered.text, offered.text
+    target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', 'viewer')"
+    )
+    calls, before = (
+        len(scripted.requests),
+        everything_of(target, registry_names, business_a),
+    )
+    refused = await send_v2(http, scripted, user_b, business_a, "כן", after_turn=1)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
+    assert len(scripted.requests) == calls
+    assert everything_of(target, registry_names, business_a) == before
+    assert approved_anywhere(target, business_a) == []

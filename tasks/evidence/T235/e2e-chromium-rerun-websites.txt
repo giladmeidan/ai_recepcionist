@@ -1,0 +1,109 @@
+/Applications/Xcode.app/Contents/Developer/usr/bin/make build
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 21ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 316ms
+  Running TypeScript ...
+  Finished TypeScript in 5.0s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/19) ...
+  Generating static pages using 7 workers (4/19) 
+  Generating static pages using 7 workers (9/19) 
+  Generating static pages using 7 workers (14/19) 
+✓ Generating static pages using 7 workers (19/19) in 204ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/google
+├ ƒ /[locale]/auth/google-calendar
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/[id]/details
+├ ƒ /[locale]/businesses/[id]/details/[section]
+├ ƒ /[locale]/businesses/[id]/details/[section]/[entry]
+├ ƒ /[locale]/businesses/[id]/details/[section]/new
+├ ƒ /[locale]/businesses/[id]/details/suggestions/[proposal]
+├ ƒ /[locale]/businesses/[id]/integrations
+├ ƒ /[locale]/businesses/[id]/playground
+├ ƒ /[locale]/businesses/[id]/playground/conversations/[conversationId]/messages
+├ ƒ /[locale]/businesses/[id]/publish
+├ ƒ /[locale]/businesses/[id]/receptionist
+├ ƒ /[locale]/businesses/[id]/setup
+├ ƒ /[locale]/businesses/[id]/setup/messages
+├ ƒ /[locale]/businesses/[id]/sources/files
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+├ ƒ /[locale]/sign-up
+└ ○ /icon.svg
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53070
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53072
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53074
+
+Running 2 tests using 1 worker
+
+[WebServer] [web] POST /v1/businesses/{id}/sources/website failed: status=400 code=address_invalid request_id=f6a4c5d9e1414d9b89a1213e77e84190
+  ✘  1 [chromium] › tests/e2e/websites.spec.ts:98:1 › websites: the owner has a site read from the setup's sources step, the chat says what it found, a failed one says why; the suggestions come with host, path and quote; he, en, 375 and 1280 (22.7s)
+  -  2 [chromium] › tests/e2e/websites.spec.ts:301:1 › websites: a viewer sees the rows and the agent's bubbles, and no form, in the setup and on the tab
+e2e cleanup: run 7fdeffda: removed 1 users and 1 businesses and 0 mail messages, 0 left
+
+
+  1) [chromium] › tests/e2e/websites.spec.ts:98:1 › websites: the owner has a site read from the setup's sources step, the chat says what it found, a failed one says why; the suggestions come with host, path and quote; he, en, 375 and 1280 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'dana-salon.example' }).first()
+    Expected substring: "שתי הצעות חדשות"
+    Received string:    "dana-salon.exampleאתר · 4 עמודים · נקרא היוםנקרא17 הצעות חדשותלבדיקת ההצעות"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'dana-salon.example' }).first() with timeout 5000ms
+      - waiting for getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'dana-salon.example' }).first()
+        14 × locator resolved to <li class="flex flex-col gap-2 px-5 py-4">…</li>
+           - unexpected value "dana-salon.exampleאתר · 4 עמודים · נקרא היוםנקרא17 הצעות חדשותלבדיקת ההצעות"
+
+
+      147 |   await expect(row).toContainText(WORDS.he.pages);
+      148 |   await expect(row).toContainText(w("readToday"));
+    > 149 |   await expect(row).toContainText(WORDS.he.twoNew);
+          |                     ^
+      150 |   await expect(row).not.toContainText(d("status.failed"));
+      151 |   // The line "added, reading starts" is only for as long as that reading goes on: the row says the rest.
+      152 |   await expect(view.status).toHaveText("");
+        at /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/tests/e2e/websites.spec.ts:149:21
+
+    Error Context: tests/e2e/test-results/websites-websites-the-owne-92ec9-nd-quote-he-en-375-and-1280-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    tests/e2e/test-results/websites-websites-the-owne-92ec9-nd-quote-he-en-375-and-1280-chromium/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace tests/e2e/test-results/websites-websites-the-owne-92ec9-nd-quote-he-en-375-and-1280-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › tests/e2e/websites.spec.ts:98:1 › websites: the owner has a site read from the setup's sources step, the chat says what it found, a failed one says why; the suggestions come with host, path and quote; he, en, 375 and 1280 
+  1 did not run
+make: *** [e2e] Error 1

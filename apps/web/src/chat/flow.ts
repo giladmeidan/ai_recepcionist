@@ -83,9 +83,17 @@ export async function followChat<T, E>(
 // One send, from the click to the stored turn or the refusal that keeps the message.
 export async function sendMessage<T, E>(
   deps: FlowDeps<T, E>,
-  options: { chat: string; key: string; text: string; url: string; signal: AbortSignal },
+  options: {
+    chat: string;
+    key: string;
+    text: string;
+    url: string;
+    signal: AbortSignal;
+    // The newest turn the page shows (setup only, T235); see `StreamOptions.afterTurn`.
+    afterTurn?: number;
+  },
 ): Promise<void> {
-  const { chat, key, text, url, signal } = options;
+  const { chat, key, text, url, signal, afterTurn } = options;
   const { dispatch } = deps;
   dispatch({ type: "send", chat, key, text });
   const outcome: SendOutcome = await deps.stream({
@@ -93,6 +101,7 @@ export async function sendMessage<T, E>(
     key,
     text,
     signal,
+    ...(afterTurn === undefined ? {} : { afterTurn }),
     onEvent: (event) => dispatch({ type: "event", chat, key, event }),
   });
   if (signal.aborted || outcome.kind === "ended") return;

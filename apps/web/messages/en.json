@@ -998,6 +998,7 @@
     "skipped": "Skipped. We'll come back to it at the end.",
     "composerLabel": "Your answer",
     "composerPlaceholder": "Write freely, for example: on Fridays we close at 13:00",
+    "composerPlaceholderOffer": "You can answer yes or no",
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
     "send": "Send",
     "sending": "Sending…",
@@ -1007,6 +1008,7 @@
       "stage": {
         "reading": "Reading your answer",
         "recorded": "{count, plural, one {Recorded one detail} other {Recorded # details}}",
+        "confirmed": "Approved the suggestion",
         "nothing": "Found nothing to record",
         "preparing": "Preparing the next question",
         "working": "Working on your answer…"

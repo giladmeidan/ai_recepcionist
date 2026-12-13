@@ -20,6 +20,9 @@ export type StreamOptions<E> = {
   onEvent: (event: E) => void;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
+  // The number of the newest turn the page shows (the setup agent's only, T235): a bare "yes" is read against
+  // THAT reply, so a page that is behind approves nothing. Absent: the body is the playground's two keys.
+  afterTurn?: number;
 };
 
 export function streamMessage(options: StreamOptions<ChatEvent>): Promise<SendOutcome> {
@@ -38,7 +41,11 @@ export async function streamEvents<E extends { type: string }>(
     response = await (options.fetcher ?? fetch)(url, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({ message_key: key, text }),
+      body: JSON.stringify(
+        options.afterTurn === undefined
+          ? { message_key: key, text }
+          : { message_key: key, text, after_turn: options.afterTurn },
+      ),
       cache: "no-store",
       credentials: "same-origin",
       signal,

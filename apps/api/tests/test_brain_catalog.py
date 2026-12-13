@@ -4,6 +4,7 @@ catalog says about a Brain is `test_brain_coverage.py`."""
 
 import copy
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from aibos_api.modules.brain.catalog import (
     v2_gaps,
 )
 from aibos_api.modules.brain.models import EntryKind, PolicyTopic
+from aibos_api.modules.onboarding.said import shown_text
 from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -530,3 +532,68 @@ def test_a_guidance_line_for_an_unknown_group_is_refused() -> None:
     data = raw()
     data["discovery"]["guidance"]["nowhere"] = "a line"
     assert "guidance for unknown group" in refused(data)
+
+
+# --- what a bare "yes" may approve (T235, rule C) ---------------------------------
+
+
+def test_the_salon_template_lists_what_a_yes_may_approve_and_its_words() -> None:
+    catalog = salon_catalog()
+    assert {c.kind for c in catalog.confirmable} == {
+        EntryKind.SERVICE,
+        EntryKind.HOURS,
+        EntryKind.LOCATION,
+    }
+    assert catalog.confirmable_kind(EntryKind.POLICY) is None  # free text: never
+    assert catalog.confirm is not None
+    assert catalog.confirm.ask == "לאשר?"
+    assert catalog.confirm.lead_in == shown_text(catalog.confirm.lead_in)
+    assert len(catalog.confirm.weekdays) == 7
+
+
+def test_a_template_with_no_confirm_data_is_not_whole_for_v2() -> None:
+    data = raw()
+    del data["confirmable"], data["confirm"]
+    assert v2_gaps(Catalog.model_validate(data))[-2:] == ["confirmable", "confirm"]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: d["confirmable"].append(d["confirmable"][0]), "more than once"),
+        (lambda d: d["confirmable"][0]["fields"].append("nope"), "has no field"),
+        (lambda d: d["confirmable"][0]["only"].update({"name": ["x"]}), "unlisted"),
+        (lambda d: d["confirm"]["fields"].pop("price_amount"), "no words for"),
+        (lambda d: d["confirm"]["fields"].update({"city": {"label": "x"}}), "unlisted"),
+        (lambda d: d["confirm"]["sources"].pop("file"), "sources are"),
+        (lambda d: d["confirm"].update({"ask": "לאשר"}), "exactly one question"),
+        (lambda d: d["confirm"].update({"ask": "האם? לאשר?"}), "exactly one question"),
+        (lambda d: d["confirm"].update({"approved": "אושר?"}), "asks nothing"),
+        (lambda d: d["confirm"].update({"money": "שקלים"}), "place for the value"),
+        # the offer's lead-in is code's sentence and says nothing to decide on (S1)
+        (lambda d: d["confirm"].update({"lead_in": "לאשר?"}), "asks nothing"),
+        (lambda d: d["confirm"].update({"lead_in": "יש 70:"}), "no number"),
+        (lambda d: d["confirm"].update({"lead_in": "יש {}:"}), "no number"),
+        (lambda d: d["confirm"].update({"lead_in": "**יש**:"}), "no markup"),
+        (lambda d: d["confirm"].pop("lead_in"), "Field required"),
+        (lambda d: d["confirm"]["weekdays"].pop(), "at least 7"),
+        (
+            lambda d: d["confirm"]["fields"]["phone"].update({"silent": True}),
+            "not both",
+        ),
+        (lambda d: d["confirm"]["fields"]["phone"].update({"label": "מה?"}), "String"),
+        (lambda d: d["confirm"].pop("fields"), "Field required"),
+    ],
+)
+def test_a_confirm_block_that_is_not_whole_or_could_ask_twice_is_refused(
+    change: Callable[[Json], object], message: str
+) -> None:
+    data = raw()
+    change(data)
+    assert message in refused(data)
+
+
+def test_confirmable_kinds_without_words_are_refused() -> None:
+    data = raw()
+    del data["confirm"]
+    assert "no confirm words" in refused(data)

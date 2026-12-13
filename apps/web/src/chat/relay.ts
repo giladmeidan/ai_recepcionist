@@ -22,8 +22,9 @@ import type { ApiErrorCode, RelayErrorCode } from "./failure";
 //  2. THE ADDRESS: the locale, the business id and the chat id are checked, so nothing but two UUIDs reaches
 //     the API's path.
 //  3. THE BODY: `application/json`, at most 16 KB (counted as it is read, not only by its length), valid
-//     UTF-8, an object with exactly `message_key` (a UUID) and `text` (a string). The API checks the text's
-//     length and characters; what is sent on is rebuilt from the two fields, never the bytes received.
+//     UTF-8, an object with exactly `message_key` (a UUID) and `text` (a string); on the setup agent's route
+//     only, also `after_turn` (T235: an integer, the newest turn the page shows). The API checks the text's
+//     length and characters; what is sent on is rebuilt from the fields, never the bytes received.
 //  4. THE SESSION, read on the server (`currentSession`): none is a 401 the page can act on, not a redirect.
 //  5. THE CALL: only `authorization`, `accept` and `content-type` go to the API; never the cookie, the origin,
 //     the referer or the client's address. A redirect is refused. The browser leaving aborts the call
@@ -130,7 +131,11 @@ async function readBody(
   }
 }
 
-function parseMessage(text: string): { message_key: string; text: string } | null {
+// The most the API accepts for `after_turn` (`InterviewMessage`).
+const MAX_AFTER_TURN = 1_000_000;
+type Message = { message_key: string; text: string; after_turn?: number };
+
+function parseMessage(text: string, allowAfterTurn: boolean): Message | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -139,11 +144,28 @@ function parseMessage(text: string): { message_key: string; text: string } | nul
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const keys = Object.keys(value).sort();
-  if (keys.length !== 2 || keys[0] !== "message_key" || keys[1] !== "text") return null;
-  const { message_key, text: message } = value as Record<string, unknown>;
+  const required = keys.filter((key) => key === "message_key" || key === "text");
+  const extra = keys.filter((key) => key !== "message_key" && key !== "text");
+  if (required.length !== 2) return null;
+  if (extra.length > 1 || (extra.length === 1 && !(allowAfterTurn && extra[0] === "after_turn"))) {
+    return null;
+  }
+  const { message_key, text: message, after_turn } = value as Record<string, unknown>;
   if (typeof message_key !== "string" || !UUID_PATTERN.test(message_key.toLowerCase())) return null;
   if (typeof message !== "string") return null;
-  return { message_key: message_key.toLowerCase(), text: message };
+  const out: Message = { message_key: message_key.toLowerCase(), text: message };
+  if (extra.length === 1) {
+    if (
+      typeof after_turn !== "number" ||
+      !Number.isInteger(after_turn) ||
+      after_turn < 0 ||
+      after_turn > MAX_AFTER_TURN
+    ) {
+      return null;
+    }
+    out.after_turn = after_turn;
+  }
+  return out;
 }
 
 // What the API answered when it did not start a stream, as the code and request id and nothing else.
@@ -182,6 +204,7 @@ export async function relayMessage(
     request,
     `/v1/businesses/${businessId}/conversations/${chatId}/messages`,
     deps,
+    false,
   );
 }
 
@@ -199,11 +222,17 @@ export async function relayInterview(
   if (!hasLocale(routing.locales, params.locale) || businessId === null) {
     return refuse("address", 404, "not_found");
   }
-  return relayStream(request, `/v1/businesses/${businessId}/onboarding/messages`, deps);
+  return relayStream(request, `/v1/businesses/${businessId}/onboarding/messages`, deps, true);
 }
 
-// Steps 3 to 6 above, for a route made of checked ids only.
-async function relayStream(request: Request, route: string, deps: RelayDeps): Promise<Response> {
+// Steps 3 to 6 above, for a route made of checked ids only. `allowAfterTurn`: the setup agent's route (T235); the
+// playground's body stays exactly two keys.
+async function relayStream(
+  request: Request,
+  route: string,
+  deps: RelayDeps,
+  allowAfterTurn: boolean,
+): Promise<Response> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return refuse("content type", 415, "unsupported_media_type");
   const body = await readBody(request, deps.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
@@ -212,7 +241,7 @@ async function relayStream(request: Request, route: string, deps: RelayDeps): Pr
       ? refuse("body too large", 413, "payload_too_large")
       : refuse("body", 400, "bad_request");
   }
-  const message = parseMessage(body.text);
+  const message = parseMessage(body.text, allowAfterTurn);
   if (message === null) return refuse("body", 400, "bad_request");
 
   let session: Session | null;

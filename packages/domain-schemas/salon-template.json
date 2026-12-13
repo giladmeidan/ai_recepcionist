@@ -91,6 +91,43 @@
     "faq": "policies",
     "preferences": "preferences"
   },
+  "confirmable": [
+    {
+      "kind": "service",
+      "fields": ["price_kind", "price_amount", "duration_minutes"],
+      "only": { "price_kind": ["fixed"] }
+    },
+    {
+      "kind": "hours",
+      "fields": ["opens_at", "closes_at", "is_closed", "break_starts_at", "break_ends_at"],
+      "only": { "is_closed": [false], "break_starts_at": [null], "break_ends_at": [null] }
+    },
+    { "kind": "location", "fields": ["phone"], "subject": "פרטי העסק" }
+  ],
+  "confirm": {
+    "fields": {
+      "price_kind": { "silent": true },
+      "price_amount": { "label": "מחיר", "format": "money" },
+      "duration_minutes": { "label": "משך", "format": "minutes" },
+      "opens_at": { "label": "פתיחה" },
+      "closes_at": { "label": "סגירה" },
+      "is_closed": { "silent": true },
+      "break_starts_at": { "silent": true },
+      "break_ends_at": { "silent": true },
+      "phone": { "label": "טלפון" }
+    },
+    "weekdays": ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"],
+    "sources": { "interview": "מחושב ממה שאמרתם", "website": "מהאתר", "file": "מהקובץ" },
+    "money": "{} ₪",
+    "minutes": "{} דקות",
+    "now": "עכשיו",
+    "after": "אחרי האישור",
+    "ask": "לאשר?",
+    "lead_in": "יש פרט אחד שמחכה לאישור שלכם:",
+    "approved": "אושר: {}.",
+    "not_applied": "לא אישרתי: משהו השתנה מאז ששאלתי. מה שמחכה לאישור אפשר לראות ב\"מוח עסקי\".",
+    "offer_declined": "בסדר, לא אישרתי. ההצעה נשארת ב\"מוח עסקי\"."
+  },
   "requirements": [
     {
       "id": "location.city",

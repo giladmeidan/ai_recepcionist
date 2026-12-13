@@ -98,14 +98,15 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v3",
+        "interview-reply-v5",
         ASK_PURPOSE,
     )
     assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v3",
+        "interview-reply-v5",
     )
-    assert first.output_model is ExtractionV8 and second.output_model is Reply
+    assert first.output_model is ExtractionV8
+    assert second.output_model is prompts.ReplyV4
 
 
 def test_the_v1_versions_and_prompts_are_as_they_were() -> None:
@@ -170,14 +171,36 @@ def test_every_text_we_did_not_write_is_escaped_in_both_requests() -> None:
 # --- the reply request ----------------------------------------------------------------
 
 
-def test_the_reply_output_starts_with_asks_ends_with_text_and_has_no_confirms() -> None:
-    fields = list(Reply.model_fields)
-    assert fields == ["asks", "acknowledges", "panel", "text"]
+def test_reply_v3_stays_and_reply_v4_adds_confirms_before_the_text() -> None:
+    old = list(Reply.model_fields)
+    assert old == ["asks", "acknowledges", "panel", "text"]
     assert "confirms" not in json.dumps(Reply.model_json_schema())
-    schema = Reply.model_json_schema()
+    fields = list(prompts.ReplyV4.model_fields)
+    assert fields == ["asks", "acknowledges", "confirms", "panel", "text"]
+    schema = prompts.ReplyV4.model_json_schema()
     assert list(schema["properties"]) == fields and set(schema["required"]) == set(
         fields
     )
+    # a bad `confirms` costs nothing it should not: it must be null or a string
+    assert (
+        prompts.ReplyV4.model_validate(
+            {
+                "asks": "none",
+                "acknowledges": [],
+                "confirms": None,
+                "panel": None,
+                "text": "בסדר",
+            }
+        ).confirms
+        is None
+    )
+
+
+def test_reply_v4_has_the_offer_rule_and_v3_does_not() -> None:
+    rules = prompts.reply_rules_v2(CATALOG)
+    assert "confirm_target" in rules and "confirm_target" not in prompts.REPLY_RULES_V3
+    assert '"confirms" (the alias you offer, or null)' in rules
+    assert "never repeat the line" in rules.replace("\n", " ")
 
 
 def test_a_bad_panel_costs_only_the_panel() -> None:
@@ -322,5 +345,15 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # T234: the reply rules grew by the set-aside words and by the first evals' fixes
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
-    # 0.0414 becomes 0.0415: the runbook says "about 0.042"
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01126")
+    # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v5's offer rule
+    # and the two note rules make it 0.01157 (the two calls 0.02935, the 50 KB Brain's
+    # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01157")
+
+
+def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() -> None:
+    rules = prompts.reply_rules_v2(CATALOG)
+    for note in ("confirmed_by_code", "confirm_not_applied", "offer_not_taken"):
+        assert note in rules
+    assert "previous_reply_refused" in rules
+    assert "previous_reply_refused" not in prompts.REPLY_RULES_V3

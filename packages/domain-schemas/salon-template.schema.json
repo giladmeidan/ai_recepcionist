@@ -52,6 +52,217 @@
       "title": "CheckIs",
       "type": "object"
     },
+    "ConfirmField": {
+      "additionalProperties": false,
+      "description": "How a field is shown in the line: its `label` and `format` (`text`, `money` or\n`minutes`), or `silent`: never shown, and it may not change a value the Brain\nalready holds.",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[^\\n\\r<>?؟]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "format": {
+          "default": "text",
+          "enum": [
+            "text",
+            "money",
+            "minutes"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "silent": {
+          "default": false,
+          "title": "Silent",
+          "type": "boolean"
+        }
+      },
+      "title": "ConfirmField",
+      "type": "object"
+    },
+    "ConfirmWords": {
+      "additionalProperties": false,
+      "description": "The owner's-language words of rule C's line and its three code sentences. Data\nof the template, so the engine holds no salon word and the API (which cannot read\nthe web's messages) can store the line as the reply's text.",
+      "properties": {
+        "fields": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ConfirmField"
+          },
+          "title": "Fields",
+          "type": "object"
+        },
+        "weekdays": {
+          "items": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[^\\n\\r<>?؟]+$",
+            "type": "string"
+          },
+          "maxItems": 7,
+          "minItems": 7,
+          "title": "Weekdays",
+          "type": "array"
+        },
+        "sources": {
+          "additionalProperties": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[^\\n\\r<>?؟]+$",
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "object"
+        },
+        "money": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Money",
+          "type": "string"
+        },
+        "minutes": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Minutes",
+          "type": "string"
+        },
+        "now": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[^\\n\\r<>?؟]+$",
+          "title": "Now",
+          "type": "string"
+        },
+        "after": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[^\\n\\r<>?؟]+$",
+          "title": "After",
+          "type": "string"
+        },
+        "ask": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Ask",
+          "type": "string"
+        },
+        "lead_in": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Lead In",
+          "type": "string"
+        },
+        "approved": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Approved",
+          "type": "string"
+        },
+        "not_applied": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Not Applied",
+          "type": "string"
+        },
+        "offer_declined": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Offer Declined",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields",
+        "weekdays",
+        "sources",
+        "money",
+        "minutes",
+        "now",
+        "after",
+        "ask",
+        "lead_in",
+        "approved",
+        "not_applied",
+        "offer_declined"
+      ],
+      "title": "ConfirmWords",
+      "type": "object"
+    },
+    "ConfirmableKind": {
+      "additionalProperties": false,
+      "description": "One kind of entry whose suggestion a bare \"yes\" may approve (T235, rule C), and\nthe fields that make it up: a suggestion that states any other field is decided on\nthe review screen. `only` narrows a field to the values a yes may approve (a\nprice that is \"fixed\", a day that is not closed, a day with no break: null).\n`subject` names a kind that has no key of its own (the one-row location); the\nothers are named by the suggestion's own name or weekday.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/EntryKind"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "only": {
+          "additionalProperties": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": "Only",
+          "type": "object"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[^\\n\\r<>?؟]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        }
+      },
+      "required": [
+        "kind",
+        "fields"
+      ],
+      "title": "ConfirmableKind",
+      "type": "object"
+    },
     "DetailKind": {
       "description": "What the owner types into an option's field: a whole number of shekels or of\nhours. There is no text detail: a policy's words are the owner's own.",
       "enum": [
@@ -438,6 +649,25 @@
       },
       "title": "Kind Group",
       "type": "object"
+    },
+    "confirmable": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ConfirmableKind"
+      },
+      "title": "Confirmable",
+      "type": "array"
+    },
+    "confirm": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfirmWords"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "requirements": {
       "items": {

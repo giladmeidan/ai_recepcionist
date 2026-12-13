@@ -1436,7 +1436,7 @@ def main(
             make_port,
             results_dir,
             cases_path=(
-                conversation_evals.CASES_FILE
+                conversation_evals.cases_file(args.agent)
                 if cases_path == CASES_FILE
                 else cases_path
             ),

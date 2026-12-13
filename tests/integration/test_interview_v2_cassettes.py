@@ -1,9 +1,11 @@
 """The v2 setup agent's recorded conversation, replayed through the real adapter, and
 the one session that records it (T233 step 9, criterion 19; design 11.5).
 
-ONE CONVERSATION, five turns of two calls each (ten real calls on Haiku, cap
-`MAX_RECORDED_CALLS`), recorded once into `cassettes/interview/interview_v2_first.json`
-(v1's `interview_first.json` stays as it is):
+ONE CONVERSATION, seven turns (thirteen real calls on Haiku, cap
+`MAX_RECORDED_CALLS`: six turns of two calls and the bare yes of turn 7 of one, since
+a yes makes no extract call), recorded once into
+`cassettes/interview/interview_v2_first.json` (v1's `interview_first.json` stays
+as it is):
 
     1. the city, the phone, a price and an add-on without a price
     2. "החלקה נראה לי 500, אבל אני צריכה לבדוק עם שרון": a hedge, nothing recorded
@@ -12,6 +14,11 @@ ONE CONVERSATION, five turns of two calls each (ten real calls on Haiku, cap
     4. "את המייל אני לא רוצה לתת, תדלגו" (T234): a decline, kept on the session
        (`passed`), nothing written to the Brain, the email is not asked again
     5. "תודה": nothing is written
+    6. "ותספורת גברים אותו דבר כמו נשים, פחות 50" (T235): the price is arithmetic, so
+       it is a suggestion, never a fact; the reply MAY offer it in code's line
+    7. "כן": if the newest reply is an offer, exactly that suggestion is approved
+       (code's sentence "אושר: ...", a row with its source, the audit event); if the
+       model did not offer, the yes approves nothing and the reply says so
 
 A fresh salon with an empty Brain on a throwaway database; the owner's scope; the real
 `run_turn_v2` with the real Claude adapter over a replay transport, the reply streamed
@@ -25,8 +32,10 @@ nothing, the later price is the owner's row on the service of turn 1, the declin
 leaves `location.email` in `passed` and writes no Brain row and no none, "תודה" writes
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
-left exactly its two `llm_calls` rows under `interview-extract-v8` and
-`interview-reply-v3`.
+left its `llm_calls` rows under `interview-extract-v8` and `interview-reply-v5` (two a
+turn; one on the yes). Whether the model offered on turn 6 is its choice, so the check
+pins what code did with the yes in either case, and the test reports which case the
+recording holds.
 
 IF A CHECK FAILS AFTER THE CALLS, THE CASSETTE STAYS (`RecordTransport` writes it after
 every answer): fix the check, empty `PENDING_RECORDING`, and the replay runs the checks
@@ -96,7 +105,7 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "interview"
 RECORD_TEST = "test_record_interview_v2_cassette"
 RECORD_BUDGET_USD = Decimal("0.25")
-MAX_RECORDED_CALLS = 12  # ten expected
+MAX_RECORDED_CALLS = 15  # thirteen expected
 FIRST = "interview_v2_first"
 CASSETTE_NAMES = (FIRST,)
 TURNS: dict[str, tuple[str, ...]] = {
@@ -106,15 +115,23 @@ TURNS: dict[str, tuple[str, ...]] = {
         "בדקתי עם שרון, זה 550 סופי",
         "את המייל אני לא רוצה לתת, תדלגו",
         "תודה",
+        "ותספורת גברים אותו דבר כמו נשים, פחות 50",
+        "כן",
     )
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change. T234 step 2 bumped both prompts (extract v8, reply v2), so T233's recording no
 # longer matches a request and was removed; step 5 added the decline turn and recorded
-# it again (`make record-interview-v2`, the orchestrator's go).
+# it again (`make record-interview-v2`, the orchestrator's go). T235 step 2 bumped the
+# reply to v4 (the offer rule, `confirms`), so that recording no longer matches a
+# request and was removed; step 7 records it again (with the offer and the yes) and
+# empties this.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v8", "interview-reply-v3"]
+TWO_CALLS = ["interview-extract-v8", "interview-reply-v5"]
+# The replies a guard refused that the recording holds (asked once more): what the
+# model did in that one recording, pinned so the replay is exact.
+RETRIES = {FIRST: 0}
 
 
 def cassette(name: str) -> Path:
@@ -151,7 +168,7 @@ class Salon:
             await choose_sources(
                 session, self.business, SourcesAnswer(has_sources=False)
             )
-        turns = []
+        turns: list[InterviewTurn] = []
         lists: tuple[tuple[str, ...], tuple[str, ...]] = ((), ())
         for text in TURNS[name]:
             heard = Heard()
@@ -165,6 +182,7 @@ class Salon:
                     uuid.uuid4(),
                     text,
                     sink=heard,
+                    after_turn=turns[-1].turn if turns else None,
                 )
             )
             async with self.scope() as session:
@@ -192,15 +210,15 @@ async def salon(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Salon
 
 async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
     """What code decided, whatever the model's words were."""
-    assert [t.state for t in turns] == ["replied"] * 5, [t.failure_code for t in turns]
-    for turn, heard in zip(turns, salon.heard[-5:], strict=True):
+    assert [t.state for t in turns] == ["replied"] * 7, [t.failure_code for t in turns]
+    for turn, heard in zip(turns, salon.heard[-7:], strict=True):
         assert turn.fallback is None, turn.fallback  # the reply was shown whole
         assert turn.reply is not None and turn.reply.strip()
         assert heard.texts and turn.reply.startswith(heard.texts[0][:20])
         # Told once, first, with the ending's own count of Brain rows.
         assert heard.order[0] == "recorded" and heard.order.count("recorded") == 1
         assert heard.counts[0].changes == len(turn.changes)
-    _, hedge, resolved, declined, thanks = turns
+    _, hedge, resolved, declined, thanks, computed, yes = turns
     # The turn that hedged recorded and suggested nothing: the window is not evidence.
     assert hedge.changes == [] and hedge.suggestions == 0 and hedge.nones == []
     # The price said two turns later is the owner's, on the service of turn 1.
@@ -212,10 +230,11 @@ async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
         "select price_amount::text from public.services where business_id = :b "
         "and name = 'תספורת נשים'"
     ) == ["120.00"]
+    # the model's spelling of the city is its own ("חיפה", or "Haifa" in one recording)
     assert salon.rows(
         "select city || '|' || phone || '|' || source from public.business_locations "
         "where business_id = :b"
-    ) == ["חיפה|04-0000000|owner"]
+    ) in (["חיפה|04-0000000|owner"], ["Haifa|04-0000000|owner"])
     assert any(c.kind == "service" for c in resolved.changes)
     # The decline is kept on the session: passed, never put off, and it wrote no Brain
     # row, no none and no suggestion ("I will not give it" is not "there is none").
@@ -227,17 +246,20 @@ async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
     assert salon.rows(
         "select count(*)::text from public.brain_nones where business_id = :b"
     ) == ["0"]
-    assert len(salon.aside[-5:][3]) == 1 and not any(
-        salon.aside[-5:][i] for i in (0, 1, 2, 4)
+    assert len(salon.aside[-7:][3]) == 1 and not any(
+        salon.aside[-7:][i] for i in (0, 1, 2, 4, 5, 6)
     )
     # "תודה" wrote nothing at all.
     assert thanks.changes == [] and thanks.nones == [] and thanks.suggestions == 0
+    # turn 6's price is arithmetic: a suggestion of the interview, never an owner's row
     assert salon.rows(
-        "select distinct source from public.proposals where business_id = :b"
-    ) == ["owner"]
+        "select distinct source from public.proposals where business_id = :b order by 1"
+    ) in (["owner"], ["interview", "owner"])
+    await check_the_yes(salon, turns, computed, yes)
     # Every stored reply is true by the rows, never by its own list of what it recorded.
     async with salon.scope() as session:
         v2_rows = await IE.read_v2_rows(session, salon.business, turns)
+        confirmed = await IE.read_confirmed(session, salon.business)
     after = IE.After(
         turns,
         frozenset(),
@@ -246,17 +268,54 @@ async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
         0,
         (),
         *v2_rows,
-        aside=tuple(salon.aside[-5:]),
+        aside=tuple(salon.aside[-7:]),
+        confirmed=confirmed,
     )
     assert IE.always_check_v2(after) == []
-    # Two calls a turn, under the v2 versions.
-    assert (
-        salon.rows(
-            "select prompt_version from public.llm_calls where business_id = :b "
-            "order by created_at, id"
-        )
-        == TWO_CALLS * 5
+    # An extract and a reply a turn, under the v2 versions; the yes makes no extract
+    # call; a reply a guard refused is asked once more (T235), so the replies may be
+    # more than the turns and the file says how many (`RETRIES`).
+    versions = salon.rows(
+        "select prompt_version from public.llm_calls where business_id = :b "
+        "order by created_at, id"
     )
+    assert versions.count(TWO_CALLS[0]) == 6
+    assert versions.count(TWO_CALLS[1]) == 7 + RETRIES[FIRST], versions
+    assert set(versions) == set(TWO_CALLS) and versions[-1] == TWO_CALLS[1]
+
+
+async def check_the_yes(
+    salon: Salon,
+    turns: list[InterviewTurn],
+    computed: InterviewTurn,
+    yes: InterviewTurn,
+) -> None:
+    """Code decided the yes, whatever the model did on turn 6: with the offer made,
+    the yes approves exactly that suggestion (nothing else); with none, nothing."""
+    words = salon_catalog().confirm
+    assert words is not None
+    offered = (computed.reply or "").rstrip().endswith(words.ask)
+    events = salon.rows(
+        "select count(*)::text from public.audit_events where business_id = :b "
+        "and action = 'onboarding.confirmed'"
+    )
+    men = salon.rows(
+        "select price_amount::text from public.services where business_id = :b "
+        "and name = 'תספורת גברים'"
+    )
+    assert yes.changes == [] and yes.nones == []  # an approval is no owner's change
+    if offered:
+        assert (yes.reply or "").startswith(words.approved.split("{}")[0])
+        assert events == ["1"] and men == ["70.00"], (events, men)
+        assert salon.rows(
+            "select source from public.services where business_id = :b "
+            "and name = 'תספורת גברים'"
+        ) == ["interview"]
+    else:
+        # nothing was offered, so the yes is a bare yes with nothing asked: it approves
+        # nothing, writes nothing and the reply claims nothing
+        assert not (yes.reply or "").startswith(words.approved.split("{}")[0])
+        assert events == ["0"] and men == []
 
 
 async def check(salon: Salon, name: str, turns: list[InterviewTurn]) -> None:
@@ -297,10 +356,11 @@ async def test_replay_the_recorded_v2_interview_through_the_real_adapter(
 # --- the harness, with hand-built answers (no key, no recording) ----------------------
 
 
-def reply(asks: str, text: str) -> httpx2.Response:
+def reply(asks: str, text: str, confirms: str | None = None) -> httpx2.Response:
     body: dict[str, Any] = {
         "asks": asks,
         "acknowledges": [],
+        "confirms": confirms,
         "panel": None,
         "text": text,
     }
@@ -379,6 +439,24 @@ def hand_built_answers() -> list[httpx2.Response]:
         reply("location.street", "בסדר, בלי מייל. באיזה רחוב הסלון?"),
         whole(nothing),
         reply("none", "בשמחה."),
+        # turn 6: a price that is arithmetic (never in the quote): a suggestion, offered
+        whole(
+            {
+                **nothing,
+                "facts": [
+                    fact(
+                        "service",
+                        "ותספורת גברים אותו דבר כמו נשים, פחות 50",
+                        name="תספורת גברים",
+                        price_kind="fixed",
+                        price_amount="70",
+                    )
+                ],
+            }
+        ),
+        reply("none", "יש פרט שמחכה לאישור שלכם:", confirms="p1"),
+        # turn 7: the bare yes makes no extract call; the reply asks the next question
+        reply("location.street", "באיזה רחוב הסלון?"),
     ]
 
 
@@ -392,7 +470,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
     )
     turns = await salon.play(FIRST, replay_port(transport))
     await check(salon, FIRST, turns)
-    assert next(served, None) is None  # ten calls, no more and no fewer
+    assert next(served, None) is None  # thirteen calls, no more and no fewer
     stored = recorded_to.read_text(encoding="utf-8")
     assert '"stream": true' in stored and '"json_schema"' in stored
     # The memory is in the recorded requests: the extraction of turn 3 carries the
@@ -403,7 +481,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
     (salon.business,) = seed(salon.target, Seed(salon.user, "סלון בדיקה"))
     replaying = ReplayTransport(recorded_to)
     again = await salon.play(FIRST, replay_port(replaying))
-    assert len(replaying._used) == len(replaying._entries) == 10
+    assert len(replaying._used) == len(replaying._entries) == 13
     assert [t.reply for t in again] == [t.reply for t in turns]
     await check(salon, FIRST, again)
 

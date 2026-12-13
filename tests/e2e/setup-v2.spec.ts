@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addMember, emailOf, runTag } from "./support/admin-sql";
 import { callApi } from "./support/api";
@@ -5,12 +7,14 @@ import { randomPassword, signUp } from "./support/auth";
 import { msg } from "./support/messages";
 import { webV2Url } from "./support/ports";
 import { shot } from "./support/shots";
+import { suggestFacts } from "./support/suggestions";
 
 // T233 step 8, the setup screen with the v2 turn on (project `chromium-v2`: the API there has `SETUP_AGENT_V2=1`,
 // `playwright.config.ts`; the scripted model of `support/chat_api.py` answers the reply call by its prompt version).
 // A no-question reply shows no open question under it and no end card; a reply names what was recorded; a refused
-// reply shows the catalog's hint; a viewer has no composer. Two sign-ups in all: the owner and the viewer (the shared
-// Auth rate is about 30 in five minutes).
+// reply shows the catalog's hint; a viewer has no composer. T235 adds the owner's decline (Q4) and rule C: an offer
+// in code's line, a bare "כן", the stage line, the row, and two tabs. Three sign-ups in all: two owners and the viewer
+// (the shared Auth rate is about 30 in five minutes).
 
 test.setTimeout(180_000);
 
@@ -53,6 +57,42 @@ async function noSidewaysScroll(page: Page) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, "the page does not scroll sideways").toBe(0);
+}
+
+// The words of code's sentences are the template's (the API cannot read the web's messages): the e2e reads them from there.
+const CONFIRM = (
+  JSON.parse(
+    readFileSync(
+      path.resolve(__dirname, "../../packages/domain-schemas/salon-template.json"),
+      "utf8",
+    ),
+  ) as { confirm: { not_applied: string; lead_in: string } }
+).confirm;
+
+const price = (name: string, amount: string) => ({
+  name,
+  price_kind: "fixed",
+  price_amount: amount,
+});
+const SITE = {
+  source: "website",
+  source_name: "dana-salon.example",
+  source_place: "https://dana-salon.example/prices",
+} as const;
+
+// A business that has started the setup and has no sources, as the first test makes it.
+async function newSetup(page: Page, who: string): Promise<string> {
+  await page.goto("/sign-up");
+  await signUp(page, emailOf(who), randomPassword());
+  await expect(page).toHaveURL(`${webV2Url}/businesses`);
+  const { id } = await callApi<{ id: string }>(page, "POST", "/v1/businesses", {
+    name: `מספרת אישורים ${runTag()}`,
+    time_zone: "Asia/Jerusalem",
+    category: "hair_salon",
+  });
+  await callApi(page, "POST", `${api(id)}/onboarding/session`);
+  await callApi(page, "POST", `${api(id)}/onboarding/session/sources`, { has_sources: false });
+  return id;
 }
 
 let businessId = "";
@@ -121,6 +161,18 @@ test.describe.serial("setup with the v2 turn", () => {
     await expect(view.chat).toContainText(hint(refused.asked!));
     // Once, under the refused turn: the question's hint is not drawn again as the open one.
     await expect(view.chat.getByText(hint(refused.asked!), { exact: true })).toHaveCount(1);
+
+    // 4. T234 Q4: a topic the owner declines is heard (the answer says so), passed, and not asked again.
+    await answer(page, "אני לא רוצה לתת אימייל");
+    await expect(view.chat).toContainText("בסדר, לא נשאל על אימייל.");
+    const session = await callApi<{ passed: string[]; skipped: string[] }>(
+      page,
+      "GET",
+      `${api(id)}/onboarding/session`,
+    );
+    expect([...session.passed, ...session.skipped]).toContain("location.email");
+    expect((await viewOf(page, id)).open_question?.requirement).not.toBe("location.email");
+    await shot(page, "setup-v2-decline-he-1280");
   });
 
   test("a viewer reads the setup and has no composer", async ({ browser }) => {
@@ -138,5 +190,105 @@ test.describe.serial("setup with the v2 turn", () => {
     await expect(viewer.getByRole("button", { name: s("send") })).toHaveCount(0);
     await expect(viewer.getByText(s("readOnly"))).toBeVisible();
     await other.close();
+  });
+
+  // T235: rule C. Code writes the line ("...לאשר?") under a short lead-in; a bare "כן" approves exactly that suggestion
+  // if the page shows the newest reply. A tab that is behind approves nothing; the same word from the tab that is
+  // current does.
+  test("an offer, a bare yes, and a tab that is behind", async ({ page }) => {
+    const id = await newSetup(page, "setupvconfirm");
+    await suggestFacts(page, id, [
+      {
+        ...SITE,
+        kind: "service",
+        fields: price("תספורת גברים", "70.00"),
+        quote: "תספורת גברים 70",
+      },
+      { ...SITE, kind: "service", fields: price("גוונים", "300.00"), quote: "גוונים 300" },
+    ]);
+    const view = screen(page);
+    const servicesOf = async () =>
+      (
+        await callApi<{ services: { name: string }[] }>(page, "GET", `${api(id)}/brain`)
+      ).services.map((one) => one.name);
+    const first = "תספורת גברים: מחיר 70 ₪ (מהאתר). לאשר?";
+    const second = "גוונים: מחיר 300 ₪ (מהאתר). לאשר?";
+
+    await page.goto(`/businesses/${id}/setup`);
+    // 1. The offer: the model's lead-in, then code's line on its own line, the oldest suggestion first.
+    await answer(page, "שלום");
+    // the lead-in is code's (template data), never the model's words (T235 S1)
+    await expect(view.chat).toContainText(CONFIRM.lead_in);
+    // under an offer the composer says a "כן" is enough (U2), and code's line is its own Hebrew block (U3)
+    await expect(view.composer).toHaveAttribute("placeholder", s("composerPlaceholderOffer"));
+    await expect(view.chat.locator('p[dir="rtl"]', { hasText: first })).toBeVisible();
+    await expect(view.chat.getByText(first)).toBeVisible();
+    // The owner answers by typing: no "not now" under an offer (it would read as "no" to it).
+    await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+    const offered = (await viewOf(page, id)).turns.at(-1)!;
+    expect(offered.asked).toBeNull();
+    expect(offered.reply).toMatch(/\n/);
+    expect(offered.reply!.split("\n").at(-1)).toBe(first);
+    await shot(page, "setup-v2-offer-he-1280");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(view.chat.getByText(first)).toBeVisible();
+    await shot(page, "setup-v2-offer-he-375");
+    await noSidewaysScroll(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // 2. A second tab opens now: it shows this offer as the newest reply.
+    const behind = await page.context().newPage();
+    await behind.goto(`/businesses/${id}/setup`);
+    await expect(screen(behind).chat.getByText(first)).toBeVisible();
+
+    // 3. The first tab goes on with something else; the next offer is the other suggestion (the first one rests).
+    await answer(page, "עוד משהו");
+    await expect(view.chat.getByText(second)).toBeVisible();
+
+    // 4. The tab that is behind says "כן": it shows the offer of before, which is no longer the newest. Nothing is
+    // approved and the answer says so in code's words.
+    await answer(behind, "כן");
+    await expect(screen(behind).chat).toContainText(CONFIRM.not_applied);
+    expect(await servicesOf()).toEqual([]);
+    const refused = (await viewOf(behind, id)).turns.at(-1)!;
+    expect(refused.reply!.startsWith(CONFIRM.not_applied)).toBe(true);
+    await behind.close();
+
+    // 5. The refused "כן" is itself the newest reply now, so the offer it was about is gone for every tab (a
+    // yes is read against the newest reply only). The first tab, reloaded, goes on; the first suggestion has rested
+    // long enough and is offered again, and the same word from this tab, which shows the newest reply, approves
+    // exactly what it was shown. The stage says so, the row is the suggestion's own, the other one still waits.
+    await page.reload();
+    // (an offer rests for three turns after it was made: this answer asks something else, the next offers again)
+    await answer(page, "עוד משהו");
+    await expect(view.chat.getByText(first)).toHaveCount(1);
+    await answer(page, "עוד משהו");
+    await expect(view.chat.getByText(first)).toHaveCount(2);
+    // the stage line is said in the screen reader's region while the turn runs and the turn's own text replaces it:
+    // record what the region held (R7)
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      (window as unknown as { __heard: string[] }).__heard = heard;
+      new MutationObserver(() => {
+        document.querySelectorAll('[role="status"].sr-only').forEach((region) => {
+          if (region.textContent) heard.push(region.textContent);
+        });
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await answer(page, "כן");
+    await expect(view.chat).toContainText("אושר: תספורת גברים, מחיר 70 ₪.");
+    // the stage line (R7): "אישרתי את ההצעה", said once in the screen reader's region while the turn ran, and
+    // never "nothing found to record" (U1) on a turn that approved something
+    const heard = await page.evaluate(() =>
+      (window as unknown as { __heard: string[] }).__heard.join("\n"),
+    );
+    expect(heard).toContain(s("chapters.stage.confirmed"));
+    expect(heard).not.toContain(s("chapters.stage.nothing"));
+    expect(await servicesOf()).toEqual(["תספורת גברים"]);
+    const approved = (await viewOf(page, id)).turns.at(-1)!;
+    expect(approved.changes).toEqual([]);
+    await shot(page, "setup-v2-confirmed-he-1280");
+    await page.goto(`/businesses/${id}/details?view=facts&section=services`);
+    await expect(page.locator("main")).toContainText("תספורת גברים");
   });
 });

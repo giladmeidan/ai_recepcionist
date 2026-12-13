@@ -272,6 +272,25 @@ class NearName:
 _NEAR_NAMES = (EntryKind.SERVICE, EntryKind.EMPLOYEE)
 
 
+def near_entries(known: KnownEntries, one: Suggested) -> list[uuid.UUID]:
+    """The entries of the Brain whose name is near this suggestion's (`similar_names`'
+    rule, the entries half), the suggestion's own entry included when it has one: the
+    caller leaves out the one it means. Nothing for a kind a near name is not asked
+    about."""
+    name = one.fields.get("name")
+    if one.kind not in _NEAR_NAMES or not isinstance(name, str):
+        return []
+    person = one.kind is EntryKind.EMPLOYEE
+    wanted = near_key(name, person=person)
+    if wanted is None:
+        return []
+    return [
+        entry_id
+        for entry_id, entry_name in known.names(one.kind)
+        if near_key(entry_name, person=person) == wanted
+    ]
+
+
 def similar_names(
     known: KnownEntries, waiting: Sequence[Suggested]
 ) -> dict[uuid.UUID, list[NearName]]:

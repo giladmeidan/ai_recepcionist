@@ -5,6 +5,7 @@ import {
   keyFor,
   parseInterviewEvent,
   reduce,
+  stageOf,
   type InterviewTurn,
 } from "./state";
 
@@ -51,7 +52,14 @@ describe("the setup chat's reducer", () => {
   it("`recorded` moves the stage and keeps the turn running; it never ends it", () => {
     let state = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
     expect(state.pending?.recorded).toBeNull();
-    const counts = { type: "recorded", changes: 2, nones: 1, suggestions: 0, refused: 0 } as const;
+    const counts = {
+      type: "recorded",
+      changes: 2,
+      nones: 1,
+      suggestions: 0,
+      refused: 0,
+      confirmations: 0,
+    } as const;
     state = reduce(state, { type: "event", chat: BIZ, key: "k1", event: counts });
     expect(state.pending?.recorded).toEqual(counts);
     expect(isRunning(state)).toBe(true);
@@ -76,7 +84,14 @@ describe("the setup chat's reducer", () => {
   });
 
   it("a recorded event of another send, or with no send, changes nothing; a failed turn has no stage left", () => {
-    const counts = { type: "recorded", changes: 1, nones: 0, suggestions: 0, refused: 0 } as const;
+    const counts = {
+      type: "recorded",
+      changes: 1,
+      nones: 0,
+      suggestions: 0,
+      refused: 0,
+      confirmations: 0,
+    } as const;
     const idle = initial(BIZ, []);
     expect(reduce(idle, { type: "event", chat: BIZ, key: "k1", event: counts })).toBe(idle);
     let state = reduce(idle, { type: "send", chat: BIZ, key: "k1", text: "a1" });
@@ -221,6 +236,39 @@ describe("the interview's events", () => {
       ),
     ).toBeNull();
     expect(parseInterviewEvent("partial", JSON.stringify(body))).toBeNull();
+  });
+
+  it("take `confirmations` when present and do not need it (the API leaves it out at 0)", () => {
+    const counts = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 };
+    const withOne = { ...counts, confirmations: 1 };
+    expect(parseInterviewEvent("recorded", JSON.stringify(counts))).toEqual(counts);
+    expect(parseInterviewEvent("recorded", JSON.stringify(withOne))).toEqual(withOne);
+    for (const bad of [-1, "1", 1.5, null]) {
+      expect(
+        parseInterviewEvent("recorded", JSON.stringify({ ...counts, confirmations: bad })),
+      ).toBeNull();
+    }
+  });
+
+  it("say a confirmation in the stage only when nothing else was recorded", () => {
+    const base = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 } as const;
+    expect(stageOf(base).key).toBe("nothing");
+    expect(stageOf({ ...base, confirmations: 0 }).key).toBe("nothing");
+    expect(stageOf({ ...base, confirmations: 1 }).key).toBe("confirmed");
+    expect(stageOf({ ...base, changes: 2, confirmations: 1 })).toEqual({
+      key: "recorded",
+      count: 2,
+    });
+  });
+
+  it("say no recorded line for an answer to an offer that confirmed nothing (U1)", () => {
+    const base = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 } as const;
+    // a "no", or a "yes" code refused: not "nothing found to record"
+    expect(stageOf(base, true).key).toBe("none");
+    expect(stageOf({ ...base, confirmations: 1 }, true).key).toBe("confirmed");
+    expect(stageOf({ ...base, changes: 1 }, true).key).toBe("recorded");
+    expect(stageOf(base, false).key).toBe("nothing");
+    expect(stageOf(base).key).toBe("nothing");
   });
 
   it("are the contract's, else nothing", () => {

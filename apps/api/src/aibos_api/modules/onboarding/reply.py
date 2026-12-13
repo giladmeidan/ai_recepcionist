@@ -15,7 +15,19 @@ text against the rows it read itself, `said.grounded`), the panel against the ca
 a stable code, and the turn falls back the way v1's does (the echo of what was
 recorded and the catalog's hint). The codes: `empty`, `question_when_none` (`asks` is
 "none" and the text asks), `two_questions`, `off_list`, `no_question` (it names a
-candidate and asks nothing), `ungrounded`, `link_not_given`.
+candidate and asks nothing), `ungrounded`, `link_not_given`, and (T235, rule C)
+`confirm_unlisted` (`confirms` names an alias code did not list this turn) and
+`lead_in` (an offer whose `asks` is not "none").
+
+THE OFFER (T235). When `confirms` is the alias of the one suggestion code listed
+(`Basis.confirm_alias`), the model's text is NEVER shown or stored (review S1: a
+statement such as "to decline, write yes" would invert what the owner's "yes"
+approves, and no guard can tell a true sentence from an inverting one). The reply's
+stored text is code's lead-in (`Catalog.confirm.lead_in`, template data), a line break
+and `Basis.confirm_line`, which code wrote: the model never writes a word of it, so the
+one question mark of the reply is code's and the last line is the line the next turn's
+yes is compared with. This file never sees an id and never imports `confirm.py` (it
+would reach `proposals.review`): `agent.py` passes the two strings.
 
 THE STREAM (design 12.2). The reply is judged WHOLE at the end (`judge`, the authority)
 and is heard sentence by sentence while it is written (`ReplyStreamer`): a sentence is
@@ -43,6 +55,7 @@ from aibos_api.modules.onboarding.prompts import (
     MAX_REPLY_CHARS,
     NO_QUESTION,
     Reply,
+    ReplyV4,
 )
 from aibos_api.modules.onboarding.said import (
     Row,
@@ -97,6 +110,10 @@ class Basis:
     waiting: tuple[str, ...] = ()
     others: tuple[str, ...] = ()
     hedged: frozenset[str] = frozenset()
+    # T235: the alias of the one suggestion this reply may offer and the line code wrote
+    # for it (both None: nothing is offered this turn).
+    confirm_alias: str | None = None
+    confirm_line: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,13 +124,34 @@ class Replied:
     text: str
     asked: str | None
     checked: Checked
+    offered: bool = False
 
 
-def judge(reply: Reply, basis: Basis, catalog: Catalog) -> Replied:
+def _offer(reply: Reply | ReplyV4, basis: Basis, catalog: Catalog) -> Replied:
+    """`confirms` is set: the model's text is dropped and the stored reply is code's
+    lead-in, a line break and code's line."""
+    words = catalog.confirm
+    if (
+        words is None
+        or basis.confirm_alias is None
+        or basis.confirm_line is None
+        or getattr(reply, "confirms", None) != basis.confirm_alias
+    ):
+        raise Refused("confirm_unlisted")
+    if reply.asks != NO_QUESTION:
+        raise Refused("lead_in")
+    # never the model's own: the checked panel of "no question" is none
+    text = f"{words.lead_in}\n{basis.confirm_line}"
+    return Replied(text, None, check(None, None), True)
+
+
+def judge(reply: Reply | ReplyV4, basis: Basis, catalog: Catalog) -> Replied:
     """The guards, in order; `Refused` with the first one the reply breaks."""
     text = shown_text(reply.text, MAX_REPLY_CHARS)
     if not text:
         raise Refused("empty")
+    if getattr(reply, "confirms", None) is not None:
+        return _offer(reply, basis, catalog)
     if reply.asks == NO_QUESTION:
         if asks_a_question(text):
             raise Refused("question_when_none")
@@ -153,7 +191,10 @@ class ReplyStreamer:
     the text up to the last of them, as the stored reply would show it. A sentence
     that is refused is never sent, and nothing after it. The last sentence has nothing
     after it to say it is whole: `finish` sends the stored text, which the whole reply
-    was judged to be."""
+    was judged to be. An offer (T235) streams NOTHING of the model's text
+    (`confirms` comes before `text` in the output, so it is known when the text
+    begins): `finish` sends the stored text, code's lead-in and line, in one
+    `partial`."""
 
     def __init__(self, sink: PartialSink, basis: Basis) -> None:
         self._sink = sink
@@ -179,11 +220,24 @@ class ReplyStreamer:
         if not isinstance(found, dict) or not isinstance(found.get("text"), str):
             return
         asks = found.get("asks")
+        confirms = found.get("confirms")
         whole = _whole(self._raw)
         if not isinstance(asks, str) or (list(found)[-1] == "asks" and not whole):
             return  # `asks` is not complete: nothing can be judged yet
         if asks != NO_QUESTION and asks not in self._basis.candidates:
             self._stopped = True
+            return
+        if confirms is not None and confirms != self._basis.confirm_alias:
+            self._stopped = True  # an offer code did not list: `judge` refuses it
+            return
+        if confirms is not None or (
+            self._basis.confirm_alias is not None and "confirms" not in found
+        ):
+            # An offer (T235 S1): none of the model's text is ever shown, and when an
+            # offer was listed the text waits until `confirms` is known (whatever the
+            # order the model wrote the fields in).
+            if confirms is not None and (asks != NO_QUESTION):
+                self._stopped = True  # `judge` refuses it
             return
         text = cast(str, found["text"])
         if len(text) < self._seen + max(1, self._seen // 20) and not whole:
@@ -265,9 +319,9 @@ async def reply(
     the reply as `ReplyStreamer` releases it, and then exactly the stored text."""
     if sink is None:
         response = await port.complete(request)
-        return judge(cast(Reply, response.parsed), basis, catalog)
+        return judge(cast(Reply | ReplyV4, response.parsed), basis, catalog)
     streamer = ReplyStreamer(sink, basis)
     response = await port.stream(request, streamer.on_text)
-    accepted = judge(cast(Reply, response.parsed), basis, catalog)
+    accepted = judge(cast(Reply | ReplyV4, response.parsed), basis, catalog)
     await streamer.finish(accepted.text)
     return accepted

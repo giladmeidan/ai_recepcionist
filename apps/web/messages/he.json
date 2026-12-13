@@ -998,6 +998,7 @@
     "skipped": "דילגנו. נחזור לזה בסוף.",
     "composerLabel": "התשובה שלכם",
     "composerPlaceholder": "אפשר לכתוב חופשי, למשל: בשישי אנחנו סוגרים ב-13:00",
+    "composerPlaceholderOffer": "אפשר לענות כן או לא",
     "composerHint": "Enter שולח, Shift+Enter יורד שורה.",
     "send": "שליחה",
     "sending": "שולחים…",
@@ -1007,6 +1008,7 @@
       "stage": {
         "reading": "קורא את התשובה",
         "recorded": "{count, plural, one {רשמתי פרט אחד} other {רשמתי # פרטים}}",
+        "confirmed": "אישרתי את ההצעה",
         "nothing": "לא מצאתי פרט לרשום",
         "preparing": "מכין את השאלה הבאה",
         "working": "עובד על התשובה…"

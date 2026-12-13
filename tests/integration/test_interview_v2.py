@@ -36,6 +36,7 @@ from aibos_api.modules.llm import (
     ProviderOverloaded,
     scripted_reply,
 )
+from aibos_api.modules.onboarding import agent
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.events import InterviewDone, closing
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
@@ -68,6 +69,15 @@ __all__ = ["http", "salon", "sessions", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
+
+@pytest.fixture(autouse=True)
+def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin what one refused reply does (T235 added a retry: it has its own
+    tests, `test_interview_v2_retry.py`), so the retry is switched off here: no time is
+    ever enough for one."""
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 1e9)
+
+
 DB_PREFIX = "t233v_"
 CITY = "location.city"
 
@@ -88,11 +98,14 @@ def replied(
     asks: str = CITY,
     acknowledges: list[str] | None = None,
     panel: Any = None,
+    confirms: str | None = None,
 ) -> Any:
-    """A v2 reply: `asks` is a candidate's id or "none"."""
+    """A v2 reply: `asks` is a candidate's id or "none"; `confirms` is the alias of the
+    offered suggestion (T235) or None."""
     body = {
         "asks": asks,
         "acknowledges": acknowledges or [],
+        "confirms": confirms,
         "panel": panel,
         "text": text,
     }

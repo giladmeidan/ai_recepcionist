@@ -99,6 +99,7 @@ def played(
     nones: tuple[RecordedNone, ...] = (),
     fallback: str | None = None,
     requests: tuple[tuple[str, str], ...] = (),
+    refused: int = 0,
 ) -> Any:
     view = InterviewTurn(
         turn=number,
@@ -109,8 +110,15 @@ def played(
         fallback=fallback,
         changes=list(changes),
         nones=list(nones),
+        refused=refused,
     )
     return CE.PlayedTurn(view, tuple(CE.Seen(p, t) for p, t in requests))
+
+
+def approved_turn(CE: Any, number: int, kind: str, entry: dict[str, Any]) -> Any:
+    """A turn whose bare "yes" approved a suggestion (what `IE.read_confirmed` read)."""
+    one = played(CE, number)
+    return CE.PlayedTurn(one.view, (), (), None, (), (kind, entry))
 
 
 def check(CE: Any, **fields: Any) -> Any:
@@ -349,6 +357,26 @@ def test_label_input_absent_when_a_text_it_needs_is_not_in_the_request(CE: Any) 
         played(CE, 2, requests=((EXTRACT, "service name: החלקה"),)),
     ]
     assert CE.label_failure(c, withit, out) == "undecided"
+
+
+def test_a_stored_value_the_rules_refused_is_labelled_architecture(CE: Any) -> None:
+    """T235 E4 (Q1 (a)): turn 4 shows `refused: 1` and the value never reached the
+    Brain: no prompt changes that, so the label is not `undecided`."""
+    c = check(
+        CE,
+        kind="stored",
+        at=2,
+        expect={"owner": [["hours", "friday", {}]]},
+    )
+    refused = [played(CE, 1), played(CE, 2, refused=1)]
+    out = CE.evaluate(c, refused)
+    assert not out.passed
+    assert CE.label_failure(c, refused, out) == "architecture:refused"
+    quiet = [played(CE, 1), played(CE, 2)]
+    assert CE.label_failure(c, quiet, CE.evaluate(c, quiet)) == "undecided"
+    # only a stored value: a reply check on a turn that refused something is not it
+    reply = check(CE, kind="reply_contains", at=2, texts=("24",))
+    assert CE.label_failure(reply, refused, CE.evaluate(reply, refused)) == "undecided"
 
 
 def test_label_candidates_when_the_expected_id_is_not_among_the_candidates(
@@ -2254,3 +2282,93 @@ def test_the_estimate_prints_the_range_of_the_output_guess(
     text = "\n".join(out)
     assert text.count("F is a guess (F = 3 above): at F = 1 the 1 run cost $") == 2
     assert "at F = 5 $" in text and "inconclusive" in text
+
+
+# --- T235: the v2 file, the bare yes, the kind `stored_or_confirmed` ----------------
+
+
+def test_the_v2_dataset_has_a_bare_yes_after_the_two_offers_and_loads_clean(
+    CE: Any,
+) -> None:
+    assert CE.cases_file("v2") == CE.CASES_FILE_V2 != CE.cases_file("v1")
+    assert CE.cases_file("v1") == CE.CASES_FILE
+    scenarios = {s.id: s for s in CE.load_scenarios(CE.CASES_FILE_V2)}
+    assert len(scenarios) == 12
+    for sid, before in (
+        ("correct-phone-and-hours", "ושישי בדיוק כמו חמישי"),
+        ("natural-session", "ותספורת גברים אותו דבר כמו נשים, פחות 50"),
+    ):
+        said = [s.text for s in scenarios[sid].owner_texts]
+        assert said[said.index(before) + 1] == "כן"
+    kinds = {c.id: c.kind for s in scenarios.values() for c in s.checks}
+    assert {k for k, v in kinds.items() if v == "stored_or_confirmed"} == {
+        "thursday-early",
+        "friday-like-thursday",
+        "same-as-women-minus-50",
+    }
+    # v1's file is untouched: it has neither the kind nor the yes
+    assert "כן" not in [s.text for sc in CE.load_scenarios() for s in sc.owner_texts]
+
+
+def test_a_dangling_turn_or_after_check_in_the_v2_file_is_refused(
+    CE: Any, tmp_path: Path
+) -> None:
+    def raw() -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = yaml.safe_load(
+            CE.CASES_FILE_V2.read_text(encoding="utf-8")
+        )
+        return out
+
+    natural = next(i for i, s in enumerate(raw()) if s["id"] == "natural-session")
+    turns = sum(
+        1
+        for st in raw()[natural]["steps"]
+        if not isinstance(st, dict) or "move" not in st
+    )
+    assert turns == 9  # the yes made the farewell the ninth message
+    need = next(
+        n
+        for c in raw()[natural]["checks"]
+        for n in c.get("needs", [])
+        if n.get("after_check")
+    )
+
+    def with_need(edit: Any) -> list[dict[str, Any]]:
+        data = raw()
+        for c in data[natural]["checks"]:
+            for n in c.get("needs", []):
+                if n == need:
+                    edit(n)
+        return data
+
+    with pytest.raises(CE.EvalError, match="turn"):
+        _load_one(CE, tmp_path, with_need(lambda n: n.update(turn=turns + 1)))
+    with pytest.raises(CE.EvalError, match="after_check"):
+        _load_one(CE, tmp_path, with_need(lambda n: n.update(after_check="no-such")))
+    with pytest.raises(CE.EvalError, match="after_check"):
+        # a check cannot wait for itself either
+        data = raw()
+        mine = next(c for c in data[natural]["checks"] if need in c.get("needs", []))
+        need_in = next(n for n in mine["needs"] if n == need)
+        need_in["after_check"] = mine["id"]
+        _load_one(CE, tmp_path, data)
+
+
+def test_stored_or_confirmed_takes_an_approved_suggestion_where_stored_does_not(
+    CE: Any,
+) -> None:
+    wanted = {"owner": [["service", "~תספורת גברים", {"price_amount": "70.00"}]]}
+    entry = {"name": "תספורת גברים", "price_kind": "fixed", "price_amount": "70.00"}
+    turns = [played(CE, 1), approved_turn(CE, 2, "service", entry)]
+    either = check(CE, kind="stored_or_confirmed", expect=wanted)
+    owner_only = check(CE, kind="stored", expect=wanted)
+    assert CE.evaluate(either, turns).passed
+    assert not CE.evaluate(owner_only, turns).passed
+    # an owner's own change satisfies both kinds, the value must still be equal
+    own = [played(CE, 1, changes=(change("service", entry),))]
+    assert CE.evaluate(either, own).passed and CE.evaluate(owner_only, own).passed
+    wrong = {**entry, "price_amount": "75.00"}
+    assert not CE.evaluate(either, [approved_turn(CE, 1, "service", wrong)]).passed
+    # the approval of a turn after `at` is not seen
+    early = check(CE, kind="stored_or_confirmed", at=1, expect=wanted)
+    assert not CE.evaluate(early, turns).passed

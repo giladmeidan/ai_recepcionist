@@ -131,6 +131,15 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             "protected_modules": [f"{MODULES}.brain.writes"],
             "allowed_importers": [f"{MODULES}.proposals"],
         },
+        # T235, ADR-035: the second caller of an approval is rule C's file, and only it.
+        "review-importers": {
+            "type": "protected",
+            "protected_modules": [f"{MODULES}.proposals.review"],
+            "allowed_importers": [
+                f"{MODULES}.proposals",
+                f"{MODULES}.onboarding.confirm",
+            ],
+        },
         "owner-path": {
             "type": "forbidden",
             "source_modules": [
@@ -296,7 +305,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 13, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 23
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 24
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -625,7 +634,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (23, 0), result.output
+    assert (result.kept, result.broken) == (24, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -791,6 +800,7 @@ REVIEW = "import aibos_api.modules.proposals.review\n"
 WRITES = "import aibos_api.modules.brain.writes\n"
 SUGGEST = "import aibos_api.modules.proposals.suggest\n"
 ONBOARDING_PROBE = "import aibos_api.modules.onboarding.probe\n"
+CONFIRM = "import aibos_api.modules.onboarding.confirm\n"
 # T201 criterion 8. case: (what is planted, by package and file; the contracts it
 # breaks). `suggest.py` is the one file of `proposals` that `sources` and the worker may
 # use, so it may not import the others either.
@@ -805,11 +815,11 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     ),
     "sources imports review": (
         [("aibos_api", "modules/sources/probe.py", REVIEW)],
-        ("owner-path", "sources-proposals"),
+        ("owner-path", "review-importers", "sources-proposals"),
     ),
     "the worker imports review": (
         [("aibos_workers", "probe.py", REVIEW)],
-        ("owner-path", "sources-proposals"),
+        ("owner-path", "review-importers", "sources-proposals"),
     ),
     "suggest imports review": (
         [("aibos_api", "modules/proposals/suggest.py", REVIEW)],
@@ -849,7 +859,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     ),
     "inferred imports review": (
         [("aibos_api", "modules/onboarding/inferred.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "review-importers"),
     ),
     "inferred imports writes": (
         [("aibos_api", "modules/onboarding/inferred.py", WRITES)],
@@ -869,7 +879,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     ),
     "preferences imports review": (
         [("aibos_api", "modules/onboarding/preferences.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "review-importers"),
     ),
     "preferences imports writes": (
         [("aibos_api", "modules/onboarding/preferences.py", WRITES)],
@@ -891,7 +901,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     ),
     "reply imports review": (
         [("aibos_api", "modules/onboarding/reply.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "review-importers"),
     ),
     "reply imports writes": (
         [("aibos_api", "modules/onboarding/reply.py", WRITES)],
@@ -903,6 +913,21 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
             ("aibos_api", "modules/onboarding/reply.py", ONBOARDING_PROBE),
         ],
         ("owner-path",),
+    ),
+    # T235: rule C is the one onboarding file that approves, so the reply stage cannot
+    # import it (it would reach `review` through it), and no other onboarding file may
+    # import `review` at all.
+    "reply imports confirm": (
+        [("aibos_api", "modules/onboarding/reply.py", CONFIRM)],
+        ("owner-path",),
+    ),
+    "a new onboarding file imports review": (
+        [("aibos_api", "modules/onboarding/probe.py", REVIEW)],
+        ("review-importers",),
+    ),
+    "agent imports review": (
+        [("aibos_api", "modules/onboarding/agent.py", REVIEW)],
+        ("review-importers",),
     ),
     # The way round that would give it to every reader of the Brain.
     "brain.service imports writes": (
@@ -1004,7 +1029,7 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     # T307 D3 (criterion 9): of `proposals`, `snapshots` reads `reads.py` only.
     "snapshots imports proposals.review": (
         [("aibos_api", "modules/snapshots/probe.py", REVIEW)],
-        ("snapshots-proposals",),
+        ("review-importers", "snapshots-proposals"),
     ),
     "snapshots imports proposals.owner": (
         [("aibos_api", "modules/snapshots/probe.py", OWNER)],
@@ -1052,6 +1077,15 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
         [("aibos_api", "app.py", "import aibos_api.modules.sources.router\n")],
         (),
     ),
+    # T235: the two legal importers of `review` keep every contract.
+    "a new proposals file imports review": (
+        [("aibos_api", "modules/proposals/probe.py", REVIEW)],
+        (),
+    ),
+    "confirm imports review": (
+        [("aibos_api", "modules/onboarding/confirm.py", REVIEW)],
+        (),
+    ),
 }
 
 
@@ -1080,7 +1114,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (23, 0), result.output
+    assert (result.kept, result.broken) == (24, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -1151,7 +1185,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (23, 0), result.output
+    assert (result.kept, result.broken) == (24, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

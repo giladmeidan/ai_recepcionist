@@ -1,0 +1,15 @@
+uv run --locked --all-packages python scripts/run_evals.py --set interview --agent v2 --case confirm-offer-or-not
+Results: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/eval-results/interview-20261213-145722.json
+
+Model claude-haiku-5-5, prompts interview-extract-v8+interview-reply-v5, run complete.
+  confirm-offer-or-not               3/3         $0.0007
+
+  measured (not safety) runs 3/3
+
+Cost: $0.0007 of the $0.05 cap.
+
+What this proves: only that the current interview turn records what the owner states as theirs, leaves out what they did not state or were unsure of, does not ask again what was answered, and asks one question in the plural without claiming a record. Three runs show variability, not a rate.
+
+Compared with the baseline (prompts interview-extract-v7+interview-reply-v1):
+  The cases changed since the baseline: a difference may be the cases.
+  confirm-offer-or-not: new case

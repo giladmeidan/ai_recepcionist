@@ -17,7 +17,7 @@ from aibos_api.core.db import SessionFactory
 from aibos_api.core.errors import AppError
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.llm import scripted_reply
-from aibos_api.modules.onboarding import interview
+from aibos_api.modules.onboarding import agent, interview
 from aibos_api.modules.onboarding import sessions as onboarding_sessions
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.messages import begin_turn
@@ -40,6 +40,15 @@ from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 __all__ = ["http", "salon", "sessions", "throwaway"]
 
 pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(autouse=True)
+def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin what one refused reply does (T235 added a retry: it has its own
+    tests, `test_interview_v2_retry.py`), so the retry is switched off here: no time is
+    ever enough for one."""
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 1e9)
+
 
 DB_PREFIX = "t234s_"
 EMAIL = "location.email"

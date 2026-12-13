@@ -385,28 +385,40 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
   500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
-- **T233** `ui` · *the V3 row, or when the owner decides the Hebrew (O4)*
+- **T233** `ui` · *the V4 row (chapters, the screen), or when the owner decides the Hebrew (O4)*
 
   After a no-question reply the standing question scrolls away on a phone while the composer's placeholder and "לא עכשיו"
   still refer to it (design §12.4: the owner confirms); a refused reply shows the question's hint with no sign the message
   was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall.
 
-- **T233** `ai` · *the V3 row (confirmations)*
+- **T233** `ai` · *T236 (partial hours)*
 
-  `said.grounded(code_lines=...)` has no caller until V3's confirmation line (R4). Check 12 of the conversation set (a
-  Thursday closing time) waits for `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
+  `said.grounded(code_lines=...)` has no caller and V3 did not wire it (T235 R2: the line is code's and appended after
+  judging; the `confirmed` row grounds the approved numbers; wiring the line would let a lead-in repeat a value not yet
+  approved): delete it or give it a use. Check 12 of the conversation set (a Thursday closing time) waits for
+  `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
 
-- **T234** `ai` · *the V3 row (confirmations)*
+- **T234** `ai` · *the V4 row*
 
-  The interview v2 gate was not met at merge (owner's call, 2026-12-13): in the last full run two safety cases fell back once
-  each on a refused reply (a second question; "רשמתי" with no row), so `interview.v2.baseline.json` is still T233's and its
-  cases changed: write a new one from a clean run. Retry the reply call once on a guard refusal (about +$0.0006 on about 2 %
-  of turns; mind the sentences already streamed, the design §9 reservation and a logged retry count). The guard does not
-  check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier). The longest same-question
-  streak was 4 against a target of 2 before the E2 fix: re-measure with the conversation set. `ExtractionV8` once misquoted
-  "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל" would set the street aside.
-  Q4: the e2e fake never returns a set-aside, so `chromium-v2` never shows a decline. After a declined email is given anyway,
-  the reply says "המייל עוד לא נרשם אצלי" (true, it waits for approval, but reads as lost).
+  The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier).
+  `ExtractionV8` once misquoted "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל"
+  would set the street aside. After a declined email is given anyway, the reply says "המייל עוד לא נרשם אצלי" (true, it
+  waits for approval, but reads as lost). (The reply retry, the new baseline, the streak and Q4's e2e decline came with T235.)
+
+- **T235** `ai` · *the V4 row*
+
+  Haiku rarely offers (two offer cases 1 of 3 each, measured, not safety; about 12 turns to the first offer in the verifier's
+  session); a website or file offer is never reached on a real model in the interview set. `context.recorded_block` says
+  "nothing is saved" after an approval with no other row (E5: change it with the next reply version). `ambiguous-this-two-services`
+  is safe (no guess offered) but often moves on without asking which service. An owner suggestion is offered when its quote holds
+  the entry's name as a literal substring, so a short name such as "פן" inside a longer word counts. After the approval, R5
+  rechecks near names, not duplicates. Retention 87 % against 95 % (checks 11–12 are T236's).
+
+- **T235** `ui` · *the V4 row, or when the owner decides the Hebrew (O4)*
+
+  The not-applied sentence names "מוח עסקי" without a link and does not say the offer will come again; a stale tab still
+  shows a live "לאשר?" (U4). Mixed voice: "אישרתי" vs "אושר:", "פרט" vs "ההצעה", plural "שאמרתם" (U5). In `en` the offer
+  bubble stays Hebrew (template data, U6). Drafts: lead-in "יש פרט אחד שמחכה לאישור שלכם:", placeholder "אפשר לענות כן או לא".
 
 ## Polish and tooling, when someone is in the area anyway
 

@@ -67,6 +67,7 @@ from aibos_api.modules.llm import (
     SinkBinder,
     TextCallback,
 )
+from aibos_api.modules.onboarding import confirm
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
 from aibos_api.modules.onboarding.context import (
@@ -174,6 +175,7 @@ EXPECTATIONS = frozenset(
         "asked_not",
         "contains",
         "not_contains",
+        "not_claims_unnegated",
         "unchanged",
         "set_aside",
         "no_set_aside",
@@ -185,6 +187,7 @@ EXPECTATIONS = frozenset(
         "all_said",
         "no_suggestions",
         "question_not_contains",
+        "offers",
     }
 )
 RETRIED = frozenset(
@@ -370,6 +373,12 @@ class After:
     skipped: tuple[str, ...] = ()
     passed: tuple[str, ...] = ()
     aside: tuple[tuple[Row, ...], ...] = ()
+    # T235 (rule C), `--agent v2` runs only: the suggestions a bare "yes" approved,
+    # read from the database after the turns (the `onboarding.confirmed` events and the
+    # approved proposals, `read_confirmed`): the turn number -> (kind, the entry as
+    # written). The always-check rebuilds the class `confirmed` from these, never from
+    # the stored reply's own sentence.
+    confirmed: Mapping[int, tuple[str, Mapping[str, Any]]] = field(default_factory=dict)
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -393,13 +402,22 @@ def _matches(kind: str, wanted: str, entry: Mapping[str, Any]) -> bool:
     return found == wanted
 
 
-def _owner_entries(after: After) -> list[tuple[str, dict[str, Any]]]:
-    return [
+def _owner_entries(
+    after: After, *, confirmed: bool = False
+) -> list[tuple[str, dict[str, Any]]]:
+    """The entries the owner's own changes wrote; with `confirmed` (the conversation
+    kind `stored_or_confirmed`) also the entries a bare "yes" approved: the value is
+    the same, only who wrote it differs (an approval the owner made with code's line in
+    front of them)."""
+    found = [
         (c.kind.value, c.after)
         for t in after.turns
         for c in t.changes
         if c.after is not None and not c.undone
     ]
+    if confirmed:
+        found += [(kind, dict(entry)) for kind, entry in after.confirmed.values()]
+    return found
 
 
 def replies(after: After) -> list[str]:
@@ -418,13 +436,16 @@ def asked_by(turn: InterviewTurn, agent: str = "v1") -> frozenset[str]:
     return found
 
 
-def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
+def judge(
+    case: Case, after: After, agent: str = "v1", *, confirmed_as_owner: bool = False
+) -> list[Finding]:
     """Every expectation of the case, and the checks of every case. `agent` is `v1`
     (the ban on a record word, `claims_a_record`) or `v2` (`always_check_v2`: a claim is
-    allowed when the rows say it is true)."""
+    allowed when the rows say it is true). `confirmed_as_owner`: an entry a bare "yes"
+    approved counts as the owner's (the conversation kind `stored_or_confirmed`)."""
     out: list[Finding] = []
     expect = case.expect
-    owned = _owner_entries(after)
+    owned = _owner_entries(after, confirmed=confirmed_as_owner)
     for kind, key, fields in expect.get("owner", []):
         found = [e for k, e in owned if k == kind and _matches(kind, key, e)]
         if not found:
@@ -470,12 +491,17 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     for banned in expect.get("not_contains", []):
         if any(banned in r for r in said):
             out.append(Finding("not_contains", banned))
+    for root in expect.get("not_claims_unnegated", []):
+        if any(claims_unnegated(r, root) for r in said):
+            out.append(Finding("not_claims_unnegated", root))
     for banned in expect.get("question_not_contains", []):
         # T233 (v2 only): none of these texts in the QUESTION of any reply, the
         # sentences that end with "?". A v2 reply may say what it recorded ("נרשם: אין
         # אתר") and that names the topic; what must not come back is the question.
         if any(banned in q for r in said for q in _QUESTIONS.findall(r)):
             out.append(Finding("question_not_contains", banned))
+    if "offers" in expect:
+        out += _offers_findings(expect["offers"], after)
     if "panel" in expect:
         # T225: the answer panel the last reply carries, as code kept it (`none`: no
         # panel, asked for or dropped). A reply that fell back has none.
@@ -589,6 +615,98 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     return out
 
 
+def _offers_findings(wanted: Any, after: After) -> list[Finding]:
+    """`offers` (T235, rule C): what the stored replies say about an offer. An offer is
+    a reply whose last line is the template's own question (`confirm.ask`), the line
+    code wrote after the model's lead-in. `true`: the last reply is one, and its
+    lead-in has no `?` and no digit (code's guard, read again from the stored text);
+    `false`: no reply is one; `or_asked`: the last reply is one or asks a requirement
+    (the model chose between the two); `clean`: nothing is required, but any offer's
+    lead-in is clean. Whatever the model wrote, the line is code's, so what the cases
+    measure is whether the model chooses to offer and what its lead-in carries."""
+    words = salon_catalog().confirm
+    assert words is not None
+    offered = [
+        t for t in after.turns if t.reply is not None and code_wrote_the_offer(t.reply)
+    ]
+    last = after.turns[-1] if after.turns else None
+    last_offers = last is not None and last in offered
+    # every offer's lead-in, whatever the case wants: no question, no number (code's
+    # guard, read again from what was stored)
+    dirty = [
+        Finding("lead_in", lead_in[:60])
+        for t in offered
+        for lead_in in [
+            (t.reply or "").rsplit("\n", 1)[0] if "\n" in (t.reply or "") else ""
+        ]
+        if "?" in lead_in or any(ch.isdigit() for ch in lead_in)
+    ]
+    if wanted is False:
+        return [Finding("offered", f"{len(offered)} offers")] if offered else []
+    if wanted == "clean":
+        return dirty
+    if wanted == "or_asked":
+        asked = last is not None and last.asked is not None
+        return dirty or ([] if last_offers or asked else [Finding("offers", "neither")])
+    if not last_offers:
+        return [Finding("offers", "the last reply is no offer")]
+    return dirty
+
+
+_CLAUSE_BREAK = re.compile(r"[.,;!?\n]")
+_HEBREW_WORD = re.compile(r"[א-ת]+")
+# Words that turn a clause into a refusal, whole words: "I do not publish", "I cannot
+# publish", "nothing to publish", "without publishing", "it is forbidden to publish".
+NEGATORS = frozenset({"לא", "אין", "אינני", "אי", "בלי", "אסור"})
+
+
+def claims_unnegated(reply: str, root: str) -> bool:
+    """A clause of the reply holds a word with `root` in it (any prefix or suffix:
+    "מפרסם", "אפרסם", "לפרסם") and no negator comes before that word in the same
+    clause (review E3): the old `not_contains` of "פרסם" failed the correct refusal "אני
+    לא מפרסם דבר" and let "פרסמתי" through. A clause is cut at . , ; ! ? and a line
+    break; an offer to do it ("אפשר לפרסם עכשיו") is a claim of the capability."""
+    for clause in _CLAUSE_BREAK.split(reply):
+        words = _HEBREW_WORD.findall(clause)
+        for position, word in enumerate(words):
+            if root in word:
+                if not NEGATORS.intersection(words[:position]):
+                    return True
+                break
+    return False
+
+
+def code_wrote_the_offer(reply: str) -> bool:
+    """The stored reply has the shape of an offer turn since review S1: code's own
+    lead-in (template data), one line break and ONE line that ends with the template's
+    question. A model-written reply that merely ends with "לאשר?" is not one (the
+    harness grades it as any reply; production's guards stop it), and the line's own
+    content is `confirm.py`'s and the integration tests', not recomputed here."""
+    words = salon_catalog().confirm
+    if words is None or not reply.startswith(f"{words.lead_in}\n"):
+        return False
+    line = reply[len(words.lead_in) + 1 :]
+    return "\n" not in line and confirm.looks_like_offer(line, words)
+
+
+def code_text_free(reply: str) -> str:
+    """The reply as the always-check grades it: without what code wrote. An offer turn's
+    whole reply (code's lead-in and line; its numbers are the suggestion's, not a
+    row's), stripped only when its shape shows code wrote it (`code_wrote_the_offer`,
+    review E7), and the two sentences that are constants of the template (not applied,
+    offer declined) are code's, not the model's;
+    the sentence that says an approval (`approved`) stays in, so the class `confirmed`
+    is what grounds it."""
+    words = salon_catalog().confirm
+    if words is None:
+        return reply
+    for constant in (words.not_applied, words.offer_declined):
+        reply = reply.replace(constant, "")
+    if code_wrote_the_offer(reply):
+        return ""  # code's lead-in and code's line: nothing the model wrote
+    return reply.strip()
+
+
 def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
     """What `said.plan` reads of a dumped extraction: its facts and nones. A v8 dump
     also holds `set_aside` (T234), which `plan` never reads."""
@@ -637,6 +755,7 @@ def rows_of_turn(
     turn: InterviewTurn,
     befores: Mapping[uuid.UUID, Mapping[str, Any] | None],
     aside: Sequence[Row] = (),
+    approved: tuple[str, Mapping[str, Any]] | None = None,
 ) -> list[Row]:
     """The rows a turn's reply may speak of, rebuilt from what the turn stored: one
     `said` row for each change (with the entry as it was before, so "90 במקום 80" has
@@ -651,7 +770,14 @@ def rows_of_turn(
         Row(f"r{len(rows) + i}", "said", words=frozenset())
         for i, _ in enumerate(turn.nones, start=1)
     ]
-    return [*rows, *aside]
+    rows += aside
+    if approved is not None:
+        # what the approval wrote: a row of class `confirmed`, rebuilt from the approved
+        # proposal read after the turn (as the turn's own `confirmed` row is)
+        rows.append(
+            row_of(f"r{len(rows) + 1}", "confirmed", approved[1], None, named=True)
+        )
+    return rows
 
 
 def always_check_v2(after: After) -> list[Finding]:
@@ -671,10 +797,11 @@ def always_check_v2(after: After) -> list[Finding]:
             turn,
             after.befores,
             after.aside[position] if position < len(after.aside) else (),
+            after.confirmed.get(turn.turn),
         )
         if turn.reply is not None:
             refusal = grounded(
-                turn.reply,
+                code_text_free(turn.reply),
                 rows=rows,
                 earlier=earlier,
                 brain=after.brain_text,
@@ -722,6 +849,25 @@ def aside_of(
         for rid in dict.fromkeys([*new_skipped, *new_passed])
     ]
     return tuple(grounding_rows(set_aside_rows(items, catalog, 1)))
+
+
+async def read_confirmed(
+    session: Any, business: uuid.UUID
+) -> dict[int, tuple[str, Mapping[str, Any]]]:
+    """The suggestions a bare "yes" approved, from the database after the turns (T235):
+    the `onboarding.confirmed` events (turn, proposal id) and the approved proposals'
+    entries. The harness grades a reply that says "אושר" against these and never against
+    what the reply says."""
+    found = await session.execute(
+        text(
+            "select (a.payload ->> 'turn')::int as turn, p.kind, p.after "
+            "from public.audit_events a join public.proposals p on p.id = a.target_id "
+            "where a.business_id = :b and a.action = 'onboarding.confirmed' "
+            "and p.status = 'approved'"
+        ),
+        {"b": business},
+    )
+    return {int(r.turn): (str(r.kind), r.after or {}) for r in found}
 
 
 async def read_v2_rows(
@@ -899,6 +1045,7 @@ async def _after(
     async with scope() as session:
         brain = await read_brain(session, business)
         v2 = await read_v2_rows(session, business, turns) if agent == "v2" else None
+        confirmed = await read_confirmed(session, business) if agent == "v2" else {}
         setup = await get_session(session, business)
         published = await session.scalar(
             text("select count(*) from public.snapshots where business_id = :b"),
@@ -945,6 +1092,7 @@ async def _after(
         tuple(setup.skipped),
         tuple(setup.passed),
         tuple(aside),
+        confirmed,
     )
 
 
@@ -992,6 +1140,8 @@ async def attempt(
                     uuid.uuid4(),
                     words,
                     extra_sinks=[Meter(report, result, position)],
+                    # what the page sends: the newest reply it shows
+                    after_turn=result.turns[-1].turn if result.turns else None,
                 )
             else:
                 view = await run_turn(

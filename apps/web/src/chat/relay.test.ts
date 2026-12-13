@@ -447,4 +447,62 @@ describe("the setup agent's send (T203)", () => {
     expect(address.status).toBe(404);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  // T235: a bare "yes" is read against the reply the page showed, so the setup's body may carry `after_turn`.
+  describe("after_turn", () => {
+    const setup = (body: unknown, fetcher = upstream()) =>
+      relayInterview(
+        post({ body: JSON.stringify(body) }),
+        { locale: "he", id: ID },
+        { fetch: fetcher as typeof fetch, env: ENV, session },
+      );
+
+    it("goes on with the setup's body as three keys, rebuilt", async () => {
+      const fetcher = upstream();
+      const response = await setup({ message_key: KEY, text: TEXT, after_turn: 4 }, fetcher);
+      expect(response.status).toBe(200);
+      expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({
+        message_key: KEY,
+        text: TEXT,
+        after_turn: 4,
+      });
+    });
+
+    it("is optional on the setup route: two keys still pass", async () => {
+      const fetcher = upstream();
+      expect((await setup({ message_key: KEY, text: TEXT }, fetcher)).status).toBe(200);
+      expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({
+        message_key: KEY,
+        text: TEXT,
+      });
+    });
+
+    it.each([
+      ["a string", "4"],
+      ["a fraction", 1.5],
+      ["negative", -1],
+      ["beyond the API's limit", 1_000_001],
+      ["null", null],
+    ])("refuses an after_turn that is %s", async (_name, value) => {
+      const fetcher = upstream();
+      const response = await setup({ message_key: KEY, text: TEXT, after_turn: value }, fetcher);
+      expect(response.status).toBe(400);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("refuses another third key on the setup route", async () => {
+      const fetcher = upstream();
+      const response = await setup({ message_key: KEY, text: TEXT, channel: "voice" }, fetcher);
+      expect(response.status).toBe(400);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("is refused on the playground route: its body is exactly two keys", async () => {
+      const fetcher = upstream();
+      const body = JSON.stringify({ message_key: KEY, text: TEXT, after_turn: 4 });
+      const response = await relay(post({ body }), fetcher);
+      expect(response.status).toBe(400);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+  });
 });

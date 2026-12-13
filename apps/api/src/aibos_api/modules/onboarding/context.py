@@ -48,6 +48,7 @@ REPLY_CLIP = 400
 CLIP_MARK = " […]"
 ITEM_CLIP = 120
 QUESTION_CLIP = 200
+CONFIRM_CLIP = 320
 OPEN_ITEMS_CHARS = 1500
 RECORDED_ROWS = 20
 RECORDED_VALUE_CLIP = 120
@@ -253,12 +254,16 @@ def open_items(
     missing_critical: int,
     previous: Exchange | None,
     chars: int = OPEN_ITEMS_CHARS,
+    confirm: tuple[str, str] | None = None,
 ) -> str:
     """The `<open_items>` block: what code knows is open, never what the owner said.
     Waiting suggestions (page text: links replaced, each text clipped), conflicts by
     field names only, what the owner put off or passed, how many important items are
     still missing and what the previous turn did. At most `chars` characters: the
-    newest suggestions are dropped first."""
+    newest suggestions are dropped first. `confirm` (T235, rule C) is the one
+    suggestion the reply may offer, `(alias, the line code would write)`, as a
+    `<confirm_target>` after the block: its text is page text (links replaced, one
+    line, `<` escaped), never an id."""
     tail: list[str] = []
     for conflict in pending.conflicts:
         about = "" if conflict.about is None else f" {_safe(conflict.about, 40)}"
@@ -299,7 +304,12 @@ def open_items(
     while len(block) > chars and count > 0:
         count -= 1
         block = build(count)
-    return clip(block, chars)
+    block = clip(block, chars)
+    if confirm is not None:
+        alias, line = confirm
+        target = f'<confirm_target alias="{alias}">{_page(line, CONFIRM_CLIP)}'
+        block = f"{block}\n{target}</confirm_target>"
+    return block
 
 
 # --- the rows this turn recorded -----------------------------------------------------
@@ -459,7 +469,11 @@ def recorded_block(
     """The `<recorded>` block: each row this turn wrote with its alias and class, then
     the counts of what was NOT recorded (an unsure answer, a refused fact, a suggestion
     waiting for review). A suggestion is never a row: it is only counted."""
-    recorded = [r for r in rows if r.cls != "set_aside"]
+    # A row of class `confirmed` is code's own (T235): the model is not shown it, so it
+    # has nothing to repeat ("נרשם: ...", seen on Haiku twice running when it was
+    # listed); code's sentence says what was approved and the guard still holds the row.
+    recorded = [r for r in rows if r.cls not in ("set_aside", "confirmed")]
+    approved = any(r.cls == "confirmed" for r in rows)
     lines = (
         ["rows written this turn (the only things that were recorded):"]
         if recorded
@@ -471,11 +485,17 @@ def recorded_block(
         ]
     )
     for row in rows[:RECORDED_ROWS]:
-        lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
-    if len(recorded) != len(rows):
+        if row.cls != "confirmed":
+            lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
+    if any(r.cls == "set_aside" for r in rows):
         lines.append(
             "a set_aside row is not a record: it says only that the owner set the "
             "topic aside, so say it with no word of recording"
+        )
+    if approved:
+        lines.append(
+            "the owner's yes approved the suggestion and code said so in its own "
+            "sentence: say nothing of it, with no word of recording or approving"
         )
     if len(rows) > RECORDED_ROWS:
         lines.append(f"(+{len(rows) - RECORDED_ROWS} more rows)")

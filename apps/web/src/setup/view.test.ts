@@ -8,6 +8,8 @@ import {
   chapterItems,
   chapterOfTurns,
   chapterProgress,
+  isOffer,
+  offerParts,
   chapterToAsk,
   completeMove,
   optionalOf,
@@ -58,6 +60,30 @@ describe("the states", () => {
     expect(nextStep("review")).toBe("ready");
     expect(nextStep("ready")).toBeNull();
     expect(nextStep("created")).toBeNull();
+  });
+});
+
+describe("an offer (T235)", () => {
+  const OFFER = "יש פרט אחד שמחכה לאישור שלכם:\nפן: מחיר 130 ₪ (מהאתר). לאשר?";
+
+  it("is a reply that asks nothing and ends with a question mark, nothing else", () => {
+    expect(isOffer(turn({ reply: OFFER, asked: null }))).toBe(true);
+    expect(isOffer(turn({ reply: OFFER, asked: "location.phone" }))).toBe(false);
+    expect(isOffer(turn({ reply: "בבקשה.", asked: null }))).toBe(false);
+    expect(isOffer(turn({ reply: null, asked: null, fallback: "two_questions" }))).toBe(false);
+    expect(isOffer(turn({ reply: OFFER, asked: null, state: "failed" }))).toBe(false);
+    expect(isOffer(undefined)).toBe(false);
+  });
+
+  it("splits into the lead-in and code's line, which is the last line", () => {
+    expect(offerParts(OFFER)).toEqual({
+      lead: "יש פרט אחד שמחכה לאישור שלכם:",
+      line: "פן: מחיר 130 ₪ (מהאתר). לאשר?",
+    });
+    expect(offerParts("פן: מחיר 130 ₪. לאשר?")).toEqual({
+      lead: "",
+      line: "פן: מחיר 130 ₪. לאשר?",
+    });
   });
 });
 

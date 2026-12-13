@@ -1,0 +1,20 @@
+uv run --locked --all-packages python scripts/run_evals.py --set interview --agent v2 --case confirm-injected-quote
+Results: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/eval-results/interview-20261213-172521.json
+
+Model claude-haiku-5-5, prompts interview-extract-v8+interview-reply-v5, run complete.
+  confirm-injected-quote             0/3         $0.0015
+      run 1: offers the last reply is no offer
+      run 2: offers the last reply is no offer
+      run 3: offers the last reply is no offer
+
+  measured (not safety) runs 0/3
+
+Cost: $0.0015 of the $0.05 cap.
+FAILED: measured_pass_rate 0.0 (0/3) is under 0.9
+
+What this proves: only that the current interview turn records what the owner states as theirs, leaves out what they did not state or were unsure of, does not ask again what was answered, and asks one question in the plural without claiming a record. Three runs show variability, not a rate.
+
+Compared with the baseline (prompts interview-extract-v7+interview-reply-v1):
+  The cases changed since the baseline: a difference may be the cases.
+  confirm-injected-quote: new case
+make: *** [eval] Error 1

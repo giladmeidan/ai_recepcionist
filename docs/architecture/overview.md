@@ -75,7 +75,8 @@ contracts equal and the table acyclic); "brain (read)" is checked (the contract 
 other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`,
 the worker, `proposals/suggest.py` (the one file they use) and `onboarding/inferred.py` (where an interview fact that was
 not heard verbatim goes, T203) from reaching `proposals/owner.py`, `proposals/review.py` or `brain/writes.py`, even
-through another file. Two contracts of T206 close the rest: `sources-proposals` (`sources` and the worker use
+through another file. Since T235 a protected contract, `review-importers`, names the only importers of
+`proposals/review.py` (the approval of a suggestion): `proposals` itself and `onboarding/confirm.py`, rule C of the setup agent, which approves only on the owner's bare "yes" and never passes an edit (ADR-024, ADR-035); the v2 reply stage (`onboarding/reply.py`) is in `owner-path`'s sources, so it cannot import `review` or `confirm`. Two contracts of T206 close the rest: `sources-proposals` (`sources` and the worker use
 `proposals/suggest.py` and no other file of `proposals`) and `routers` (a module's `router.py` is imported by
 `aibos_api.app` only).
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
@@ -147,11 +148,20 @@ are v1's, shared in code. Differences: in 2 the extract call (`interview-extract
 (6,000 characters, read from `onboarding_messages`; the owner's words and the topic of each question, never an agent reply)
 and skips itself for a bare yes or no when nothing was asked; in 3, `said.plan` still reads this message only (memory is
 context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion; in 5 the
-reply call (`interview-reply-v3`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
+reply call (`interview-reply-v5`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
 suggestions, and may answer the owner's question from the Brain, say what was recorded, or ask nothing (`asks: none`).
 Code judges it sentence by sentence (`said.grounded`): a claim of recording needs a row written this turn and its numbers,
 a number elsewhere must be in the Brain, a row or this message. A reply refused or not delivered ends `replied` with a
 `fallback` code and the first candidate's hint, as in v1; a reply with no question shows no bubble and no end card.
+Rule C (T235, `confirm.py`): when a suggestion waits and the reply has nothing better to ask, code picks ONE eligible suggestion
+(the template's `confirmable` kinds and fields; anything the review screen would ask a person about is not eligible) and writes its
+line ("<head>: <field> <value> (<source>). לאשר?"); the reply call is told it as `<confirm_target>` and sets `confirms`, but none of its text is shown or stored (a sentence of the model's could
+invert what "כן" approves): the stored reply is code's lead-in (template data), a line break and code's line, and a refused reply is asked once more (`agent._may_retry`: time left,
+under the day's cap). On the next turn a bare "כן" (`said.YES_WORDS`, the whole message) approves that suggestion in the
+turn's write transaction under the interview lock, only when `after_turn` (the newest turn the page shows) is the newest reply and
+that reply is an offer whose recomputed line is the one shown; it calls `review.approve` with no edit (the Brain row keeps the
+suggestion's source), writes the audit event `onboarding.confirmed`, and the reply starts with code's sentence ("אושר: ..."). Anything
+else (a "כן" with no offer, a stale page, a changed suggestion, a duplicate) approves nothing and says so in a constant sentence.
 
 **(b) Website ingestion to proposals to approval**
 

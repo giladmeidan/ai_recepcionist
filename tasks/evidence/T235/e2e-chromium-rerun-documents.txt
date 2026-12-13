@@ -1,0 +1,104 @@
+/Applications/Xcode.app/Contents/Developer/usr/bin/make build
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 23ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 337ms
+  Running TypeScript ...
+  Finished TypeScript in 5.0s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/19) ...
+  Generating static pages using 7 workers (4/19) 
+  Generating static pages using 7 workers (9/19) 
+  Generating static pages using 7 workers (14/19) 
+✓ Generating static pages using 7 workers (19/19) in 196ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/google
+├ ƒ /[locale]/auth/google-calendar
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/[id]/details
+├ ƒ /[locale]/businesses/[id]/details/[section]
+├ ƒ /[locale]/businesses/[id]/details/[section]/[entry]
+├ ƒ /[locale]/businesses/[id]/details/[section]/new
+├ ƒ /[locale]/businesses/[id]/details/suggestions/[proposal]
+├ ƒ /[locale]/businesses/[id]/integrations
+├ ƒ /[locale]/businesses/[id]/playground
+├ ƒ /[locale]/businesses/[id]/playground/conversations/[conversationId]/messages
+├ ƒ /[locale]/businesses/[id]/publish
+├ ƒ /[locale]/businesses/[id]/receptionist
+├ ƒ /[locale]/businesses/[id]/setup
+├ ƒ /[locale]/businesses/[id]/setup/messages
+├ ƒ /[locale]/businesses/[id]/sources/files
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+├ ƒ /[locale]/sign-up
+└ ○ /icon.svg
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53147
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53149
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 53151
+
+Running 2 tests using 1 worker
+
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=415 code=file_is_image request_id=1bef811520ef4db9bcb949dc6a480098
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=422 code=file_no_text request_id=28b609def3a54b5d81322c4decfa9659
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=415 code=file_type_unsupported request_id=c4fc49e24c9a494790ad9f587ef2cd06
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=422 code=file_too_long request_id=aeeb19c72fcf4e30a73d3cbc9c41b191
+  ✘  1 [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en (42.4s)
+  -  2 [chromium] › tests/e2e/documents.spec.ts:299:1 › documents: a viewer sees the list and no upload, on the tab and in the setup step
+e2e cleanup: run 983f1464: removed 1 users and 1 businesses and 0 mail messages, 0 left
+
+
+  1) [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en 
+
+    TimeoutError: locator.evaluate: Timeout 20000ms exceeded.
+    Call log:
+      - waiting for locator('main').getByRole('region', { name: 'הצעות שממתינות לאישור' }).locator('summary').filter({ hasText: 'כמה עולה תספורת ילדים?' }).first()
+
+
+      207 |   const open = async (text: string) => {
+      208 |     const summary = waiting.locator("summary").filter({ hasText: text }).first();
+    > 209 |     const shut = await summary.evaluate((one) => !(one.parentElement as HTMLDetailsElement).open);
+          |                                ^
+      210 |     if (shut) await summary.click();
+      211 |   };
+      212 |   await open(he("Suggestions.groups.policies"));
+        at open (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/tests/e2e/documents.spec.ts:209:32)
+        at /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t235-setup-v2/tests/e2e/documents.spec.ts:218:9
+
+    Error Context: tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en 
+  1 did not run
+make: *** [e2e] Error 1
