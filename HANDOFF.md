@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-13 (T234 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-13 (T235 merged).
 
 ## Where we are
 
@@ -33,7 +33,10 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   **T234 (#142), merged 2026-12-13: row V2.** "תדלגו על המייל" passes an optional item for good; "שישי עוד לא החלטנו" or a critical
   decline puts it off (back in השלמות); facts beside a decline still land; no question a third time running. Code keeps a set-aside
   only when the words name its topic and a decline (`salon-template.json` data). Re-asks 11.4 % (T229 57 %). Merged without a new
-  eval baseline (owner's call: two safety cases fell back once each, nothing unsafe); the reply retry is in BEFORE_PILOT for V3.
+  eval baseline (owner's call: two safety cases fell back once each, nothing unsafe).
+  **T235 (#143), merged 2026-12-13: row V3.** The agent offers one waiting suggestion in code's words ("…לאשר?"); a bare "כן"
+  approves exactly it (interview, website or file); anything else fails closed; the model never writes the offer (security
+  review). A refused reply is retried once. New interview v2 baseline (clean); retention 87 %; checks 11–12 are T236.
 
 ## In flight
 
@@ -45,13 +48,14 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 ## Next
 
 1. T306 (the migration slot is free), then T309; T318 once the Meta app exists.
-2. Setup Agent v2 row V3 (confirmations, design §16.1; the BEFORE_PILOT entries of T233 and T234 with trigger V3).
+2. Setup Agent v2: T236 (partial hours, checks 11–12, full track) or row V4 (chapters, design §16.1); BEFORE_PILOT entries
+   with trigger V4 or T236.
 
 ## Waiting on the owner
 
 - On the board (T228 logged, not started). Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
-  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233 and T234 build logs) and, optionally, T233's 12 blind transcripts.
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233, T234 and T235 build logs) and, optionally, T233's 12 blind transcripts.
 
 ## Known issues (not blocking)
 

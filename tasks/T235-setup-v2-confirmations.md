@@ -267,6 +267,8 @@ Paid spend (Haiku, all on my test business): 0.0151 USD (reply 12 calls, extract
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #143. Works behind `SETUP_AGENT_V2=1`: the agent offers one waiting suggestion (interview, website or file) as code's lead-in and code's line ("…לאשר?"); a bare "כן" to that exact line approves exactly it through `review.approve` under the interview lock, with `onboarding.confirmed`; anything else fails closed. The model never writes the offer's words (review S1). A guard-refused reply is retried once.
+- Evidence: interview v2 full run 4 clean, baseline written (every safety case 3/3, measured 164/168); conversation set check 10 3/3, retention 87 %, re-asks 11 %, streak 2; verifier 21/23 criteria, 1 and 23 partial (an additive `rules.near_entries` from R5; CI). Haiku spend about 0.58 USD.
+- Not met: checks 11–12 (owner's Q1: "not passing, architecture"; follow-up row T236). Criterion 12 amended (`code_lines` not wired).
+- Added to `BEFORE_PILOT.md`: T235 `ai` (offers are rare on Haiku, E5's header, "asks which service", a short name inside a longer word, R5 without `duplicates`); T235 `ui` (U4, U5, the placeholder and lead-in drafts with O4). T233's and T234's V3 entries resolved or re-triggered.
+- Docs, rules or skills changed because of what we learned: none beyond the runbook, overview and dataset README in the PR.
