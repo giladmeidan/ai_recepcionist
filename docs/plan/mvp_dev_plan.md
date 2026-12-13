@@ -222,7 +222,7 @@ Sketch only; broken down when Phase 3 ends. Every task here is `paid` or needs a
 | T404 | Deferred security: MFA, malware scanning, PII redaction, backup and restore drill, load tests |
 | T405 | Legal and privacy review with a lawyer, including Meta's WhatsApp terms and telling customers they are talking to an AI |
 | T406 | Google OAuth app verification so more than 100 calendar users can connect |
-| T407 | WhatsApp for real businesses: Meta business verification, owner notifications outside the dashboard (IN-4); connecting each salon's own number in one click is T232 (Embedded Signup and coexistence, written early on 2026-12-12) |
+| T407 | WhatsApp for real businesses: Meta business verification, owner notifications outside the dashboard (IN-4); connecting each salon's own number is T232 (through 360dialog with the salon as the client, coexistence; written early on 2026-12-12, path proposed 2026-12-13) |
 | T408 | Onboard 2–3 salons on WhatsApp; weekly feedback loop |
 
 **Exit:** real salons' customers book on WhatsApp in the cloud deployment; the pilot metrics (product plan 13.2) are measured.
