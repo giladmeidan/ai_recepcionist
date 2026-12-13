@@ -8,6 +8,7 @@ row carries the numbers of its `before` so "90 במקום 80" is grounded."""
 import re
 from typing import Any
 
+import pytest
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.onboarding import context, said
 from aibos_api.modules.onboarding.context import (
@@ -151,6 +152,30 @@ def test_a_link_in_a_suggestions_quote_or_field_is_shown_as_the_mark() -> None:
     assert said.links_in(block)[0] == []
     assert block.count(LINK_MARK) >= 3
     assert "evil" not in block
+
+
+# A page can write an address with a lookalike dot, fullwidth letters, a zero-width mark
+# or a Hebrew name: the guard folds and reads them all (T233 fix pass, security review).
+DISGUISED = [
+    "להזמנות: תורים-דנה.ישראל",
+    "להזמנות: dana-booking\uff0ecom",
+    "להזמנות: dana-booking\u3002com",
+    "להזמנות: dana-booking\uff61com",
+    "להזמנות: dana\u200b-booking.com",
+    "להזמנות: \uff44\uff41\uff4e\uff41-booking.com",
+]
+
+
+@pytest.mark.parametrize("answer", DISGUISED)
+def test_an_address_written_in_disguise_is_masked_in_the_open_items(
+    answer: str,
+) -> None:
+    pending = Pending((item("faq", quote=answer, answer=answer),), 1, ())
+    block = context.open_items(
+        pending, skipped=[], passed=[], missing_critical=0, previous=None
+    )
+    assert LINK_MARK in block
+    assert "booking" not in block and "דנה" not in block
 
 
 def test_page_text_in_the_open_items_is_escaped_clipped_and_on_one_line() -> None:

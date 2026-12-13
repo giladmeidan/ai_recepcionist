@@ -920,10 +920,29 @@ _EMAIL = re.compile(
     r"[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
 )
 _HANDLE = re.compile(r"(?<![\w@])@[A-Za-z0-9_.]{2,}")
+# A domain's labels are letters of any script (a Hebrew name with a hyphen is a real
+# address); its top-level domain is ASCII letters or one of the Hebrew-script ones, a
+# closed list (an open one reads "ביטול.תודה", a sentence with no space, as a link).
+_HEBREW_TLDS = ("ישראל", "קום", "שוק")
+_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
 _DOMAIN = re.compile(
-    r"(?i)(?<![\w@.])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}"
+    rf"(?i)(?<![\w@.])(?:{_LABEL}\.)+(?:[a-z]{{2,24}}|{'|'.join(_HEBREW_TLDS)})"
     r"(?:/[^\s<>()\"']*)?(?![\w-])"
 )
+# What an address may be written with to get past a pattern: fullwidth letters and dots,
+# an ideographic or halfwidth full stop, zero-width and other format characters.
+_DOTS = str.maketrans("\u3002\uff61\u2024\ufe52\uff0e", ".....")
+_PREFIX_HYPHEN = re.compile(r"^[ובהלמכש]{1,2}-(?=.)")
+
+
+def fold_links(text: str) -> str:
+    """The text as the link guard reads it: NFKC (fullwidth letters, digits and dots
+    become ASCII), the ideographic and halfwidth full stops a dot, every format
+    character (`Cf`: zero-width space, soft hyphen, RLM) taken out. Detection and the
+    mask run on this form, never on the raw text, so an address written with a lookalike
+    dot is the address."""
+    folded = unicodedata.normalize("NFKC", text).translate(_DOTS)
+    return "".join(c for c in folded if unicodedata.category(c) != "Cf")
 
 
 def _link_key(raw: str) -> str:
@@ -931,15 +950,18 @@ def _link_key(raw: str) -> str:
     key = re.sub(r"^mailto:", "", key)
     key = re.sub(r"^https?://", "", key)
     key = re.sub(r"^www\.", "", key)
-    return key.rstrip("/.,;:!?)")
+    key = key.rstrip("/.,;:!?)")
+    # "ב-תורים-דנה.ישראל" is the address with the Hebrew prefix of a word before it.
+    return _PREFIX_HYPHEN.sub("", key)
 
 
 def links_in(text: str) -> tuple[list[str], str]:
     """The links of the text as comparable keys (markdown link targets, URLs, e-mail
-    addresses, `@` handles, bare domains and `wa.me/...`), and the text with each one
-    blanked out, so a number inside a link is not read as a number."""
+    addresses, `@` handles, bare domains and `wa.me/...`), and the text, folded
+    (`fold_links`), with each one blanked out, so a number inside a link is not read as
+    a number."""
     keys: list[str] = []
-    rest = text
+    rest = fold_links(text)
 
     def markdown(m: re.Match[str]) -> str:
         keys.append(_link_key(m["url"]))
@@ -963,7 +985,7 @@ def mask_links(text: str, mark: str) -> str:
     """The text with each link `links_in` finds (a markdown link as a whole, a URL, an
     e-mail address, a handle, a bare domain) replaced by `mark`: what a page's quote is
     shown as to the model, so a link a page planted never reaches a reply."""
-    masked = _MARKDOWN_LINK.sub(lambda m: f" {mark} ", text)
+    masked = _MARKDOWN_LINK.sub(lambda m: f" {mark} ", fold_links(text))
     for pattern in (_URL, _EMAIL, _HANDLE, _DOMAIN):
         masked = pattern.sub(f" {mark} ", masked)
     return " ".join(masked.split())

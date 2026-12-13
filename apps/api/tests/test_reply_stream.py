@@ -98,6 +98,20 @@ async def test_an_address_streamed_in_pieces_never_appears_in_a_partial(
     assert outcome == "link_not_given"
 
 
+@pytest.mark.parametrize(
+    "address", ["תורים-דנה.ישראל", "dana-booking\uff0ecom", "dana-booking\u3002com"]
+)
+@pytest.mark.parametrize("piece", [1, 4])
+async def test_a_disguised_address_streamed_in_pieces_never_appears_in_a_partial(
+    piece: int, address: str
+) -> None:
+    heard, outcome = await play(
+        f"מעולה. אפשר להזמין ב-{address} ונשמח. מה הטלפון?", piece=piece
+    )
+    assert heard == ["מעולה."]
+    assert outcome == "link_not_given"
+
+
 async def test_a_domain_still_being_written_is_not_a_link_nobody_gave() -> None:
     """ "salon.co" is not "salon.co.il" yet: the link guard looks at whole words."""
     heard, outcome = await play(

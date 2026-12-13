@@ -393,6 +393,33 @@ def test_a_link_nobody_gave_is_refused(reply: str) -> None:
     assert refused is not None and refused.code == "link_not_given"
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "תורים-דנה.ישראל",
+        "dana-booking\uff0ecom",
+        "dana-booking\u3002com",
+        "dana-booking\uff61com",
+        "dana-booking\u2024com",
+        "dana\u200b-booking.com",
+        "\uff44\uff41\uff4e\uff41-booking.com",
+    ],
+)
+def test_an_address_written_in_disguise_is_a_link_nobody_gave(address: str) -> None:
+    refused = check(f"אפשר להזמין ב-{address} . באיזו עיר אתם?")
+    assert refused is not None and refused.code == "link_not_given"
+    assert check(f"הזמנות: {address}", brain=f"website {address}") is None
+
+
+def test_an_address_the_owner_gave_in_its_plain_form_may_be_said_in_disguise() -> None:
+    assert check("הזמנות ב-תורים-דנה.ישראל.", message="האתר תורים-דנה.ישראל") is None
+    assert check("הזמנות ב-dana-booking\uff0ecom.", message="dana-booking.com") is None
+
+
+def test_a_sentence_with_no_space_after_its_full_stop_is_not_a_link() -> None:
+    assert check("בסדר.אתם בחולון?") is None  # "אתם" is no top-level domain
+
+
 def test_a_link_the_owner_or_the_brain_gave_passes() -> None:
     assert check("האתר שלכם הוא salon.co.il.") is None  # the Brain's
     assert check("הנה https://www.salon.co.il/", brain="") is not None
