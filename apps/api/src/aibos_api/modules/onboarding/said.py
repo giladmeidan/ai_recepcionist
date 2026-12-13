@@ -1143,6 +1143,15 @@ class _Claim:
     start: int
 
 
+# "נקבע" and "הוגדר" also say WHERE a thing is set ("נקבע במסך ההגדרות שלה"), which
+# claims nothing was recorded. Only that use is let through: the word followed by the
+# place of a setting. "הוגדר במערכת" and the like stay claims.
+_SETTING_PLACE = re.compile(r"\s+ב(?:מסך|הגדרות|עמוד|דף|לשונית)")
+_WHERE_SET = frozenset(
+    ["נקבע", "נקבעה", "נקבעו", "הוגדר", "הוגדרה", "הוגדרו"],
+)
+
+
 def _claim_hits(sentence: str, ends: str) -> list[_Claim]:
     """The un-negated claim words of the sentence, where each stands. A stative word, a
     negated word and a passive word inside a question claim nothing."""
@@ -1150,6 +1159,8 @@ def _claim_hits(sentence: str, ends: str) -> list[_Claim]:
     for m in _CLAIM_WORD.finditer(sentence):
         word = m["word"]
         if word in _STATIVE or _negated(sentence, m.start()):
+            continue
+        if word in _WHERE_SET and _SETTING_PLACE.match(sentence, m.end()):
             continue
         if word in _FIRST_PERSON_CLASS:
             cls = _FIRST_PERSON_CLASS[word]

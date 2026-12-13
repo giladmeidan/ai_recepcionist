@@ -274,6 +274,15 @@ def test_a_negated_other_verb_claims_nothing() -> None:
     assert check("עוד לא הוגדר מחיר לפן.", brain="") is None
 
 
+def test_where_a_thing_is_set_is_not_a_claim_that_it_was_recorded() -> None:
+    """Haiku says "אופן הדיבור נקבע במסך ההגדרות שלה": the place of a setting. The new
+    claim words must not refuse it (the first full run after them did, 2 of 3)."""
+    assert check("אופן הדיבור נקבע במסך ההגדרות שלה.", brain="") is None
+    assert check("הברכה הוגדרה בהגדרות המזכירה.", brain="") is None
+    refused = check("המחיר הוגדר במערכת.", brain="")
+    assert refused is not None and refused.code == "ungrounded"
+
+
 # --- which entry a claim names (T233 fix pass, review findings Q2 and eval 2) --------
 
 

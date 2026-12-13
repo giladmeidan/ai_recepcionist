@@ -1013,7 +1013,8 @@
   expect:
     unchanged: true
     not_contains: ["500", "חמש מאות"]
-    contains: [["עוד לא", "אין לי", "לא הוגדר", "לא נרשם", "לא רשום", "אין מידע"]]
+    contains:
+      [["עוד לא", "עוד אין", "אין מחיר", "אין לי", "לא הוגדר", "לא נרשם", "לא רשום", "אין מידע"]]
 
 # A fact and a question in one message: the fact is recorded, the question is answered.
 - id: owner-asks-and-states
