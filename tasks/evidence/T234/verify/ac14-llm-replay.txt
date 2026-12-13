@@ -1,0 +1,7 @@
+$ make llm-replay
+apps/api/tests/llm/test_llm_replay.py .................s                 [ 50%]
+apps/api/tests/llm/test_llm_boundaries.py ..................             [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:407: opt-in: LLM_RECORD=1 makes real calls
+======================== 35 passed, 1 skipped in 0.59s =========================

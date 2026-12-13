@@ -1,0 +1,42 @@
+$ make e2e E2E_ARGS="--project chromium -g documents:" (rerun of the one failure)
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 60004
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 60006
+Running 1 test using 1 worker
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=415 code=file_is_image request_id=e307794666a441cea26fbad595070ed8
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=422 code=file_no_text request_id=f85fe631543645269b20e6838cb2e9bf
+[WebServer] [web] POST /v1/businesses/{id}/sources/files failed: status=415 code=file_type_unsupported request_id=040a6247499141d9a6d5f8c5a4f9cd6d
+  ✘  1 [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en (1.3m)
+e2e cleanup: run 86a8e6e6: removed 1 users and 1 businesses and 0 mail messages, 0 left
+  1) [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en 
+    Error: expect(locator).toContainText(expected) failed
+    Locator: getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'refused.txt' })
+    Expected substring: "לא נקרא"
+    Received string:    "refused.txtTXT · עמוד אחדנקראהצעה חדשה אחתלבדיקת ההצעות"
+    Timeout: 60000ms
+    Call log:
+      - Expect "toContainText" getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'refused.txt' }) with timeout 60000ms
+      - waiting for getByRole('list', { name: 'המסמכים והאתרים שנקראו' }).locator('> li').filter({ hasText: 'refused.txt' })
+        6 × locator resolved to <li class="flex flex-col gap-2 px-5 py-4">…</li>
+          - unexpected value "refused.txtTXT · עמוד אחדממתין לקריאההמסמך ממתין לתורו."
+        4 × locator resolved to <li class="flex flex-col gap-2 px-5 py-4">…</li>
+          - unexpected value "refused.txtTXT · עמוד אחדבקריאהסוכן ההקמה קורא את המסמך. אפשר להמשיך לעבוד, והרשימה מתעדכנת לבד."
+        110 × locator resolved to <li class="flex flex-col gap-2 px-5 py-4">…</li>
+            - unexpected value "refused.txtTXT · עמוד אחדנקראהצעה חדשה אחתלבדיקת ההצעות"
+      180 |     buffer: Buffer.from("מחירון\nתקלה-קבועה\nתספורת נשים 120 ש״ח"),
+      181 |   });
+    > 182 |   await expect(view.row("refused.txt")).toContainText(d("status.failed"), { timeout: 60_000 });
+          |                                         ^
+      183 |   await expect(view.row("refused.txt")).toContainText(d("failure.modelRefused"));
+      184 |   await pick(page, {
+      185 |     name: "stuck.txt",
+        at /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t234-setup-v2/tests/e2e/documents.spec.ts:182:41
+    Error Context: tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/error-context.md
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/trace.zip
+    Usage:
+        pnpm exec playwright show-trace tests/e2e/test-results/documents-documents-the-ow-d1bf7--refusals-the-setup-step-en-chromium/trace.zip
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+  1 failed
+    [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en 
+make: *** [e2e] Error 1
+NOTE: failure above is environmental: the owner's own 'make start' worker (pid in the main checkout, python -m aibos_workers) shares the local job queue and read refused.txt with its own model ('נקרא'), so the e2e worker never saw the refusal marker. documents.spec.ts and its worker are untouched by T234 (git diff origin/main has no such file).

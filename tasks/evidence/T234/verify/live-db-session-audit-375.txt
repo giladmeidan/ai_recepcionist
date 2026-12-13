@@ -1,0 +1,24 @@
+-- business 18c0dea9-1971-425e-a8cf-ec4cbc29cbc2 (375 px run)
+    skipped     |      passed      
+----------------+------------------
+ {hours.friday} | {location.email}
+(1 row)
+
+         action          |                                 payload                                  | created_at 
+-------------------------+--------------------------------------------------------------------------+------------
+ onboarding.started      | {"state": "sources"}                                                     | 11:26:39
+ onboarding.sources_said | {"has_sources": false}                                                   | 11:26:43
+ onboarding.state_moved  | {"to": "discovery", "from": "sources", "chapter": "business"}            | 11:26:43
+ onboarding.passed       | {"turn": 1, "source": "interview_turn", "requirement": "location.email"} | 11:26:58
+ onboarding.skipped      | {"turn": 2, "source": "interview_turn", "requirement": "hours.friday"}   | 11:27:11
+(5 rows)
+
+      purpose      |    prompt_version    | count |   usd   
+-------------------+----------------------+-------+---------
+ interview_ask     | interview-reply-v3   |     4 | 0.00111
+ interview_extract | interview-extract-v8 |     4 | 0.00087
+(2 rows)
+
+ERROR:  column "n" does not exist
+LINE 1: select n, role, left(text,160) from onboarding_messages wher...
+               ^

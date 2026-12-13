@@ -1,0 +1,36 @@
+-- business 627287cc-dc61-40d1-89ab-52dca14964bd (local, created for this check); live run, SETUP_AGENT_V2=1, Haiku
+    skipped     |      passed      
+----------------+------------------
+ {hours.friday} | {location.email}
+(1 row)
+
+         action          |                                 payload                                  | created_at 
+-------------------------+--------------------------------------------------------------------------+------------
+ onboarding.started      | {"state": "sources"}                                                     | 11:24:59
+ onboarding.sources_said | {"has_sources": false}                                                   | 11:25:03
+ onboarding.state_moved  | {"to": "discovery", "from": "sources", "chapter": "business"}            | 11:25:03
+ onboarding.passed       | {"turn": 1, "source": "interview_turn", "requirement": "location.email"} | 11:25:17
+ onboarding.skipped      | {"turn": 2, "source": "interview_turn", "requirement": "hours.friday"}   | 11:25:32
+(5 rows)
+
+         action          | count 
+-------------------------+-------
+ business_member.added   |     1
+ business.created        |     1
+ onboarding.passed       |     1
+ onboarding.skipped      |     1
+ onboarding.sources_said |     1
+ onboarding.started      |     1
+ onboarding.state_moved  |     1
+ proposal.suggested      |     1
+(8 rows)
+
+      purpose      |    prompt_version    | count |   usd   
+-------------------+----------------------+-------+---------
+ interview_ask     | interview-reply-v3   |     4 | 0.00117
+ interview_extract | interview-extract-v8 |     4 | 0.00153
+(2 rows)
+
+ERROR:  column "payload" does not exist
+LINE 1: ...ess_id='627287cc-dc61-40d1-89ab-52dca14964bd' and payload::t...
+                                                             ^

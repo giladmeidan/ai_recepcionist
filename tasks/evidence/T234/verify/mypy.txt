@@ -1,0 +1,2 @@
+$ uv run mypy tests/integration tests/tenant-isolation
+Success: no issues found in 84 source files

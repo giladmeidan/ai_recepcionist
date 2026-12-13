@@ -1,0 +1,3 @@
+$ git diff origin/main --stat -- <v1 files, migrations, api-contracts, apps/web>
+(exit 0; empty above = no change)
+ 60 files changed, 4933 insertions(+), 344 deletions(-)

@@ -1,0 +1,9 @@
+$ make e2e E2E_ARGS="--project chromium"
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en 
+  5 skipped
+  1 did not run
+  77 passed (4.9m)
+make: *** [e2e] Error 1
