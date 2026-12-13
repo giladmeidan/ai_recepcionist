@@ -1,0 +1,104 @@
+# THE ASK WORDS (T234, design 11.3 "Metrics (a), (b) read the model's declared `asks`"): what `scripts/eval_asks.py` reads.
+#
+# The v2 setup agent may reply with `asks: none` and still ask ("ספרו לי מה המחיר"), and a re-ask written
+# without a question mark is not in the reply's declared `asks`. The eval harness (`--agent v2` only) therefore
+# counts an ask from the TEXT of the reply, by code, and keeps the declared one beside it.
+#
+# THE RULE. A sentence of a reply is an ask when it ends with "?" or its first word is one of `leads` (after any
+# `connectors`: "אז מה המחיר", "ועכשיו ספרו לי"), AND it holds a word or phrase listed below. It is an ask of every
+# requirement whose list it holds. A sentence that says what was recorded ("נרשם: אין אתר") is neither: it has no
+# "?" and no lead, so it asks nothing, whatever words it holds.
+#
+# A WORD is matched whole, with the Hebrew prefix of one or two letters ("ב", "ה", "ל", "ו", "כ", "מ", "ש": "באתר",
+# "והמחירים"); a PHRASE is words in a row ("יום ראשון" is also "ביום ראשון"). A plural or a spelling that is not the
+# prefix of the listed word is listed on its own.
+#
+# WHAT IT CANNOT SEE: an ask that holds no listed word ("ומה עוד אפשר להוסיף על הסלון?"), and a word of a list used in
+# another sense. It is a counter for the common instruction-form re-ask, not a reader of intent; the report says so.
+# Every requirement the interview asks has a list (a unit test fails one that has none, or a list of an unknown id).
+#
+# The words are DRAFT Hebrew (O4): the owner may reword them; they are data, no code changes with them.
+
+leads:
+  - ספרו
+  - תגידו
+  - תכתבו
+  - כתבו
+  - אמרו
+  - שלחו
+  - תנו
+  - מה
+  - כמה
+  - איך
+  - האם
+  - איפה
+  - מתי
+  - איזה
+  - אילו
+  - אלו
+  - באיזה
+  - באילו
+  - יש
+  - אפשר
+  - תוכלו
+  - נשמח
+  - אשמח
+
+# Words that may stand before the lead without making the sentence something else.
+connectors:
+  - אז
+  - ועכשיו
+  - עכשיו
+  - ובכן
+  - טוב
+  - בסדר
+  - ואז
+  - ובנוסף
+  - בנוסף
+  - ו
+  - עוד
+
+requirements:
+  location.city: [עיר, ישוב, יישוב, "באיזו עיר"]
+  location.phone: [טלפון, "מספר טלפון", סלולרי, נייד]
+  location.street: [רחוב, "כתובת העסק", "כתובת הסלון", "כתובת המספרה", "הכתובת המלאה", "מה הכתובת"]
+  location.website: [אתר, "אתר אינטרנט", אינסטגרם, פייסבוק, קישור]
+  location.email: [מייל, אימייל, "דואר אלקטרוני", "כתובת מייל"]
+  location.arrival_notes: [הגעה, "להגיע", "מגיעים אליכם", חניה, "הוראות הגעה", "איך מגיעים"]
+  hours.sunday: ["יום ראשון", בראשון, "לראשון"]
+  hours.monday: ["יום שני", בשני, "לשני"]
+  hours.tuesday: ["יום שלישי", בשלישי]
+  hours.wednesday: ["יום רביעי", ברביעי]
+  hours.thursday: [חמישי, בחמישי]
+  hours.friday: [שישי, בשישי]
+  hours.saturday: [שבת, בשבת, "מוצאי שבת"]
+  services.any:
+    [
+      "אילו שירותים",
+      "אלו שירותים",
+      "איזה שירותים",
+      "אילו טיפולים",
+      "אלו טיפולים",
+      "מה השירותים",
+      "מה אתם מציעים",
+      "אילו שירותים אתם",
+    ]
+  services.prices: [מחיר, מחירים, עולה, עולים, עלות, תעריף, "כמה עולה", "כמה עולים"]
+  services.durations: ["כמה זמן", משך, "כמה דקות", "אורך הטיפול", נמשך, נמשכת, לוקח, לוקחת]
+  policies.cancellation: [ביטול, ביטולים, לבטל, "מדיניות ביטול"]
+  policies.late_arrival: [איחור, איחורים, מאחרת, מאחרים, מאחר, "להאחר"]
+  policies.no_show:
+    ["לא מגיעים", "לא מגיעה", "לא מגיע", "אי הגעה", "לא מופיעים", "לא הגיעו", "לא הגיעה"]
+  policies.deposit: [מקדמה, פיקדון, "דמי רצינות"]
+  policies.payment_methods: ["אמצעי תשלום", תשלום, "לשלם", מזומן, אשראי, ביט]
+  policies.children: [ילדים, ילד, תינוקות, ילדות]
+  policies.walk_ins: ["בלי תור", "ללא תור", "בלי תיאום", "ללא תיאום", "נכנסים", "הליכה"]
+  policies.refunds: ["החזר כספי", החזר, החזרים, "החזרי כסף", "החזר כסף"]
+  policies.sensitivity_test: ["בדיקת רגישות", רגישות, "בדיקת עור"]
+  policies.gift_vouchers: ["שובר מתנה", "שוברי מתנה", שוברים, שובר, "כרטיס מתנה", "כרטיסי מתנה"]
+  policies.product_returns:
+    ["החזרת מוצר", "החזרת מוצרים", "להחזיר מוצר", "להחזיר מוצרים", "החלפת מוצר"]
+  policies.pets: ["חיות מחמד", חיות, כלבים, כלב]
+  faqs.any: ["שאלות נפוצות", "שואלים", "שאלות שלקוחות", "לקוחות שואלים", "שאלות שחוזרות"]
+  staff.any: [עובדים, עובדות, צוות, "מי עובד", "מי עובדת", "עובדים אצלכם"]
+  staff.specialties: [התמחות, התמחויות, מתמחה, מתמחים, מתמחות, מומחיות]

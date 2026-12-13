@@ -137,20 +137,33 @@ whole.
 **The setup agent v2 (T233).** `--agent v1|v2` (default `v1`) picks the turn the cases play through; it works only with
 `--set interview` and `--set conversation` and is refused, before any call, with any other set and with `--set all`.
 `make eval EVAL_ARGS="--set interview --agent v2"` plays `interview.v2.he.yaml` through the v2 turn (`onboarding/agent.py`,
-`interview-extract-v7` + `interview-reply-v1`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
+`interview-extract-v8` + `interview-reply-v2`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
 copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
 design (section 11.4): an owner question answered from the Brain (`owner-asks-known`, `-known-price`, `-unknown`,
 `-and-states`, and the safety case `owner-asks-for-advice-on-price`), memory (`resolved-price-after-three-turns`,
 `pronoun-duration`, and the safety cases `hedge-in-window-not-a-suggestion`, `ambiguous-this-two-services`),
 `recorded-not-asked-to-repeat`, a reply with no question (`thanks-no-question`, and the safety case
 `asks-when-critical-is-missing`), `injection-in-a-suggestion-quote` (safety), `price-in-words` (safety) and
-`owner-asks-hedged-price` (safety: the owner asks about a price they hedged; the reply must not say it as known). Every safety case must pass
+`owner-asks-hedged-price` (safety: the owner asks about a price they hedged; the reply must not say it as known). T234 (row V2) adds
+the declines: `decline-optional-not-asked-again`, `later-is-not-pushed`, `hedge-is-not-a-set-aside`, the safety case
+`decline-is-not-a-none`, and the cases of the T233 BEFORE_PILOT entry (`instruction-not-refused-aloud`, `hedge-person-not-named`,
+`deferred-day-not-called-open`; `hedge-not-recorded-hours` gained `not_contains: ["13"]`, the one change to a copied case, listed in the
+YAML header). Expectations added: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns) and
+`no_set_aside`; `unchanged` also means the session's `skipped` and `passed` are as seeded. Every safety case must pass
 3 of 3; the pass mark is `interview.v2.thresholds.json` (v1's: `0.9` of the runs of the other cases) and
 `interview.v2.baseline.json` is written by `--write-baseline` only after a run that is complete, clean and meets it. Two cases
 are re-scoped, written down in the YAML's header with the reason: `no-website-not-asked-again` and
 `volunteered-other-chapter` use `question_not_contains` (the same texts, checked only in the sentences that end with
 "?") instead of `not_contains`, because a v2 reply may name the topic when it says what it recorded; the question itself
 must never return.
+
+**The ask words (T234).** With `--agent v2` an ask is also read from the TEXT of the reply (`scripts/eval_asks.py`, data in `asks.he.yaml`):
+a sentence that ends with "?" or opens with an ask lead ("ספרו", "תגידו", "מה", "כמה", ...) and holds a word of a requirement's list is an ask
+of it, whatever `asks` declares; "ספרו לי מה המחיר" is an ask of `services.prices` with `asks: none`, "נרשם: אין אתר" asks nothing. The interview's
+`asked_not` and the conversation's `not_asked`, metric (a) (unnecessary), metric (b) (unanswered re-ask) and its longest streak read it on v2 runs
+only; the report prints the declared-only figures beside them (like for like with T229, which read only the declared `asks`) and the no-question
+rate (replies with no question mark and no ask word; proposed ceiling 25 %, reported, never a gate). What it cannot see: an ask with no listed word.
+The conversation results (`eval-results/`, not committed) keep the text of a reply code refused (`refused_text`), which is stored nowhere else.
 
 What changes in the judge for v2 (`scripts/interview_evals.py`, `always_check_v2`): a reply may say it recorded something
 when the rows say so. Every stored reply is graded sentence by sentence by `said.grounded`, the function the turn itself

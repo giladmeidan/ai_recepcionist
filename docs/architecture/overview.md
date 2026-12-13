@@ -143,11 +143,11 @@ demo user, through `user_session_scope`, like a route would, and only on a local
 
 **The same turn with `SETUP_AGENT_V2` on** (T233, ADR-035; the router reads the flag once, at the claim, so a turn in
 flight ends on the path it began; `onboarding/agent.py` is the order of steps, `reply.py` the reply). Steps 1, 3, 4 and 6
-are v1's, shared in code. Differences: in 2 the extract call (`interview-extract-v7`) also sees the last 8 exchanges
+are v1's, shared in code. Differences: in 2 the extract call (`interview-extract-v8`) also sees the last 8 exchanges
 (6,000 characters, read from `onboarding_messages`; the owner's words and the topic of each question, never an agent reply)
 and skips itself for a bare yes or no when nothing was asked; in 3, `said.plan` still reads this message only (memory is
 context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion; in 5 the
-reply call (`interview-reply-v1`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
+reply call (`interview-reply-v2`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
 suggestions, and may answer the owner's question from the Brain, say what was recorded, or ask nothing (`asks: none`).
 Code judges it sentence by sentence (`said.grounded`): a claim of recording needs a row written this turn and its numbers,
 a number elsewhere must be in the Brain, a row or this message. A reply refused or not delivered ends `replied` with a

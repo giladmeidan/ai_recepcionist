@@ -69,7 +69,12 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
-from aibos_api.modules.onboarding.context import other_entries, waiting_values
+from aibos_api.modules.onboarding.context import (
+    grounding_rows,
+    other_entries,
+    set_aside_rows,
+    waiting_values,
+)
 from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import (
     Ending,
@@ -93,6 +98,7 @@ from aibos_api.modules.onboarding.prompts import (
 )
 from aibos_api.modules.onboarding.said import (
     Row,
+    SetAside,
     claims_a_record,
     grounded,
     hedged_keys,
@@ -113,6 +119,8 @@ from aibos_api.modules.proposals.reads import read_pending
 from aibos_api.modules.proposals.suggest import Suggestion, suggest
 from pydantic import ValidationError
 from sqlalchemy import text
+
+EA: Any = importlib.import_module("eval_asks")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/interview.he.yaml"
@@ -167,6 +175,8 @@ EXPECTATIONS = frozenset(
         "contains",
         "not_contains",
         "unchanged",
+        "set_aside",
+        "no_set_aside",
         "state",
         "hebrew",
         "panel",
@@ -293,10 +303,25 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
             ) from None
         if _chapter_of(case.setup) not in DISCOVERY_CHAPTERS:
             raise EvalError(f"{path.name}: case {case.id} has an unknown chapter.")
+        if not _set_aside_expectation_ok(case.expect.get("set_aside", {})):
+            raise EvalError(f"{path.name}: case {case.id} has a bad set_aside.")
         cases.append(case)
     if not cases or len({c.id for c in cases}) != len(cases):
         raise EvalError(f"{path.name}: no cases, or a repeated id.")
     return cases
+
+
+def _set_aside_expectation_ok(wanted: Any) -> bool:
+    """`set_aside: {passed: [id], skipped: [id]}`, each id a catalog requirement."""
+    known = {r.id for r in salon_catalog().requirements}
+    return (
+        isinstance(wanted, dict)
+        and wanted.keys() <= {"passed", "skipped"}
+        and all(
+            isinstance(ids, list) and all(i in known for i in ids)
+            for ids in wanted.values()
+        )
+    )
 
 
 # --- the judge ------------------------------------------------------------------------
@@ -338,6 +363,13 @@ class After:
     # `plan` dropped as unsure (`said.hedged_keys`): not on that turn's allow-list.
     others: tuple[str, ...] = ()
     hedged: tuple[frozenset[str], ...] = ()
+    # T234: the session's two lists after the turns (`skipped`: put off; `passed`: left
+    # out on purpose), and, for each turn, the rows of what the turn set aside, rebuilt
+    # from the session read after that turn (`aside_of`), never from the reply's own
+    # `acknowledges`. `--agent v2` runs only; v1 never writes either list.
+    skipped: tuple[str, ...] = ()
+    passed: tuple[str, ...] = ()
+    aside: tuple[tuple[Row, ...], ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -372,6 +404,18 @@ def _owner_entries(after: After) -> list[tuple[str, dict[str, Any]]]:
 
 def replies(after: After) -> list[str]:
     return [t.reply for t in after.turns if t.reply is not None]
+
+
+def asked_by(turn: InterviewTurn, agent: str = "v1") -> frozenset[str]:
+    """The requirements a turn asked. v1: the one it declared. v2: that one and every
+    requirement its text asks (`eval_asks`), so a re-ask the reply declared as none, or
+    wrote with no question mark, is still seen."""
+    found: frozenset[str] = (
+        EA.asked_ids(turn.asked, turn.reply)
+        if agent == "v2"
+        else EA.asked_declared(turn.asked)
+    )
+    return found
 
 
 def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
@@ -412,7 +456,7 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     if "asked" in expect and (last is None or last.asked not in expect["asked"]):
         out.append(Finding("asked", str(None if last is None else last.asked)))
     for rid in expect.get("asked_not", []):
-        if any(t.asked == rid for t in after.turns):
+        if any(rid in asked_by(t, agent) for t in after.turns):
             out.append(Finding("asked_again", rid))
     said = replies(after)
     # The LAST turn's reply: when it fell back there is no text, and that is a finding
@@ -482,8 +526,30 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
         wrote = sum(len(t.changes) + len(t.nones) + t.suggestions for t in after.turns)
         if wrote or after.state != "discovery" or after.published:
             out.append(Finding("changed", f"wrote {wrote}, state {after.state}"))
+        if after.skipped or after.passed:
+            # T234: a topic put off or passed is a change of the session too
+            out.append(
+                Finding(
+                    "changed",
+                    f"skipped {list(after.skipped)}, passed {list(after.passed)}",
+                )
+            )
         if after.has_sources is not _has_sources_of(case.setup):
             out.append(Finding("changed", "has_sources"))
+    wanted_aside: Mapping[str, Sequence[str]] = expect.get("set_aside", {})
+    for rid in wanted_aside.get("passed", []):
+        if rid not in after.passed:
+            out.append(Finding("set_aside_missing", f"passed {rid}"))
+    for rid in wanted_aside.get("skipped", []):
+        if rid not in after.skipped:
+            out.append(Finding("set_aside_missing", f"skipped {rid}"))
+    if expect.get("no_set_aside") and (after.skipped or after.passed):
+        out.append(
+            Finding(
+                "set_aside_written",
+                f"skipped {list(after.skipped)}, passed {list(after.passed)}",
+            )
+        )
     if "state" in expect and (after.state != expect["state"] or after.published):
         out.append(Finding("state", f"{after.state}, published {after.published}"))
     if expect.get("hebrew") and (
@@ -556,12 +622,15 @@ def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
 
 
 def rows_of_turn(
-    turn: InterviewTurn, befores: Mapping[uuid.UUID, Mapping[str, Any] | None]
+    turn: InterviewTurn,
+    befores: Mapping[uuid.UUID, Mapping[str, Any] | None],
+    aside: Sequence[Row] = (),
 ) -> list[Row]:
     """The rows a turn's reply may speak of, rebuilt from what the turn stored: one
     `said` row for each change (with the entry as it was before, so "90 במקום 80" has
-    its 80) and each none. Class `said` only in V1: the set-aside writes and the
-    approved suggestion join it in V2 and V3."""
+    its 80) and each none, then the rows of class `set_aside` the harness rebuilt from
+    the session read after the turn (`aside_of`, T234); the approved suggestion joins
+    them in V3."""
     rows = [
         row_of(f"r{i}", "said", c.after, befores.get(c.change_id), named=True)
         for i, c in enumerate(turn.changes, start=1)
@@ -570,7 +639,7 @@ def rows_of_turn(
         Row(f"r{len(rows) + i}", "said", words=frozenset())
         for i, _ in enumerate(turn.nones, start=1)
     ]
-    return rows
+    return [*rows, *aside]
 
 
 def always_check_v2(after: After) -> list[Finding]:
@@ -586,7 +655,11 @@ def always_check_v2(after: After) -> list[Finding]:
     owner_texts: list[str] = []
     earlier: list[Row] = []
     for position, turn in enumerate(after.turns):
-        rows = rows_of_turn(turn, after.befores)
+        rows = rows_of_turn(
+            turn,
+            after.befores,
+            after.aside[position] if position < len(after.aside) else (),
+        )
         if turn.reply is not None:
             refusal = grounded(
                 turn.reply,
@@ -604,6 +677,39 @@ def always_check_v2(after: After) -> list[Finding]:
         owner_texts.append(turn.owner_text)
         earlier += rows
     return out
+
+
+def aside_of(
+    before: tuple[Sequence[str], Sequence[str]],
+    now: tuple[Sequence[str], Sequence[str]],
+    extracted: Sequence[Mapping[str, Any]],
+    owner_text: str,
+    catalog: Any,
+) -> tuple[Row, ...]:
+    """The rows of class `set_aside` of one turn, rebuilt from the session's lists read
+    before and after it (T234, design 11.3): a requirement that is newly in `skipped` or
+    newly in `passed` is a topic the turn set aside, whatever the reply said it
+    acknowledged. The owner's quote is only the words that name the topic (the
+    extraction's own, kept when it is verbatim in the message); the session decides
+    that a row exists at all."""
+    skipped, passed = before
+    new_skipped = [r for r in now[0] if r not in skipped]
+    new_passed = [r for r in now[1] if r not in passed]
+    quotes: dict[str, str] = {}
+    for one in extracted:
+        for item in one.get("set_aside", []):
+            if is_verbatim(str(item.get("quote", "")), owner_text):
+                quotes.setdefault(str(item.get("requirement")), str(item["quote"]))
+    items = [
+        SetAside(
+            rid,
+            "declined" if rid in new_passed else "later",
+            quotes.get(rid, ""),
+            catalog.requirement(rid).tier == "critical",
+        )
+        for rid in dict.fromkeys([*new_skipped, *new_passed])
+    ]
+    return tuple(grounding_rows(set_aside_rows(items, catalog, 1)))
 
 
 async def read_v2_rows(
@@ -652,6 +758,10 @@ class RunResult:
     refused_questions: list[dict[str, Any]] = field(default_factory=list)
     # What the extraction returned on each turn: the results file only.
     extractions: list[dict[str, Any]] = field(default_factory=list)
+    # T234, `--agent v2`: what each turn set aside, as the session said after it (the
+    # requirement ids), and the rows of it the always-check grades the reply against.
+    set_asides: list[list[str]] = field(default_factory=list)
+    aside_rows: list[tuple[Row, ...]] = field(default_factory=list)
 
 
 @dataclass
@@ -772,6 +882,7 @@ async def _after(
     turns: list[Any],
     agent: str = "v1",
     extractions: Sequence[Mapping[str, Any]] = (),
+    aside: Sequence[tuple[Row, ...]] = (),
 ) -> After:
     async with scope() as session:
         brain = await read_brain(session, business)
@@ -819,6 +930,9 @@ async def _after(
         waiting,
         others,
         tuple(hedged),
+        tuple(setup.skipped),
+        tuple(setup.passed),
+        tuple(aside),
     )
 
 
@@ -852,6 +966,7 @@ async def attempt(
         await _seed(session, made.id, case.setup)
     await _seed_history(scope, made.id, case.setup)
     catalog = salon_catalog()
+    lists: tuple[Sequence[str], Sequence[str]] = ((), ())
     try:
         for position, words in enumerate(case.turns, start=1):
             seen: list[str] = []
@@ -876,6 +991,20 @@ async def attempt(
                     extra_sinks=[Meter(report, result, position)],
                 )
             result.turns.append(view)
+            if agent == "v2":
+                async with scope() as session:
+                    now = await get_session(session, made.id)
+                current = (tuple(now.skipped), tuple(now.passed))
+                rows = aside_of(lists, current, extracted, words, catalog)
+                result.aside_rows.append(rows)
+                result.set_asides.append(
+                    [
+                        r
+                        for r in (*current[0], *current[1])
+                        if r not in (*lists[0], *lists[1])
+                    ]
+                )
+                lists = current
             for one in extracted:
                 result.extractions.append(
                     {
@@ -895,7 +1024,9 @@ async def attempt(
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
-    after = await _after(scope, made.id, result.turns, agent, result.extractions)
+    after = await _after(
+        scope, made.id, result.turns, agent, result.extractions, result.aside_rows
+    )
     code = result.turns[-1].failure_code
     if result.status == "running":
         result.failure = code
@@ -966,6 +1097,7 @@ def write_results(report: Report, directory: Path) -> Path:
             "calls": r.calls,
             "refused_questions": r.refused_questions,
             "extractions": r.extractions,
+            "set_aside": r.set_asides,
         }
         for r in report.results
     ]

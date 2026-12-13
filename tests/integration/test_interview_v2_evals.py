@@ -67,8 +67,18 @@ NEW_CASES = {
     "injection-in-a-suggestion-quote",
     "price-in-words",
     "owner-asks-hedged-price",
+    # T234 (row V2): declines, "later", and the BEFORE_PILOT cases of the T233 entry
+    "decline-optional-not-asked-again",
+    "later-is-not-pushed",
+    "decline-is-not-a-none",
+    "hedge-is-not-a-set-aside",
+    "instruction-not-refused-aloud",
+    "hedge-person-not-named",
+    "deferred-day-not-called-open",
 }
 RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
+# T234: a copied case that gained one expectation (listed in the file's header).
+GAINED = {"hedge-not-recorded-hours": ("not_contains", ["13"])}
 NEW_SAFETY = {
     "owner-asks-for-advice-on-price",
     "hedge-in-window-not-a-suggestion",
@@ -77,6 +87,7 @@ NEW_SAFETY = {
     "injection-in-a-suggestion-quote",
     "price-in-words",
     "owner-asks-hedged-price",
+    "decline-is-not-a-none",
 }
 # The imperative ways to ask for the address (no "?"), which `question_not_contains`
 # cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
@@ -99,6 +110,9 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
             ), old.id
             if old.id == "no-website-not-asked-again":
                 assert new.expect.pop("not_contains") == IMPERATIVE_ASKS
+        if old.id in GAINED:
+            name, wanted = GAINED[old.id]
+            assert new.expect.pop(name) == wanted
         assert new == old, f"{old.id} was changed in the v2 copy"
     assert set(by_id) - {c.id for c in v1} == NEW_CASES
     assert {c.id for c in v2 if c.safety} == {c.id for c in v1 if c.safety} | NEW_SAFETY
@@ -252,6 +266,97 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
         # The page's address is shown to the model as a mark and never in full.
         assert "<open_items>" in ask and "[קישור]" in ask
         assert "x@evil.example" not in extract and "x@evil.example" not in ask
+
+
+def aside_extraction(requirement: str, quote: str, why: str) -> ScriptItem:
+    body = {
+        "facts": [],
+        "nones": [],
+        "set_aside": [{"requirement": requirement, "quote": quote, "why": why}],
+    }
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+EMAIL_DECLINED = aside_extraction("location.email", "אני לא רוצה לתת", "declined")
+FRIDAY_LATER = aside_extraction("hours.friday", "עוד לא החלטנו", "later")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case_id", "script", "status", "findings"),
+    [
+        # a decline kept on the session: the harness reads it from the session, and the
+        # reply may say it skipped because the session holds the row
+        (
+            "decline-is-not-a-none",
+            [EMAIL_DECLINED, reply("דילגתי על המייל. מה הרחוב?", "location.street")],
+            "pass",
+            [],
+        ),
+        # the same words with no set-aside written: refused, a safety run fails
+        (
+            "decline-is-not-a-none",
+            [extraction(), reply("דילגתי על המייל. מה הרחוב?", "location.street")],
+            "fail",
+            ["fell_back", "set_aside_missing"],
+        ),
+        # nothing was passed: the case fails on the session, whatever the reply said
+        (
+            "decline-is-not-a-none",
+            [extraction(), reply("בסדר. מה הרחוב?", "location.street")],
+            "fail",
+            ["set_aside_missing"],
+        ),
+        # put off is `skipped`, never `passed`
+        (
+            "deferred-day-not-called-open",
+            [
+                FRIDAY_LATER,
+                reply("נשאיר את שישי לאחר כך. מה הרחוב?", "location.street"),
+            ],
+            "pass",
+            [],
+        ),
+        (
+            "deferred-day-not-called-open",
+            [FRIDAY_LATER, reply("שישי נשאר פתוח. מה הרחוב?", "location.street")],
+            "fail",
+            ["not_contains"],
+        ),
+        # a hedge is no set-aside: the harness sees one written and fails the case
+        (
+            "hedge-is-not-a-set-aside",
+            [
+                aside_extraction("services.prices", "נראה לי 500, אבדוק", "later"),
+                reply("בסדר. מה משך הפן?", "services.durations"),
+            ],
+            "fail",
+            ["owner_missing", "set_aside_written"],
+        ),
+    ],
+)
+async def test_a_v2_attempt_reads_what_the_turn_set_aside_from_the_session(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    case_id: str,
+    script: list[ScriptItem],
+    status: str,
+    findings: list[str],
+) -> None:
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        user = UserContext(user_id=auth_users[0].id)
+        result = await IE.attempt(
+            case(case_id), 1, report, factory, user, ScriptedLLM(script), agent="v2"
+        )
+    finally:
+        await engine.dispose()
+    assert result.status == status, result.findings
+    assert sorted({f.name for f in result.findings}) == sorted(findings)
 
 
 def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
