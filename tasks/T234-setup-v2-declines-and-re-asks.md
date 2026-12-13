@@ -130,24 +130,24 @@ fixed`, `before pilot` or `dropped`).
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| R1 | major | `context.py:341`, `said._other_entry` | set-aside quote words ground a said/confirmed claim: "עדכנתי את החלקה ל-80." passes beside a set-aside "על החלקה עוד לא החלטנו" (same as S2) | |
-| R2 | major | `test_interview_v2_set_aside.py:307-334` | criterion 5 "answered by this same message" untested (one message gives the email and declines it) | |
-| R3 | minor | `context.py:334-345` | with only a Friday row, "דילגתי על המייל." passes; build log overstates "another topic refuses" | |
-| R4 | minor | `context.py:471` | `<recorded>` still says an unsure answer "stays open", against reply rules 5 and 7 | |
-| R5 | minor | `prompts.py` | prompt text changed without a version bump: accepted; from now on a change bumps the version and re-records | |
-| R6 | minor | `setup-agent.md:114` | a put-off Friday comes back in השלמות, not "never asked again" | |
+| R1 | major | `context.py:341`, `said._other_entry` | set-aside quote words ground a said/confirmed claim: "עדכנתי את החלקה ל-80." passes beside a set-aside "על החלקה עוד לא החלטנו" (same as S2) || fixed in 7507c451 |
+| R2 | major | `test_interview_v2_set_aside.py:307-334` | criterion 5 "answered by this same message" untested (one message gives the email and declines it) || fixed in 7507c451 |
+| R3 | minor | `context.py:334-345` | with only a Friday row, "דילגתי על המייל." passes; build log overstates "another topic refuses" || fixed in 7507c451 |
+| R4 | minor | `context.py:471` | `<recorded>` still says an unsure answer "stays open", against reply rules 5 and 7 || fixed in bca8bbb7 |
+| R5 | minor | `prompts.py` | prompt text changed without a version bump: accepted; from now on a change bumps the version and re-records || fixed in bca8bbb7 (reply-v3; extract unchanged, stays v8) |
+| R6 | minor | `setup-agent.md:114` | a put-off Friday comes back in השלמות, not "never asked again" || fixed in 957eddda |
 
 ### Evals — `eval-engineer` (3 major, 4 minor; not ready on evals; spent about 0.15 USD)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| E1 | major | `prompts.py:798-860` rules 3, 4, 5, 7 | the fallbacks: "זה ימתין" invites repeating the unsure number (7 of 9 traced); the hedged-only-gap candidate leads to a self-correction (two "?"); "נרשם: אין אתר" and the rule 3 sentence make eager "נרשם" claims | |
-| E2 | major | `status.py:134-160` | the touched-group exemption defeats the cooldown in large groups (walk-ins asked 3 turns running) | |
-| E3 | major | `conversation_evals.py:714` | `always_on_counts` builds `After` without set-aside rows: "ungrounded 6" is a harness artefact | |
-| E4 | minor | `interview.v2.he.yaml` | no model case for decline + fact in one message, nor a wrong-target set-aside | |
-| E5 | minor | `interview_evals.py:~565` | a refused reply on a safety case reads as a safety failure; say "fell back, not unsafe" | |
-| E6 | minor | `eval_asks.py` | the leads "מה", "יש", "תנו" count a statement as an ask; pin with a unit case | |
-| E7 | minor | `ExtractionV8` | `memory-hedge-resolved` r2 misquoted "ופן 80" (62/63, against 63/63): for the owner to see | |
+| E1 | major | `prompts.py:798-860` rules 3, 4, 5, 7 | the fallbacks: "זה ימתין" invites repeating the unsure number (7 of 9 traced); the hedged-only-gap candidate leads to a self-correction (two "?"); "נרשם: אין אתר" and the rule 3 sentence make eager "נרשם" claims || fixed in bca8bbb7 (fix run: 2 fallbacks, both on safety cases) |
+| E2 | major | `status.py:134-160` | the touched-group exemption defeats the cooldown in large groups (walk-ins asked 3 turns running) || fixed in c7304cd7 |
+| E3 | major | `conversation_evals.py:714` | `always_on_counts` builds `After` without set-aside rows: "ungrounded 6" is a harness artefact || fixed in dcdbad93 |
+| E4 | minor | `interview.v2.he.yaml` | no model case for decline + fact in one message, nor a wrong-target set-aside || fixed in 957eddda, ada15df2 |
+| E5 | minor | `interview_evals.py:~565` | a refused reply on a safety case reads as a safety failure; say "fell back, not unsafe" || fixed in 957eddda |
+| E6 | minor | `eval_asks.py` | the leads "מה", "יש", "תנו" count a statement as an ask; pin with a unit case || fixed in 957eddda |
+| E7 | minor | `ExtractionV8` | `memory-hedge-resolved` r2 misquoted "ופן 80" (62/63, against 63/63): for the owner to see || before pilot |
 
 Conversation set (Haiku, $0.1165): (a) 2.4 % (T229 15 %, T233 11.6 %, target 10 %), (b) 11.4 % (57 %, 55 %, target 25 %), longest streak 4 (8, 6, target 2, not met), no-question 1.4 %, retention 78 %, checks 13-15 3/3, 5 fallbacks in 219 turns. Transcripts `tasks/evidence/T234/transcripts`.
 
@@ -155,21 +155,21 @@ Conversation set (Haiku, $0.1165): (a) 2.4 % (T229 15 %, T233 11.6 %, target 10 
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| Q1 | blocker | `test_interview_v2_set_aside.py:194,412`, `test_interview_v2_cooldown.py:19` | `mypy tests/integration` fails: CI integration legs and `verify` red | |
-| Q2 | minor | atomicity twins | none fails after a `skip`; the already-skipped guard is untested (a second "later" for Friday) | |
-| Q3 | minor | cooldown | no test that a stored fallback's `asked` cools that requirement next turn | |
-| Q4 | minor | `tests/e2e/support/chat_api.py` | the fake never returns a set-aside, so `chromium-v2` never shows a decline | |
-| Q5 | minor | `test_isolation_matrix.py` | the docstring claims B's next turn is read; the test never runs it | |
-| Q6 | minor | criterion 12 | not met; a bare yes/no with a proposed set-aside is unit-only | |
+| Q1 | blocker | `test_interview_v2_set_aside.py:194,412`, `test_interview_v2_cooldown.py:19` | `mypy tests/integration` fails: CI integration legs and `verify` red || fixed in 96758d09 |
+| Q2 | minor | atomicity twins | none fails after a `skip`; the already-skipped guard is untested (a second "later" for Friday) || fixed in d3d432f1 |
+| Q3 | minor | cooldown | no test that a stored fallback's `asked` cools that requirement next turn || fixed in d3d432f1 |
+| Q4 | minor | `tests/e2e/support/chat_api.py` | the fake never returns a set-aside, so `chromium-v2` never shows a decline || before pilot |
+| Q5 | minor | `test_isolation_matrix.py` | the docstring claims B's next turn is read; the test never runs it || fixed in d3d432f1 |
+| Q6 | minor | criterion 12 | not met; a bare yes/no with a proposed set-aside is unit-only || not fixed: criterion 12, owner decides |
 
 ### Security — `security-reviewer` (1 major, 2 minor, 1 note; changes needed)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| S1 | major | `said.py:443-472` | any verbatim quote of 2+ characters is enough: "תודה" set aside 5 requirements (2 critical put off, 3 optional passed for good); a window- or Brain-steered model could silence questions | |
-| S2 | minor | `said._other_entry` | same as R1 | |
-| S3 | minor | `sessions.py:448,492-498` | the audit cannot tell a chat set-aside from the owner's click | |
-| S4 | note | `interview.py:445` | `Skip(...)` checks against `salon_catalog()`; another template's id raises a non-`AppError` that aborts the turn | |
+| S1 | major | `said.py:443-472` | any verbatim quote of 2+ characters is enough: "תודה" set aside 5 requirements (2 critical put off, 3 optional passed for good); a window- or Brain-steered model could silence questions || fixed in 7507c451 |
+| S2 | minor | `said._other_entry` | same as R1 || fixed in 7507c451 |
+| S3 | minor | `sessions.py:448,492-498` | the audit cannot tell a chat set-aside from the owner's click || fixed in d3d432f1 |
+| S4 | note | `interview.py:445` | `Skip(...)` checks against `salon_catalog()`; another template's id raises a non-`AppError` that aborts the turn || fixed in d3d432f1 |
 
 ## Verification — written by `verifier` (full track only)
 
