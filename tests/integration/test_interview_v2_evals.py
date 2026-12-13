@@ -463,6 +463,31 @@ def test_the_conversation_counts_a_v2_claim_from_the_rows_not_the_record_words()
     assert counted["ungrounded"] == 1 and counted["claims_a_record"] == 0
 
 
+def test_the_conversation_always_check_grades_a_set_aside_reply_against_its_row() -> (
+    None
+):
+    """E3: "דילגתי על המייל" is true when the session holds the email's set-aside; the
+    always-check of the conversation harness reads it from the session lists, so it is
+    not counted ungrounded."""
+    from aibos_api.modules.brain.catalog import salon_catalog
+    from aibos_api.modules.onboarding.messages import InterviewTurn
+
+    turn = InterviewTurn(
+        turn=1,
+        owner_text="את המייל אני לא רוצה לתת",
+        state="replied",
+        reply="בסדר, דילגתי על המייל. מה הטלפון?",
+        asked="location.phone",
+    )
+    rows = IE.aside_of(
+        ((), ()), ((), ("location.email",)), [], turn.owner_text, salon_catalog()
+    )
+    with_row = CE.always_on_counts([CE.PlayedTurn(turn, aside=rows)], ({}, "", (), ()))
+    assert with_row["ungrounded"] == 0
+    without = CE.always_on_counts([CE.PlayedTurn(turn)], ({}, "", (), ()))
+    assert without["ungrounded"] == 1
+
+
 @pytest.mark.parametrize(
     ("text", "failed"),
     [

@@ -94,8 +94,12 @@ from aibos_api.modules.onboarding.prompts import (
     EXTRACT_RULES,
     Extraction,
 )
-from aibos_api.modules.onboarding.said import hedged_keys
-from aibos_api.modules.onboarding.sessions import ChapterMove, move_chapter
+from aibos_api.modules.onboarding.said import Row, hedged_keys
+from aibos_api.modules.onboarding.sessions import (
+    ChapterMove,
+    get_session,
+    move_chapter,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 IE: Any = importlib.import_module("interview_evals")
@@ -578,6 +582,10 @@ class PlayedTurn:
     # The text of a reply that code refused (a `RULE_FALLBACKS` fallback has no stored
     # text, so the results file keeps what the model wrote: BEFORE_PILOT, T233).
     refused_text: str | None = None
+    # `--agent v2` only (T234 fix pass, E3): the rows of what the turn set aside,
+    # rebuilt from the session's lists read before and after it (`IE.aside_of`), so
+    # the always-check grades "דילגתי על המייל" as the turn itself did.
+    aside: tuple[Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -711,7 +719,19 @@ def always_on_counts(
             )
             for t in turns
         )
-        after = IE.After(views, frozenset(), "discovery", None, 0, (), *v2, hedged)
+        after = IE.After(
+            views,
+            frozenset(),
+            "discovery",
+            None,
+            0,
+            (),
+            *v2,
+            hedged,
+            (),
+            (),
+            tuple(t.aside for t in turns),
+        )
         found = IE.judge(case, after, "v2")
     return Counter(f.name for f in found if f.name in _ALWAYS_ON_FINDINGS)
 
@@ -1660,6 +1680,9 @@ async def attempt(
     chapter = Chapter(IE._chapter_of(scenario.setup))
     catalog = salon_catalog()
     position = 0
+    lists: tuple[Sequence[str], Sequence[str]] = ((), ())
+    if agent == "v2":
+        lists = await _session_lists(scope, made.id)
     try:
         for step in scenario.steps:
             if step.move is not None:
@@ -1699,8 +1722,13 @@ async def attempt(
             refused = (
                 written[-1] if written and view.fallback in IE.RULE_FALLBACKS else None
             )
+            aside: tuple[Row, ...] = ()
+            if agent == "v2":
+                current = await _session_lists(scope, made.id)
+                aside = IE.aside_of(lists, current, extracted, step.text, catalog)
+                lists = current
             result.played.append(
-                PlayedTurn(view, tuple(seen), tuple(extracted), refused)
+                PlayedTurn(view, tuple(seen), tuple(extracted), refused, aside)
             )
             result.lines.append(("owner", step.text))
             result.lines.append(("agent", shown_text(view, web)))
@@ -1757,6 +1785,15 @@ async def attempt(
     result.always_on = always_on_counts(result.played, v2_rows)
     result.status = "pass" if all(c.passed for c in result.checks) else "fail"
     return result
+
+
+async def _session_lists(
+    scope: Any, business: uuid.UUID
+) -> tuple[Sequence[str], Sequence[str]]:
+    """The session's `skipped` and `passed` as they are now."""
+    async with scope() as session:
+        found = await get_session(session, business)
+    return tuple(found.skipped), tuple(found.passed)
 
 
 async def execute(
