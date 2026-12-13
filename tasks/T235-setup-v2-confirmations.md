@@ -96,7 +96,7 @@ Unit: `confirm`, template, guards, stream, always-check, contracts, toy catalog,
 - Read first: design §2, §3, §4.5, §5.3, §6, §7.1 rows 10–12, §8.4–8.5, §10, §11.3–11.8, §12, §14 E–F, §15, §16; `tasks/T233-*.md` and `tasks/T234-*.md` (Build log, Review, Outcome); ADR-035, ADR-010, ADR-024; `docs/references/{llm-testing-and-evals,claude-api,import-linter,playwright,web-i18n-rtl}.md`; `docs/design/README.md` and `docs/design/screens/Setup.dc.html` (no design exists for the offer: it is agent text; left out: yes/no buttons, the chapter header and end card, V4).
 
 ### Owner approval
-Needed: yes (tag `security`; Q1). The design and its §16.3 defaults were approved on 2026-12-12 · Given on: —
+Needed: yes (tag `security`; Q1). The design and its §16.3 defaults were approved on 2026-12-12 · Given on: 2026-12-13 (the brief as written; Q1: the default — build rule C as designed, report checks 11–12 "not passing, architecture", a follow-up row with its own security review)
 
 ---
 
