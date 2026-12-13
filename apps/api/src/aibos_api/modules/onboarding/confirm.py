@@ -24,29 +24,36 @@ THE MODEL PROPOSES, CODE DECIDES. This file holds the pure parts:
 - the yes test (`said.is_yes`): the owner's WHOLE message is one entry of the one list,
   `said.YES_WORDS`.
 
-The decision itself (`apply`, step 3) calls `proposals.review.approve` with no edit and
-no settle: `edited` is never passed, so the Brain row keeps the suggestion's own source
+The decision itself (`apply`) runs in the turn's one write transaction under the
+interview lock and calls `proposals.review.approve` with no edit and no settle:
+`edited` is never passed, so the Brain row keeps the suggestion's own source
 (`interview`, `website` or `file`), never the owner's own words. No requirement id, kind
 of entry or word of a vertical is written here: the template says which kinds and fields
 and in what words (`test_engine_has_no_salon_words.py`).
 """
 
+import datetime
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.catalog import Catalog, ConfirmableKind, ConfirmWords
 from aibos_api.modules.brain.service import DuplicateEntry, EntryLimitReached
+from aibos_api.modules.onboarding.messages import Row
 from aibos_api.modules.onboarding.said import is_no, is_yes, shown_text
 from aibos_api.modules.proposals.entries import KEY_FIELDS
-from aibos_api.modules.proposals.reads import OpenOne
+from aibos_api.modules.proposals.reads import OpenOne, read_open_for_rules
 from aibos_api.modules.proposals.review import (
     ProposalChanged,
     ProposalDecided,
     ProposalIncomplete,
+    approve,
 )
 from aibos_api.modules.proposals.rules import (
     BulkBlock,
@@ -63,14 +70,18 @@ __all__ = [
     "OFFERS_PER_WINDOW",
     "OFFER_PAUSE_TURNS",
     "Offer",
+    "Outcome",
+    "apply",
     "cooled",
     "eligible",
     "is_no",
     "is_yes",
     "last_line",
+    "looks_like_offer",
     "matching",
     "next_offer",
     "not_applied",
+    "read_target",
 ]
 
 # What `foresee` says that a person decides on the review screen, so a yes never does:
@@ -115,6 +126,9 @@ class Offer:
     id: uuid.UUID
     line: str
     approved: str
+    # What the suggestion is, for the reply's `<recorded>` row once it is approved.
+    kind: str = ""
+    fields: Mapping[str, Any] = field(default_factory=dict)
 
 
 # --- the line ---------------------------------------------------------------------
@@ -228,7 +242,9 @@ def _offer(one: OpenOne, known: KnownEntries, catalog: Catalog) -> Offer | None:
     approved = words.approved.replace("{}", f"{head}, {', '.join(now_items)}")
     if not _well_formed(line) or "?" in approved or approved != shown_text(approved):
         return None
-    return Offer(suggested.id, line, approved)
+    return Offer(
+        suggested.id, line, approved, suggested.kind.value, dict(suggested.fields)
+    )
 
 
 def _well_formed(line: str) -> bool:
@@ -309,3 +325,91 @@ def next_offer(
     """The oldest eligible suggestion that is not cooled (`turn` is the one being
     answered)."""
     return next((o for o in offers if not cooled(o.line, history, turn)), None)
+
+
+# --- the yes ------------------------------------------------------------------------
+
+
+def looks_like_offer(text: str | None, words: ConfirmWords) -> bool:
+    """The stored reply ends with the template's question: a pre-check with no
+    authority (it skips the extract call and says which turn is a rule-C turn); the
+    decision is `apply`'s, which compares the whole line."""
+    return last_line(text).endswith(words.ask)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What rule C did with one yes: the code's sentence for the owner, and the offer
+    it approved (None: nothing was approved, nothing was written)."""
+
+    sentence: str
+    approved: Offer | None = None
+
+
+def read_target(known: KnownEntries, one: OpenOne) -> datetime.datetime | None:
+    """The `updated_at` of the entry the suggestion is about, as `approve`'s `seen`
+    wants it (None: the suggestion makes a new entry). The seam the stale-read test
+    patches."""
+    entry = foresee(known, one.suggested).entry
+    return None if entry is None else entry.updated_at
+
+
+async def apply(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    turn: int,
+    rows: Sequence[Row],
+    after_turn: int | None,
+    catalog: Catalog,
+) -> Outcome | None:
+    """The decision of one bare yes, in the turn's write transaction, AFTER the
+    interview lock is held and the turn was found open (the caller's job), reading
+    everything again here. None: rule C does not apply (the newest reply is not an
+    offer). Else an `Outcome`: approved, or, when ANYTHING is not exactly as offered,
+    the not-applied sentence with nothing written.
+
+    The evidence of the yes is the owner's message, read by the caller from
+    `turn.text`; the target is the one eligible suggestion whose line, recomputed now,
+    is the last line of the newest stored reply (none or two: no approval). The
+    approval is `review.approve` with `seen` and nothing else: no `edited` (that would
+    write the row as the owner's own words) and no `settle`, in a savepoint with its
+    audit event, so a refusal for a reason of the data leaves nothing behind. A caller
+    who may not write (`forbidden`) is not caught."""
+    words = catalog.confirm
+    newest = next((r for r in reversed(rows) if r.kind == "reply" and r.body), None)
+    if words is None or newest is None or not looks_like_offer(newest.body, words):
+        return None
+    refused = Outcome(words.not_applied)
+    # the offer must be the reply of the turn right before this one, shown to the
+    # owner as the newest (`after_turn`), and an offer (no question of its own)
+    if (
+        after_turn != newest.turn
+        or newest.turn != turn - 1
+        or newest.asked is not None
+        or newest.fallback is not None
+    ):
+        return refused
+    open_ = await read_open_for_rules(session, business_id)
+    offers = eligible(open_.known, open_.waiting, catalog, complete=open_.complete)
+    found = matching(offers, newest.body)
+    if found is None:
+        return refused
+    one = next(w for w in open_.waiting if w.suggested.id == found.id)
+    seen = read_target(open_.known, one)
+    try:
+        async with session.begin_nested():
+            await approve(session, business_id, found.id, seen, edited=None, settle=())
+            await record(
+                session,
+                business_id=business_id,
+                action=AuditAction.ONBOARDING_CONFIRMED,
+                target_type=AuditTarget.PROPOSAL,
+                target_id=found.id,
+                payload={"turn": turn},
+            )
+    except Exception as error:
+        if not_applied(error):
+            return refused
+        raise
+    return Outcome(found.approved, found)

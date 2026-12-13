@@ -1256,6 +1256,7 @@ describe.each(["he", "en"] as const)("the thinking stages in %s", (locale) => {
     nones,
     suggestions: 0,
     refused: 0,
+    confirmations: 0,
   });
 
   it("starts at reading, with a spinner that stops under reduced motion and no other stage", () => {

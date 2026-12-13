@@ -22,7 +22,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from aibos_api.core.db import is_database_unavailable
 from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
@@ -186,6 +186,10 @@ class InterviewMessage(BaseModel):
 
     message_key: UUID
     text: OwnerText
+    # T235 (rule C, v2 only): the number of the newest turn the owner's screen showed
+    # when they answered. A bare "yes" may approve an offer only if it was made in that
+    # turn; the v1 path and every other message ignore it.
+    after_turn: Annotated[StrictInt, Field(ge=0, le=1_000_000)] | None = None
 
 
 async def get_llm(request: Request) -> SinkBinder:
@@ -274,7 +278,7 @@ async def send_interview_message(
         # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
         # flight finishes on the path it began, the next claim reads it again.
         v2 = bool(settings.setup_agent_v2)
-        runner.start(_run(scope, llm, begun, channel, cap, v2), slot)
+        runner.start(_run(scope, llm, begun, channel, cap, v2, body.after_turn), slot)
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -331,6 +335,7 @@ async def _run(
     channel: EventChannel,
     daily_cap_usd: Decimal,
     v2: bool = False,
+    after_turn: int | None = None,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed. `v2`: the setup agent's v2 path (the flag as it was at the claim)."""
@@ -344,6 +349,7 @@ async def _run(
                 salon_catalog(),
                 sink=_ChannelSink(channel),
                 daily_cap_usd=daily_cap_usd,
+                after_turn=after_turn,
             )
         else:
             view = await interview.finish_turn(

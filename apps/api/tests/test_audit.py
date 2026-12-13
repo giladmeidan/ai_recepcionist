@@ -317,6 +317,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "onboarding.sources_said",
         "onboarding.skipped",
         "onboarding.passed",
+        "onboarding.confirmed",
         "knowledge_source.added",
         "knowledge_source.queued_again",
         "knowledge_source.read",

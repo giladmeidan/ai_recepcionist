@@ -14,7 +14,9 @@ bare yes or no is read against the question asked and never against the window.
     (c) `said.plan(extraction, turn.text, brain)` on THIS message only, then
         `drop_window_numbers`; the set-asides pass `said.set_aside` (T234), again on
         this message only;
-    (d) ONE write transaction, never cut by the deadline (`interview.write_whole`);
+    (d) ONE write transaction, never cut by the deadline (`interview.write_whole`); on a
+        rule-C turn (a bare yes after an offer, T235) the plan is empty and the one
+        transaction is `confirm.apply`, under the same lock, after the same open check;
     (e) `recorded`, then a read of what the reply is told and judged against: the
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
@@ -29,6 +31,14 @@ THE WINDOW, THE OPEN ITEMS AND THE BRAIN RENDER ARE NEVER EVIDENCE (design 6.2).
 `said.plan` is called with `turn.text` only; the extract call never sees an agent reply
 (its window holds the owner's messages and the topic of each question); a number that
 is in the window but not in this message cannot come back as a suggestion.
+
+A RULE-C TURN. The owner's WHOLE message is a yes of `said.YES_WORDS` and the newest
+stored reply ends with the template's question (a pre-check with no authority: it only
+skips the extract call). The decision is `confirm.apply`'s, under the lock: approved, or
+the not-applied sentence, nothing written. The stored reply starts with that code
+sentence; the reply call adds the next question after it if a candidate is left, and
+fails into the code sentence alone (never `chapter_done`, never a bare hint). A bare
+"no" after an offer writes nothing and says so in code's sentence too.
 
 WHAT IS STORED IS WHAT IS TRUE, as in v1: a failure before the answer is recorded ends
 the turn `turn_failed`; after it, the reply cannot fail the turn: a reply a guard
@@ -58,6 +68,7 @@ from aibos_api.modules.llm import (
     spent_since,
 )
 from aibos_api.modules.onboarding import confirm, context, messages, reply
+from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import (
     CHAPTER_DONE,
     INTERVIEW_PURPOSES,
@@ -112,6 +123,11 @@ from aibos_api.modules.proposals.reads import read_open_for_rules, read_pending
 # What the reply is told when the owner sent only a yes or a no and nothing was waiting
 # for it: a code of the system's own, never owner text.
 BARE_ANSWER_NOTE = "bare_answer_without_question"
+# Rule C (T235): what the reply is told after a yes or a no to an offer; code's own
+# sentence is shown before its text.
+CONFIRMED_NOTE = "confirmed_by_code"
+NOT_APPLIED_NOTE = "confirm_not_applied"
+OFFER_DECLINED_NOTE = "offer_not_taken"
 # How many of the newest stored replies the offer's cooldown looks at.
 OFFER_HISTORY = 8
 
@@ -149,6 +165,24 @@ def touched(said: Plan, catalog: Catalog) -> frozenset[str]:
 # --- (a) the first read ---------------------------------------------------------------
 
 
+@dataclass
+class V2Done(Done):
+    """`interview.Done` plus the one thing rule C adds: how many suggestions a yes
+    approved (`recorded.confirmations`). `interview.py` stays as it was."""
+
+    confirmations: int = 0
+
+    def counts(self) -> InterviewRecorded:
+        counted = super().counts()
+        return InterviewRecorded(
+            changes=counted.changes,
+            nones=counted.nones,
+            suggestions=counted.suggestions,
+            refused=counted.refused,
+            confirmations=self.confirmations,
+        )
+
+
 @dataclass(frozen=True)
 class _Read:
     brain: Brain
@@ -164,11 +198,18 @@ class _Read:
     recent_asked: tuple[str, ...] = ()
     # The newest stored replies as `(turn, text)`, for the offer's cooldown (T235).
     history: tuple[tuple[int, str], ...] = ()
+    # Rule C (T235): a bare yes (`confirming`) or no (`declined`) to a reply that ends
+    # with the template's question. A pre-check with no authority.
+    confirming: bool = False
+    declined: bool = False
 
     @property
     def skips_extract(self) -> bool:
-        """A bare yes or no when nothing was asked: nothing reads it."""
-        return self.bare and self.last_question is None
+        """A bare yes or no when nothing was asked, or one that answers an offer:
+        nothing reads it."""
+        return self.bare and (
+            self.last_question is None or self.confirming or self.declined
+        )
 
 
 async def _read(
@@ -206,6 +247,13 @@ async def _read(
     )
     asked = None if no_question or question is None else question.requirement
     bare = is_bare_answer(turn.text)
+    words_c = catalog.confirm
+    newest = next((r for r in reversed(rows) if r.kind == "reply" and r.body), None)
+    offered = (
+        words_c is not None
+        and newest is not None
+        and confirm.looks_like_offer(newest.body, words_c)
+    )
     about = context.question_about(catalog, asked)
     # A bare yes or no means what the question said, so it alone is sent with the
     # words of the question (as v1 does), never with the window.
@@ -222,6 +270,11 @@ async def _read(
         bare,
         tuple(r.asked for r in replies[-COOLDOWN_REPLIES:] if r.asked),
         tuple((r.turn, r.body) for r in replies[-OFFER_HISTORY:] if r.body),
+        confirming=offered and confirm.is_yes(turn.text),
+        declined=offered
+        and confirm.is_no(turn.text)
+        and newest is not None
+        and newest.turn == turn.turn - 1,
     )
 
 
@@ -261,6 +314,90 @@ async def _extract(
     return got, said, hedged
 
 
+# --- (d) rule C's decision ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Code:
+    """Code's own sentence of a rule-C turn, the note the reply is given and the offer
+    that was approved (None when nothing was)."""
+
+    sentence: str
+    note: str
+    approved: confirm.Offer | None = None
+
+
+async def _decide(
+    scope: SessionScope,
+    turn: BegunTurn,
+    catalog: Catalog,
+    after_turn: int | None,
+    done: V2Done,
+) -> confirm.Outcome | None:
+    """`confirm.apply` in the turn's one write transaction: the interview lock first,
+    then the open check (a turn closed meanwhile approves nothing), then the decision,
+    which re-reads everything. `done` is filled only once it committed."""
+    async with scope() as session:
+        await messages.lock(session, turn.business_id)
+        rows = await messages.read_rows(session, turn.business_id)
+        if not messages.is_open(rows, turn.turn):
+            raise TurnClosed
+        outcome = await confirm.apply(
+            session,
+            turn.business_id,
+            turn=turn.turn,
+            rows=rows,
+            after_turn=after_turn,
+            catalog=catalog,
+        )
+    if outcome is not None and outcome.approved is not None:
+        done.confirmations = 1
+    return outcome
+
+
+async def _decide_whole(
+    scope: SessionScope,
+    turn: BegunTurn,
+    catalog: Catalog,
+    after_turn: int | None,
+    done: V2Done,
+) -> confirm.Outcome | None:
+    """`_decide`, never cut half way (as `interview.write_whole`): a cancel waits for
+    the transaction to commit or roll back, so `done` says what the database holds."""
+    task = asyncio.ensure_future(_decide(scope, turn, catalog, after_turn, done))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.wait({task})
+        if not task.cancelled():
+            task.exception()  # retrieved: the cancel is what ends the turn
+        raise
+
+
+def _code_of(
+    got: _Read, outcome: confirm.Outcome | None, catalog: Catalog
+) -> _Code | None:
+    """What code says on a turn that answered an offer; None on any other turn."""
+    if outcome is not None:
+        note = CONFIRMED_NOTE if outcome.approved is not None else NOT_APPLIED_NOTE
+        return _Code(outcome.sentence, note, outcome.approved)
+    words = catalog.confirm
+    if got.declined and words is not None:
+        return _Code(words.offer_declined, OFFER_DECLINED_NOTE)
+    return None
+
+
+class _Prefixed:
+    """The reply's partials after code's sentence: each is the sentence, a line break
+    and the text so far, so every partial is a prefix of the stored reply."""
+
+    def __init__(self, sink: TurnSink, sentence: str) -> None:
+        self._sink, self._sentence = sink, sentence
+
+    async def partial(self, text: str) -> None:
+        await self._sink.partial(f"{self._sentence}\n{text}")
+
+
 # --- (e) what the reply is told -------------------------------------------------------
 
 
@@ -284,6 +421,7 @@ async def _asking(
     said: Plan,
     hedged: frozenset[str],
     done: Done,
+    code: _Code | None = None,
 ) -> _Asking:
     """(e): the Brain as it is now, what to ask, the rows written, the waiting
     suggestions. What was not recorded (unsure, refused, waiting) is counted, never
@@ -302,15 +440,29 @@ async def _asking(
     # what the write put aside is a row too, of its own class: the reply may say
     # "דילגתי" only with one (`said.grounded`)
     rows = [*rows, *context.set_aside_rows(done.set_aside, catalog, len(rows) + 1)]
+    if code is not None and code.approved is not None:
+        # what the approval wrote: a row of class `confirmed`, so a model text may
+        # repeat its numbers and nothing else may claim an approval
+        rows.append(
+            context.RecordedRow(
+                f"r{len(rows) + 1}",
+                "confirmed",
+                code.approved.kind,
+                after=code.approved.fields,
+            )
+        )
     ranked = candidates_of(found.candidates, setup, limit=None, focus=focus)
     picks = cooled(ranked, got.recent_asked, touched(said, catalog), focus=focus)
-    offer = confirm.next_offer(
-        confirm.eligible(
-            waiting.known, waiting.waiting, catalog, complete=waiting.complete
-        ),
-        got.history,
-        turn.turn,
-    )
+    # a turn that answered an offer makes no new one
+    offer = None
+    if code is None:
+        offer = confirm.next_offer(
+            confirm.eligible(
+                waiting.known, waiting.waiting, catalog, complete=waiting.complete
+            ),
+            got.history,
+            turn.turn,
+        )
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None
@@ -335,7 +487,13 @@ async def _asking(
             waiting=len(done.suggestion_ids),
         ),
         turn.text,
-        system_note=BARE_ANSWER_NOTE if got.skips_extract else None,
+        system_note=(
+            code.note
+            if code is not None
+            else BARE_ANSWER_NOTE
+            if got.skips_extract
+            else None
+        ),
         business_id=turn.business_id,
     )
     ids = tuple(c.id for c in picks)
@@ -363,13 +521,19 @@ async def _reply(
     asking: _Asking,
     sink: TurnSink | None,
     done: Done,
+    sentence: str | None = None,
 ) -> Ending:
-    """The reply, or `reply.Refused`. A refused reply is never stored or shown."""
-    accepted = await reply.reply(port, asking.request, asking.basis, catalog, sink)
+    """The reply, or `reply.Refused`. A refused reply is never stored or shown. After
+    code's `sentence` (rule C) the stored text is the sentence, a line break and the
+    reply, and what is streamed is the same, prefixed."""
+    heard = None if sink is None or sentence is None else _Prefixed(sink, sentence)
+    accepted = await reply.reply(
+        port, asking.request, asking.basis, catalog, sink if heard is None else heard
+    )
     if accepted.checked.code is not None:
         log_panel(accepted.checked, accepted.asked)
     return done.ending(
-        body=accepted.text,
+        body=accepted.text if sentence is None else f"{sentence}\n{accepted.text}",
         asked=accepted.asked,
         panel=accepted.checked.panel,
         panel_dropped=accepted.checked.code,
@@ -389,11 +553,12 @@ async def finish_turn_v2(
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
     daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    after_turn: int | None = None,
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
     raises for a failure of the model or of our own code (see the module's docstring).
     A cancellation (shutdown) closes the turn as `interrupted` and is re-raised."""
-    done = Done()
+    done = V2Done()
     port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
     loop = asyncio.get_running_loop()
     ends_at = loop.time() + deadline_seconds
@@ -404,38 +569,57 @@ async def finish_turn_v2(
             )
         if loop.time() >= ends_at:
             raise TimeoutError
-        await write_whole(scope, turn, said, done)
+        decided = None
+        if got.confirming:
+            decided = await _decide_whole(scope, turn, catalog, after_turn, done)
+        else:
+            await write_whole(scope, turn, said, done)
+        code = _code_of(got, decided, catalog)
         if sink is not None:
             await sink.recorded(done.counts())
+            if code is not None:
+                await sink.partial(code.sentence)
         async with asyncio.timeout_at(ends_at):
-            asking = await _asking(scope, catalog, turn, got, said, hedged, done)
+            asking = await _asking(scope, catalog, turn, got, said, hedged, done, code)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))
         )
         raise
     except Exception as error:  # noqa: BLE001 - every failure becomes a code
-        code = failure_code(error)
-        warn("interview turn failed", turn, error, code)
-        return await append_ending(scope, turn, done.ending(failure_code=code))
+        failed = failure_code(error)
+        warn("interview turn failed", turn, error, failed)
+        return await append_ending(scope, turn, done.ending(failure_code=failed))
+    sentence = None if code is None else code.sentence
     try:
         if not asking.candidates:
             # The chapter is done: nothing is asked and no model text is made (chapters
-            # are V4's; v2 keeps v1's end of a chapter).
-            ending = done.ending(fallback=CHAPTER_DONE)
+            # are V4's; v2 keeps v1's end of a chapter). After a rule-C sentence that
+            # sentence is the whole reply.
+            ending = (
+                done.ending(fallback=CHAPTER_DONE)
+                if sentence is None
+                else done.ending(body=sentence)
+            )
         else:
             async with asyncio.timeout_at(ends_at):
-                ending = await _reply(port, catalog, asking, sink, done)
+                ending = await _reply(port, catalog, asking, sink, done, sentence)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))
         )
         raise
     except Exception as error:  # noqa: BLE001 - the answer is in: fall back
-        code = error.code if isinstance(error, reply.Refused) else failure_code(error)
-        warn("interview reply refused", turn, error, code)
+        why = error.code if isinstance(error, reply.Refused) else failure_code(error)
+        warn("interview reply refused", turn, error, why)
         first = asking.candidates[0] if asking.candidates else None
-        ending = done.ending(asked=first, fallback=code)
+        # after a rule-C sentence the screen must say what was decided: the sentence
+        # alone is the reply (a bare hint would look as if nothing happened)
+        ending = (
+            done.ending(body=sentence)
+            if sentence is not None
+            else done.ending(asked=first, fallback=why)
+        )
     try:
         return await append_ending(scope, turn, ending)
     except asyncio.CancelledError:
@@ -462,6 +646,7 @@ async def run_turn_v2(
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
     daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    after_turn: int | None = None,
 ) -> InterviewTurn:
     """Claim and answer one owner's message with no HTTP in between (the tests, the
     evals): `interview.run_turn`'s twin on the v2 path."""
@@ -478,4 +663,5 @@ async def run_turn_v2(
         sink=sink,
         extra_sinks=extra_sinks,
         daily_cap_usd=daily_cap_usd,
+        after_turn=after_turn,
     )

@@ -955,6 +955,12 @@ suggestion and no word of recording, approving or confirming ("אם הבנתי �
 "יש עוד פרט שמחכה לאישור שלכם:"). Code adds the line and its question after your \
 text: never write the question yourself, and never repeat the line. When you do not \
 offer it, "confirms" is null. Never write an alias that is not in <confirm_target>.
+13. <system_note> may say confirmed_by_code, confirm_not_applied or offer_not_taken: \
+the owner just answered an offer, and code has already told them what happened in its \
+own sentence, shown just before your text. Do not repeat, reword or comment on that \
+sentence, never say whether anything was approved or recorded, "confirms" is null and \
+"asks" and "text" are as always (your question, or the short answer of rule 8 when \
+nothing is left to ask).
 
 """
 _REPLY_V4_TAIL = """\

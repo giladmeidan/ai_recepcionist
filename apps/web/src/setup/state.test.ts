@@ -51,7 +51,14 @@ describe("the setup chat's reducer", () => {
   it("`recorded` moves the stage and keeps the turn running; it never ends it", () => {
     let state = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
     expect(state.pending?.recorded).toBeNull();
-    const counts = { type: "recorded", changes: 2, nones: 1, suggestions: 0, refused: 0 } as const;
+    const counts = {
+      type: "recorded",
+      changes: 2,
+      nones: 1,
+      suggestions: 0,
+      refused: 0,
+      confirmations: 0,
+    } as const;
     state = reduce(state, { type: "event", chat: BIZ, key: "k1", event: counts });
     expect(state.pending?.recorded).toEqual(counts);
     expect(isRunning(state)).toBe(true);
@@ -76,7 +83,14 @@ describe("the setup chat's reducer", () => {
   });
 
   it("a recorded event of another send, or with no send, changes nothing; a failed turn has no stage left", () => {
-    const counts = { type: "recorded", changes: 1, nones: 0, suggestions: 0, refused: 0 } as const;
+    const counts = {
+      type: "recorded",
+      changes: 1,
+      nones: 0,
+      suggestions: 0,
+      refused: 0,
+      confirmations: 0,
+    } as const;
     const idle = initial(BIZ, []);
     expect(reduce(idle, { type: "event", chat: BIZ, key: "k1", event: counts })).toBe(idle);
     let state = reduce(idle, { type: "send", chat: BIZ, key: "k1", text: "a1" });

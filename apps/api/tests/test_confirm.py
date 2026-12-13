@@ -417,3 +417,48 @@ def test_what_approve_may_refuse_is_the_data_and_never_the_caller() -> None:
     assert confirm.not_applied(AppError(ErrorCode.NOT_FOUND, 404, "x"))
     assert not confirm.not_applied(AppError(ErrorCode.FORBIDDEN, 403, "x"))
     assert not confirm.not_applied(RuntimeError("the database"))
+
+
+# --- the decision (T235 step 3): what `apply` may and may not do ----------------
+
+
+def test_apply_has_no_edit_and_no_settle_and_never_passes_one_to_approve() -> None:
+    names = set(inspect.signature(confirm.apply).parameters)
+    assert not names & {"edited", "settle"}
+    # the call to `approve` names `edited=None` and `settle=()`: the Brain row keeps the
+    # suggestion's source, and no other suggestion is settled
+    tree = ast.parse(inspect.getsource(confirm.apply))
+    (call,) = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "approve"
+    ]
+    given = {k.arg: ast.unparse(k.value) for k in call.keywords}
+    assert given == {"edited": "None", "settle": "()"}
+
+
+def test_a_reply_that_ends_with_the_templates_question_looks_like_an_offer() -> None:
+    words = salon_catalog().confirm
+    assert words is not None
+    assert confirm.looks_like_offer(
+        f"אם הבנתי נכון:\nפן: מחיר 130 ₪. {words.ask}", words
+    )
+    assert not confirm.looks_like_offer("באיזו עיר נמצא הסלון?", words)
+    assert not confirm.looks_like_offer(None, words)
+    assert not confirm.looks_like_offer(
+        f"{words.ask}\nבסדר.", words
+    )  # not the last line
+
+
+def test_recorded_leaves_confirmations_off_the_wire_when_it_is_zero() -> None:
+    from aibos_api.core.streams import encode
+    from aibos_api.modules.onboarding.events import InterviewRecorded
+
+    none = InterviewRecorded(changes=1, nones=0, suggestions=0, refused=0)
+    assert b"confirmations" not in encode(none)  # v1's four counts, as they were
+    one = InterviewRecorded(
+        changes=0, nones=0, suggestions=0, refused=0, confirmations=1
+    )
+    assert b'"confirmations":1' in encode(one)

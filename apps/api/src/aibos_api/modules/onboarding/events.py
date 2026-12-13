@@ -6,7 +6,7 @@ reply may also say), then exactly one
 `done` or `failed` with the turn as stored. A refusal before the stream starts is the
 ordinary JSON error envelope."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
@@ -20,14 +20,22 @@ class _Event(BaseModel):
 class InterviewRecorded(_Event):
     """What the answer's write committed, as counts: `changes` is the number of Brain
     rows the answer wrote (the `done` turn's `changes`), `nones` the "has none" notes,
-    `suggestions` the facts left for review, `refused` what the checks turned away.
-    Never a word the owner said."""
+    `suggestions` the facts left for review, `refused` what the checks turned away,
+    `confirmations` (T235, rule C) the suggestions a bare "yes" approved (0 or 1);
+    ON THE WIRE it is left out when it is 0, so a turn that confirmed nothing (and
+    every v1 turn) sends the four counts it always sent. Never a word the owner said."""
 
     type: Literal["recorded"] = "recorded"
     changes: int = Field(ge=0)
     nones: int = Field(ge=0)
     suggestions: int = Field(ge=0)
     refused: int = Field(ge=0)
+    confirmations: int = Field(default=0, ge=0)
+
+    def model_dump_json(self, **kwargs: Any) -> str:
+        if not self.confirmations:
+            kwargs["exclude"] = {"confirmations"}
+        return super().model_dump_json(**kwargs)
 
 
 class InterviewPartial(_Event):

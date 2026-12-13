@@ -87,6 +87,9 @@ class AuditAction(StrEnum):
     ONBOARDING_SKIPPED = "onboarding.skipped"
     # T224: an optional question the owner went past on purpose with "ממשיכים".
     ONBOARDING_PASSED = "onboarding.passed"
+    # T235 (ADR-035, rule C): a bare "yes" approved the one suggestion the setup
+    # agent offered. The turn and the proposal's id only.
+    ONBOARDING_CONFIRMED = "onboarding.confirmed"
     # T206 (ADR-026): an uploaded document, added or put in the queue again by a person;
     # read or failed by the job, which has no actor.
     KNOWLEDGE_SOURCE_ADDED = "knowledge_source.added"

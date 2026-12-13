@@ -346,6 +346,6 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
     # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v4's offer rule
-    # makes it 0.011408 (the two calls 0.02919, the 50 KB Brain's 0.04165: still "about
-    # 0.029" and "about 0.042")
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01141")
+    # and the note rule make it 0.011464 (the two calls 0.02924, the 50 KB Brain's
+    # 0.0417: still "about 0.029" and "about 0.042")
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01147")

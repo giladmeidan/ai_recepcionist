@@ -277,6 +277,7 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       nones: 1,
       suggestions: 0,
       refused: 0,
+      confirmations: 0,
     };
     world.dispatch!({ type: "event", chat: ID, key: "k1", event: recorded });
     const stage = s.chapters.stage.recorded.replace(
@@ -316,7 +317,14 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       type: "event",
       chat: ID,
       key: "k2",
-      event: { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 },
+      event: {
+        type: "recorded",
+        changes: 0,
+        nones: 0,
+        suggestions: 0,
+        refused: 0,
+        confirmations: 0,
+      },
     });
     expect(status(draw(locale)).filter(Boolean)).toEqual([esc(s.chapters.stage.nothing)]);
   });

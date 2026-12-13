@@ -2219,6 +2219,19 @@
         "additionalProperties": false,
         "description": "`message_key` is the caller's idempotency key: the same key never asks the model\nagain. The text is 1 to 2,000 characters, not blank, with no control character\nother than a line break or a tab.",
         "properties": {
+          "after_turn": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Turn"
+          },
           "message_key": {
             "format": "uuid",
             "title": "Message Key",
@@ -2258,11 +2271,17 @@
       },
       "InterviewRecorded": {
         "additionalProperties": false,
-        "description": "What the answer's write committed, as counts: `changes` is the number of Brain\nrows the answer wrote (the `done` turn's `changes`), `nones` the \"has none\" notes,\n`suggestions` the facts left for review, `refused` what the checks turned away.\nNever a word the owner said.",
+        "description": "What the answer's write committed, as counts: `changes` is the number of Brain\nrows the answer wrote (the `done` turn's `changes`), `nones` the \"has none\" notes,\n`suggestions` the facts left for review, `refused` what the checks turned away,\n`confirmations` (T235, rule C) the suggestions a bare \"yes\" approved (0 or 1);\nON THE WIRE it is left out when it is 0, so a turn that confirmed nothing (and\nevery v1 turn) sends the four counts it always sent. Never a word the owner said.",
         "properties": {
           "changes": {
             "minimum": 0.0,
             "title": "Changes",
+            "type": "integer"
+          },
+          "confirmations": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Confirmations",
             "type": "integer"
           },
           "nones": {
