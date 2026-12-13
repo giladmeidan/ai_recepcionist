@@ -235,6 +235,62 @@ async def read_pending(
     )
 
 
+# --- T235: what rule C (`onboarding/confirm.py`) decides from -----------------------
+
+# As many as the review screen shows (`review.WAITING_MAX`). A business with more
+# waiting than that is "incomplete": a read that cannot see every suggestion cannot
+# tell that none of them disagrees with the one it would approve.
+OPEN_FOR_RULES_MAX = 200
+_OPEN_FOR_RULES = (
+    "select id, kind, entry_id, match_key, suggested, source from public.proposals "
+    "where business_id = :business_id and status = 'proposed' "
+    "order by created_at, id limit :limit"
+)
+
+
+@dataclass(frozen=True)
+class OpenOne:
+    """A waiting suggestion as the rules read it, with where it came from."""
+
+    suggested: Suggested
+    source: str
+
+
+@dataclass(frozen=True)
+class OpenForRules:
+    """Every waiting suggestion, oldest first, and the Brain's entries they are about
+    (all kinds). `complete` is False when there were more than `OPEN_FOR_RULES_MAX`:
+    the list is then cut and the caller must treat the whole as undecidable."""
+
+    known: KnownEntries
+    waiting: tuple[OpenOne, ...]
+    complete: bool
+
+
+async def read_open_for_rules(
+    session: AsyncSession, business_id: uuid.UUID
+) -> OpenForRules:
+    """The input of `rules.foresee`, `disagreements`, `duplicates` and `similar_names`
+    for one decision: any member; a stranger gets `not_found`. The query names
+    `business_id`. It writes nothing and imports no write file (the `owner-path`
+    contract holds)."""
+    await require_role(session, business_id, READERS)
+    known = await known_entries(session, business_id, TABLES)
+    result = await session.execute(
+        text(_OPEN_FOR_RULES),
+        {"business_id": business_id, "limit": OPEN_FOR_RULES_MAX + 1},
+    )
+    rows = result.mappings().all()
+    return OpenForRules(
+        known=known,
+        waiting=tuple(
+            OpenOne(suggested_of(row), str(row["source"]))
+            for row in rows[:OPEN_FOR_RULES_MAX]
+        ),
+        complete=len(rows) <= OPEN_FOR_RULES_MAX,
+    )
+
+
 async def read_befores(
     session: AsyncSession, business_id: uuid.UUID, change_ids: Sequence[uuid.UUID]
 ) -> dict[tuple[uuid.UUID, uuid.UUID | None], Mapping[str, Any] | None]:

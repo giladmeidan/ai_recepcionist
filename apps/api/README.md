@@ -392,6 +392,8 @@ needed):
 - only `proposals` imports `brain/writes.py`, the file that changes the Brain (`brain-writes`), and
   `sources`, the worker and `proposals/suggest.py` cannot reach it, `proposals/owner.py` or `proposals/review.py`
   through anything (`owner-path`, ADR-024).
+- only `proposals` and `onboarding/confirm.py` (rule C of the setup agent, T235) import `proposals/review.py`, the
+  file that approves a suggestion (`review-importers`, ADR-024, ADR-035).
 
 Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
 `apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`

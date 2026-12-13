@@ -75,7 +75,8 @@ contracts equal and the table acyclic); "brain (read)" is checked (the contract 
 other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`,
 the worker, `proposals/suggest.py` (the one file they use) and `onboarding/inferred.py` (where an interview fact that was
 not heard verbatim goes, T203) from reaching `proposals/owner.py`, `proposals/review.py` or `brain/writes.py`, even
-through another file. Two contracts of T206 close the rest: `sources-proposals` (`sources` and the worker use
+through another file. Since T235 a protected contract, `review-importers`, names the only importers of
+`proposals/review.py` (the approval of a suggestion): `proposals` itself and `onboarding/confirm.py`, rule C of the setup agent, which approves only on the owner's bare "yes" and never passes an edit (ADR-024, ADR-035); the v2 reply stage (`onboarding/reply.py`) is in `owner-path`'s sources, so it cannot import `review` or `confirm`. Two contracts of T206 close the rest: `sources-proposals` (`sources` and the worker use
 `proposals/suggest.py` and no other file of `proposals`) and `routers` (a module's `router.py` is imported by
 `aibos_api.app` only).
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import

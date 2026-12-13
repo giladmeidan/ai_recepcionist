@@ -607,16 +607,33 @@ def shown_text(text: str, limit: int = MAX_ASK_CHARS) -> str:
     return joined[:limit].strip()
 
 
-def is_bare_answer(text: str) -> bool:
-    """The whole message is a yes or a no word (`YES_WORDS`, `NO_WORDS`) and nothing
-    else, whatever its case, punctuation, emoji or spacing. Pre-checks only: the
-    extraction of a bare answer still goes through `plan`."""
+def _bare_form(text: str) -> str:
+    """The message as a yes or a no word is compared: case, punctuation, emoji and
+    spacing taken out."""
     letters = "".join(
         c
         for c in normal(text).casefold()
         if unicodedata.category(c)[0] in "LN" or c == " "
     )
-    return " ".join(letters.split()) in (*YES_WORDS, *NO_WORDS)
+    return " ".join(letters.split())
+
+
+def is_bare_answer(text: str) -> bool:
+    """The whole message is a yes or a no word (`YES_WORDS`, `NO_WORDS`) and nothing
+    else, whatever its case, punctuation, emoji or spacing. Pre-checks only: the
+    extraction of a bare answer still goes through `plan`."""
+    return _bare_form(text) in (*YES_WORDS, *NO_WORDS)
+
+
+def is_yes(text: str) -> bool:
+    """The whole message is one entry of `YES_WORDS` (T235, rule C): the one list, never
+    a second copy of it. "כן אבל" and "כן, ובשישי 16" are not."""
+    return _bare_form(text) in YES_WORDS
+
+
+def is_no(text: str) -> bool:
+    """The whole message is one entry of `NO_WORDS`."""
+    return _bare_form(text) in NO_WORDS
 
 
 def claims_a_record(text: str) -> bool:

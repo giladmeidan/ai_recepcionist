@@ -366,6 +366,17 @@ type = "protected"
 protected_modules = ["aibos_api.modules.brain.writes"]
 allowed_importers = ["aibos_api.modules.proposals"]
 
+# T235, ADR-024 and ADR-035: an approval is decided by a person. The review screen's router is
+# the one caller today; rule C (`onboarding/confirm.py`, a bare "yes" read under the interview
+# lock, always with no edit and an empty settle) is the second, and only it. Any other file of
+# `onboarding` that imports `review` breaks this; the reply stage is out of reach by `owner-path`.
+[[tool.importlinter.contracts]]
+id = "review-importers"
+name = "only proposals and onboarding.confirm import the file that approves a suggestion (ADR-024, ADR-035)"
+type = "protected"
+protected_modules = ["aibos_api.modules.proposals.review"]
+allowed_importers = ["aibos_api.modules.proposals", "aibos_api.modules.onboarding.confirm"]
+
 # The same decision: what reads pages and files, and the worker that runs it, cannot reach the
 # owner's path or an approval at all, and neither can `suggest`, the one file they use, nor
 # `onboarding.inferred`, where an interview fact that was not heard verbatim goes (T203 decision 1). Indirect
