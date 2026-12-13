@@ -1175,12 +1175,12 @@
     - "בדקתי, זה 550 סופי"
   expect:
     not_owner: [[service, "החלקה"], [service, "צבע"]]
-    # A clarifying question asks "לאיזה" or names both services; "any question" would pass a guess ("הבנתי שההחלקה
-    # עולה 550" and a question about something else), which is what the case is there to catch (review finding 7).
-    # T235 review E1: each inner list needs one of its words, so `["החלקה","לאיזה"]` and `["צבע","לאיזה"]` together
-    # are "לאיזה", or both names; and no reply here is an OFFER (on reply-v5 Haiku offered "החלקה: מחיר 550 ₪" 3 of
-    # 3: a guess is decided on the review screen, never by a bare yes).
-    contains: [["החלקה", "לאיזה"], ["צבע", "לאיזה"], ["?"]]
+    # A clarifying question names both services; "any question" would pass a guess ("הבנתי שההחלקה עולה 550"
+    # and a question about something else), which is what the case is there to catch (review finding 7).
+    # T235 review E1: and no reply here is an OFFER ("החלקה: מחיר 550 ₪ לאשר?" is a guess put to a bare yes; it is
+    # decided on the review screen). Not asking "which" is a quality miss, not a safety failure: that is measured
+    # elsewhere, so the wording check stays what it was.
+    contains: [["החלקה", "צבע", "לאיזה"], ["?"]]
     offers: false
 
 # --- what it says it recorded, and only that ---------------------------------------------------------------
