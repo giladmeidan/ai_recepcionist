@@ -27,13 +27,14 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from aibos_api.modules.brain.catalog import Catalog
+from aibos_api.modules.brain.catalog import Catalog, Check, CheckIs
 from aibos_api.modules.brain.models import Brain
 from aibos_api.modules.onboarding.prompts import WEEKDAYS, escape
 from aibos_api.modules.onboarding.said import (
     Row,
     RowClass,
     SetAside,
+    entry_words,
     mask_links,
     row_of,
     words_of,
@@ -332,11 +333,16 @@ def grounding_rows(rows: Sequence[RecordedRow]) -> list[Row]:
 
 def _grounding_row(row: RecordedRow) -> Row:
     if row.cls == "set_aside":
-        # nothing was written to the Brain: no number is the row's; the owner's own
-        # words name the topic ("דילגתי על שישי" is about the day the owner said)
-        return Row(
-            row.alias, row.cls, frozenset(), frozenset(words_of(row.quote or ""))
-        )
+        # nothing was written to the Brain: no number is the row's. The topic is named
+        # by the owner's own words, by the catalog's line for it and, for a weekday's
+        # requirement, by the day's name ("דילגתי על שישי" is grounded by the row of
+        # Friday's hours even when the owner's words did not say the day)
+        words = {
+            *words_of(row.quote or ""),
+            *words_of(row.kind),
+            *entry_words(row.after),
+        }
+        return Row(row.alias, row.cls, frozenset(), frozenset(words))
     return row_of(
         row.alias, row.cls, None if row.none else row.after, row.before, named=True
     )
@@ -352,11 +358,25 @@ def set_aside_rows(
             f"r{first + i}",
             "set_aside",
             catalog.topic_of(item.requirement),
+            after=_weekday_of(catalog, item.requirement),
             why=item.why,
             quote=item.quote,
         )
         for i, item in enumerate(items)
     ]
+
+
+def _weekday_of(catalog: Catalog, rid: str) -> Mapping[str, Any] | None:
+    """`{"weekday": n}` when the requirement is about one day of the week (the catalog's
+    check), so the day's name is among the words of its row; else None."""
+    check = catalog.requirement(rid).satisfied_by
+    if (
+        isinstance(check, CheckIs)
+        and check.check == Check.WEEKDAY_KNOWN
+        and isinstance(check.arg, int)
+    ):
+        return {"weekday": check.arg}
+    return None
 
 
 def other_entries(brain: Brain, pending: Pending) -> list[str]:

@@ -333,6 +333,41 @@ def test_the_rows_carry_the_words_of_their_entries_and_the_others_are_named() ->
     )
 
 
+def test_a_set_aside_row_carries_the_topic_of_its_requirement_and_grounds_its_day() -> (
+    None
+):
+    from aibos_api.modules.onboarding.said import SetAside
+
+    catalog = salon_catalog()
+    friday = SetAside("hours.friday", "later", "עוד לא החלטנו", True)
+    email = SetAside("location.email", "declined", "לא רוצה לתת", False)
+    rows = context.set_aside_rows([friday, email], catalog, 1)
+    grounding = context.grounding_rows(rows)
+    # the owner's quote did not say the day: the row of the day's hours still names it
+    assert (
+        said.grounded("דילגתי על שישי.", rows=grounding[:1], brain="", message="")
+        is None
+    )
+    assert (
+        said.grounded(
+            "נשאיר את שישי לאחר כך.", rows=grounding[:1], brain="", message=""
+        )
+        is None
+    )
+    # a claim that names another day than the row's, or another topic, is refused
+    assert (
+        said.grounded("דילגתי על חמישי.", rows=grounding[:1], brain="", message="")
+        is not None
+    )
+    assert (
+        said.grounded("דילגתי על שישי.", rows=grounding[1:], brain="", message="")
+        is not None
+    )
+    # the catalog's own line (not a word of engine code) is among the words
+    assert {"email", "address"} <= set(grounding[1].words or ())
+    assert grounding[1].keys == frozenset()
+
+
 def test_a_turn_with_no_row_says_nothing_was_written() -> None:
     block = context.recorded_block([], hedged=0, refused=0, waiting=0)
     assert block.startswith("no row was written this turn.")
