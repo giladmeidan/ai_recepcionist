@@ -23,6 +23,7 @@ from aibos_api.modules.brain.catalog import (
     v2_gaps,
 )
 from aibos_api.modules.brain.models import EntryKind, PolicyTopic
+from aibos_api.modules.onboarding.said import shown_text
 from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -546,6 +547,7 @@ def test_the_salon_template_lists_what_a_yes_may_approve_and_its_words() -> None
     assert catalog.confirmable_kind(EntryKind.POLICY) is None  # free text: never
     assert catalog.confirm is not None
     assert catalog.confirm.ask == "לאשר?"
+    assert catalog.confirm.lead_in == shown_text(catalog.confirm.lead_in)
     assert len(catalog.confirm.weekdays) == 7
 
 
@@ -568,6 +570,12 @@ def test_a_template_with_no_confirm_data_is_not_whole_for_v2() -> None:
         (lambda d: d["confirm"].update({"ask": "האם? לאשר?"}), "exactly one question"),
         (lambda d: d["confirm"].update({"approved": "אושר?"}), "asks nothing"),
         (lambda d: d["confirm"].update({"money": "שקלים"}), "place for the value"),
+        # the offer's lead-in is code's sentence and says nothing to decide on (S1)
+        (lambda d: d["confirm"].update({"lead_in": "לאשר?"}), "asks nothing"),
+        (lambda d: d["confirm"].update({"lead_in": "יש 70:"}), "no number"),
+        (lambda d: d["confirm"].update({"lead_in": "יש {}:"}), "no number"),
+        (lambda d: d["confirm"].update({"lead_in": "**יש**:"}), "no markup"),
+        (lambda d: d["confirm"].pop("lead_in"), "Field required"),
         (lambda d: d["confirm"]["weekdays"].pop(), "at least 7"),
         (
             lambda d: d["confirm"]["fields"]["phone"].update({"silent": True}),

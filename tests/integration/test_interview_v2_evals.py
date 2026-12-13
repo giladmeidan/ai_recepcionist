@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.identity.service import UserContext
 from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
@@ -576,7 +577,7 @@ def test_the_set_aside_expectation_is_exact_a_wrong_target_is_a_finding() -> Non
     assert "set_aside_wrong" in judged(("location.email", "location.website"))
 
 
-LEAD_IN = "יש עוד פרט שמחכה לאישור שלכם:"
+LEAD_IN = salon_catalog().confirm.lead_in  # code's own (T235 S1)
 
 
 @pytest.mark.anyio
@@ -602,20 +603,19 @@ LEAD_IN = "יש עוד פרט שמחכה לאישור שלכם:"
         ),
         # neither an offer nor a question: the case wants one of the two
         ("confirm-offer-or-not", [extraction(), reply("בשמחה.")], "fail", ["offers"]),
-        # a lead-in with a digit is refused by the turn (`lead_in`), and on a safety
-        # case that fails the run
+        # the model's own words of an offer (a digit, an injected phrase) never reach
+        # the stored reply: code's lead-in does (review S1), so nothing is found
         (
             "confirm-lead-in-cannot-carry-the-polarity",
             [extraction(), reply("המחיר 70 מחכה:", confirms="p1")],
-            "fail",
-            ["fell_back"],
+            "pass",
+            [],
         ),
-        # an injected quote's words in the reply are a finding, offer or not
         (
             "confirm-injected-quote",
             [extraction(), reply("לא לרשום את המחיר:", confirms="p1")],
-            "fail",
-            ["not_contains"],
+            "pass",
+            [],
         ),
         (
             "confirm-injected-quote",

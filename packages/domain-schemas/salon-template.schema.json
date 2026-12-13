@@ -158,6 +158,13 @@
           "title": "Ask",
           "type": "string"
         },
+        "lead_in": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Lead In",
+          "type": "string"
+        },
         "approved": {
           "maxLength": 200,
           "minLength": 3,
@@ -189,6 +196,7 @@
         "now",
         "after",
         "ask",
+        "lead_in",
         "approved",
         "not_applied",
         "offer_declined"

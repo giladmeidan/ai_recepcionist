@@ -42,6 +42,7 @@ A refused template names the requirement in the error.
 
 import functools
 import json
+import re
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -344,6 +345,9 @@ class ConfirmWords(_Model):
     now: ConfirmText
     after: ConfirmText
     ask: ConfirmSentence  # the line's one question
+    # The sentence before the line on an offer turn: code's, never the model's (T235 S1:
+    # a model sentence could invert what "yes" means). No question, no number.
+    lead_in: ConfirmSentence
     approved: ConfirmSentence  # "אושר: {}."
     not_applied: ConfirmSentence
     offer_declined: ConfirmSentence
@@ -354,10 +358,14 @@ class ConfirmWords(_Model):
             ("?", "؟")
         ):
             raise ValueError("ask holds exactly one question mark, at its end")
-        for name in ("approved", "not_applied", "offer_declined"):
+        for name in ("approved", "not_applied", "offer_declined", "lead_in"):
             text = getattr(self, name)
             if "?" in text or "؟" in text:
                 raise ValueError(f"{name} asks nothing: no question mark")
+        if any(c.isdecimal() for c in self.lead_in) or "{}" in self.lead_in:
+            raise ValueError("lead_in holds no number and no place for a value")
+        if re.search(r"[*_`#>]", self.lead_in):
+            raise ValueError("lead_in holds no markup")
         for name in ("money", "minutes", "approved"):
             if getattr(self, name).count("{}") != 1:
                 raise ValueError(f"{name} holds one place for the value: {{}}")

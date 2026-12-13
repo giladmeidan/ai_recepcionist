@@ -96,6 +96,7 @@ def toy() -> Catalog:
                 "now": "now",
                 "after": "after",
                 "ask": "Approve?",
+                "lead_in": "One item is waiting for you:",
                 "approved": "Approved: {}.",
                 "not_applied": "Not approved: something changed.",
                 "offer_declined": "Fine, not approved.",

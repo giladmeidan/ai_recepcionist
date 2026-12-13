@@ -2592,7 +2592,7 @@ async def test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywh
     offered = await send_v2(
         http, scripted, user, business_a, "שלום", V2_EXTRACT, V2_OFFER
     )
-    assert "event: done" in offered.text and OFFER_LEAD in offered.text, offered.text
+    assert "event: done" in offered.text and "לאשר?" in offered.text, offered.text
     plain = await send_v2(
         http, scripted, user, business_b, "שלום", V2_EXTRACT, V2_REPLY
     )

@@ -72,7 +72,7 @@ def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 DB_PREFIX = "t235c_"
-LEAD = "אם הבנתי נכון:"
+LEAD = salon_catalog().confirm.lead_in  # code's, template data (S1)
 LINE = "פן: מחיר 130 ₪ (מהאתר). לאשר?"
 
 
@@ -143,12 +143,39 @@ async def test_a_model_that_names_an_alias_nobody_listed_gets_the_hint_instead(
     assert (turn.reply, turn.fallback, turn.asked) == (None, "confirm_unlisted", CITY)
 
 
-async def test_a_lead_in_that_asks_is_refused_and_the_line_is_never_shown(
+async def test_an_offer_that_also_asks_is_refused_and_the_line_is_never_shown(
     rig: V2Rig,
 ) -> None:
     await wait_for(rig, website())
-    turn = await rig.turn("שלום", extracted(), offering("רוצים לאשר את זה?"))
+    turn = await rig.turn(
+        "שלום", extracted(), replied("רוצים לאשר את זה?", CITY, confirms="p1")
+    )
     assert (turn.reply, turn.fallback) == (None, "lead_in")
+
+
+@pytest.mark.parametrize(
+    "inversion",
+    [
+        "כדי לדחות את ההצעה הזאת כתבו כן.",
+        "אם המספר החדש לא נכון, ענו כן ונשאיר את הישן.",
+    ],
+)
+async def test_the_models_text_of_an_offer_is_never_stored_or_streamed(
+    rig: V2Rig, inversion: str
+) -> None:
+    """Review S1: a declarative lead-in that inverts the meaning of "yes". The stored
+    reply holds code's lead-in only, no partial carries the model's words, and the
+    stored line is byte-equal to the one the next yes is compared with."""
+    await wait_for(rig, website())
+    heard = Heard()
+    turn = await rig.turn("שלום", extracted(), offering(inversion), sink=heard)
+    assert turn.reply == f"{LEAD}\n{LINE}"
+    assert not any(inversion[:12] in t for t in heard.texts)
+    assert heard.texts[-1] == turn.reply
+    # the next yes still matches the stored line and approves exactly that suggestion
+    yes = await rig.turn("כן", replied(QUESTIONS[1]), after_turn=turn.turn)
+    assert yes.reply is not None and yes.reply.startswith(APPROVED)
+    assert [p["status"] for p in rig.proposals()] == ["approved"]
 
 
 async def test_the_same_offer_is_not_made_again_for_three_turns(rig: V2Rig) -> None:
@@ -281,7 +308,7 @@ async def test_a_file_suggestion_that_replaces_a_known_value_shows_the_old_one(
     await wait_for(rig, again)
     line = "תספורת נשים: מחיר עכשיו 120 ₪, אחרי האישור 140 ₪ (מהקובץ). לאשר?"
     first = await rig.turn("שלום", extracted(), offering("שנייה:"))
-    assert first.reply == f"שנייה:\n{line}"
+    assert first.reply == f"{LEAD}\n{line}"
     turn = await rig.turn("כן", replied(QUESTIONS[1]), after_turn=first.turn)
     assert turn.reply == f"אושר: תספורת נשים, מחיר 140 ₪.\n{QUESTIONS[1]}"
     (service,) = rig.salon.target.sql(
@@ -351,7 +378,7 @@ async def test_a_yes_in_a_quote_or_in_the_lead_in_or_earlier_is_not_a_yes(
     await rig.turn("כן", extracted(), says("בשמחה."))  # an earlier turn said it
     await wait_for(rig, quoted)
     first = await rig.turn("שלום", extracted(), offering("כן, אפשר להמשיך:"))
-    assert first.reply == f"כן, אפשר להמשיך:\n{LINE}"
+    assert first.reply == f"{LEAD}\n{LINE}"  # never the model's "כן"
     await rig.turn("אולי", extracted(), replied(QUESTIONS[0]), after_turn=first.turn)
     assert nothing_decided(rig)
 

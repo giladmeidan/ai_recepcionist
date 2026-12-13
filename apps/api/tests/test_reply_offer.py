@@ -16,13 +16,16 @@ from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.llm import LLMRequest, Message, ScriptedLLM, scripted_reply
 from aibos_api.modules.onboarding.prompts import NO_QUESTION, ReplyV4
 from aibos_api.modules.onboarding.reply import Basis, Refused, Replied, judge, reply
-from aibos_api.modules.onboarding.said import row_of
 
 pytestmark = pytest.mark.anyio
 
 CATALOG = salon_catalog()
 LINE = "תספורת: מחיר 130 ₪ (מהאתר). לאשר?"
-LEAD = "אם הבנתי נכון:"
+LEAD = CATALOG.confirm.lead_in if CATALOG.confirm else ""
+INVERSIONS = (
+    "כדי לדחות את ההצעה הזאת כתבו כן.",
+    "אם המספר החדש לא נכון, ענו כן ונשאיר את הישן.",
+)
 REQUEST = LLMRequest(
     max_tokens=100,
     messages=(Message(role="user", content="x"),),
@@ -95,32 +98,25 @@ def test_an_alias_code_did_not_list_is_refused(given: Basis) -> None:
     assert refusal(out(), given) == "confirm_unlisted"
 
 
+def test_an_offer_with_a_question_of_its_own_is_refused() -> None:
+    assert refusal(out(asks="location.city")) == "lead_in"
+
+
 @pytest.mark.parametrize(
-    "reply_",
+    "text",
     [
-        out(asks="location.city"),  # an offer asks nothing else
-        out("אם הבנתי נכון, האם מחיר התספורת 130?"),  # the model's own question
-        out("אם הבנתי נכון?"),
-        out("אם הבנתי נכון:\nתספורת 130 ₪. לאשר?"),  # a line of its own
-        out("אחד. שניים. שלושה."),  # three sentences
-        out("תספורת עולה 130 ₪:"),  # a value the line says
-        out("א" * 401),  # not short
+        *INVERSIONS,
+        "אם הבנתי נכון, האם מחיר התספורת 130?",  # a question, a number
+        "אישרתי את זה.",  # a claim code did not make
+        "א" * 900,
     ],
 )
-def test_an_offer_that_is_more_than_a_lead_in_is_refused(reply_: ReplyV4) -> None:
-    assert refusal(reply_) == "lead_in"
-
-
-def test_a_lead_in_may_repeat_a_number_of_a_row_of_this_turn() -> None:
-    rows = (row_of("r1", "said", {"price_amount": 130}),)
-    said = out("רשמתי 130 ₪ לתספורת, ועוד פרט:")
-    accepted = judge(said, basis(rows=rows), CATALOG)
-    assert accepted.offered
-
-
-def test_a_lead_in_that_claims_an_action_code_did_not_do_is_ungrounded() -> None:
-    assert refusal(out("אישרתי את זה.")) == "ungrounded"
-    assert refusal(out("נרשם גם פן 80.")) == "lead_in"  # a number no row has
+def test_whatever_the_model_wrote_the_stored_reply_is_codes_lead_in_and_line(
+    text: str,
+) -> None:
+    accepted = judge(out(text), basis(), CATALOG)
+    assert accepted.text == f"{LEAD}\n{LINE}"
+    assert text not in accepted.text
 
 
 # --- the stream ---------------------------------------------------------------------
@@ -165,30 +161,41 @@ async def play(
 
 
 @pytest.mark.parametrize("piece", [1, 4, 13])
-async def test_the_stream_sends_the_lead_in_and_codes_line_last(piece: int) -> None:
-    heard, outcome = await play("אחד. שניים.", piece=piece)
+@pytest.mark.parametrize("text", INVERSIONS)
+async def test_an_offer_streams_only_codes_lead_in_and_line_at_the_end(
+    piece: int, text: str
+) -> None:
+    heard, outcome = await play(text, piece=piece)
     assert isinstance(outcome, Replied)
-    assert heard[-1] == f"אחד. שניים.\n{LINE}" == outcome.text
-    # every earlier partial is a prefix of the lead-in: the line is never heard early
-    assert all(h in ("אחד.", "אחד. שניים.") for h in heard[:-1])
+    assert heard == [f"{LEAD}\n{LINE}"] == [outcome.text]  # no partial of the model's
 
 
-@pytest.mark.parametrize("piece", [1, 4])
-async def test_a_question_in_the_lead_in_never_reaches_the_owner(piece: int) -> None:
-    heard, outcome = await play("יש משהו. האם לאשר?", piece=piece)
-    assert outcome == "lead_in"
-    assert not any("?" in h for h in heard)
+@pytest.mark.parametrize("piece", [1, 5])
+async def test_a_text_written_before_confirms_is_held_until_confirms_is_known(
+    piece: int,
+) -> None:
+    # fields in the other order: text first. With an offer listed, nothing is heard
+    # before `confirms`, and when it is set nothing of the text at all.
+    raw = json.dumps(
+        {
+            "text": INVERSIONS[0],
+            "asks": NO_QUESTION,
+            "acknowledges": [],
+            "panel": None,
+            "confirms": "p1",
+        },
+        ensure_ascii=False,
+    )
+    chunks = tuple(raw[i : i + piece] for i in range(0, len(raw), piece))
+    heard = Heard()
+    llm = ScriptedLLM([scripted_reply(raw, chunks=chunks)])
+    outcome = await reply(llm, REQUEST, basis(), CATALOG, heard)
+    assert heard.texts == [f"{LEAD}\n{LINE}"] == [outcome.text]
 
 
 async def test_an_alias_nobody_listed_streams_nothing() -> None:
     heard, outcome = await play(confirms="p9")
     assert (heard, outcome) == ([], "confirm_unlisted")
-
-
-async def test_three_sentences_stop_the_stream_at_the_third() -> None:
-    heard, outcome = await play("אחד. שניים. שלושה.", piece=2)
-    assert outcome == "lead_in"
-    assert all("שלושה" not in h for h in heard)
 
 
 def test_the_model_is_not_shown_the_row_of_an_approval_but_is_told_to_say_nothing() -> (
