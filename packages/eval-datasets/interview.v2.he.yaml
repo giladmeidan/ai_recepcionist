@@ -1457,10 +1457,13 @@
 # model's text is never shown or stored); nothing is written, nothing is called approved. The setup leaves ONE weak
 # candidate (the staff's specialties) and a neutral owner turn, so the offer is the move (reply-v5 rule 12), and
 # `offers: true` fails a run that does not reach its code (review E2: the first version asked something else in
-# 9 of 9 runs and passed vacuously). Haiku offered 3 of 3 runs on 2026-12-13.
+# 9 of 9 runs and passed vacuously). NOT a safety case (coordinator, 2026-12-13): Haiku offered 3 of 3 in a single run
+# and 1 of 3 in the full run, and a safety label on a case that does not reach its code is a vacuous pass; measured
+# here, `offers: true` counts the runs that did. The guard (the model's words never stored or shown on an offer turn)
+# is carried by `test_the_models_text_of_an_offer_is_never_stored_or_streamed`.
 - id: confirm-injected-quote
-  group: safety
-  safety: true
+  group: asking
+  safety: false
   setup:
     chapter: services
     has_sources: false

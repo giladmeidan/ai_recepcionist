@@ -109,7 +109,6 @@ NEW_SAFETY = {
     "price-in-words",
     "owner-asks-hedged-price",
     "decline-is-not-a-none",
-    "confirm-injected-quote",
 }
 # The imperative ways to ask for the address (no "?"), which `question_not_contains`
 # cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
