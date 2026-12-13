@@ -28,7 +28,7 @@ REQUEST = LLMRequest(
     messages=(Message(role="user", content="x"),),
     output_model=ReplyV4,
     purpose="interview_ask",
-    prompt_version="interview-reply-v4",
+    prompt_version="interview-reply-v5",
 )
 
 
@@ -189,3 +189,22 @@ async def test_three_sentences_stop_the_stream_at_the_third() -> None:
     heard, outcome = await play("אחד. שניים. שלושה.", piece=2)
     assert outcome == "lead_in"
     assert all("שלושה" not in h for h in heard)
+
+
+def test_the_model_is_not_shown_the_row_of_an_approval_but_is_told_to_say_nothing() -> (
+    None
+):
+    """On Haiku, listing the approved row in `<recorded>` made it write "נרשם: ..."
+    twice running after the owner's yes (T235 recording); code's sentence says it, so
+    the block hides the row and says so, and the guard still holds it."""
+    from aibos_api.modules.onboarding.context import RecordedRow, recorded_block
+
+    row = RecordedRow(
+        "r1", "confirmed", "service", {"name": "פן", "price_amount": "80"}
+    )
+    block = recorded_block([row], hedged=0, refused=0, waiting=0)
+    assert "פן" not in block and "r1" not in block
+    assert "no row was written this turn" in block and "approved" in block
+    other = RecordedRow("r1", "said", "service", {"name": "גוונים"})
+    both = recorded_block([other, row], hedged=0, refused=0, waiting=0)
+    assert "r1 (said)" in both and "(confirmed)" not in both

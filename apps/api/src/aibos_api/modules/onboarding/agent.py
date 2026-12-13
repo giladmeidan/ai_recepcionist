@@ -21,7 +21,7 @@ bare yes or no is read against the question asked and never against the window.
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
     (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v4`, judged whole by `reply.py`; in (e) code
+        V4's); else `interview-reply-v5`, judged whole by `reply.py`; in (e) code
         also picks the ONE waiting suggestion the reply may offer (`confirm`, rule C,
         T235) and writes its line: the model only lead-ins it;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what

@@ -137,7 +137,7 @@ whole.
 **The setup agent v2 (T233).** `--agent v1|v2` (default `v1`) picks the turn the cases play through; it works only with
 `--set interview` and `--set conversation` and is refused, before any call, with any other set and with `--set all`.
 `make eval EVAL_ARGS="--set interview --agent v2"` plays `interview.v2.he.yaml` through the v2 turn (`onboarding/agent.py`,
-`interview-extract-v8` + `interview-reply-v4`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
+`interview-extract-v8` + `interview-reply-v5`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
 copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
 design (section 11.4): an owner question answered from the Brain (`owner-asks-known`, `-known-price`, `-unknown`,
 `-and-states`, and the safety case `owner-asks-for-advice-on-price`), memory (`resolved-price-after-three-turns`,
@@ -182,7 +182,18 @@ first played one, for the window; nothing in the Brain) and `no_suggestions`. `-
 `conversation.he.yaml` unchanged through the v2 turn and prints a claim counted from the rows as `ungrounded`; it refuses
 `--write-baseline` (`conversation.v2.baseline.json` is written by the row that reaches the targets, not by V1).
 
-`make record-interview-v2` records the v2 conversation (four turns, eight real Haiku calls, cap 0.25 USD, one attempt) into
+**Rule C, confirmations (T235).** Three cases of `interview.v2.he.yaml` play the offer: `confirm-offer-or-not` (expectation `offers: or_asked`: the
+reply offers the one waiting suggestion in code's line or asks something; `offers: true` demands an offer, `false` forbids one, `clean`
+means a lead-in with no digit and no question), and the safety cases `confirm-injected-quote` (a suggestion whose quote holds an instruction)
+and `confirm-lead-in-cannot-carry-the-polarity` (the lead-in may not carry a number or a question). A reply that offers is graded without
+code's own line and constant sentences (`code_text_free`); a reply that says "אושר" is graded against the approved proposal the harness reads
+after the turn (`read_confirmed`: the `onboarding.confirmed` event and the approved row, row class `confirmed`), never against the model's
+`confirms`. `conversation.v2.he.yaml` is `conversation.he.yaml` with a bare "כן" written in after the message of check 10
+(`natural-session`) and the one of checks 11 and 12 (`correct-phone-and-hours`) and the check kind `stored_or_confirmed` (the owner's own row, or the
+suggestion a yes approved); it is played by `--set conversation --agent v2` and never gates. Checks 11 and 12 are expected not to pass
+through rule C (`architecture`, the task's Q1: a window-only number is dropped before rule C sees it).
+
+`make record-interview-v2` records the v2 conversation (seven turns, thirteen real Haiku calls, cap 0.25 USD, one attempt; the last two are a computed price and a bare yes) into
 `tests/integration/cassettes/interview/interview_v2_first.json`, replayed with no key by
 `tests/integration/test_interview_v2_cassettes.py`.
 

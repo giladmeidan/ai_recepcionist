@@ -469,7 +469,11 @@ def recorded_block(
     """The `<recorded>` block: each row this turn wrote with its alias and class, then
     the counts of what was NOT recorded (an unsure answer, a refused fact, a suggestion
     waiting for review). A suggestion is never a row: it is only counted."""
-    recorded = [r for r in rows if r.cls != "set_aside"]
+    # A row of class `confirmed` is code's own (T235): the model is not shown it, so it
+    # has nothing to repeat ("נרשם: ...", seen on Haiku twice running when it was
+    # listed); code's sentence says what was approved and the guard still holds the row.
+    recorded = [r for r in rows if r.cls not in ("set_aside", "confirmed")]
+    approved = any(r.cls == "confirmed" for r in rows)
     lines = (
         ["rows written this turn (the only things that were recorded):"]
         if recorded
@@ -481,11 +485,17 @@ def recorded_block(
         ]
     )
     for row in rows[:RECORDED_ROWS]:
-        lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
-    if len(recorded) != len(rows):
+        if row.cls != "confirmed":
+            lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
+    if any(r.cls == "set_aside" for r in rows):
         lines.append(
             "a set_aside row is not a record: it says only that the owner set the "
             "topic aside, so say it with no word of recording"
+        )
+    if approved:
+        lines.append(
+            "the owner's yes approved the suggestion and code said so in its own "
+            "sentence: say nothing of it, with no word of recording or approving"
         )
     if len(rows) > RECORDED_ROWS:
         lines.append(f"(+{len(rows) - RECORDED_ROWS} more rows)")

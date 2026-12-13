@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.modules.brain.catalog import salon_catalog
-from aibos_api.modules.onboarding import chapters
+from aibos_api.modules.onboarding import agent, chapters
 
 from tests.integration.test_brain import sessions
 from tests.integration.test_brain_routes import Salon, http, salon
@@ -29,6 +29,14 @@ from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 __all__ = ["http", "salon", "sessions", "throwaway"]
 
 pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(autouse=True)
+def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin what one refused reply does; T235's retry has its own tests
+    (`test_interview_v2_retry.py`), so it is off here: no time is enough for one."""
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 1e9)
+
 
 DB_PREFIX = "t234c_"
 

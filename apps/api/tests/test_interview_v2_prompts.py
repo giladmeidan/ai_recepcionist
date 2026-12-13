@@ -98,12 +98,12 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v4",
+        "interview-reply-v5",
         ASK_PURPOSE,
     )
     assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v4",
+        "interview-reply-v5",
     )
     assert first.output_model is ExtractionV8
     assert second.output_model is prompts.ReplyV4
@@ -346,9 +346,9 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
     # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v4's offer rule
-    # and the two note rules make it 0.011517 (the two calls 0.02930, the 50 KB Brain's
+    # and the two note rules make it 0.01157 (the two calls 0.02935, the 50 KB Brain's
     # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01152")
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01157")
 
 
 def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() -> None:

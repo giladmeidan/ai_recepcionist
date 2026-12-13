@@ -46,7 +46,7 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
-The v2 reply (T233, `interview-reply-v4` since T235, same purpose `interview_ask`; the
+The v2 reply (T233, `interview-reply-v5` since T235, same purpose `interview_ask`; the
 API of the `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by
 its prompt version, and listens to the owner's words, the extraction being the one
 above (its v8 output adds `set_aside`, empty unless the owner says "לא רוצה לתת אימייל",
@@ -344,7 +344,7 @@ def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
 
 
 def _reply_v2(request: LLMRequest) -> Reply:
-    """The v2 reply (`interview-reply-v4`): its fields are `asks`, `acknowledges`,
+    """The v2 reply (`interview-reply-v5`): its fields are `asks`, `acknowledges`,
     `confirms` (the alias of a `<confirm_target>` when the request lists one),
     `panel`, `text`. A text with no question has no `?` and no record word (the code
     refuses both); one that names a row says it only when `<recorded>` lists a row."""
@@ -386,7 +386,7 @@ def _reply_v2(request: LLMRequest) -> Reply:
 
 
 def _question(request: LLMRequest) -> Reply:
-    if request.prompt_version == "interview-reply-v4":
+    if request.prompt_version == "interview-reply-v5":
         return _reply_v2(request)
     found = _first_candidate(request)
     asks = found.group(1) if found else "none"
