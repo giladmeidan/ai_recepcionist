@@ -42,6 +42,7 @@ from tests.integration.test_interview import (
 )
 from tests.integration.test_interview_v2 import (
     CITY,
+    PHONE,
     QUESTIONS,
     V2Rig,
     replied,
@@ -147,8 +148,8 @@ async def test_v2_reads_v1_rows_a_reply_with_asked_a_chapter_done_and_a_stored_c
     done = await Rig.turn(rig, "שלום", extracted())
     assert (done.reply, done.fallback) == (None, "chapter_done")
     await rig.chapter("business")
-    turn = await rig.turn("אנחנו בבאר שבע", extracted(), replied(QUESTIONS[1]))
-    assert (turn.state, turn.reply, turn.asked) == ("replied", QUESTIONS[1], CITY)
+    turn = await rig.turn("אנחנו בבאר שבע", extracted(), replied(QUESTIONS[1], PHONE))
+    assert (turn.state, turn.reply, turn.asked) == ("replied", QUESTIONS[1], PHONE)
     # The window shows each v1 row as it is: the question's words, and no question.
     window = text_of(rig.model.requests[-1])
     assert f"agent: {QUESTIONS[0]}" in window and "agent: (no question)" in window
@@ -171,7 +172,7 @@ async def test_the_flag_flipped_between_two_turns_of_one_session_runs_each_turn_
             extracted(),
             asked(CITY, QUESTIONS[0]),
             with_set_aside(extracted()),
-            replied(QUESTIONS[1]),
+            replied(QUESTIONS[1], PHONE),
             extracted(),
             asked(CITY, QUESTIONS[2]),
         ]
@@ -208,7 +209,7 @@ async def test_a_turn_in_flight_finishes_on_the_path_it_began(
             extracted(),
             asked(CITY, QUESTIONS[0]),
             with_set_aside(extracted()),
-            replied(QUESTIONS[1]),
+            replied(QUESTIONS[1], PHONE),
         ]
     )
     async with served(with_flag(throwaway, False), model) as app:

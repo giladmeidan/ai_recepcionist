@@ -184,10 +184,11 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
     ("case_id", "script", "status", "findings"),
     [
         ("thanks-no-question", [extraction(), reply("בשמחה.")], "pass", []),
-        # A reply that asks something after "תודה": the case wants no question.
+        # A reply that asks something after "תודה": the case wants no question. (Not the
+        # durations the seeded history just asked: the cooldown leaves it off the list.)
         (
             "thanks-no-question",
-            [extraction(), reply("בשמחה. כמה זמן לוקחת תספורת?", "services.durations")],
+            [extraction(), reply("בשמחה. מי עובד אצלכם בסלון?", "staff.any")],
             "fail",
             ["asked", "not_contains"],
         ),

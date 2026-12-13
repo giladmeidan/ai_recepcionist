@@ -106,6 +106,9 @@ def says(text: str, **kw: Any) -> Any:
 
 
 # Distinct questions, so a test can tell which agent text reached which request.
+# T234: with the cooldown a second reply cannot ask the city again
+PHONE = "location.phone"
+STREET = "location.street"
 QUESTIONS = [
     "באיזו עיר נמצא הסלון?",
     "באיזו עיר אתם נמצאים?",
@@ -448,7 +451,9 @@ async def test_a_waiting_value_may_be_said_with_its_source_word(rig: V2Rig) -> N
     )
     # the same number with no source word is refused (the guard still judges it)
     refused = await rig.turn(
-        "ועוד משהו", extracted(), replied(f"פן עולה 130 ₪. {QUESTIONS[1]}")
+        "ועוד משהו",
+        extracted(),
+        replied(f"פן עולה 130 ₪. {QUESTIONS[1]}", PHONE),
     )
     assert (refused.fallback, refused.reply) == ("ungrounded", None)
 
@@ -477,14 +482,14 @@ async def test_a_claim_naming_a_known_entry_the_turn_did_not_write_is_refused(
     turn = await rig.turn(
         "ביום ראשון פתוחים 9–19",
         extracted([SUNDAY]),
-        replied(f"נרשמו השעות. נרשם גם תספורת נשים. {QUESTIONS[1]}"),
+        replied(f"נרשמו השעות. נרשם גם תספורת נשים. {QUESTIONS[1]}", PHONE),
     )
     assert (turn.fallback, turn.reply) == ("ungrounded", None)
     assert len(turn.changes) == 1  # the answer stays recorded
     ok = await rig.turn(
         "ביום שני פתוחים 9–19",
         extracted([MONDAY]),
-        replied(f"נרשמו השעות של יום שני. {QUESTIONS[2]}"),
+        replied(f"נרשמו השעות של יום שני. {QUESTIONS[2]}", STREET),
     )
     assert ok.fallback is None
 

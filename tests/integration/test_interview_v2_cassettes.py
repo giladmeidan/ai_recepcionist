@@ -312,7 +312,7 @@ def hand_built_answers() -> list[httpx2.Response]:
                 "facts": [hedged],
             }
         ),
-        reply("location.street", "בסדר, ההחלקה נשארת בלי מחיר. באיזה רחוב הסלון?"),
+        reply("location.website", "בסדר, ההחלקה נשארת בלי מחיר. יש לסלון אתר?"),
         whole(
             {
                 **nothing,
@@ -327,7 +327,7 @@ def hand_built_answers() -> list[httpx2.Response]:
                 ],
             }
         ),
-        reply("location.street", "החלקה: 550 ₪, נרשם. באיזה רחוב הסלון?"),
+        reply("location.email", "החלקה: 550 ₪, נרשם. מה כתובת המייל של הסלון?"),
         whole(nothing),
         reply("none", "בשמחה."),
     ]

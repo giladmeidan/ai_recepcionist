@@ -207,14 +207,14 @@ async def test_a_decline_of_an_optional_question_is_passed_once_and_never_asked_
     await rig.turn(
         "בחיפה, הטלפון 04-9550123, ברחוב הגעתון 12",
         ex([CITY_PHONE_STREET]),
-        replied("נרשמו הפרטים. יש אתר לסלון?", WEBSITE),
+        replied("נרשמו הפרטים.", "none"),
     )
     before = rig.brain_rows(), rig.proposals()
     assert session_lists(rig) == ("", "")
     declined = await rig.turn(
         DECLINE,
         ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]),
-        replied("בסדר, דילגתי על המייל. יש אתר לסלון?", WEBSITE),
+        replied("בסדר, דילגתי על המייל.", "none"),
     )
     assert (declined.state, declined.fallback) == ("replied", None)
     assert session_lists(rig) == ("", EMAIL)
@@ -225,7 +225,7 @@ async def test_a_decline_of_an_optional_question_is_passed_once_and_never_asked_
     row = recorded_of_request(reply_requests(rig)[-1])
     assert "r1 (set_aside): set aside (declined)" in row and "no row was written" in row
     for text in ("שלום", "עוד משהו", "אפשר שאלה"):
-        await rig.turn(text, ex(), replied("יש אתר לסלון?", WEBSITE))
+        await rig.turn(text, ex(), replied("בשמחה.", "none"))
     for request in reply_requests(rig)[1:]:
         assert EMAIL not in candidates_of_request(request)
     assert EMAIL not in asked_ever(rig)
