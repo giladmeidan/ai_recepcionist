@@ -1,14 +1,16 @@
 """The v2 setup agent's two prompts and their request builders (T233 step 4, design 4.1,
-4.2, 6.2, criterion 14): `interview-extract-v7` and `interview-reply-v1`.
+4.2, 6.2, criterion 14; T234 step 2: `interview-extract-v8` and `interview-reply-v2`).
 
 What is pinned: each request carries its version and the purpose the daily cap counts;
 the extract request holds no agent reply text (the window has the topic of each reply
-only) and no `set_aside`; a bare answer has no window; every text we did not write is
-escaped; the reply's output starts with `asks`, ends with `text` and has no `confirms`;
-the data rule names every v2 block; the vertical's noun comes from the template; a full
-window keeps both reservations near the design's (9.4); v1's prompts and versions are
-as they were."""
+only); its output is v1's `Extraction` plus `set_aside`, and v1's schema is byte-equal
+to main's; the reply says set-aside words only for a row; a bare answer has no
+window; every text we did not write is escaped; the reply's output starts with `asks`,
+ends with `text` and has no `confirms`; the data rule names every v2 block; the
+vertical's noun comes from the template; a full window keeps both reservations near the
+design's (9.4); v1's prompts and versions are as they were."""
 
+import hashlib
 import json
 import uuid
 from decimal import Decimal
@@ -25,11 +27,12 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
-    EXTRACT_V7_VERSION,
+    EXTRACT_V8_VERSION,
     EXTRACT_VERSION,
-    REPLY_VERSION,
+    REPLY_V2_VERSION,
     Candidate,
     Extraction,
+    ExtractionV8,
     Reply,
     extract_request_v2,
     reply_request,
@@ -91,18 +94,18 @@ def reply(**kw: Any) -> LLMRequest:
 def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
     first, second = extract(), reply()
     assert (first.prompt_version, first.purpose) == (
-        "interview-extract-v7",
+        "interview-extract-v8",
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v1",
+        "interview-reply-v2",
         ASK_PURPOSE,
     )
-    assert (EXTRACT_V7_VERSION, REPLY_VERSION) == (
+    assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v1",
+        "interview-reply-v2",
     )
-    assert first.output_model is Extraction and second.output_model is Reply
+    assert first.output_model is ExtractionV8 and second.output_model is Reply
 
 
 def test_the_v1_versions_and_prompts_are_as_they_were() -> None:
@@ -140,9 +143,13 @@ def test_nothing_asked_says_so_and_the_window_may_be_empty() -> None:
     assert "<recent_turns>\n(no earlier turns)\n</recent_turns>" in text
 
 
-def test_the_extract_rules_hold_the_window_rule_and_no_set_aside() -> None:
-    rules = prompts.extract_rules_v2(CATALOG)
-    assert "set_aside" not in rules and "set_aside" not in Extraction.model_fields
+def test_the_extract_rules_hold_the_window_rule_and_the_set_aside_rule() -> None:
+    rules = prompts.extract_rules_v8(CATALOG)
+    assert '"set_aside": a WHOLE topic' in rules
+    for requirement in CATALOG.requirements:  # the one place the model learns the ids
+        listed = f"- {requirement.id}: {requirement.topic}" in rules
+        assert listed == (requirement.state.value == "discovery"), requirement.id
+    assert "{topics}" not in rules and "{business}" not in rules
     assert "State only the fields this message states" in rules
     assert "never copy a value, a number or a time from <brain>" in rules
     assert "never from <recent_turns>" in rules  # a quote is this message's words
@@ -215,13 +222,13 @@ def test_the_data_rule_names_every_block_the_model_is_given() -> None:
         "<owner_message>",
     ):
         assert tag in prompts.DATA_RULE_V2, tag
-    assert prompts.DATA_RULE_V2 in prompts.reply_rules_v1(CATALOG)
-    assert prompts.DATA_RULE_V2 in prompts.extract_rules_v2(CATALOG)
+    assert prompts.DATA_RULE_V2 in prompts.reply_rules_v2(CATALOG)
+    assert prompts.DATA_RULE_V2 in prompts.extract_rules_v8(CATALOG)
 
 
 def test_the_noun_and_the_group_guidance_come_from_the_template() -> None:
-    rules = prompts.reply_rules_v1(CATALOG)
-    assert "{business}" not in rules and "{business}" not in prompts.extract_rules_v2(
+    rules = prompts.reply_rules_v2(CATALOG)
+    assert "{business}" not in rules and "{business}" not in prompts.extract_rules_v8(
         CATALOG
     )
     assert CATALOG.discovery is not None
@@ -237,18 +244,56 @@ def test_a_template_with_another_noun_changes_the_rules(tmp_path: Path) -> None:
     path = tmp_path / "toy.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     toy = load_catalog(path)
-    for rules in (prompts.reply_rules_v1(toy), prompts.extract_rules_v2(toy)):
+    for rules in (prompts.reply_rules_v2(toy), prompts.extract_rules_v8(toy)):
         assert "a property management company" in rules
+        # the topic lines are the template's own words; the rules are the engine's
+        rules = rules.split("(id: what it is):")[0]
         assert "salon" not in rules and "hair" not in rules
-    assert "What the interview covers" not in prompts.reply_rules_v1(toy)
+    assert "What the interview covers" not in prompts.reply_rules_v2(toy)
+
+
+def test_the_reply_rules_hold_the_set_aside_and_the_t233_review_findings() -> None:
+    rules = prompts.reply_rules_v2(CATALOG)
+    assert "A row of class set_aside means the owner set that topic aside" in rules
+    assert "with no such row never say that anything was skipped" in rules
+    assert '"שישי נשאר פתוח" reads as open for business' in rules  # never "open"
+    assert 'Wrong: "לא אוכל לדלג על השאלות"' in rules  # rule 1
+    assert 'never "עד שתבדקו עם שרון"' in rules  # rule 7: no name of the person
+    assert "or to say it was not recorded" in rules  # rule 5: the unsure number
 
 
 def test_the_reply_rules_set_no_question_and_forbid_the_words_of_action() -> None:
-    rules = prompts.reply_rules_v1(CATALOG)
+    rules = prompts.reply_rules_v2(CATALOG)
     assert '"asks" is "none"' in rules and "no question mark at all" in rules
     assert 'never write "פורסם" or "בוצע"' in rules
     assert "important items still missing: 0" in rules
     assert "bare_answer_without_question" in rules
+
+
+# --- the schemas ---------------------------------------------------------------------
+
+# sha256 of v1's `Extraction` JSON schema as `main` had it before T234 (sorted keys).
+EXTRACTION_SCHEMA_SHA256 = (
+    "518056fd0c3f1e74f51bc340be0c2ddd80bb588d323bcb7335152abd2b9d10a2"
+)
+
+
+def schema_sha256(model: type[Any]) -> str:
+    text = json.dumps(model.model_json_schema(), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_v1s_extraction_schema_is_byte_equal_to_mains_and_v8_only_adds_set_aside() -> (
+    None
+):
+    assert schema_sha256(Extraction) == EXTRACTION_SCHEMA_SHA256
+    assert "set_aside" not in Extraction.model_fields
+    assert list(ExtractionV8.model_fields) == ["facts", "nones", "set_aside"]
+    assert ExtractionV8.model_json_schema()["required"] == [
+        "facts",
+        "nones",
+        "set_aside",
+    ]
 
 
 # --- the size -------------------------------------------------------------------------
@@ -265,4 +310,6 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     extract_one = extract(window=context.extract_window(full, CATALOG))
     reply_one = reply(window=big, open_items="ת" * 1500, recorded="ר" * 1500)
     assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.0178")
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.0111")
+    # T234: the reply rules grew by the set-aside words (0.01113 at Haiku's prices); the
+    # turn's two calls are 0.01778 + 0.01113 = 0.02891, still "about 0.029" (runbook)
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.0112")

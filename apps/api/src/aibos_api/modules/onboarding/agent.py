@@ -9,7 +9,7 @@ bare yes or no is read against the question asked and never against the window.
 
     (a) read, one short transaction: the cap, the Brain, the nones, the question the
         owner has in front of them, the recent turns;
-    (b) `interview-extract-v7` through `LLMPort`, unless the message is a bare yes or no
+    (b) `interview-extract-v8` through `LLMPort`, unless the message is a bare yes or no
         and nothing was asked (then nothing reads it: no call, nothing written);
     (c) `said.plan(extraction, turn.text, brain)` on THIS message only, then
         `drop_window_numbers`;
@@ -18,7 +18,7 @@ bare yes or no is read against the question asked and never against the window.
         candidates, the rows this turn wrote, the waiting suggestions, what the owner
         put off or passed;
     (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v1`, judged whole by `reply.py`;
+        V4's); else `interview-reply-v2`, judged whole by `reply.py`;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what
         (d) recorded either way.
 
@@ -79,7 +79,7 @@ from aibos_api.modules.onboarding.messages import (
     begin_turn,
 )
 from aibos_api.modules.onboarding.prompts import (
-    Extraction,
+    ExtractionV8,
     extract_request_v2,
     render_brain,
     reply_request,
@@ -230,7 +230,7 @@ async def _extract(
             business_id=turn.business_id,
         )
     )
-    parsed = cast(Extraction, extracted.parsed)
+    parsed = cast(ExtractionV8, extracted.parsed)
     said = plan(parsed, turn.text, got.brain)
     hedged = hedged_keys(parsed, turn.text)
     if not got.bare:

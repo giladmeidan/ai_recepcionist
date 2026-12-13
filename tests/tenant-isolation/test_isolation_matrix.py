@@ -2248,7 +2248,7 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
 # waiting suggestions and the Brain of ITS business, and the scripted model records
 # every request, so "nothing of A's reached B's prompt" is a search of the requests.
 
-V2_EXTRACT = json.dumps({"facts": [], "nones": []})
+V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": []})
 V2_REPLY = json.dumps(
     {"asks": "none", "acknowledges": [], "panel": None, "text": "בסדר גמור, ממשיכים."},
     ensure_ascii=False,

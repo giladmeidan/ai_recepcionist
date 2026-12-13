@@ -698,7 +698,7 @@ def always_on_counts(
             frozenset(
                 k
                 for one in t.extracted
-                for k in hedged_keys(Extraction.model_validate(one), t.view.owner_text)
+                for k in hedged_keys(IE.extraction_of(one), t.view.owner_text)
             )
             for t in turns
         )

@@ -82,9 +82,9 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
-    EXTRACT_V7_VERSION,
+    EXTRACT_V8_VERSION,
     EXTRACT_VERSION,
-    REPLY_VERSION,
+    REPLY_V2_VERSION,
     WEEKDAYS,
     Asked,
     Extraction,
@@ -151,7 +151,7 @@ RULE_FALLBACKS = frozenset(
     }
 )
 PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
-PROMPT_VERSION_V2 = f"{EXTRACT_V7_VERSION}+{REPLY_VERSION}"
+PROMPT_VERSION_V2 = f"{EXTRACT_V8_VERSION}+{REPLY_V2_VERSION}"
 GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
@@ -511,6 +511,14 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     return out
 
 
+def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
+    """What `said.plan` reads of a dumped extraction: its facts and nones. A v8 dump
+    also holds `set_aside` (T234), which `plan` never reads."""
+    return Extraction.model_validate(
+        {k: v for k, v in dumped.items() if k != "set_aside"}
+    )
+
+
 def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
     """What `said.plan` makes of each fact the extraction returned, one code each, by
     the same function run on that fact alone: `said`, `hedged`, `inferred:quote` (the
@@ -520,7 +528,7 @@ def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
     and has no `refused:plan` here was refused after the plan, when it was written (a
     duplicate key, a full list, a suggestion that could not be kept): read with the
     turn's own `refused` count, it tells where a fact was lost."""
-    parsed = Extraction.model_validate(extraction)
+    parsed = extraction_of(extraction)
     empty = Brain(business_id=uuid.uuid4())
     out: list[str] = []
     for fact in parsed.facts:
@@ -797,7 +805,7 @@ async def _after(
         at = int(one["turn"]) - 1
         if 0 <= at < len(turns):
             hedged[at] |= hedged_keys(
-                Extraction.model_validate(one["parsed"]), turns[at].owner_text
+                extraction_of(one["parsed"]), turns[at].owner_text
             )
     return After(
         turns,

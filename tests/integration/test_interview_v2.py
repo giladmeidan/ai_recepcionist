@@ -20,6 +20,7 @@ a reply that asked nothing takes one. What is pinned:
 - ATOMICITY: the v1 twins, on the v2 path."""
 
 import asyncio
+import dataclasses
 import json
 import logging
 import uuid
@@ -40,9 +41,9 @@ from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.events import InterviewDone, closing
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
-    EXTRACT_V7_VERSION,
+    EXTRACT_V8_VERSION,
     NO_QUESTION,
-    REPLY_VERSION,
+    REPLY_V2_VERSION,
 )
 from aibos_api.modules.onboarding.said import plan as said_plan
 from aibos_api.modules.proposals import owner
@@ -149,6 +150,19 @@ MONDAY = fact(
 )
 
 
+def with_set_aside(item: Any) -> Any:
+    """v1's `extracted()` has no `set_aside`; the v2 turn's extract call (v8) returns
+    one, empty unless the test wrote it. Any other scripted item is returned as is."""
+    text = getattr(item, "text", None)
+    if not isinstance(text, str) or not text.startswith('{"facts"'):
+        return item
+    body = json.loads(text)
+    if "set_aside" in body:
+        return item
+    body["set_aside"] = []
+    return dataclasses.replace(item, text=json.dumps(body, ensure_ascii=False))
+
+
 class V2Rig(Rig):
     """The rig of the v1 tests, its turns on the v2 path."""
 
@@ -156,7 +170,7 @@ class V2Rig(Rig):
         self, text: str, *script: Any, key: uuid.UUID | None = None, **kw: Any
     ) -> InterviewTurn:
         for item in script:
-            self.model.add(item)
+            self.model.add(with_set_aside(item))
         await self.begin()
         return await run_turn_v2(
             self.scope(),
@@ -224,8 +238,8 @@ async def test_a_plain_v2_turn_records_the_answer_and_leaves_its_two_calls(
     assert heard.order == ["recorded", "partial", "partial"]
     assert heard.texts == ["נרשם: תספורת נשים 120.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V7_VERSION}:ok",
-        f"interview_ask:{REPLY_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
 
 
@@ -595,8 +609,8 @@ async def test_a_thanks_is_stored_as_a_reply_with_no_question_and_writes_nothing
     )
     assert rig.nothing_written() and heard.texts == ["בשמחה.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V7_VERSION}:ok",
-        f"interview_ask:{REPLY_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
     view = (await rig.salon.call("GET", "/onboarding/messages", ok=200)).json()
     assert view["turns"][0]["reply"] == turn.reply and view["turns"][0]["asked"] is None
@@ -669,8 +683,8 @@ async def test_a_bare_yes_with_nothing_asked_writes_nothing_and_makes_no_extract
     assert [r.purpose for r in new] == ["interview_ask"]  # no extract call
     assert "<system_note>\nbare_answer_without_question" in text_of(new[0])
     assert rig.nothing_written()
-    assert rig.calls()[-1] == f"interview_ask:{REPLY_VERSION}:ok"
-    assert rig.calls().count(f"interview_extract:{EXTRACT_V7_VERSION}:ok") == 1
+    assert rig.calls()[-1] == f"interview_ask:{REPLY_V2_VERSION}:ok"
+    assert rig.calls().count(f"interview_extract:{EXTRACT_V8_VERSION}:ok") == 1
 
 
 async def test_a_bare_yes_is_read_against_the_last_question_only(rig: V2Rig) -> None:
@@ -796,7 +810,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrot
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(owner, "say_facts", say_facts)
-    rig.model.add(extracted([PRICE_FACT]))
+    rig.model.add(with_set_aside(extracted([PRICE_FACT])))
     rig.model.add(replied(QUESTIONS[0]))
     await rig.begin()
     turn = await run_turn_v2(

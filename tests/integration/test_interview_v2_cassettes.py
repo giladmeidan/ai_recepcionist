@@ -22,8 +22,8 @@ WHAT THE CHECK PINS is what code decides, not the model's wording: the hedge wri
 nothing, the later price is the owner's row on the service of turn 1, "תודה" writes
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
-left exactly its two `llm_calls` rows under `interview-extract-v7` and
-`interview-reply-v1`.
+left exactly its two `llm_calls` rows under `interview-extract-v8` and
+`interview-reply-v2`.
 
 IF A CHECK FAILS AFTER THE CALLS, THE CASSETTE STAYS (`RecordTransport` writes it after
 every answer): fix the check, empty `PENDING_RECORDING`, and the replay runs the checks
@@ -104,11 +104,12 @@ TURNS: dict[str, tuple[str, ...]] = {
     )
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
-# change. T233 step 9 built the harness and the check; the recording is the
-# orchestrator's go (`make record-interview-v2`, 8 real Haiku calls, cap 0.25 USD).
-PENDING_RECORDING: frozenset[str] = frozenset()
+# change. T234 step 2 bumped both prompts (extract v8, reply v2), so T233's recording no
+# longer matches a request and was removed; step 5 adds the decline turn and records it
+# again (`make record-interview-v2`, the orchestrator's go).
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v7", "interview-reply-v1"]
+TWO_CALLS = ["interview-extract-v8", "interview-reply-v2"]
 
 
 def cassette(name: str) -> Path:
@@ -273,7 +274,7 @@ def reply(asks: str, text: str) -> httpx2.Response:
 def hand_built_answers() -> list[httpx2.Response]:
     """Answers shaped as the model's would be, in the order of the turns. Not
     recordings: the real `check_first` runs on what they produce."""
-    nothing: dict[str, Any] = {"facts": [], "nones": []}
+    nothing: dict[str, Any] = {"facts": [], "nones": [], "set_aside": []}
     hedged: dict[str, Any] = fact(
         "service",
         "החלקה נראה לי 500",

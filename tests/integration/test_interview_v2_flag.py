@@ -22,9 +22,9 @@ from aibos_api.modules.llm import ScriptedLLM, Usage, scripted_reply
 from aibos_api.modules.llm.budget import request_reservation_usd
 from aibos_api.modules.onboarding.prompts import (
     ASK_VERSION,
-    EXTRACT_V7_VERSION,
+    EXTRACT_V8_VERSION,
     EXTRACT_VERSION,
-    REPLY_VERSION,
+    REPLY_V2_VERSION,
 )
 
 from tests.integration.test_brain import sessions
@@ -47,11 +47,11 @@ from tests.integration.test_interview_v2 import (
     replied,
     says,
     text_of,
+    with_set_aside,
 )
 from tests.integration.test_setup_spend_cap import (
     CAP,
     EXTRACT,
-    extracted_text,
     nothing_written,
     spend,
     spent,
@@ -66,7 +66,7 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t233h_"
 ASK = "interview_ask"
 V1 = [f"interview_extract:{EXTRACT_VERSION}", f"interview_ask:{ASK_VERSION}"]
-V2 = [f"interview_extract:{EXTRACT_V7_VERSION}", f"interview_ask:{REPLY_VERSION}"]
+V2 = [f"interview_extract:{EXTRACT_V8_VERSION}", f"interview_ask:{REPLY_V2_VERSION}"]
 
 
 @pytest.fixture(scope="session")
@@ -170,7 +170,7 @@ async def test_the_flag_flipped_between_two_turns_of_one_session_runs_each_turn_
         [
             extracted(),
             asked(CITY, QUESTIONS[0]),
-            extracted(),
+            with_set_aside(extracted()),
             replied(QUESTIONS[1]),
             extracted(),
             asked(CITY, QUESTIONS[2]),
@@ -204,7 +204,12 @@ async def test_a_turn_in_flight_finishes_on_the_path_it_began(
     throwaway: Target, rig: V2Rig
 ) -> None:
     model = ScriptedLLM(
-        [extracted(), asked(CITY, QUESTIONS[0]), extracted(), replied(QUESTIONS[1])]
+        [
+            extracted(),
+            asked(CITY, QUESTIONS[0]),
+            with_set_aside(extracted()),
+            replied(QUESTIONS[1]),
+        ]
     )
     async with served(with_flag(throwaway, False), model) as app:
         mine = through(rig.salon, app.http)
@@ -257,7 +262,7 @@ def billed(body: dict[str, Any], dollars: str) -> Any:
 
 async def test_v1_and_v2_calls_sum_toward_one_daily_cap(rig: V2Rig) -> None:
     v1_ask = {"asks": CITY, "text": QUESTIONS[0], "panel": None}
-    v2_extract: dict[str, Any] = {"facts": [], "nones": []}
+    v2_extract: dict[str, Any] = {"facts": [], "nones": [], "set_aside": []}
     # Each flow alone is under the cap (0.03 of 0.05) at the start of its turn ...
     first = await Rig.turn(
         rig, "שלום", extracted(), billed(v1_ask, "0.03"), daily_cap_usd=CAP
@@ -284,7 +289,10 @@ async def test_concurrent_v2_sends_one_claims_and_the_spend_stays_within_the_bou
     await spend(rig, CAP - near, EXTRACT)
     over = Usage(input_tokens=0, output_tokens=int(near * 2 * 2_000_000))
     model = ScriptedLLM(
-        [scripted_reply(extracted_text(), usage=over), replied(QUESTIONS[0])]
+        [
+            scripted_reply('{"facts": [], "nones": [], "set_aside": []}', usage=over),
+            replied(QUESTIONS[0]),
+        ]
     )
     capped = with_flag(throwaway, True, setup_daily_cap_usd=float(CAP))
     async with served(capped, model) as app:
