@@ -80,7 +80,13 @@ function StageLine({ over, children }: { over: boolean; children: React.ReactNod
 
 // A turn this page sent: reading the answer, until the API says it recorded it; then what it recorded, and the next
 // question being prepared, until the question's first words come (and the bubble shows them instead).
-export function ThinkingStages({ recorded }: { recorded: Recorded | null }) {
+export function ThinkingStages({
+  recorded,
+  afterOffer = false,
+}: {
+  recorded: Recorded | null;
+  afterOffer?: boolean;
+}) {
   const t = useTranslations("Setup.chapters.stage");
   if (recorded === null) {
     return (
@@ -89,10 +95,10 @@ export function ThinkingStages({ recorded }: { recorded: Recorded | null }) {
       </ul>
     );
   }
-  const { key, count } = stageOf(recorded);
+  const { key, count } = stageOf(recorded, afterOffer);
   return (
     <ul className="flex flex-col gap-1">
-      <StageLine over>{t(key, { count })}</StageLine>
+      {key !== "none" && <StageLine over>{t(key, { count })}</StageLine>}
       <StageLine over={false}>{t("preparing")}</StageLine>
     </ul>
   );

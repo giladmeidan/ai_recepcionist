@@ -261,6 +261,16 @@ describe("the interview's events", () => {
     });
   });
 
+  it("say no recorded line for an answer to an offer that confirmed nothing (U1)", () => {
+    const base = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 } as const;
+    // a "no", or a "yes" code refused: not "nothing found to record"
+    expect(stageOf(base, true).key).toBe("none");
+    expect(stageOf({ ...base, confirmations: 1 }, true).key).toBe("confirmed");
+    expect(stageOf({ ...base, changes: 1 }, true).key).toBe("recorded");
+    expect(stageOf(base, false).key).toBe("nothing");
+    expect(stageOf(base).key).toBe("nothing");
+  });
+
   it("are the contract's, else nothing", () => {
     expect(parseInterviewEvent("partial", '{"type":"partial","text":"x"}')).toEqual({
       type: "partial",

@@ -998,6 +998,7 @@
     "skipped": "Skipped. We'll come back to it at the end.",
     "composerLabel": "Your answer",
     "composerPlaceholder": "Write freely, for example: on Fridays we close at 13:00",
+    "composerPlaceholderOffer": "You can answer yes or no",
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
     "send": "Send",
     "sending": "Sending…",

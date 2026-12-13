@@ -2,20 +2,20 @@
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
 $ NEXT_TELEMETRY_DISABLED=1 next build
 ▲ Next.js 16.4.6 (Turbopack)
-✓ Running next.config.ts took 100ms
+✓ Running next.config.ts took 104ms
 - Experiments (use with caution):
   ✓ globalNotFound
 
   Creating an optimized production build ...
-✓ Compiled successfully in 428ms
+✓ Compiled successfully in 447ms
   Running TypeScript ...
-  Finished TypeScript in 5.0s ...
+  Finished TypeScript in 5.1s ...
   Collecting page data using 7 workers ...
   Generating static pages using 7 workers (0/19) ...
   Generating static pages using 7 workers (4/19) 
   Generating static pages using 7 workers (9/19) 
   Generating static pages using 7 workers (14/19) 
-✓ Generating static pages using 7 workers (19/19) in 196ms
+✓ Generating static pages using 7 workers (19/19) in 200ms
   Finalizing page optimization ...
 
 Route (app)
@@ -56,15 +56,15 @@ Route (app)
 ●  (SSG)      prerendered as static HTML (uses generateStaticParams)
 ƒ  (Dynamic)  server-rendered on demand
 
-[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 52188
-[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 52190
-[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 52192
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 56267
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 56269
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 56271
 
 Running 3 tests using 1 worker
 
-  ✓  1 [chromium-v2] › tests/e2e/setup-v2.spec.ts:101:3 › setup with the v2 turn › a no-question reply, a reply naming what was recorded, a refused reply (12.7s)
-  ✓  2 [chromium-v2] › tests/e2e/setup-v2.spec.ts:178:3 › setup with the v2 turn › a viewer reads the setup and has no composer (738ms)
-  ✓  3 [chromium-v2] › tests/e2e/setup-v2.spec.ts:198:3 › setup with the v2 turn › an offer, a bare yes, and a tab that is behind (12.9s)
-e2e cleanup: run 2948ab1b: removed 3 users and 2 businesses and 0 mail messages, 0 left
+  ✓  1 [chromium-v2] › tests/e2e/setup-v2.spec.ts:101:3 › setup with the v2 turn › a no-question reply, a reply naming what was recorded, a refused reply (12.8s)
+  ✓  2 [chromium-v2] › tests/e2e/setup-v2.spec.ts:178:3 › setup with the v2 turn › a viewer reads the setup and has no composer (703ms)
+  ✓  3 [chromium-v2] › tests/e2e/setup-v2.spec.ts:198:3 › setup with the v2 turn › an offer, a bare yes, and a tab that is behind (13.0s)
+e2e cleanup: run cafba45c: removed 3 users and 2 businesses and 0 mail messages, 0 left
 
-  3 passed (34.1s)
+  3 passed (35.5s)

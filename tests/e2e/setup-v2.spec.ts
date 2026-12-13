@@ -66,7 +66,7 @@ const CONFIRM = (
       path.resolve(__dirname, "../../packages/domain-schemas/salon-template.json"),
       "utf8",
     ),
-  ) as { confirm: { not_applied: string } }
+  ) as { confirm: { not_applied: string; lead_in: string } }
 ).confirm;
 
 const price = (name: string, amount: string) => ({
@@ -217,7 +217,11 @@ test.describe.serial("setup with the v2 turn", () => {
     await page.goto(`/businesses/${id}/setup`);
     // 1. The offer: the model's lead-in, then code's line on its own line, the oldest suggestion first.
     await answer(page, "שלום");
-    await expect(view.chat).toContainText("יש עוד פרט שמחכה לאישור שלכם:");
+    // the lead-in is code's (template data), never the model's words (T235 S1)
+    await expect(view.chat).toContainText(CONFIRM.lead_in);
+    // under an offer the composer says a "כן" is enough (U2), and code's line is its own Hebrew block (U3)
+    await expect(view.composer).toHaveAttribute("placeholder", s("composerPlaceholderOffer"));
+    await expect(view.chat.locator('p[dir="rtl"]', { hasText: first })).toBeVisible();
     await expect(view.chat.getByText(first)).toBeVisible();
     // The owner answers by typing: no "not now" under an offer (it would read as "no" to it).
     await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
@@ -260,8 +264,26 @@ test.describe.serial("setup with the v2 turn", () => {
     await expect(view.chat.getByText(first)).toHaveCount(1);
     await answer(page, "עוד משהו");
     await expect(view.chat.getByText(first)).toHaveCount(2);
+    // the stage line is said in the screen reader's region while the turn runs and the turn's own text replaces it:
+    // record what the region held (R7)
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      (window as unknown as { __heard: string[] }).__heard = heard;
+      new MutationObserver(() => {
+        document.querySelectorAll('[role="status"].sr-only').forEach((region) => {
+          if (region.textContent) heard.push(region.textContent);
+        });
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
     await answer(page, "כן");
     await expect(view.chat).toContainText("אושר: תספורת גברים, מחיר 70 ₪.");
+    // the stage line (R7): "אישרתי את ההצעה", said once in the screen reader's region while the turn ran, and
+    // never "nothing found to record" (U1) on a turn that approved something
+    const heard = await page.evaluate(() =>
+      (window as unknown as { __heard: string[] }).__heard.join("\n"),
+    );
+    expect(heard).toContain(s("chapters.stage.confirmed"));
+    expect(heard).not.toContain(s("chapters.stage.nothing"));
     expect(await servicesOf()).toEqual(["תספורת גברים"]);
     const approved = (await viewOf(page, id)).turns.at(-1)!;
     expect(approved.changes).toEqual([]);

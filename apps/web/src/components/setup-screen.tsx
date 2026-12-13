@@ -37,6 +37,8 @@ import {
   chapterProgress,
   changesOf,
   completeMove,
+  isOffer,
+  offerParts,
   openBubble,
   questionHidden,
   redrawnOnLoad,
@@ -333,8 +335,8 @@ export function SetupScreen(props: SetupScreenProps) {
     setHeardRecorded(recordedNow);
     if (recordedNow !== null) {
       setStaged(true);
-      const { key, count } = stageOf(recordedNow);
-      say(t(`chapters.stage.${key}`, { count }));
+      const { key, count } = stageOf(recordedNow, isOffer(state.turns.at(-1)));
+      if (key !== "none") say(t(`chapters.stage.${key}`, { count }));
     }
   }
 
@@ -676,9 +678,24 @@ export function SetupScreen(props: SetupScreenProps) {
           <AgentBubble>
             {question.kind === "text" && (
               <>
-                <p dir="auto" className="whitespace-pre-line wrap-anywhere">
-                  {question.text}
-                </p>
+                {isOffer(turn) ? (
+                  // an offer (T235 U3): code's line is always Hebrew, so it is a block of its own with its own
+                  // direction, whatever language the lead-in above it is in
+                  <>
+                    {offerParts(question.text).lead !== "" && (
+                      <p dir="auto" className="whitespace-pre-line wrap-anywhere">
+                        {offerParts(question.text).lead}
+                      </p>
+                    )}
+                    <p dir="rtl" className="whitespace-pre-line wrap-anywhere">
+                      {offerParts(question.text).line}
+                    </p>
+                  </>
+                ) : (
+                  <p dir="auto" className="whitespace-pre-line wrap-anywhere">
+                    {question.text}
+                  </p>
+                )}
                 <Why requirement={turn.asked} />
               </>
             )}
@@ -825,7 +842,10 @@ export function SetupScreen(props: SetupScreenProps) {
                 <OwnerBubble text={state.pending.text} />
                 <AgentBubble>
                   {state.pending.partial === "" ? (
-                    <ThinkingStages recorded={state.pending.recorded} />
+                    <ThinkingStages
+                      recorded={state.pending.recorded}
+                      afterOffer={isOffer(state.turns.at(-1))}
+                    />
                   ) : (
                     <p dir="auto" className="whitespace-pre-line wrap-anywhere">
                       {state.pending.partial}
@@ -947,7 +967,13 @@ export function SetupScreen(props: SetupScreenProps) {
               hintWhere="keyboard"
               // With a panel open the placeholder is one short line: the long one wraps to five in the narrow box of
               // the one-row composer and the composer would cover the panel (review UX2).
-              placeholder={answerPanel !== null ? t("answer.free") : t("composerPlaceholder")}
+              placeholder={
+                answerPanel !== null
+                  ? t("answer.free")
+                  : isOffer(state.turns.at(-1))
+                    ? t("composerPlaceholderOffer")
+                    : t("composerPlaceholder")
+              }
               value={state.draft}
               maxLength={MAX_CHARS}
               inputRef={composer}

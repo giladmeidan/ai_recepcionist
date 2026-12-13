@@ -115,6 +115,22 @@ export function questionOf(turn: InterviewTurn): Question {
 const answersOnly = (turn: InterviewTurn | undefined): boolean =>
   turn?.state === "replied" && Boolean(turn.reply) && !turn.asked && !turn.fallback;
 
+// A reply that is an OFFER (T235): it asks nothing of its own (`answersOnly`) and its text ends with a question mark.
+// A reply that asks nothing can only hold one "?" when code wrote it (the API refuses a question under `asks: none`),
+// so the screen needs no word of the template to tell: the last line is code's line, "<name>: ... לאשר?".
+export const isOffer = (turn: InterviewTurn | undefined): boolean =>
+  answersOnly(turn) && /[?\u061f]\s*$/.test(turn?.reply ?? "");
+
+// The offer's text as two parts: what comes before code's line, and the line (the last one), which is always Hebrew
+// and gets a direction of its own (T235 U3: an English lead-in would make the whole bubble left-to-right and put the
+// line's ":" "." "?" "₪" on the wrong side).
+export function offerParts(text: string): { lead: string; line: string } {
+  const cut = text.lastIndexOf("\n");
+  return cut < 0
+    ? { lead: "", line: text }
+    : { lead: text.slice(0, cut), line: text.slice(cut + 1) };
+}
+
 // The open question is the server's (`InterviewView.open_question`, the same one the next answer is read against):
 // null when the step asks nothing (SOURCES, REVIEW, READY) or has nothing left. It is drawn at the bottom of the chat
 // unless it is already there as the last turn's own question; after a failed turn it is drawn again under it; when it

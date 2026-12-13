@@ -28,13 +28,20 @@ export const recordedCount = (recorded: Recorded): number => recorded.changes + 
 
 // Which line the stage shows (`Setup.chapters.stage`): what was recorded; else, when a bare "yes" approved the waiting
 // suggestion code offered (T235), that; else that nothing was found. `confirmations` is left out of the wire at 0.
-export function stageOf(recorded: Recorded): {
-  key: "recorded" | "confirmed" | "nothing";
+// `afterOffer` (T235 U1): the message answers an offer. A bare "no", or a "yes" that code refused (a stale tab, a value that
+// changed), records nothing and is not "nothing found to record": it says no recorded line at all (`none`) and the reply
+// says what happened.
+export function stageOf(
+  recorded: Recorded,
+  afterOffer = false,
+): {
+  key: "recorded" | "confirmed" | "nothing" | "none";
   count: number;
 } {
   const count = recordedCount(recorded);
   if (count > 0) return { key: "recorded", count };
-  return { key: (recorded.confirmations ?? 0) > 0 ? "confirmed" : "nothing", count };
+  if ((recorded.confirmations ?? 0) > 0) return { key: "confirmed", count };
+  return { key: afterOffer ? "none" : "nothing", count };
 }
 
 // A message that was not answered and not stored: its text and key stay ("try again" sends this text, with this
