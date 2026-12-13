@@ -158,6 +158,20 @@ class Extraction(_Out):
     nones: list[NoneOut]
 
 
+class SetAsideOut(_Out):
+    """One topic the owner declines or postpones (T234, design 4.3): a requirement id,
+    the owner's words that say so and which of the two it is. The model proposes;
+    `said.set_aside` decides."""
+
+    requirement: str = Field(description="The id of the requirement set aside.")
+    quote: str = Field(
+        description="The owner's words that decline or postpone it, copied exactly."
+    )
+    why: Literal["declined", "later"] = Field(
+        description='"declined" (will not give it) or "later" (not decided yet).'
+    )
+
+
 class PanelOut(_Out):
     """The answer panel a question may carry (T225). The model writes it (`Asked.panel`,
     step 2), code checks it (`panels.check`) and the accepted one is stored and

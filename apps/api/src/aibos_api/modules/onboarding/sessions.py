@@ -457,3 +457,46 @@ async def skip(
         payload={"requirement": data.requirement},
     )
     return _session_of(row)
+
+
+async def pass_requirement(
+    session: AsyncSession, business_id: uuid.UUID, data: Skip
+) -> OnboardingSession:
+    """Pass an optional question on purpose ("את המייל לא רוצה לתת", T234): it is kept
+    in `passed`, stays missing and is never asked again. In ONE statement it is added to
+    `passed` and taken out of `skipped`, so the two never overlap (a check in the
+    database) and the owner's turn is never lost to a violation. A critical requirement,
+    or one the setup never asks, is a 422 (nothing written): a critical one is put off
+    with `skip` and stays on the publish warning. Safe to repeat: one already passed
+    writes nothing. Writes `onboarding.passed` only when it changed. Starts the setup if
+    it had not started. Owner and administrator."""
+    await start_session(session, business_id)
+    if (
+        salon_catalog().requirement(data.requirement).tier == Tier.CRITICAL
+        or chapters.chapter_of(data.requirement) is None
+    ):
+        raise _unprocessable("Only an optional question of the setup can be passed.")
+    added = await session.execute(
+        text(
+            "update public.onboarding_sessions "
+            "set passed = array_append(passed, :requirement), "
+            "skipped = array_remove(skipped, :requirement), "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            "where business_id = :business_id "
+            "and not (:requirement = any(passed)) "
+            f"returning {_COLUMNS}"
+        ),
+        {"business_id": business_id, "requirement": data.requirement},
+    )
+    row = added.mappings().one_or_none()
+    if row is None:
+        return await _read(session, business_id) or NOT_STARTED
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_PASSED,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={"requirement": data.requirement},
+    )
+    return _session_of(row)

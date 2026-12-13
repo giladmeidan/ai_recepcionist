@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
 
+from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
 from aibos_api.modules.brain.service import TABLES
@@ -64,6 +65,7 @@ from aibos_api.modules.onboarding.prompts import (
     Extraction,
     FactOut,
     NoneOut,
+    SetAsideOut,
 )
 from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.sources import numbers
@@ -72,6 +74,8 @@ MIN_QUOTE_CHARS = 2
 # At most this many facts and nones of one message are read; the rest are dropped.
 MAX_FACTS = 30
 MAX_NONES = 10
+# At most this many set-asides of one message are read (T234); the rest are dropped.
+MAX_SET_ASIDE = 5
 MAX_ASK_CHARS = 1000
 # Words of doubt, in Hebrew (found anywhere in a word: "ואולי" is "אולי") and in English
 # (whole words, any case). "כ-" before a number is doubt too (`_ABOUT_A_NUMBER`).
@@ -353,16 +357,30 @@ class SaidNoneFact:
     quote: str
 
 
+@dataclass(frozen=True)
+class SetAside:
+    """A topic the owner declined or put off, as code keeps it (`set_aside`): the
+    requirement, why, the owner's words, and whether the catalog calls it critical
+    (a critical one is put off, never passed)."""
+
+    requirement: str
+    why: Literal["declined", "later"]
+    quote: str
+    critical: bool
+
+
 @dataclass
 class Plan:
     """What the turn writes. `changes` are the owner's changes, each a list of facts
-    (one list is one change). `refused` counts what could not be read at all."""
+    (one list is one change). `refused` counts what could not be read at all.
+    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it."""
 
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
     nones: list[SaidNoneFact] = field(default_factory=list)
     refused: int = 0
     hedged: int = 0
+    set_aside: list[SetAside] = field(default_factory=list)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
@@ -420,6 +438,38 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
     return out
+
+
+def set_aside(
+    items: Sequence[SetAsideOut], owner_text: str, catalog: Catalog
+) -> list[SetAside]:
+    """T234, design 4.3. The set-asides of this message that code keeps. One is kept
+    only when its requirement is one the catalog has and the interview asks (not a
+    `settings` one, not the sources question), and its quote is verbatim in THIS message
+    (`is_verbatim`: no context block, no earlier turn can be one). The hedge check does
+    not apply: "אצטרך לבדוק" is how an owner puts a topic off. At most `MAX_SET_ASIDE`
+    are read, one per requirement (the first), and none from a bare yes or no, which
+    can only answer the question asked. Whether the requirement is still missing is
+    judged in the write transaction, after this turn's facts."""
+    if is_bare_answer(owner_text):
+        return []
+    asked = {r.id: r for r in catalog.requirements if r.state == AskedIn.DISCOVERY}
+    kept: dict[str, SetAside] = {}
+    for item in items[:MAX_SET_ASIDE]:
+        requirement = asked.get(item.requirement)
+        if (
+            requirement is None
+            or item.requirement in kept
+            or not is_verbatim(item.quote, owner_text)
+        ):
+            continue
+        kept[item.requirement] = SetAside(
+            item.requirement,
+            item.why,
+            item.quote.strip(),
+            requirement.tier == Tier.CRITICAL,
+        )
+    return list(kept.values())
 
 
 def hedged_keys(extraction: Extraction, owner_text: str) -> frozenset[str]:
