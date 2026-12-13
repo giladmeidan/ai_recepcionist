@@ -49,6 +49,31 @@ describe("streamMessage", () => {
     expect(init.method).toBe("POST");
   });
 
+  it("adds after_turn to the body only when given (the setup agent's), else the two keys", async () => {
+    const fetcher = vi.fn(async () => ok(body(frame({ type: "done", turn }))));
+    await streamMessage({
+      url: "/x",
+      key: "k",
+      text: "כן",
+      afterTurn: 3,
+      onEvent: () => {},
+      fetcher: fetcher as typeof fetch,
+    });
+    const init = (fetcher.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(JSON.parse(String(init.body))).toEqual({ message_key: "k", text: "כן", after_turn: 3 });
+    // 0 is a number: the first reply is turn 0 or 1, and "absent" is not "zero".
+    await streamMessage({
+      url: "/x",
+      key: "k",
+      text: "כן",
+      afterTurn: 0,
+      onEvent: () => {},
+      fetcher: fetcher as typeof fetch,
+    });
+    const zero = (fetcher.mock.calls[1] as unknown as [string, RequestInit])[1];
+    expect(JSON.parse(String(zero.body))).toHaveProperty("after_turn", 0);
+  });
+
   it("reads a Hebrew letter that arrives in two chunks, and skips pings and events it does not know", async () => {
     const all = enc.encode(
       `: ping\n\n${frame({ type: "partial", text: "שלום" })}event: mystery\ndata: {"type":"mystery"}\n\n${frame({ type: "failed", turn: { ...turn, state: "failed" } })}`,

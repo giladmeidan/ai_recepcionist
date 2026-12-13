@@ -1007,6 +1007,7 @@
       "stage": {
         "reading": "Reading your answer",
         "recorded": "{count, plural, one {Recorded one detail} other {Recorded # details}}",
+        "confirmed": "Approved the suggestion",
         "nothing": "Found nothing to record",
         "preparing": "Preparing the next question",
         "working": "Working on your answer…"

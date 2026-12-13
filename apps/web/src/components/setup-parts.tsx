@@ -13,7 +13,7 @@ import {
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
-import { recordedCount, type InterviewTurn, type Recorded } from "../setup/state";
+import { stageOf, type InterviewTurn, type Recorded } from "../setup/state";
 import {
   AgentBubble as ChatAgentBubble,
   OwnerBubble as ChatOwnerBubble,
@@ -89,10 +89,10 @@ export function ThinkingStages({ recorded }: { recorded: Recorded | null }) {
       </ul>
     );
   }
-  const count = recordedCount(recorded);
+  const { key, count } = stageOf(recorded);
   return (
     <ul className="flex flex-col gap-1">
-      <StageLine over>{count > 0 ? t("recorded", { count }) : t("nothing")}</StageLine>
+      <StageLine over>{t(key, { count })}</StageLine>
       <StageLine over={false}>{t("preparing")}</StageLine>
     </ul>
   );

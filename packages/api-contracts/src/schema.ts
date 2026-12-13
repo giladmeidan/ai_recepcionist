@@ -2151,17 +2151,15 @@ export interface components {
          *     rows the answer wrote (the `done` turn's `changes`), `nones` the "has none" notes,
          *     `suggestions` the facts left for review, `refused` what the checks turned away,
          *     `confirmations` (T235, rule C) the suggestions a bare "yes" approved (0 or 1);
-         *     ON THE WIRE it is left out when it is 0, so a turn that confirmed nothing (and
-         *     every v1 turn) sends the four counts it always sent. Never a word the owner said.
+         *     ON THE WIRE it is left out when it is 0 (absent means 0), so a turn that
+         *     confirmed nothing (and every v1 turn) sends the four counts it always sent.
+         *     Never a word the owner said.
          */
         InterviewRecorded: {
             /** Changes */
             changes: number;
-            /**
-             * Confirmations
-             * @default 0
-             */
-            confirmations: number;
+            /** Confirmations */
+            confirmations?: number;
             /** Nones */
             nones: number;
             /** Refused */

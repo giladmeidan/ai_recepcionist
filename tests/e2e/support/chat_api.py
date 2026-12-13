@@ -49,13 +49,16 @@ quote, so the owner's path records them:
 The v2 reply (T233, `interview-reply-v4` since T235, same purpose `interview_ask`; the
 API of the `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by
 its prompt version, and listens to the owner's words, the extraction being the one
-above (its v8 output adds `set_aside`, always empty here; the reply's `confirms` is
-always null):
+above (its v8 output adds `set_aside`, empty unless the owner says "לא רוצה לתת אימייל",
+T235 Q4):
 
     תודה              no question (`asks: none`), no record word, no `?`
     בחולון            names the row it was told was written, then the first question
     בדיקת סירוב       a true sentence, then "נרשם גם פן 80" with no such row (code
                       refuses it: `ungrounded`), then the question
+    לא רוצה לתת אימייל  names the set-aside row ("לא נשאל על אימייל"), then the question
+    a <confirm_target>  (a waiting suggestion code may offer, T235) offers it: a short
+                      lead-in, `confirms` its alias, `asks: none`; code adds its line
     anything else     the first candidate's question
 
 An owner text with "לאט" (T224) makes the question's first piece wait 3 seconds, after
@@ -130,6 +133,7 @@ HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
 PAUSE_SECONDS = 4
 ASK_WAIT_SECONDS = 3
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
+CONFIRM_TARGET = re.compile(r'<confirm_target alias="(p\d+)">')
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): (.*)$", re.MULTILINE)
 PANEL_OF = re.compile(r"; panel: (\w+)(.*)$")
 # A message that asks for a button: the scripted model adds these two as extras to
@@ -249,7 +253,17 @@ def _extraction(text: str, *, v8: bool = False) -> Reply:
         )
     body: dict[str, object] = {"facts": facts, "nones": nones}
     if v8:  # `interview-extract-v8` also returns what the owner sets aside (T234)
-        body["set_aside"] = []
+        body["set_aside"] = (
+            [
+                {
+                    "requirement": "location.email",
+                    "quote": "לא רוצה לתת אימייל",
+                    "why": "declined",
+                }
+            ]
+            if "לא רוצה לתת אימייל" in text
+            else []
+        )
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
@@ -317,6 +331,10 @@ def _preferences(request: LLMRequest) -> Reply:
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
+def _request_text(request: LLMRequest) -> str:
+    return "\n".join(m.content for m in request.messages if isinstance(m.content, str))
+
+
 def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
@@ -327,7 +345,7 @@ def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
 
 def _reply_v2(request: LLMRequest) -> Reply:
     """The v2 reply (`interview-reply-v4`): its fields are `asks`, `acknowledges`,
-    `confirms` (always null here: no waiting suggestion is offered by this fake),
+    `confirms` (the alias of a `<confirm_target>` when the request lists one),
     `panel`, `text`. A text with no question has no `?` and no record word (the code
     refuses both); one that names a row says it only when `<recorded>` lists a row."""
     owner = _owner_text(request)
@@ -335,6 +353,8 @@ def _reply_v2(request: LLMRequest) -> Reply:
     asks = found.group(1) if found else "none"
     question = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
     acknowledges: list[str] = []
+    confirms: str | None = None
+    target = CONFIRM_TARGET.search(_request_text(request))
     if "תודה" in owner:
         asks, text = "none", "בבקשה, ממשיכים כשתרצו."
     elif "בדיקת סירוב" in owner:
@@ -342,6 +362,13 @@ def _reply_v2(request: LLMRequest) -> Reply:
     elif "בחולון" in owner:
         acknowledges = ["r1"]
         text = f"נרשם: העיר חולון. {question}"
+    elif "לא רוצה לתת אימייל" in owner:
+        acknowledges = ["r1"]
+        text = f"בסדר, לא נשאל על אימייל. {question}"
+    elif target is not None:
+        # code writes the line; the model gives a lead-in, no question, no number
+        asks, confirms = "none", target.group(1)
+        text = "יש עוד פרט שמחכה לאישור שלכם:"
     else:
         text = question
     return scripted_reply(
@@ -349,7 +376,7 @@ def _reply_v2(request: LLMRequest) -> Reply:
             {
                 "asks": asks,
                 "acknowledges": acknowledges,
-                "confirms": None,
+                "confirms": confirms,
                 "panel": None,
                 "text": text,
             },

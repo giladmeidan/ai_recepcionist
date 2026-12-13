@@ -17,20 +17,27 @@ class _Event(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+def _no_default(schema: dict[str, Any]) -> None:
+    schema.pop("default", None)
+
+
 class InterviewRecorded(_Event):
     """What the answer's write committed, as counts: `changes` is the number of Brain
     rows the answer wrote (the `done` turn's `changes`), `nones` the "has none" notes,
     `suggestions` the facts left for review, `refused` what the checks turned away,
     `confirmations` (T235, rule C) the suggestions a bare "yes" approved (0 or 1);
-    ON THE WIRE it is left out when it is 0, so a turn that confirmed nothing (and
-    every v1 turn) sends the four counts it always sent. Never a word the owner said."""
+    ON THE WIRE it is left out when it is 0 (absent means 0), so a turn that
+    confirmed nothing (and every v1 turn) sends the four counts it always sent.
+    Never a word the owner said."""
 
     type: Literal["recorded"] = "recorded"
     changes: int = Field(ge=0)
     nones: int = Field(ge=0)
     suggestions: int = Field(ge=0)
     refused: int = Field(ge=0)
-    confirmations: int = Field(default=0, ge=0)
+    # Not required and no `default` in the schema: the wire leaves it out at 0,
+    # and a `default` would make the generated TS type require it. Absent = 0.
+    confirmations: int = Field(default=0, ge=0, json_schema_extra=_no_default)
 
     def model_dump_json(self, **kwargs: Any) -> str:
         if not self.confirmations:

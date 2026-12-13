@@ -41,6 +41,7 @@ function harness(options: {
   let at = 0;
   const sleeps: number[] = [];
   const reads = [...(options.reads ?? [])];
+  const streams: { afterTurn?: number }[] = [];
   const read = vi.fn(async (): Promise<ReadResult> => {
     const next = reads.length > 1 ? reads.shift()! : reads[0]!;
     if (next instanceof Error) throw next;
@@ -54,7 +55,10 @@ function harness(options: {
   const deps: FlowDeps = {
     dispatch,
     read,
-    stream: async ({ onEvent }) => options.stream!(onEvent),
+    stream: async (streamed) => {
+      streams.push(streamed);
+      return options.stream!(streamed.onEvent);
+    },
     clock: {
       now: () => at,
       sleep: async (ms) => {
@@ -68,6 +72,7 @@ function harness(options: {
     dispatch,
     read,
     sleeps,
+    streams,
     actions,
     state: () => state,
     signal: new AbortController().signal,
@@ -153,6 +158,21 @@ describe("sendMessage", () => {
     expect(h.state().turns).toHaveLength(1);
     expect(h.state().pending).toBeNull();
     expect(h.read).not.toHaveBeenCalled();
+  });
+
+  it("hands the newest shown turn to the stream when given, and nothing when not (T235)", async () => {
+    const h = harness({ stream: () => ({ kind: "ended" }) });
+    await sendMessage(h.deps, {
+      chat: "c1",
+      key: "k1",
+      text: "כן",
+      url: URL_,
+      signal: h.signal,
+      afterTurn: 2,
+    });
+    await send(h);
+    expect(h.streams[0]).toHaveProperty("afterTurn", 2);
+    expect(h.streams[1]).not.toHaveProperty("afterTurn");
   });
 
   it("after a broken stream, reads through failures and shows the reply once it is stored, with no notice left", async () => {

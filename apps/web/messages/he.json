@@ -1007,6 +1007,7 @@
       "stage": {
         "reading": "קורא את התשובה",
         "recorded": "{count, plural, one {רשמתי פרט אחד} other {רשמתי # פרטים}}",
+        "confirmed": "אישרתי את ההצעה",
         "nothing": "לא מצאתי פרט לרשום",
         "preparing": "מכין את השאלה הבאה",
         "working": "עובד על התשובה…"

@@ -5,6 +5,7 @@ import {
   keyFor,
   parseInterviewEvent,
   reduce,
+  stageOf,
   type InterviewTurn,
 } from "./state";
 
@@ -235,6 +236,29 @@ describe("the interview's events", () => {
       ),
     ).toBeNull();
     expect(parseInterviewEvent("partial", JSON.stringify(body))).toBeNull();
+  });
+
+  it("take `confirmations` when present and do not need it (the API leaves it out at 0)", () => {
+    const counts = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 };
+    const withOne = { ...counts, confirmations: 1 };
+    expect(parseInterviewEvent("recorded", JSON.stringify(counts))).toEqual(counts);
+    expect(parseInterviewEvent("recorded", JSON.stringify(withOne))).toEqual(withOne);
+    for (const bad of [-1, "1", 1.5, null]) {
+      expect(
+        parseInterviewEvent("recorded", JSON.stringify({ ...counts, confirmations: bad })),
+      ).toBeNull();
+    }
+  });
+
+  it("say a confirmation in the stage only when nothing else was recorded", () => {
+    const base = { type: "recorded", changes: 0, nones: 0, suggestions: 0, refused: 0 } as const;
+    expect(stageOf(base).key).toBe("nothing");
+    expect(stageOf({ ...base, confirmations: 0 }).key).toBe("nothing");
+    expect(stageOf({ ...base, confirmations: 1 }).key).toBe("confirmed");
+    expect(stageOf({ ...base, changes: 2, confirmations: 1 })).toEqual({
+      key: "recorded",
+      count: 2,
+    });
   });
 
   it("are the contract's, else nothing", () => {

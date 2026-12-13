@@ -27,7 +27,7 @@ import {
   keyFor,
   parseInterviewEvent,
   reduce,
-  recordedCount,
+  stageOf,
   type InterviewEvent,
   type InterviewTurn,
 } from "../setup/state";
@@ -333,8 +333,8 @@ export function SetupScreen(props: SetupScreenProps) {
     setHeardRecorded(recordedNow);
     if (recordedNow !== null) {
       setStaged(true);
-      const count = recordedCount(recordedNow);
-      say(count > 0 ? t("chapters.stage.recorded", { count }) : t("chapters.stage.nothing"));
+      const { key, count } = stageOf(recordedNow);
+      say(t(`chapters.stage.${key}`, { count }));
     }
   }
 
@@ -365,12 +365,16 @@ export function SetupScreen(props: SetupScreenProps) {
     setSkipped(false);
     const key = keyFor(state, text, newKey);
     if (focus) composer.current?.focus();
+    // The newest turn this page shows (T235): a bare "yes" is read against that reply, so a tab that is behind
+    // approves nothing. Absent before the first turn.
+    const newest = state.turns.at(-1)?.turn;
     void sendMessage(deps, {
       chat: businessId,
       key,
       text,
       url: getPathname({ href: setupSendPath(businessId), locale }),
       signal: controller.current.signal,
+      ...(newest === undefined ? {} : { afterTurn: newest }),
     }).finally(() => {
       if (inFlight.current === token) inFlight.current = null;
     });

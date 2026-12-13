@@ -362,6 +362,28 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(after).toContain(esc(s.why.replace("{why}", m.Catalog.location.phone.why)));
   });
 
+  // T235: under a reply that ends with code's offer ("... לאשר?") the owner answers by typing. The reply asks nothing in
+  // the catalog's sense (`asked` null), so the question that stands is hidden, and "לא עכשיו" (which would put THAT off
+  // while reading as "no" to the offer) is not drawn; neither is the standing question's answer panel.
+  it("draws no 'not now' and no panel under a reply that ends with an offer", () => {
+    const offer = turn({
+      turn: 2,
+      asked: null,
+      changes: [],
+      nones: [],
+      suggestions: 0,
+      refused: 0,
+      reply: "יש עוד פרט שמחכה לאישור שלכם:\nתספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?",
+    });
+    const out = draw(locale, { turns: [turn(), offer], question: PHONE });
+    expect(out).toContain(esc("תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?"));
+    expect(buttons(out)).not.toContain(s.skip);
+    expect(out).not.toContain('data-testid="answer-panel"');
+    expect(out).toContain("<textarea");
+    // A reply with a question of its own keeps the button, as before.
+    expect(buttons(draw(locale, { turns: [turn()], question: PHONE }))).toContain(s.skip);
+  });
+
   it("a reader sees it all and has no control: no step moves, composer, undo or skip", () => {
     const out = draw(locale, { writes: false, publishes: false, turns: [turn()] });
     expect(buttons(out)).toEqual([]);
