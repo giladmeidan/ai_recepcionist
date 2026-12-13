@@ -27,16 +27,11 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   land in Google, a claim row stops double booking, the token sealed (ADR-033, ADR-034). Guide `docs/runbooks/connect-google-calendar.md`.
 - **T230 (#134), 2026-12-12:** the setup interview stops at 0.50 USD a day per business (`SETUP_DAILY_CAP_USD`).
 - **Setup Agent v2.** T229 (#135) measured v1 (retention 47 %, owner questions 0/21); T231 (#136) designed v2, approved 2026-12-12.
-  **T233 (#140), merged 2026-12-13: row V1 behind `SETUP_AGENT_V2=1 make start`** (off by default; v1 unchanged): an 8-exchange window,
-  replies checked sentence by sentence against what the turn wrote (`said.grounded`), owner questions answered from the Brain, "תודה"
-  gets no question. Haiku: owner questions 21/21, retention 80 % (target 95 %), interview v2 210/210. ADR-035 Accepted. Hebrew = drafts.
-  **T234 (#142), merged 2026-12-13: row V2.** "תדלגו על המייל" passes an optional item for good; "שישי עוד לא החלטנו" or a critical
-  decline puts it off (back in השלמות); facts beside a decline still land; no question a third time running. Code keeps a set-aside
-  only when the words name its topic and a decline (`salon-template.json` data). Re-asks 11.4 % (T229 57 %). Merged without a new
-  eval baseline (owner's call: two safety cases fell back once each, nothing unsafe).
+  **T233 (#140) and T234 (#142), merged 2026-12-13: rows V1 and V2 behind `SETUP_AGENT_V2=1 make start`** (off by default; v1
+  unchanged): replies checked against what the turn wrote, owner questions answered (21/21), declines and "later" kept, no
+  question a third time running (re-asks 11 %, T229 57 %). ADR-035 Accepted. Hebrew = drafts.
   **T235 (#143), merged 2026-12-13: row V3.** The agent offers one waiting suggestion in code's words ("…לאשר?"); a bare "כן"
-  approves exactly it (interview, website or file); anything else fails closed; the model never writes the offer (security
-  review). A refused reply is retried once. New interview v2 baseline (clean); retention 87 %; checks 11–12 are T236.
+  approves exactly it; anything else fails closed; the model never writes the offer. Retention 87 %; checks 11–12 are T236.
 
 ## In flight
 
