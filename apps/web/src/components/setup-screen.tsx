@@ -38,6 +38,8 @@ import {
   changesOf,
   completeMove,
   openBubble,
+  questionHidden,
+  redrawnOnLoad,
   optionalOf,
   questionAfter,
   questionOf,
@@ -129,6 +131,11 @@ export function SetupScreen(props: SetupScreenProps) {
   const [readiness, setReadiness] = useState(props.readiness);
   const [question, setQuestion] = useState(props.question);
   const [moves, setMoves] = useState(props.moves);
+  // The requirement the server's open question became when the owner moved the setup after a reply that asked nothing:
+  // that question is drawn again (`openBubble`). Null: none was; reset when a turn ends.
+  const [redrawn, setRedrawn] = useState(() =>
+    redrawnOnLoad(props.turns, props.moves, props.question),
+  );
   // Chapters whose recap is unfolded, and the cards the owner dismissed ("לענות בעצמכם", "לענות עליהן"): on this page
   // only, after a reload the card shows again.
   const [unfolded, setUnfolded] = useState<string[]>([]);
@@ -222,7 +229,8 @@ export function SetupScreen(props: SetupScreenProps) {
       const { done, total } = chapterProgress(fresh.readiness, chapter);
       return chapterWords(`end.done.${chapter}` as "end.done.business", { done, total });
     }
-    const open = openBubble(fresh.turns, fresh.question);
+    // A start, a skip and a move are each what draws the question again after a reply that asked nothing.
+    const open = openBubble(fresh.turns, fresh.question, fresh.question.requirement);
     if (open === null) return "";
     return open.text ?? catalog(open.requirement, "hint") ?? "";
   }
@@ -239,6 +247,7 @@ export function SetupScreen(props: SetupScreenProps) {
       ) {
         const ended = action.event.turn;
         setQuestion((before) => questionAfter(ended, before));
+        setRedrawn(null);
         void readSetupAction(form(locale, businessId))
           .then((result) => {
             if (result.status === "ok") apply(result);
@@ -382,6 +391,7 @@ export function SetupScreen(props: SetupScreenProps) {
     if (result.status === "ok") {
       setSession(result.session);
       const fresh = await refresh();
+      if (fresh !== null) setRedrawn(fresh.question?.requirement ?? null);
       if (fresh !== null) say(bottomLine(fresh));
       setTimeout(() => composer.current?.focus(), 0);
     } else setProblem(result.status);
@@ -433,6 +443,7 @@ export function SetupScreen(props: SetupScreenProps) {
     if (result.status === "ok") {
       const fresh = await refresh();
       if (fresh === null) setSession(result.session);
+      else setRedrawn(fresh.question?.requirement ?? null);
       setStepFocus((n) => n + 1);
       setMoving(false);
       if (fresh !== null) say(bottomLine(fresh));
@@ -456,6 +467,7 @@ export function SetupScreen(props: SetupScreenProps) {
       setSession(result.session);
       setSkipped(true);
       const fresh = await refresh();
+      if (fresh !== null) setRedrawn(fresh.question?.requirement ?? null);
       if (fresh !== null) say([t("skipped"), bottomLine(fresh)].filter(Boolean).join(" "));
       composer.current?.focus();
     } else setProblem(result.status);
@@ -595,14 +607,17 @@ export function SetupScreen(props: SetupScreenProps) {
   const onSources = session.state === "sources";
   const hasSource = sourcesAnswer("continue", sources) === true;
   const alertBySources = alertWhere === "sources";
-  const open = state.pending === null ? openBubble(state.turns, question) : null;
+  const open = state.pending === null ? openBubble(state.turns, question, redrawn) : null;
+  // The question stands but nothing on the screen shows it (the last reply asked nothing): no panel under that reply, no
+  // "לא עכשיו" for a question the owner cannot see.
+  const hidden = state.pending === null && questionHidden(state.turns, question, redrawn);
   const asked = question?.requirement ?? null;
   const lastTurn = shown.at(-1);
   // The answer panel (T225) is drawn under the open question, wherever that is drawn: for the owner who can write,
   // while no turn runs, and not while a card (a reading in progress, the optional questions) stands in the way. It
   // waits, hidden, while the owner types in the composer. The key is the question, so a new question has a new panel.
   const answerPanel =
-    composing && !running && question?.panel ? (
+    composing && !running && !hidden && question?.panel ? (
       <SetupAnswer
         key={`${question.requirement}:${question.text ?? ""}`}
         requirement={question.requirement}
@@ -617,6 +632,7 @@ export function SetupScreen(props: SetupScreenProps) {
   // failed turn (its retry is the way on), and off while a turn runs, where the owner sees it held.
   const canSkip =
     writes &&
+    !hidden &&
     skippable(asked, session) &&
     (state.turns.length > 0 || question !== null) &&
     lastTurn?.state !== "failed" &&

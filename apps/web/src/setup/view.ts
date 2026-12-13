@@ -117,18 +117,46 @@ const answersOnly = (turn: InterviewTurn | undefined): boolean =>
 
 // The open question is the server's (`InterviewView.open_question`, the same one the next answer is read against):
 // null when the step asks nothing (SOURCES, REVIEW, READY) or has nothing left. It is drawn at the bottom of the chat
-// unless it is already there as the last turn's own question; after a failed turn, a "לא עכשיו" or a move it is
-// drawn; when it is the same requirement as the last turn's (a move away and back), the stored words stand,
-// so the same thing is never asked twice in a row. Null while a turn runs: its own question comes with it.
+// unless it is already there as the last turn's own question; after a failed turn it is drawn again under it; when it
+// is the same requirement as the last turn's (a move away and back), the stored words stand, so the same thing is
+// never asked twice in a row. Null while a turn runs: its own question comes with it.
+// After a reply that asks nothing (T233) it is NOT drawn, and the screen does not offer to put it off or to answer it
+// by a panel: the owner has not been asked anything. It is drawn again when the owner moves it themselves: a move
+// between chapters, or a start, makes the server's question a new one, and the screen passes it as `redrawn`.
 export function openBubble(
   turns: readonly InterviewTurn[],
   question: OpenQuestion | null,
+  redrawn: string | null = null,
 ): OpenQuestion | null {
   if (question === null) return null;
   const last = turns.at(-1);
-  if (last?.state === "running" || answersOnly(last)) return null;
+  if (last?.state === "running") return null;
+  if (answersOnly(last)) return question.requirement === redrawn ? question : null;
   const shownAbove = last?.state === "replied" && last.asked === question.requirement;
   return shownAbove ? null : question;
+}
+
+// The open question stands but the owner cannot see it: the last turn is a reply that asks nothing and nothing has
+// drawn the question again. Then "לא עכשיו" and the answer panel (whose legend is that question) are not offered.
+export function questionHidden(
+  turns: readonly InterviewTurn[],
+  question: OpenQuestion | null,
+  redrawn: string | null = null,
+): boolean {
+  return question !== null && answersOnly(turns.at(-1)) && question.requirement !== redrawn;
+}
+
+// A page opened after the owner moved the setup (a chapter move later than the last reply, which asked nothing): the
+// question the server has now is a new one, so it is drawn.
+export function redrawnOnLoad(
+  turns: readonly InterviewTurn[],
+  moves: readonly ChapterMoveView[],
+  question: OpenQuestion | null,
+): string | null {
+  const last = turns.at(-1);
+  if (question === null || !answersOnly(last) || !last?.at) return null;
+  const at = Date.parse(last.at);
+  return moves.some((move) => Date.parse(move.at) > at) ? question.requirement : null;
 }
 
 // What the open question is when a turn has just ended, until the server's is read again: the turn's own.
