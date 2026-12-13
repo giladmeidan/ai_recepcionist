@@ -1,0 +1,8 @@
+flag ON (port 8210)
+   ('interview-extract-v7', 'interview_extract', 'claude-haiku-5-5') calls 34 cost_usd 0.00417
+   ('interview-reply-v1', 'interview_ask', 'claude-haiku-5-5') calls 36 cost_usd 0.00543
+  total 0.0096
+flag OFF (port 8211)
+   ('interview-ask-v8', 'interview_ask', 'claude-haiku-5-5') calls 2 cost_usd 0.00037
+   ('interview-extract-v6', 'interview_extract', 'claude-haiku-5-5') calls 2 cost_usd 0.0005
+  total 0.00088

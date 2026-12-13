@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t233-setup-v2/apps/web
+
+
+ Test Files  5 passed (5)
+      Tests  123 passed (123)
+   Start at  06:12:57
+   Duration  310ms (import 58%, transform 24%, tests 14%, worker 4%)
+

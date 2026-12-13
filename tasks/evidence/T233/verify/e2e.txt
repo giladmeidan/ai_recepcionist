@@ -1,0 +1,18 @@
+  ✓   5 [chromium] › tests/e2e/documents.spec.ts:101:1 › documents: the owner uploads a PDF on מוח עסקי, sees it read and finds its suggestions with the page; refusals; the setup step; en
+  ✓   6 [chromium] › tests/e2e/documents.spec.ts:299:1 › documents: a viewer sees the list and no upload, on the tab and in the setup step (788ms)
+  ✓  52 [chromium] › tests/e2e/setup-chapters.spec.ts:84:1 › setup chapters: the optional questions, the end card, the way back, a skipped item reopened (6.6s)
+  ✓  53 [chromium] › tests/e2e/setup-chapters.spec.ts:240:1 › setup chapters: the panel is the chapter's on a laptop, the phone's N% opens it in the Dialog (997ms)
+  ✓  54 [chromium] › tests/e2e/setup-chapters.spec.ts:306:1 › setup chapters: a viewer reads the chapters, unfolds a recap and opens the panel, and moves nothing (1.3s)
+  ✓  55 [chromium] › tests/e2e/setup-panels.spec.ts:50:1 › setup panels: the week, the services, a deposit, payment and a yes or no, by keyboard, sent as sentences (12.8s)
+  ✓  56 [chromium] › tests/e2e/setup-panels.spec.ts:145:1 › setup panels: typing hides the panel, 'or type your own' focuses the composer, a phone's targets are 44 px (632ms)
+  ✓  57 [chromium] › tests/e2e/setup-panels.spec.ts:174:1 › setup panels: English draws its own words; a viewer sees the question and no panel (1.2s)
+  ✓  58 [chromium] › tests/e2e/setup-panels.spec.ts:204:1 › setup panels: a model's extra is drawn and survives a reload; an action word is dropped and its row says why (3.2s)
+  ✓  59 [chromium] › tests/e2e/setup-panels.spec.ts:245:1 › setup panels: on a phone the panel and its refusal are above the composer (3.2s)
+  ✓  60 [chromium] › tests/e2e/setup.spec.ts:71:1 › setup: start, answer, see it recorded and the readiness rise, undo, reload, another browser, skip, a failure, the steps (16.3s)
+  ✓  61 [chromium] › tests/e2e/setup.spec.ts:463:1 › setup in English at 375 and 1280 px by keyboard, and the publish gates (3.4s)
+  ✓  83 [chromium] › tests/e2e/websites.spec.ts:98:1 › websites: the owner has a site read from the setup's sources step, the chat says what it found, a failed one says why; the suggestions come
+  ✓  84 [chromium] › tests/e2e/websites.spec.ts:301:1 › websites: a viewer sees the rows and the agent's bubbles, and no form, in the setup and on the tab (793ms)
+  ✓  85 [chromium-v2] › tests/e2e/setup-v2.spec.ts:61:3 › setup with the v2 turn › a no-question reply, a reply naming what was recorded, a refused reply (7.3s)
+  ✓  86 [chromium-v2] › tests/e2e/setup-v2.spec.ts:126:3 › setup with the v2 turn › a viewer reads the setup and has no composer (714ms)
+  5 skipped
+  81 passed (4.1m)

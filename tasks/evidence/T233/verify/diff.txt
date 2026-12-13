@@ -1,0 +1,9 @@
+$ git diff origin/main --stat -- v1 files, contracts, migrations
+ tests/e2e/setup-v2.spec.ts | 142 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 142 insertions(+)
+(exit 0)
+
+ 1 file changed, 142 insertions(+)
+apps/api/src/aibos_api/modules/onboarding/prompts.py
+apps/api/tests/test_interview_v2_prompts.py
+tests/integration/cassettes/interview/interview_v2_first.json
