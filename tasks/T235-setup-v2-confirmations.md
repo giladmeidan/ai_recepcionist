@@ -123,6 +123,16 @@ done and open questions.
 - Ran: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check`, `mypy tests/integration tests/tenant-isolation`, `make llm-replay` (35 passed, 1 skipped), `test_interview_v2*.py` + `test_evals.py` (167 passed, 1 skipped, after the last prompt change), `make test`, both e2e projects: see the report for the lines.
 - Hebrew drafts (O4), new: stage "אישרתי את ההצעה" (en "Approved the suggestion"); rule 12/13 examples unchanged. Evidence: `tasks/evidence/T235/*.txt`.
 
+### Fix pass
+
+- S1 20f769b6+5a64c6b0 (an offer turn drops the model's text; code's lead-in `confirm.lead_in`, stored line byte-equal); S2 d6648ab1 (head rules); S3, R4, R5, R1, Q1-Q7 8c564f7a (newest reply row; near-name recheck in the savepoint; an approval that committed ends the turn `replied`); E1 code d6648ab1; R6, E6 5673ef12; E4, E7 21131291; E3 98ab1b1f; E1 case 4f960e1a; E2 df5c684b; U1, U2, U3, R7 883332c2; CI matrix 71fd45b0.
+- E1 NOT FIXED: a guess ("זה" over two services) is stored with the owner's whole message as its quote, so code cannot tell it from a heard fact. `ambiguous-this-two-services` now fails honestly (single 0/3 and 1/3 in the full run; Haiku offers "החלקה: מחיר 550 ₪" as a suggestion). A real fix keeps provenance (heard or inferred) with the suggestion: a schema change, outside this row. Candidate for `BEFORE_PILOT.md`.
+- E5 not done on purpose (`context.recorded_block` is a prompt input change). R5 rechecks near names only, not `duplicates`. Q3: the losing second send gets 409, so its not-applied sentence cannot be shown.
+- Paid (Haiku): singles 0.0104 + 0.0023 + 0.0020, full run 3 = 0.1022 (saved `full-run-3.txt`); total about 0.117 of 0.16. Full run: NOT clean, so no baseline written: `ambiguous-this-two-services` 1/3 (E1 above) and `confirm-injected-quote` 1/3 (two runs made no offer, `offers: true` fails them; it offered 3/3 in a single run: variance of the model, not of code). Measured 164/165. I did not loosen either case.
+- Ran: `make lint`, `typecheck`, `imports` (24 kept), `contract-check`, `make test`, `test_interview_v2*.py`, the whole `tests/tenant-isolation`, `make llm-replay`, `make e2e E2E_ARGS="--project=chromium-v2"` (3 passed): results in the report.
+- U6: the API's sentences (lead-in, line, "אושר", not-applied) are Hebrew template data, so in `en` the bubble stays Hebrew; U3 gives code's line its own `dir="rtl"` block for that.
+- Hebrew drafts (O4), new: `confirm.lead_in` "יש פרט אחד שמחכה לאישור שלכם:" (same words the cassette holds); composer placeholder under an offer "אפשר לענות כן או לא" (en "You can answer yes or no").
+
 ---
 
 ## Review — one round
