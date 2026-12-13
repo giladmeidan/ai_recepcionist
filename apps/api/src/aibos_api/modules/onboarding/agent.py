@@ -98,7 +98,9 @@ from aibos_api.modules.onboarding.said import (
 )
 from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.status import (
+    COOLDOWN_REPLIES,
     candidates_of,
+    cooled,
     read_coverage,
     read_focus,
 )
@@ -152,6 +154,9 @@ class _Read:
     # its bubble, so the owner is not answering anything).
     last_question: str | None
     bare: bool
+    # What the two latest stored replies asked, for the cooldown (T234): a requirement
+    # asked a moment ago is not offered again while the owner talks of something else.
+    recent_asked: tuple[str, ...] = ()
 
     @property
     def skips_extract(self) -> bool:
@@ -203,7 +208,12 @@ async def _read(
         else None
     )
     return _Read(
-        brain, nones, window, about if words is None else f"{about}: {words}", bare
+        brain,
+        nones,
+        window,
+        about if words is None else f"{about}: {words}",
+        bare,
+        tuple(r.asked for r in replies[-COOLDOWN_REPLIES:] if r.asked),
     )
 
 
@@ -280,7 +290,8 @@ async def _asking(
     # what the write put aside is a row too, of its own class: the reply may say
     # "דילגתי" only with one (`said.grounded`)
     rows = [*rows, *context.set_aside_rows(done.set_aside, catalog, len(rows) + 1)]
-    picks = candidates_of(found.candidates, setup, focus=focus)
+    ranked = candidates_of(found.candidates, setup, limit=None, focus=focus)
+    picks = cooled(ranked, got.recent_asked, touched(said, catalog), focus=focus)
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None
