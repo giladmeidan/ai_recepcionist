@@ -245,6 +245,17 @@ Topic = Annotated[
         strip_whitespace=True, min_length=3, max_length=200, pattern=r"^[^\n\r<>]+$"
     ),
 ]
+# A Hebrew word or phrase (T234 fix pass): words of a requirement's topic or a way of
+# declining, as an owner says them. Letters and single spaces only.
+HebrewWords = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=2,
+        max_length=40,
+        pattern=r"^[א-ת]+(?: [א-ת]+)*$",
+    ),
+]
 Guidance = Annotated[
     str,
     StringConstraints(
@@ -261,6 +272,10 @@ class Discovery(_Model):
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)
     ]
     guidance: dict[GroupId, Guidance] = Field(default_factory=dict)
+    # T234 fix pass: the Hebrew words that decline or put off a topic ("בלי", "לא רוצה",
+    # "עוד לא החלטנו", "אחר כך"...). A set-aside is kept only when its quote holds one
+    # AND a `topic_words` entry of its own requirement (`said.set_aside`).
+    decline_markers: tuple[HebrewWords, ...] = ()
 
 
 class Requirement(_Model):
@@ -275,6 +290,9 @@ class Requirement(_Model):
     hint: TextKey
     why: TextKey
     topic: Topic | None = None
+    # T234 fix pass: the Hebrew words an owner uses for this requirement's topic
+    # ("מייל", "שישי"). A set-aside of it must quote one (prefix letters allowed).
+    topic_words: tuple[HebrewWords, ...] = ()
     panel: PanelSpec | None = None
 
     @model_validator(mode="after")
@@ -464,16 +482,24 @@ def load_catalog(path: Path) -> Catalog:
 
 def v2_gaps(catalog: Catalog) -> list[str]:
     """What a template lacks to drive the v2 setup agent: its `discovery` block, its
-    `kind_group`, and a topic on each requirement the interview asks (none: whole)."""
+    `kind_group`, a topic and its Hebrew topic words on each requirement the interview
+    asks (none: whole), and the decline markers."""
     gaps: list[str] = []
     if catalog.discovery is None:
         gaps.append("discovery")
     if not catalog.kind_group:
         gaps.append("kind_group")
+    if catalog.discovery is not None and not catalog.discovery.decline_markers:
+        gaps.append("decline_markers")
     gaps += [
         f'topic of "{r.id}"'
         for r in catalog.requirements
         if r.topic is None and r.state == AskedIn.DISCOVERY
+    ]
+    gaps += [
+        f'topic_words of "{r.id}"'
+        for r in catalog.requirements
+        if not r.topic_words and r.state == AskedIn.DISCOVERY
     ]
     return gaps
 

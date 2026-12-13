@@ -323,6 +323,10 @@ class RecordedRow:
     field: str | None = None
     why: str | None = None
     quote: str | None = None
+    # `set_aside` only (T234 fix pass): the Hebrew words of the requirement's own topic
+    # (the template's `topic_words`) and the topic phrases of every other requirement
+    words: tuple[str, ...] = ()
+    foreign: tuple[str, ...] = ()
 
 
 def grounding_rows(rows: Sequence[RecordedRow]) -> list[Row]:
@@ -334,15 +338,21 @@ def grounding_rows(rows: Sequence[RecordedRow]) -> list[Row]:
 def _grounding_row(row: RecordedRow) -> Row:
     if row.cls == "set_aside":
         # nothing was written to the Brain: no number is the row's. The topic is named
-        # by the owner's own words, by the catalog's line for it and, for a weekday's
-        # requirement, by the day's name ("דילגתי על שישי" is grounded by the row of
-        # Friday's hours even when the owner's words did not say the day)
+        # by the template's Hebrew words for it and, for a weekday's requirement, by
+        # the day's name ("דילגתי על שישי" is grounded by the row of Friday's hours even
+        # when the owner's words did not say the day). The owner's quote is NOT among
+        # the words: what the owner said grounds nothing the reply claims (R1)
         words = {
-            *words_of(row.quote or ""),
-            *words_of(row.kind),
+            *(w for phrase in row.words for w in words_of(phrase)),
             *entry_words(row.after),
         }
-        return Row(row.alias, row.cls, frozenset(), frozenset(words))
+        return Row(
+            row.alias,
+            row.cls,
+            frozenset(),
+            frozenset(words),
+            tuple(tuple(words_of(p)) for p in row.foreign),
+        )
     return row_of(
         row.alias, row.cls, None if row.none else row.after, row.before, named=True
     )
@@ -361,6 +371,13 @@ def set_aside_rows(
             after=_weekday_of(catalog, item.requirement),
             why=item.why,
             quote=item.quote,
+            words=catalog.requirement(item.requirement).topic_words,
+            foreign=tuple(
+                w
+                for r in catalog.requirements
+                if r.id != item.requirement
+                for w in r.topic_words
+            ),
         )
         for i, item in enumerate(items)
     ]

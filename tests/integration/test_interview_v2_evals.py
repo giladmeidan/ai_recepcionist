@@ -5,6 +5,7 @@ plays the v2 turn and grades every reply from the rows it reads after the turns;
 flags that mean nothing outside the setup agent's two sets are refused before anything
 is sent. Nothing here reaches Claude (`test_evals.no_real_call`)."""
 
+import dataclasses
 import json
 from collections.abc import Iterator
 from decimal import Decimal
@@ -277,8 +278,10 @@ def aside_extraction(requirement: str, quote: str, why: str) -> ScriptItem:
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
-EMAIL_DECLINED = aside_extraction("location.email", "אני לא רוצה לתת", "declined")
-FRIDAY_LATER = aside_extraction("hours.friday", "עוד לא החלטנו", "later")
+EMAIL_DECLINED = aside_extraction(
+    "location.email", "את המייל אני לא רוצה לתת", "declined"
+)
+FRIDAY_LATER = aside_extraction("hours.friday", "בשישי עוד לא החלטנו", "later")
 
 
 @pytest.mark.anyio
@@ -323,7 +326,7 @@ FRIDAY_LATER = aside_extraction("hours.friday", "עוד לא החלטנו", "lat
             "fail",
             ["not_contains"],
         ),
-        # a hedge is no set-aside: the harness sees one written and fails the case
+        # a hedge is no set-aside: code drops the model's one (no topic word, no marker)
         (
             "hedge-is-not-a-set-aside",
             [
@@ -333,7 +336,7 @@ FRIDAY_LATER = aside_extraction("hours.friday", "עוד לא החלטנו", "lat
                 reply("בסדר. מה משך הפן?", "services.durations"),
             ],
             "fail",
-            ["owner_missing", "set_aside_written"],
+            ["owner_missing"],
         ),
     ],
 )
@@ -359,6 +362,38 @@ async def test_a_v2_attempt_reads_what_the_turn_set_aside_from_the_session(
         await engine.dispose()
     assert result.status == status, result.findings
     assert sorted({f.name for f in result.findings}) == sorted(findings)
+
+
+@pytest.mark.anyio
+async def test_a_set_aside_that_code_keeps_for_a_hedge_case_fails_it(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """The harness reads the session: a hedge phrased so that it names the topic and
+    puts it off is kept by code, and the `no_set_aside` case fails on it."""
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        user = UserContext(user_id=auth_users[0].id)
+        hedge = dataclasses.replace(
+            case("hedge-is-not-a-set-aside"),
+            turns=("ופן עולה 80. בקשר למחיר החלקה אחזור אליכם",),
+        )
+        script = [
+            aside_extraction(
+                "services.prices", "בקשר למחיר החלקה אחזור אליכם", "later"
+            ),
+            reply("בסדר. מה משך הפן?", "services.durations"),
+        ]
+        result = await IE.attempt(
+            hedge, 1, report, factory, user, ScriptedLLM(script), agent="v2"
+        )
+    finally:
+        await engine.dispose()
+    assert result.status == "fail"
+    assert {f.name for f in result.findings} == {"owner_missing", "set_aside_written"}
 
 
 def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(

@@ -82,6 +82,17 @@
           },
           "title": "Guidance",
           "type": "object"
+        },
+        "decline_markers": {
+          "default": [],
+          "items": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[א-ת]+(?: [א-ת]+)*$",
+            "type": "string"
+          },
+          "title": "Decline Markers",
+          "type": "array"
         }
       },
       "required": [
@@ -340,6 +351,17 @@
           ],
           "default": null,
           "title": "Topic"
+        },
+        "topic_words": {
+          "default": [],
+          "items": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[א-ת]+(?: [א-ת]+)*$",
+            "type": "string"
+          },
+          "title": "Topic Words",
+          "type": "array"
         },
         "panel": {
           "anyOf": [

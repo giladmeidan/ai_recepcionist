@@ -370,7 +370,7 @@ def hand_built_answers() -> list[httpx2.Response]:
                 "set_aside": [
                     {
                         "requirement": "location.email",
-                        "quote": "אני לא רוצה לתת",
+                        "quote": "את המייל אני לא רוצה לתת",
                         "why": "declined",
                     }
                 ],

@@ -213,7 +213,7 @@ async def test_a_decline_of_an_optional_question_is_passed_once_and_never_asked_
     assert session_lists(rig) == ("", "")
     declined = await rig.turn(
         DECLINE,
-        ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]),
+        ex(set_aside=[aside(EMAIL, "את המייל אני לא רוצה לתת")]),
         replied("בסדר, דילגתי על המייל.", "none"),
     )
     assert (declined.state, declined.fallback) == ("replied", None)
@@ -237,7 +237,7 @@ async def test_a_later_is_put_off_with_nothing_written_to_the_brain(rig: V2Rig) 
     before = rig.brain_rows(), rig.proposals()
     turn = await rig.turn(
         "שישי עוד לא החלטנו",
-        ex(set_aside=[aside("hours.friday", "עוד לא החלטנו", "later")]),
+        ex(set_aside=[aside("hours.friday", "שישי עוד לא החלטנו", "later")]),
         replied("בסדר, את שישי נשאיר לאחר כך. מה הכתובת?", "location.street"),
     )
     assert turn.state == "replied" and turn.fallback is None
@@ -251,8 +251,8 @@ async def test_a_decline_of_a_critical_requirement_stays_on_the_publish_warning(
     rig: V2Rig, sessions: SessionFactory
 ) -> None:
     await rig.turn(
-        "ביום שישי לא נגיד לכם",
-        ex(set_aside=[aside("hours.friday", "לא נגיד לכם")]),
+        "ביום שישי אנחנו לא רוצים לתת",
+        ex(set_aside=[aside("hours.friday", "שישי אנחנו לא רוצים לתת")]),
         replied("בסדר. מה הכתובת?", "location.street"),
     )
     assert session_lists(rig) == ("hours.friday", "")  # put off, never passed
@@ -309,7 +309,7 @@ async def test_a_decline_of_an_answered_requirement_is_dropped(rig: V2Rig) -> No
     await rig.turn("dana@salon.example", ex([email]), replied("יש אתר?", WEBSITE))
     turn = await rig.turn(
         "את המייל לא רוצה לתת",
-        ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]),
+        ex(set_aside=[aside(EMAIL, "את המייל לא רוצה לתת")]),
         replied("יש אתר?", WEBSITE),
     )
     assert turn.state == "replied"
@@ -333,10 +333,36 @@ async def test_a_decline_of_an_answered_requirement_is_dropped(rig: V2Rig) -> No
     assert session_lists(rig) == ("", "location.street")  # not the answered email
 
 
+async def test_a_message_that_gives_and_declines_the_email_keeps_the_email(
+    rig: V2Rig,
+) -> None:
+    """R2, criterion 5: on a fresh business, ONE message gives the email and declines
+    it. The fact is in when the set-aside is judged, so nothing is passed."""
+    email = fact(
+        "location",
+        "בחיפה, dana@salon.example",
+        city="חיפה",
+        email="dana@salon.example",
+    )
+    turn = await rig.turn(
+        "בחיפה, dana@salon.example. ואת המייל לא רוצה לתת",
+        ex([email], [aside(EMAIL, "ואת המייל לא רוצה לתת")]),
+        replied("מה הטלפון?", "location.phone"),
+    )
+    assert turn.state == "replied" and len(turn.changes) == 1
+    assert session_lists(rig) == ("", "")
+    assert events_of(rig, "onboarding.passed") == []
+    assert events_of(rig, "onboarding.skipped") == []
+    assert rig.salon.target.sql(
+        "select email from public.business_locations "
+        f"where business_id = '{rig.salon.id}'"
+    ) == ["dana@salon.example"]
+
+
 async def test_a_passed_requirement_is_reopened_by_complete(rig: V2Rig) -> None:
     await rig.turn(
         DECLINE,
-        ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]),
+        ex(set_aside=[aside(EMAIL, "את המייל אני לא רוצה לתת")]),
         replied("בסדר. יש אתר לסלון?", WEBSITE),
     )
     assert session_lists(rig) == ("", EMAIL)
@@ -390,7 +416,9 @@ async def test_a_v2_turn_closed_between_its_claim_and_its_write_keeps_no_set_asi
 
     script.send = late  # type: ignore[method-assign]
     turn = await rig.turn(
-        DECLINE, ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]), replied("יש אתר?")
+        DECLINE,
+        ex(set_aside=[aside(EMAIL, "את המייל אני לא רוצה לתת")]),
+        replied("יש אתר?"),
     )
     assert (turn.state, turn.failure_code) == ("failed", "interrupted")
     assert session_lists(rig) == ("", "")
@@ -417,7 +445,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_set_aside_is_kept(
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(interview, "pass_requirement", passing)
-    rig.model.add(ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]))
+    rig.model.add(ex(set_aside=[aside(EMAIL, "את המייל אני לא רוצה לתת")]))
     rig.model.add(replied("יש אתר?", WEBSITE))
     await rig.begin()
     turn = await run_turn_v2(
@@ -440,7 +468,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_set_aside_is_kept(
 async def test_a_set_aside_row_lets_the_reply_say_it_skipped(rig: V2Rig) -> None:
     turn = await rig.turn(
         DECLINE,
-        ex(set_aside=[aside(EMAIL, "לא רוצה לתת")]),
+        ex(set_aside=[aside(EMAIL, "את המייל אני לא רוצה לתת")]),
         replied("בסדר, דילגתי על המייל. באיזו עיר הסלון?", CITY),
     )
     assert (turn.state, turn.fallback) == ("replied", None)
