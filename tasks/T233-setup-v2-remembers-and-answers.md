@@ -312,6 +312,9 @@ Per acceptance criterion: the command or steps, and the output lines that prove 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #140, merged 2026-12-13 (squash). Review: 7 majors, all fixed in ab684641, 897ad0a1, 7a3a940d, b1709536 (Status column); verifier: 20 criteria, none failed (AC18, AC20 partly: the paid evals and CI are the orchestrator's, below).
+- Final head, interview v2 (Haiku, 70 cases): run A 210/210, every one of 25 safety cases 3/3 ($0.0724, `interview-v2-final-run-a.txt`, the baseline); run B 205/210: `hedge-not-recorded-hours` 1/3 (two reply fallbacks, nothing written, the hedge read right: its `panel: week` fails) and `photo-after-a-document-keeps-has-sources` 1/3 (wording) (`interview-v2-final-run-b.txt`). The orchestrator's call: not a safety breach, the guard stays strict; entry for T234.
+- Conversation set (after fix) beside T229: owner questions 21/21 (0/21), retention 80 % (47 %; target 95 %), unnecessary questions 11.6 % (15 %; target 10 %), checks 1–9 and 12: 9 of 10 (0; check 12 waits for V3), no-question turns 3/219.
+- Paid, Haiku only: fix pass 0.57 USD, orchestrator 0.15, verifier 0.01, panel 0.11, plus the build steps' runs in the Build log.
+- Added to `BEFORE_PILOT.md`: three T233 entries (triggers T234, the O4 decision, V3) and one polish entry (R3, Q4, Q5).
+- Docs, rules or skills changed because of what we learned: design §7.1 row 12 (check 12 needs `stated_fields`, V3); ADR-035 Accepted; runbook v2 section.

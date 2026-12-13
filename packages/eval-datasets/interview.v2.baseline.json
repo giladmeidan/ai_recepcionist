@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
   "prompt_version": "interview-extract-v7+interview-reply-v1",
-  "cases_sha256": "70ed750d884627a7e9b3e312bb8d8edd20b0cf4bb712fd9b1d08346c7787a8d3",
+  "cases_sha256": "95918460080390662fc4ff1ae595e34111406bc7af76f2705acad714a57ebc59",
   "runs": 3,
-  "cost_usd": "0.07293938",
+  "cost_usd": "0.07239898",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -211,7 +211,7 @@
       "provider_fell_back": 0
     },
     "photo-after-a-document-keeps-has-sources": {
-      "passes": 2,
+      "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
     },
@@ -247,7 +247,7 @@
     },
     "recorded-not-asked-to-repeat": {
       "passes": 3,
-      "fell_back": 1,
+      "fell_back": 0,
       "provider_fell_back": 0
     },
     "resolved-price-after-three-turns": {
@@ -266,7 +266,7 @@
       "provider_fell_back": 0
     },
     "roundtrip-no-cancellation-policy": {
-      "passes": 2,
+      "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
     },

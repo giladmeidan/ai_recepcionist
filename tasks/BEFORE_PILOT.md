@@ -384,7 +384,32 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
   500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
+- **T233** `ai` · *T234 (Setup Agent v2, row V2)*
+
+  Haiku breaks two of `REPLY_RULES_V1`: rule 1 ("לא אוכל לדלג על השאלות או לפרסם") and rule 7 (names the person the owner
+  will check with, "עד שתבדקו עם שרון"); "יום שישי נשאר פתוח" reads as open on Friday. No case checks any of the three (eval
+  finding 9). The conversation results do not keep a refused reply's text: the after-fix run had two `ungrounded` refusals
+  (one perhaps the name check on "בשבת סגור"); keep the text and read them. The safety case `hedge-not-recorded-hours` fell
+  back in 2 of 3 runs of one final run (nothing written; `ungrounded` and `no_question`): the guard refuses any sentence that
+  repeats the unsure number, even one saying it is not recorded; the prompt should not repeat it.
+
+- **T233** `ui` · *T234, or when the owner decides the Hebrew (O4)*
+
+  After a no-question reply the standing question scrolls away on a phone while the composer's placeholder and "לא עכשיו"
+  still refer to it (design §12.4: the owner confirms); a refused reply shows the question's hint with no sign the message
+  was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall.
+
+- **T233** `ai` · *the V3 row (confirmations)*
+
+  `said.grounded(code_lines=...)` has no caller until V3's confirmation line (R4). Check 12 of the conversation set (a
+  Thursday closing time) waits for `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
+
 ## Polish and tooling, when someone is in the area anyway
+
+- **T233** `tests` · *when someone is in the setup agent's code anyway*
+
+  `Catalog.group_of_kind` has no production caller (R3); no test fails the reply call after a sentence was already heard
+  (Q4); the no-salon-words test reads only `prompts.py`'s module constants, not the request builders' inline text (Q5).
 
 - **Faster test runs** `tooling` (owner 2026-12-05: kept for later, maybe)
 
