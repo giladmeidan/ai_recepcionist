@@ -61,6 +61,15 @@ __all__ = ["http", "rig", "salon", "sessions", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
+
+@pytest.fixture(autouse=True)
+def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests here pin what ONE refused reply does (T235 added a retry: it has its
+    own tests, `test_interview_v2_retry.py`, and the one below), so the retry is off
+    unless a test turns it on: no time is ever enough for one."""
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 1e9)
+
+
 DB_PREFIX = "t235c_"
 LEAD = "אם הבנתי נכון:"
 LINE = "פן: מחיר 130 ₪ (מהאתר). לאשר?"
@@ -668,3 +677,24 @@ async def test_the_flag_off_between_an_offer_and_the_yes_approves_nothing(
         view = await messages.read_interview(session, rig.salon.id)
     assert view.turns[-1].state == "replied"
     assert nothing_decided(rig)
+
+
+async def test_a_refused_reply_after_a_yes_is_retried_and_keeps_code_sentence_first(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 0.0)
+    first = await offered(rig, website())
+    heard = Heard()
+    turn = await rig.turn(
+        "כן",
+        replied("מה הטלפון? ובאיזו עיר?", PHONE),  # two questions: refused
+        replied(QUESTIONS[0]),
+        after_turn=first.turn,
+        sink=heard,
+    )
+    assert turn.reply == f"{APPROVED}\n{QUESTIONS[0]}"
+    note = "confirmed_by_code; previous_reply_refused: two_questions"
+    assert f"<system_note>\n{note}\n</system_note>" in text_of(reply_requests(rig)[-1])
+    assert heard.texts[0] == APPROVED and heard.texts[-1] == turn.reply
+    assert all(t.startswith(APPROVED) for t in heard.texts)
+    assert approvals(rig) == ["onboarding.confirmed"]

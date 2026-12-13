@@ -17,6 +17,7 @@ from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext
 from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
+from aibos_api.modules.onboarding import agent
 from aibos_api.modules.onboarding.messages import InterviewTurn
 
 from tests.integration.test_businesses import AuthUsers, Target, throwaway
@@ -31,6 +32,14 @@ __all__ = ["no_real_call", "throwaway"]
 
 CE: Any = conversation_evals
 NOTHING = json.dumps({"facts": [], "nones": [], "set_aside": []})
+
+
+@pytest.fixture(autouse=True)
+def the_first_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin what one refused reply does (T235 added a retry: it has its own
+    tests, `test_interview_v2_retry.py`), so the retry is switched off here: no time is
+    ever enough for one."""
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 1e9)
 
 
 def extraction() -> ScriptItem:

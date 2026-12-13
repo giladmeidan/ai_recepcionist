@@ -961,6 +961,11 @@ own sentence, shown just before your text. Do not repeat, reword or comment on t
 sentence, never say whether anything was approved or recorded, "confirms" is null and \
 "asks" and "text" are as always (your question, or the short answer of rule 8 when \
 nothing is left to ask).
+14. If <system_note> also says previous_reply_refused: <code>, your last attempt at \
+this reply broke a rule and was never shown (ungrounded: a claim of recording no row \
+of <recorded> backs; two_questions, no_question, question_when_none, off_list: the \
+question; link_not_given: an address; confirm_unlisted, lead_in: the offer). Write \
+the reply again from the start, keeping to every rule, and say nothing of the attempt.
 
 """
 _REPLY_V4_TAIL = """\

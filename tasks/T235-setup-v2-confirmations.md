@@ -105,6 +105,15 @@ Needed: yes (tag `security`; Q1). The design and its §16.3 defaults were approv
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+### Steps 1-4 (builder 1; steps 5-7 are the second builder's)
+
+- Built: template data for rule C (`confirmable`, `confirm`), `confirm.py` (eligible, cooldown, offer, `apply`), reply-v4 (lead-in + code line, `confirm_unlisted`/`lead_in` guards), the yes under the interview lock (`review.approve`, never `edited`, audit `onboarding.confirmed`), `after_turn`, and the one reply retry on a guard refusal (code in the note, never the text; not on a provider error, past the deadline or at the day's cap).
+- Deviations: `read_open_for_rules` added (not only ids); the planted `reply -> review` breaks `owner-path` AND `review-importers`; template shape richer (`only`, `subject`, `silent`); `is_yes`/`is_no` in `said.py`; reply-v4 edited in place (unreleased; rules 12-14); not-applied sentence also when `after_turn` is absent; no new offer on the turn that answers one; `recorded.confirmations` left off the wire when 0 (v1 test cannot change; the generated TS type still requires it, so step 5 parses it as optional).
+- `grounded(code_lines=...)` (BEFORE_PILOT R4) not wired: it let unsourced numbers through. Reservation per reply 0.011517 (two calls 0.0293, 50 KB Brain 0.0418): step 7 redoes the runbook arithmetic, a retried turn adds one reply.
+- Retry tests: no timers; `agent.RETRY_MIN_SECONDS` (30 s) is monkeypatched (1e9 = no time, 0 = always). Older tests that pin one refusal switch the retry off with an autouse fixture.
+- Hebrew drafts for the owner (O4): confirm words: ask "לאשר?", approved "אושר: {}.", not applied "לא אישרתי: משהו השתנה מאז ששאלתי. מה שמחכה לאישור אפשר לראות ב\"מוח עסקי\".", declined "בסדר, לא אישרתי. ההצעה נשארת ב\"מוח עסקי\"."; sources "מחושב ממה שאמרתם" / "מהאתר" / "מהקובץ"; labels מחיר, משך, פתיחה, סגירה, טלפון; money "{} ₪", minutes "{} דקות"; weekdays ראשון..שבת; now "עכשיו", after "אחרי האישור"; subject "פרטי העסק"; rule 12's example lead-ins "אם הבנתי נכון:", "יש עוד פרט שמחכה לאישור שלכם:".
+- Ran: `make lint`, `make typecheck`, `make imports` (24 kept, 0 broken), `mypy tests/integration tests/tenant-isolation` clean, `make contract-check` in sync, `make test` and the `test_interview_v2*.py` files (see report), tenant-isolation `-k "yes or v2 or decline or window"`: 12 passed.
+
 ---
 
 ## Review — one round

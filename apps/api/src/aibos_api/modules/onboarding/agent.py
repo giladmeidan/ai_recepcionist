@@ -50,8 +50,9 @@ argument (`test_engine_has_no_salon_words.py`).
 """
 
 import asyncio
+import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
@@ -120,6 +121,8 @@ from aibos_api.modules.onboarding.status import (
 )
 from aibos_api.modules.proposals.reads import read_open_for_rules, read_pending
 
+_log = logging.getLogger("aibos_api.modules.onboarding")
+
 # What the reply is told when the owner sent only a yes or a no and nothing was waiting
 # for it: a code of the system's own, never owner text.
 BARE_ANSWER_NOTE = "bare_answer_without_question"
@@ -128,6 +131,11 @@ BARE_ANSWER_NOTE = "bare_answer_without_question"
 CONFIRMED_NOTE = "confirmed_by_code"
 NOT_APPLIED_NOTE = "confirm_not_applied"
 OFFER_DECLINED_NOTE = "offer_not_taken"
+# The reply a guard refused is asked for ONCE more (T235), with the refusal's code in
+# the note and never its text, if at least this many seconds of the turn's deadline are
+# left (the retry is a whole model call) and the business is under the day's cap.
+RETRY_NOTE = "previous_reply_refused"
+RETRY_MIN_SECONDS = 30.0
 # How many of the newest stored replies the offer's cooldown looks at.
 OFFER_HISTORY = 8
 
@@ -408,6 +416,8 @@ class _Asking:
     request: LLMRequest
     basis: reply.Basis
     candidates: tuple[str, ...]
+    # The same request with a refusal's code in its note (T235: the one retry).
+    again: Callable[[str], LLMRequest] | None = None
     # The suggestion this reply may offer, if any (T235); step 3's yes compares a stored
     # line with it only after `confirm` recomputes it under the lock.
     offer: confirm.Offer | None = None
@@ -466,36 +476,46 @@ async def _asking(
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None
-    request = reply_request(
-        catalog,
-        brain,
-        nones,
-        picks,
-        context.reply_window(got.window, catalog),
-        context.open_items(
-            pending,
-            skipped=setup.skipped,
-            passed=setup.passed,
-            missing_critical=len(found.missing_critical),
-            previous=previous,
-            confirm=None if offer is None else (CONFIRM_ALIAS, offer.line),
-        ),
-        context.recorded_block(
-            rows,
-            hedged=said.hedged,
-            refused=done.refused,
-            waiting=len(done.suggestion_ids),
-        ),
-        turn.text,
-        system_note=(
-            code.note
-            if code is not None
-            else BARE_ANSWER_NOTE
-            if got.skips_extract
-            else None
-        ),
-        business_id=turn.business_id,
+    window = context.reply_window(got.window, catalog)
+    items = context.open_items(
+        pending,
+        skipped=setup.skipped,
+        passed=setup.passed,
+        missing_critical=len(found.missing_critical),
+        previous=previous,
+        confirm=None if offer is None else (CONFIRM_ALIAS, offer.line),
     )
+    recorded = context.recorded_block(
+        rows, hedged=said.hedged, refused=done.refused, waiting=len(done.suggestion_ids)
+    )
+    note = (
+        code.note
+        if code is not None
+        else BARE_ANSWER_NOTE
+        if got.skips_extract
+        else None
+    )
+
+    def build(system_note: str | None) -> LLMRequest:
+        return reply_request(
+            catalog,
+            brain,
+            nones,
+            picks,
+            window,
+            items,
+            recorded,
+            turn.text,
+            system_note=system_note,
+            business_id=turn.business_id,
+        )
+
+    def again(why: str) -> LLMRequest:
+        # a code of ours: a guard's name, never what the model wrote
+        both = f"{RETRY_NOTE}: {why}"
+        return build(both if note is None else f"{note}; {both}")
+
+    request = build(note)
     ids = tuple(c.id for c in picks)
     basis = reply.Basis(
         candidates=ids,
@@ -509,27 +529,75 @@ async def _asking(
         confirm_alias=None if offer is None else CONFIRM_ALIAS,
         confirm_line=None if offer is None else offer.line,
     )
-    return _Asking(request, basis, ids, offer)
+    return _Asking(request, basis, ids, again, offer)
 
 
 # --- (f) the reply --------------------------------------------------------------------
 
 
+async def _may_retry(
+    scope: SessionScope, turn: BegunTurn, ends_at: float, daily_cap_usd: Decimal
+) -> bool:
+    """A refused reply is asked for once more only with time left for a whole call and
+    under the day's cap (the same sum `_read` checks before the first call). Any
+    doubt, a failed read included, is a no."""
+    if asyncio.get_running_loop().time() + RETRY_MIN_SECONDS > ends_at:
+        return False
+    try:
+        async with scope() as session:
+            spent = await spent_since(
+                session, turn.business_id, INTERVIEW_PURPOSES, SPEND_WINDOW
+            )
+    except Exception:  # noqa: BLE001 - no retry on a doubt
+        return False
+    return spent < daily_cap_usd
+
+
 async def _reply(
+    scope: SessionScope,
     port: SinkBinder,
     catalog: Catalog,
+    turn: BegunTurn,
     asking: _Asking,
     sink: TurnSink | None,
     done: Done,
-    sentence: str | None = None,
+    sentence: str | None,
+    ends_at: float,
+    daily_cap_usd: Decimal,
 ) -> Ending:
     """The reply, or `reply.Refused`. A refused reply is never stored or shown. After
     code's `sentence` (rule C) the stored text is the sentence, a line break and the
-    reply, and what is streamed is the same, prefixed."""
+    reply, and what is streamed is the same, prefixed.
+
+    ONE RETRY (T235, BEFORE_PILOT T234 `ai`): a reply a GUARD refused (`Refused`, never
+    a provider error, which is raised as it is) is asked for once more when
+    `_may_retry` says there is time and budget, the refusal's code in the note and
+    never its text. The retry's partials replace the first attempt's on the screen
+    (each holds the whole text so far), and a sentence the guards refused was never
+    sent by either. A second refusal is raised: the turn falls back as before."""
     heard = None if sink is None or sentence is None else _Prefixed(sink, sentence)
-    accepted = await reply.reply(
-        port, asking.request, asking.basis, catalog, sink if heard is None else heard
-    )
+    voice = sink if heard is None else heard
+    try:
+        accepted = await reply.reply(port, asking.request, asking.basis, catalog, voice)
+    except reply.Refused as refusal:
+        if asking.again is None or not await _may_retry(
+            scope, turn, ends_at, daily_cap_usd
+        ):
+            raise
+        _log.warning(
+            "interview reply retried",
+            extra={
+                "fields": {
+                    "code": refusal.code,
+                    "retries": 1,
+                    "business_id": str(turn.business_id),
+                    "turn": turn.turn,
+                }
+            },
+        )
+        accepted = await reply.reply(
+            port, asking.again(refusal.code), asking.basis, catalog, voice
+        )
     if accepted.checked.code is not None:
         log_panel(accepted.checked, accepted.asked)
     return done.ending(
@@ -603,7 +671,18 @@ async def finish_turn_v2(
             )
         else:
             async with asyncio.timeout_at(ends_at):
-                ending = await _reply(port, catalog, asking, sink, done, sentence)
+                ending = await _reply(
+                    scope,
+                    port,
+                    catalog,
+                    turn,
+                    asking,
+                    sink,
+                    done,
+                    sentence,
+                    ends_at,
+                    daily_cap_usd,
+                )
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))

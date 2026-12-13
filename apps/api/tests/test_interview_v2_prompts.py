@@ -346,6 +346,14 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
     # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v4's offer rule
-    # and the note rule make it 0.011464 (the two calls 0.02924, the 50 KB Brain's
-    # 0.0417: still "about 0.029" and "about 0.042")
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01147")
+    # and the two note rules make it 0.011517 (the two calls 0.02930, the 50 KB Brain's
+    # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01152")
+
+
+def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() -> None:
+    rules = prompts.reply_rules_v2(CATALOG)
+    for note in ("confirmed_by_code", "confirm_not_applied", "offer_not_taken"):
+        assert note in rules
+    assert "previous_reply_refused" in rules
+    assert "previous_reply_refused" not in prompts.REPLY_RULES_V3
