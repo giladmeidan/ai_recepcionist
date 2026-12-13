@@ -345,7 +345,7 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # T234: the reply rules grew by the set-aside words and by the first evals' fixes
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's
-    # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v4's offer rule
+    # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v5's offer rule
     # and the two note rules make it 0.01157 (the two calls 0.02935, the 50 KB Brain's
     # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
     assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01157")

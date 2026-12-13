@@ -155,8 +155,8 @@ a number elsewhere must be in the Brain, a row or this message. A reply refused 
 `fallback` code and the first candidate's hint, as in v1; a reply with no question shows no bubble and no end card.
 Rule C (T235, `confirm.py`): when a suggestion waits and the reply has nothing better to ask, code picks ONE eligible suggestion
 (the template's `confirmable` kinds and fields; anything the review screen would ask a person about is not eligible) and writes its
-line ("<head>: <field> <value> (<source>). לאשר?"); the reply call is told it as `<confirm_target>` and writes only a lead-in, the
-stored reply is the lead-in, a line break and code's line, and a refused reply is asked once more (`agent._may_retry`: time left,
+line ("<head>: <field> <value> (<source>). לאשר?"); the reply call is told it as `<confirm_target>` and sets `confirms`, but none of its text is shown or stored (a sentence of the model's could
+invert what "כן" approves): the stored reply is code's lead-in (template data), a line break and code's line, and a refused reply is asked once more (`agent._may_retry`: time left,
 under the day's cap). On the next turn a bare "כן" (`said.YES_WORDS`, the whole message) approves that suggestion in the
 turn's write transaction under the interview lock, only when `after_turn` (the newest turn the page shows) is the newest reply and
 that reply is an offer whose recomputed line is the one shown; it calls `review.approve` with no edit (the Brain row keeps the
