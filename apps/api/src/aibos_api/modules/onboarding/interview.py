@@ -79,10 +79,12 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Protocol, cast
 
+from pydantic import ValidationError
 from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
+from aibos_api.modules.audit.service import AuditValue
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.coverage import Status
 from aibos_api.modules.brain.models import Brain, EntryKind
@@ -444,12 +446,18 @@ async def _set_aside(
         passing = item.why == "declined" and not item.critical
         if not passing and item.requirement in setup.skipped:
             continue
-        data = Skip(requirement=item.requirement)
+        try:
+            data = Skip(requirement=item.requirement)
+        except ValidationError:  # an id of another template: dropped, never fatal
+            found.refused += 1
+            continue
+        # the audit event says it came from the chat, not from the owner's click
+        origin: dict[str, AuditValue] = {"source": "interview_turn", "turn": turn.turn}
         try:
             setup = await (
-                pass_requirement(session, turn.business_id, data)
+                pass_requirement(session, turn.business_id, data, origin=origin)
                 if passing
-                else skip(session, turn.business_id, data)
+                else skip(session, turn.business_id, data, origin=origin)
             )
         except AppError:  # not a requirement the setup passes: counted, not fatal
             found.refused += 1

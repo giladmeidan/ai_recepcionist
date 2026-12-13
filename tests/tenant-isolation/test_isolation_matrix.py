@@ -2402,12 +2402,12 @@ async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
             "set_aside": [
                 {
                     "requirement": "location.email",
-                    "quote": "לא רוצה לתת",
+                    "quote": "את המייל לא רוצה לתת",
                     "why": "declined",
                 },
                 {
                     "requirement": "location.website",
-                    "quote": "עוד לא החלטנו",
+                    "quote": "ואת האתר עוד לא החלטנו",
                     "why": "later",
                 },
             ],
@@ -2427,6 +2427,9 @@ async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
         f"from public.onboarding_sessions where business_id = '{business_b}'"
     )
     assert row_b == "|"
+    # B's own next turn reads none of it: A's words are in none of B's prompts
+    seen_by_b = await real_turn_v2(http, scripted, user_b, business_b, "שלום")
+    assert not any(text in prompt for prompt in seen_by_b)
 
 
 async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation(  # noqa: E501

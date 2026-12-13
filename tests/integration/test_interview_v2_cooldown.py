@@ -138,3 +138,16 @@ async def test_a_fallbacks_asked_is_the_first_candidate_after_the_cooldown(
     # question stands, the next one
     turn = await rig.turn("תספורת 80", ex([PRICE_FACT]), replied("ביום ראשון?", SUNDAY))
     assert turn.fallback == "off_list" and turn.asked == MON
+
+
+async def test_a_stored_fallbacks_asked_cools_that_requirement_on_the_next_turn(
+    rig: V2Rig,
+) -> None:
+    """Q3: a refused reply is stored with the code's own question (`asked`); that
+    question counts as asked for the cooldown."""
+    await rig.chapter("hours")
+    # the model asks what is not a candidate: the fallback asks the first one, Sunday
+    first = await rig.turn("היי", ex(), replied("יש אתר?", "location.website"))
+    assert (first.fallback, first.asked) == ("off_list", SUNDAY)
+    await rig.turn("עוד משהו", ex(), replied("ביום שני?", MON))
+    assert SUNDAY not in sent(rig)

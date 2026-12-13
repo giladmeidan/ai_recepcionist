@@ -26,7 +26,7 @@ The interview's turn never writes it.
 
 import datetime
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -35,7 +35,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
-from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.audit.service import (
+    AuditAction,
+    AuditTarget,
+    AuditValue,
+    record,
+)
 from aibos_api.modules.brain.catalog import Tier, salon_catalog
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
@@ -426,12 +431,18 @@ async def choose_sources(
 
 
 async def skip(
-    session: AsyncSession, business_id: uuid.UUID, data: Skip
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    data: Skip,
+    *,
+    origin: Mapping[str, AuditValue] | None = None,
 ) -> OnboardingSession:
     """Put a requirement off ("לא עכשיו", decision 5): it is kept on the session, stays
     missing, and is asked last. Starts the setup if it had not started. Safe to repeat:
     a requirement already put off, or passed, writes nothing. Writes
-    `onboarding.skipped` with the requirement's id. Owner and administrator."""
+    `onboarding.skipped` with the requirement's id, and `origin` when the caller says
+    where it came from (a chat turn: `{"source": "interview_turn", "turn": n}`; the
+    owner's click leaves it out). Owner and administrator."""
     await start_session(session, business_id)
     added = await session.execute(
         text(
@@ -454,13 +465,17 @@ async def skip(
         action=AuditAction.ONBOARDING_SKIPPED,
         target_type=AuditTarget.ONBOARDING_SESSION,
         target_id=business_id,
-        payload={"requirement": data.requirement},
+        payload={"requirement": data.requirement, **(origin or {})},
     )
     return _session_of(row)
 
 
 async def pass_requirement(
-    session: AsyncSession, business_id: uuid.UUID, data: Skip
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    data: Skip,
+    *,
+    origin: Mapping[str, AuditValue] | None = None,
 ) -> OnboardingSession:
     """Pass an optional question on purpose ("את המייל לא רוצה לתת", T234): it is kept
     in `passed`, stays missing and is never asked again. In ONE statement it is added to
@@ -468,8 +483,8 @@ async def pass_requirement(
     database) and the owner's turn is never lost to a violation. A critical requirement,
     or one the setup never asks, is a 422 (nothing written): a critical one is put off
     with `skip` and stays on the publish warning. Safe to repeat: one already passed
-    writes nothing. Writes `onboarding.passed` only when it changed. Starts the setup if
-    it had not started. Owner and administrator."""
+    writes nothing. Writes `onboarding.passed` only when it changed (with `origin`, as
+    `skip` does). Starts the setup if it had not started. Owner and administrator."""
     await start_session(session, business_id)
     if (
         salon_catalog().requirement(data.requirement).tier == Tier.CRITICAL
@@ -497,6 +512,6 @@ async def pass_requirement(
         action=AuditAction.ONBOARDING_PASSED,
         target_type=AuditTarget.ONBOARDING_SESSION,
         target_id=business_id,
-        payload={"requirement": data.requirement},
+        payload={"requirement": data.requirement, **(origin or {})},
     )
     return _session_of(row)

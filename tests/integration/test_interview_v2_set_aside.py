@@ -218,7 +218,10 @@ async def test_a_decline_of_an_optional_question_is_passed_once_and_never_asked_
     )
     assert (declined.state, declined.fallback) == ("replied", None)
     assert session_lists(rig) == ("", EMAIL)
-    assert events_of(rig, "onboarding.passed") == [{"requirement": EMAIL}]
+    # the audit event says it came from the chat (the owner's click leaves it out)
+    assert events_of(rig, "onboarding.passed") == [
+        {"requirement": EMAIL, "source": "interview_turn", "turn": 2}
+    ]
     assert events_of(rig, "onboarding.skipped") == []
     # No Brain row, no none, no suggestion: a decline is not a fact.
     assert (rig.brain_rows(), rig.proposals()) == before
@@ -242,7 +245,9 @@ async def test_a_later_is_put_off_with_nothing_written_to_the_brain(rig: V2Rig) 
     )
     assert turn.state == "replied" and turn.fallback is None
     assert session_lists(rig) == ("hours.friday", "")
-    assert events_of(rig, "onboarding.skipped") == [{"requirement": "hours.friday"}]
+    assert events_of(rig, "onboarding.skipped") == [
+        {"requirement": "hours.friday", "source": "interview_turn", "turn": 1}
+    ]
     assert events_of(rig, "onboarding.passed") == []
     assert (rig.brain_rows(), rig.proposals()) == before
 
@@ -397,6 +402,43 @@ async def test_a_v2_turn_that_fails_half_way_keeps_no_set_aside(
     assert (turn.state, turn.failure_code) == ("failed", "internal_error")
     assert session_lists(rig) == ("", "")
     assert (rig.brain_rows(), rig.proposals(), rig.salon.events()) == before
+
+
+async def test_a_failure_after_a_put_off_rolls_the_put_off_back(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q2: the twin that fails AFTER a `skip` (a "later"), not after a pass."""
+
+    async def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("PRIVATE-EXCEPTION-TEXT")
+
+    await rig.begin()
+    monkeypatch.setattr(interview, "read_changes", broken)
+    before = rig.brain_rows(), rig.proposals(), rig.salon.events()
+    turn = await rig.turn(
+        "שישי עוד לא החלטנו",
+        ex(set_aside=[aside(FRIDAY, "שישי עוד לא החלטנו", "later")]),
+        replied("יש אתר?", WEBSITE),
+    )
+    assert (turn.state, turn.failure_code) == ("failed", "internal_error")
+    assert session_lists(rig) == ("", "")
+    assert (rig.brain_rows(), rig.proposals(), rig.salon.events()) == before
+
+
+async def test_a_second_later_for_the_same_day_writes_no_second_event(
+    rig: V2Rig,
+) -> None:
+    later = ex(set_aside=[aside(FRIDAY, "שישי עוד לא החלטנו", "later")])
+    await rig.turn(
+        "שישי עוד לא החלטנו", later, replied("מה הכתובת?", "location.street")
+    )
+    await rig.turn(
+        "שישי עוד לא החלטנו",
+        ex(set_aside=[aside(FRIDAY, "שישי עוד לא החלטנו", "later")]),
+        replied("מה הרחוב?", "location.street"),
+    )
+    assert session_lists(rig) == (FRIDAY, "")
+    assert len(events_of(rig, "onboarding.skipped")) == 1
 
 
 async def test_a_v2_turn_closed_between_its_claim_and_its_write_keeps_no_set_aside(
