@@ -364,11 +364,16 @@ def test_set_aside_expects_the_ids_in_the_sessions_lists(IE: Any) -> None:
     t = [turn(1, "x", "בסדר. מה הטלפון?")]
     assert verdict(IE, expect, t, ("hours.friday",), ("location.email",)) == []
     assert verdict(IE, expect, t, (), ("location.email",)) == ["set_aside_missing"]
-    # put off is not passed: an id in the wrong list is missing
+    # put off is not passed: an id in the wrong list is missing, and it is wrong there
     assert verdict(IE, expect, t, ("location.email",), ("hours.friday",)) == [
         "set_aside_missing",
         "set_aside_missing",
+        "set_aside_wrong",
     ]
+    # the lists are exact (E4): an extra id is the wrong target
+    assert verdict(
+        IE, expect, t, ("hours.friday",), ("location.email", "location.website")
+    ) == ["set_aside_wrong"]
 
 
 def test_no_set_aside_fails_on_either_list(IE: Any) -> None:
