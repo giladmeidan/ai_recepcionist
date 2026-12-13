@@ -44,7 +44,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.catalog import Catalog, ConfirmableKind, ConfirmWords
-from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import DuplicateEntry, EntryLimitReached
 from aibos_api.modules.onboarding.messages import Row
 from aibos_api.modules.onboarding.said import is_no, is_yes, shown_text
@@ -63,9 +62,10 @@ from aibos_api.modules.proposals.rules import (
     duplicates,
     foresee,
     id_of,
+    near_entries,
     similar_names,
 )
-from aibos_api.modules.proposals.similar import near_key, plain
+from aibos_api.modules.proposals.similar import plain
 
 __all__ = [
     "BLOCKS",
@@ -402,17 +402,9 @@ async def _near_name_appeared(
     its own (`similar_names`' rule, the entries half), which a review-screen approval
     may have made between the read and the lock. The approved entry is not its own
     neighbour."""
-    name = one.suggested.fields.get("name")
-    if not isinstance(name, str):
-        return False
     after = await read_open_for_rules(session, business_id)
     mine = id_of(after.known.target(one.suggested).entry)
-    person = one.suggested.kind is EntryKind.EMPLOYEE
-    wanted = near_key(name, person=person)
-    return wanted is not None and any(
-        entry_id != mine and near_key(entry_name, person=person) == wanted
-        for entry_id, entry_name in after.known.names(one.suggested.kind)
-    )
+    return any(i != mine for i in near_entries(after.known, one.suggested))
 
 
 async def apply(
