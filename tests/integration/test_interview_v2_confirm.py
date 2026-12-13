@@ -330,7 +330,7 @@ async def test_an_interview_suggestion_keeps_its_source_when_a_yes_approves_it(
         kind="service",  # type: ignore[arg-type]
         fields={"name": "פן", "price_kind": "fixed", "price_amount": "130"},
         source="interview",  # type: ignore[arg-type]
-        quote="כמו נשים פחות 50",
+        quote="פן כמו נשים פחות 50",
     )
     await wait_for(rig, computed)
     line = "פן: מחיר 130 ₪ (מחושב ממה שאמרתם). לאשר?"

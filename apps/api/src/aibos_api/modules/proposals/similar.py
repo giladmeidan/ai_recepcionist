@@ -59,6 +59,13 @@ def _clean(name: str) -> str:
     return _SPACES.sub(" ", "".join(kept).translate(_FINAL)).strip()
 
 
+def plain(text: str) -> str:
+    """`text` as `near_key` first reads it, before any word is cut: case, vowel points
+    and punctuation gone, final letter forms folded, one space between words. For asking
+    whether one text holds another's words; nothing else is ignored."""
+    return _clean(text)
+
+
 def _word(word: str, prefixes: bool) -> str:
     rest = _PREFIXES.get(word[0]) if prefixes else None
     if rest is not None and len(word) - 1 >= rest:

@@ -65,7 +65,7 @@ from aibos_api.modules.proposals.rules import (
     id_of,
     similar_names,
 )
-from aibos_api.modules.proposals.similar import near_key
+from aibos_api.modules.proposals.similar import near_key, plain
 
 __all__ = [
     "BLOCKS",
@@ -191,6 +191,22 @@ def _head(one: OpenOne, kind: ConfirmableKind, words: ConfirmWords) -> str | Non
     return None
 
 
+def _quoted_the_name(one: OpenOne, head: str) -> bool:
+    """An owner's suggestion is offered only when the words it quotes name what the line
+    is about (T235 E1): "זה 550 סופי" is a quote, but it does not say which service.
+    Compared as `near_key` first reads a name (no vowel points, punctuation or final
+    letter forms), as text the quote holds; nothing looser. A head that is not a name
+    (a weekday, the one-row entry's subject) has no name to look for: it needs a
+    quote."""
+    quote = (one.quote or "").strip()
+    if not quote:
+        return False
+    keys = KEY_FIELDS[one.suggested.kind]
+    if not keys or not isinstance(one.suggested.fields.get(keys[0]), str):
+        return True
+    return plain(head) in plain(quote)
+
+
 def _allowed(value: Any, only: Sequence[Any]) -> bool:
     """`value` is one of `only`, of the same type (False is not 0)."""
     return any(type(value) is type(a) and value == a for a in only)
@@ -213,11 +229,11 @@ def _offer(one: OpenOne, known: KnownEntries, catalog: Catalog) -> Offer | None:
     seen = foresee(known, suggested)
     if seen.result is None or BLOCKS.intersection(seen.blocks):
         return None
-    if one.source == "interview" and not (one.quote or "").strip():
-        return None  # a guess: nobody quoted the owner
     head = _head(one, kind, words)
     if head is None or _fakes_the_line(head, words):
         return None
+    if one.source == "interview" and not _quoted_the_name(one, head):
+        return None  # a guess: nobody quoted the owner saying this about this
     old: dict[str, Any] = (
         {} if seen.entry is None else known.fields(suggested.kind, seen.entry)
     )

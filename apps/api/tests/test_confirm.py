@@ -15,13 +15,21 @@ from aibos_api.modules.brain.models import Entry, EntryKind
 from aibos_api.modules.brain.service import TABLES, entry_of
 from aibos_api.modules.onboarding import confirm, said
 from aibos_api.modules.onboarding.said import YES_WORDS, shown_text
-from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.proposals.entries import KEY_FIELDS, match_key
 from aibos_api.modules.proposals.reads import OpenOne
 from aibos_api.modules.proposals.rules import KnownEntries, Suggested, id_of
 from aibos_api.modules.proposals.suggest import Suggestion
 
 Json = dict[str, Any]
 QUOTE = "כך אמרתי"  # an interview suggestion with no quote is a guess (T235 E1)
+
+
+def quote_of(kind: str, fields: Any) -> str:
+    """What the owner said: the entry's name, then QUOTE (E1: it names the entry)."""
+    key = fields.get(next(iter(KEY_FIELDS[EntryKind(kind)]), ""))
+    return f"{key} {QUOTE}" if isinstance(key, str) else QUOTE
+
+
 CATALOG = salon_catalog()
 OPEN_DAY = {
     "is_closed": False,
@@ -63,7 +71,7 @@ def waiting(
             fields=made.fields,
         ),
         source,
-        QUOTE,
+        quote_of(kind, fields),
     )
 
 
@@ -81,7 +89,7 @@ def raw(
             fields=fields,
         ),
         source,
-        QUOTE,
+        quote_of(kind, fields),
     )
 
 
@@ -384,6 +392,28 @@ def test_an_interview_suggestion_with_no_quote_is_a_guess_and_is_not_offered() -
     assert len(confirm.eligible(known(), [made], CATALOG)) == 1  # a real quote
     from_site = OpenOne(made.suggested, "website", None)
     assert len(confirm.eligible(known(), [from_site], CATALOG)) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "quote", "offered"),
+    [
+        ("החלקה", "זה 550 סופי", False),  # a real quote that does not name the service
+        ("תספורת גברים", "ותספורת גברים … פחות 50", True),
+        ("פן", "פן עולה שמונים שקל", True),
+        ("פן", "פֶּן עולה שמונים שקל", True),  # vowel points do not matter
+        ("תספורת גברים", "תספורת  גברים (ם)", True),  # spaces and marks do not matter
+    ],
+)
+def test_an_owner_suggestion_is_offered_only_when_its_quote_names_the_entry(
+    name: str, quote: str, offered: bool
+) -> None:
+    fields = {"name": name, "price_kind": "fixed", "price_amount": "50.00"}
+    made = raw("service", fields)
+    one = OpenOne(made.suggested, "interview", quote)
+    assert (len(confirm.eligible(known(), [one], CATALOG)) == 1) is offered
+    # a suggestion from a page or a file has its own check, not this one
+    site = OpenOne(made.suggested, "website", quote)
+    assert len(confirm.eligible(known(), [site], CATALOG)) == 1
 
 
 def test_more_waiting_than_a_read_holds_offers_nothing() -> None:
