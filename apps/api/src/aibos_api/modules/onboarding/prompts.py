@@ -698,7 +698,9 @@ Only the ENTRY comes from <recent_turns>. A value, a number, a time or a doubt t
 is only in <recent_turns> is not in this message: never state it, and never state it \
 with an empty quote. When this message \
 confirms or changes an earlier one ("בדקתי, זה 550 סופי"), the fact is what THIS \
-message states.
+message states, about the entry that earlier message was about: the one the owner \
+hedged or said they would check. If the owner hedged or deferred two entries, which \
+one this is is not certain.
 4. "quote" is the owner's own words that state the fact, copied exactly from \
 <owner_message> and never from <recent_turns>, as one piece, with nothing added, \
 fixed or translated. Keep it short: the words of this fact only. When the owner did \
