@@ -48,6 +48,7 @@ REPLY_CLIP = 400
 CLIP_MARK = " […]"
 ITEM_CLIP = 120
 QUESTION_CLIP = 200
+CONFIRM_CLIP = 320
 OPEN_ITEMS_CHARS = 1500
 RECORDED_ROWS = 20
 RECORDED_VALUE_CLIP = 120
@@ -253,12 +254,16 @@ def open_items(
     missing_critical: int,
     previous: Exchange | None,
     chars: int = OPEN_ITEMS_CHARS,
+    confirm: tuple[str, str] | None = None,
 ) -> str:
     """The `<open_items>` block: what code knows is open, never what the owner said.
     Waiting suggestions (page text: links replaced, each text clipped), conflicts by
     field names only, what the owner put off or passed, how many important items are
     still missing and what the previous turn did. At most `chars` characters: the
-    newest suggestions are dropped first."""
+    newest suggestions are dropped first. `confirm` (T235, rule C) is the one
+    suggestion the reply may offer, `(alias, the line code would write)`, as a
+    `<confirm_target>` after the block: its text is page text (links replaced, one
+    line, `<` escaped), never an id."""
     tail: list[str] = []
     for conflict in pending.conflicts:
         about = "" if conflict.about is None else f" {_safe(conflict.about, 40)}"
@@ -299,7 +304,12 @@ def open_items(
     while len(block) > chars and count > 0:
         count -= 1
         block = build(count)
-    return clip(block, chars)
+    block = clip(block, chars)
+    if confirm is not None:
+        alias, line = confirm
+        target = f'<confirm_target alias="{alias}">{_page(line, CONFIRM_CLIP)}'
+        block = f"{block}\n{target}</confirm_target>"
+    return block
 
 
 # --- the rows this turn recorded -----------------------------------------------------

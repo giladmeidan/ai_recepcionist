@@ -88,11 +88,14 @@ def replied(
     asks: str = CITY,
     acknowledges: list[str] | None = None,
     panel: Any = None,
+    confirms: str | None = None,
 ) -> Any:
-    """A v2 reply: `asks` is a candidate's id or "none"."""
+    """A v2 reply: `asks` is a candidate's id or "none"; `confirms` is the alias of the
+    offered suggestion (T235) or None."""
     body = {
         "asks": asks,
         "acknowledges": acknowledges or [],
+        "confirms": confirms,
         "panel": panel,
         "text": text,
     }

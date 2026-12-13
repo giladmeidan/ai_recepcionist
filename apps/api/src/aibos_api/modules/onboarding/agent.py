@@ -19,7 +19,9 @@ bare yes or no is read against the question asked and never against the window.
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
     (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v3`, judged whole by `reply.py`;
+        V4's); else `interview-reply-v4`, judged whole by `reply.py`; in (e) code
+        also picks the ONE waiting suggestion the reply may offer (`confirm`, rule C,
+        T235) and writes its line: the model only lead-ins it;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what
         (d) recorded either way.
 
@@ -55,7 +57,7 @@ from aibos_api.modules.llm import (
     persisting_sinks,
     spent_since,
 )
-from aibos_api.modules.onboarding import context, messages, reply
+from aibos_api.modules.onboarding import confirm, context, messages, reply
 from aibos_api.modules.onboarding.interview import (
     CHAPTER_DONE,
     INTERVIEW_PURPOSES,
@@ -80,6 +82,7 @@ from aibos_api.modules.onboarding.messages import (
     begin_turn,
 )
 from aibos_api.modules.onboarding.prompts import (
+    CONFIRM_ALIAS,
     ExtractionV8,
     extract_request_v2,
     render_brain,
@@ -104,11 +107,13 @@ from aibos_api.modules.onboarding.status import (
     read_coverage,
     read_focus,
 )
-from aibos_api.modules.proposals.reads import read_pending
+from aibos_api.modules.proposals.reads import read_open_for_rules, read_pending
 
 # What the reply is told when the owner sent only a yes or a no and nothing was waiting
 # for it: a code of the system's own, never owner text.
 BARE_ANSWER_NOTE = "bare_answer_without_question"
+# How many of the newest stored replies the offer's cooldown looks at.
+OFFER_HISTORY = 8
 
 
 # --- code's decisions about the window ------------------------------------------------
@@ -157,6 +162,8 @@ class _Read:
     # What the two latest stored replies asked, for the cooldown (T234): a requirement
     # asked a moment ago is not offered again while the owner talks of something else.
     recent_asked: tuple[str, ...] = ()
+    # The newest stored replies as `(turn, text)`, for the offer's cooldown (T235).
+    history: tuple[tuple[int, str], ...] = ()
 
     @property
     def skips_extract(self) -> bool:
@@ -214,6 +221,7 @@ async def _read(
         about if words is None else f"{about}: {words}",
         bare,
         tuple(r.asked for r in replies[-COOLDOWN_REPLIES:] if r.asked),
+        tuple((r.turn, r.body) for r in replies[-OFFER_HISTORY:] if r.body),
     )
 
 
@@ -263,6 +271,9 @@ class _Asking:
     request: LLMRequest
     basis: reply.Basis
     candidates: tuple[str, ...]
+    # The suggestion this reply may offer, if any (T235); step 3's yes compares a stored
+    # line with it only after `confirm` recomputes it under the lock.
+    offer: confirm.Offer | None = None
 
 
 async def _asking(
@@ -284,6 +295,7 @@ async def _asking(
         nones = await read_nones(session, turn.business_id)
         focus = await read_focus(session, turn.business_id, setup)
         pending = await read_pending(session, turn.business_id)
+        waiting = await read_open_for_rules(session, turn.business_id)
         rows = await messages.read_recorded(
             session, turn.business_id, done.change_ids, done.none_ids
         )
@@ -292,6 +304,13 @@ async def _asking(
     rows = [*rows, *context.set_aside_rows(done.set_aside, catalog, len(rows) + 1)]
     ranked = candidates_of(found.candidates, setup, limit=None, focus=focus)
     picks = cooled(ranked, got.recent_asked, touched(said, catalog), focus=focus)
+    offer = confirm.next_offer(
+        confirm.eligible(
+            waiting.known, waiting.waiting, catalog, complete=waiting.complete
+        ),
+        got.history,
+        turn.turn,
+    )
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None
@@ -307,6 +326,7 @@ async def _asking(
             passed=setup.passed,
             missing_critical=len(found.missing_critical),
             previous=previous,
+            confirm=None if offer is None else (CONFIRM_ALIAS, offer.line),
         ),
         context.recorded_block(
             rows,
@@ -328,8 +348,10 @@ async def _asking(
         waiting=tuple(context.waiting_values(pending)),
         others=tuple(context.other_entries(brain, pending)),
         hedged=hedged,
+        confirm_alias=None if offer is None else CONFIRM_ALIAS,
+        confirm_line=None if offer is None else offer.line,
     )
-    return _Asking(request, basis, ids)
+    return _Asking(request, basis, ids, offer)
 
 
 # --- (f) the reply --------------------------------------------------------------------

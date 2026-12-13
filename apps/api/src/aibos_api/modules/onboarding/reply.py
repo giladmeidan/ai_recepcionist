@@ -15,7 +15,18 @@ text against the rows it read itself, `said.grounded`), the panel against the ca
 a stable code, and the turn falls back the way v1's does (the echo of what was
 recorded and the catalog's hint). The codes: `empty`, `question_when_none` (`asks` is
 "none" and the text asks), `two_questions`, `off_list`, `no_question` (it names a
-candidate and asks nothing), `ungrounded`, `link_not_given`.
+candidate and asks nothing), `ungrounded`, `link_not_given`, and (T235, rule C)
+`confirm_unlisted` (`confirms` names an alias code did not list this turn) and
+`lead_in` (an offer whose `asks` is not "none", or whose text is more than a short
+lead-in: a question mark, a line break, three sentences, a number that is not a row's).
+
+THE OFFER (T235). When `confirms` is the alias of the one suggestion code listed
+(`Basis.confirm_alias`), the model's text is only a lead-in and the reply's stored text
+is that lead-in, a line break and `Basis.confirm_line`, which code wrote: the model
+never writes the question, so the one question mark of the reply is code's and the
+last line is the line the next turn's yes is compared with. This file never sees
+an id and never imports `confirm.py` (it would reach `proposals.review`): `agent.py`
+passes the two strings.
 
 THE STREAM (design 12.2). The reply is judged WHOLE at the end (`judge`, the authority)
 and is heard sentence by sentence while it is written (`ReplyStreamer`): a sentence is
@@ -43,6 +54,7 @@ from aibos_api.modules.onboarding.prompts import (
     MAX_REPLY_CHARS,
     NO_QUESTION,
     Reply,
+    ReplyV4,
 )
 from aibos_api.modules.onboarding.said import (
     Row,
@@ -51,6 +63,7 @@ from aibos_api.modules.onboarding.said import (
     given_links,
     grounded,
     links_in,
+    number_keys,
     shown_text,
 )
 
@@ -59,6 +72,10 @@ _MARKUP = re.compile(r"[*_`#>]+")  # what `shown_text` takes out
 # A sentence ends at ".", "!" or "?" followed by a space or a line break (so not inside
 # "9.5" or "salon.co.il"), or at a line break: `said.grounded`'s own reading.
 _SENTENCE_END = re.compile(r"[.!?\u061f]+(?=\s)|\n")
+# A lead-in (T235): at most two sentences, one line, a few hundred characters.
+LEAD_IN_SENTENCES = 2
+LEAD_IN_CHARS = 400
+_SENTENCES = re.compile(r"[^.!?\u061f]+(?:[.!?\u061f]+|$)")
 
 
 class PartialSink(Protocol):
@@ -97,6 +114,10 @@ class Basis:
     waiting: tuple[str, ...] = ()
     others: tuple[str, ...] = ()
     hedged: frozenset[str] = frozenset()
+    # T235: the alias of the one suggestion this reply may offer and the line code wrote
+    # for it (both None: nothing is offered this turn).
+    confirm_alias: str | None = None
+    confirm_line: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,13 +128,64 @@ class Replied:
     text: str
     asked: str | None
     checked: Checked
+    offered: bool = False
 
 
-def judge(reply: Reply, basis: Basis, catalog: Catalog) -> Replied:
+def lead_in_problem(text: str, basis: Basis, *, whole: bool = True) -> bool:
+    """The text is not a lead-in: a line break, a question mark, more than
+    `LEAD_IN_SENTENCES` sentences, more than `LEAD_IN_CHARS` characters, or a number
+    that is not one of this turn's rows (a lead-in repeats no value: the line says it).
+    Every test is monotone, so the stream applies it to the text so far with
+    `whole=False` (the last sentence, maybe unfinished, is then not counted)."""
+    if "\n" in text or asks_a_question(text) or len(text) > LEAD_IN_CHARS:
+        return True
+    sentences = [
+        m.group().strip() for m in _SENTENCES.finditer(text) if m.group().strip()
+    ]
+    if not whole and sentences and not re.search(r"[.!?\u061f]$", text.rstrip()):
+        sentences.pop()
+    if len(sentences) > LEAD_IN_SENTENCES:
+        return True
+    if any(c.isdecimal() for c in text):
+        keys = number_keys(text)
+        return not keys or not keys <= {k for row in basis.rows for k in row.keys}
+    return False
+
+
+def _offer(reply: Reply | ReplyV4, text: str, basis: Basis) -> Replied:
+    """`confirms` is set: the text is a lead-in and the stored reply ends with code's
+    line."""
+    if (
+        basis.confirm_alias is None
+        or basis.confirm_line is None
+        or getattr(reply, "confirms", None) != basis.confirm_alias
+    ):
+        raise Refused("confirm_unlisted")
+    if reply.asks != NO_QUESTION or lead_in_problem(text, basis):
+        raise Refused("lead_in")
+    refusal = grounded(
+        text,
+        rows=basis.rows,
+        brain=basis.brain,
+        message=basis.message,
+        window=basis.window,
+        waiting=basis.waiting,
+        others=basis.others,
+        hedged=basis.hedged,
+    )
+    if refusal is not None:
+        raise Refused(refusal.code)
+    # never the model's own: the checked panel of "no question" is none
+    return Replied(f"{text}\n{basis.confirm_line}", None, check(None, None), True)
+
+
+def judge(reply: Reply | ReplyV4, basis: Basis, catalog: Catalog) -> Replied:
     """The guards, in order; `Refused` with the first one the reply breaks."""
     text = shown_text(reply.text, MAX_REPLY_CHARS)
     if not text:
         raise Refused("empty")
+    if getattr(reply, "confirms", None) is not None:
+        return _offer(reply, text, basis)
     if reply.asks == NO_QUESTION:
         if asks_a_question(text):
             raise Refused("question_when_none")
@@ -153,7 +225,9 @@ class ReplyStreamer:
     the text up to the last of them, as the stored reply would show it. A sentence
     that is refused is never sent, and nothing after it. The last sentence has nothing
     after it to say it is whole: `finish` sends the stored text, which the whole reply
-    was judged to be."""
+    was judged to be. An offer (T235) streams only its lead-in, under the same guards
+    and the lead-in's own; `finish` then sends the stored text, which ends with the
+    line code wrote: that line is always the last thing the owner sees arrive."""
 
     def __init__(self, sink: PartialSink, basis: Basis) -> None:
         self._sink = sink
@@ -179,17 +253,26 @@ class ReplyStreamer:
         if not isinstance(found, dict) or not isinstance(found.get("text"), str):
             return
         asks = found.get("asks")
+        confirms = found.get("confirms")
         whole = _whole(self._raw)
         if not isinstance(asks, str) or (list(found)[-1] == "asks" and not whole):
             return  # `asks` is not complete: nothing can be judged yet
         if asks != NO_QUESTION and asks not in self._basis.candidates:
             self._stopped = True
             return
+        if confirms is not None and confirms != self._basis.confirm_alias:
+            self._stopped = True  # an offer code did not list: `judge` refuses it
+            return
         text = cast(str, found["text"])
         if len(text) < self._seen + max(1, self._seen // 20) and not whole:
             return
         self._seen = len(text)
         plain = _MARKUP.sub("", text)
+        if confirms is not None and (
+            asks != NO_QUESTION or lead_in_problem(plain, self._basis, whole=whole)
+        ):
+            self._stopped = True  # more than a lead-in: `judge` refuses it
+            return
         if self._monotone_stop(asks, plain):
             self._stopped = True
             return
@@ -265,9 +348,9 @@ async def reply(
     the reply as `ReplyStreamer` releases it, and then exactly the stored text."""
     if sink is None:
         response = await port.complete(request)
-        return judge(cast(Reply, response.parsed), basis, catalog)
+        return judge(cast(Reply | ReplyV4, response.parsed), basis, catalog)
     streamer = ReplyStreamer(sink, basis)
     response = await port.stream(request, streamer.on_text)
-    accepted = judge(cast(Reply, response.parsed), basis, catalog)
+    accepted = judge(cast(Reply | ReplyV4, response.parsed), basis, catalog)
     await streamer.finish(accepted.text)
     return accepted

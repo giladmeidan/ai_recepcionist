@@ -26,7 +26,7 @@ leaves `location.email` in `passed` and writes no Brain row and no none, "תוד
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
 left exactly its two `llm_calls` rows under `interview-extract-v8` and
-`interview-reply-v3`.
+`interview-reply-v4`.
 
 IF A CHECK FAILS AFTER THE CALLS, THE CASSETTE STAYS (`RecordTransport` writes it after
 every answer): fix the check, empty `PENDING_RECORDING`, and the replay runs the checks
@@ -111,10 +111,12 @@ TURNS: dict[str, tuple[str, ...]] = {
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change. T234 step 2 bumped both prompts (extract v8, reply v2), so T233's recording no
 # longer matches a request and was removed; step 5 added the decline turn and recorded
-# it again (`make record-interview-v2`, the orchestrator's go).
-PENDING_RECORDING: frozenset[str] = frozenset()
+# it again (`make record-interview-v2`, the orchestrator's go). T235 step 2 bumped the
+# reply to v4 (the offer rule, `confirms`), so that recording no longer matches a
+# request and was removed; the orchestrator records it again (step 7) and empties this.
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v8", "interview-reply-v3"]
+TWO_CALLS = ["interview-extract-v8", "interview-reply-v4"]
 
 
 def cassette(name: str) -> Path:
@@ -301,6 +303,7 @@ def reply(asks: str, text: str) -> httpx2.Response:
     body: dict[str, Any] = {
         "asks": asks,
         "acknowledges": [],
+        "confirms": None,
         "panel": None,
         "text": text,
     }

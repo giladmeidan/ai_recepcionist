@@ -2,7 +2,7 @@
 # The 55 cases of `interview.he.yaml`, copied below WITHOUT a change (that file and its baseline stay
 # as they are until V6), then the V1 cases of the setup agent v2 design, section 11.4 ("remembers and
 # answers": the window, the open items, answers from the Brain, a reply with no question). They play
-# on `interview-extract-v8` + `interview-reply-v3` (T234; V1 ran them on v7 + reply-v1); the marks are `interview.v2.thresholds.json`
+# on `interview-extract-v8` + `interview-reply-v4` (T234; V1 ran them on v7 + reply-v1); the marks are `interview.v2.thresholds.json`
 # (v1's) and the baseline `interview.v2.baseline.json` (written only by a run that meets them).
 #
 # What is different from the v1 reading of this file's header, for every case:

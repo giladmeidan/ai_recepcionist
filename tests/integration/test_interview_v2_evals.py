@@ -41,6 +41,7 @@ def reply(text: str, asks: str = "none") -> ScriptItem:
     body: dict[str, Any] = {
         "asks": asks,
         "acknowledges": [],
+        "confirms": None,
         "panel": None,
         "text": text,
     }
@@ -260,7 +261,7 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
     assert sorted({f.name for f in result.findings}) == sorted(findings)
     assert [r.prompt_version for r in port.requests] == [
         "interview-extract-v8",
-        "interview-reply-v3",
+        "interview-reply-v4",
     ]
     extract, ask = (str(r.messages[0].content) for r in port.requests)
     if case_id == "thanks-no-question":
@@ -440,10 +441,10 @@ def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "thanks-no-question" in out and "3/3" in out
-    assert "interview-extract-v8+interview-reply-v3" in out
+    assert "interview-extract-v8+interview-reply-v4" in out
     (results,) = (tmp_path / "out").glob("interview-*.json")
     data = json.loads(results.read_text(encoding="utf-8"))
-    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v3"
+    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v4"
     assert not (tmp_path / "interview.v2.baseline.json").exists()
 
 

@@ -2251,7 +2251,13 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
 
 V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": []})
 V2_REPLY = json.dumps(
-    {"asks": "none", "acknowledges": [], "panel": None, "text": "בסדר גמור, ממשיכים."},
+    {
+        "asks": "none",
+        "acknowledges": [],
+        "confirms": None,
+        "panel": None,
+        "text": "בסדר גמור, ממשיכים.",
+    },
     ensure_ascii=False,
 )
 
