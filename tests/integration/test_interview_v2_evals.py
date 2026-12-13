@@ -327,7 +327,9 @@ FRIDAY_LATER = aside_extraction("hours.friday", "עוד לא החלטנו", "lat
         (
             "hedge-is-not-a-set-aside",
             [
-                aside_extraction("services.prices", "נראה לי 500, אבדוק", "later"),
+                aside_extraction(
+                    "services.prices", "זה נראה לי בערך 500, אבל אבדוק", "later"
+                ),
                 reply("בסדר. מה משך הפן?", "services.durations"),
             ],
             "fail",

@@ -112,7 +112,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 # change. T234 step 2 bumped both prompts (extract v8, reply v2), so T233's recording no
 # longer matches a request and was removed; step 5 added the decline turn and recorded
 # it again (`make record-interview-v2`, the orchestrator's go).
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TWO_CALLS = ["interview-extract-v8", "interview-reply-v2"]
 

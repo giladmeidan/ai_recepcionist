@@ -310,6 +310,8 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     extract_one = extract(window=context.extract_window(full, CATALOG))
     reply_one = reply(window=big, open_items="ת" * 1500, recorded="ר" * 1500)
     assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.0178")
-    # T234: the reply rules grew by the set-aside words (0.01113 at Haiku's prices); the
-    # turn's two calls are 0.01778 + 0.01113 = 0.02891, still "about 0.029" (runbook)
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.0112")
+    # T234: the reply rules grew by the set-aside words and by the first evals' fixes
+    # (0.011262 at Haiku's prices, was 0.0111); the turn's two calls are 0.01778 +
+    # 0.01126 = 0.02904, still "about 0.029" (runbook), and the 50 KB Brain's 0.0414
+    # becomes 0.0415: the runbook says "about 0.042"
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01127")

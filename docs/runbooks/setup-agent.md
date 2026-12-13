@@ -119,7 +119,7 @@ A second setup agent, behind a flag, that remembers the last turns and answers y
   4. `תודה` : a short reply with no question.
   5. `את המייל אני לא רוצה לתת, תדלגו` : the agent answers that it skipped the email and asks something else; two answers later the email has not been asked, and "מוח עסקי" shows no email and no "אין מייל".
 - **When a reply is refused.** A reply that claims a recording with no row, a claim that names another entry than the ones recorded this turn ("הגדרתי את החלקה" when only the cut was recorded), a number that is not in the Brain, your message or a row, a link nobody gave, or two questions is never shown. The turn still ends: you see the catalog's hint for the next question (the same line v1 shows when it falls back), and what was recorded stays listed with its undo.
-- **Cost:** a turn is one extract call and one reply call (no loop); a bare "כן" or "לא" when nothing was asked makes no extract call, and a finished chapter makes no reply call. The same `SETUP_DAILY_CAP_USD` holds, v1 and v2 calls counted together, checked once at the start of each turn. The worst-case overshoot is the cap plus one turn: about 0.029 USD (empty Brain) to 0.041 USD (Brain of 50 KB) at Haiku's prices; calls the SDK retries after a dropped connection write no row and are not counted (T080 in `tasks/BEFORE_PILOT.md`).
+- **Cost:** a turn is one extract call and one reply call (no loop); a bare "כן" or "לא" when nothing was asked makes no extract call, and a finished chapter makes no reply call. The same `SETUP_DAILY_CAP_USD` holds, v1 and v2 calls counted together, checked once at the start of each turn. The worst-case overshoot is the cap plus one turn: about 0.029 USD (empty Brain) to 0.042 USD (Brain of 50 KB; T234: the reply prompt grew, 0.0289 and 0.0414 became 0.0290 and 0.0415) at Haiku's prices; calls the SDK retries after a dropped connection write no row and are not counted (T080 in `tasks/BEFORE_PILOT.md`).
 - **Check it:** `make eval EVAL_ARGS="--set interview --agent v2"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
 
 ## The daily spend cap (T230)
@@ -133,7 +133,7 @@ call and ends the usual way, failed, and the chat shows "הגענו למכסת �
 - **Change it:** set `SETUP_DAILY_CAP_USD` in the API's `.env` (0 to 100; 0 refuses every turn, which is how to see the screen) and
   restart `make start`. The window is rolling: spend older than 24 hours stops counting by itself.
 - **The bound:** the check is made once per turn, and turns of a business run one at a time, so a business can pass the cap by at most
-  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger; with `SETUP_AGENT_V2` on, a turn is still one extract and one reply call and the figures are 0.029 and 0.041, see "The v2 agent" below). The
+  one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger; with `SETUP_AGENT_V2` on, a turn is still one extract and one reply call and the figures are 0.029 and 0.042, see "The v2 agent" below). The
   real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
 - It is separate from `WHATSAPP_DAILY_CAP_USD`, the process budget `LLM_RUN_BUDGET_USD` and the account's own limit.
 
