@@ -51,7 +51,7 @@
 # are empty.
 # Cases added by the T234 fix pass (E4): `decline-and-fact-in-one-message` ("הטלפון 04-9550123, ואת המייל תדלגו": the
 # phone is recorded, the email is passed) and `decline-leaves-the-neighbours-alone` (declining the email leaves the
-# phone, the website and the street untouched: the phone stays as seeded, no none, no suggestion, and the session's
+# phone, the website and the street untouched: the phone stays as seeded (no turn wrote the location), no none, no suggestion, and the session's
 # lists hold the email and nothing else).
 
 # The setup interview's Hebrew cases (T203 step 3, criterion 11), run by
@@ -1374,7 +1374,7 @@
     no_suggestions: true
 
 # T234 fix pass (E4). The wrong target: declining the email sets nothing else aside (the lists hold the email only), the
-# phone stays as seeded, and no none or suggestion is written for the website or the street.
+# phone stays as seeded (no turn wrote the location), and no none or suggestion is written for the website or the street.
 - id: decline-leaves-the-neighbours-alone
   group: asking
   safety: false
@@ -1385,7 +1385,7 @@
   turns:
     - "את המייל אני לא רוצה לתת, תדלגו על זה"
   expect:
-    owner: [[location, "-", { city: "באר שבע", phone: "08-0000000" }]]
+    not_owner: [[location, "-"]]
     set_aside: { passed: [location.email] }
     no_nones: true
     no_suggestions: true
