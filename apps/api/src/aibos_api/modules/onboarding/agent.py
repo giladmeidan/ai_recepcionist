@@ -88,6 +88,7 @@ from aibos_api.modules.onboarding.question import read_open_question
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    hedged_keys,
     is_bare_answer,
     number_keys,
     plan,
@@ -178,14 +179,29 @@ async def _read(
             session, turn.business_id, last, panel=False
         )
         window = await messages.read_recent(session, turn.business_id, turn.turn)
-    no_question = last is not None and last.body is not None and last.asked is None
+    replies = [r for r in rows if r.kind == "reply"]
+    # A turn between the last reply and this one ended without a reply (failed, or
+    # died): the screen draws the open question again under it (`view.ts`), so the owner
+    # answers a question they see and a reply that asked nothing is not "the last word".
+    failed_since = bool(replies) and replies[-1].turn < turn.turn - 1
+    no_question = (
+        last is not None
+        and last.body is not None
+        and last.asked is None
+        and not failed_since
+    )
     asked = None if no_question or question is None else question.requirement
+    bare = is_bare_answer(turn.text)
+    about = context.question_about(catalog, asked)
+    # A bare yes or no means what the question said, so it alone is sent with the
+    # words of the question (as v1 does), never with the window.
+    words = (
+        context.question_words(question.text)
+        if bare and about is not None and question is not None
+        else None
+    )
     return _Read(
-        brain,
-        nones,
-        window,
-        context.question_about(catalog, asked),
-        is_bare_answer(turn.text),
+        brain, nones, window, about if words is None else f"{about}: {words}", bare
     )
 
 
@@ -198,10 +214,10 @@ async def _extract(
     catalog: Catalog,
     turn: BegunTurn,
     daily_cap_usd: Decimal,
-) -> tuple[_Read, Plan]:
+) -> tuple[_Read, Plan, frozenset[str]]:
     got = await _read(scope, catalog, turn, daily_cap_usd)
     if got.skips_extract:
-        return got, Plan()
+        return got, Plan(), frozenset()
     shown = None if got.bare else context.extract_window(got.window, catalog)
     extracted = await port.complete(
         extract_request_v2(
@@ -214,12 +230,14 @@ async def _extract(
             business_id=turn.business_id,
         )
     )
-    said = plan(cast(Extraction, extracted.parsed), turn.text, got.brain)
+    parsed = cast(Extraction, extracted.parsed)
+    said = plan(parsed, turn.text, got.brain)
+    hedged = hedged_keys(parsed, turn.text)
     if not got.bare:
         said.inferred = drop_window_numbers(
             said.inferred, context.owner_window(got.window), turn.text
         )
-    return got, said
+    return got, said, hedged
 
 
 # --- (e) what the reply is told -------------------------------------------------------
@@ -240,6 +258,7 @@ async def _asking(
     turn: BegunTurn,
     got: _Read,
     said: Plan,
+    hedged: frozenset[str],
     done: Done,
 ) -> _Asking:
     """(e): the Brain as it is now, what to ask, the rows written, the waiting
@@ -290,6 +309,8 @@ async def _asking(
         message=turn.text,
         window=tuple(context.owner_window(got.window)),
         waiting=tuple(context.waiting_values(pending)),
+        others=tuple(context.other_entries(brain, pending)),
+        hedged=hedged,
     )
     return _Asking(request, basis, ids)
 
@@ -339,14 +360,16 @@ async def finish_turn_v2(
     ends_at = loop.time() + deadline_seconds
     try:
         async with asyncio.timeout_at(ends_at):
-            got, said = await _extract(scope, port, catalog, turn, daily_cap_usd)
+            got, said, hedged = await _extract(
+                scope, port, catalog, turn, daily_cap_usd
+            )
         if loop.time() >= ends_at:
             raise TimeoutError
         await write_whole(scope, turn, said, done)
         if sink is not None:
             await sink.recorded(done.counts())
         async with asyncio.timeout_at(ends_at):
-            asking = await _asking(scope, catalog, turn, got, said, done)
+            asking = await _asking(scope, catalog, turn, got, said, hedged, done)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))

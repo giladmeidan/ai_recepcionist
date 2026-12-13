@@ -285,6 +285,54 @@ def test_a_recorded_row_shows_its_values_and_what_they_were() -> None:
     assert "6f7d0c1e" not in block
 
 
+def test_the_rows_carry_the_words_of_their_entries_and_the_others_are_named() -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from aibos_api.modules.brain.models import Brain
+
+    rows = context.grounding_rows(
+        [
+            RecordedRow("r1", "said", "service", after={"name": "החלקה"}),
+            RecordedRow("r2", "said", "hours", after={"weekday": 4}),
+            RecordedRow("r3", "said", "location", none=True, field="website"),
+        ]
+    )
+    assert rows[0].words == frozenset({"החלקה"})
+    assert rows[1].words == frozenset({"חמישי"})
+    assert rows[2].words == frozenset()
+    brain = cast(
+        Brain,
+        SimpleNamespace(
+            services=[SimpleNamespace(name="פן"), SimpleNamespace(name="החלקה")],
+            employees=[SimpleNamespace(name="שרון")],
+        ),
+    )
+    pending = Pending(
+        (item("תספורת גברים"), PendingItem("policy", "ביטול", {}, "file", None, None)),
+        2,
+        (),
+    )
+    assert context.other_entries(brain, pending) == [
+        "פן",
+        "החלקה",
+        "שרון",
+        "תספורת גברים",
+        "ביטול",
+    ]
+    # the words reach the guard: another entry than the row's is refused
+    assert (
+        said.grounded("נרשם גם פן.", rows=rows[:1], brain="", message="", others=["פן"])
+        is not None
+    )
+    assert (
+        said.grounded(
+            "נרשם: החלקה.", rows=rows[:1], brain="", message="", others=["החלקה"]
+        )
+        is None
+    )
+
+
 def test_a_turn_with_no_row_says_nothing_was_written() -> None:
     block = context.recorded_block([], hedged=0, refused=0, waiting=0)
     assert block.startswith("no row was written this turn.")

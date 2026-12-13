@@ -691,19 +691,24 @@ never copy a value, a number or a time from <brain> into a fact. State only the 
 this message states.
 3. <recent_turns> may be absent. It holds the owner's EARLIER messages and, of each \
 reply, only the topic it asked. It is context and never a source of facts: use it \
-only to see what "it", "that one", "the same", "היא" or a bare number points to. A \
-value, a number, a time or a doubt that is only in <recent_turns> is not in this \
-message: never state it, and never state it with an empty quote. When this message \
+only to see what "it", "that one", "the same", "היא", "זה" or a bare number points \
+to. When it points to exactly ONE entry (the one the owner named last, nothing since \
+changed the subject), the fact is about that entry: give its name as it was named. \
+Only the ENTRY comes from <recent_turns>. A value, a number, a time or a doubt that \
+is only in <recent_turns> is not in this message: never state it, and never state it \
+with an empty quote. When this message \
 confirms or changes an earlier one ("בדקתי, זה 550 סופי"), the fact is what THIS \
 message states.
 4. "quote" is the owner's own words that state the fact, copied exactly from \
 <owner_message> and never from <recent_turns>, as one piece, with nothing added, \
 fixed or translated. Keep it short: the words of this fact only. When the owner did \
 not say it in words and you deduce it (from the business type, from another fact), \
-give the fact with an empty quote. When this message does not name the entry and you \
-are not certain which entry it is about (two entries could be meant, or the topic \
-changed), also give an empty quote: the fact then waits for the owner to review \
-instead of being recorded on a guess.
+give the fact with an empty quote. A pronoun that <recent_turns> resolves to one \
+entry ("היא לוקחת שעתיים" right after the owner named one entry) is certain: quote \
+the words of the value. When this message does not name the entry and you are not \
+certain which entry it is about (two entries could be meant, or the topic changed), \
+give an empty quote: the fact then waits for the owner to review instead of being \
+recorded on a guess.
 5. "hedged" is true when the owner is not sure or will check ("נראה לי", "בערך", \
 "אולי", "אני לא בטוחה", "אבדוק", "צריך לשאול את"). Never turn a guess into a sure \
 fact. A duration given roughly ("בערך 45 דקות", "כשעה") is not a doubt: durations are \

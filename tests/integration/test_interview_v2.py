@@ -140,6 +140,13 @@ SUNDAY = fact(
     opens_at="9",
     closes_at="19",
 )
+MONDAY = fact(
+    "hours",
+    "שני פתוחים 9–19",
+    weekday="monday",
+    opens_at="9",
+    closes_at="19",
+)
 
 
 class V2Rig(Rig):
@@ -397,6 +404,96 @@ async def test_a_claim_of_a_row_the_turn_did_not_write_is_refused_and_the_answer
     assert view["turns"][0]["reply"] is None
 
 
+# --- what the guard is given by the turn (T233 fix pass, review Q1) -------------------
+#
+# `agent._asking` hands the guard four things the pure tests only pass by hand: the
+# owner's messages of the window (a link the owner gave), the waiting suggestions'
+# values (a number a sentence naming its source may say), the names of the other
+# entries and the numbers of the facts dropped as unsure. Each test below fails with
+# that one argument emptied, which is the refactor the review feared.
+
+
+async def test_a_waiting_value_may_be_said_with_its_source_word(rig: V2Rig) -> None:
+    waiting = Suggestion(
+        kind="service",  # type: ignore[arg-type]
+        fields={"name": "פן", "price_kind": "fixed", "price_amount": "130"},
+        source="website",  # type: ignore[arg-type]
+        source_name="dana-salon.example",
+        quote="פן 130 ש״ח",
+    )
+    async with scope(rig.sessions, rig.salon.user.id) as session:
+        await suggest(session, rig.salon.id, [waiting])
+    turn = await rig.turn(
+        "שלום",
+        extracted(),
+        replied(f"באתר כתוב שפן עולה 130 ₪. {QUESTIONS[0]}"),
+    )
+    assert (turn.fallback, turn.reply) == (
+        None,
+        f"באתר כתוב שפן עולה 130 ₪. {QUESTIONS[0]}",
+    )
+    # the same number with no source word is refused (the guard still judges it)
+    refused = await rig.turn(
+        "ועוד משהו", extracted(), replied(f"פן עולה 130 ₪. {QUESTIONS[1]}")
+    )
+    assert (refused.fallback, refused.reply) == ("ungrounded", None)
+
+
+async def test_a_link_the_owner_gave_at_turn_1_may_be_said_back_at_turn_2(
+    rig: V2Rig,
+) -> None:
+    await rig.turn("האתר שלנו salon-dana.co.il", extracted(), replied(QUESTIONS[0]))
+    turn = await rig.turn(
+        "תודה",
+        extracted(),
+        says("בשמחה, האתר שלכם הוא salon-dana.co.il."),
+    )
+    assert (turn.fallback, turn.reply) == (
+        None,
+        "בשמחה, האתר שלכם הוא salon-dana.co.il.",
+    )
+    nobody = await rig.turn("ועוד", extracted(), says("אפשר גם ב-other-salon.co.il."))
+    assert (nobody.fallback, nobody.reply) == ("link_not_given", None)
+
+
+async def test_a_claim_naming_a_known_entry_the_turn_did_not_write_is_refused(
+    rig: V2Rig,
+) -> None:
+    await rig.turn(PRICE, extracted([PRICE_FACT]), replied(QUESTIONS[0]))
+    turn = await rig.turn(
+        "ביום ראשון פתוחים 9–19",
+        extracted([SUNDAY]),
+        replied(f"נרשמו השעות. נרשם גם תספורת נשים. {QUESTIONS[1]}"),
+    )
+    assert (turn.fallback, turn.reply) == ("ungrounded", None)
+    assert len(turn.changes) == 1  # the answer stays recorded
+    ok = await rig.turn(
+        "ביום שני פתוחים 9–19",
+        extracted([MONDAY]),
+        replied(f"נרשמו השעות של יום שני. {QUESTIONS[2]}"),
+    )
+    assert ok.fallback is None
+
+
+async def test_the_number_of_an_unsure_fact_of_this_message_is_never_said_as_known(
+    rig: V2Rig,
+) -> None:
+    unsure = fact(
+        "service",
+        "פן נראה לי 90",
+        name="פן",
+        price_kind="fixed",
+        price_amount="90",
+    )
+    turn = await rig.turn(
+        "פן נראה לי 90, אבדוק",
+        extracted([unsure]),
+        replied(f"רשום אצלי שפן עולה 90. {QUESTIONS[0]}"),
+    )
+    assert (turn.fallback, turn.reply) == ("ungrounded", None)
+    assert rig.nothing_written()
+
+
 async def test_a_reply_refused_after_streaming_is_replaced_by_the_fallback_on_done(
     rig: V2Rig,
 ) -> None:
@@ -581,11 +678,37 @@ async def test_a_bare_yes_is_read_against_the_last_question_only(rig: V2Rig) -> 
     await rig.turn("כן", extracted(), replied(QUESTIONS[1]))
     request = extract_requests(rig)[1]
     body = text_of(request)
+    # The question's topic and its own words (a yes to "אין לכם חניה, נכון?" means
+    # nothing without them; v1 sends them too) ...
     assert "<last_question>\n(a question about " in body
-    # Never the window, and never the agent's own words.
+    assert f"): {QUESTIONS[0]}\n" in body
+    # ... never the window, and no other agent wording.
     assert "<recent_turns>" not in body
-    assert "דנה" not in body and QUESTIONS[0] not in body
+    assert "דנה" not in body
     assert "<system_note>" not in text_of(reply_requests(rig)[1])
+
+
+async def test_a_link_in_the_question_of_a_bare_yes_is_masked(rig: V2Rig) -> None:
+    given = "דנה, האתר שלכם salon.co.il?"
+    await rig.turn("האתר שלנו salon.co.il", extracted(), replied(given))
+    await rig.turn("כן", extracted(), replied(QUESTIONS[1]))
+    assert "salon.co.il" not in text_of(extract_requests(rig)[1])
+
+
+async def test_a_bare_yes_after_a_no_question_reply_and_a_failed_turn_is_read(
+    rig: V2Rig,
+) -> None:
+    """Review R2: the screen draws the standing question again under a failed turn, so
+    the owner who types "כן" answers a question they see: it is extracted against it."""
+    await rig.turn("תודה", extracted(), says("בשמחה."))
+    failed = await rig.turn("עוד משהו", ProviderOverloaded("down"))
+    assert failed.state == "failed"
+    seen = len(rig.model.requests)
+    await rig.turn("כן", extracted(), replied(QUESTIONS[0]))
+    new = rig.model.requests[seen:]
+    assert [r.purpose for r in new] == ["interview_extract", "interview_ask"]
+    assert "(a question about " in text_of(new[0])
+    assert "<system_note>" not in text_of(new[1])
 
 
 async def test_an_answer_that_is_more_than_a_yes_is_an_ordinary_message(

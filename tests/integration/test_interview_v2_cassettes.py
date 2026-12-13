@@ -210,10 +210,7 @@ async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
     # Every stored reply is true by the rows, never by its own list of what it recorded.
     async with salon.scope() as session:
         v2_rows = await IE.read_v2_rows(session, salon.business, turns)
-    befores, brain_text, waiting = v2_rows
-    after = IE.After(
-        turns, frozenset(), "discovery", False, 0, (), befores, brain_text, waiting
-    )
+    after = IE.After(turns, frozenset(), "discovery", False, 0, (), *v2_rows)
     assert IE.always_check_v2(after) == []
     # Two calls a turn, under the v2 versions.
     assert (

@@ -1415,7 +1415,10 @@ def main(
     parser.add_argument("--compare", nargs="+", metavar="FILE")
     parser.add_argument("--runs", type=int)
     parser.add_argument("--subset")
-    parser.add_argument("--export", action="store_true")
+    # `--export` alone writes the blind transcripts where the conversation set always
+    # did (`tasks/evidence/T229/`); `--export DIR` writes them in DIR (T233 fix pass: a
+    # row that runs the set again must not write among another task's ratings).
+    parser.add_argument("--export", nargs="?", const="", default=None, metavar="DIR")
     # T233: the setup agent's path (`--set interview` and `--set conversation` only).
     parser.add_argument("--agent", choices=("v1", "v2"), default="v1")
     args = parser.parse_args(argv)
@@ -1690,7 +1693,11 @@ def _conversation(
         results_dir=results_dir,
         cases_path=cases_path,
         baseline_path=baseline_path,
-        export_dir=(export_dir or conversation_evals.EXPORT_DIR)
+        export_dir=(
+            Path(options.export_dir)
+            if options.export_dir
+            else (export_dir or conversation_evals.EXPORT_DIR)
+        )
         if options.export
         else None,
         agent=options.agent,

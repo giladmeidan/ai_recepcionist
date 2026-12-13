@@ -246,6 +246,178 @@ def test_a_claims_numbers_include_a_changes_before_and_no_other() -> None:
     assert check("פן עלה מ-80 ל-95, נרשם.", [row], brain="") is not None
 
 
+# --- other verbs of the same claim (T233 fix pass, security review) -----------------
+
+OTHER_CLAIMS = [
+    "הזנתי את פן.",
+    "הגדרתי את המחיר.",
+    "קבעתי את שעות הפתיחה.",
+    "הוגדר מחיר לפן.",
+    "נקבע מחיר לפן.",
+    "פן מעודכן במערכת.",
+    "הוזנו השעות.",
+    "השעות מעודכנות.",
+]
+
+
+@pytest.mark.parametrize("claim", OTHER_CLAIMS)
+def test_other_verbs_of_a_record_claim_need_a_row_too(claim: str) -> None:
+    refused = check(claim, brain="")
+    assert refused is not None and refused.code == "ungrounded"
+    assert check(claim, [said_row(name="פן")], brain="") is None
+    # v1's guard is untouched: these words were never in its lists
+    assert not said.claims_a_record(claim)
+
+
+def test_a_negated_other_verb_claims_nothing() -> None:
+    assert check("לא הזנתי את המחיר, כי כתבתם בערך.", brain="") is None
+    assert check("עוד לא הוגדר מחיר לפן.", brain="") is None
+
+
+# --- which entry a claim names (T233 fix pass, review findings Q2 and eval 2) --------
+
+
+def service_row(name: str, price: str, alias: str = "r1") -> Row:
+    return row_of(alias, "said", service(name, price), named=True)
+
+
+def day_row(weekday: int, alias: str = "r1") -> Row:
+    after = {"weekday": weekday, "opens_at": "09:00", "closes_at": "17:00"}
+    return row_of(alias, "said", after, named=True)
+
+
+OTHERS = ("פן", "החלקה", "שרון", "תספורת נשים")
+
+
+def with_others(text: str, rows: list[Row], **kw: object) -> Refusal | None:
+    return grounded(text, rows=rows, brain="", message="", others=OTHERS, **kw)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "נרשם גם פן.",
+        "נרשם גם שרון כעובדת.",
+        "הוספתי את החלקה לרשימה.",
+        "נשמר המחיר החדש להחלקה.",
+        "נרשם: תספורת נשים.",
+    ],
+)
+def test_a_claim_naming_another_entry_than_the_rows_is_refused(claim: str) -> None:
+    refused = with_others(claim, [service_row("צבע", "250")])
+    assert refused is not None and refused.code == "ungrounded"
+    assert "not recorded" in refused.why
+
+
+def test_a_claim_naming_another_day_is_refused() -> None:
+    thursday = [day_row(4)]
+    for claim in ("נרשמו גם שעות שבת.", "נרשם גם יום שני.", "שישי פתוח, נרשם."):
+        refused = with_others(claim, thursday)
+        assert refused is not None and refused.code == "ungrounded", claim
+    assert with_others("נרשמו שעות חמישי.", thursday) is None
+    assert with_others("חמישי עד 17:00, נרשם.", thursday) is None
+    assert with_others("שבת סגור, נרשם.", [day_row(6)]) is None
+    both = [day_row(4, "r1"), day_row(5, "r2")]
+    assert with_others("נרשמו חמישי ושישי.", both) is None
+
+
+def test_a_claim_naming_its_own_entry_or_none_passes() -> None:
+    row = [service_row("פן", "90")]
+    assert with_others("נרשם: פן 90 ₪.", row) is None
+    assert with_others("נרשם גם לפן.", row) is None  # a prefix of the word
+    assert with_others("נרשם.", row) is None
+    assert with_others("הכל נרשם, תודה.", row) is None
+    # a name nobody knows is not found: the residual, pinned
+    assert with_others("נרשם גם דנה.", row) is None
+    # the entry whose words contain a shorter entry's: its own, not another
+    assert (
+        with_others("נרשם: תספורת נשים 120.", [service_row("תספורת נשים", "120")])
+        is None
+    )
+    assert (
+        grounded(
+            "נרשם: תספורת נשים 120.",
+            rows=[service_row("תספורת נשים", "120")],
+            brain="",
+            message="",
+            others=("תספורת", "תספורת נשים"),
+        )
+        is None
+    )
+
+
+def test_only_the_claiming_clause_is_read_for_names() -> None:
+    row = [service_row("פן", "90")]
+    assert with_others("נרשם: פן 90, והחלקה עדיין בלי מחיר.", row) is None
+    assert with_others("נרשם פן 90 וגם החלקה.", row) is not None
+
+
+def test_a_row_with_no_words_judges_no_name() -> None:
+    assert with_others("נרשם גם פן.", [said_row(name="צבע")]) is None
+
+
+def test_a_none_row_has_no_name_and_names_nothing() -> None:
+    none = row_of("r1", "said", None, named=True)
+    assert with_others("נרשם: אין אתר.", [none]) is None
+    assert with_others("נרשם גם פן.", [none]) is not None
+
+
+# --- a number the owner was unsure of is not a recorded or a known one --------------
+
+
+def test_the_number_of_a_fact_dropped_as_hedged_is_not_on_the_allow_list() -> None:
+    message = "פן נראה לי 90, אבדוק"
+    assert (
+        grounded("רשום אצלי שפן עולה 90.", rows=[], brain="", message=message) is None
+    )
+    refused = grounded(
+        "רשום אצלי שפן עולה 90.",
+        rows=[],
+        brain="",
+        message=message,
+        hedged=frozenset({"n:90"}),
+    )
+    assert refused is not None and refused.code == "ungrounded"
+    # a number the Brain holds is still the Brain's, hedged or not
+    assert (
+        grounded(
+            "רשום אצלי שפן עולה 90.",
+            rows=[],
+            brain="service: פן 90",
+            message=message,
+            hedged=frozenset({"n:90"}),
+        )
+        is None
+    )
+    # an earlier turn's hedge was never on the list
+    assert (
+        grounded("פן עולה 90.", rows=[], brain="", message="שלום", window=(message,))
+        is not None
+    )
+
+
+def test_hedged_keys_reads_the_facts_plan_drops() -> None:
+    from aibos_api.modules.onboarding.prompts import Extraction, FactOut, FieldValue
+
+    def fact(quote: str, hedged: bool = False) -> FactOut:
+        return FactOut(
+            kind="service",
+            fields=[
+                FieldValue(name="name", value="פן"),
+                FieldValue(name="price_amount", value="90"),
+            ],
+            quote=quote,
+            hedged=hedged,
+        )
+
+    unsure = Extraction(facts=[fact("פן נראה לי 90")], nones=[])
+    assert said.hedged_keys(unsure, "פן נראה לי 90") == {"n:90"}
+    flagged = Extraction(facts=[fact("פן 90", hedged=True)], nones=[])
+    assert said.hedged_keys(flagged, "פן 90") == {"n:90"}
+    sure = Extraction(facts=[fact("פן 90")], nones=[])
+    assert said.hedged_keys(sure, "פן 90") == frozenset()
+
+
 # --- the drafts of §14, with their rows --------------------------------------------
 
 

@@ -21,12 +21,14 @@ agent's wording may echo a page's quote, and a fact is read from the owner's own
 only. No requirement id or vertical word is written here: the catalog gives each topic.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from aibos_api.modules.brain.catalog import Catalog
+from aibos_api.modules.brain.models import Brain
 from aibos_api.modules.onboarding.prompts import WEEKDAYS, escape
 from aibos_api.modules.onboarding.said import Row, RowClass, mask_links, row_of
 from aibos_api.modules.proposals.reads import Pending, PendingItem
@@ -37,6 +39,7 @@ OWNER_CLIP = 600
 REPLY_CLIP = 400
 CLIP_MARK = " […]"
 ITEM_CLIP = 120
+QUESTION_CLIP = 200
 OPEN_ITEMS_CHARS = 1500
 RECORDED_ROWS = 20
 RECORDED_VALUE_CLIP = 120
@@ -132,6 +135,19 @@ def question_about(catalog: Catalog, requirement_id: str | None) -> str | None:
         return None
     topic = _topic(catalog, requirement_id)
     return f"(a question about {escape(topic) if topic else 'an earlier topic'})"
+
+
+def question_words(text: str | None) -> str | None:
+    """The sentence of the agent's last reply that asks: what a bare yes or no answers,
+    and the only agent wording an extract call ever holds (a yes to "אין לכם חניה,
+    נכון?" has no meaning without it; v1 sends the whole reply). One line, links
+    replaced, at most `QUESTION_CLIP` characters. None when the reply has no text."""
+    if not text:
+        return None
+    flat = _flat(mask_links(text, LINK_MARK))
+    sentences = re.split(r"(?<=[.!?؟])\s+", flat)
+    asking = [one for one in sentences if "?" in one or "؟" in one]
+    return clip(asking[-1] if asking else sentences[-1], QUESTION_CLIP)
 
 
 def _owner_line(exchange: Exchange) -> str:
@@ -300,7 +316,21 @@ class RecordedRow:
 def grounding_rows(rows: Sequence[RecordedRow]) -> list[Row]:
     """The rows as `said.grounded` takes them: each with the numbers of its values and
     of its `before`."""
-    return [row_of(r.alias, r.cls, None if r.none else r.after, r.before) for r in rows]
+    return [
+        row_of(r.alias, r.cls, None if r.none else r.after, r.before, named=True)
+        for r in rows
+    ]
+
+
+def other_entries(brain: Brain, pending: Pending) -> list[str]:
+    """The names of the entries that exist besides this turn's rows, for `said.grounded`
+    (`others`): the services and the employees of the Brain and the keys of the
+    suggestions that wait. Policies, questions and the place have no name a reply says,
+    so a claim about them is judged by its rows and numbers only."""
+    names = [s.name for s in brain.services] + [e.name for e in brain.employees]
+    # a key no reply says (a weekday's or a topic's id) is never found in one
+    names += [i.key for i in pending.items if i.key]
+    return [n for n in dict.fromkeys(names) if n]
 
 
 def _value_text(value: Any) -> str:
@@ -392,8 +422,10 @@ __all__ = [
     "fit",
     "grounding_rows",
     "open_items",
+    "other_entries",
     "owner_window",
     "question_about",
+    "question_words",
     "recorded_block",
     "reply_window",
     "waiting_values",

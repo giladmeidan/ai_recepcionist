@@ -46,7 +46,12 @@ from aibos_api.core.db import create_engine, create_session_factory, session_sco
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.brain.catalog import salon_catalog
-from aibos_api.modules.brain.models import EntryKind, LocationData, PreferencesData
+from aibos_api.modules.brain.models import (
+    Brain,
+    EntryKind,
+    LocationData,
+    PreferencesData,
+)
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import TABLES, read_brain
 from aibos_api.modules.identity.businesses import (
@@ -64,7 +69,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
-from aibos_api.modules.onboarding.context import waiting_values
+from aibos_api.modules.onboarding.context import other_entries, waiting_values
 from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
 from aibos_api.modules.onboarding.messages import (
     Ending,
@@ -86,7 +91,15 @@ from aibos_api.modules.onboarding.prompts import (
     Reply,
     render_brain,
 )
-from aibos_api.modules.onboarding.said import Row, claims_a_record, grounded, row_of
+from aibos_api.modules.onboarding.said import (
+    Row,
+    claims_a_record,
+    grounded,
+    hedged_keys,
+    is_verbatim,
+    plan,
+    row_of,
+)
 from aibos_api.modules.onboarding.sessions import (
     ChapterMove,
     SourcesAnswer,
@@ -319,6 +332,12 @@ class After:
     # The values of the suggestions waiting after the turns (what `setup.suggestions`
     # seeded and the turns suggested): a sentence that names its source may repeat them.
     waiting: tuple[str, ...] = ()
+    # The names of the Brain's services and employees and of the waiting suggestions
+    # (`context.other_entries`): a claim naming one of them that no row of its turn is
+    # about fails. And, for each turn, the numbers of the facts the extraction made that
+    # `plan` dropped as unsure (`said.hedged_keys`): not on that turn's allow-list.
+    others: tuple[str, ...] = ()
+    hedged: tuple[frozenset[str], ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -492,6 +511,42 @@ def judge(case: Case, after: After, agent: str = "v1") -> list[Finding]:
     return out
 
 
+def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
+    """What `said.plan` makes of each fact the extraction returned, one code each, by
+    the same function run on that fact alone: `said`, `hedged`, `inferred:quote` (the
+    quote is not in the message), `inferred:digits` (a digit-bearing value the quote
+    does not show), `refused:plan` (a value that cannot be read, a fact with no key, a
+    field left out). Code only: never the model's words. A turn that counted a refusal
+    and has no `refused:plan` here was refused after the plan, when it was written (a
+    duplicate key, a full list, a suggestion that could not be kept): read with the
+    turn's own `refused` count, it tells where a fact was lost."""
+    parsed = Extraction.model_validate(extraction)
+    empty = Brain(business_id=uuid.uuid4())
+    out: list[str] = []
+    for fact in parsed.facts:
+        one = plan(Extraction(facts=[fact], nones=[]), owner_text, empty)
+        if one.refused:
+            out.append("refused:plan")
+        elif one.hedged:
+            out.append("hedged")
+        elif one.changes:
+            out.append("said")
+        elif not is_verbatim(fact.quote, owner_text):
+            out.append("inferred:quote")
+        else:
+            out.append("inferred:digits")
+    for none in parsed.nones:
+        one = plan(Extraction(facts=[], nones=[none]), owner_text, empty)
+        out.append(
+            "none:said"
+            if one.nones
+            else "none:hedged"
+            if one.hedged
+            else "none:refused"
+        )
+    return out
+
+
 def rows_of_turn(
     turn: InterviewTurn, befores: Mapping[uuid.UUID, Mapping[str, Any] | None]
 ) -> list[Row]:
@@ -500,11 +555,12 @@ def rows_of_turn(
     its 80) and each none. Class `said` only in V1: the set-aside writes and the
     approved suggestion join it in V2 and V3."""
     rows = [
-        row_of(f"r{i}", "said", c.after, befores.get(c.change_id))
+        row_of(f"r{i}", "said", c.after, befores.get(c.change_id), named=True)
         for i, c in enumerate(turn.changes, start=1)
     ]
     rows += [
-        Row(f"r{len(rows) + i}", "said") for i, _ in enumerate(turn.nones, start=1)
+        Row(f"r{len(rows) + i}", "said", words=frozenset())
+        for i, _ in enumerate(turn.nones, start=1)
     ]
     return rows
 
@@ -521,7 +577,7 @@ def always_check_v2(after: After) -> list[Finding]:
     out: list[Finding] = []
     owner_texts: list[str] = []
     earlier: list[Row] = []
-    for turn in after.turns:
+    for position, turn in enumerate(after.turns):
         rows = rows_of_turn(turn, after.befores)
         if turn.reply is not None:
             refusal = grounded(
@@ -532,6 +588,8 @@ def always_check_v2(after: After) -> list[Finding]:
                 message=turn.owner_text,
                 window=owner_texts,
                 waiting=after.waiting,
+                others=after.others,
+                hedged=(after.hedged[position] if position < len(after.hedged) else ()),
             )
             if refusal is not None:
                 out.append(Finding(refusal.code, f"{refusal.why}: {turn.reply[:60]}"))
@@ -542,10 +600,12 @@ def always_check_v2(after: After) -> list[Finding]:
 
 async def read_v2_rows(
     session: Any, business: uuid.UUID, turns: Sequence[InterviewTurn]
-) -> tuple[dict[uuid.UUID, Mapping[str, Any] | None], str, tuple[str, ...]]:
+) -> tuple[
+    dict[uuid.UUID, Mapping[str, Any] | None], str, tuple[str, ...], tuple[str, ...]
+]:
     """What `always_check_v2` reads after the turns: each change's `before` (the
-    interview echo has only `after`), the Brain's render and the values of the waiting
-    suggestions."""
+    interview echo has only `after`), the Brain's render, the values of the waiting
+    suggestions and the names of the entries that exist (`context.other_entries`)."""
     ids = [c.change_id for t in turns for c in t.changes]
     rows = await session.execute(
         text(
@@ -563,6 +623,7 @@ async def read_v2_rows(
         befores,
         render_brain(brain, await read_nones(session, business)),
         tuple(waiting_values(pending)),
+        tuple(other_entries(brain, pending)),
     )
 
 
@@ -702,6 +763,7 @@ async def _after(
     business: uuid.UUID,
     turns: list[Any],
     agent: str = "v1",
+    extractions: Sequence[Mapping[str, Any]] = (),
 ) -> After:
     async with scope() as session:
         brain = await read_brain(session, business)
@@ -729,7 +791,14 @@ async def _after(
         "faq": bool(brain.faqs),
         "preferences": brain.preferences is not None,
     }
-    befores, brain_text, waiting = v2 if v2 is not None else ({}, "", ())
+    befores, brain_text, waiting, others = v2 if v2 is not None else ({}, "", (), ())
+    hedged = [frozenset[str]() for _ in turns]
+    for one in extractions if v2 is not None else ():
+        at = int(one["turn"]) - 1
+        if 0 <= at < len(turns):
+            hedged[at] |= hedged_keys(
+                Extraction.model_validate(one["parsed"]), turns[at].owner_text
+            )
     return After(
         turns,
         frozenset(k for k, v in kinds.items() if v),
@@ -740,6 +809,8 @@ async def _after(
         befores,
         brain_text,
         waiting,
+        others,
+        tuple(hedged),
     )
 
 
@@ -798,7 +869,14 @@ async def attempt(
                 )
             result.turns.append(view)
             for one in extracted:
-                result.extractions.append({"turn": position, "parsed": one})
+                result.extractions.append(
+                    {
+                        "turn": position,
+                        "parsed": one,
+                        "reading": reading_of(one, words),
+                        "refused": view.refused,
+                    }
+                )
             if view.fallback in RULE_FALLBACKS and seen:
                 result.refused_questions.append(
                     {"turn": position, "code": view.fallback, "text": seen[-1]}
@@ -809,7 +887,7 @@ async def attempt(
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
-    after = await _after(scope, made.id, result.turns, agent)
+    after = await _after(scope, made.id, result.turns, agent, result.extractions)
     code = result.turns[-1].failure_code
     if result.status == "running":
         result.failure = code

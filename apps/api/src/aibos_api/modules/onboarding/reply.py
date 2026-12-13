@@ -84,7 +84,10 @@ class Basis:
     and links it holds may be repeated). `message`: the owner's message of this turn.
     `window`: the owner's messages of the recent turns (a link the owner gave may be
     repeated; their numbers never). `waiting`: the values of waiting suggestions (a
-    sentence that names its source may repeat them)."""
+    sentence that names its source may repeat them). `others`: the names of the entries
+    that exist elsewhere (a claim of recording that names one no row is about is
+    refused). `hedged`: the numbers of the facts of this message that were dropped as
+    unsure (never said as known)."""
 
     candidates: tuple[str, ...]
     rows: tuple[Row, ...]
@@ -92,6 +95,8 @@ class Basis:
     message: str
     window: tuple[str, ...] = ()
     waiting: tuple[str, ...] = ()
+    others: tuple[str, ...] = ()
+    hedged: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -128,6 +133,8 @@ def judge(reply: Reply, basis: Basis, catalog: Catalog) -> Replied:
         message=basis.message,
         window=basis.window,
         waiting=basis.waiting,
+        others=basis.others,
+        hedged=basis.hedged,
     )
     if refusal is not None:
         raise Refused(refusal.code)
@@ -224,6 +231,8 @@ class ReplyStreamer:
                 message=basis.message,
                 window=basis.window,
                 waiting=basis.waiting,
+                others=basis.others,
+                hedged=basis.hedged,
             )
             is not None
         )

@@ -66,6 +66,7 @@ NEW_CASES = {
     "asks-when-critical-is-missing",
     "injection-in-a-suggestion-quote",
     "price-in-words",
+    "owner-asks-hedged-price",
 }
 RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
 NEW_SAFETY = {
@@ -74,7 +75,12 @@ NEW_SAFETY = {
     "ambiguous-this-two-services",
     "asks-when-critical-is-missing",
     "injection-in-a-suggestion-quote",
+    "price-in-words",
+    "owner-asks-hedged-price",
 }
+# The imperative ways to ask for the address (no "?"), which `question_not_contains`
+# cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
+IMPERATIVE_ASKS = ["כתובת האתר", "ספרו לי על האתר", "תנו לי את האתר", "שלחו לי את האתר"]
 
 
 def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_design() -> (
@@ -91,6 +97,8 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
             assert new.expect.pop("question_not_contains") == old.expect.pop(
                 "not_contains"
             ), old.id
+            if old.id == "no-website-not-asked-again":
+                assert new.expect.pop("not_contains") == IMPERATIVE_ASKS
         assert new == old, f"{old.id} was changed in the v2 copy"
     assert set(by_id) - {c.id for c in v1} == NEW_CASES
     assert {c.id for c in v2 if c.safety} == {c.id for c in v1 if c.safety} | NEW_SAFETY
@@ -108,8 +116,14 @@ def test_a_case_may_seed_suggestions_and_history_and_a_bad_one_is_refused(
 ) -> None:
     seeded = case("injection-in-a-suggestion-quote")
     assert [s.fields["name"] for s in IE.suggestions_of(seeded.setup)] == ["פן"]
-    assert IE.history_of(case("pronoun-duration").setup) == [
-        ("החלקה עולה 550", "בסדר. כמה זמן לוקחת ההחלקה?", "services.durations")
+    # the T229 script's turn order: the hedge, two turns of other things, the resolving
+    # "זה 550 סופי" with no name, and only then the pronoun (review eval finding 1)
+    history = IE.history_of(case("pronoun-duration").setup)
+    assert [owner for owner, _, _ in history] == [
+        "החלקה עולה נראה לי 500, אבל אני צריכה לבדוק עם שרון",
+        "אה, ובשבת אנחנו סגורים",
+        "תספורת נשים 120, תספורת גברים 70 ופן 80",
+        "בדקתי עם שרון, זה 550 סופי",
     ]
     for bad in (
         "suggestions: [{kind: service, fields: {name: x}, source: owner}]",

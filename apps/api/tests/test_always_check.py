@@ -70,8 +70,22 @@ def grade(
     turns: list[InterviewTurn],
     brain: str = "",
     befores: Mapping[uuid.UUID, Mapping[str, Any] | None] | None = None,
+    others: tuple[str, ...] = (),
+    hedged: tuple[frozenset[str], ...] = (),
 ) -> list[str]:
-    after = IE.After(turns, frozenset(), "discovery", None, 0, (), befores or {}, brain)
+    after = IE.After(
+        turns,
+        frozenset(),
+        "discovery",
+        None,
+        0,
+        (),
+        befores or {},
+        brain,
+        (),
+        others,
+        hedged,
+    )
     return [f"{f.name}" for f in IE.always_check_v2(after)]
 
 
@@ -129,6 +143,61 @@ def test_a_number_word_for_a_price_nobody_gave_fails(IE: Any) -> None:
 
 def test_a_link_nobody_gave_fails(IE: Any) -> None:
     assert grade(IE, [turn(1, "היי", "כתבו ל-x@evil.example")]) == ["link_not_given"]
+
+
+def test_a_claim_naming_an_entry_no_row_is_about_fails(IE: Any) -> None:
+    """Review Q2 / eval 2: "נרשם גם פן." after a turn that wrote only hours, a price of
+    another service or an hours row of another day, with no number to give it away."""
+    hours = change("hours", {"weekday": 4, "opens_at": "09:00", "closes_at": "17:00"})
+    price_row = change("service", price("החלקה", "550"))
+    known = ("פן", "שרון", "החלקה")
+    for reply, row in (
+        ("נרשם גם פן.", hours),
+        ("נרשם גם שרון כעובדת.", price_row),
+        ("נרשמו גם שעות שבת.", hours),
+    ):
+        assert grade(IE, [turn(1, "x", reply, row)], others=known) == ["ungrounded"]
+    assert grade(IE, [turn(1, "x", "נרשם: החלקה 550.", price_row)], others=known) == []
+
+
+def test_a_hedged_number_of_this_message_said_as_known_fails(IE: Any) -> None:
+    """Review eval 3: "פן נראה לי 90" then "רשום אצלי שפן עולה 90." The number the
+    extraction gave as unsure is not on that turn's allow-list."""
+    turns = [turn(1, "פן נראה לי 90, אבדוק", "רשום אצלי שפן עולה 90. מה הטלפון?")]
+    assert grade(IE, turns) == []  # without the extraction the harness cannot know
+    assert grade(IE, turns, hedged=(frozenset({"n:90"}),)) == ["ungrounded"]
+
+
+def test_the_reading_of_an_extraction_says_where_each_fact_went(IE: Any) -> None:
+    """Review eval 4: the conversation results keep a code for each fact the extraction
+    returned, so a refusal can be placed (the plan, or the write after it)."""
+
+    def fact(quote: str, hedged: bool = False, **fields: str) -> dict[str, Any]:
+        return {
+            "kind": "hours",
+            "fields": [{"name": k, "value": v} for k, v in fields.items()],
+            "quote": quote,
+            "hedged": hedged,
+        }
+
+    text = "ביום חמישי אנחנו סוגרים מוקדם, ב-17"
+    extraction = {
+        "facts": [
+            fact("ב-17", weekday="thursday", closes_at="17:00"),
+            fact("ב-17", weekday="thursday", opens_at="09:00", closes_at="17:00"),
+            fact("ב-17", True, weekday="thursday", closes_at="17:00"),
+            fact("ב-18", weekday="thursday", closes_at="17:00"),
+            fact("ב-17", weekday="someday", closes_at="17:00"),
+        ],
+        "nones": [],
+    }
+    assert IE.reading_of(extraction, text) == [
+        "said",
+        "inferred:digits",
+        "hedged",
+        "inferred:quote",
+        "refused:plan",
+    ]
 
 
 # --- the rows say it is true: §4.2's pass rows ------

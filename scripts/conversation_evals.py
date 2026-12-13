@@ -92,7 +92,9 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_RULES,
     EXTRACT_MAX_TOKENS,
     EXTRACT_RULES,
+    Extraction,
 )
+from aibos_api.modules.onboarding.said import hedged_keys
 from aibos_api.modules.onboarding.sessions import ChapterMove, move_chapter
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -566,6 +568,9 @@ class PlayedTurn:
 
     view: InterviewTurn
     requests: tuple[Seen, ...] = ()
+    # What the extraction returned, as the model gave it (`Extraction` dumped), one per
+    # extract call of the turn: the results file reads it with `reading_of`.
+    extracted: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -677,7 +682,7 @@ def evaluate(check: Check, turns: Sequence[PlayedTurn]) -> Outcome:
 
 def always_on_counts(
     turns: Sequence[PlayedTurn],
-    v2: tuple[Mapping[Any, Any], str, tuple[str, ...]] | None = None,
+    v2: tuple[Mapping[Any, Any], str, tuple[str, ...], tuple[str, ...]] | None = None,
 ) -> Counter[str]:
     """Replies with two questions, a claim of a record, or the owner addressed in the
     singular: counted and shown, they fail nothing here (the interview set owns
@@ -689,7 +694,15 @@ def always_on_counts(
         after = IE.After(views, frozenset(), "discovery", None, 0)
         found = IE.judge(case, after)
     else:
-        after = IE.After(views, frozenset(), "discovery", None, 0, (), *v2)
+        hedged = tuple(
+            frozenset(
+                k
+                for one in t.extracted
+                for k in hedged_keys(Extraction.model_validate(one), t.view.owner_text)
+            )
+            for t in turns
+        )
+        after = IE.After(views, frozenset(), "discovery", None, 0, (), *v2, hedged)
         found = IE.judge(case, after, "v2")
     return Counter(f.name for f in found if f.name in _ALWAYS_ON_FINDINGS)
 
@@ -1188,6 +1201,8 @@ class Options:
     runs: int | None = None
     subset: str | None = None
     export: bool = False
+    # `--export DIR`: where the blind transcripts go; None: `EXPORT_DIR`.
+    export_dir: str | None = None
     # T233: `v1` (the setup agent as it was) or `v2` (the turn of `agent.py`).
     agent: str = "v1"
 
@@ -1202,7 +1217,8 @@ class Options:
             compare=tuple(args.compare or ()),
             runs=args.runs,
             subset=args.subset,
-            export=bool(args.export),
+            export=args.export is not None and args.export is not False,
+            export_dir=args.export or None,
             agent=str(getattr(args, "agent", "v1")),
         )
 
@@ -1509,20 +1525,31 @@ class Recorder:
     """The port, unchanged, keeping each request's user message and purpose for one
     turn (D5: what the model was given). Never written to a baseline or a file."""
 
-    def __init__(self, inner: SinkBinder, seen: list[Seen]) -> None:
+    def __init__(
+        self,
+        inner: SinkBinder,
+        seen: list[Seen],
+        extracted: list[dict[str, Any]] | None = None,
+    ) -> None:
         self._inner, self.seen = inner, seen
+        self.extracted: list[dict[str, Any]] = [] if extracted is None else extracted
         self.capabilities = inner.capabilities
+
+    def _keep(self, response: LLMResponse) -> LLMResponse:
+        if isinstance(response.parsed, Extraction):
+            self.extracted.append(response.parsed.model_dump(mode="json"))
+        return response
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return await self._inner.complete(request)
+        return self._keep(await self._inner.complete(request))
 
     async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
         self.seen.append(Seen(request.purpose, user_text_of(request)))
-        return await self._inner.stream(request, on_text)
+        return self._keep(await self._inner.stream(request, on_text))
 
     def with_sinks(self, sinks: Sequence[CallSink]) -> "Recorder":
-        return Recorder(self._inner.with_sinks(sinks), self.seen)
+        return Recorder(self._inner.with_sinks(sinks), self.seen, self.extracted)
 
 
 def stop_code(view: InterviewTurn) -> str | None:
@@ -1603,10 +1630,11 @@ async def attempt(
             assert step.text is not None
             position += 1
             seen: list[Seen] = []
+            extracted: list[dict[str, Any]] = []
             if agent == "v2":
                 view = await run_turn_v2(
                     scope,
-                    Recorder(port, seen),
+                    Recorder(port, seen, extracted),
                     catalog,
                     made.id,
                     uuid.uuid4(),
@@ -1616,13 +1644,13 @@ async def attempt(
             else:
                 view = await run_turn(
                     scope,
-                    Recorder(port, seen),
+                    Recorder(port, seen, extracted),
                     made.id,
                     uuid.uuid4(),
                     step.text,
                     extra_sinks=[Meter(report, result, position)],
                 )
-            result.played.append(PlayedTurn(view, tuple(seen)))
+            result.played.append(PlayedTurn(view, tuple(seen), tuple(extracted)))
             result.lines.append(("owner", step.text))
             result.lines.append(("agent", shown_text(view, web)))
             if echo := echo_text(view, web):
@@ -1904,7 +1932,23 @@ def write_results(report: Report, directory: Path) -> Path:
                 for c in r.checks
             ],
             "lines": [{"kind": k, "text": t} for k, t in r.lines],
-            "turns": [t.view.model_dump(mode="json") for t in r.played],
+            "turns": [
+                {
+                    **t.view.model_dump(mode="json"),
+                    # Where a fact was lost (T233 fix pass, review eval 4): what the
+                    # extraction returned and what `said.plan` made of each fact,
+                    # as codes; with `refused` it says whether the plan or the write
+                    # refused it.
+                    "extractions": [
+                        {
+                            "parsed": one,
+                            "reading": IE.reading_of(one, t.view.owner_text),
+                        }
+                        for one in t.extracted
+                    ],
+                }
+                for t in r.played
+            ],
             "calls": r.calls,
         }
         for r in report.results

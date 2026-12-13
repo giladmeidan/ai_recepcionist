@@ -121,6 +121,21 @@ def test_the_reply_may_be_1500_characters_and_no_more() -> None:
     assert len(said.shown_text("א" * 2000, MAX_REPLY_CHARS)) == MAX_REPLY_CHARS
 
 
+def test_the_1500_character_boundary_keeps_1500_whole_and_cuts_one_more() -> None:
+    whole = "מילה " * 299 + "אבגד."
+    assert len(whole) == MAX_REPLY_CHARS
+    assert judge(out(whole, NO_QUESTION), basis(), CATALOG).text == whole
+    cut = judge(out(whole + "ה", NO_QUESTION), basis(), CATALOG).text
+    assert cut == whole  # the 1,501st character is the one that goes
+    # a cut that takes away the only question mark leaves a reply that asks nothing
+    with pytest.raises(Refused) as why:
+        judge(out("מילה " * 300 + "?"), basis(), CATALOG)
+    assert why.value.code == "no_question"
+    # and one that stops just before it keeps the question
+    kept = judge(out("מילה " * 299 + "אבג?"), basis(), CATALOG)
+    assert kept.asked == "location.city" and len(kept.text) == 1499
+
+
 # --- the window is never evidence: drop_window_numbers --------------------------------
 
 
