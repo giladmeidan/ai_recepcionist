@@ -2281,12 +2281,13 @@ async def real_turn_v2(
     who: AuthUser,
     business: uuid.UUID,
     text: str = "שלום",
+    extract: str = V2_EXTRACT,
 ) -> list[str]:
     """One v2 turn through the API (an extraction, then a reply that asks nothing):
     everything the model was sent, system and user text of each request, in order."""
     await begin_interview(http, who, business)
     seen = len(scripted.requests)
-    scripted.add(scripted_reply(V2_EXTRACT))
+    scripted.add(scripted_reply(extract))
     scripted.add(scripted_reply(V2_REPLY))
     sent = await http.post(
         f"/v1/businesses/{business}{INTERVIEW}",
@@ -2373,6 +2374,58 @@ async def test_the_setup_agent_prompt_of_b_holds_nothing_of_a(
     in_a = await real_turn_v2(http, scripted, user_a, business_a, "עוד משהו")
     assert holds(in_a, *marks_of_a) == [m for m in marks_of_a if m != "ZQXa-page"]
     assert holds(in_a, *marks_of("ZQXb")) == []
+
+
+async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T234: A's owner declines a question and puts one off; the turn writes A's
+    `passed` and `skipped`. B's session row, and every other row of B, is as it was,
+    and B's own next turn reads none of it."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "decliner")
+    business_b = seed_salon(target, user_b.id, "bystander")
+    await begin_interview(http, user_b, business_b)
+    before_b = everything_of(target, registry_names, business_b)
+    text = "את המייל לא רוצה לתת, ואת האתר עוד לא החלטנו"
+    declined = json.dumps(
+        {
+            "facts": [],
+            "nones": [],
+            "set_aside": [
+                {
+                    "requirement": "location.email",
+                    "quote": "לא רוצה לתת",
+                    "why": "declined",
+                },
+                {
+                    "requirement": "location.website",
+                    "quote": "עוד לא החלטנו",
+                    "why": "later",
+                },
+            ],
+        },
+        ensure_ascii=False,
+    )
+    await real_turn_v2(http, scripted, user_a, business_a, text, extract=declined)
+    (row,) = target.sql(
+        "select array_to_string(passed, ',') || '|' || array_to_string(skipped, ',') "
+        f"from public.onboarding_sessions where business_id = '{business_a}'"
+    )
+    assert row == "location.email|location.website"
+    assert everything_of(target, registry_names, business_b) == before_b
+    (row_b,) = target.sql(
+        "select coalesce(array_to_string(passed, ','), '') || '|' || "
+        "coalesce(array_to_string(skipped, ','), '') "
+        f"from public.onboarding_sessions where business_id = '{business_b}'"
+    )
+    assert row_b == "|"
 
 
 async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation(  # noqa: E501
