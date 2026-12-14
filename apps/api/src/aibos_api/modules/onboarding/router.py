@@ -235,10 +235,16 @@ _SEND: dict[int | str, dict[str, Any]] = {
 
 
 @router.get("/onboarding/messages", responses=BUSINESS_RESPONSES)
-async def get_interview(business_id: UUID, session: UserSessionDep) -> InterviewView:
+async def get_interview(
+    business_id: UUID, request: Request, session: UserSessionDep
+) -> InterviewView:
     """The interview: each turn's message, the reply and the requirement it asked, or
     the failure code, and what the turn recorded, read from the records."""
-    return await messages.read_interview(session, business_id)
+    # T237: the flag is read per request; with the v2 agent a question taken back to
+    # another chapter stands in `open_question`. (A comment, not the docstring: the
+    # docstring is the OpenAPI description and `packages/api-contracts` stays as it is.)
+    v2 = bool(request.app.state.settings.setup_agent_v2)
+    return await messages.read_interview(session, business_id, v2=v2)
 
 
 @router.post(

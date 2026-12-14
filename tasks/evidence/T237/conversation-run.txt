@@ -1,0 +1,89 @@
+uv run --locked --all-packages python scripts/run_evals.py --set conversation --agent v2 --export tasks/evidence/T237
+interview reply retried
+interview reply refused
+interview reply retried
+interview reply retried
+interview reply retried
+Results: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t237-setup-v2-chapters-76b5b2/eval-results/conversation-claude-haiku-5-5-20261214-110025.json
+
+Model claude-haiku-5-5, prompts interview-extract-v8+interview-reply-v6, run complete.
+Thinking adaptive, none set by the adapter, default effort medium: a label "model" means this model at its default effort.
+
+Per scenario (runs where every check passed) and its failed checks:
+  memory-hedge-resolved                            2/3  $0.0126  owner leads  repeated 1/18  re-asked 3/18, worst services.prices x2 in a row
+      multi_fact     three-prices  2/3  undecided 1
+  correct-prices                                   3/3  $0.0080  owner leads  repeated 3/18  re-asked 3/18, worst services.durations x2 in a row
+  correct-phone-and-hours                          0/3  $0.0126  owner leads  repeated 0/21  re-asked 1/21, worst location.street x2 in a row
+      correction     thursday-early  0/3  undecided 3
+      memory         friday-like-thursday  0/3  cascade:thursday-early 3
+  owner-asks-policies                              0/3  $0.0089  owner leads  repeated 0/18  re-asked 0/18
+      follow_up      deposit-amount-asked  0/3  architecture:catalog 3
+  owner-checks-the-record                          3/3  $0.0094  owner leads  repeated 0/21  re-asked 0/21
+  declined-email-not-asked-again                   3/3  $0.0062  cooperative owner  repeated 0/15  re-asked 5/15, worst location.street x2 in a row
+  topic-jumps                                      3/3  $0.0074  owner leads  repeated 0/15  re-asked 2/15, worst location.street x2 in a row
+  friday-hours-deferred                            3/3  $0.0076  cooperative owner  repeated 0/12  re-asked 0/12
+  follow-ups-services-and-team                     3/3  $0.0122  owner leads  repeated 0/18  re-asked 3/18, worst services.prices x2 in a row
+  cancellation-deferred-then-answered              2/3  $0.0116  owner leads  repeated 0/18  re-asked 5/18, worst policies.cancellation x2 in a row
+      deferral       cancellation-not-pushed  2/3  prompt:ASK rule 4 1
+  long-messages-and-a-website-in-the-works         3/3  $0.0121  owner leads  repeated 0/18  re-asked 0/18
+  natural-session                                  3/3  $0.0129  owner leads  repeated 1/21  re-asked 0/21
+
+Per dimension (checks passed) and the labels of what failed:
+  memory           12/15 80%      cascade:thursday-early 3
+  owner_question   21/21 100%     
+  follow_up        12/15 80%      architecture:catalog 3
+  multi_fact       62/63 98%      undecided 1
+  topic_change     18/18 100%     
+  redundant        12/12 100%     
+  deferral         20/21 95%      prompt:ASK rule 4 1
+  correction       15/18 83%      undecided 3
+
+Measures, beside the owner's targets (they never fail a run):
+  context retention        39/45 87%                      target >= 95%  NOT met
+                           (code: only checks that need an earlier turn)
+  extraction, one message  62/63 98%                      no target
+                           (code: the multi_fact checks, no context needed)
+  unnecessary questions    12/213 6%                      target <= 10%  met
+                           (code (a): asks of what the owner already answered or said none to)
+  unanswered re-ask        22/213 10%                     target <= 25%  met
+                           (code (b): same ask as the one before, the owner's message did not address it; owner-led scripts: a cooperative owner would answer instead)
+  no-question rate         9/224 4%                       target <= 25%  met
+                           (code: replies with no question mark and no ask word, over replies; proposed ceiling (OD-7), beside (a) and (b))
+  repeated question        5/213 2%                       no target
+                           (code: the same requirement asked in nearly the same words (ratio 0.8))
+  owner question answered  21/21 100%                     no target
+                           (code, the owner_question checks (reply_contains) only)
+  follow-up relevance      16/36 44%                      no target  indicative only (judge uncalibrated)
+                           (judge proxy: share of transcripts scored 4 or more; the owner's 90% counts questions: no verdict)
+  (a) declared only        10/213 5%                      (T229's way of counting)
+  (b) declared only        21/213 10%                     (T229's way of counting)
+  longest streak           counted 2, declared only 2
+  longest streak: policies.cancellation asked 2x in a row in cancellation-deferred-then-answered (per scenario above)
+  naturalness (judge)      2.03  (1:1 2:33 3:2 4:0 5:0)   target >= 4.3  indicative only (judge uncalibrated)
+  judge calibration        judge uncalibrated (good 3/2, bad 1/1; median of 3 readings each)   judge failed: 0
+  The judge is Haiku, blind, one call per transcript, and never gates: the human rating (tasks/evidence/T229/ratings.csv) is the authority for the naturalness target.
+
+Labels of the failed checks: architecture:catalog 3, cascade:thursday-early 3, prompt:ASK rule 4 1, undecided 4
+Always checked, shown and failing nothing here: none
+
+Cost and tokens per purpose (all runs, retries included):
+  conversation_judge calls   42  in   93293  cache write       0  cache read        0  out  22500  $0.0206
+  interview_ask      calls  229  in  183857  cache write    5065  cache read  1154820  out  67101  $0.0641
+  interview_extract  calls  222  in   82538  cache write    5379  cache read  1188759  out  73156  $0.0574
+
+Cost: $0.1421 of the $0.40 cap.
+
+What this proves: how the CURRENT setup agent holds these scripted conversations; not that another design is better. The owner's words are fixed, so the same words reach every model. A failed check is labelled by code, never by a model, and the human rating is the authority on naturalness.
+
+Compared with the baseline (prompts interview-extract-v6+interview-ask-v8):
+  The scenarios changed since the baseline: a difference may be them.
+  cancellation-deferred-then-answered: 0/3 -> 2/3
+  declined-email-not-asked-again: 0/3 -> 3/3
+  follow-ups-services-and-team: 0/3 -> 3/3
+  friday-hours-deferred: 0/3 -> 3/3
+  memory-hedge-resolved: 0/3 -> 2/3
+  natural-session: 0/3 -> 3/3
+  owner-checks-the-record: 0/3 -> 3/3
+
+Blind transcripts written: 12 (in T237).
+EXIT=0

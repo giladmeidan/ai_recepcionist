@@ -15,6 +15,12 @@ The rules, in order:
 - else (no reply yet, a skip or a move since, the asked requirement answered or gone
   from the chapter): the chapter's FIRST candidate, with no text.
 
+V2 (T237, the flag read per request): the second rule reads "while that requirement is
+still a v2 candidate in ANY chapter" (`status.askable_v2`: not passed, put off only in
+`later`), so a question the agent took back to an earlier chapter stands and a bare
+answer to it is read against it; the first and the last rule are the chapter's, so a
+chapter with nothing left and no standing question has none (the end card).
+
 THE PANEL (T225, P3 to P5) is part of the question the screen draws, built here from the
 catalog and the Brain, never by the model: the model's question has the panel code kept
 for it (none when the model turned it off or code dropped it; the catalog's does not
@@ -37,7 +43,12 @@ from aibos_api.modules.brain.models import Brain
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.onboarding.prompts import TOPICS, PanelOut
 from aibos_api.modules.onboarding.sessions import changed_at, get_session
-from aibos_api.modules.onboarding.status import candidates_of, read_coverage, read_focus
+from aibos_api.modules.onboarding.status import (
+    askable_v2,
+    candidates_of,
+    read_coverage,
+    read_focus,
+)
 
 
 class _View(BaseModel):
@@ -160,18 +171,25 @@ def _standing(
     last: LastReply | None,
     candidates: Sequence[str],
     session_changed_at: datetime.datetime | None,
+    anywhere: Sequence[str] | None = None,
 ) -> tuple[str, bool] | None:
     """The requirement the screen asks now and whether the question is the model's own
-    (the last reply's, still standing) rather than the catalog's hint."""
-    if not candidates:
-        return None
+    (the last reply's, still standing) rather than the catalog's hint. `anywhere` is
+    v2's (T237): the reply's question stands while it is any of THESE (every
+    requirement a v2 reply may ask, in whatever chapter), not only a candidate of the
+    chapter; the hint is still the chapter's first candidate, and none left is none.
+    Without it, v1's rule."""
+    pool = candidates if anywhere is None else anywhere
     stands = (
         last is not None
-        and last.asked in candidates
+        and last.asked is not None
+        and last.asked in pool
         and (session_changed_at is None or session_changed_at <= last.at)
     )
     if last is not None and stands:
         return str(last.asked), True
+    if not candidates:
+        return None
     return candidates[0], False
 
 
@@ -180,10 +198,12 @@ def open_question(
     candidates: Sequence[str],
     session_changed_at: datetime.datetime | None,
     brain: Brain | None = None,
+    anywhere: Sequence[str] | None = None,
 ) -> OpenQuestion | None:
     """See the module docstring. `candidates`: the step's, ranked, all of them.
-    `brain`: what a `week` or `services` panel is filled from."""
-    found = _standing(last, candidates, session_changed_at)
+    `brain`: what a `week` or `services` panel is filled from. `anywhere`: v2's pool
+    of standing questions (`_standing`)."""
+    found = _standing(last, candidates, session_changed_at, anywhere)
     if found is None:
         return None
     requirement, models_own = found
@@ -206,26 +226,31 @@ async def read_open_question(
     last: LastReply | None,
     *,
     panel: bool = True,
+    v2: bool = False,
 ) -> OpenQuestion | None:
     """The open question of the business now, given its last reply. Any member.
     `panel=False` leaves the panel out (the extraction needs only the words); the Brain
-    is read only for a panel the Brain fills (`week`, `services`)."""
+    is read only for a panel the Brain fills (`week`, `services`). `v2` (T237, the flag
+    as the caller read it): the reply's question stands while it is still a v2
+    candidate in any chapter (`status.askable_v2`); the hint and the end card are the
+    chapter's, as in v1."""
     found = await read_coverage(session, business_id)
     setup = await get_session(session, business_id)
     focus = await read_focus(session, business_id, setup)
     picks = candidates_of(found.candidates, setup, None, focus=focus)
     changed = await changed_at(session, business_id)
     ids = [p.id for p in picks]
-    standing = _standing(last, ids, changed)
+    anywhere = askable_v2(found.candidates, setup) if v2 else None
+    standing = _standing(last, ids, changed, anywhere)
     if standing is None:
         return None
     if not panel:
-        question = open_question(last, ids, changed)
+        question = open_question(last, ids, changed, anywhere=anywhere)
         return None if question is None else question.model_copy(update={"panel": None})
     spec = salon_catalog().panel_of(standing[0])
     fills = spec is not None and spec.kind in (PanelKind.WEEK, PanelKind.SERVICES)
     brain = await read_brain(session, business_id) if fills else None
-    return open_question(last, ids, changed, brain)
+    return open_question(last, ids, changed, brain, anywhere)
 
 
 def prompt_line(question: OpenQuestion | None) -> str | None:

@@ -32,6 +32,7 @@ ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
         "EXTRACT_RULES_V8",
         "REPLY_RULES_V3",
         "REPLY_RULES_V4",
+        "REPLY_RULES_V5",
     ),
 }
 VERTICAL_WORDS = (

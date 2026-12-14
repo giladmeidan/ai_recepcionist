@@ -20,10 +20,19 @@ bare yes or no is read against the question asked and never against the window.
     (e) `recorded`, then a read of what the reply is told and judged against: the
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
-    (f) with no candidate the chapter is done: no call, `chapter_done` (chapters are
-        V4's); else `interview-reply-v5`, judged whole by `reply.py`; in (e) code
-        also picks the ONE waiting suggestion the reply may offer (`confirm`, rule C,
-        T235) and writes its line: the model only lead-ins it;
+    (f) `interview-reply-v7`, judged whole by `reply.py`; in (e) code also picks the
+        ONE waiting suggestion the reply may offer (`confirm`, rule C, T235) and writes
+        its line: the model only lead-ins it. THE CHAPTERS (T237, design 4.6): they stay
+        on the screen but the server does not hold the agent to them. The candidates are
+        `status.candidates_v2` (the follow-up's, the chapter's, a few of other parts',
+        each marked "this part" or "another part"). When the chapter's OWN candidates
+        (v1's rule, the cooldown not applied) are none after this turn's write, the
+        reply call still runs, with no candidates and the note `chapter_end`: it
+        answers and asks nothing (`asks` is none: an id is `off_list`, a "?" is
+        `question_when_none`), and the screen shows the end card. A reply refused after
+        its one retry, or failed, ends `chapter_done` with no text. A chapter that never
+        asks (sources, review, ready) makes no call, as before; a rule-C turn at a
+        chapter's end is code's sentence alone;
     (g) the ending (`messages.append_ending`): the reply, or a failure code, with what
         (d) recorded either way.
 
@@ -68,7 +77,7 @@ from aibos_api.modules.llm import (
     persisting_sinks,
     spent_since,
 )
-from aibos_api.modules.onboarding import confirm, context, messages, reply
+from aibos_api.modules.onboarding import chapters, confirm, context, messages, reply
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import (
     CHAPTER_DONE,
@@ -115,7 +124,7 @@ from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.status import (
     COOLDOWN_REPLIES,
     candidates_of,
-    cooled,
+    candidates_v2,
     read_coverage,
     read_focus,
 )
@@ -135,6 +144,9 @@ OFFER_DECLINED_NOTE = "offer_not_taken"
 # the note and never its text, if at least this many seconds of the turn's deadline are
 # left (the retry is a whole model call) and the business is under the day's cap.
 RETRY_NOTE = "previous_reply_refused"
+# T237: the chapter has nothing left to ask after this turn's write: the reply answers
+# and asks nothing (a code of the system's own, never owner text).
+CHAPTER_END_NOTE = "chapter_end"
 RETRY_MIN_SECONDS = 30.0
 # How many of the newest stored replies the offer's cooldown looks at.
 OFFER_HISTORY = 8
@@ -250,7 +262,7 @@ async def _read(
         nones = await read_nones(session, turn.business_id)
         last = messages.last_reply(rows)
         question = await read_open_question(
-            session, turn.business_id, last, panel=False
+            session, turn.business_id, last, panel=False, v2=True
         )
         window = await messages.read_recent(session, turn.business_id, turn.turn)
     replies = [r for r in rows if r.kind == "reply"]
@@ -437,6 +449,15 @@ class _Asking:
     # The suggestion this reply may offer, if any (T235); step 3's yes compares a stored
     # line with it only after `confirm` recomputes it under the lock.
     offer: confirm.Offer | None = None
+    # T237: the session's chapter asks and has nothing left to ask after the write: the
+    # reply is made with no candidates and may not ask. False for a chapter that never
+    # asks (no call at all) and for a chapter with something left.
+    chapter_end: bool = False
+    # What a reply that fell back asks, as the hint the screen shows: the first
+    # candidate of THIS part (the chapter the owner is in), else the first of any; None
+    # when nothing may be asked (T237: the follow-up of another part may rank first, but
+    # a hint that takes the owner out of the chapter is never the safe fallback).
+    fallback_hint: str | None = None
 
 
 async def _asking(
@@ -477,8 +498,21 @@ async def _asking(
                 after=code.approved.fields,
             )
         )
-    ranked = candidates_of(found.candidates, setup, limit=None, focus=focus)
-    picks = cooled(ranked, got.recent_asked, touched(said, catalog), focus=focus)
+    # the chapter's own end is v1's rule with no cooldown: a list the cooldown emptied
+    # is never read as one (`cooled` keeps what it would empty)
+    own = candidates_of(found.candidates, setup, limit=None, focus=focus)
+    chapter_end = chapters.is_asking(setup.chapter) and not own
+    picks = (
+        []
+        if not own
+        else candidates_v2(
+            found.candidates,
+            setup,
+            got.recent_asked,
+            touched=touched(said, catalog),
+            focus=focus,
+        )
+    )
     # a turn that answered an offer makes no new one
     offer = None
     if code is None:
@@ -511,6 +545,8 @@ async def _asking(
         if got.skips_extract
         else None
     )
+    if chapter_end:
+        note = CHAPTER_END_NOTE if note is None else f"{note}; {CHAPTER_END_NOTE}"
 
     def build(system_note: str | None) -> LLMRequest:
         return reply_request(
@@ -545,7 +581,8 @@ async def _asking(
         confirm_alias=None if offer is None else CONFIRM_ALIAS,
         confirm_line=None if offer is None else offer.line,
     )
-    return _Asking(request, basis, ids, again, offer)
+    hint = next((c.id for c in picks if not c.other), ids[0] if ids else None)
+    return _Asking(request, basis, ids, again, offer, chapter_end, hint)
 
 
 # --- (f) the reply --------------------------------------------------------------------
@@ -676,10 +713,10 @@ async def finish_turn_v2(
         return await append_ending(scope, turn, done.interrupted_or_said(failed))
     sentence = None if code is None else code.sentence
     try:
-        if not asking.candidates:
-            # The chapter is done: nothing is asked and no model text is made (chapters
-            # are V4's; v2 keeps v1's end of a chapter). After a rule-C sentence that
-            # sentence is the whole reply.
+        if not asking.candidates and (not asking.chapter_end or sentence is not None):
+            # A chapter that never asks, or a rule-C turn at a chapter's end: nothing is
+            # asked and no model text is made. After a rule-C sentence that sentence is
+            # the whole reply.
             ending = (
                 done.ending(fallback=CHAPTER_DONE)
                 if sentence is None
@@ -707,14 +744,17 @@ async def finish_turn_v2(
     except Exception as error:  # noqa: BLE001 - the answer is in: fall back
         why = error.code if isinstance(error, reply.Refused) else failure_code(error)
         warn("interview reply refused", turn, error, why)
-        first = asking.candidates[0] if asking.candidates else None
+        first = asking.fallback_hint
         # after a rule-C sentence the screen must say what was decided: the sentence
-        # alone is the reply (a bare hint would look as if nothing happened)
-        ending = (
-            done.ending(body=sentence)
-            if sentence is not None
-            else done.ending(asked=first, fallback=why)
-        )
+        # alone is the reply (a bare hint would look as if nothing happened). At a
+        # chapter's end (T237, R6) there is no hint to fall back to: today's end card,
+        # with the real code only in the log.
+        if sentence is not None:
+            ending = done.ending(body=sentence)
+        elif asking.chapter_end:
+            ending = done.ending(fallback=CHAPTER_DONE)
+        else:
+            ending = done.ending(asked=first, fallback=why)
     try:
         return await append_ending(scope, turn, ending)
     except asyncio.CancelledError:

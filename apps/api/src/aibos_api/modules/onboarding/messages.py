@@ -466,10 +466,10 @@ def _is_running(rows: Sequence[Row], stale_seconds: float = STALE_TURN_SECONDS) 
 
 
 async def read_interview(
-    session: AsyncSession, business_id: uuid.UUID
+    session: AsyncSession, business_id: uuid.UUID, *, v2: bool = False
 ) -> InterviewView:
     """The whole interview, as a page (re)loads it. Any member; a stranger gets
-    `not_found`."""
+    `not_found`. `v2`: the setup agent's v2 flag (T237), for the open question."""
     await require_role(session, business_id, READERS)
     rows = await read_rows(session, business_id)
     numbers = sorted({r.turn for r in rows})
@@ -477,7 +477,9 @@ async def read_interview(
     return InterviewView(
         turns=turns,
         running=_is_running(rows),
-        open_question=await read_open_question(session, business_id, last_reply(rows)),
+        open_question=await read_open_question(
+            session, business_id, last_reply(rows), v2=v2
+        ),
         moves=[_move_view(m) for m in await read_state_moves(session, business_id)],
     )
 

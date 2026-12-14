@@ -117,6 +117,21 @@ shape; its content stands.
 
 The model still never moves the chapter and never passes a requirement: both are the owner's action, audited.
 
+## Amendment, 14 December 2026 (T237, Setup Agent v2, flag on only)
+
+The owner's 2026-12-12 answer (O1, `docs/plan/setup-agent-v2-design.md` section 4.6): the chapters stay on the screen, the
+server no longer holds the agent to them. With `SETUP_AGENT_V2=1` the two rules of the 10 December amendment change; with the
+flag off they stand as written, and `candidates_of` is untouched.
+
+1. **The rank is still coverage's, but the chapter is a preference, not a filter** (`status.rank_v2`): the requirement a move
+   opened, then the groups the owner just talked about from any chapter, then this chapter's, then at most three from other
+   asking chapters (critical first, catalog order). Never a passed one, one the interview never asks or a blocked one; a
+   put-off one only in `later`. Code still decides what may be asked (`off_list` stays the policy check).
+2. **A chapter with nothing left makes a reply call.** The reply answers and says what was recorded, asks nothing (`asks`
+   must be `none`), and the end card shows under it, with the message box. A chapter that never asks (sources, review,
+   ready) still makes no call (`fallback: chapter_done`). The stored chapter, `move_chapter` and "ממשיכים" are unchanged and
+   stay the owner's actions; `status_of` stays chapter-based.
+
 ## Consequences
 
 Good: one function answers "what is missing" for the meter, the next question and the publish warning, so they cannot

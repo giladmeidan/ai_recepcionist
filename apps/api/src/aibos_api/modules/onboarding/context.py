@@ -474,16 +474,25 @@ def recorded_block(
     # listed); code's sentence says what was approved and the guard still holds the row.
     recorded = [r for r in rows if r.cls not in ("set_aside", "confirmed")]
     approved = any(r.cls == "confirmed" for r in rows)
-    lines = (
-        ["rows written this turn (the only things that were recorded):"]
-        if recorded
-        else [
+    if recorded:
+        lines = ["rows written this turn (the only things that were recorded):"]
+    elif approved:
+        # T237 (E5): the owner's yes did write something; "nothing is saved" would be
+        # false and contradict the line below
+        lines = [
+            (
+                "no row of the owner's own words was written this turn. The owner's "
+                "yes approved a suggestion and code said so in its own sentence: say "
+                "nothing of it, with no word of recording or approving."
+            )
+        ]
+    else:
+        lines = [
             (
                 "no row was written this turn. Use no word of recording: nothing "
                 "was recorded, nothing is saved."
             )
         ]
-    )
     for row in rows[:RECORDED_ROWS]:
         if row.cls != "confirmed":
             lines.append(f"{row.alias} ({row.cls}): {_row_text(row)}")
@@ -492,7 +501,7 @@ def recorded_block(
             "a set_aside row is not a record: it says only that the owner set the "
             "topic aside, so say it with no word of recording"
         )
-    if approved:
+    if approved and recorded:
         lines.append(
             "the owner's yes approved the suggestion and code said so in its own "
             "sentence: say nothing of it, with no word of recording or approving"

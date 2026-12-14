@@ -143,6 +143,10 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
 - **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" as a quiet button in the message row
   beside "שליחה" (disabled while a turn runs; not in "עוד כמה פרטים", where "ממשיכים" shows under the question instead). A step
   that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question, no "לא עכשיו" and no message box.
+  **v2 only (T237, `SETUP_AGENT_V2=1`):** a chapter with nothing left ends with a reply of the agent that answers and asks nothing, and
+  the end card keeps the message box under it (no "לא עכשיו", no answer panel: nothing is open), so the owner may keep typing; the
+  agent answers and asks nothing until "ממשיכים". After v1's `chapter_done` (no text) there is still no message box. The screen draws a
+  question of another chapter, when the conversation leads there, as any question. No new text or layout beyond the box.
 - **The panel (T224, smaller):** from 1024 px it stands beside the chat and shows the current chapter only: "בפרק הזה" with
   its count and bar (cobalt when the chapter is complete, amber otherwise), its missing items (critical first, each with
   "חשוב" in the danger colours; a folded "למה שואלים"; a waiting one links to "מוח עסקי"; the first eight show and "ועוד N

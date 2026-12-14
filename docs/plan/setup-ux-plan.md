@@ -15,6 +15,11 @@ a separate `reviewer` agent (2026-12-09: 11 majors, 5 minors), and every finding
    asking for free text, and free text always stays possible.
 3. **The rest of the proposal stands** (owner: "other than that write the spec"): chapters by topic, a clean chat per
    chapter, staged thinking, the continue button in the chat, a smaller readiness panel.
+   *Dated note, 2026-12-14 (T237):* the owner's 2026-12-12 decision (O1, design section 4.6) partly reverses "chapters by topic"
+   as a gate: the chapters stay on the screen as built (header, bar, a clean chat per chapter, recaps, the end card), but the
+   agent is not held to them. With `SETUP_AGENT_V2=1` it may go back to an earlier chapter's missing item when the conversation
+   leads there, and a chapter's end is a reply that answers and asks nothing, with the end card and the message box under it.
+   v2 only: with the flag off the 2026-12-09 behaviour is unchanged. Built in T237.
 
 4. **Sources first** (owner, 2026-12-09, "Yes, sources first"). Product plan §8.1's order
    `CREATED → DISCOVERY → SOURCES → REVIEW → PREFERENCES → READY` becomes `CREATED → SOURCES → DISCOVERY → REVIEW → READY`

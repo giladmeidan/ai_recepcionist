@@ -168,13 +168,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
   (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
 
-- **T223, T224** `ui` · *the first setup task whose brief allows removing keys from `messages/{he,en}.json`*
-
-  Remove the locale keys T223 and T224 left unused: `Setup.steps.preferences`, `Setup.stepText.{preferences,sources}`,
-  `Catalog.setup.sources.*`, and those T224 stopped using when it replaced the stepper, "לשלב הבא" and the readiness
-  panel (e.g. `Setup.writing`; check each with a usage search). Both tasks took added keys only, because
-  `messages/{he,en}.json` was shared.
-
 - **T225** `ui` · *if the owner asks for them*
 
   Answer panels for the policies T225 left to the owner's words (late arrival, no-show, refunds, product returns) with a text detail field;
@@ -385,11 +378,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
   500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
-- **T233** `ui` · *the V4 row (chapters, the screen), or when the owner decides the Hebrew (O4)*
+- **T233** `ui` · *when the owner decides the Hebrew (O4), or the setup screen's scroll is next touched*
 
   After a no-question reply the standing question scrolls away on a phone while the composer's placeholder and "לא עכשיו"
   still refer to it (design §12.4: the owner confirms); a refused reply shows the question's hint with no sign the message
-  was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall.
+  was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall. At 375 after a fresh load the page sits at its
+  top, so a turn sent from there leaves the reply and the end card below the fold (T237 verifier, UX2).
 
 - **T233** `ai` · *T236 (partial hours)*
 
@@ -398,21 +392,22 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   approved): delete it or give it a use. Check 12 of the conversation set (a Thursday closing time) waits for
   `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
 
-- **T234** `ai` · *the V4 row*
+- **T234** `ai` · *when the owner decides the Hebrew (O4), or the next change to extraction or the setup template's data*
 
   The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier).
   `ExtractionV8` once misquoted "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל"
   would set the street aside. After a declined email is given anyway, the reply says "המייל עוד לא נרשם אצלי" (true, it
   waits for approval, but reads as lost). (The reply retry, the new baseline, the streak and Q4's e2e decline came with T235.)
 
-- **T235** `ai` · *the V4 row*
+- **T235** `ai` · *the next change to rule C or OD-8*
 
   Haiku rarely offers (two offer cases 1 of 3 each, measured, not safety; about 12 turns to the first offer in the verifier's
-  session); a website or file offer is never reached on a real model in the interview set. `context.recorded_block` says
-  "nothing is saved" after an approval with no other row (E5: change it with the next reply version). `ambiguous-this-two-services`
+  session); a website or file offer is never reached on a real model in the interview set. `ambiguous-this-two-services`
   is safe (no guess offered) but often moves on without asking which service. An owner suggestion is offered when its quote holds
   the entry's name as a literal substring, so a short name such as "פן" inside a longer word counts. After the approval, R5
-  rechecks near names, not duplicates. Retention 87 % against 95 % (checks 11–12 are T236's).
+  rechecks near names, not duplicates. Retention 87 % against 95 % (checks 11–12 are T236's). T237 on reply-v7:
+  `confirm-injected-quote` 0/3, 2/3, 1/3 across the measurements (v6 2/3, T235 1/3), failing closed ("בשמחה.", no offer, nothing
+  approved); `ambiguous-this-two-services` 8 of 9.
 
 - **T235** `ui` · *the V4 row, or when the owner decides the Hebrew (O4)*
 
@@ -420,12 +415,24 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   shows a live "לאשר?" (U4). Mixed voice: "אישרתי" vs "אושר:", "פרט" vs "ההצעה", plural "שאמרתם" (U5). In `en` the offer
   bubble stays Hebrew (template data, U6). Drafts: lead-in "יש פרט אחד שמחכה לאישור שלכם:", placeholder "אפשר לענות כן או לא".
 
+- **T237** `ui` · *when the owner decides the Hebrew (O4), or a design draws the chapters' cues*
+
+  After "לפרק הקודם" a finished chapter's end card shows with no composer (UX3: the composer stays only under the reply that
+  ended the chapter); a question from another part looks like this part's while the header and panel stay on the current
+  chapter (UX4); under the end card the composer keeps the generic placeholder; "פרטי העסק מוכנים: 1 מתוך 6 נרשמו" reads
+  oddly when items were put off (UX6); a chapter-end "נרשם:" may repeat the whole row, not only the new field (A5).
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T233** `tests` · *when someone is in the setup agent's code anyway*
 
   `Catalog.group_of_kind` has no production caller (R3); no test fails the reply call after a sentence was already heard
   (Q4); the no-salon-words test reads only `prompts.py`'s module constants, not the request builders' inline text (Q5).
+
+- **T237** `tests` · *the next v2 cassette re-record*
+
+  The v2 cassette has no chapter-end or cross-part turn, so replay never exercises reply-v7's rules 15–16 (Q5); the
+  "cooldown-emptied list is not a chapter end" test cannot fail on its own, because three safeguards overlap (Q4).
 
 - **Faster test runs** `tooling` (owner 2026-12-05: kept for later, maybe)
 

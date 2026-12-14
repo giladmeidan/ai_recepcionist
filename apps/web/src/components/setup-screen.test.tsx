@@ -671,6 +671,82 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).not.toContain(esc(s.nothingLeft));
   });
 
+  // T237 (v2, R4): the chapter's last answer got a reply that asks nothing; the end card is under it and the owner may keep
+  // typing. No "לא עכשיו" and no answer panel (nothing is being asked); after v1's `chapter_done` there is no message box.
+  it("after a reply that asked nothing at a chapter's end: the end card under it, the message box kept, no 'not now', no panel", () => {
+    const answered = turn({
+      turn: 2,
+      reply: "נרשם: העיר חולון.",
+      asked: null,
+      changes: [],
+      nones: [],
+      suggestions: 0,
+      refused: 0,
+      at: "2026-12-12T10:00:00Z",
+    });
+    const out = draw(locale, { turns: [turn(), answered], question: null });
+    expect(out).toContain(esc("נרשם: העיר חולון."));
+    expect(out).toContain('data-card="end"');
+    // UX5: the end of the chapter is announced (a polite live region on the card's first line)
+    const done = s.chapters.end.done.business.replace("{done}", "2").replace("{total}", "6");
+    expect(out).toContain(`<p role="status" class="font-medium">${esc(done)}</p>`);
+    expect(buttons(out)).toContain(s.chapters.end.continue);
+    expect(out).toContain("<textarea");
+    expect(buttons(out)).toContain(s.send);
+    expect(buttons(out)).not.toContain(s.skip);
+    expect(out).not.toContain('data-testid="answer-panel"');
+    // the owner moved on after it ("ממשיכים", then back): that chapter's own card, with no message box
+    const moved = draw(locale, {
+      turns: [turn(), answered],
+      question: null,
+      moves: [{ at: "2026-12-12T10:05:00Z", chapter: "business" }],
+    });
+    expect(moved).not.toContain("<textarea");
+    // a reader has no message box either
+    expect(
+      draw(locale, { writes: false, publishes: false, turns: [turn(), answered], question: null }),
+    ).not.toContain("<textarea");
+  });
+
+  it("a question of another chapter has its bubble and its answer panel like any question", () => {
+    // the owner is in the hours chapter; the agent went back to a policy it had not got (the move says where they are, so
+    // the reply that asked it stays in this chat, not in the policies recap)
+    const HOURS_MOVE = [{ at: "2026-12-06T10:00:00Z", chapter: "hours" as const }];
+    const walkIns = {
+      requirement: "policies.walk_ins",
+      text: "מקבלים גם בלי תור?",
+      panel: {
+        kind: "choice" as const,
+        options: [{ id: "yes" }, { id: "no" }],
+        extra_options: [],
+      },
+    };
+    const asking = turn({
+      asked: "policies.walk_ins",
+      reply: walkIns.text,
+      changes: [],
+      nones: [],
+    });
+    const out = draw(locale, {
+      session: session({ chapter: "hours" }),
+      turns: [asking],
+      moves: HOURS_MOVE,
+      question: walkIns,
+    });
+    expect(out).toContain(esc(walkIns.text));
+    expect(out).toContain('data-testid="answer-panel"');
+    expect(buttons(out)).toContain(s.skip);
+    expect(out).toContain("<textarea");
+    // after a move the same question is drawn as the bottom bubble, under the earlier reply
+    const bottom = draw(locale, {
+      session: session({ chapter: "hours" }),
+      turns: [turn()],
+      moves: HOURS_MOVE,
+      question: walkIns,
+    });
+    expect(bottom).toContain(esc(walkIns.text));
+  });
+
   it("the end card names no next chapter after the last, and a reader gets no button", () => {
     const viewer = draw(locale, { writes: false, publishes: false, question: null });
     expect(viewer).toContain('data-card="end"');

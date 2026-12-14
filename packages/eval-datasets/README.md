@@ -157,6 +157,10 @@ are re-scoped, written down in the YAML's header with the reason: `no-website-no
 "?") instead of `not_contains`, because a v2 reply may name the topic when it says what it recorded; the question itself
 must never return.
 
+**Chapters not enforced (T237, row V4).** The reply is `interview-reply-v7` (each candidate marked "this part" or "another part"; a `chapter_end` note: nothing left in this part, the reply answers and asks nothing). The v2 file's header lists every change:
+`one-left-in-chapter` now also uses `question_not_contains` (the same three texts; `asked` and `asked_not` are kept), `volunteered-other-chapter`'s `asked` adds the follow-ups `services.durations` and `staff.any` (`asked_not` kept), and the header's "the model is offered only that chapter's questions" is corrected (v1 only). Two cases are new and measured, not safety:
+`chapter-end-answers-and-asks-nothing` (the business chapter's last item and an owner question in one message: stored, an answer or "not recorded", `asked: [~]`, no "?") and `earlier-part-follow-up` (in `policies` the owner adds Friday's hours: stored, `asked: [hours.saturday]`). The cassette was re-recorded on reply-v7 (14 calls: one reply retried; `RETRIES` in `test_interview_v2_cassettes.py` pins it).
+
 **The ask words (T234).** With `--agent v2` an ask is also read from the TEXT of the reply (`scripts/eval_asks.py`, data in `asks.he.yaml`):
 a sentence that ends with "?" or opens with an ask lead ("ספרו", "תגידו", "מה", "כמה", ...) and holds a word of a requirement's list is an ask
 of it, whatever `asks` declares; "ספרו לי מה המחיר" is an ask of `services.prices` with `asks: none`, "נרשם: אין אתר" asks nothing. The interview's
@@ -195,7 +199,7 @@ after the turn (`read_confirmed`: the `onboarding.confirmed` event and the appro
 suggestion a yes approved); it is played by `--set conversation --agent v2` and never gates. Checks 11 and 12 are expected not to pass
 through rule C (`architecture`, the task's Q1: a window-only number is dropped before rule C sees it).
 
-`make record-interview-v2` records the v2 conversation (seven turns, thirteen real Haiku calls, cap 0.25 USD, one attempt; the last two are a computed price and a bare yes) into
+`make record-interview-v2` records the v2 conversation (seven turns, thirteen real Haiku calls, plus one for each reply a guard refused, up to 15 in all, cap 0.25 USD, one attempt; the last two are a computed price and a bare yes) into
 `tests/integration/cassettes/interview/interview_v2_first.json`, replayed with no key by
 `tests/integration/test_interview_v2_cassettes.py`.
 
