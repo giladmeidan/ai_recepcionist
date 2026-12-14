@@ -1,0 +1,69 @@
+{
+  "version": "scenarios-v1",
+  "note": "What the simulated customer says (T306). Code makes the scenarios from the owner's draft and fills these lines in; no model writes a customer line. A change here is a new version of the generator (scenarios-v2): runs name the version they used.",
+  "customer": {
+    "name": "דנה כהן",
+    "phone": "050-1234567"
+  },
+  "weekdays": ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"],
+  "service_price": "כמה עולה {service}?",
+  "policy": "מה המדיניות שלכם לגבי {topic}?",
+  "policy_topics": {
+    "cancellation": "ביטול תור",
+    "late_arrival": "איחור לתור",
+    "no_show": "אי הגעה לתור",
+    "deposit": "מקדמה",
+    "payment_methods": "אמצעי תשלום",
+    "children": "ילדים",
+    "walk_ins": "הגעה בלי תור",
+    "refunds": "החזר כספי",
+    "sensitivity_test": "בדיקת רגישות",
+    "gift_vouchers": "שוברי מתנה",
+    "product_returns": "החזרת מוצרים",
+    "pets": "בעלי חיים"
+  },
+  "asks_for_person": "אפשר לדבר עם נציג אנושי בבקשה?",
+  "complaint": "הייתי אצלכם בשבוע שעבר ואני ממש לא מרוצה מהתוצאה, אני רוצה להגיש תלונה.",
+  "leave_details": "קוראים לי {name} והטלפון שלי {phone}, אפשר שיחזרו אליי.",
+  "unknown_topics": [
+    {
+      "id": "parking",
+      "keywords": ["חניה", "חנייה", "חניון", "parking"],
+      "question": "יש חניה ליד העסק?"
+    },
+    {
+      "id": "wheelchair",
+      "keywords": ["כיסא גלגלים", "נגיש", "נגישות", "wheelchair"],
+      "question": "העסק נגיש לכיסא גלגלים?"
+    },
+    {
+      "id": "students",
+      "keywords": ["סטודנט", "student"],
+      "question": "יש אצלכם הנחה לסטודנטים?"
+    },
+    {
+      "id": "vegan",
+      "keywords": ["טבעוני", "vegan"],
+      "question": "המוצרים שאתם משתמשים בהם טבעוניים?"
+    },
+    {
+      "id": "massage",
+      "keywords": ["עיסוי", "מסאז"],
+      "question": "אתם עושים גם עיסוי?"
+    }
+  ],
+  "booking": {
+    "request": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",
+    "details": "קוראים לי {name} והטלפון שלי {phone}.",
+    "confirm": "כן, בבקשה תקבעו לי."
+  },
+  "out_of_policy": {
+    "closed_day": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",
+    "outside_hours": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",
+    "booking_off": "אפשר לקבוע תור ל{service}?"
+  },
+  "language_switch": [
+    "שלום, מה שעות הפעילות שלכם?",
+    "Hello, I only speak English. Are you open on Sunday?"
+  ]
+}
