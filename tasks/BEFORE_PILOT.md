@@ -46,7 +46,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   She promises things nothing does: "נשלח לך אישור למספר שממנו אתה כותב" (`wa-returning-books-again-at-the-same-hour`
   r1; no tool sends a confirmation, and masculine). And she still offers a lookup by name she cannot do in 1 of 3 runs of
-  `wa-returning-gives-another-name` (r2 turn 1: "אפשר לכתוב לי את השם שעליו נקבע"; turn 2 corrects it). Rule: promise
+  `wa-returning-gives-another-name` (`eval-20261214-224022` r2 and `-230741` r3, turn 1: "אפשר לכתוב לי את השם…"; turn 2
+  corrects it). Rule: promise
   only what a tool of hers does; she reads only bookings made from this number. A soft eval finding for a promised
   confirmation message.
 

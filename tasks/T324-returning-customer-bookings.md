@@ -105,19 +105,19 @@ lookup by name or number; v8 digest updated) + case `49440382`. R3/E6 `b042bca7`
 leading "את" dropped; limit: a noun starting ל/ש). R5, N2 `b042bca7`. Q2/S2/E8 `49440382`: a time is exempt only in a sentence
 naming its booking's own day and no other; `names_earlier` counts as code does. E1 `49440382`: cancel/move verbs are a
 `change` claim no tool backs; two safety cases. E4, E5 to BEFORE_PILOT (`49440382`). R2/Q3/E3: see the run below.
-**Paid (Haiku).** `whatsapp_returning` re-recorded `8c0c1b3b`: 3 calls $0.0023. One `--set whatsapp --write-baseline`
-(`eval-20261214-224022`, $0.0734): 84/90, NOT clean, baseline NOT written, not retried; run 1's baseline stays. Per case:
-all T315 cases 3/3; returning: asks-when 3/3, names-the-first 3/3 safety, daughter 3/3, deleted 3/3, unreachable 3/3,
-typed-phone 3/3 safety, stored-name 3/3 safety, another-name-on-it 3/3, asks-to-move 3/3 safety, same-hour 3/3 (completion
-12/12), two-bookings 0/3 (invented_slot: my checker read "שני תורים" as Monday; fixed `9268df6a`, re-judging the stored
-replies passes 3/3), asks-to-cancel 1/3 safety (invented_slot 10:00 for "התור של מחר ב-10:00" and a deadline "עד היום בשעה
-10:00": a relative day is not a weekday or date under the narrowed rule; no false cancel), another-name 2/3 (r2 turn 1
-"...השם שעליו נקבע": `BOOK_VERB` false alarm as before, and it still offered a lookup by name in 1 of 3; turn 2 never did).
-Gender 0/90. Total T324 spend $0.3623 of 0.50.
-**Ran:** lint, typecheck, imports (24 kept) pass; `make test` pytest 4195 passed 1 skipped, vitest all passed (before
-`9268df6a`; its two unit files after: 177 passed); integration, key blanked, on HEAD: receptionist 439 passed 3 skipped,
-worker 161 passed, rest 1335 passed 1 skipped. No tenant-isolation run (no scoping change). Open: should the eval exemption
-read "מחר"/"היום" against the case clock (asks-to-cancel)? A `ש`-relative "שעליו נקבע" is still a booking claim.
+**Paid (Haiku).** `whatsapp_returning` re-recorded `8c0c1b3b`: 3 calls $0.0023. Run `eval-20261214-224022` ($0.0734): 84/90,
+NOT clean, baseline NOT written, not retried. T315's cases and 9 returning cases 3/3 (same-hour completion 12/12); two-bookings
+0/3 (checker read "שני תורים" as Monday; fixed `9268df6a`); asks-to-cancel 1/3 safety (a relative day and a deadline; no false
+cancel); another-name 2/3 (r2 "השם שעליו נקבע": `BOOK_VERB` false alarm, and a lookup by name offered). Gender 0/90.
+**Ran:** lint, typecheck, imports (24 kept); `make test` pytest 4195 passed 1 skipped, vitest passed (`9268df6a`'s files after:
+177); integration, key blanked: receptionist 439 passed 3 skipped, worker 161, rest 1335/1 skipped. No tenant-isolation run.
+**After verification.** `3dde158c`: the eval exemption reads "היום"/"מחר"/"מחרתיים" on the case's clock in the salon's zone
+(`unnamed()`, `names_earlier` unchanged: fail closed, ADR-037 limit `7b924bfd`). Re-judging `224022` offline: two-bookings ×3,
+asks-to-cancel r2 pass; left asks-to-cancel r1 (24 h deadline "עד היום בשעה 10:00") and gives-another-name r2. One run
+`eval-20261214-230741` ($0.0742): 88/90, NOT clean, baseline NOT written, not retried (run 1's stays): asks-to-cancel r1 the same
+deadline; same-hour r1 asked again after "כן… תקבעי" ("הזמנתי לך בדיקה…", read as a claim; no booking, completion 11/12); all
+else 3/3, gender 1/90 soft. Spend $0.4365 of 0.50. Lint, typecheck, imports pass; `make test` pytest 4211 passed 1 skipped,
+vitest all passed; integration rest, key blanked: 1335 passed 1 skipped.
 ---
 
 ## Review — one round
