@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation
 
 help: ## Show this list
 	@echo "Targets:"
@@ -194,6 +194,17 @@ record-preferences: ## Record the preferences suggestion's cassettes: 4 real Hai
 .PHONY: record-whatsapp
 record-whatsapp: ## Record the WhatsApp conversations' cassettes: about 9 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_whatsapp_cassettes.py -k test_record_whatsapp_cassettes -rs -s
+
+# T306: the one recording session of the simulation's cassettes: ONE text run and ONE WhatsApp run of the demo salon's draft
+# (30 scenarios each, played in-process by the scenario job's own code, not through the shared job queue). NOT a stage
+# of `make verify`: about 100 real Haiku calls in all (well under 0.25 USD; the budget the run enforces on itself is
+# 0.25, one budget for both runs, and no call that would pass it is sent), needs ANTHROPIC_API_KEY in the root .env and
+# the stack with T306's migrations (`make up`; the runs write to a throwaway database). It refuses when a cassette exists
+# and the test refuses any budget above 0.25. It prints the calls and the cost and writes the outcome (no model text) to
+# tasks/evidence/T306/simulation-record-summary.json. Whoever records empties PENDING_RECORDING in the same change.
+.PHONY: record-simulation
+record-simulation: ## Record the simulation's cassettes: one text and one WhatsApp run, Haiku only, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_simulation_cassettes.py -k test_record_simulation_cassettes -rs -s
 
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
 # adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no
