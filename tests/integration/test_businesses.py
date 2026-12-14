@@ -20,10 +20,10 @@ apply cannot hide behind a skip. T052's migration has its own flag,
 waits for it too, because the API and these tests no longer name `businesses.id`. `real`
 cases delete what they made (by the throwaway users, as `postgres`) before the users go.
 
-Setup and checks that need the owner go through `docker exec ... psql -U postgres`, the
-same admin path as `conftest.py`, which `tests/support/throwaway_db.py` repeats because
-a conftest cannot be imported from a test file. Users are the two real users of
-`auth_users`.
+Setup and checks that need the owner go through `psql` of
+`tests/support/throwaway_db.py`, as `postgres` over a kept connection (T239); the
+SQLSTATE checks (`sqlstates`) through `docker exec ... psql -U postgres`. Users are the
+two real users of `auth_users`.
 
 `businesses.id` is made by the server (T052): `authenticated` holds INSERT on the other
 six columns and not on `id`, so a statement run as a user never names it. Statements

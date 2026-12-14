@@ -3,10 +3,11 @@ compares, and whose databases it sweeps.
 
 The scanner cases are pure Python on strings and on temporary migrations directories.
 The cases that need the cluster go through the same admin path as the fixture
-(`psql -U postgres` in the db container). They are written to be safe beside another
-session's tests on the same cluster: they look only at names of their own (`t052s_`,
-`t052m_`, `t052q_`, `t052w_`, `t052x_`), never at the whole cluster's list, and the one
-that plants a cluster-wide change holds the fixture's lock while it does.
+(`psql`, as `postgres`; T239's cases compare it with psql in the db container). They
+are written to be safe beside another session's tests on the same cluster: they look
+only at names of their own (`t052s_`, `t052m_`, `t052q_`, `t052w_`, `t052x_`,
+`t239_`), never at the whole cluster's list, and the one that plants a cluster-wide
+change holds the fixture's lock while it does.
 """
 
 import fcntl
