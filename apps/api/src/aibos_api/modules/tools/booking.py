@@ -596,9 +596,11 @@ async def _write_booking(
             text(
                 "insert into public.bookings (business_id, conversation_id, "
                 "booking_key, event_id, calendar_provider, service_id, service_name, "
-                "starts_at, ends_at, customer_name, phone) values (:business_id, "
-                ":conversation_id, :key, :event_id, :provider, :service_id, "
-                ":service_name, :starts_at, :ends_at, :customer_name, :phone) "
+                "starts_at, ends_at, customer_name, phone, simulated) "
+                "select :business_id, :conversation_id, :key, :event_id, :provider, "
+                ":service_id, :service_name, :starts_at, :ends_at, :customer_name, "
+                ":phone, c.simulated from public.conversations c "
+                "where c.business_id = :business_id and c.id = :conversation_id "
                 "on conflict (business_id, booking_key) do nothing returning id"
             ),
             {
@@ -713,15 +715,13 @@ async def booked_events(
     """The events the business's booking rows say the calendar holds, for a calendar
     that keeps its events in memory (the demo one) to take in after a restart. In the
     caller's scope: a member reads only their own business's rows. A booking made in a
-    `simulation` chat is on the simulation's own calendar and never here (T306 D8)."""
+    `simulation` chat is on the simulation's own calendar and never here: the row says
+    so itself (`bookings.simulated`, held equal to its chat's by the database, T306)."""
     rows = await session.execute(
         text(
-            "select b.event_id, b.starts_at, b.ends_at, b.service_name, "
-            "b.customer_name from public.bookings b "
-            "join public.conversations c on c.business_id = b.business_id "
-            "and c.id = b.conversation_id "
-            "where b.business_id = :b and b.ends_at > now() "
-            "and c.channel <> 'simulation' order by b.starts_at"
+            "select event_id, starts_at, ends_at, service_name, customer_name "
+            "from public.bookings where business_id = :b and ends_at > now() "
+            "and not simulated order by starts_at"
         ),
         {"b": business_id},
     )

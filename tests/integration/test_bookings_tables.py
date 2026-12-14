@@ -54,6 +54,7 @@ def booking(world: World, **changes: str) -> str:
         "ends_at": "'2027-03-02 08:30+00'",
         "customer_name": "'Dana'",
         "phone": "'+972501234567'",
+        "simulated": "false",
         **changes,
     }
     return _insert("bookings", row)
@@ -127,3 +128,72 @@ def test_a_booking_and_a_lead_are_bounded(world: World) -> None:
     assert world.target.sqlstates({k: sql for k, (sql, _) in cases.items()}) == {
         k: state for k, (_, state) in cases.items()
     }
+
+
+# --- a simulated booking is marked by the database (T306, third migration) -----
+
+
+def simulation_chat(world: World) -> str:
+    """A `simulation` conversation of business A, as `postgres`."""
+    made = world.target.sql(
+        "insert into public.conversations (business_id, snapshot_id, channel) "
+        f"values ('{world.a}', '{world.snap_a}', 'simulation') returning id"
+    )
+    return made[0]
+
+
+def test_a_conversation_knows_whether_it_is_simulated_and_nobody_writes_it(
+    world: World,
+) -> None:
+    chat = simulation_chat(world)
+    assert world.target.sql(
+        "select string_agg(simulated::text, ',' order by channel) from "
+        f"public.conversations where id in ('{world.conv_a}', '{chat}')"
+    ) == ["false,true"]
+    written = {
+        "insert": (
+            "insert into public.conversations (business_id, snapshot_id, channel, "
+            f"simulated) values ('{world.a}', '{world.snap_a}', 'playground', true)"
+        ),
+        "update": (
+            "update public.conversations set simulated = true "
+            f"where id = '{world.conv_a}'"
+        ),
+    }
+    assert world.target.sqlstates(written) == dict.fromkeys(written, "428C9")
+
+
+def test_a_booking_must_say_whether_it_is_simulated_and_agree_with_its_chat(
+    world: World,
+) -> None:
+    chat = simulation_chat(world)
+    row = booking(world)
+    cases = {
+        # No default: a writer that does not say is refused.
+        "unsaid": (row.replace(", simulated)", ")").replace(", false)", ")"), "23502"),
+        "real_in_a_real_chat": (booking(world), None),
+        "simulated_in_a_real_chat": (booking(world, simulated="true"), FOREIGN_KEY),
+        "real_in_a_simulation": (
+            booking(world, conversation_id=f"'{chat}'", simulated="false"),
+            FOREIGN_KEY,
+        ),
+        "simulated_in_a_simulation": (
+            booking(world, conversation_id=f"'{chat}'", simulated="true"),
+            None,
+        ),
+    }
+    assert world.target.sqlstates({k: sql for k, (sql, _) in cases.items()}) == {
+        k: state for k, (_, state) in cases.items()
+    }
+
+
+def test_the_flag_cannot_be_changed_afterwards(world: World) -> None:
+    chat = simulation_chat(world)
+    assert world.target.sqlstates(
+        {"made": booking(world, conversation_id=f"'{chat}'", simulated="true")}
+    ) == {"made": None}
+    moves = {
+        "flag": "update public.bookings set simulated = false",
+        "chat": f"update public.bookings set conversation_id = '{world.conv_a}'",
+    }
+    assert world.target.sqlstates(moves) == dict.fromkeys(moves, FOREIGN_KEY)

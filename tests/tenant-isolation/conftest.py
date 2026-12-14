@@ -53,6 +53,7 @@ from tests.integration.test_businesses import (
     http,
     target,
 )
+from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
     T047_ABSENT,
     job_role_required,
@@ -458,13 +459,7 @@ HANDOFF_INSERT = (
 )
 
 
-BOOKING_INSERT = (
-    "insert into public.bookings (business_id, conversation_id, booking_key, event_id, "
-    "calendar_provider, service_id, service_name, starts_at, ends_at, customer_name, "
-    "phone) values (:business, :conv, 'create_booking:' || gen_random_uuid(), "
-    "'e' || replace(gen_random_uuid()::text, '-', ''), 'demo', gen_random_uuid(), "
-    "'Haircut', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'Dana', '+972501234567')"
-)
+BOOKING_INSERT = booking_sql("cast(:business as uuid)", "cast(:conv as uuid)")
 LEAD_INSERT = (
     "insert into public.leads (business_id, conversation_id, customer_name, phone, "
     "service_id, service_name, note) values (:business, :conv, 'Dana', "
@@ -961,20 +956,26 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         forging_conversation(BOOKING_INSERT),
         own_conversation_rows(BOOKING_INSERT),
         seed_row=conversation_child(
-            "insert into public.bookings (business_id, conversation_id, booking_key, "
-            "event_id, calendar_provider, service_id, service_name, starts_at, "
-            "ends_at, customer_name, phone) values (:business, :conv, "
-            "'create_booking:seed', "
-            "'seed1', 'demo', gen_random_uuid(), 'Seed', '2027-03-02 08:00+00', "
-            "'2027-03-02 08:30+00', 'Noa', '+972509999999')"
+            booking_sql(
+                "cast(:business as uuid)",
+                "cast(:conv as uuid)",
+                key="'create_booking:seed'",
+                event="'seed1'",
+                service_name="'Seed'",
+                name="'Noa'",
+                phone="'+972509999999'",
+            )
         ),
         id_insert=with_id(
-            "insert into public.bookings (business_id, id, conversation_id, "
-            "booking_key, event_id, calendar_provider, service_id, service_name, "
-            "starts_at, ends_at, customer_name, phone) values (:business, :id, "
-            ":business, 'create_booking:k{n}', 'e{n}abc', 'demo', gen_random_uuid(), "
-            "'S', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'N{n}', "
-            "'+972501234567')"
+            booking_sql(
+                "cast(:business as uuid)",
+                "cast(:business as uuid)",
+                row_id="cast(:id as uuid)",
+                key="'create_booking:k{n}'",
+                event="'e{n}abc'",
+                service_name="'S'",
+                name="'N{n}'",
+            )
         ),
     ),
     IsolationEntry(

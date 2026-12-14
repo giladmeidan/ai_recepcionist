@@ -43,6 +43,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
+from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import t207_applied
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
@@ -979,15 +980,7 @@ CHAT_INSERTS: dict[str, str] = {
         "insert into public.handoffs (business_id, conversation_id, reason, summary) "
         "values (%(business)s, %(business)s, 'asked_for_person', 'wants a person')"
     ),
-    "public.bookings": (
-        "insert into public.bookings (business_id, conversation_id, booking_key, "
-        "event_id, calendar_provider, service_id, service_name, starts_at, ends_at, "
-        "customer_name, phone) values (%(business)s, %(business)s, "
-        "'create_booking:' || gen_random_uuid(), "
-        "'e' || replace(gen_random_uuid()::text, '-', ''), 'demo', gen_random_uuid(), "
-        "'Haircut', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'Dana', "
-        "'+972501234567')"
-    ),
+    "public.bookings": booking_sql("%(business)s::uuid", "%(business)s::uuid"),
     "public.leads": (
         "insert into public.leads (business_id, conversation_id, customer_name, "
         "phone, note) values (%(business)s, %(business)s, 'Dana', '+972501234567', "

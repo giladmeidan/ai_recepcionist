@@ -27,7 +27,11 @@ from typing import Any
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCapabilities,
+    CalendarCode,
+    CalendarError,
+)
 from aibos_api.modules.integrations.calendars import (
     CalendarDirectory,
     FollowingCalendar,
@@ -883,6 +887,75 @@ async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrou
     playground = await world.conversation()
     assert (await world.book(playground)).outcome == "booked"
     assert len(await rows()) == 1
+
+
+async def test_a_simulated_booking_takes_no_real_slot_and_no_claim(
+    world: World,
+) -> None:
+    """T306 (a): the row says it is simulated, the simulation's own calendar refuses an
+    overlap itself so no `booking_claims` row is written, and a real chat then books the
+    same start on a calendar that does take claims. The playground's calendar and the
+    worker's, which both seed from `booked_events`, still offer the slot."""
+    start = at(TUESDAY, 10)
+    simulated = FakeCalendar.for_simulation()
+    conversation = await world.conversation(channel="simulation")
+    context = world.context(conversation, simulation=True, calendar=simulated)
+    assert (await world.book(conversation, start=start, context=context)).outcome == (
+        "booked"
+    )
+    assert world.target.sql("select simulated::text from public.bookings") == ["true"]
+    assert world.count("booking_claims") == 0
+
+    # What a restarted demo calendar (the API's playground, the worker's WhatsApp turn)
+    # takes in: nothing, so the slot is offered and booked.
+    async def rows() -> list[Any]:
+        async with world.scope() as session:
+            return await booked_events(session, world.business)
+
+    fresh = await CalendarDirectory(
+        lambda _business: DemoCalendar(lambda: MONDAY_MORNING)
+    ).prepare(world.business, rows)
+    assert isinstance(fresh, FollowingCalendar) and fresh.demo.events == {}
+    world.calendar = fresh.demo
+    playground = await world.conversation()
+    offered = body(await world.look(playground))["slots"]
+    assert start.isoformat() in [datetime.fromisoformat(x).isoformat() for x in offered]
+    assert (await world.book(playground, start=start)).outcome == "booked"
+
+    # A real chat on an adapter that takes claims at the same start: its claim is the
+    # first on that slot, and it succeeds.
+    claiming = FakeCalendar(
+        capabilities=CalendarCapabilities(provider="demo", refuses_overlap=False)
+    )
+    world.calendar = claiming
+    other = await world.conversation()
+    again = world.context(other, calendar=claiming)
+    assert (await world.book(other, start=start, context=again)).outcome == "booked"
+    assert world.count("booking_claims") == 1
+    assert world.target.sql(
+        "select string_agg(simulated::text, ',' order by simulated) "
+        "from public.bookings"
+    ) == ["false,false,true"]
+
+
+async def test_a_simulated_booking_is_in_no_count_or_limit_of_a_real_chat(
+    world: World,
+) -> None:
+    """T306 (b): the per-chat booking limit counts a chat's own invocations, so three
+    simulated bookings in one chat never use up another chat's, and a real chat's
+    count is not a simulated one's."""
+    simulated = FakeCalendar.for_simulation()
+    chat = await world.conversation(channel="simulation")
+    for hour in (9, 10, 11):
+        context = world.context(chat, turn=hour, simulation=True, calendar=simulated)
+        booked = await world.book(chat, start=at(TUESDAY, hour), context=context)
+        assert booked.outcome == "booked", booked.content
+    real = await world.conversation()
+    assert (await world.book(real, start=at(TUESDAY, 14))).outcome == "booked"
+    assert world.target.sql(
+        "select count(*) from public.tool_invocations "
+        f"where conversation_id = '{real}' and status = 'succeeded'"
+    ) == ["1"]
 
 
 # --- limits (review S2) -----------------------------------------------------

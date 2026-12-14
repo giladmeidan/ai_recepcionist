@@ -65,7 +65,7 @@ Bad:
 - **T043 residual (Q4, accepted again).** `aibos_job` may SELECT `simulation_runs` and INSERT `simulation_results`; code on an
   `aibos_api` connection can switch to the job role and write a result for any business (ADR-020 decisions 1 and 6), so a forged pass
   is possible for code that already has that reach. It goes with the worker's own login (T043).
-- Simulated bookings are rows in `bookings` of `simulation` chats; T309's lists must filter them.
+- Simulated bookings are rows in `bookings`, marked by the database: `conversations.simulated` is generated from the channel and `bookings.simulated` (not null, no default) is held equal to its chat's by a foreign key, so a flag cannot disagree with its chat and no reader infers it. They write no `booking_claims` row and no real calendar sees them; T309's lists must filter `simulated`.
 
 ## Alternatives considered
 
