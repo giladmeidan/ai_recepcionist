@@ -102,7 +102,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again From T227 (review S2): a description press needs no interview, so the preferences suggestion is reachable from day one, still with no per-business cap or daily budget. From T315: WhatsApp turns have a per-business daily cap (`WHATSAPP_DAILY_CAP_USD`, 1.00); the playground, interview, documents, websites and preferences still have none, and the cap can be passed by the one turn in flight. From T230: the setup interview is capped per business (`SETUP_DAILY_CAP_USD`, 0.50, rolling 24 h, checked at each turn's start; one turn's two calls can pass it, ~0.04 USD at Haiku); the playground, documents, websites and preferences still have none. SDK retries (2×) after a dropped connection write no `llm_calls` row: reconcile the sums with the Console before the pilot. Any member, a viewer included, can insert `llm_calls` rows (the grant): harmless while the Data API is off, but with it on a viewer could block the interview for 24 h; write cost rows only through a server path, and have WhatsApp's cap read through `llm.spent_since` too. `budget_exhausted` also covers the process budget, where the Hebrew line's "היומית" is not exact.
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls. From T207: website readings are on the same path, at most 2 × chunks + 10 Haiku calls a reading, 50 new or re-queued sources a day per business. From T211: the preferences suggestion (`POST .../onboarding/preferences-suggestion`) is one more paid path; it has one press at a time per business (429 `preferences_suggest_busy`, in the process's memory) but no per-business or daily cap, so one owner can still use up the process budget by pressing again and again From T227 (review S2): a description press needs no interview, so the preferences suggestion is reachable from day one, still with no per-business cap or daily budget. From T315: WhatsApp turns have a per-business daily cap (`WHATSAPP_DAILY_CAP_USD`, 1.00); the playground, interview, documents, websites and preferences still have none, and the cap can be passed by the one turn in flight. From T230: the setup interview is capped per business (`SETUP_DAILY_CAP_USD`, 0.50, rolling 24 h, checked at each turn's start; one turn's two calls can pass it, ~0.04 USD at Haiku); the playground, documents, websites and preferences still have none. SDK retries (2×) after a dropped connection write no `llm_calls` row: reconcile the sums with the Console before the pilot. Any member, a viewer included, can insert `llm_calls` rows (the grant): harmless while the Data API is off, but with it on a viewer could block the interview for 24 h; write cost rows only through a server path, and have WhatsApp's cap read through `llm.spent_since` too. `budget_exhausted` also covers the process budget, where the Hebrew line's "היומית" is not exact. From T306: simulations are capped per business (`SIMULATION_DAILY_CAP_USD` 1.00, rolling 24 h) but not per account or process-wide.
 
 - **Conversation evals** `ai` · *before the `conversation` set gates anything (T4 of `docs/plan/setup-agent-v2-audit.md`)*
 
@@ -166,7 +166,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   An entry the owner deleted stays readable in older versions, and any member can start a chat on one. `proposals` also keeps the
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
-  (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
+  (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version. From T306 (ADR-036): a third
+  place: a simulated draft is a snapshot row with no version and is kept, so it holds details the owner later deletes; never
+  listed, but any member's simulation transcript reads it.
 
 - **T225** `ui` · *if the owner asks for them*
 
@@ -192,7 +194,19 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   runs every business's WhatsApp turns and document and website readings, and holds for a model call (up to 90 s); a second
   worker lets two jobs for one contact interleave their sends. (4) A worker on older code takes job kinds it does not know and
   fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) No limit per
-  contact on messages; one customer can use up the business's daily cap.
+  contact on messages; one customer can use up the business's daily cap. From T306 (S2), item 3: simulation jobs share the
+  queue with `whatsapp.turn` at priority 0, so N businesses simulating put N scenarios ahead of a customer; an enqueue v3
+  migration that takes a priority, then `simulation.scenario` below the turn.
+
+- **T306** `security` · *T309*
+
+  Simulated chats and bookings share `conversations` and `bookings` (marked `simulated` in the database; the
+  `booking.created` audit carries `simulated`): every T309 list, count and summary filters them out, with a test.
+
+- **T306** `ai` · *before the pilot*
+
+  The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
+  she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
 
 - **T315** `ai` · *the next receptionist prompt change*
 

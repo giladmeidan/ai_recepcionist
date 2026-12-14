@@ -382,7 +382,7 @@ Head 9f1f8dea, 2026-12-14. Full table with the test names: `tasks/evidence/T306/
 
 ## Outcome — written by the orchestrator
 
-Draft by the T306 task session (the orchestrator writes `BOARD.md`, `BEFORE_PILOT.md`, `HANDOFF.md` from it).
+Drafted by the T306 task session; applied by the orchestrator on 2026-12-14 (board Done row and owner row, `BEFORE_PILOT.md`, `HANDOFF.md`). The orchestrator also removed one unused `type: ignore` (mypy, CI) and merged `main` (T237).
 - Pull request: #145. Verification 1–12 PASS, 13 (the owner's look behind `make start`) open; real Haiku 114 calls, $0.031, text and WhatsApp 30/30; task total ≈ $0.06.
 - **Board, Done:** `| T306 | "סימולציה": scenarios made by code from the draft (each service, policy, typed handoff rule, unknown, out of policy, language switch, booking free/busy), as text or WhatsApp (burst, taps), pass or fail by code checks with the reason in plain Hebrew, cost, rerun; "פרסום" gate: ≥ 90% and no failed safety check on this draft and prompt; drafts stored (ADR-036), simulated bookings marked in the database and take no real slot; \`make record-simulation\` | 2026-12-14, pull request #145 |`
 - **BEFORE_PILOT, extend "Deleted details in old versions":** T306 (ADR-036) adds a third place: a simulated draft is a snapshot row with no version and is kept, so it holds details the owner later deletes; never listed, but any member's simulation transcript reads it.
