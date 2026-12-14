@@ -51,6 +51,20 @@ const googleFake = [
 const startWeb = (port: number) =>
   `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
 
+// T240: spec FILES run side by side, one worker each; the tests inside a file keep their order (`fullyParallel: false`).
+// Every test makes its own users (`emailOf`, unique names) and businesses, so files share nothing but the servers.
+// `E2E_WORKERS=<n>` overrides the number (`E2E_WORKERS=1 make e2e` runs them one by one, as before T240).
+// 3: of 2 and 3, the faster one locally (2.5 min against 3.2; 5.8 with 1), green twice (T240 build log).
+const DEFAULT_WORKERS = 3;
+function e2eWorkers(): number {
+  const raw = process.env.E2E_WORKERS;
+  if (raw === undefined || raw === "") return DEFAULT_WORKERS;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1)
+    throw new Error(`E2E_WORKERS must be a whole number of at least 1, not "${raw}"`);
+  return n;
+}
+
 // Never reuse a server, so a port that is taken fails loudly instead of testing somebody else's app.
 const common = {
   cwd: root,
@@ -67,7 +81,7 @@ export default defineConfig({
   globalSetup: "./support/global-setup.ts",
   globalTeardown: "./support/global-teardown.ts",
   fullyParallel: false,
-  workers: 1,
+  workers: e2eWorkers(),
   retries: 0,
   forbidOnly: true,
   reporter: "list",

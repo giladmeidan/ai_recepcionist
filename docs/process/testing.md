@@ -367,6 +367,16 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
 - **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
   `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
   from standard input), on the local stack only.
+- **Files side by side (T240).** Playwright runs spec files on several workers at once (`DEFAULT_WORKERS` in
+  `playwright.config.ts`); the tests inside one file still run in order on one worker (`fullyParallel: false`), and
+  `documents`, `websites` and `setup-v2` are serial inside. `E2E_WORKERS=<n> make e2e` overrides the number
+  (`E2E_WORKERS=1` runs one file at a time). Files share only the servers, so a spec must keep to what it made: its
+  own users (a name passed to `emailOf` is used by one spec only), its own businesses, SQL only on its own business
+  (`runBusinessSql`, which also follows a throwaway database), mail by one address. Per-process state of the scripted
+  models is safe only while one spec uses it: the booking slot of `chat_api.py` (`playground` only), the parking
+  answer of `e2e_worker.py` (`simulation` only), and the one in-memory calendar of the API (only `playground` books
+  on it). A second spec that needs one of them makes it per business first. The worker takes one job at a time, so a
+  file's reading can wait behind another's (the waits of 60 to 150 s allow for it).
 - **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as
   `make build` or `make verify` in it: they share `apps/web/.next` (a second build rewrites it under
   a running `next start`, which then fails with "Could not find a production build") and
@@ -385,9 +395,8 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  seventeen sign-ups, three sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
-  kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
-  other session.
+  about 54 users (T240's count); `auth.rate_limit.sign_in_sign_ups` in `supabase/config.jsonc` says 30 per 5 minutes
+  per IP, yet a serial run (54 sign-ups in 5.8 min) and the parallel runs never met it (why was not looked into). Watch for a 429 there if a run starts failing at sign-up.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail
   catcher, shared by every session on the machine. Its port is `local_smtp.port` in
   `supabase/config.jsonc` (read by `tests/e2e/support/mailpit.ts` as `admin-sql.ts` reads `project_id`; no
