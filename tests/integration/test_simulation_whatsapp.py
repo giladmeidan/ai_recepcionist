@@ -226,7 +226,7 @@ async def test_a_last_turn_that_times_out_fails_the_scenario_in_both_modes(
         "insert into public.receptionist_configuration (business_id, book) "
         f"values ('{salon.business}', true)"
     )
-    run = await salon.start(mode)  # type: ignore[arg-type]
+    run = await salon.start(mode)
     async with scope(salon.sessions, salon.user) as session:
         draft = await get_draft(session, salon.business)
     index, found = next(
