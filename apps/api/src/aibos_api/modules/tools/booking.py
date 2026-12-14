@@ -587,7 +587,9 @@ async def _existing_booking(
 async def _write_booking(
     session: AsyncSession, context: ToolContext, plan: _Plan, event: CalendarEvent
 ) -> ToolOutcome:
-    """Step C of a confirmed booking: the row, the invocation, the audit event."""
+    """Step C of a confirmed booking: the row, the invocation, the audit event. The
+    flag and the contact are the conversation row's own (T306, T324): read in the same
+    statement, never taken from the call, the model or the customer (ADR-037)."""
     assert plan.start is not None and plan.end is not None
     given = plan.given
     assert isinstance(given, CreateBookingInput)
@@ -596,10 +598,10 @@ async def _write_booking(
             text(
                 "insert into public.bookings (business_id, conversation_id, "
                 "booking_key, event_id, calendar_provider, service_id, service_name, "
-                "starts_at, ends_at, customer_name, phone, simulated) "
+                "starts_at, ends_at, customer_name, phone, simulated, contact_id) "
                 "select :business_id, :conversation_id, :key, :event_id, :provider, "
                 ":service_id, :service_name, :starts_at, :ends_at, :customer_name, "
-                ":phone, c.simulated from public.conversations c "
+                ":phone, c.simulated, c.contact_id from public.conversations c "
                 "where c.business_id = :business_id and c.id = :conversation_id "
                 "on conflict (business_id, booking_key) do nothing "
                 "returning id, simulated"
