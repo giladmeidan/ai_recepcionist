@@ -336,7 +336,7 @@ KEY_RUN = 'sh scripts/ci-images.sh key >> "$GITHUB_OUTPUT"'
 
 
 def triggers(path: Path) -> dict[str, Any]:
-    wf = workflow(path)
+    wf: dict[Any, Any] = workflow(path)
     # PyYAML reads the bare key `on` as the boolean True
     found = wf.get("on", wf.get(True))
     assert isinstance(found, dict)
