@@ -257,6 +257,27 @@ def test_a_booking_no_sentence_names_by_day_and_time_is_unnamed(
     assert unnamed([booking], replies, ZONE) == [booking]
 
 
+@pytest.mark.parametrize(
+    ("sentence", "weekdays"),
+    [
+        ("ביום שלישי 1.6", [1]),
+        ("מחר, שלישי 1.6", [1]),
+        ("ברביעי או לחמישי", [2, 3]),
+        ("יום ראשון, ושבת", [6, 5]),
+        ("on Tuesday", [1]),
+        # an ordinal or a number, not a weekday (the WhatsApp eval run of the fix pass:
+        # "מצאתי שני תורים" was read as Monday)
+        ("מצאתי שני תורים", []),
+        ("תור שלישי באותו שבוע", []),
+        ("הפעם הראשון", []),
+    ],
+)
+def test_a_weekday_word_is_a_day_only_where_it_names_one(
+    sentence: str, weekdays: list[int]
+) -> None:
+    assert [d.weekday for d in cb.days_named(sentence) if not d.is_date] == weekdays
+
+
 def test_the_time_is_named_in_the_salons_zone_not_utc() -> None:
     booking = earlier(at(TUESDAY, 10))  # 07:00 UTC in June
     assert unnamed([booking], ("ביום שלישי 1.6 ב-07:00",), ZONE) == [booking]

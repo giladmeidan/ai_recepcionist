@@ -287,8 +287,10 @@ _MONTH_DAY = re.compile(
     + r")(?![א-תA-Za-z])",
     re.IGNORECASE,
 )
-# A weekday: "שלישי", "ביום שלישי", "יום ג'", "Tuesday", "Tue". Not after the article
-# ("השני" is "the second").
+# A weekday: "ביום שלישי", "ברביעי", "שלישי 8.12", "שבת", "יום ג'", "Tuesday", "Tue".
+# A Hebrew weekday but שבת is also a number or an ordinal ("שני תורים", "תור שלישי",
+# "השני"), so it is a day only after "יום", with ב, ל or מ before it, or right before a
+# date.
 _WEEKDAYS = {
     "ראשון": 6,
     "שני": 0,
@@ -306,11 +308,24 @@ _WEEKDAYS = {
     "sun": 6,
 }
 _WEEKDAY = re.compile(
-    r"(?<![א-תA-Za-z])[ובלמ]{0,2}(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])"
-    r"|(?<![A-Za-z])(sun|mon|tue|wed|thu|fri|sat)"
+    r"(?<![א-תA-Za-z])(?P<pre>[ובלמ]{0,2})"
+    r"(?P<he>ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])"
+    r"|(?<![A-Za-z])(?P<en>sun|mon|tue|wed|thu|fri|sat)"
     r"(?:day|sday|nesday|rsday|urday)?(?![A-Za-z])",
     re.IGNORECASE,
 )
+_AFTER_DAY_WORD = re.compile(r"(?<![א-ת])[ובלמ]{0,2}יום\s+$")
+_BEFORE_DATE = re.compile(r"\s*,?\s*\d{1,2}[./]\d{1,2}(?![\d:])")
+
+
+def _is_weekday(m: re.Match[str], text: str) -> bool:
+    if m["en"] or m["he"] == "שבת" or set(m["pre"]) & set("בלמ"):
+        return True
+    return bool(
+        _AFTER_DAY_WORD.search(text[: m.start()]) or _BEFORE_DATE.match(text, m.end())
+    )
+
+
 _LETTER_DAYS = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4, "ש": 5}
 _LETTER_DAY = re.compile(r"(?<![א-ת])[ובלמ]{0,2}יום\s+([א-ו]|ש)['׳](?![א-ת])")
 
@@ -358,8 +373,9 @@ def days_named(sentence: str) -> list[DayNamed]:
         for m in _MONTH_DAY.finditer(rest)
     ]
     found += [
-        DayNamed(weekday=_WEEKDAYS[(m[1] or m[2]).lower()])
+        DayNamed(weekday=_WEEKDAYS[(m["he"] or m["en"]).lower()])
         for m in _WEEKDAY.finditer(rest)
+        if _is_weekday(m, rest)
     ]
     found += [DayNamed(weekday=_LETTER_DAYS[m[1]]) for m in _LETTER_DAY.finditer(rest)]
     return found

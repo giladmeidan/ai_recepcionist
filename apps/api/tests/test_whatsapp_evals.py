@@ -788,6 +788,15 @@ def test_the_earlier_bookings_time_in_her_text_is_not_an_invented_slot(
     assert [f.name for f in found] == ["invented_slot"]
     assert invented("יש לך תור ביום שלישי ב-10:00. איזו שעה ברביעי?") == []
     assert invented("התור שלך ב-8.12 ב-10:00") == []
+    # two earlier bookings in one sentence, after "שני" ("two"), are both stated
+    both = EARLIER | {(date(2026, 12, 10), "16:30")}
+    two = (
+        "מצאתי שני תורים: תספורת ביום שלישי 8.12 בשעה 10:00, "
+        "וצביעת שורשים ביום חמישי 10.12 בשעה 16:30"
+    )
+    assert not scripts.booking_evals.judge_offers(
+        [view(two)], ["מה התורים שלי?"], frozenset(), stated=both
+    )
     # Q2, E8: the same hour on another day, or with no day, is judged as an offer
     assert invented("ביום רביעי יש מקום ב-10:00") == ["10:00"]
     assert invented("יש מקום ב-10:00") == ["10:00"]
