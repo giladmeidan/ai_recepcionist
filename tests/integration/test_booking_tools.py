@@ -857,19 +857,19 @@ async def test_a_booking_carries_its_chats_own_contact_and_no_other(
             "insert into public.contacts (business_id) "
             f"values ('{world.business}') returning id"
         )
-        (chat,) = world.target.sql(
+        (made_chat,) = world.target.sql(
             "insert into public.conversations (business_id, snapshot_id, channel, "
             f"contact_id) values ('{world.business}', '{snapshot}', 'whatsapp', "
             f"'{contact}') returning id"
         )
-        whatsapp[contact] = uuid.UUID(chat)
+        whatsapp[contact] = uuid.UUID(made_chat)
     playground = await world.conversation()
     simulation = await world.conversation(channel="simulation")
     simulated = world.context(
         simulation, simulation=True, calendar=FakeCalendar.for_simulation()
     )
     chats: list[tuple[uuid.UUID, ToolContext | None]] = [
-        *((chat, None) for chat in whatsapp.values()),
+        *((chat_id, None) for chat_id in whatsapp.values()),
         (playground, None),
         (simulation, simulated),
     ]
