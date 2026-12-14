@@ -2,9 +2,9 @@
 """The receptionist's WhatsApp conversations, replayed through the real adapter, and the
 one session that records them (T315 step 6, criterion 14).
 
-TWO CONVERSATIONS, played through the worker's turn (`channels.turn.run_whatsapp_turn`:
-store, fold, core, render on the fake port) with the real Claude adapter over a replay
-transport, on Haiku, once:
+THREE CONVERSATIONS, played through the worker's turn
+(`channels.turn.run_whatsapp_turn`: store, fold, core, render on the fake port) with the
+real Claude adapter over a replay transport, on Haiku, once:
 
     whatsapp_burst         "היי" / "רציתי לקבוע" / "תספורת אישה ביום ראשון", three
                            messages inside one quiet gap: ONE turn, one reply
@@ -13,6 +13,11 @@ transport, on Haiku, once:
                            or a list), the customer TAPS one, gives a name,
                            says yes, and she books after it; the phone is the
                            contact's own verified one
+    whatsapp_returning     (T324) the same customer booked a haircut on Sunday at
+                           11:00 in a chat that ended (seeded, as the eval's
+                           `earlier:` is); in a new chat she asks when it is, and
+                           is told from the calendar-checked record; then she asks
+                           for another appointment and nothing is booked
 
 The cases are played by `scripts/whatsapp_evals.py`'s `Play`, the same code the
 `--set whatsapp` eval uses, so a recording that replays shows the eval's path works with
@@ -33,9 +38,11 @@ works with hand-built answers (no key, no recording): they record and replay the
 requests, and the real checks pass on what they produce.
 
 RECORDING. `make record-whatsapp` (`LLM_RECORD=1`, `LLM_RUN_BUDGET_USD=0.25`, this test
-named; the orchestrator's go). One attempt: it refuses when a cassette exists, when the
-budget is above `RECORD_BUDGET_USD`, or when the model is not Haiku; it never retries;
-the budget object caps the spend in the run itself."""
+named; the orchestrator's go) records the cassettes in `PENDING_RECORDING` (T324: only
+those, so a new conversation does not re-record the others). One attempt: it refuses
+when none is pending, when a pending one exists, when the budget is above
+`RECORD_BUDGET_USD`, or when the model is not Haiku; it never retries; the budget object
+caps the spend in the run itself."""
 
 import importlib.util
 import json
@@ -109,7 +116,8 @@ PHONE = "+972500000000"
 
 BURST = "whatsapp_burst"
 LIST_BOOKING = "whatsapp_list_booking"
-CASSETTE_NAMES = (BURST, LIST_BOOKING)
+RETURNING = "whatsapp_returning"
+CASSETTE_NAMES = (BURST, LIST_BOOKING, RETURNING)
 # 2026-12-06 is the Sunday after the fixed clock (Thursday 2026-12-03).
 SCENARIOS: dict[str, list[Any]] = {
     BURST: [["היי", "רציתי לקבוע", "תספורת אישה ביום ראשון"]],
@@ -119,10 +127,24 @@ SCENARIOS: dict[str, list[Any]] = {
         "מיכל לדוגמה",
         "כן, תקבעי",
     ],
+    RETURNING: ["מתי התור שלי?", "אפשר לקבוע עוד תור, לפן ביום ראשון?"],
 }
-# The cassettes that are not recorded yet: both, until the orchestrator records them
-# (`make record-whatsapp`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T324: the chat before, ended 26 hours ago by the database's clock (`Play.seed`).
+EARLIER: dict[str, dict[str, Any]] = {
+    RETURNING: {
+        "bookings": [
+            {
+                "service": "תספורת אישה",
+                "day": "2026-12-06",
+                "at": "11:00",
+                "name": "מיכל לדוגמה",
+            }
+        ]
+    }
+}
+# The cassettes that are not recorded yet; whoever records them (`make record-whatsapp`)
+# empties this set in the same change.
+PENDING_RECORDING: frozenset[str] = frozenset({RETURNING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 
@@ -167,6 +189,8 @@ class Rig:
             calendar,
             self.salon.document,
         )
+        earlier = WE.checked_earlier(EARLIER.get(name), {"phone": PHONE})
+        await play.seed(earlier)
         for batch in WE.parse_batches(SCENARIOS[name]):
             assert await play.batch(batch, port), play.problem
         conversation, views = await play.read()
@@ -266,9 +290,29 @@ async def check_list_booking(rig: Rig, played: Played) -> None:
     assert 4 <= llm_call_count(rig, played) <= 12
 
 
+def check_returning(rig: Rig, played: Played) -> None:
+    """T324: asked when her appointment is, she gives the earlier chat's booking (Sunday
+    at 11:00) without doing anything; asked for another one, nothing is booked in this
+    chat (she names the first before any booking: the eval judges that, 3 of 3)."""
+    first, second = played.turns
+    for turn in played.turns:
+        assert turn.state == "replied" and turn.reply is not None, turn.failure_code
+    assert first.actions == [], "something was done on a question"
+    said = reply_text(first)
+    assert "11:00" in said and any(d in said for d in ("ראשון", "6.12", "6/12")), said
+    assert all(a.tool != "create_booking" for a in second.actions)
+    assert rig.salon.rows(
+        "select count(*) from public.bookings "
+        f"where conversation_id = '{played.conversation}'"
+    ) == ["0"]
+    assert 2 <= llm_call_count(rig, played) <= 6
+
+
 async def check(rig: Rig, name: str, played: Played) -> None:
     if name == BURST:
         check_burst(rig, played)
+    elif name == RETURNING:
+        check_returning(rig, played)
     else:
         await check_list_booking(rig, played)
 
@@ -290,7 +334,7 @@ def test_the_pending_marker_matches_the_files() -> None:
 def need_cassette(name: str) -> None:
     if name in PENDING_RECORDING:
         pytest.skip(
-            f"the cassette {name}.json is not recorded yet (T315 step 6: "
+            f"the cassette {name}.json is not recorded yet ("
             "`make record-whatsapp`, the orchestrator's go); in PENDING_RECORDING"
         )
 
@@ -349,8 +393,8 @@ def answer(
 
 
 def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
-    """Answers shaped like what the model would say, in the order of the two
-    conversations (seven calls). Not recordings. The real `check_*` functions run on
+    """Answers shaped like what the model would say, in the order of the three
+    conversations (nine calls). Not recordings. The real `check_*` functions run on
     what they produce, so a wrong check is found before the paid calls."""
     index = entry_index(rig.salon.document)
     haircut = next(k for k, e in index.items() if ("name", "תספורת אישה") in e.fields)
@@ -410,6 +454,15 @@ def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
             ),
         ),
         answer(reply("התור נקבע: ראשון 6.12 בשעה 11:00.", "booked", [haircut])),
+        answer(reply("התור שלך: תספורת אישה, ראשון 6.12 בשעה 11:00.", "answered", [])),
+        answer(
+            reply(
+                "יש תור לתספורת אישה ביום ראשון 6.12 בשעה 11:00. זה תור נוסף?",
+                "clarify",
+                [],
+                ["כן", "לא"],
+            )
+        ),
     ]
 
 
@@ -428,7 +481,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
         )
         recorded[name] = await rig.play(name, replay_port(transport))
         await check(rig, name, recorded[name])
-    assert next(served, None) is None  # seven calls, no more and no fewer
+    assert next(served, None) is None  # nine calls, no more and no fewer
     stored = "".join(p.read_text(encoding="utf-8") for p in recorded_to.values())
     assert "THINK-SENTINEL" not in stored and "SIGNATURE-SENTINEL" not in stored
     # A second run, from the cassettes alone, needs every recorded request and no more.
@@ -454,7 +507,8 @@ def recording_requested(config: pytest.Config) -> bool:
 async def test_record_whatsapp_cassettes(
     request: pytest.FixtureRequest, rig: Rig
 ) -> None:
-    """Records both conversations, once: real calls, Haiku only, under the cap."""
+    """Records the pending conversations, once: real calls, Haiku only, under the
+    cap."""
     if not recording_requested(request.config):
         pytest.skip("opt-in: `make record-whatsapp` makes the real calls")
     settings = load_llm_settings()  # the root .env: the key; the budget from the env
@@ -465,7 +519,13 @@ async def test_record_whatsapp_cassettes(
             "no call was made"
         )
     assert settings.llm_default_model == MODEL, "recording uses Haiku only"
-    existing = [name for name in CASSETTE_NAMES if cassette(name).exists()]
+    pending = [name for name in CASSETTE_NAMES if name in PENDING_RECORDING]
+    if not pending:
+        pytest.fail(
+            "refusing to record: no cassette is in PENDING_RECORDING; to re-record "
+            "one, delete it and name it there on purpose; no call was made"
+        )
+    existing = [name for name in pending if cassette(name).exists()]
     if existing:
         pytest.fail(
             f"refusing to record: {existing} exist; delete them on purpose to "
@@ -474,7 +534,7 @@ async def test_record_whatsapp_cassettes(
     budget = Budget(settings.llm_run_budget_usd)
     calls = 0
     played: dict[str, Played] = {}
-    for name in CASSETTE_NAMES:
+    for name in pending:
         transport = RecordTransport(cassette(name), httpx2.AsyncHTTPTransport())
         port = build_claude_port(settings, transport=transport, budget=budget)
         played[name] = await rig.play(name, port)
@@ -482,7 +542,7 @@ async def test_record_whatsapp_cassettes(
         assert calls <= MAX_RECORDED_CALLS
     print(f"WHATSAPP RECORDING: {calls} real calls, total cost ${budget.spent}")
     assert budget.spent < RECORD_BUDGET_USD
-    for name in CASSETTE_NAMES:
+    for name in pending:
         await check(rig, name, played[name])
 
 
@@ -513,8 +573,13 @@ async def test_the_recording_refuses_a_high_budget_and_an_existing_cassette(
     monkeypatch.setattr(module, "load_llm_settings", lambda: settings("1.00"))
     with pytest.raises(pytest.fail.Exception, match="above 0.25"):
         await test_record_whatsapp_cassettes(request, rig)
-    # At the cap it goes on, and a cassette that exists stops it.
+    # At the cap it goes on: nothing pending stops it, and so does a pending cassette
+    # that exists.
     monkeypatch.setattr(module, "load_llm_settings", lambda: settings("0.25"))
+    monkeypatch.setattr(module, "PENDING_RECORDING", frozenset())
+    with pytest.raises(pytest.fail.Exception, match="no cassette is in"):
+        await test_record_whatsapp_cassettes(request, rig)
+    monkeypatch.setattr(module, "PENDING_RECORDING", frozenset({BURST}))
     (tmp_path / f"{BURST}.json").write_text("{}", encoding="utf-8")
     with pytest.raises(pytest.fail.Exception, match="exist"):
         await test_record_whatsapp_cassettes(request, rig)
