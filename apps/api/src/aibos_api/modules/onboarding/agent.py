@@ -250,7 +250,7 @@ async def _read(
         nones = await read_nones(session, turn.business_id)
         last = messages.last_reply(rows)
         question = await read_open_question(
-            session, turn.business_id, last, panel=False
+            session, turn.business_id, last, panel=False, v2=True
         )
         window = await messages.read_recent(session, turn.business_id, turn.turn)
     replies = [r for r in rows if r.kind == "reply"]

@@ -235,10 +235,15 @@ _SEND: dict[int | str, dict[str, Any]] = {
 
 
 @router.get("/onboarding/messages", responses=BUSINESS_RESPONSES)
-async def get_interview(business_id: UUID, session: UserSessionDep) -> InterviewView:
+async def get_interview(
+    business_id: UUID, request: Request, session: UserSessionDep
+) -> InterviewView:
     """The interview: each turn's message, the reply and the requirement it asked, or
-    the failure code, and what the turn recorded, read from the records."""
-    return await messages.read_interview(session, business_id)
+    the failure code, and what the turn recorded, read from the records. The flag is
+    read per request (T237): with the v2 agent a question taken back to another
+    chapter stands in `open_question`."""
+    v2 = bool(request.app.state.settings.setup_agent_v2)
+    return await messages.read_interview(session, business_id, v2=v2)
 
 
 @router.post(

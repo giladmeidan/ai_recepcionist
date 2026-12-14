@@ -133,6 +133,24 @@ def candidates_of(
     ][:limit]
 
 
+def askable_v2(ranked: Sequence[str], setup: OnboardingSession) -> list[str]:
+    """T237 (v2 only): the requirements any v2 reply may be offered while the session is
+    in this chapter, in `ranked`'s order and with no cut: the ones the interview asks,
+    not passed, and put off ("לא עכשיו") only in `later` (R1). Empty in a chapter that
+    never asks. A question the reply asked stands while it is one of these, in whatever
+    chapter (`question.py`)."""
+    if not chapters.is_asking(setup.chapter):
+        return []
+    in_later = setup.chapter == Chapter.LATER
+    return [
+        rid
+        for rid in ranked
+        if _asks(rid)
+        and rid not in setup.passed
+        and (in_later or rid not in setup.skipped)
+    ]
+
+
 def rank_v2(
     ranked: Sequence[str],
     setup: OnboardingSession,
@@ -154,17 +172,11 @@ def rank_v2(
     list's: with nothing left in the chapter this may still list other chapters'. A
     chapter that never asks (sources, review, ready) has none. v1's `candidates_of` is
     not touched."""
-    if not chapters.is_asking(setup.chapter):
+    usable = askable_v2(ranked, setup)
+    if not usable:
         return []
     catalog = salon_catalog()
     in_later = setup.chapter == Chapter.LATER
-    usable = [
-        rid
-        for rid in ranked
-        if _asks(rid)
-        and rid not in setup.passed
-        and (in_later or rid not in setup.skipped)
-    ]
 
     def current(rid: str) -> bool:
         if in_later:
