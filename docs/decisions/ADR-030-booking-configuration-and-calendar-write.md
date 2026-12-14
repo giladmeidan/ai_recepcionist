@@ -83,6 +83,8 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     not recognised: the hint tells her to write it in digits, and the cost of a miss is one more read-back, never a
     booking. A reply that happens to contain the time for another reason (a list of offered times in its text) passes the
     guard; the yes still has to come from the customer's next message through the model.
+    *T324, 14 December 2026 (ADR-037 decisions 1 and 5): a booking also carries its chat's contact, and the same time test
+    decides whether her replies named a returning customer's earlier booking before `create_booking` may run.*
 
 ## Consequences
 

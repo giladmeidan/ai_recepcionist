@@ -1,0 +1,71 @@
+# ADR-037: A booking belongs to a contact; code reads a returning customer's bookings and checks them against the calendar
+
+## Status
+
+Accepted, 14 December 2026 (the owner approved the T324 brief with Q1 to Q3's recommendations, the invariant wording of decision 6
+and "read the calendar once per chat"; the plan `docs/plan/customer-context-plan.md` the same day). Builds on ADR-021 (decisions 5
+and 6: a contact, channels on one core), ADR-030 (decision 15: the yes in code), ADR-031 (decision 3: the contact and its phone) and
+ADR-036 (decision 8: simulated bookings). Built by T324: step 1, decision 1 (the migration and the write); steps 2 to 4, the rest.
+
+## Context
+
+A WhatsApp chat ends after 24 idle hours or 40 turns; the next message opens a new conversation for the same contact. The
+receptionist then knows nothing of the bookings that contact made: she cannot answer "מתי התור שלי?" and books again without
+naming the booking already held. `bookings` had no `contact_id`, only `conversation_id`, and `tools` owns `bookings` while
+`receptionist` owns `conversations`. The calendar, not our row, is the truth of whether a booking still stands.
+
+## Decision
+
+1. **A booking belongs to a contact.** `bookings.contact_id uuid`, nullable (playground and simulation chats have no contact).
+   The database refuses any contact but the chat's own, for every role and `postgres` too, with no trigger: a foreign key on
+   `(business_id, conversation_id, contact_id)` to `conversations (business_id, id, contact_id)` (T306's `simulated` pattern) and
+   one on `(business_id, contact_id)` to `contacts`. `create_booking` writes it in the insert, from the conversation row it inserts
+   from (`c.contact_id`), never from a request, a message, a tool input or the model. Index `(business_id, contact_id,
+   starts_at)`; existing rows backfilled from their conversation (no real customers yet); no new grant or policy.
+2. **Code reads, the model never asks.** At the start of a turn whose conversation has a contact, the core (channel-agnostic) reads
+   in the turn's own scope that contact's bookings that start after the turn's clock, were made in other chats, are not simulated,
+   nearest first, at most 5. The read lives in `tools`. No tool exists for it; no phone, id or text from the model reaches it.
+3. **Checked against the live calendar, once per chat.** Each listed booking's event is read with `CalendarPort.get_event`, all at
+   once, with no transaction open, bounded by one constant no greater than `CALENDAR_CALL_SECONDS`. Held: stated at the calendar's
+   times (an event the owner moved is stated where it is now). Gone (deleted, Google `cancelled`, 404, 410): left out. Error,
+   timeout or no calendar: listed as "from the salon's records, may have changed"; the turn never fails for it. The calendar is
+   read on the chat's first turn that lists bookings, again when the listed bookings change, and again right before a
+   `create_booking` while the contact has one; other turns reuse the stored result.
+4. **The block is data.** Beside `<contact_phone>` in the turn's last user message, only when decision 3 lists one: per booking the
+   service as booked, weekday, date, local time, `customer_name`, held or unconfirmed; every value escaped like customer text;
+   its own sentences say these are data, bookings made from this number possibly for someone else, to answer "when" from them and
+   to name one before booking again. `RULES` and the tool descriptions are unchanged, so a chat with none sends today's request.
+5. **"You already have one" is code.** `create_booking` is refused with a typed code while a booking decision 3 listed in this turn
+   has not been named by any of her stored replies in this chat before this turn ("named" is ADR-030 decision 15's time test). The
+   refusal writes nothing and calls no calendar; its result lists the service and local start only (no name, no phone). Once
+   named, the call goes on to every other check; a second booking is never blocked outright. Bookings made in this chat are not
+   listed and count as named (they are in the chat's history).
+6. **The invariant now reads:** the receptionist answers only from its pinned snapshot and from live systems reached through
+   tools, **or read by code through a port** (decisions 2 and 3; CLAUDE.md and `.claude/rules/ai.md` changed with the owner's yes).
+
+## Consequences
+
+Good:
+
+- A returning customer is known by the contact the chat's own row names; a typed phone or another business's id reaches nothing.
+- The database, not a reader, keeps a booking's contact equal to its chat's, as it keeps `simulated` (ADR-036).
+
+Bad:
+
+- The database refuses a wrong contact, not a missing one (MATCH SIMPLE): a writer that left it null would hide a booking from
+  decisions 2 and 5. Only `create_booking` writes bookings, and it reads the chat's own in the same statement.
+- Decision 5's time-only test confuses two bookings at the same hour on different days: naming one names both.
+- Up to 5 Google calls, bounded, on the turns decision 3 names; a moved event is stated at the calendar's time with no
+  explanation of why it moved.
+- A booking someone else made for this person, or one under a changed WhatsApp id, is not shown (plan decision 5, ADR-031).
+
+## Alternatives considered
+
+- **Join through `conversations` (plan option A).** `tools` would read `receptionist`'s table; rejected.
+- **A read tool for the model.** The model would choose when and for whom to look; a phone in a message could steer it.
+- **The database's rows alone, with no calendar read.** A booking the owner deleted or moved would be stated as held.
+
+## Revisit when
+
+Cancel or reschedule is built (a status column changes what "upcoming" means), a per-contact booking cap (T320) reads the same
+index, or a contact spans channels (ADR-031 decision 3).
