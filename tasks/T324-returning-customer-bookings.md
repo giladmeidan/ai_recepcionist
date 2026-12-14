@@ -88,6 +88,21 @@ Needed: tagged `schema` and `security`, and the backfill rewrites `bookings` row
 
 ## Build log — written by `builder`
 
+**Step 1 (2026-12-14).** Migration `20261214195453_bookings_contact.sql`: `bookings.contact_id`, FKs to `contacts` and to a new
+key `conversations (business_id, id, contact_id)` (T306's pattern), backfill, `bookings_contact_idx`; no grant or policy; it names
+the job role in a comment on purpose, as T306's file does. `create_booking` inserts `c.contact_id` from the conversation row.
+Known limit (ADR-037): MATCH SIMPLE refuses a wrong contact, not a missing one (pinned by `no_contact_in_a_whatsapp_chat`).
+ADR-037 with its index row (and ADR-036's missing footer line), a note under ADR-030 decision 15; Q2's wording in `CLAUDE.md`
+and `.claude/rules/ai.md` (outside the file list: the `new-adr` skill asks for the rule file). Tests: FKs as `postgres`, no
+drift by UPDATE, the index, the backfill on a database built to the file before (`test_bookings_tables.py`); a WhatsApp booking
+carries its chat's contact, playground and simulation none (`test_booking_tools.py`); from A's job, B's contact, A's other one
+and an unknown one refused 23503, and the job matrix's booking carries the chat's contact (`test_job_isolation.py`).
+`t324_applied` skips on `real` until the window and fails under CI or `REQUIRE_T324=1`; `test_job_role.py`'s pre-T047 baseline
+leaves the file out (it needs T315's `contacts`). Red first: 4 table cases (42703) and the tool case (`whatsapp:none:false`).
+Ran: lint, typecheck, imports (24 kept) pass; tenant-isolation 1477 passed, 1 skipped (the new job case on `real`);
+integration receptionist 417 passed, 3 skipped; rest 1331 passed, 1 skipped; worker 161 passed; `make test` pytest 4090
+passed, 1 skipped, vitest all passed. Nothing applied to the shared database.
+
 ---
 
 ## Review — one round
