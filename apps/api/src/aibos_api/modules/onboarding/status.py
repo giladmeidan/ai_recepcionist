@@ -82,6 +82,8 @@ class OnboardingStatus(BaseModel):
 
 
 MAX_CANDIDATES = 3
+MAX_CANDIDATES_V2 = 6  # T237: the reply's list, the chapter's and a few more
+MAX_OTHER_CHAPTERS = 3  # of them, at most this many from the chapters it is not in
 COOLDOWN_REPLIES = 2  # T234: how many of the latest replies a question stays cooled
 
 
@@ -129,6 +131,111 @@ def candidates_of(
     return [
         Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL) for rid in picked
     ][:limit]
+
+
+def askable_v2(ranked: Sequence[str], setup: OnboardingSession) -> list[str]:
+    """T237 (v2 only): the requirements any v2 reply may be offered while the session is
+    in this chapter, in `ranked`'s order and with no cut: the ones the interview asks,
+    not passed, and put off ("לא עכשיו") only in `later` (R1). Empty in a chapter that
+    never asks. A question the reply asked stands while it is one of these, in whatever
+    chapter (`question.py`)."""
+    if not chapters.is_asking(setup.chapter):
+        return []
+    in_later = setup.chapter == Chapter.LATER
+    return [
+        rid
+        for rid in ranked
+        if _asks(rid)
+        and rid not in setup.passed
+        and (in_later or rid not in setup.skipped)
+    ]
+
+
+def rank_v2(
+    ranked: Sequence[str],
+    setup: OnboardingSession,
+    *,
+    touched: Collection[str] = (),
+    focus: str | None = None,
+) -> list[Candidate]:
+    """T237 (v2 only), design 4.6 rule 2: what the reply may ask when the chapters are
+    on the screen but the server does not hold the agent to them. In order: `focus`
+    (the requirement a move opened); the requirements of the groups THIS message
+    touched, from any chapter (a follow-up); the session's chapter's; then more from
+    the other asking chapters, so that at most three requirements of other parts are
+    listed in all (the follow-up's of another part count: a whole week of hours must
+    not crowd this part out). Inside each part `ranked` keeps its
+    order (coverage's: critical before useful, then the catalog's). Never a requirement
+    the owner passed, one the interview never asks or one that is blocked (coverage
+    does not rank a blocked one). A put-off one ("לא עכשיו") is one only in `later`,
+    which holds exactly those (R1: it is never a candidate elsewhere, so a chapter that
+    has only put-off items left ends, as in v1). The cooldown and the cut come after
+    (`candidates_v2`); the chapter's own end is `candidates_of`'s business, not this
+    list's: with nothing left in the chapter this may still list other chapters'. A
+    chapter that never asks (sources, review, ready) has none. v1's `candidates_of` is
+    not touched."""
+    usable = askable_v2(ranked, setup)
+    if not usable:
+        return []
+    catalog = salon_catalog()
+    in_later = setup.chapter == Chapter.LATER
+
+    def current(rid: str) -> bool:
+        if in_later:
+            return rid in setup.skipped
+        return _chapter(rid) == setup.chapter
+
+    followed = [rid for rid in usable if catalog.requirement(rid).group in touched]
+    # the follow-up's requirements of other parts count toward the three: a whole group
+    # of another part (a week of hours) must not crowd this part out of the list
+    away = [rid for rid in followed if not current(rid)][:MAX_OTHER_CHAPTERS]
+    followed = [rid for rid in followed if current(rid) or rid in away]
+    here = [rid for rid in usable if rid not in followed and current(rid)]
+    if in_later:
+        sequence = chapters.order(setup.has_sources)
+        here.sort(key=lambda rid: sequence.index(_chapter(rid)))  # stable: keeps rank
+    elsewhere = [
+        rid
+        for rid in usable
+        if rid not in followed
+        and rid not in here
+        and catalog.requirement(rid).group not in touched
+    ][: MAX_OTHER_CHAPTERS - len(away)]
+    picked = [*followed, *here, *elsewhere]
+    if focus in picked:
+        picked = [focus, *(rid for rid in picked if rid != focus)]
+    # `lead` (reply-v7): another part's requirement the owner has just spoken of
+    led = {*followed, *([focus] if focus else [])}
+    return [
+        Candidate(
+            rid,
+            catalog.requirement(rid).tier == Tier.CRITICAL,
+            other=not current(rid),
+            lead=not current(rid) and rid in led,
+        )
+        for rid in picked
+    ]
+
+
+def candidates_v2(
+    ranked: Sequence[str],
+    setup: OnboardingSession,
+    recent: Collection[str] = (),
+    *,
+    touched: Collection[str] = (),
+    focus: str | None = None,
+) -> list[Candidate]:
+    """`rank_v2`, then the cooldown (`cooled`), then the cut to `MAX_CANDIDATES_V2`:
+    what the v2 reply is offered. The cooldown never leaves this part with nothing to
+    ask while it has something: when every question of this part is cooled they stay
+    (in rank, beside what is kept of the other parts), so a part's last unanswered
+    question is not swapped for another part's by the cooldown alone."""
+    picks = rank_v2(ranked, setup, touched=touched, focus=focus)
+    kept = cooled(picks, recent, touched, focus=focus, limit=None)
+    if any(not c.other for c in picks) and all(c.other for c in kept):
+        stay = {c.id for c in kept}
+        kept = [c for c in picks if not c.other or c.id in stay]
+    return kept[:MAX_CANDIDATES_V2]
 
 
 def cooled(

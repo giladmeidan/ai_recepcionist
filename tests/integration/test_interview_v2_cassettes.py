@@ -1,7 +1,8 @@
 """The v2 setup agent's recorded conversation, replayed through the real adapter, and
 the one session that records it (T233 step 9, criterion 19; design 11.5).
 
-ONE CONVERSATION, seven turns (thirteen real calls on Haiku, cap
+ONE CONVERSATION, seven turns (thirteen real calls on Haiku, plus one per reply a
+guard refused: the committed file holds 13, none refused; cap
 `MAX_RECORDED_CALLS`: six turns of two calls and the bare yes of turn 7 of one, since
 a yes makes no extract call), recorded once into
 `cassettes/interview/interview_v2_first.json` (v1's `interview_first.json` stays
@@ -32,7 +33,7 @@ nothing, the later price is the owner's row on the service of turn 1, the declin
 leaves `location.email` in `passed` and writes no Brain row and no none, "תודה" writes
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
-left its `llm_calls` rows under `interview-extract-v8` and `interview-reply-v5` (two a
+left its `llm_calls` rows under `interview-extract-v8` and `interview-reply-v7` (two a
 turn; one on the yes). Whether the model offered on turn 6 is its choice, so the check
 pins what code did with the yes in either case, and the test reports which case the
 recording holds.
@@ -105,7 +106,7 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "interview"
 RECORD_TEST = "test_record_interview_v2_cassette"
 RECORD_BUDGET_USD = Decimal("0.25")
-MAX_RECORDED_CALLS = 15  # thirteen expected
+MAX_RECORDED_CALLS = 15  # thirteen expected, plus a retried reply each
 FIRST = "interview_v2_first"
 CASSETTE_NAMES = (FIRST,)
 TURNS: dict[str, tuple[str, ...]] = {
@@ -128,10 +129,10 @@ TURNS: dict[str, tuple[str, ...]] = {
 # empties this.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v8", "interview-reply-v5"]
+TWO_CALLS = ["interview-extract-v8", "interview-reply-v7"]
 # The replies a guard refused that the recording holds (asked once more): what the
 # model did in that one recording, pinned so the replay is exact.
-RETRIES = {FIRST: 0}
+RETRIES = {FIRST: 0}  # T237: reply-v7 recording: none (13 calls)
 
 
 def cassette(name: str) -> Path:
@@ -208,7 +209,9 @@ async def salon(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Salon
 # --- what the conversation must show (replayed and just recorded) -------------------
 
 
-async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
+async def check_first(
+    salon: Salon, turns: list[InterviewTurn], retries: int | None
+) -> None:
     """What code decided, whatever the model's words were."""
     assert [t.state for t in turns] == ["replied"] * 7, [t.failure_code for t in turns]
     for turn, heard in zip(turns, salon.heard[-7:], strict=True):
@@ -280,7 +283,12 @@ async def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
         "order by created_at, id"
     )
     assert versions.count(TWO_CALLS[0]) == 6
-    assert versions.count(TWO_CALLS[1]) == 7 + RETRIES[FIRST], versions
+    if retries is None:  # just recorded: whatever the model did; RETRIES pins it
+        assert 7 <= versions.count(TWO_CALLS[1]) <= 7 + 2, versions
+        retried = versions.count(TWO_CALLS[1]) - 7
+        print(f"INTERVIEW V2 RECORDING: replies retried {retried}")
+    else:
+        assert versions.count(TWO_CALLS[1]) == 7 + retries, versions
     assert set(versions) == set(TWO_CALLS) and versions[-1] == TWO_CALLS[1]
 
 
@@ -318,8 +326,10 @@ async def check_the_yes(
         assert events == ["0"] and men == []
 
 
-async def check(salon: Salon, name: str, turns: list[InterviewTurn]) -> None:
-    await check_first(salon, turns)
+async def check(
+    salon: Salon, name: str, turns: list[InterviewTurn], retries: int | None
+) -> None:
+    await check_first(salon, turns, retries)
 
 
 # --- the pending marker ---------------------------------------------------------------
@@ -348,7 +358,7 @@ async def test_replay_the_recorded_v2_interview_through_the_real_adapter(
         )
     transport = ReplayTransport(cassette(name))
     turns = await salon.play(name, replay_port(transport))
-    await check(salon, name, turns)
+    await check(salon, name, turns, RETRIES[name])
     assert transport.requests_seen == len(transport._entries)
     assert len(transport._used) == len(transport._entries)
 
@@ -469,8 +479,9 @@ async def test_the_harness_records_and_replays_the_same_requests(
         recorded_to, httpx2.MockTransport(lambda request: next(served))
     )
     turns = await salon.play(FIRST, replay_port(transport))
-    await check(salon, FIRST, turns)
-    assert next(served, None) is None  # thirteen calls, no more and no fewer
+    await check(salon, FIRST, turns, 0)
+    # the harness's thirteen calls (no retry), no more and no fewer
+    assert next(served, None) is None
     stored = recorded_to.read_text(encoding="utf-8")
     assert '"stream": true' in stored and '"json_schema"' in stored
     # The memory is in the recorded requests: the extraction of turn 3 carries the
@@ -483,7 +494,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
     again = await salon.play(FIRST, replay_port(replaying))
     assert len(replaying._used) == len(replaying._entries) == 13
     assert [t.reply for t in again] == [t.reply for t in turns]
-    await check(salon, FIRST, again)
+    await check(salon, FIRST, again, 0)
 
 
 # --- recording (opt-in: `make record-interview-v2`) -----------------------------------
@@ -531,7 +542,7 @@ async def test_record_interview_v2_cassette(
     print(f"INTERVIEW V2 RECORDING: {calls} real calls, total cost ${budget.spent}")
     assert budget.spent < RECORD_BUDGET_USD
     for name in CASSETTE_NAMES:
-        await check(salon, name, played[name])
+        await check(salon, name, played[name], None)
 
 
 class _NoCall(httpx2.AsyncBaseTransport):

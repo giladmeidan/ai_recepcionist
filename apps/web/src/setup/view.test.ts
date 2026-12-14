@@ -11,6 +11,7 @@ import {
   isOffer,
   offerParts,
   chapterToAsk,
+  endsAfterReply,
   completeMove,
   optionalOf,
   missingInOrder,
@@ -192,6 +193,40 @@ describe("the open question", () => {
     expect(redrawnOnLoad([thanks], [], phone)).toBeNull();
     expect(redrawnOnLoad([turn()], [move("2026-12-12T10:05:00Z")], phone)).toBeNull();
     expect(redrawnOnLoad([thanks], [move("2026-12-12T10:05:00Z")], null)).toBeNull();
+  });
+
+  // T237 (v2, R4): the chapter's last answer got a reply that asks nothing, and the server has no question left.
+  it("a chapter's end after a reply that asked nothing is told from the data: the end card keeps the composer", () => {
+    const answered = turn({ reply: "נרשם: העיר חולון.", asked: null, at: "2026-12-12T10:00:00Z" });
+    const move = (at: string) => ({ at, chapter: "hours" as const });
+    expect(endsAfterReply([turn(), answered], [])).toBe(true);
+    // a reload after other messages in the same chapter: still the newest reply that decides
+    expect(endsAfterReply([answered], [move("2026-12-12T09:00:00Z")])).toBe(true);
+    // v1's chapter end (`chapter_done`, no text) has no composer, as today
+    expect(endsAfterReply([turn({ reply: null, asked: null, fallback: CHAPTER_DONE })], [])).toBe(
+      false,
+    );
+    // a reply that asks, a refused reply, a failure, no turn at all
+    expect(endsAfterReply([turn()], [])).toBe(false);
+    expect(endsAfterReply([turn({ reply: null, fallback: "ungrounded" })], [])).toBe(false);
+    expect(endsAfterReply([answered, turn({ turn: 2, state: "failed", reply: null })], [])).toBe(
+      false,
+    );
+    expect(endsAfterReply([], [])).toBe(false);
+    // the owner moved the setup after it ("ממשיכים", "לפרק הקודם"): that chapter's own card, not this reply's
+    expect(endsAfterReply([answered], [move("2026-12-12T10:05:00Z")])).toBe(false);
+    // a turn made up in memory has no time: it is the newest
+    expect(endsAfterReply([{ ...answered, at: null }], [move("2026-12-12T10:05:00Z")])).toBe(true);
+  });
+
+  it("a question of another chapter is the open question as any: its bubble is drawn, it may be put off", () => {
+    const friday = { requirement: "hours.friday", text: "מה שעות הפתיחה ביום שישי?" };
+    const asking = turn({ asked: "hours.friday", reply: friday.text });
+    expect(openBubble([asking], friday)).toBeNull(); // the reply's own question, shown above
+    expect(openBubble([turn({ asked: null, reply: "בבקשה." }), asking], friday)).toBeNull();
+    expect(openBubble([turn()], friday)).toEqual(friday); // after a move or a "לא עכשיו"
+    expect(questionHidden([asking], friday)).toBe(false);
+    expect(skippable(friday.requirement, session())).toBe(true);
   });
 
   it("may be put off once", () => {
@@ -501,6 +536,13 @@ describe("chapterOfTurns", () => {
     const turns = [answer(1, "hours.sunday", 2), answer(2, "hours.monday", 12)];
     const moves = [move(at(0), "business"), move(at(10), "later")];
     expect(chapterOfTurns(turns, moves)).toEqual(["business", "later"]);
+  });
+
+  it("keeps a turn in the chapter the owner was in when a move opened it, whatever question was asked before (v2: a question may be another chapter's)", () => {
+    // the policies chapter asked hours.friday (a follow-up); the owner's answer is said in policies, not in the hours recap
+    const turns = [answer(1, "hours.friday", 12), answer(2, "policies.cancellation", 13)];
+    const moves = [move(at(0), "business"), move(at(10), "policies")];
+    expect(chapterOfTurns(turns, moves)).toEqual(["policies", "policies"]);
   });
 
   it("is business for a turn with no move and no question before it, and none for no turns", () => {

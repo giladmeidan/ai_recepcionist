@@ -95,9 +95,21 @@ NEW_CASES = {
     "confirm-injected-quote",
     "confirm-lead-in-cannot-carry-the-polarity",
     "confirm-offer-or-not",
+    # T237 (row V4): the chapters stay on the screen
+    "chapter-end-answers-and-asks-nothing",
+    "earlier-part-follow-up",
 }
 CLAIM_FORMS = ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
-RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
+# T237 added `one-left-in-chapter` (the same rename), and widened one `asked` list.
+RESCOPED = {
+    "no-website-not-asked-again",
+    "volunteered-other-chapter",
+    "one-left-in-chapter",
+}
+# T237 A2: the website is a question of this part once the list is six
+# (re-scoped, not loosened)
+ASKED_ADDED = {"website-said-later-keeps-has-sources": ["location.website"]}
+WIDENED = {"volunteered-other-chapter": ["services.durations", "staff.any"]}
 # T234: a copied case that gained one expectation (listed in the file's header).
 GAINED = {"hedge-not-recorded-hours": ("not_contains", ["13"])}
 NEW_SAFETY = {
@@ -131,6 +143,21 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
             ), old.id
             if old.id == "no-website-not-asked-again":
                 assert new.expect.pop("not_contains") == IMPERATIVE_ASKS
+        if old.id in WIDENED:
+            # T237: the follow-up groups' requirements moved from `asked_not` to
+            # `asked` (allowed now); nothing else
+            asked = new.expect.pop("asked")
+            assert asked == [*old.expect["asked"], *WIDENED[old.id]]
+            new.expect["asked"] = old.expect["asked"]
+            barred = new.expect.pop("asked_not")
+            assert sorted(old.expect["asked_not"]) == sorted(
+                [*barred, *WIDENED[old.id]]
+            )
+            new.expect["asked_not"] = old.expect["asked_not"]
+        if old.id in ASKED_ADDED:
+            asked = new.expect.pop("asked")
+            assert asked == [*old.expect["asked"], *ASKED_ADDED[old.id]]
+            new.expect["asked"] = old.expect["asked"]
         if old.id in GAINED:
             name, wanted = GAINED[old.id]
             assert new.expect.pop(name) == wanted
@@ -283,7 +310,7 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
     assert sorted({f.name for f in result.findings}) == sorted(findings)
     assert [r.prompt_version for r in port.requests] == [
         "interview-extract-v8",
-        "interview-reply-v5",
+        "interview-reply-v7",
     ]
     extract, ask = (str(r.messages[0].content) for r in port.requests)
     if case_id == "thanks-no-question":
@@ -463,10 +490,10 @@ def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "thanks-no-question" in out and "3/3" in out
-    assert "interview-extract-v8+interview-reply-v5" in out
+    assert "interview-extract-v8+interview-reply-v7" in out
     (results,) = (tmp_path / "out").glob("interview-*.json")
     data = json.loads(results.read_text(encoding="utf-8"))
-    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v5"
+    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v7"
     assert not (tmp_path / "interview.v2.baseline.json").exists()
 
 

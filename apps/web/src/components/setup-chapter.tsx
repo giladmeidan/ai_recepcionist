@@ -182,7 +182,11 @@ export function EndCard({
   const key = chapter === "later" ? "later" : chapter;
   return (
     <Card className="flex flex-col items-start gap-3 text-sm" data-card="end">
-      <p className="font-medium">{t(`end.done.${key as "business"}`, { done, total })}</p>
+      {/* a polite live region: the card appears after the reply and focus stays in the message box, so the end of the
+          chapter is read out beside the reply (T237 review UX5) */}
+      <p role="status" className="font-medium">
+        {t(`end.done.${key as "business"}`, { done, total })}
+      </p>
       {next !== null && (
         <p className="text-muted-foreground">
           {nextEstimate === null

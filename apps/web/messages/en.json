@@ -959,18 +959,15 @@
     "pageTitle": "Setup agent – AI Business OS",
     "title": "Setting up the business",
     "loadError": "We couldn't load the setup.",
-    "stepOf": "Step {step} of {total}",
     "stepsLabel": "Setup steps",
     "steps": {
       "discovery": "Getting to know you",
       "sources": "Sources",
       "review": "Review",
-      "preferences": "Preferences",
       "ready": "Ready to publish"
     },
     "next": "Next step",
     "back": "Previous step",
-    "moving": "Moving…",
     "readOnly": "You can see the setup, but only owners and administrators can answer and move between steps.",
     "start": {
       "title": "Let's build the Business Brain together",
@@ -983,7 +980,6 @@
       "sources": "You can upload a price list or another document, or give the business's website address. The setup agent will read them and suggest details for review. You can also skip to the next step.",
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
-      "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
       "ready": "You can publish: from then on the receptionist answers customers from the Business Brain.",
       "sourcesReadOnly": "The documents and websites read for the business are listed here. Only owners and administrators can upload documents or ask for a website to be read."
     },
@@ -1109,9 +1105,6 @@
     },
     "panel": {
       "title": "Business Brain",
-      "live": "Updates with every answer",
-      "readiness": "ready to publish",
-      "groupsLabel": "Readiness by topic",
       "missing": "Still missing",
       "nothingMissing": "Nothing is missing.",
       "waiting": "Waiting for approval in the Business Brain",
@@ -1210,7 +1203,6 @@
       "unavailable": "The service isn't available right now. Try again in a moment.",
       "error": "Something went wrong. Try again."
     },
-    "noQuestions": "I have no more questions in this step.",
     "source": {
       "readWebsite": "I read {pages, plural, one {1 page} other {# pages}} of the website <file>{name}</file>.",
       "readFile": "I read the file <file>{name}</file>.",
@@ -1524,13 +1516,6 @@
         "hint": "How would you like the receptionist to sound? For example formal, warm or light.",
         "why": "So she sounds like your business.",
         "label": "Tone of voice"
-      }
-    },
-    "setup": {
-      "sources": {
-        "label": "Website or documents",
-        "hint": "Do you have a website or documents about the business, such as a price list or a cancellation policy, that we can read the details from?",
-        "why": "If you do, we read most details from it and only ask you what is missing."
       }
     }
   },

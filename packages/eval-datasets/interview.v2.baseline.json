@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v8+interview-reply-v5",
-  "cases_sha256": "768b4cb82dab97284ed88c1546247f2f3f9efad61d10b2f63a843c5c2e7a3ac3",
+  "prompt_version": "interview-extract-v8+interview-reply-v7",
+  "cases_sha256": "38b69594d67c82ccfe8f91c1f627343ef71fbac4f189d923dac03fc29fef0678",
   "runs": 3,
-  "cost_usd": "0.10409199",
+  "cost_usd": "0.12586302",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -21,6 +21,11 @@
       "provider_fell_back": 0
     },
     "asks-when-critical-is-missing": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "chapter-end-answers-and-asks-nothing": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -57,7 +62,7 @@
     },
     "decline-optional-not-asked-again": {
       "passes": 3,
-      "fell_back": 1,
+      "fell_back": 0,
       "provider_fell_back": 0
     },
     "deferred-day-not-called-open": {
@@ -66,6 +71,11 @@
       "provider_fell_back": 0
     },
     "deposit-none-amount-not-asked": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "earlier-part-follow-up": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
