@@ -113,3 +113,10 @@ drop closes idle ones; one connection per caller; `-1`, `\warn`, matrix plant, `
 docker exec; password `postgres` is the documented CLI default (`docs/runbooks/local-stack.md:23`). Track: fast is right.
 
 ## Outcome (10 lines at most)
+Merged as pull request #147. `psql()` in the test helpers sends each statement over a kept local connection (as `postgres`, checked
+after every connect; PG* env shut out; COPY, backslash commands and `begin atomic` refused; 120 s timeout); migrations, `-1` and
+`\warn` scripts, `run_admin_sql` stay on docker exec. Same collected counts; all 10 legs green.
+CI (run 49331560898, before the review fixes): 8.2 min against T238's 12.0; `isolation-matrix` 11.8 → 3.1 min, `isolation-rest`
+5.5 → 2.0, integration legs 4–8.6 → 3–4.7 min. The longest leg is now `e2e` (8.0 min). Locally: matrix slice 98 → 7.5 s.
+Review: 1 major (identity from PG* env) and 3 minors, all fixed in 7c828d17. Left: one leak case (a test's own function calling
+`set_config`, then called later); audit S3–S6 (`tasks/evidence/test-audit-2026-12-13/REPORT.md`), now mainly Playwright workers (S5).
