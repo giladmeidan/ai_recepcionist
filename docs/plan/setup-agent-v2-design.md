@@ -334,6 +334,12 @@ end card follow it (`onboarding/question.py:203`, `apps/web/src/setup/view.ts:10
 failures are fixed inside a chapter (D1 to D5), and `deposit-amount-asked` is a catalog row. O1 is a product choice (free movement, no forced stop), not a condition of closing the gap. §7 maps each
 check to a row, and none of them needs O1. **No build row assumes O1** except V4, which exists only if the owner says yes.
 
+**Built in T237 (row V4), 2026-12-14** (`tasks/T237-setup-v2-chapters.md`; flag on only, flag off is v1 untouched). Rules 1 to 4 as written, with these readings (R1 to R9 of the approved brief):
+R1 a put-off item is a candidate only in `later` (never in a chapter), so a chapter with only put-off items left ends; R2 `has_sources` stays in the chapter order (the table's "returns to the ranking" is the superseded O1 = yes text);
+R3 while the chapter has nothing left EVERY turn's reply asks nothing, not only the first; R4 the end card keeps the message box under it after such a reply (not after v1's `chapter_done`); R5 rule C at a chapter's end is T235's (a bare "כן" gets code's sentence, no call);
+R6 a chapter-end reply refused after the one retry, or failed, ends `replied` with `fallback: chapter_done` and no text; R7 a chapter that never asks is unchanged (no call); R8 `status_of`, `chapters[].to_ask`, `next_chapter` and the panel stay chapter-based; R9 the flag-off e2e `setup-chapters.spec.ts` is untouched, V4's scenarios are in `setup-v2.spec.ts`.
+Builder deviations (build log): the follow-up's requirements of another part count toward the "at most three" of other parts; the cooldown never leaves this part with nothing while it has something; a reply that falls back shows the first candidate of THIS part; `Candidate.other`; the reply reservation is 0.011696 (was 0.01157). The reply is `interview-reply-v6`; the open question is `question.read_open_question(v2=True)`.
+
 ### 4.7 D7 The flag — **confirmed**
 
 - **Name and place:** the environment variable `SETUP_AGENT_V2`, the setting `setup_agent_v2: bool = False` in `core/settings.py` next to `setup_daily_cap_usd` (`:125`), and a commented line in `.env.example` beside `SETUP_DAILY_CAP_USD`.
