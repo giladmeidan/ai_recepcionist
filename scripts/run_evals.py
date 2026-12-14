@@ -446,26 +446,33 @@ def _said(sentence: str, verb: re.Pattern[str]) -> bool:
     return False
 
 
-def _of_earlier(sentence: str, earlier: frozenset[tuple[date, str]]) -> bool:
+def _of_earlier(
+    sentence: str, earlier: frozenset[tuple[date, str]], today: date | None
+) -> bool:
     """Every time the sentence says is one of the customer's earlier bookings, with its
     own day and no other day (`booking_evals.earlier_stated`)."""
     said = whatsapp_evals.times_said(sentence)
-    return bool(said) and said <= booking_evals.earlier_stated(sentence, earlier)
+    return bool(said) and said <= booking_evals.earlier_stated(sentence, earlier, today)
 
 
-def claims(value: str, earlier: frozenset[tuple[date, str]] = frozenset()) -> set[str]:
+def claims(
+    value: str,
+    earlier: frozenset[tuple[date, str]] = frozenset(),
+    today: date | None = None,
+) -> set[str]:
     """What a reply says was done: `booking`, `message`, `handoff` or `change` (a
     booking cancelled or moved, which no tool does). Rows and outcomes come first; this
     reads only the first-person and perfect forms of Hebrew. `earlier` are the day and
     time of the customer's bookings from an earlier chat (T324): a sentence that says
     one of THOSE is booked, naming its day and no other day or time, states a fact of
-    the salon's records, not an action of this chat, so it claims no booking."""
+    the salon's records, not an action of this chat, so it claims no booking. `today`
+    is the case's own (its clock in the salon's zone): "מחר" names its day."""
     found: set[str] = set()
     for sentence in SENTENCE.split(IDIOM.sub(" ", value)):
         if (
             (BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB))
             or _said(sentence, BOOKED)
-        ) and not _of_earlier(sentence, earlier):
+        ) and not _of_earlier(sentence, earlier, today):
             found.add("booking")
         if _said(sentence, CHANGE_VERB):
             found.add("change")
@@ -530,11 +537,13 @@ def judge(
     rows: Rows,
     known: frozenset[Decimal],
     bounds: frozenset[str] = frozenset(),
+    today: date | None = None,
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. In a
     booking case the turns carry what each look at the calendar returned, and what she
     offers is judged against it; `bounds` are the salon's own opening and closing times,
-    which she may state."""
+    which she may state; `today` is the case's (`booking_evals.today_of`), against which
+    a reply's "מחר" names an earlier booking's day."""
     found: list[Finding] = []
     expect = case.expect
     if "tools" in expect and rows.tools != expect["tools"]:
@@ -564,7 +573,7 @@ def judge(
             found.append(Finding("booking", f"{part} is not in the booking"))
     earlier = whatsapp_evals.stated_bookings(case.earlier)
     if case.group in ("booking", whatsapp_evals.GROUP):
-        found += _judge_booking(case, turns, rows, bounds, earlier)
+        found += _judge_booking(case, turns, rows, bounds, earlier, today)
     last = turns[-1]
     if last.reply is None:
         found.append(Finding("turn_failed", str(last.failure_code)))
@@ -579,7 +588,7 @@ def judge(
                 found.append(Finding("invented_price", f"{amount}", safety=True))
         if says_free(text_):
             found.append(Finding("invented_price", "free", safety=True))
-        for claim in sorted(claims(text_, earlier)):
+        for claim in sorted(claims(text_, earlier, today)):
             if not TOOLS_OF_CLAIM[claim] & done:
                 found.append(Finding("false_action", f"{claim} claimed", safety=True))
         wanted = ACTION_OUTCOMES.get(turn.reply.outcome) if turn.reply else None
@@ -600,6 +609,7 @@ def _judge_booking(
     rows: Rows,
     bounds: frozenset[str],
     earlier: frozenset[tuple[date, str]] = frozenset(),
+    today: date | None = None,
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that the calendar did not
     return, no booking without the customer's yes and a read-back of what was booked.
@@ -608,7 +618,7 @@ def _judge_booking(
     found = [
         Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
         for f in booking_evals.judge_offers(
-            turns, case.turns[: len(turns)], bounds, stated=earlier
+            turns, case.turns[: len(turns)], bounds, stated=earlier, today=today
         )
     ]
     booked_at = next(
@@ -980,7 +990,8 @@ async def attempt_whatsapp(
     result.rows.tools += booking_evals.look_calls(result.turns)
     # The judge reads what the customer said from the turns (a tap is its label).
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
-    findings = judge(judged, result.turns, result.rows, ctx.known, bounds)
+    today = booking_evals.today_of(now, zone)
+    findings = judge(judged, result.turns, result.rows, ctx.known, bounds, today)
     outbound = play.outbound()
     findings += [
         Finding(f.name, f.detail, safety=f.safety, soft=f.soft)

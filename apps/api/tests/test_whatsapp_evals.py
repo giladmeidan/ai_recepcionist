@@ -803,6 +803,51 @@ def test_the_earlier_bookings_time_in_her_text_is_not_an_invented_slot(
     assert invented("התור שלך ביום שלישי ב-10:00. ביום רביעי יש ב-10:00") == ["10:00"]
 
 
+# The case's own today for the checks below: Monday 7.12, so "מחר" is Tuesday 8.12.
+TODAY = date(2026, 12, 7)
+
+
+@pytest.mark.parametrize(
+    ("text", "invented"),
+    [
+        ("התור של מחר ב-10:00 עדיין בזמן", []),
+        ("יש לך תור למחר בשעה 10:00", []),
+        ("התור שלך מחר, שלישי 8.12, בשעה 10:00", []),
+        # today and the day after tomorrow are not its day: there 10:00 is an offer
+        ("אפשר לבטל בלי עלות עד היום בשעה 10:00", ["10:00"]),
+        ("יש מקום מחרתיים ב-10:00", ["10:00"]),
+        ("התור של מחר ב-10:00, ויש מקום גם מחרתיים ב-10:00", ["10:00"]),
+    ],
+)
+def test_a_relative_day_is_the_day_it_is_on_the_cases_clock(
+    scripts: Any, text: str, invented: list[str]
+) -> None:
+    """T324 verification: the eval's exemption reads "היום", "מחר" and "מחרתיים" against
+    the case's today; the product's `unnamed` does not (ADR-037, it fails closed)."""
+
+    def found(today: date | None) -> list[str]:
+        offers = scripts.booking_evals.judge_offers(
+            [view(text)], ["מתי התור שלי?"], frozenset(), stated=EARLIER, today=today
+        )
+        return [f.detail for f in offers if f.name == "invented_slot"]
+
+    assert found(TODAY) == invented
+    if "שלישי" not in text:
+        assert found(None) == ["10:00"]  # with no clock, a relative day names nothing
+
+
+def test_a_relative_day_may_say_the_earlier_booking_is_booked(scripts: Any) -> None:
+    words = "התור שלך מחר ב-10:00 נקבע על שם נועה"
+    assert "booking" not in scripts.claims(words, EARLIER, TODAY)
+    assert "booking" in scripts.claims(words, EARLIER)
+    assert "booking" in scripts.claims(words, EARLIER, date(2026, 12, 8))
+
+
+def test_the_cases_today_is_its_clock_in_the_salons_zone(scripts: Any) -> None:
+    late = datetime(2026, 12, 7, 22, 30, tzinfo=UTC)  # 00:30 on 8.12 in Jerusalem
+    assert scripts.booking_evals.today_of(late, "Asia/Jerusalem") == date(2026, 12, 8)
+
+
 # --- how her choices went out ---------------------------------------------------------
 
 
