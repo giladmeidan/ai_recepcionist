@@ -188,7 +188,7 @@ the unit tests grew from 1032 to 1052 with `test_ci_workflow.py`. Each leg pays 
 A bad day is slower: run 46954404928 (a deliberate failure in one leg) took 5 min 33 s, because the jobs started 41 s
 late and the apt download for Playwright's libraries made that step 77 s. `isolation-e2e` carries both that download and
 the isolation suite, so giving tenant-isolation a leg of its own is the first thing to try if runs stay near 5 minutes;
-after that, `checks`, whose unit tests (107 s) are the longest single stage.
+after that, `checks`, whose unit tests (107 s) are the longest single stage. (T238, 2026-12-14, did that and more: ten legs.)
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.

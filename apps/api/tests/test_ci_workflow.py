@@ -414,7 +414,8 @@ def test_an_unknown_group_fails_before_any_test_runs(target: str) -> None:
 
 @pytest.mark.parametrize("target", ["integration", "tenant-isolation"])
 def test_the_environment_alone_never_selects_a_group(target: str) -> None:
-    assert make_n(target, env_group="matrix") == make_n(target)
+    valid = {"integration": "worker", "tenant-isolation": "matrix"}[target]
+    assert make_n(target, env_group=valid) == make_n(target)
 
 
 # --------------------------------------------------------------------------------------
