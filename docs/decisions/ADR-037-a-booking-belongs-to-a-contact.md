@@ -59,8 +59,10 @@ Bad:
   decisions 2 and 5. Only `create_booking` writes bookings, and it reads the chat's own in the same statement.
 - Decision 5's test reads digits and day words, not meaning. A sentence with a weekday and no date names that weekday of any
   week ("ביום שלישי הבא ב-10:00" names this Tuesday's 10:00); a sentence that names a booking's day and time while speaking of
-  something else in it names it too; a day said only as "מחר" or "היום" does not name it (the refusal's hint asks for the day
-  and the time as digits).
+  something else in it names it too. A relative day ("מחר", "היום", "מחרתיים") or a spoken hour ("בשעה עשר") does not
+  name it: "יש לך כבר תור מחר ב-10:00" and "…ב-8.12 בשעה עשר" leave it unnamed. This fails closed, never open: the cost is
+  one refused `create_booking` (`existing_booking`, whose hint asks for the day and the time as digits) and an extra turn.
+  The eval's checker reads a relative day against the case's clock (T324 verification); code does not.
 - Up to 5 Google calls, bounded, on the turns decision 3 names; a moved event is stated at the calendar's time with no
   explanation of why it moved.
 - A booking someone else made for this person, or one under a changed WhatsApp id, is not shown (plan decision 5, ADR-031).
