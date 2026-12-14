@@ -39,6 +39,8 @@ cmd_key() {
   case $version in
     '' | *[!0-9A-Za-z.-]*) die "could not read the Supabase CLI version from $CLI_PACKAGE" ;;
   esac
+  # Bump v1 when `save` changes what goes into the archive: the writer stops at an existing key,
+  # so a changed save never reaches the cache under the old one (T241 review).
   prefix="supabase-images-v1-$(uname -s)-$(uname -m)-cli$version-"
   echo "prefix=$prefix"
   echo "key=$prefix$(sha256 "$CONFIG" | cut -c1-16)"

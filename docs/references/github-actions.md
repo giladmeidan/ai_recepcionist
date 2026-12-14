@@ -159,7 +159,8 @@ How it is used:
 - Key `supabase-images-v1-<OS>-<arch>-cli<version>-<16 hex of sha256(supabase/config.jsonc)>`: the CLI version
   pins every image tag and the config decides which services start. The legs restore with the prefix up to the CLI
   version as `restore-keys`, so a pull request that edits the config loads the newest entry of the same CLI and
-  `make up` pulls only what differs.
+  `make up` pulls only what differs. A change to what `save` puts in the archive must bump `v1`: the writer stops at an
+  existing key, so under the old key the change never reaches the cache.
 - `ci.yml`, stack legs only, between the Playwright libraries and `make up`: the key, `actions/cache/restore`, then
   `sh scripts/ci-images.sh load`, which prints `restored N images from cache (entry <key>)`,
   `restored N of M images ...; make up pulls the rest`, `cache miss, pulling` or `cache load failed, pulling`,
