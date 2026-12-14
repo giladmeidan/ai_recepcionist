@@ -55,6 +55,12 @@ function businessDatabase(): string {
   return database;
 }
 
+// SQL on the database the API keeps businesses in (`businessDatabase`): a spec's own edit of a business it made. The
+// same database as `runAdminSql` on CI; on a throwaway database (`throwaway_run.py`) it is that one.
+export function runBusinessSql(sql: string): string[] {
+  return runAdminSql(sql, businessDatabase());
+}
+
 export type Cleaned = { businesses: number; users: number; left: number };
 
 // Deletes the businesses first: `businesses.created_by` has no foreign key, so deleting a user

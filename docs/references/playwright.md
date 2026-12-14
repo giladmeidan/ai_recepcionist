@@ -37,7 +37,8 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
   `{ signal: "SIGTERM", timeout: 5000 }`. Observed: after every run, passed or failed, nothing
   listens on the four ports.
 - **CI:** use `playwright install --with-deps`; "Caching browser binaries is not recommended"
-  (restoring is as slow as downloading, and OS dependencies cannot be cached); `workers: 1`;
+  (restoring is as slow as downloading, and OS dependencies cannot be cached); `workers: 1`
+  (Playwright's advice for stability; this repo runs files side by side since T240, measured: `docs/process/testing.md`);
   headless is the default.
 - **Browsers:** `install chromium` installs Chromium and the headless shell (the headless shell is
   what `headless: true` runs; `--only-shell` skips the full Chromium, which would break `--headed`

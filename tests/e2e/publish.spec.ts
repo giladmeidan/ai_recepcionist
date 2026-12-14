@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { runAdminSql } from "./support/admin-sql";
+import { runBusinessSql } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl } from "./support/auth";
 import { newBusiness } from "./support/details";
@@ -281,7 +281,7 @@ test("publish: a conflict about a critical fact blocks, a fact said to be none i
   });
   await completeCriticalFacts(page, id);
   // No phone, and the owner said there is none: it passes, and is listed apart.
-  runAdminSql(
+  runBusinessSql(
     `update public.business_locations set phone = null where business_id = '${id}'; ` +
       "insert into public.brain_nones (business_id, kind, field, quote) " +
       `values ('${id}', 'location', 'phone', 'אין טלפון')`,

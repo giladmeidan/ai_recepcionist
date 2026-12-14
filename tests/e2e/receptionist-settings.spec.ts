@@ -4,7 +4,7 @@ import {
   addMember,
   emailOf,
   preferencesSource,
-  runAdminSql,
+  runBusinessSql,
 } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, signUp } from "./support/auth";
@@ -77,7 +77,7 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await publishSalon(page, id);
   // Version 1 needed a "when to hand over" to be published (T307's gate: here the owner's words); the draft this spec starts from has no
   // preferences, as its first step below expects, so the row that made it publishable is removed.
-  runAdminSql(`delete from public.preferences where business_id = '${id}'`);
+  runBusinessSql(`delete from public.preferences where business_id = '${id}'`);
   addInterview(id, INTERVIEW);
   const screen = `${webUrl}/businesses/${id}/receptionist`;
 
