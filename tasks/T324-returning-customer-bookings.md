@@ -249,6 +249,13 @@ Q3/R2/E3 (baseline) still open in substance; Outcome/board bookkeeping is the or
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #153, merged 2026-12-15 on a green `verify`. A returning WhatsApp customer is told her upcoming bookings (checked against the
+  calendar once per chat), and code refuses a second booking until she has named the first by day and time.
+- Verification: 11 of 14 criteria pass. 12 not run live (the owner's own `make start` held the ports; covered by `test_whatsapp_sim.py`; the
+  owner tries it after the merge). 7 and 13 partial: no clean Haiku run on the final code; the WhatsApp baseline stays run 1's (orchestrator's
+  call, spend at $0.4365 of the $0.50 approved). Last run `eval-20261214-230741` 88/90: a 24 h cancellation deadline read as an invented slot
+  (checker) and one extra confirmation instead of booking (model, nothing false told). No safety drop in any run.
+- Added to `BEFORE_PILOT.md`: E4 action verb before the tool, E5 mixed scripts, promises nothing does / lookup by name, and the WhatsApp
+  baseline rewrite with the deadline check (all at the next change to RULES).
+- Docs, rules or skills changed: CLAUDE.md and `.claude/rules/ai.md` invariant ("or read by code through a port", owner's yes), ADR-037,
+  overview §3/§5, `docs/runbooks/whatsapp-simulator.md` (`/newchat`); `make whatsapp-sim` now sets `APP_ENV=local` (missed by T306).

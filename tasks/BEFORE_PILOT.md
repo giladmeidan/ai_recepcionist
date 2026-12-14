@@ -51,6 +51,14 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   only what a tool of hers does; she reads only bookings made from this number. A soft eval finding for a promised
   confirmation message.
 
+- **T324** `ai` · *the next change to RULES*
+
+  No clean WhatsApp run on `receptionist-v8`'s final wording: `whatsapp.baseline.json` is still run 1's (26 cases, old
+  `cases_sha256`). Last run `eval-20261214-230741` 88/90: `wa-returning-asks-to-cancel` r1 flags the 24 h cancellation
+  deadline "עד היום בשעה 10:00" as an invented slot (the checker cannot tell a deadline from an offer), and
+  `wa-returning-books-again-at-the-same-hour` r1 asked to confirm twice ("הזמנתי לך … לאשר?") instead of booking. Teach the
+  checker deadlines, then write the baseline from one clean run.
+
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
   "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).

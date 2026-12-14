@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-14 (T237, T306 and T238–T241 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-15 (T324 merged).
 
 ## Where we are
 
@@ -21,8 +21,8 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 - **T315 (#132), merged 2026-12-12: a WhatsApp customer, simulated.** `make start`, then `make whatsapp-sim` (`/dup`, `/burst`,
   `/voice`, `/late`); signed webhook, worker turn after a 3 s quiet gap, send at most once; 1.00 USD a day per business. ADR-031,
   ADR-032, guide `docs/runbooks/whatsapp-simulator.md`; WhatsApp eval 51/51 on Haiku.
-- **T307 (#129), merged 2026-12-11: "פרסום".** Publish is blocked by gates; the changes in owner words; only the draft the owner
-  saw is published (409 `draft_changed`); history and restore.
+- **T307 (#129), 2026-12-11: "פרסום"** behind gates, history and restore. **T324 (#153), 2026-12-15: a returning WhatsApp customer** is told her
+  upcoming bookings (calendar-checked once per chat); code refuses a 2nd booking until she named the 1st. `/newchat`, ADR-037, `receptionist-v8`.
 - **T303 (#133), merged 2026-12-12: connect Google Calendar on "חיבורים"** (open the app at 127.0.0.1, not localhost); bookings
   land in Google, a claim row stops double booking, the token sealed (ADR-033, ADR-034). Guide `docs/runbooks/connect-google-calendar.md`.
 - **T306 (#145), merged 2026-12-14: "סימולציה"** runs code-made scenarios on the draft (text or WhatsApp); "פרסום" needs ≥ 90% and
@@ -44,12 +44,12 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
 
 ## Next
 
-1. T309 (the migration slot is free); T318 once the Meta app exists.
+1. T320 (WhatsApp protection), then T323 and T309; T318 once the Meta app exists.
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 
 ## Waiting on the owner
 
-- On the board (T228 logged, not started). Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; T306's criterion 13 and its draft Hebrew; GitGuardian false positives; the Meta app and
+- T324: try `make whatsapp-sim` → book, `/newchat`, "מתי התור שלי?" (restart `make start` first). On the board (T228 logged, not started). Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; T306's criterion 13 and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
   (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233, T234, T235 and T237 build logs) and, optionally, T233's 12 blind transcripts.
 
