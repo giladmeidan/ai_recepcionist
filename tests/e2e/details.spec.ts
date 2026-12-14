@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { field, form, newBusiness, saveButton } from "./support/details";
 import { he } from "./support/messages";
-import { completeCriticalFacts } from "./support/publish";
+import { completeCriticalFacts, simulateDraft } from "./support/publish";
 import { webUrl } from "./support/ports";
 
 // T102, the details of a business: filling them in on the real forms, and publishing.
@@ -181,6 +181,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   // publish itself is the screen's: tick the box, and a double click posts once, so the answer is "published" and
   // not the second one's "nothing changed".
   await completeCriticalFacts(page, id);
+  simulateDraft(id);
   await page.goto(publishUrl);
   const approve = page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") });
   const publish = page.getByRole("button", {
@@ -230,6 +231,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(service).toContainText("140");
   await expect(undo).toHaveCount(0);
   await main.getByRole("link", { name: he("Details.title") }).click();
+  simulateDraft(id);
   await toPublish.click();
   await expect(page).toHaveURL(publishUrl);
   // What changes is the price, in its own row, before and after.

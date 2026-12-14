@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t306-simulation-f6a9cb/.venv/bin/python
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t306-simulation-f6a9cb
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collecting ... collected 135 items / 128 deselected / 7 selected
+
+tests/integration/test_booking_tools.py::test_a_simulation_chat_is_refused_every_calendar_it_did_not_make PASSED [ 14%]
+tests/integration/test_booking_tools.py::test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrounds PASSED [ 28%]
+tests/integration/test_booking_tools.py::test_a_simulated_booking_takes_no_real_slot_and_no_claim PASSED [ 42%]
+tests/integration/test_booking_tools.py::test_a_simulated_booking_is_in_no_count_or_limit_of_a_real_chat PASSED [ 57%]
+tests/integration/test_bookings_tables.py::test_a_conversation_knows_whether_it_is_simulated_and_nobody_writes_it PASSED [ 71%]
+tests/integration/test_bookings_tables.py::test_a_booking_must_say_whether_it_is_simulated_and_agree_with_its_chat PASSED [ 85%]
+tests/integration/test_google_booking.py::test_a_simulation_chat_handed_google_is_refused_and_google_sees_nothing PASSED [100%]
+
+====================== 7 passed, 128 deselected in 16.62s ======================

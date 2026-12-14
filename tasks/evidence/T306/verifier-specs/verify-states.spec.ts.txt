@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+import { callApi } from "./support/api";
+import { newBusiness } from "./support/details";
+import { he } from "./support/messages";
+import { webUrl } from "./support/ports";
+import { completeCriticalFacts, setHandoff } from "./support/publish";
+import { shot } from "./support/shots";
+
+// Verifier's screenshots of T306's states (Hebrew 1280 and 390, English once).
+test("verify-states", async ({ page }) => {
+  test.setTimeout(400_000);
+  const id = await newBusiness(page, "statesone");
+  const api = `/v1/businesses/${id}`;
+  await callApi(page, "POST", `${api}/brain/services`, {
+    name: "תספורת אישה", price_kind: "fixed", price_amount: 120, duration_minutes: 45,
+  });
+  await completeCriticalFacts(page, id);
+  await setHandoff(page, id, true);
+  const url = `${webUrl}/businesses/${id}/simulation`;
+  const both = async (name: string) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForTimeout(500);
+    await shot(page, `${name}-he-1280`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await shot(page, `${name}-he-390`);
+    await page.setViewportSize({ width: 1280, height: 900 });
+  };
+  await page.goto(url);
+  await expect(page.locator("main")).toContainText(he("Simulation.never.title"));
+  await both("v-1-never-run");
+  await page.getByRole("button", { name: he("Simulation.run"), exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(he("Simulation.finished"), { timeout: 200_000 });
+  const failed = page.getByRole("list", { name: he("Simulation.list.label") }).getByRole("link")
+    .filter({ hasText: he("Simulation.state.failed") });
+  await failed.first().click();
+  await expect(page.getByRole("group", { name: he("Simulation.checks.why") })).toBeVisible();
+  await both("v-2-failed-with-safety-reason");
+  await page.goto(`/businesses/${id}/publish`);
+  await expect(page.locator('[data-gate="simulation"]')).toHaveAttribute("data-passed", "false");
+  await both("v-3-publish-gate-refusing-safety");
+  // stale: change the draft
+  await callApi(page, "PUT", `${api}/brain/location`, { city: "חולון", phone: "03-5550000" });
+  await page.goto(url);
+  await page.waitForTimeout(800);
+  await both("v-4-stale");
+  await page.goto(`/businesses/${id}/publish`);
+  await expect(page.locator('[data-gate="simulation"]')).toContainText(he("Publish.gates.simulation.items.simulation_stale"));
+  await both("v-5-publish-gate-stale");
+  await page.goto(url);
+  await page.getByRole("button", { name: he("Simulation.run"), exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(he("Simulation.finished"), { timeout: 200_000 });
+  console.log("RUN2 FAILED:", await page.getByRole("list", { name: he("Simulation.list.label") }).getByRole("link").filter({ hasText: he("Simulation.state.failed") }).allInnerTexts());
+  await page.goto(`/businesses/${id}/publish`);
+  console.log("FAILING:", await page.locator('[data-passed="false"]').allInnerTexts());
+  await shot(page, "dbg");
+  await expect(page.locator('[data-passed="false"]')).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") })).toBeEnabled();
+  await both("v-6-publish-allowed-after-passing-run");
+  await page.goto(`/en/businesses/${id}/simulation`);
+  await page.waitForTimeout(800);
+  await shot(page, "v-7-english-1280");
+});

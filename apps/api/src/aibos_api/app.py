@@ -47,6 +47,9 @@ from aibos_api.modules.proposals.router import brain_router as brain_writes_rout
 from aibos_api.modules.proposals.router import router as proposals_router
 from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
+from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
+from aibos_api.modules.simulation.router import router as simulation_router
+from aibos_api.modules.simulation.service import RunsReader
 from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
@@ -129,7 +132,9 @@ def create_app(
         jobs
         if jobs is not None
         else (
-            ProcrastinateJobQueue(settings, (*SOURCE_JOBS, *CHANNEL_JOBS))
+            ProcrastinateJobQueue(
+                settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS)
+            )
             if real_process
             else None
         )
@@ -137,6 +142,9 @@ def create_app(
     # The webhook's database door (T315): None here means the lifespan builds the real
     # one on the engine; a test hands over a fake or one on a throwaway database.
     app.state.webhook_door = webhook_door
+    # The publish gate's reader of simulation runs (T306 D7): `snapshots` knows only the
+    # Protocol, this is where it meets the module that implements it.
+    app.state.simulation_reader = RunsReader()
     # One upload in flight per business, and the day the daily cap counts (T206 review
     # S1):
     # the clock is injected so a test can say what day it is.
@@ -181,6 +189,7 @@ def create_app(
     app.include_router(brain_writes_router)
     app.include_router(proposals_router)
     app.include_router(snapshots_router)
+    app.include_router(simulation_router)
     app.include_router(receptionist_router)
     app.include_router(onboarding_router)
     app.include_router(sources_router)

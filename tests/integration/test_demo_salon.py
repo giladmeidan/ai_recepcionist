@@ -9,6 +9,7 @@ nothing else. The data file's own rules are the unit tests'.
 
 import asyncio
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from typing import Any, NoReturn
 import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
+from aibos_api.core.settings import Settings
 from aibos_api.modules.brain.models import EntryKind, ServiceData
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import create_business
@@ -69,6 +71,24 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
         DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
     ) as name:
         yield name
+
+
+@pytest.fixture(autouse=True)
+def app_env_is_given() -> Iterator[None]:
+    """The scripts publish only where `APP_ENV=local` was given (the `make` targets set
+    it): say it here, whatever this machine's `.env` holds. Plain `os.environ`, not
+    `monkeypatch`: a fixture that every test shares would otherwise be undone after the
+    `throwaway` fixture's teardown, which a test that points `DOCKER_HOST` elsewhere
+    must have undone first."""
+    before = os.environ.get("APP_ENV")
+    os.environ["APP_ENV"] = "local"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("APP_ENV", None)
+        else:
+            os.environ["APP_ENV"] = before
 
 
 @pytest.fixture
@@ -190,6 +210,46 @@ async def raise_price(
     await demo_salon.set_service(sessions, user, business.id, raised)
     if publish_it:
         await demo_salon.publish_brain(sessions, user, business.id)
+
+
+async def test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T306 Q1: the demo scripts publish with no simulation run, and say so in the
+    audit event; where `APP_ENV` is not `local` they refuse and write nothing."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    business = await demo_salon.seed_salon(sessions, user, demo)
+    assert [
+        r.split("|")[0]
+        for r in throwaway.sql(
+            "select payload ->> 'simulation' from public.audit_events "
+            f"where business_id = '{business.business.id}' "
+            "and action = 'snapshot.published'"
+        )
+    ] == ["skipped_local_tool"]
+    await demo_salon.set_service(
+        sessions, user, business.business.id, demo.service(SERVICE)
+    )
+    before = await versions_of(sessions, user)
+    # Not local, or local only by default (nobody gave APP_ENV): refused, no write.
+    here = throwaway.settings
+    monkeypatch.delenv("APP_ENV")  # nobody gives it: the default "local" is not a yes
+    for refused in (
+        here.model_copy(update={"app_env": "production"}),
+        Settings(database_url=here.database_url, supabase_url=here.supabase_url),
+    ):
+        with pytest.raises(demo_salon.DemoError, match="local stack only"):
+            await demo_salon.publish_brain(
+                sessions, user, business.business.id, settings=refused
+            )
+        assert await versions_of(sessions, user) == before
+    assert (
+        Settings(database_url=here.database_url, supabase_url=here.supabase_url).app_env
+        == "local"
+    )
 
 
 async def test_a_versions_run_stopped_after_raising_the_price_leaves_nothing_behind(

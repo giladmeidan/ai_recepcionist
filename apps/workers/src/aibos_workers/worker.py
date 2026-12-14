@@ -56,6 +56,12 @@ from pydantic import ValidationError
 
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
+from aibos_workers.simulation import (
+    SIMULATION_SCENARIO,
+    handle_simulation_scenario,
+)
+from aibos_workers.simulation import configure as configure_simulation
+from aibos_workers.simulation import use_queue as use_simulation_queue
 from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
 from aibos_workers.whatsapp import (
     WHATSAPP_TURN,
@@ -83,6 +89,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(EXTRACT, handle_extract),
     Binding(READ_WEBSITE, handle_read_website),
     Binding(WHATSAPP_TURN, handle_whatsapp_turn),
+    Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -227,6 +234,7 @@ def run_process(
         # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
         # stack only); Meta's is T318.
         configure(settings, messaging=simulator_messaging(settings))
+        configure_simulation(settings)  # T306: the day's cap of a run's cost
         asyncio.run(
             _serve(
                 settings,
@@ -321,6 +329,7 @@ async def _run(
     )
     await queue.preflight()
     use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
+    use_simulation_queue(queue)  # T306: a scenario queues the next one
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         try:

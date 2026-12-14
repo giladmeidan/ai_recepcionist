@@ -59,3 +59,5 @@ Bad:
 
 Snapshot storage or compile time becomes measurable (for example publish takes seconds or storage
 cost is noticeable), or owners need mid-conversation updates for urgent facts (closures, for example).
+
+T306, 14 December 2026 (ADR-036): a draft may be stored as a snapshot row with no version, so a simulation can pin it; it is never listed, numbered or made live (the pointer's key excludes it), and rows stay insert-only.

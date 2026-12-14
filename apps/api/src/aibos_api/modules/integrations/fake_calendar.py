@@ -51,6 +51,21 @@ class FakeCalendar:
         self.before_call = before_call
         self._failures: dict[str, list[_Failure]] = {}
 
+    @classmethod
+    def for_simulation(
+        cls, *, busy: Iterable[BusyInterval] = (), before_call: Hook | None = None
+    ) -> "FakeCalendar":
+        """The calendar a simulation makes for itself (T306 D8): in memory, refusing an
+        overlap, marked `simulated`, so `create_booking` runs on it in a `simulation`
+        chat and on no other."""
+        return cls(
+            busy=busy,
+            before_call=before_call,
+            capabilities=CalendarCapabilities(
+                provider="simulation", refuses_overlap=True, simulated=True
+            ),
+        )
+
     @property
     def capabilities(self) -> CalendarCapabilities:
         return self._capabilities

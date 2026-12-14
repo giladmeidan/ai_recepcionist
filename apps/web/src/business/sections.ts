@@ -24,6 +24,9 @@ export const receptionistPath = (businessId: string) => `/businesses/${businessI
 // Publishing (T307), with no locale: the gates, what changes, the history and the restore.
 export const publishPath = (businessId: string) => `/businesses/${businessId}/publish`;
 
+// The scenarios the owner runs on the draft before publishing (T306), with no locale: the publish gate links here.
+export const simulationPath = (businessId: string) => `/businesses/${businessId}/simulation`;
+
 // The business's connections (T303), with no locale: the Google Calendar card.
 export const integrationsPath = (businessId: string) => `/businesses/${businessId}/integrations`;
 

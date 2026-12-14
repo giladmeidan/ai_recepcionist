@@ -12,6 +12,7 @@ def test_the_worker_runs_the_extraction_beside_the_sample() -> None:
         "sources.extract",
         "sources.read_website",
         "channels.whatsapp_turn",
+        "simulation.scenario",
     }
     binding = next(b for b in worker.HANDLERS if b.definition.name == "sources.extract")
     assert binding.handler is extract.handle_extract

@@ -126,12 +126,13 @@ from aibos_api.modules.proposals.suggest import Suggestion, SuggestResult, sugge
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts, PolicyTopic
 from aibos_api.modules.snapshots.service import (
+    LocalToolRefused,
     PublishRefused,
     Snapshot,
     SnapshotSummary,
+    get_draft,
     get_live_snapshot,
-    publish,
-    publish_view,
+    publish_from_local_tool,
     rollback,
 )
 from dotenv import dotenv_values
@@ -310,8 +311,10 @@ def refusal(settings: Settings, environ: Mapping[str, str] | None = None) -> str
     The messages name a setting or a variable, never its value (an address can hold a
     password)."""
     environ = os.environ if environ is None else environ
-    if settings.app_env != "local":
-        return "APP_ENV is not 'local'."
+    # `app_env` defaults to "local": only a value that was GIVEN counts (the `make`
+    # targets that publish set `APP_ENV=local` themselves; T306 review S3).
+    if "app_env" not in settings.model_fields_set or settings.app_env != "local":
+        return "APP_ENV is not set to 'local'."
     if not is_loopback(urlsplit(settings.supabase_url).hostname):
         return "The sign-in service (Auth) is not on this computer."
     if not is_loopback(settings.engine_url.host):
@@ -578,13 +581,26 @@ def existing_entries_of(brain: Brain) -> list[Any]:
 
 
 async def publish_brain(
-    factory: SessionFactory, user: UserContext, business_id: Any
+    factory: SessionFactory,
+    user: UserContext,
+    business_id: Any,
+    *,
+    settings: Settings | None = None,
 ) -> tuple[SnapshotSummary, bool]:
+    """Publish the Brain the way the owner does (read the draft, publish its hash) but
+    as a local tool: every release gate except the simulation's, which needs a model run
+    (T306 Q1; the audit event says `simulation: skipped_local_tool`). It refuses unless
+    `APP_ENV=local` was given (`settings`, else the ones loaded from the environment and
+    `.env`; the `make` targets that publish set it)."""
+    settings = settings or load_settings()
     try:
         async with user_session_scope(factory, user) as session:
-            # What the owner does on the publish screen: read the draft, publish it.
-            shown = await publish_view(session, business_id)
-            result = await publish(session, business_id, shown.draft_hash)
+            shown = await get_draft(session, business_id)
+            result = await publish_from_local_tool(
+                session, business_id, shown.content_hash, settings=settings
+            )
+    except LocalToolRefused as refused:
+        raise DemoError(str(refused)) from None
     except PublishRefused as refused:
         raise DemoError(
             "The salon cannot be published; these release gates are not passed: "

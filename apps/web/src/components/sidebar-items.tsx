@@ -14,6 +14,9 @@ export const SIDEBAR_ITEMS = [
   { path: "/integrations", group: "groupSetup", label: "integrations", Icon: PlugIcon },
   // The design's flask (Simulation.dc.html): a try-out.
   { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
+  // The scenarios run on the draft before publishing (T306): a checklist. (The design draws the flask here; the
+  // playground has it, so this page has its own mark.)
+  { path: "/simulation", group: "groupSetup", label: "simulation", Icon: ChecklistIcon },
   // Publishing (T307), last of its group as in the design: what changes, the conditions, the history.
   { path: "/publish", group: "groupSetup", label: "publish", Icon: PublishIcon },
 ] as const;
@@ -57,6 +60,15 @@ function PlugIcon({ className }: { className?: string }) {
   return (
     <StrokeIcon className={className}>
       <path d="M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2" />
+    </StrokeIcon>
+  );
+}
+
+// The simulation: three lines, each with a check mark.
+function ChecklistIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M2.5 4l1.2 1.2L5.8 3M2.5 8.5l1.2 1.2L5.8 7.5M2.5 13l1.2 1.2L5.8 12M8.5 4.2h5M8.5 8.7h5M8.5 13h5" />
     </StrokeIcon>
   );
 }

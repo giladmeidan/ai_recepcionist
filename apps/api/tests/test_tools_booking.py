@@ -496,9 +496,13 @@ def test_the_inputs_are_strict_and_their_schemas_say_what_is_required() -> None:
     assert describe_booking_tools() == describe_booking_tools()
 
 
-def test_a_simulated_customer_cannot_book_but_can_look() -> None:
+def test_a_simulated_customer_looks_and_books_only_on_a_simulated_calendar() -> None:
+    # T306 D8: both run in a simulation; the writing one is held to the simulation's own
+    # calendar by `execute_calendar_tool` (tests/integration/test_booking_tools.py).
     assert CALENDAR_TOOLS["check_availability"].runs_in_simulation
-    assert not CALENDAR_TOOLS["create_booking"].runs_in_simulation
+    assert not CALENDAR_TOOLS["check_availability"].writes
+    assert CALENDAR_TOOLS["create_booking"].runs_in_simulation
+    assert CALENDAR_TOOLS["create_booking"].writes
 
 
 # --- what a successful look leaves for the next turn (T301 eval review, MAJOR 1) -----

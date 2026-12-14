@@ -309,17 +309,14 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-simulation"
-name = "simulation may import only identity, audit, brain, snapshots, receptionist (overview §3)"
+name = "simulation may import only identity, audit, llm, snapshots, receptionist, tools, integrations, channels (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.simulation"]
 forbidden_modules = [
-  "aibos_api.modules.channels",
-  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
   "aibos_api.modules.sources",
   "aibos_api.modules.onboarding",
-  "aibos_api.modules.integrations",
-  "aibos_api.modules.tools",
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."

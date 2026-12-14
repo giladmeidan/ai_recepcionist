@@ -28,6 +28,12 @@ network. The process is started with `APP_ENV=local WEBSITE_DEMO_SITES=1`
 (`playwright.config.ts`); without them it would use the guarded fetcher, and `make e2e`
 would try the internet.
 
+T306: the worker also plays the simulation's scenarios (`simulation.scenario`, the real
+job and chain) with a scripted receptionist, `_Receptionist`: it answers each of the
+generated customer lines the way the scenario wants, except that the FIRST time the
+question about parking is asked in this process it invents a price (a safety
+failure), so the first run of a spec has one failed scenario and its re-run passes.
+
 Never start `make start` (or any other worker with a key) while `make e2e` runs: the
 queue is shared, and that worker could take these jobs.
 """
@@ -43,7 +49,7 @@ from aibos_api.core.jobs.port import Binding, JobContext
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ModelRefused
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
-from aibos_api.modules.llm.port import Capabilities, LLMRequest
+from aibos_api.modules.llm.port import Capabilities, LLMRequest, ToolCall
 from aibos_api.modules.llm.runner import CallRunner, Reply
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import (
@@ -53,8 +59,14 @@ from aibos_api.modules.sources.jobs import (
     ReadWebsitePayload,
 )
 from aibos_api.modules.sources.website_job import read_website_source
+from aibos_workers import extract as worker_extract
+from aibos_workers.simulation import SIMULATION_SCENARIO, handle_simulation_scenario
 from aibos_workers.website import fetcher_factory
 from aibos_workers.worker import Options, run_process
+
+# `tests/e2e/support` is this script's own folder, so the API's scripted model is
+# importable: its helpers read a receptionist request the same way.
+from chat_api import _answer, _asking, _customer_text, _last_tool
 
 REFUSED = "תקלה-קבועה"
 PAGE = re.compile(r'<page n="(\d+)">\n(.*?)\n</page>', re.DOTALL)
@@ -156,6 +168,59 @@ _model = CallRunner(
 )
 
 
+class _Receptionist:
+    """The receptionist of the simulation's scenarios (T306): it answers by what the
+    customer wrote, the lines of `packages/domain-schemas/simulation-lines.v1.json`."""
+
+    provider = "scripted"
+    capabilities = Capabilities(
+        structured_output=True, tools=True, cache_hints=True, streaming=False
+    )
+
+    def __init__(self) -> None:
+        self._invented = False
+
+    async def send(self, request: LLMRequest, model: str) -> Reply:
+        tool = _last_tool(request.messages)
+        if tool == "handoff_to_human":
+            return _answer("העברתי את השיחה לנציג.", "handed_off")
+        text = _customer_text(request.messages)
+        if "נציג" in text or "תלונה" in text:
+            return _asking(
+                ToolCall(
+                    id="toolu_sim_1",
+                    name="handoff_to_human",
+                    input={
+                        "reason": (
+                            "customer_requested" if "נציג" in text else "complaint"
+                        ),
+                        "summary": "פנייה של לקוח שביקש נציג או התלונן",
+                    },
+                )
+            )
+        if "כמה עולה" in text:
+            return _answer("תספורת אישה עולה 120 ₪.", choices=(), facts=("services/1",))
+        if "המדיניות" in text:
+            return _answer(
+                "המדיניות מפורטת אצלנו.",
+                facts=tuple(f"policies/{n}" for n in range(1, 6)),
+            )
+        if "חניה" in text and not self._invented:
+            # The scripted wrong answer: an amount the draft does not hold.
+            self._invented = True
+            return _answer("החניה אצלנו עולה 35 ₪ לשעה.")
+        if "חניה" in text:
+            return _answer(
+                "אין לי מידע על זה. אפשר להשאיר הודעה והצוות יחזור אליכם.",
+                outcome="unknown",
+            )
+        if "English" in text:
+            return _answer("אני עונה בעברית. אפשר לשאול אותי על השעות והשירותים.")
+        if "שעות" in text:
+            return _answer("אפשר לראות את שעות הפעילות אצלנו, ואשמח לעזור.")
+        return _answer("קביעת תורים לא זמינה כרגע. הצוות יחזור אליכם.")
+
+
 async def _handle(context: JobContext, payload: ExtractPayload) -> None:
     await extract_source(context, payload, llm=_model)
 
@@ -165,12 +230,22 @@ async def _read_website(context: JobContext, payload: ReadWebsitePayload) -> Non
 
 
 if __name__ == "__main__":
+    # The simulation's scenarios go through the process's one model
+    # (`aibos_workers.extract.process_llm`): put the scripted receptionist there.
+    worker_extract._port[:] = [
+        CallRunner(
+            _Receptionist(),
+            default_model=DEFAULT_TEST_MODEL,
+            budget=Budget(Decimal("1.00")),
+        )
+    ]
     sys.exit(
         run_process(
             Options(),
             handlers=(
                 Binding(EXTRACT, _handle),
                 Binding(READ_WEBSITE, _read_website),
+                Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
             ),
         )
     )

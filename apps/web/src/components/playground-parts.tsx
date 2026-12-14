@@ -23,7 +23,7 @@ const TEXT = "whitespace-pre-line wrap-anywhere";
 // row of digits still wraps.
 const NUMBER_RUN = /(\+\d{6,15}|\+?\d{1,10}(?:[-–:./]\d{1,10}){1,4})/;
 
-function Said({ text, className }: { text: string; className?: string }) {
+export function Said({ text, className }: { text: string; className?: string }) {
   return (
     <p dir="auto" className={cn(TEXT, className)}>
       {text.split(NUMBER_RUN).map((piece, index) =>

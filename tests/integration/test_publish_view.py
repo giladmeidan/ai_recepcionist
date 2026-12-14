@@ -61,7 +61,13 @@ def gates_of(shown: Json) -> dict[str, Json]:
     return {g["id"]: g for g in shown["gates"]}
 
 
-async def publish_hash(salon: Salon, approved: str, *, ok: int | None = None) -> Any:
+async def publish_hash(
+    salon: Salon, approved: str, *, ok: int | None = None, simulate: bool = True
+) -> Any:
+    """What the owner does with the hash: after a passing run of the draft (a test of
+    the simulation gate itself passes `simulate=False` and makes its own)."""
+    if simulate:
+        await salon.simulate()
     return await salon.call("POST", "/snapshots", {"approved_hash": approved}, ok=ok)
 
 
@@ -78,7 +84,13 @@ def suggest(
 
 
 def only_failing(shown: Json) -> dict[str, list[str]]:
-    return {g["id"]: g["items"] for g in shown["gates"] if not g["passed"]}
+    """The gates that fail, the simulation's left out: these tests are about the other
+    gates, and the simulation's has its own (`test_simulation_gate.py`)."""
+    return {
+        g["id"]: g["items"]
+        for g in shown["gates"]
+        if not g["passed"] and g["id"] != "simulation"
+    }
 
 
 # --- the view and each gate ---------------------------------------------------------
@@ -102,6 +114,7 @@ async def test_before_the_first_publish_the_view_has_a_hash_no_changes_and_no_hi
         "critical_conflicts",
         "handoff",
         "calendar",
+        "simulation",
     ]
     assert only_failing(shown) == {}
     assert state(salon.target, salon.id) == ([], [], 0)  # reading wrote nothing
@@ -396,7 +409,7 @@ async def test_a_restore_of_an_unknown_version_is_not_found_and_writes_nothing(
     salon: Salon,
 ) -> None:
     fill(salon.target, salon.id)
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     before = state(salon.target, salon.id)
     for version in (2, 99):
         answer = await salon.call("POST", "/snapshots/rollback", {"version": version})
@@ -458,7 +471,9 @@ async def test_a_history_longer_than_the_list_says_it_is_cut_and_keeps_the_live_
     salon: Salon,
 ) -> None:
     fill(salon.target, salon.id)
-    first = (await publish_over_http(salon.call, ok=200)).json()
+    first = (
+        await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
+    ).json()
     salon.target.sql(
         "insert into public.snapshots (business_id, version, schema_version, document, "
         "content_hash, size_chars, published_by) "
@@ -497,7 +512,7 @@ async def test_the_changes_show_what_the_owner_edited_with_before_and_after(
         f"insert into public.faqs (business_id, question, answer) "
         f"values ('{salon.id}', 'יש חניה?', 'כן')"
     )
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     unchanged = await view(salon)
     assert unchanged["unchanged"] and unchanged["changes"] == {"rows": []}
     salon.target.sql(
@@ -534,9 +549,9 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     salon: Salon, auth_users: AuthUsers
 ) -> None:
     fill(salon.target, salon.id)
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     set_price(salon.target, salon.id, "190")
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     # A second owner publishes version 3.
     salon.target.sql(
         "insert into public.business_members (business_id, user_id, role) "
@@ -545,7 +560,7 @@ async def test_the_history_lists_who_published_and_a_restore_moves_the_pointer_o
     set_price(salon.target, salon.id, "200")
     other = copy.copy(salon)
     other.user = auth_users[1]
-    await publish_over_http(other.call, ok=200)
+    await publish_over_http(other.call, simulated=other.simulate, ok=200)
 
     shown = await view(salon)
     assert [

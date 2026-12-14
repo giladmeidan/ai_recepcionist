@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation
 
 help: ## Show this list
 	@echo "Targets:"
@@ -195,6 +195,17 @@ record-preferences: ## Record the preferences suggestion's cassettes: 4 real Hai
 record-whatsapp: ## Record the WhatsApp conversations' cassettes: about 9 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_whatsapp_cassettes.py -k test_record_whatsapp_cassettes -rs -s
 
+# T306: the one recording session of the simulation's cassettes: ONE text run and ONE WhatsApp run of the demo salon's draft
+# (30 scenarios each, played in-process by the scenario job's own code, not through the shared job queue). NOT a stage
+# of `make verify`: 108 real Haiku calls in all (0.029 USD at the recording; well under 0.25 USD; the budget the run enforces on itself is
+# 0.25, one budget for both runs, and no call that would pass it is sent), needs ANTHROPIC_API_KEY in the root .env and
+# the stack with T306's migrations (`make up`; the runs write to a throwaway database). It refuses when a cassette exists
+# and the test refuses any budget above 0.25. It prints the calls and the cost and writes the outcome (no model text) to
+# tasks/evidence/T306/simulation-record-summary.json. Whoever records empties PENDING_RECORDING in the same change.
+.PHONY: record-simulation
+record-simulation: ## Record the simulation's cassettes: one text and one WhatsApp run, Haiku only, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_simulation_cassettes.py -k test_record_simulation_cassettes -rs -s
+
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
 # adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no
 # network, no stack: the provider variables are removed from the environment so a key in
@@ -219,6 +230,9 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 		export E2E_API_PORT E2E_WEB_PORT E2E_STUB_PORT E2E_WEB_DOWN_PORT E2E_API_V2_PORT E2E_WEB_V2_PORT && \
 		$(PNPM) exec playwright test -c tests/e2e/playwright.config.ts $(E2E_ARGS)
 
+# T306 review S3: the targets that publish through the local tool (demo, demo-salon, demo-versions, demo-brain and
+# eval's throwaway salon) say `APP_ENV=local` themselves; the tool refuses a stack where nobody said it (the setting's
+# default is "local", which does not count).
 # T108: the receptionist's Hebrew cases on the real model (Haiku only), three runs each, judged by code, on a
 # throwaway copy of the demo salon (needs make up and ANTHROPIC_API_KEY in this checkout's .env). It refuses
 # without EVAL_BUDGET_USD (at most 1.00). One case:  make eval EVAL_ARGS="--case known-fixed-price"
@@ -229,7 +243,7 @@ e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers 
 # it only with the owner's yes; "--compare <results files>" reads the runs. Not part of --set all.
 EVAL_ARGS ?=
 eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>" or "--set all")
-	$(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)
+	APP_ENV=local $(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)
 
 # T212: the empty start of the Phase 2 demo. An account of its own (demo-brain@example.com), so the owner's Phase 1
 # salon is never in the way: no account, it makes one; an account with no business, it only prints; a business, it
@@ -239,7 +253,7 @@ eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up
 FRESH ?=
 demo-brain: ## Make the empty account for the Phase 2 demo, print the sign-in and what to type (FRESH=1 starts over; needs make up)
 	@test -d .venv && test -d node_modules || { echo "demo-brain: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
-	$(UV_RUN) python scripts/demo_brain.py $(if $(filter 1,$(FRESH)),--fresh)
+	APP_ENV=local $(UV_RUN) python scripts/demo_brain.py $(if $(filter 1,$(FRESH)),--fresh)
 
 # T315: play a WhatsApp customer of the demo salon. The real path (signed webhook, worker turn, the simulator's
 # messaging adapter): needs make up, make demo and make start running in another terminal. WA_ARGS passes options, for
@@ -253,19 +267,19 @@ whatsapp-sim: ## Chat as a customer of the demo salon on WhatsApp, simulated (ne
 # playground address. Needs make setup and make up. The guide: docs/runbooks/demo-phase-1.md
 demo: ## Make the demo salon (or leave yours alone), print the sign-in and the playground address (needs make up; repeatable)
 	@test -d .venv && test -d node_modules || { echo "demo: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
-	$(UV_RUN) python scripts/demo_salon.py demo
+	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py demo
 
 # T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
 # demo user's own session and the Brain and snapshot services, refuse unless the stack is
 # local, and can be repeated.
 demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
-	$(UV_RUN) python scripts/demo_salon.py salon
+	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py salon
 
 demo-versions: ## Raise a price, publish, roll back and restore, step by step (after make demo-salon; repeatable)
-	$(UV_RUN) python scripts/demo_salon.py versions
+	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py versions
 
 # T201: about a dozen suggested facts for the demo salon, as if read from a sample website and a price list
 # (packages/domain-schemas/demo-suggestions.he.json), for the owner to review on "המוח העסקי". It goes in through
 # `suggest` as the demo user, edits nothing in the Brain and publishes nothing. Needs make demo-salon first.
 demo-proposals: ## Add sample suggested facts to the demo salon, to review in the app (after make demo-salon; repeatable)
-	$(UV_RUN) python scripts/demo_salon.py proposals
+	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py proposals

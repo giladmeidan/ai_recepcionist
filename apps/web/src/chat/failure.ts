@@ -95,6 +95,11 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   model_failed: "unavailable",
   // T211: a second press of the settings' suggestion button; the receptionist's turns never meet it.
   preferences_suggest_busy: "unavailable",
+  // T306: the simulation's own codes get their words on its screen (step 5); a send in the
+  // playground never meets them.
+  simulation_running: "unavailable",
+  simulation_not_ready: "unavailable",
+  simulation_cap_reached: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",

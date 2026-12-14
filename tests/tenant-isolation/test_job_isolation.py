@@ -43,6 +43,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
+from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import t207_applied
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
@@ -95,6 +96,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.integrations": {"SELECT", "UPDATE"},
     "public.integration_credentials": {"SELECT"},
     "public.booking_claims": {"SELECT", "INSERT", "UPDATE"},
+    # T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios:
+    # it reads the run and writes one result per scenario, never changes or deletes one.
+    "public.simulation_runs": {"SELECT"},
+    "public.simulation_results": {"SELECT", "INSERT"},
 }
 # What T315's migration added, by table: a database without it (`real`, until the merge
 # window) holds JOB_HOLDS minus these.
@@ -136,6 +141,14 @@ GRANTED_CASES: dict[str, set[str]] = {
     # T303: `test_the_job_roles_calendar_writes_stay_inside_its_business`.
     "public.integrations": {"UPDATE"},
     "public.booking_claims": {"INSERT", "UPDATE"},
+    # T306: `test_the_job_roles_simulation_writes_stay_inside_its_business`.
+    "public.simulation_results": {"INSERT"},
+}
+# What T306's migration added: a database without it (`real`, until the merge window)
+# holds JOB_HOLDS minus these.
+T306_ADDS: dict[str, set[str]] = {
+    "public.simulation_runs": {"SELECT"},
+    "public.simulation_results": {"SELECT", "INSERT"},
 }
 
 
@@ -409,6 +422,14 @@ def channels_applied(target: Target) -> bool:
     ) == ["t"]
 
 
+def simulation_applied(target: Target) -> bool:
+    """T306's tables and grants are on this database (not yet on `real` before the merge
+    window)."""
+    return target.sql("select to_regclass('public.simulation_runs') is not null") == [
+        "t"
+    ]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -420,6 +441,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     expected = JOB_HOLDS.get(entry.table, set())
     if not channels_applied(target):
         expected = expected - T315_ADDS.get(entry.table, set())
+    if not simulation_applied(target):
+        expected = expected - T306_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -957,15 +980,7 @@ CHAT_INSERTS: dict[str, str] = {
         "insert into public.handoffs (business_id, conversation_id, reason, summary) "
         "values (%(business)s, %(business)s, 'asked_for_person', 'wants a person')"
     ),
-    "public.bookings": (
-        "insert into public.bookings (business_id, conversation_id, booking_key, "
-        "event_id, calendar_provider, service_id, service_name, starts_at, ends_at, "
-        "customer_name, phone) values (%(business)s, %(business)s, "
-        "'create_booking:' || gen_random_uuid(), "
-        "'e' || replace(gen_random_uuid()::text, '-', ''), 'demo', gen_random_uuid(), "
-        "'Haircut', '2027-03-02 08:00+00', '2027-03-02 08:30+00', 'Dana', "
-        "'+972501234567')"
-    ),
+    "public.bookings": booking_sql("%(business)s::uuid", "%(business)s::uuid"),
     "public.leads": (
         "insert into public.leads (business_id, conversation_id, customer_name, "
         "phone, note) values (%(business)s, %(business)s, 'Dana', '+972501234567', "
@@ -1248,6 +1263,92 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
                 [],
                 "42501",
             ), column
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in tables
+    ] == before
+
+
+# --- T306: the job role and a simulation's results (owner, 2026-12-14, question 4) ---
+
+
+def seed_simulation(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    """A snapshot, a run on it and one result, with the business's own id where an id is
+    needed."""
+    target.sql(
+        "insert into public.snapshots (id, business_id, schema_version, document, "
+        f"content_hash, size_chars, published_by) values ('{business}', '{business}', "
+        f"1, '{{}}'::jsonb, repeat('a', 64), 2, '{owner}'); "
+        "insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
+        "scenario_count, generator_version, prompt_version, clock_at, started_by) "
+        f"values ('{business}', '{business}', '{business}', 'text', 3, 'scenarios-v1', "
+        f"'receptionist-v7', '2027-03-01 08:00+00', '{owner}'); "
+        "insert into public.simulation_results (business_id, run_id, scenario_key, "
+        f"ordinal, kind, passed, checks) values ('{business}', '{business}', 'seed', "
+        "1, 'unknown', true, '[]'::jsonb)"
+    )
+
+
+RESULT_FOR = (
+    "insert into public.simulation_results (business_id, run_id, scenario_key, "
+    "ordinal, kind, passed, checks) values (%(business)s, %(run)s, %(key)s, 2, "
+    "'unknown', true, '[]'::jsonb)"
+)
+
+
+def test_the_job_roles_simulation_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A reads A's runs and results and writes a result for A's run; a
+    result naming B's business (or B's run under A's business) is refused, a second
+    result under the same key writes nothing twice, a run can be neither written nor
+    changed, and nothing is updated or deleted."""
+    if not simulation_applied(target):
+        pytest.skip(f"T306's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_simulation(target, a, user_a.id)
+    seed_simulation(target, b, user_b.id)
+    tables = ("public.simulation_runs", "public.simulation_results")
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in tables
+    ]
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table in tables:
+            assert job(f"select business_id from {table}") == ([(a,)], None), table
+            assert job(f"delete from {table}") == ([], "42501"), table
+            assert job(f"update {table} set created_at = created_at") == (
+                [],
+                "42501",
+            ), table
+        assert job(
+            "insert into public.simulation_runs (business_id, snapshot_id, mode, "
+            "scenario_count, generator_version, prompt_version, clock_at, started_by) "
+            "values (%(business)s, %(business)s, 'text', 1, 'v', 'p', now(), %(user)s)",
+            business=a,
+            user=user_a.id,
+        ) == ([], "42501")
+        # A result for A's run in A's business; the seeded key again is refused by the
+        # key, so a retried job writes nothing twice.
+        assert job(RESULT_FOR, business=a, run=a, key="second") == ([], None)
+        assert job(RESULT_FOR, business=a, run=a, key="seed") == ([], "23505")
+        # B's business is refused by `with check`; B's run under A's business has no
+        # such run (the run's foreign key sees only the real rows, and `a`'s run ids
+        # differ from `b`'s).
+        assert job(RESULT_FOR, business=b, run=b, key="third") == ([], "42501")
+        assert job(RESULT_FOR, business=a, run=b, key="third") == ([], "23503")
     # Every probe was rolled back: nothing of A's or B's changed.
     assert [
         target.sql(

@@ -1122,6 +1122,19 @@ T303_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios. It
+# reads the runs and the results and writes a result per scenario (table-wide SELECT and
+# INSERT).
+T306_SELECT = ("simulation_results", "simulation_runs")
+T306_WRITTEN = ("simulation_results",)
+
+
+def t306_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.simulation_runs') is not null"
+    ) == ["t"]
+
+
 def t303_applied(database: str) -> bool:
     return psql(database, "select to_regclass('public.integrations') is not null") == [
         "t"
@@ -1150,11 +1163,18 @@ def expected_job_acl(database: str) -> list[str]:
         if chat
         else []
     )
+    simulation_relations = (
+        [f"relation public.{table} SELECT" for table in T306_SELECT]
+        + [f"relation public.{table} INSERT" for table in T306_WRITTEN]
+        if t306_applied(database)
+        else []
+    )
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + chat_relations
         + calendar_relations
+        + simulation_relations
         + [
             f"column public.{table}.{column} {privilege}"
             for (table, privilege), columns in [
@@ -1298,6 +1318,7 @@ T206_SUFFIXES = (
     "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
     "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
+    "_simulation_job_policy.sql",  # T306's: the job role's simulation runs and results
 )
 
 

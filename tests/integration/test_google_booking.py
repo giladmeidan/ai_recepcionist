@@ -1018,6 +1018,26 @@ async def test_a_booking_is_one_row_and_one_event_under_the_keys_id(
     assert google.fake.problems == []
 
 
+async def test_a_simulation_chat_handed_google_is_refused_and_google_sees_nothing(
+    google: Google,
+) -> None:
+    """T306 D8, criterion 5: a simulated customer never writes to a real calendar, even
+    when a code path hands it the connected one."""
+    await google.connect()
+    calendar = await google.calendar()
+    assert isinstance(calendar, GoogleCalendar)
+    before = list(google.fake.calls)
+    conversation = await google.world.conversation(channel="simulation")
+    refused = await google.world.book(
+        conversation,
+        context=google.world.context(conversation, simulation=True, calendar=calendar),
+    )
+    assert (refused.status, refused.error_code) == ("refused", "not_available")
+    assert google.fake.calls == before and google.fake.inserts == []
+    assert (google.count("bookings"), google.count("booking_claims")) == (0, 0)
+    assert events(google) == []
+
+
 async def test_no_connection_is_held_during_any_google_call(
     google: Google, engine: AsyncEngine
 ) -> None:

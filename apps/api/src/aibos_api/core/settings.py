@@ -118,6 +118,11 @@ class Settings(BaseSettings):
     # burst of messages is one turn. Read by the worker.
     whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
+    # T306 (D9, ADR-036): what one business's simulations may cost in a day (a rolling
+    # 24 hours, summed from `simulation_results`). At the cap a new run is refused (429
+    # `simulation_cap_reached`) and a scenario that starts over it ends failed
+    # `daily_cap`, with no model call. Read by the API and the worker.
+    simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
     # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`

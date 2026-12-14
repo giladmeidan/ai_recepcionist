@@ -170,6 +170,9 @@ class CalendarTool:
     input_model: type[BaseModel]
     permission: str
     runs_in_simulation: bool
+    # The tool writes to the calendar. In a simulation it runs only on a calendar the
+    # simulation made (`CalendarCapabilities.simulated`, T306 D8, ADR-030 decision 10).
+    writes: bool = False
 
     def described(self) -> ToolDescription:
         return ToolDescription(
@@ -209,9 +212,10 @@ CREATE_BOOKING = CalendarTool(
     ),
     input_model=CreateBookingInput,
     permission=PERMISSION_BOOK,
-    # The caller of a simulation hands over its own calendar; a write to a real
-    # business's calendar from a simulated customer stays refused until T306 decides.
-    runs_in_simulation=False,
+    # A simulated customer books only on a calendar the simulation made (T306 D8): the
+    # tool's own check refuses the demo and the Google calendar with `not_available`.
+    runs_in_simulation=True,
+    writes=True,
 )
 
 CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
@@ -592,10 +596,13 @@ async def _write_booking(
             text(
                 "insert into public.bookings (business_id, conversation_id, "
                 "booking_key, event_id, calendar_provider, service_id, service_name, "
-                "starts_at, ends_at, customer_name, phone) values (:business_id, "
-                ":conversation_id, :key, :event_id, :provider, :service_id, "
-                ":service_name, :starts_at, :ends_at, :customer_name, :phone) "
-                "on conflict (business_id, booking_key) do nothing returning id"
+                "starts_at, ends_at, customer_name, phone, simulated) "
+                "select :business_id, :conversation_id, :key, :event_id, :provider, "
+                ":service_id, :service_name, :starts_at, :ends_at, :customer_name, "
+                ":phone, c.simulated from public.conversations c "
+                "where c.business_id = :business_id and c.id = :conversation_id "
+                "on conflict (business_id, booking_key) do nothing "
+                "returning id, simulated"
             ),
             {
                 "business_id": context.business_id,
@@ -611,32 +618,35 @@ async def _write_booking(
                 "phone": plan.phone,
             },
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
     if made is None:  # a call with the same key got here first: one booking
         raced = await _existing_booking(session, context, plan)
         assert raced is not None
         return raced
+    booking_id, simulated = made
     await invocation(
         session,
         context,
         plan.tool,
         key=plan.key,
-        result_id=made,
+        result_id=booking_id,
     )
     await record(
         session,
         business_id=context.business_id,
         action=AuditAction.BOOKING_CREATED,
         target_type=AuditTarget.BOOKING,
-        target_id=made,
+        target_id=booking_id,
         payload={
             "tool": plan.tool.name,
             "tool_version": plan.tool.version,
             "service_id": str(plan.service.id),
+            # T306 review R2: an audit reader needs no join to tell a simulated booking.
+            "simulated": simulated,
         },
     )
     return _booked_row(
-        made,
+        booking_id,
         plan.service.id,
         plan.start,
         plan.end,
@@ -697,17 +707,25 @@ def _slots_outcome(
     )
 
 
+def _is_simulated(calendar: CalendarPort | None) -> bool:
+    """Did the simulation make this calendar? The marker is the port's capability, so a
+    real adapter (Google) and the demo calendar can never claim it."""
+    return calendar is not None and calendar.capabilities.simulated
+
+
 async def booked_events(
     session: AsyncSession, business_id: uuid.UUID
 ) -> list[CalendarEvent]:
     """The events the business's booking rows say the calendar holds, for a calendar
     that keeps its events in memory (the demo one) to take in after a restart. In the
-    caller's scope: a member reads only their own business's rows."""
+    caller's scope: a member reads only their own business's rows. A booking made in a
+    `simulation` chat is on the simulation's own calendar and never here: the row says
+    so itself (`bookings.simulated`, held equal to its chat's by the database, T306)."""
     rows = await session.execute(
         text(
             "select event_id, starts_at, ends_at, service_name, customer_name "
             "from public.bookings where business_id = :b and ends_at > now() "
-            "order by starts_at"
+            "and not simulated order by starts_at"
         ),
         {"b": business_id},
     )
@@ -743,7 +761,10 @@ async def execute_calendar_tool(
             await enter(session)
         if tool.permission not in context.permissions:
             return await refuse(session, context, tool, "not_permitted")
-        if context.simulation and not tool.runs_in_simulation:
+        if context.simulation and (
+            not tool.runs_in_simulation
+            or (tool.writes and not _is_simulated(context.calendar))
+        ):
             return await refuse(session, context, tool, "not_available")
         try:
             parsed = tool.input_model.model_validate(given)

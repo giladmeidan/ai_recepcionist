@@ -21,6 +21,7 @@ const GATE_IDS: readonly string[] = [
   "critical_conflicts",
   "handoff",
   "calendar",
+  "simulation",
 ] satisfies GateId[];
 
 function toView(body: unknown): PublishView | null {

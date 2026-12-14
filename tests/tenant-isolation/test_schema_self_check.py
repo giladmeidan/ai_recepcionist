@@ -192,6 +192,9 @@ APPEND_ONLY = frozenset(
         "public.tool_invocations",
         "public.messages_taken",
         "public.handoffs",
+        # T306: a simulation's runs and results.
+        "public.simulation_runs",
+        "public.simulation_results",
         # T301: what the booking and lead tools write.
         "public.bookings",
         "public.leads",
@@ -218,6 +221,10 @@ ADMIN_SELF = f"((user_id = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 # T303 review N1: a connection an owner or an administrator inserts names them.
 ADMIN_CONNECTED_BY = (
     f"((connected_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+)
+# T306: a run an owner or an administrator inserts names them as its starter.
+ADMIN_STARTED_BY = (
+    f"((started_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 )
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
@@ -297,6 +304,13 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                     "delete": ("d", ADMIN_MEMBERSHIP, None),
                 },
             ),
+            # T306 (ADR-036): every member reads the runs (membership shape); an owner
+            # or an administrator inserts one, naming themselves. Nobody updates or
+            # deletes one. Results have no user write policy at all.
+            (
+                "public.simulation_runs",
+                {"insert": ("a", None, ADMIN_STARTED_BY)},
+            ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
             (
@@ -333,6 +347,11 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             "public.integration_connect_attempts",
         )
     },
+    # T306: the runs, select and insert only; the results, select only (the job writes).
+    "public.simulation_runs": frozenset(
+        {"simulation_runs_select", "simulation_runs_insert"}
+    ),
+    "public.simulation_results": frozenset({"simulation_results_select"}),
     # The claims: select, insert and update, no DELETE.
     "public.booking_claims": frozenset(
         {"booking_claims_select", "booking_claims_insert", "booking_claims_update"}
@@ -477,7 +496,14 @@ JOB_GRANTS_T303: dict[str, tuple[str, ...]] = {
     "public.integration_credentials": ("SELECT",),
     "public.booking_claims": ("SELECT",),
 }
-_JOB_GRANT_SETS = (JOB_GRANTS_T206, JOB_GRANTS_T315, JOB_GRANTS_T303)
+# T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios. It
+# reads the run and writes one result per scenario; no UPDATE, no DELETE. Required only
+# where `job["simulation"]`.
+JOB_GRANTS_T306: dict[str, tuple[str, ...]] = {
+    "public.simulation_runs": ("SELECT",),
+    "public.simulation_results": ("SELECT", "INSERT"),
+}
+_JOB_GRANT_SETS = (JOB_GRANTS_T206, JOB_GRANTS_T315, JOB_GRANTS_T303, JOB_GRANTS_T306)
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
         sorted(set().union(*(grants.get(table, ()) for grants in _JOB_GRANT_SETS)))
@@ -697,6 +723,7 @@ select jsonb_build_object(
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
     'integrations', to_regclass('public.integrations') is not null,
+    'simulation', to_regclass('public.simulation_runs') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -904,6 +931,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "websites": False,
         "channels": False,
         "integrations": False,
+        "simulation": False,
     }
 
 
@@ -1250,6 +1278,7 @@ def tenant_findings(
                 )
                 | set(JOB_GRANTS_T315.get(name, ()) if job.get("channels") else ())
                 | set(JOB_GRANTS_T303.get(name, ()) if job.get("integrations") else ())
+                | set(JOB_GRANTS_T306.get(name, ()) if job.get("simulation") else ())
             )
             if privilege not in held
         ]

@@ -42,15 +42,18 @@ from aibos_api.modules.receptionist.models import (
     ConversationStart,
     ConversationView,
     Inbound,
+    SimulationTranscript,
     StoredReply,
     TurnView,
 )
 from aibos_api.modules.receptionist.prompt import Entry, entry_index
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
+    PinnedSnapshot,
     Snapshot,
     get_live_snapshot,
     get_live_snapshot_for_job,
+    get_pinned_snapshot,
     get_snapshot,
     get_snapshot_for_job,
     list_snapshots,
@@ -420,7 +423,7 @@ async def _claim(
     inbound: Inbound,
     stale_seconds: float,
     *,
-    snapshot_of: Callable[..., Awaitable[Snapshot]],
+    snapshot_of: Callable[..., Awaitable[Snapshot | PinnedSnapshot]],
 ) -> BegunTurn:
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
@@ -567,6 +570,74 @@ async def start_contact_conversation(
         version=snapshot.version,
         greeting=greeting_of(snapshot.document),
         channel=channel,
+    )
+
+
+@dataclass(frozen=True)
+class SimulationChat:
+    """A simulated customer's chat, as a scenario starts it: its id, the version it pins
+    (None: a stored draft) and the greeting a customer would see first."""
+
+    conversation_id: uuid.UUID
+    version: int | None
+    greeting: str
+
+
+async def start_simulation_chat(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    snapshot_id: uuid.UUID,
+    *,
+    conversation_id: uuid.UUID | None = None,
+) -> SimulationChat:
+    """A new `simulation` chat pinned to exactly `snapshot_id`, published or a stored
+    draft (T306, ADR-036 decision 1), for a session of the JOB principal: a scenario
+    runs in the worker, which has no member. `not_found` for a snapshot that is not this
+    business's. The chat belongs to no contact and is never on the live version unless
+    that is the one named.
+
+    With a `conversation_id` the chat has that id, and asking again finds the chat that
+    is there: a retried job goes on in its own chat instead of starting a second one.
+    `not_found` when that id is a chat of another channel or another snapshot."""
+    snapshot = await get_snapshot_for_job(session, business_id, snapshot_id)
+    made = (
+        await session.execute(
+            text(
+                "insert into public.conversations (id, business_id, snapshot_id, "
+                "channel) values (coalesce(:id, gen_random_uuid()), :b, :s, "
+                "'simulation') on conflict (business_id, id) do nothing returning id"
+            ),
+            {"id": conversation_id, "b": business_id, "s": snapshot.id},
+        )
+    ).scalar_one_or_none()
+    if made is None:  # a chat of this id is there already: it must be ours
+        assert conversation_id is not None  # a generated id never collides
+        row = await _conversation_row(session, business_id, conversation_id)
+        if row.channel != "simulation" or row.snapshot_id != snapshot.id:
+            raise _not_found()
+        made = conversation_id
+    return SimulationChat(made, snapshot.version, greeting_of(snapshot.document))
+
+
+async def read_simulation_chat(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> SimulationTranscript:
+    """A simulated chat as a member reads it (the simulation screen), on the version or
+    the stored draft it pinned. Any member; `not_found` for a chat that is nowhere, is
+    another business's, is not a simulation's or is read by a non-member."""
+    await require_member(session, business_id)
+    row = await _conversation_row(session, business_id, conversation_id)
+    if row.channel != "simulation":
+        raise _not_found()
+    snapshot = await get_pinned_snapshot(session, business_id, row.snapshot_id)
+    rows = await read_events(session, business_id, conversation_id)
+    index = entry_index(snapshot.document)
+    return SimulationTranscript(
+        conversation_id=conversation_id,
+        version=snapshot.version,
+        content_hash=snapshot.content_hash,
+        greeting=greeting_of(snapshot.document),
+        turns=[with_facts(v, index) for v in turn_views(rows)],
     )
 
 

@@ -93,7 +93,9 @@ may answer for a field the Brain holds (`<held>` lists its name):
     anything else      nothing, but the greeting is never invented
 
 The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
-`e2e_worker.py` is the worker with a scripted reading.
+`e2e_worker.py` is the worker with a scripted reading, and (T306) with a scripted
+receptionist for the simulation's scenarios; the API's queue knows
+`simulation.scenario` so that a run can be started.
 """
 
 import asyncio
@@ -122,6 +124,7 @@ from aibos_api.modules.llm.port import (
     ToolUseBlock,
 )
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
+from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from fastapi import FastAPI
 
@@ -643,7 +646,7 @@ def build_app() -> FastAPI:
         calendar=calendar,
         llm=_Model(),
         storage=FakeStorage(),
-        jobs=ProcrastinateJobQueue(settings, SOURCE_JOBS),
+        jobs=ProcrastinateJobQueue(settings, (*SOURCE_JOBS, *SIMULATION_JOBS)),
     )
     # T303: a business with a Google connection (the fake Google, playwright.config.ts)
     # is answered by it first, as in `make start`; every other business keeps the one

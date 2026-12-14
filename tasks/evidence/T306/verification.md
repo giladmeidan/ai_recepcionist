@@ -1,0 +1,24 @@
+# T306 verification (verifier, 2026-12-14, head 9f1f8dea)
+
+Runs: `unit-tests.txt` (apps/api unit, 255 passed), `integration-tests.txt` (8 files, 107 passed, 1 skipped = the opt-in recording),
+`simulated-bookings-tests.txt` (7 passed), `isolation.txt` (`tests/tenant-isolation -k simulation`: 35 passed on the throwaway database
+with every migration, 35 skipped on the shared "real" stack, which has no T306 tables, declared absent in the registry), `imports.txt`
+(24 kept, 0 broken). No key in the environment (`env -u ANTHROPIC_API_KEY`), no paid call made.
+
+| # | Result | Proof |
+|---|---|---|
+| 1 generation, not ready | PASS | `apps/api/tests/.../test_simulation_scenarios.py` (in unit-tests.txt); `test_simulation_runs.py::test_a_run_of_a_draft_that_cannot_be_played_writes_nothing` |
+| 2 POST and refusals | PASS | `test_simulation_runs.py`: `test_a_start_stores_the_draft_one_run_one_audit_event_and_one_job`, `test_only_an_owner_or_administrator_starts_a_run[operator/viewer]`, `test_a_stranger_gets_not_found...`, `test_no_model_is_a_503...`, `test_a_second_run_waits...`, `test_two_starts_at_once...`, `test_the_days_cap_refuses...`; bad mode 422 in `apps/api/tests/.../test_simulation_routes.py` |
+| 3 drafts hidden | PASS | `test_snapshot_drafts.py` (all), `test_simulation_tables.py::test_the_live_pointer_can_never_name_a_draft_even_as_postgres` |
+| 4 each scenario once | PASS | `test_a_job_run_again_writes_no_second_result_chat_or_question`, `test_a_retry_after_a_crash...`, `test_a_model_error_makes_a_failed_result_and_the_chain_goes_on`, `test_the_cap_reached_in_the_middle...` |
+| 5 D8 + simulated bookings | PASS | `simulated-bookings-tests.txt`: refused every calendar it did not make, takes no real slot and no claim, own calendar never the playground's, in no count of a real chat, DB column `conversations.simulated`/`bookings.simulated` FK, Google refused and `fake_google` sees nothing |
+| 6 each check | PASS | `test_simulation_checks.py` (unit-tests.txt) + the three safety integration tests below |
+| 7 WhatsApp mode | PASS (I); C seen in e2e shot from the builder `simulation-whatsapp-he-1280.png` | `test_simulation_whatsapp.py`: burst is one turn, tap on list row books that start, phone not asked, last-turn timeout both modes |
+| 8 gate | PASS | `test_simulation_gate.py`: missing, stale, stale on older prompt, running (+ newer running over older pass), mark (9 of 10 passes), safety x3 at >= 90%, finishing below mark between view and publish, rollback ungated; `test_simulation_safety_gate.py` x3 through the real job; e2e shots v-3, v-5, v-6 |
+| 9 reads and isolation | PASS | `test_any_member_reads...`, viewer/operator read, stranger/other business 404; isolation matrix both tables and routes (`isolation.txt`, 35 passed on throwaway) |
+| 10 screen | PASS | Hebrew 1280 and 390: `v-1-never-run`, `v-2-failed-with-safety-reason`, `v-3-publish-gate-refusing-safety` (link "לסימולציה"), `v-4-stale`, `v-5-publish-gate-stale`, `v-6-publish-allowed-after-passing-run`; English `v-7-english-1280.png`. UX 1 in a real browser (34 rows): `ux1-phone-390-low-row.png` (detail panel at y=125 of 844 after picking row 31 of 34), `ux1-desktop-1280-far-row.png` (panel at y=125 of 800 with the page scrolled 1149 px, sticky). Logs `e2e-states.txt`, `e2e-ux1.txt`. Running, viewer and refusal states are seen only in component tests and the builder's e2e, not re-shot. |
+| 11 Haiku evidence | PASS | `simulation-record-summary.md`: 114 calls, 0.0313 USD, 30/30 text and WhatsApp. Replay with no key: `test_simulation_cassettes.py` 5 passed, 1 skipped (record); it asserts cost = sum of `llm_calls` per run |
+| 12 local tools | PASS | `make-demo.txt`: `make demo` from `env -i` login shell ran with `APP_ENV=local`; the shared salon was already live (v25) so it wrote nothing (publish path proven by `test_demo_without_a_live_version_makes_and_publishes_the_salon`, `test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only`, `test_the_local_tool_skips_only_the_simulation_gate_and_says_so`). `demo-refusal.txt`: `APP_ENV=staging` says "Stopped: ... APP_ENV is not set to 'local'. Nothing was done." `imports.txt` 24 kept |
+| 13 owner | NOT VERIFIED (owner) | Steps: `make up`, `make demo`, `make start`; open `http://127.0.0.1:3000/businesses/<id>/simulation` (id printed by `make demo`); run all scenarios as text, then WhatsApp; read a failure's reason; open "פרסום" and see the gate; guide `docs/runbooks/simulation.md` |
+
+Notes: the e2e's scripted receptionist knows one service ("תספורת אישה"), so a run on a draft with other services fails their price scenarios; that is the test model, not the product (seen while preparing the shots). The verifier specs are kept as text in `verifier-specs/` (not in `tests/e2e`). `make demo` printed the local demo password, which is the documented local-only one.

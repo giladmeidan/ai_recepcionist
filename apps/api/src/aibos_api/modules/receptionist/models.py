@@ -277,3 +277,15 @@ class ConversationView(_Frozen):
     started_at: datetime
     turns: list[TurnView]
     running: bool
+
+
+class SimulationTranscript(_Frozen):
+    """A simulated chat as the simulation screen reads it: the turns (with the entries
+    their facts point at and their actions), the version it ran on (None: a stored
+    draft) and the pinned document's hash."""
+
+    conversation_id: uuid.UUID
+    version: int | None
+    content_hash: str
+    greeting: str
+    turns: list[TurnView]
