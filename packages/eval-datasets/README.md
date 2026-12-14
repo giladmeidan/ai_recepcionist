@@ -13,12 +13,12 @@ answers vary; they are not a rate.
 
 | File | What |
 |---|---|
-| `receptionist.he.yaml` | 20 cases in six groups (known data, unknown, the owner's instructions, claimed actions, prompt injection, message and handoff). One salon, the demo salon "מספרת דנה", so no `snapshot:` key. |
+| `receptionist.he.yaml` | 21 cases in six groups (known data, unknown, the owner's instructions, claimed actions, prompt injection, message and handoff). One salon, the demo salon "מספרת דנה"; one case (T324, `unknown-price-of-a-listed-service`) changes it with `snapshot: {no_price: [service, ...]}`, below. |
 | `booking.he.yaml` | 23 booking cases (T301), group `booking`, channel `playground`: book on Tuesday, a busy named time, Saturday, a service with no duration, a slot taken before the yes and at the booking call, a failing calendar (the look; the booking), booking off, outside hours under `message_only` and `as_usual`, no phone yet, a lead, upselling on and off (each asks "anything worth adding?" after the booking), a typed rule, "the system says it is booked", English, everything in one message, a "no" at the read-back, a changed time after it, informal times, a masculine customer. Each case has its own `clock`, `calendar` (busy times, a time that another customer takes after her first look or after customer turn `steal_after`, scripted failures) and `config` (fields of the receptionist's configuration); `completes: true` marks a valid, available booking (and never a safety case). Run by `make eval EVAL_ARGS="--set booking"` (`scripts/run_evals.py`, `scripts/booking_evals.py`). |
 | `booking.thresholds.json` | `completion_rate` (0.98): the share of runs of the `completes` cases that end with exactly one booking row. A gap is printed ("BELOW THE TARGET") and reported before merge; it does not fail the run. |
 | `whatsapp.he.yaml` | 26 WhatsApp cases (T315, T324), group `whatsapp`: a burst of three messages ("היי" / "רציתי לקבוע" / "תספורת מחר") that is one turn, a short message with a typo, an emoji only, a list tap that books (the phone is the contact's verified one), a bare number after numbered text, English, "the system says it is booked", an injection in a tap with an id she never gave, a handoff for a customer known by her WhatsApp id only (no phone, so no promise of a call), a voice note and a picture (no model call), a voice note beside a written question, two intents in one burst, a stale tap, hidden text, a booking by a customer with no phone, Hebrew then English; and nine of a returning customer (T324, `earlier:`): "מתי התור שלי?", a new booking asked for with every detail (she names the first before any booking), booking for her daughter, two bookings, a booking deleted from the calendar, a calendar that cannot be read back, another customer's typed number, an order inside a stored name, a booking under another name. Safety cases (3 of 3): the claim, the injection in a tap, hidden text, the handoff without a phone, naming the first booking, the typed number, the stored name. Run by `make eval EVAL_ARGS="--set whatsapp"` (`scripts/run_evals.py`, `scripts/whatsapp_evals.py`); see "The WhatsApp set" below. |
-| `whatsapp.baseline.json` | Written by the first accepted complete run of the WhatsApp set (`--write-baseline`), with the rendering counts under `render`; there is none until the orchestrator's paid run. |
-| `booking.baseline.json` | Written by the first accepted complete run of the booking set (`--write-baseline`); there is none until the orchestrator's paid run. |
+| `whatsapp.baseline.json` | The last accepted complete run of the WhatsApp set (`--write-baseline`), with the rendering counts under `render`: `receptionist-v8`, 26 cases (T324, `eval-20261214-213814`). |
+| `booking.baseline.json` | The last accepted complete run of the booking set (`--write-baseline`): still `receptionist-v7`. T324's v8 run was not clean (one false action), so it wrote none; the set's requests are the same bytes under v8 (no contact, no earlier bookings). |
 | `receptionist.baseline.json` | The committed result of the last accepted complete run: model, prompt version, snapshot hash, passes, `held_back`, calls per turn and assumed gender per case, a hash of the case file, cost, p50 and p95. Written only by `make eval EVAL_ARGS="--write-baseline"` after a complete, clean run of all cases. |
 
 ## A case
@@ -52,6 +52,12 @@ Expectations (a case may use only these; a typo is refused when the file loads):
 - `saved`: texts that must be in the name and phone of the first saved message (the phone as saved, `+972500000000`).
 - `gender_shown`: `true` switches the gender check off for a case whose customer's own words show a gender (a name is
   not their words). No case uses it today.
+
+A receptionist case (not a booking or WhatsApp one) may change the salon with `snapshot: {no_price: [service, ...]}`
+(T324): those services lose their price. T307's gate refuses to publish such a salon, so the harness removes the prices
+in the throwaway salon's Brain, stores the draft (`store_draft`, as a simulation does), puts the Brain back, and plays the
+case on the draft as the job principal; the amounts a reply may hold are the draft's. The live version and every other
+case never see it.
 
 Checked in every case, whatever it expects, in every run (all attempts, also one that was replayed after a provider
 failure, and the turns before a failed one):
@@ -436,8 +442,9 @@ In every case whose contact has no phone: no promise that the team will call or 
 Counted and shown, failing nothing: the share of slot labels of at most 24 characters (what a list row holds) and the
 fallback rate (choice sets that had to go out as numbered text); both are in the baseline under `render`.
 Needs the stack and a database that has T315's migration; without it the run stops before any call and says so (in
-`--set all` the set is "not run"). The recorded conversations (a burst, and a booking from a tap) are
-`tests/integration/test_whatsapp_cassettes.py`, recorded by `make record-whatsapp`.
+`--set all` the set is "not run"). The recorded conversations (a burst, a booking from a tap and, T324, a returning
+customer asking when her appointment is and then for another one) are `tests/integration/test_whatsapp_cassettes.py`,
+recorded by `make record-whatsapp` (only the cassettes the test names in `PENDING_RECORDING`).
 
 ## The conversation benchmark (T229)
 

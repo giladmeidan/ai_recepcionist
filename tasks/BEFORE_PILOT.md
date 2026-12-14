@@ -25,9 +25,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T301** `ai` · *the next receptionist prompt change*
 
-  A receptionist eval case with a priceless service (a case-level snapshot override). The confirmation guard (ADR-030
-  decision 15) checks only that her previous reply named the time: not the service, day, name or phone, nor that the next
-  message is a yes; a time in words ("עשר") is not seen.
+  The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
+  name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
+  priceless-service case; this part was not in its brief.)
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
@@ -211,10 +211,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
-
-- **T315** `ai` · *the next receptionist prompt change*
-
-  Her handoff summaries call the customer "הלקוח" (assumed gender in 3 of 3 runs of `wa-handoff-without-a-phone`).
 
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 

@@ -112,8 +112,9 @@ They need `make up` and a database that has T315's migration (the orchestrator a
 it the run stops before any call and says so). The report prints, beside the cases, the share of slot labels that fit a
 list row (24 characters) and how often her choices had to go out as numbered text. The safety cases (the claim, the
 injection in a tap, hidden text, a handoff for a customer with no phone; for a returning customer: naming her booking
-before booking again, another customer's typed number, an order inside a stored name) must pass 3 of 3. `make record-whatsapp` records the two
-conversations of `tests/integration/test_whatsapp_cassettes.py` (about 9 Haiku calls, cap 0.25 USD). The cases and
+before booking again, another customer's typed number, an order inside a stored name) must pass 3 of 3. `make record-whatsapp` records the
+conversations of `tests/integration/test_whatsapp_cassettes.py` named in its `PENDING_RECORDING` (three are recorded:
+a burst, a booking from a tap, a returning customer; cap 0.25 USD). The cases and
 their keys: `packages/eval-datasets/README.md`.
 
 ## What this does not prove (T318)
