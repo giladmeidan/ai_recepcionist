@@ -286,7 +286,7 @@ demo-brain: ## Make the empty account for the Phase 2 demo, print the sign-in an
 # example  make whatsapp-sim WA_ARGS="--script my.txt --html out.html". Local only. The guide: docs/runbooks/whatsapp-simulator.md
 whatsapp-sim: ## Chat as a customer of the demo salon on WhatsApp, simulated (needs make up, make demo and make start)
 	@test -d .venv && test -d node_modules || { echo "whatsapp-sim: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
-	$(UV_RUN) python scripts/whatsapp_sim.py $(WA_ARGS)
+	APP_ENV=local $(UV_RUN) python scripts/whatsapp_sim.py $(WA_ARGS)
 
 # T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes
 # nothing and says whether the Brain has unpublished edits. Then it prints the sign-in, `make start` and the
