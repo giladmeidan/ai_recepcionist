@@ -5,6 +5,9 @@ import { completeCriticalFacts, simulateDraft } from "./support/publish";
 import { webUrl } from "./support/ports";
 
 // T102, the details of a business: filling them in on the real forms, and publishing.
+// A long journey (two publishes): 11 s alone, 22-32 s on CI with three spec files side by side (T240), past the
+// default 30 s; the same per-file budget the other long specs set.
+test.setTimeout(90_000);
 
 test("details: the owner fills in the salon, publishes version 1, raises a price and publishes version 2", async ({
   page,

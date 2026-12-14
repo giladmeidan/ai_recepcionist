@@ -22,6 +22,12 @@ concurrency:
 permissions:
   contents: read
 
+# T241: this workflow only READS GitHub's Actions cache (the Supabase images). A cache saved by a
+# pull_request run is scoped to its merge ref and no other pull request could restore it, so the
+# entry is written on main by .github/workflows/ci-images.yml. `read` makes the platform refuse a
+# save here even if a step tried one (docs/references/github-actions.md, "Docker image cache").
+cache-mode: read
+
 env:
   # Supabase CLI telemetry off in CI only (owner decision, 2026-11-28; the laptop keeps the
   # CLI default). CLI 3.4.0 reads DO_NOT_TRACK and denies consent when it is exactly "1":
@@ -154,6 +160,35 @@ jobs:
       - name: Install Playwright's Linux libraries
         if: steps.changes.outputs.docs_only != 'true' && matrix.browser
         run: pnpm exec playwright install-deps chromium
+
+      # T241: the Supabase images come from GitHub's Actions cache when main has written an entry
+      # (.github/workflows/ci-images.yml); these legs never save. The key is the CLI version and a
+      # hash of supabase/config.jsonc; a pull request that changed the config takes the newest entry
+      # of the same CLI. A miss, a failed download or a failed load falls through to `make up`,
+      # which pulls what is missing as before; the load step's log says which happened.
+      - name: Supabase images cache key
+        id: images-key
+        if: steps.changes.outputs.docs_only != 'true' && matrix.stack
+        run: sh scripts/ci-images.sh key >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Supabase images (read only; main writes them)
+        id: images-cache
+        if: steps.changes.outputs.docs_only != 'true' && matrix.stack
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          # A stalled download gives up after 3 minutes (default 10) and becomes a miss.
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "3"
+        with:
+          path: ${{ runner.temp }}/supabase-images
+          key: ${{ steps.images-key.outputs.key }}
+          restore-keys: ${{ steps.images-key.outputs.prefix }}
+
+      - name: Load the Supabase images
+        if: steps.changes.outputs.docs_only != 'true' && matrix.stack
+        env:
+          IMAGES_DIR: ${{ runner.temp }}/supabase-images
+          MATCHED_KEY: ${{ steps.images-cache.outputs.cache-matched-key }}
+        run: sh scripts/ci-images.sh load "$IMAGES_DIR"
 
       - name: make up
         if: steps.changes.outputs.docs_only != 'true' && matrix.stack

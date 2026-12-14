@@ -1,6 +1,6 @@
 # GitHub Actions (CI for this repo)
 
-Last verified: 2026-12-02 (task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
+Last verified: 2026-12-14 (task T241: the Docker image cache, `actions/cache` v6.1.0; 2026-12-02, task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
 T005: sources read through `gh api` on the `github/docs` source, the action repositories and this
 repo's own runs)
 
@@ -24,7 +24,7 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
   `persist-credentials: false`; the workflow uses no secrets (and "with the exception of
   `GITHUB_TOKEN`, secrets are not passed to the runner when a workflow is triggered from a forked
   repository"); there is no `pull_request_target` or `workflow_run`, so fork code never runs in
-  the base repository's privileged context; there are no caches to poison and no artifacts. The
+  the base repository's privileged context; there are no artifacts, and the one cache (T241, below) is written only by runs on `main` (`push`, `workflow_dispatch`, `schedule`), which a fork cannot start, while `ci.yml` may only read (`cache-mode: read`). The
   repo's fork approval policy is `first_time_contributors` (`GET
   /repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval`, 2026-11-28). Run logs
   are public now, which is one more reason never to print `.env` or `supabase status`.
@@ -111,8 +111,9 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
 | `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
 | `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
 | `astral-sh/setup-uv` | v10.4.0 | `1db35dd8eee11c5894872e0b383ae6c406cf738d` |
+| `actions/cache/restore`, `actions/cache/save` | v6.1.0 | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` |
 
-Resolved with `git ls-remote` on 2026-11-28 (all three are lightweight tags: no `^{}` line).
+Resolved with `git ls-remote` on 2026-11-28 (all three are lightweight tags: no `^{}` line); `actions/cache` v6.1.0 on 2026-12-14 (also lightweight; `v6` points at the same commit; release notes: "handle read-only cache access").
 To re-pin, read the new tag's release notes, then:
 
 ```sh
@@ -122,6 +123,52 @@ git ls-remote https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "refs/tags
 Use the `^{}` line's SHA when there is one (annotated tag), and write `@<sha> # <tag>` in the
 workflow. For a new gitleaks, take the SHA-256 from the release's `checksums.txt` and compare it
 with the release API's asset `digest` before writing it in.
+
+## Docker image cache (T241, 2026-12-14)
+Why: every stack leg pulled the Supabase images from `public.ecr.aws`, and run 49343160574 lost a leg to
+`toomanyrequests: Rate exceeded` before any test. Facts used, read 2026-12-14 from `actions/cache` at the pinned
+commit (README, `restore/`, `save/`, `dist/restore-only/index.js`) and from `github/docs` (`dependency-caching.md`,
+`workflow-syntax.md`, `data/features/actions-cache-mode.yml`):
+- **Scope.** "Workflow runs can restore caches created in either the current branch or the default branch"; a
+  pull request run also reads its base branch. "When a cache is created by a workflow run triggered on a pull
+  request, the cache is created for the merge ref ... It cannot be restored by the base branch or other pull
+  requests." Only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`
+  and `schedule` may write the default branch's scope. For a pull request from branch `feature` the lookup order
+  is the key, then each restore key, in `feature`, then the same in `main`.
+- **`cache-mode`** (github.com only): `read` restores and never saves; a refused save "logs an informational
+  message and continues". Omitted, a trusted trigger gets `write` and a low-trust one `read`. `ci.yml` sets `read`
+  at the top; `ci-images.yml` leaves the default (`write` for its three triggers).
+- **Limits.** 10 GB per repository by default; past it GitHub still saves and evicts by last access; entries "not
+  accessed in over 7 days" are removed. An entry cannot be changed: a new content needs a new key. 200 uploads and
+  1500 downloads a minute per repository. The page also says "Any usage beyond 10 GB is billed to your account",
+  while raising the limit is "only available to users with a payment method on file"; this account has none, and
+  one entry of about 1 GB stays far below 10 GB. Do not raise the limit.
+- **Version.** An entry matches only the same `path` text and compression method (zstd on Linux runners; the
+  action extracts with `unzstd --long=30`), so the writer and the legs use the same `path`.
+- **Failures are misses.** In `restore`, a download or service error is logged as "Failed to restore: ..." (an
+  error for 5xx, else a warning) and the step passes; only a validation error (a bad key) fails it.
+  `SEGMENT_DOWNLOAD_TIMEOUT_MINS` (default 10) bounds a stalled download; the legs set 3. `cache-hit` is `true`
+  only for the exact key, and is not set at all on a miss; `cache-matched-key` names a restore-key match.
+  `lookup-only: true` checks the key without downloading. Both actions run on `node24`.
+
+How it is used:
+- `.github/workflows/ci-images.yml` (push to `main` touching `package.json`, `pnpm-lock.yaml`,
+  `supabase/config.jsonc`, `scripts/ci-images.sh` or itself; `workflow_dispatch`; Mondays 03:17 UTC). It computes the
+  key, ends if the entry exists (`lookup-only`), else runs `make up`, `sh scripts/ci-images.sh save` (`docker save`
+  of the images of the project's running containers, listed by Docker, not by hand) and `actions/cache/save`.
+- Key `supabase-images-v1-<OS>-<arch>-cli<version>-<16 hex of sha256(supabase/config.jsonc)>`: the CLI version
+  pins every image tag and the config decides which services start. The legs restore with the prefix up to the CLI
+  version as `restore-keys`, so a pull request that edits the config loads the newest entry of the same CLI and
+  `make up` pulls only what differs. A change to what `save` puts in the archive must bump `v1`: the writer stops at an
+  existing key, so under the old key the change never reaches the cache.
+- `ci.yml`, stack legs only, between the Playwright libraries and `make up`: the key, `actions/cache/restore`, then
+  `sh scripts/ci-images.sh load`, which prints `restored N images from cache (entry <key>)`,
+  `restored N of M images ...; make up pulls the rest`, `cache miss, pulling` or `cache load failed, pulling`,
+  and always exits 0. `apps/api/tests/test_ci_workflow.py` pins all of this.
+- One entry of about 0.7 GB (measured locally, see `supabase-local.md`; the runner's figure is in the writer's log)
+  per CLI version and config. A workflow_dispatch on a branch writes an entry for that branch only.
+- **Not verified here:** whether `lookup-only` counts as an access for the 7-day clock (if not, the Monday run
+  re-creates an evicted entry); the size and the restore + load time on the runner.
 
 ## Recommended approach for this project
 - A matrix job `gate` (ten legs since T238, `fail-fast: false`) plus a job `verify` that needs it. Each leg
@@ -144,7 +191,7 @@ with the release API's asset `digest` before writing it in.
   needed (pnpm and gitleaks are installed without one).
 - `permissions: contents: read` at the top; no secrets; no artifacts; no `github.event.*` inside
   `run:` (titles, bodies and branch names are attacker-controllable data).
-- No caches until measured minutes say otherwise.
+- One cache only: the Docker images of the local stack (T241, below). No pnpm, uv or Playwright cache.
 
 ## Gotchas
 - The scan with `fetch-depth: 0` covers every branch on GitHub, not only the pull request. A leak
@@ -204,5 +251,6 @@ after that, `checks`, whose unit tests (107 s) are the longest single stage. (T2
 - https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
 - https://github.com/actions/checkout · https://github.com/actions/setup-node · https://github.com/astral-sh/setup-uv
 - https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1 · https://github.com/gitleaks/gitleaks-action
+- https://github.com/actions/cache (README, restore/, save/) · https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
 - https://pnpm.io/continuous-integration · https://pnpm.io/installation
 - https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/shared/telemetry/consent.ts

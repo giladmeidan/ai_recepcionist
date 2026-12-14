@@ -33,7 +33,9 @@ Other targets: `make e2e` (Playwright, [End-to-end (T013)](#end-to-end-t013)), `
 CI (`.github/workflows/ci.yml`, task T005, split in legs by T096) runs the stages of `make verify` and, since T013,
 `make e2e` as ten parallel legs (T238 split the long ones) of one `gate` matrix, on every pull request to `main` and on demand
 (`workflow_dispatch`); it adds no checks of its own. Each leg runs `make setup`, then `make up` when it needs the
-stack, then `make <its targets>`:
+stack, then `make <its targets>`. Before `make up` a stack leg loads the Supabase images from GitHub's Actions cache
+(T241; `scripts/ci-images.sh load` prints `restored N images from cache` or `cache miss, pulling` and never fails the
+leg); only `.github/workflows/ci-images.yml`, on `main`, writes that cache (`docs/references/github-actions.md`):
 
 | Leg | Targets |
 |---|---|

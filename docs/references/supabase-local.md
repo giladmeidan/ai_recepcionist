@@ -1,6 +1,6 @@
 # Supabase CLI local development
 
-Last verified: 2026-12-07 (the T214 and T215 sections is from 2026-12-07; the "Verified on the installed CLI" sections are from running 3.4.0 in tasks T002 and T020; the rest is from docs read on 2026-11-27)
+Last verified: 2026-12-14 (the image registry section is from T241, 2026-12-14; the T214 and T215 sections is from 2026-12-07; the "Verified on the installed CLI" sections are from running 3.4.0 in tasks T002 and T020; the rest is from docs read on 2026-11-27)
 
 ## Use this when
 Setting up, scripting, testing or running the local Supabase stack (Postgres, Auth, Storage) with the Supabase CLI, locally or in GitHub Actions.
@@ -139,6 +139,13 @@ Google as an Auth provider, with **dummy** client values (`dummy-client-id.apps.
 - **G7. What Auth sends back to `redirect_to`** (`GET /auth/v1/callback?...&state=<uuid>`), as a **302** to our URL with its own query kept and the error added **before** it, and the same error again in the fragment: cancelled at Google (`error=access_denied`): `.../he/auth/google?error=access_denied&error_description=The+user+denied&next=%2Fbusinesses&sb_flow_id=abc#error=access_denied&error_description=...&sb=`. A code Google does not accept (made up): `error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code%3A+...`. The web must not show or log `error_description`. A callback with **no** or an **unknown** `state` never reaches our route: **303** to the site URL itself, `http://127.0.0.1:3000?error=invalid_request&error_code=bad_oauth_callback` (`bad_oauth_state`), so the web's `/` may see `error=` in its query.
 - **G8. The redirect allow-list holds at the callback:** `redirect_to` `https://evil.example/x` or `http://localhost:4000/...` ends at `http://127.0.0.1:3000?error=...` (the site URL); `http://localhost:3000/en/auth/google?...` and `http://127.0.0.1:3000/...` are kept.
 
+## Where `supabase start` gets its images (CLI 3.4.0, 2026-12-14, task T241)
+- **Registry: `public.ecr.aws/supabase/<name>:<tag>`** (Amazon ECR Public) by default. The running stack's containers use `public.ecr.aws/supabase/{postgres:17.12.0.002, gotrue:v2.198.0, storage-api:v1.98.8, kong:2.8.1, mailpit:v1.31.3}`: five images, because `config.jsonc` turns Studio, pg_meta, PostgREST, Realtime and the rest off. Read with `docker ps --filter label=com.supabase.cli.project=ai_recepcionist --format '{{.Image}}'` (every container of the project carries that label), which is how `scripts/ci-images.sh save` lists them.
+- `SUPABASE_INTERNAL_IMAGE_REGISTRY` overrides the registry (`docker.io` keeps `supabase/<name>`; any other value gives `<registry>/supabase/<name>`). Unset, a failed pull falls back through `ghcr.io/supabase/<name>` and then Docker Hub `supabase/<name>`, with retries after 4 s and 8 s ([`apps/cli/src/command-internal/docker-registry.ts`](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/docker-registry.ts), [`docker-image-resolve.ts`](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/docker-image-resolve.ts), tag v3.4.0; the same strings are in the installed binary). CI run 49343160574 still failed one leg with `toomanyrequests: Rate exceeded`.
+- **An image already in Docker is not pulled.** The resolver runs `docker image inspect` on each candidate first and pulls only on a confirmed "No such image"; `supabase start` resolves every image this way before any container starts (`db-bootstrap/image-prepull.ts`, v3.4.0). So `docker load` of the same names before `make up` removes the pulls: the basis of T241's CI image cache (`docs/references/github-actions.md`, "Docker image cache").
+- `supabase services` (3.4.0, no Docker needed) lists ten service images with their tags (postgres, gotrue, postgrest, realtime, storage-api, edge-runtime, studio, postgres-meta, logflare, supavisor) but not kong or mailpit, and not whether the config turns a service off, so it cannot give the list `make up` pulls; the running containers can.
+- Size, measured on this laptop (Docker Desktop, engine 29.8.0): `docker save` of the five images is 673 MB (642 MiB) and 663 MB after `zstd -T0 --long=30` (Docker Desktop's image store already keeps compressed layers); save took 6 s, `docker load` of the archive 9 s (onto a daemon that already had every layer, so a fresh runner takes longer). `docker images` reports 3.4 GB for the same five. On the Linux runner the tar is expected to be closer to the 3.4 GB; CI's writer run logs the real figure.
+
 ## Recommended approach for this project
 - Pin CLI via exact `version:` in `supabase/setup-cli@v3` (e.g. `3.4.0`), and the same in a dev dependency/Brewfile, so local and CI match.
 - Set `db.major_version` in config to the hosted project's actual major (check `SHOW server_version;`), not the template default.
@@ -174,6 +181,7 @@ Google as an Auth provider, with **dummy** client values (`dummy-client-id.apps.
 - https://supabase.com/docs/guides/auth/signing-keys
 - https://supabase.com/docs/guides/api/api-keys
 - https://supabase.com/docs/guides/local-development/testing/overview
+- https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/docker-registry.ts
 - https://github.com/supabase/cli/releases
 - https://github.com/supabase/setup-cli
 - https://supabase.com/pricing
