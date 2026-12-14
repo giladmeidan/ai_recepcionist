@@ -270,10 +270,11 @@ def test_a_conditional_wish_to_book_is_not_the_yes() -> None:
 # A sentence changed without a new version name is the failure this pins: the evals
 # and the cassettes are of one version. Change a sentence, bump `PROMPT_VERSION`, and
 # put the new version and the new digest here. (T324 step 4: v8's block was reworded
-# for attribution before v8 was merged, so it keeps its name; its evals were re-run.)
+# for attribution, then (review E2, S1) told it cannot look a booking up and quoted its
+# values, before v8 was merged, so it keeps its name; its evals were re-run.)
 SENTENCES_OF = {
     "receptionist-v8": (
-        "130755e86607130f3ec5ae2a8bbb0b5cb0f3d9eba0ca31e5c2c9cdd9304b6831"
+        "1360ceadfaef6f615d872cd314d15a2c682007853f03acb0405dc82b3103ad09"
     ),
 }
 # v7's sentences (the rules and the configuration's), which v8 kept byte for byte: a

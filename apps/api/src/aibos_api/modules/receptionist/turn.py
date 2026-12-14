@@ -158,7 +158,7 @@ async def read_context(
     scope: SessionScope,
     turn: BegunTurn,
     *,
-    now: datetime | None = None,
+    now: datetime,
     as_job: bool = False,
 ) -> TurnContext:
     """The pinned snapshot and the turns before this one, in one short transaction, and
@@ -175,7 +175,7 @@ async def read_context(
             session, turn.business_id, turn.snapshot_id
         )
         upcoming = Upcoming()
-        if turn.contact_id is not None and now is not None:
+        if turn.contact_id is not None:
             upcoming = await upcoming_bookings(
                 session, turn.business_id, turn.conversation_id, turn.contact_id, now
             )

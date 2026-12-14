@@ -763,8 +763,9 @@ async def tables_present(session: Any) -> bool:
 
 
 # The earlier chat, on the live version, started `hours` ago by the database's clock
-# (the job principal inserts it; `created_at` has no column grant: the default only
-# fills what is left out). Its bookings exactly as `create_booking` inserts them: the
+# (the job principal inserts it, with `created_at` given: its table-level INSERT grant,
+# T315, covers every column, so the seed sets it rather than taking the default). Its
+# bookings exactly as `create_booking` inserts them: the
 # contact and `simulated` are the chat row's own.
 _SEED_CHAT = text(
     "insert into public.conversations (business_id, snapshot_id, channel, contact_id, "

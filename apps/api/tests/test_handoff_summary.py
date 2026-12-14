@@ -1,5 +1,6 @@
 """T324 step 4 (BEFORE_PILOT, T315 `ai`): a handoff summary that opens with the customer
-as a gendered subject ("הלקוח ביקש ...") is stored as the noun phrase rule 5 asks for.
+as a gendered subject ("הלקוח ביקש ...") is stored as the noun phrase rule 5 asks for:
+"בקשה ל..." when a ל or ש clause follows (על or ש for a complaint), else "בקשה: <rest>".
 Code decides what is stored; the model's own tool call, and so every recorded request,
 is unchanged."""
 
@@ -24,6 +25,14 @@ from aibos_api.modules.tools.service import neutral_summary
         ("הלקוח מתלונן על תוצאת ההחלקה", "תלונה על תוצאת ההחלקה"),
         ("הלקוחה מתלוננת על המתנה ארוכה", "תלונה על המתנה ארוכה"),
         ("הלקוחה התלוננה על צבע שיצא כהה", "תלונה על צבע שיצא כהה"),
+        ("הלקוח ביקש שדנה תחזור אליו", "בקשה שדנה תחזור אליו"),
+        # R3, E6: a noun after the verb is kept after a colon, never glued to "בקשה"
+        ("הלקוחה מבקשת את המחירון", "בקשה: המחירון"),
+        ("הלקוח רוצה תור ליום שני", "בקשה: תור ליום שני"),
+        ("הלקוחה רוצה תור לפן", "בקשה: תור לפן"),
+        ("הלקוח ביקש את המחיר", "בקשה: המחיר"),
+        ("הלקוחה מתלוננת שהצבע יצא כהה", "תלונה שהצבע יצא כהה"),
+        ("הלקוח מתלונן המתנה ארוכה", "תלונה: המתנה ארוכה"),
     ],
 )
 def test_a_customer_opening_the_summary_becomes_a_noun_phrase(

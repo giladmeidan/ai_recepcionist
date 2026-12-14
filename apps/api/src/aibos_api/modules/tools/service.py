@@ -163,8 +163,12 @@ def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checke
 # noun phrase with no customer as its subject, yet Haiku opened 3 of 3 summaries with
 # "הלקוח ביקש". Code decides what the team reads: a summary that OPENS with the customer
 # (any gendered or slash form) and a verb of asking or complaining is stored as the noun
-# phrase ("בקשה ...", "תלונה ..."). The model's own call is unchanged, so no recorded
-# request is. LIMIT: only that opening; the customer elsewhere in the text is kept.
+# phrase: "בקשה ל..."/"בקשה ש..." and "תלונה על..."/"תלונה ש..." when such a clause
+# follows the verb, otherwise the noun, a colon and the rest ("בקשה: תור לפן", a leading
+# object marker "את" dropped; T324 review R3). The model's own call is unchanged, so no
+# recorded request is. LIMIT: only that opening, and only the verbs below ("הלקוח שאל"
+# is kept); a noun that starts with ל or ש is read as a clause ("בקשה שינוי"); the
+# customer elsewhere in the text is kept.
 _SUBJECT = r"ה?לקוח(?:ה|/ה)?"
 _ASKS = r"ביקש(?:ה|/ה)?|מבקש(?:ת|/ת)?|רוצה|רצה|רצתה"
 _COMPLAINS = r"מתלונ(?:ן/ת|ן|נת)|התלונ(?:ן/ה|ן|נה)"  # final ן, but נ before a suffix
@@ -173,14 +177,24 @@ _OPENING = re.compile(
     re.DOTALL,
 )
 
+_ASK_CLAUSE = re.compile(r"[לש]")
+_COMPLAINT_CLAUSE = re.compile(r"על\s|ש")
+_OBJECT_MARKER = re.compile(r"^את\s+")
+
 
 def neutral_summary(summary: str) -> str:
     """The summary as the team should read it: see `_OPENING`."""
     found = _OPENING.match(summary)
     if found is None:
         return summary
-    noun = "בקשה" if found.group("asks") else "תלונה"
-    return f"{noun} {found.group('rest')}"
+    rest = found.group("rest")
+    if found.group("asks"):
+        noun, joins = "בקשה", _ASK_CLAUSE.match(rest)
+    else:
+        noun, joins = "תלונה", _COMPLAINT_CLAUSE.match(rest)
+    if joins:
+        return f"{noun} {rest}"
+    return f"{noun}: {_OBJECT_MARKER.sub('', rest, count=1)}"
 
 
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:

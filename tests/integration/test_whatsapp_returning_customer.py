@@ -119,7 +119,7 @@ def result_of(chat: Chat) -> dict[str, Any]:
 
 
 def line(service: str, when: str, name: str, state: str) -> str:
-    return f"- service: {service} | {when} | name: {name} | {state}"
+    return f'- service: "{service}" | {when} | name: "{name}" | {state}'
 
 
 def calendar_of(chat: Chat) -> FakeCalendar:
