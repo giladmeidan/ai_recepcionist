@@ -161,8 +161,10 @@ def rank_v2(
     """T237 (v2 only), design 4.6 rule 2: what the reply may ask when the chapters are
     on the screen but the server does not hold the agent to them. In order: `focus`
     (the requirement a move opened); the requirements of the groups THIS message
-    touched, from any chapter (a follow-up); the session's chapter's; then at most
-    three more from the other asking chapters. Inside each part `ranked` keeps its
+    touched, from any chapter (a follow-up); the session's chapter's; then more from
+    the other asking chapters, so that at most three requirements of other parts are
+    listed in all (the follow-up's of another part count: a whole week of hours must
+    not crowd this part out). Inside each part `ranked` keeps its
     order (coverage's: critical before useful, then the catalog's). Never a requirement
     the owner passed, one the interview never asks or one that is blocked (coverage
     does not rank a blocked one). A put-off one ("לא עכשיו") is one only in `later`,
@@ -184,18 +186,29 @@ def rank_v2(
         return _chapter(rid) == setup.chapter
 
     followed = [rid for rid in usable if catalog.requirement(rid).group in touched]
+    # the follow-up's requirements of other parts count toward the three: a whole group
+    # of another part (a week of hours) must not crowd this part out of the list
+    away = [rid for rid in followed if not current(rid)][:MAX_OTHER_CHAPTERS]
+    followed = [rid for rid in followed if current(rid) or rid in away]
     here = [rid for rid in usable if rid not in followed and current(rid)]
     if in_later:
         sequence = chapters.order(setup.has_sources)
         here.sort(key=lambda rid: sequence.index(_chapter(rid)))  # stable: keeps rank
-    elsewhere = [rid for rid in usable if rid not in followed and rid not in here][
-        :MAX_OTHER_CHAPTERS
-    ]
+    elsewhere = [
+        rid
+        for rid in usable
+        if rid not in followed
+        and rid not in here
+        and catalog.requirement(rid).group not in touched
+    ][: MAX_OTHER_CHAPTERS - len(away)]
     picked = [*followed, *here, *elsewhere]
     if focus in picked:
         picked = [focus, *(rid for rid in picked if rid != focus)]
     return [
-        Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL) for rid in picked
+        Candidate(
+            rid, catalog.requirement(rid).tier == Tier.CRITICAL, other=not current(rid)
+        )
+        for rid in picked
     ]
 
 
@@ -208,14 +221,16 @@ def candidates_v2(
     focus: str | None = None,
 ) -> list[Candidate]:
     """`rank_v2`, then the cooldown (`cooled`), then the cut to `MAX_CANDIDATES_V2`:
-    what the v2 reply is offered."""
-    return cooled(
-        rank_v2(ranked, setup, touched=touched, focus=focus),
-        recent,
-        touched,
-        focus=focus,
-        limit=MAX_CANDIDATES_V2,
-    )
+    what the v2 reply is offered. The cooldown never leaves this part with nothing to
+    ask while it has something: when every question of this part is cooled they stay
+    (in rank, beside what is kept of the other parts), so a part's last unanswered
+    question is not swapped for another part's by the cooldown alone."""
+    picks = rank_v2(ranked, setup, touched=touched, focus=focus)
+    kept = cooled(picks, recent, touched, focus=focus, limit=None)
+    if any(not c.other for c in picks) and all(c.other for c in kept):
+        stay = {c.id for c in kept}
+        kept = [c for c in picks if not c.other or c.id in stay]
+    return kept[:MAX_CANDIDATES_V2]
 
 
 def cooled(

@@ -98,12 +98,12 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v5",
+        "interview-reply-v6",
         ASK_PURPOSE,
     )
     assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v5",
+        "interview-reply-v6",
     )
     assert first.output_model is ExtractionV8
     assert second.output_model is prompts.ReplyV4
@@ -348,7 +348,9 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v5's offer rule
     # and the two note rules make it 0.01157 (the two calls 0.02935, the 50 KB Brain's
     # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01157")
+    # T237: reply-v6's two rules (the parts and the chapter's end) make it 0.011696 (the
+    # two calls 0.02948, still "about 0.029")
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01170")
 
 
 def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() -> None:
@@ -357,3 +359,42 @@ def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() 
         assert note in rules
     assert "previous_reply_refused" in rules
     assert "previous_reply_refused" not in prompts.REPLY_RULES_V3
+
+
+# --- T237: the part marks and the chapter-end note -----------------------------------
+
+
+def test_each_candidate_is_marked_this_part_or_another_part() -> None:
+    request = reply(
+        candidates=[
+            Candidate("location.phone", True),
+            Candidate("hours.saturday", True, other=True),
+        ]
+    )
+    listed = user_text(request).split("<candidates>\n")[1].split("\n</candidates>")[0]
+    lines = listed.splitlines()
+    assert "(important) (this part)" in lines[0]
+    assert "(important) (another part); panel: week" in lines[1]
+
+
+def test_at_a_chapters_end_the_candidates_are_none_and_the_note_is_in_the_request() -> (
+    None
+):
+    request = reply(candidates=[], system_note="chapter_end")
+    text = user_text(request)
+    assert "<candidates>\n(none)\n</candidates>" in text
+    assert "<system_note>\nchapter_end\n</system_note>" in text
+    rules = prompts.reply_rules_v2(CATALOG)
+    flat = rules.replace("\n", " ")
+    assert "(this part)" in rules and "(another part)" in rules
+    assert "chapter_end" in rules and "asks" in flat
+    assert (
+        "chapter_end" not in prompts.REPLY_RULES_V4
+    )  # reply-v5's rules stay as they were
+
+
+def test_reply_v6_says_stay_with_this_part_and_ask_nothing_at_its_end() -> None:
+    flat = prompts.reply_rules_v2(CATALOG).replace("\n", " ")
+    assert "Stay with this part" in flat
+    assert "never because it comes first" in flat
+    assert '"asks" is "none"' in flat and "no question mark" in flat

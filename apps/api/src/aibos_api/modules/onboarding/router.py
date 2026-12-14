@@ -239,9 +239,10 @@ async def get_interview(
     business_id: UUID, request: Request, session: UserSessionDep
 ) -> InterviewView:
     """The interview: each turn's message, the reply and the requirement it asked, or
-    the failure code, and what the turn recorded, read from the records. The flag is
-    read per request (T237): with the v2 agent a question taken back to another
-    chapter stands in `open_question`."""
+    the failure code, and what the turn recorded, read from the records."""
+    # T237: the flag is read per request; with the v2 agent a question taken back to
+    # another chapter stands in `open_question`. (A comment, not the docstring: the
+    # docstring is the OpenAPI description and `packages/api-contracts` stays as it is.)
     v2 = bool(request.app.state.settings.setup_agent_v2)
     return await messages.read_interview(session, business_id, v2=v2)
 

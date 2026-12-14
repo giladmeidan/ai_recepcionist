@@ -46,7 +46,7 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
-The v2 reply (T233, `interview-reply-v5` since T235, same purpose `interview_ask`; the
+The v2 reply (T233, `interview-reply-v6` since T237, same purpose `interview_ask`; the
 API of the `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by
 its prompt version, and listens to the owner's words, the extraction being the one
 above (its v8 output adds `set_aside`, empty unless the owner says "לא רוצה לתת אימייל",
@@ -59,6 +59,11 @@ T235 Q4):
     לא רוצה לתת אימייל  names the set-aside row ("לא נשאל על אימייל"), then the question
     a <confirm_target>  (a waiting suggestion code may offer, T235) offers it: a short
                       lead-in, `confirms` its alias, `asks: none`; code adds its line
+    נחזור לחלק אחר     (T237) asks the first candidate marked "(another part)", the
+                      question a message that leads to an earlier part gets
+    chapter_end       (T237, the request's `<system_note>`) answers and asks nothing:
+                      names the row when `<recorded>` lists one, else one plain
+                      sentence; no `?`, `asks: none`
     anything else     the first candidate's question
 
 An owner text with "לאט" (T224) makes the question's first piece wait 3 seconds, after
@@ -133,6 +138,8 @@ HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
 PAUSE_SECONDS = 4
 ASK_WAIT_SECONDS = 3
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
+# T237: an owner text that leads the scripted reply to a question of another part
+CROSS_PART = "נחזור לחלק אחר"
 CONFIRM_TARGET = re.compile(r'<confirm_target alias="(p\d+)">')
 CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): (.*)$", re.MULTILINE)
 PANEL_OF = re.compile(r"; panel: (\w+)(.*)$")
@@ -335,27 +342,45 @@ def _request_text(request: LLMRequest) -> str:
     return "\n".join(m.content for m in request.messages if isinstance(m.content, str))
 
 
-def _first_candidate(request: LLMRequest) -> re.Match[str] | None:
+def _first_candidate(
+    request: LLMRequest, *, another_part: bool = False
+) -> re.Match[str] | None:
+    """The first line of `<candidates>`; with `another_part`, the first one marked
+    "(another part)" (reply-v6)."""
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
     )
     block = content.split("<candidates>", 1)[-1].split("</candidates>", 1)[0]
-    return CANDIDATE.search(block)
+    for line in CANDIDATE.finditer(block):
+        if not another_part or "(another part)" in line.group(2):
+            return line
+    return None
 
 
 def _reply_v2(request: LLMRequest) -> Reply:
-    """The v2 reply (`interview-reply-v5`): its fields are `asks`, `acknowledges`,
+    """The v2 reply (`interview-reply-v6`): its fields are `asks`, `acknowledges`,
     `confirms` (the alias of a `<confirm_target>` when the request lists one),
     `panel`, `text`. A text with no question has no `?` and no record word (the code
     refuses both); one that names a row says it only when `<recorded>` lists a row."""
     owner = _owner_text(request)
     found = _first_candidate(request)
+    if CROSS_PART in owner:
+        found = _first_candidate(request, another_part=True) or found
     asks = found.group(1) if found else "none"
     question = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
     acknowledges: list[str] = []
     confirms: str | None = None
-    target = CONFIRM_TARGET.search(_request_text(request))
-    if "תודה" in owner:
+    text_of_request = _request_text(request)
+    target = CONFIRM_TARGET.search(text_of_request)
+    if "<system_note>\nchapter_end" in text_of_request:
+        # T237: this part has nothing left to ask; answer, ask nothing
+        asks = "none"
+        if "r1 (" in text_of_request:
+            acknowledges = ["r1"]
+            text = "נרשם: העיר חולון."
+        else:
+            text = "זה כל מה שצריך בחלק הזה."
+    elif "תודה" in owner:
         asks, text = "none", "בבקשה, ממשיכים כשתרצו."
     elif "בדיקת סירוב" in owner:
         text = f"תודה על התשובה. נרשם גם פן 80. {question}"
@@ -386,7 +411,7 @@ def _reply_v2(request: LLMRequest) -> Reply:
 
 
 def _question(request: LLMRequest) -> Reply:
-    if request.prompt_version == "interview-reply-v5":
+    if request.prompt_version == "interview-reply-v6":
         return _reply_v2(request)
     found = _first_candidate(request)
     asks = found.group(1) if found else "none"

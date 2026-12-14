@@ -211,7 +211,9 @@ def test_the_model_is_not_shown_the_row_of_an_approval_but_is_told_to_say_nothin
     )
     block = recorded_block([row], hedged=0, refused=0, waiting=0)
     assert "פן" not in block and "r1" not in block
-    assert "no row was written this turn" in block and "approved" in block
+    # E5 (T237): an approval is not "nothing was recorded"
+    assert "nothing is saved" not in block and "approved" in block
+    assert "no row of the owner's own words was written" in block
     other = RecordedRow("r1", "said", "service", {"name": "גוונים"})
     both = recorded_block([other, row], hedged=0, refused=0, waiting=0)
     assert "r1 (said)" in both and "(confirmed)" not in both

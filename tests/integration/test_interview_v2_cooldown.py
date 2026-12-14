@@ -61,7 +61,9 @@ def rig(salon: Salon, sessions: SessionFactory) -> V2Rig:
 
 
 def sent(rig: V2Rig) -> list[str]:
-    return candidates_of_request(reply_requests(rig)[-1])
+    """The hours chapter's own candidates, the first three of the request's list: since
+    T237 the list holds up to six, the chapter's first and some of other parts'."""
+    return candidates_of_request(reply_requests(rig)[-1])[:3]
 
 
 async def test_an_unanswered_question_is_not_asked_again_in_the_next_two_turns(
@@ -133,7 +135,9 @@ async def test_the_cooldown_never_empties_the_candidates(rig: V2Rig) -> None:
     await rig.chapter("hours", skipped=f"array[{skipped}]")
     await rig.turn("היי", ex(), replied("ביום ראשון?", SUNDAY))
     turn = await rig.turn("עוד משהו", ex(), replied("ביום ראשון?", SUNDAY))
-    assert sent(rig) == [SUNDAY]  # asked a moment ago, but all there is left
+    # asked a moment ago, but all this part has left: it stays, first (T237: beside
+    # what is kept of other parts)
+    assert sent(rig)[0] == SUNDAY
     assert turn.state == "replied" and turn.asked == SUNDAY and turn.fallback is None
 
 

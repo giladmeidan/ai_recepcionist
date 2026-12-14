@@ -524,8 +524,12 @@ def _block(tag: str, body: str) -> str:
 
 @dataclass(frozen=True)
 class Candidate:
+    """What a question may be about. `other` (T237, v2 only): it belongs to another part
+    of the setup than the one the owner is in; the reply is told so."""
+
     id: str
     critical: bool
+    other: bool = False
 
 
 def extract_request(
@@ -651,7 +655,7 @@ def ask_request(
 # a text is replaced by the template's noun.
 
 EXTRACT_V8_VERSION = "interview-extract-v8"
-REPLY_V2_VERSION = "interview-reply-v5"
+REPLY_V2_VERSION = "interview-reply-v6"
 # Both calls keep the purposes of v1, so the daily cap (T230) sums both flows.
 REPLY_PURPOSE = ASK_PURPOSE
 REPLY_MAX_TOKENS = ASK_MAX_TOKENS
@@ -983,12 +987,43 @@ REPLY_RULES_V4 = REPLY_RULES_V3.replace(
     + "Wrong, then right (the wording is an example; the rule is above):",
 ).replace(_REPLY_V3_TAIL, _REPLY_V4_TAIL)
 
+# `interview-reply-v6` (T237): reply-v5's rules with two more. Every candidate line
+# ends with "(this part)" or "(another part)" (the chapters stay on the screen and the
+# server no longer holds the agent to them: it may go back, but only when the
+# conversation leads there), and a `chapter_end` note says nothing is left to ask in
+# this part: the reply answers and asks nothing. The words are generic: no chapter,
+# requirement or salon word (`test_engine_has_no_salon_words.py`).
+_REPLY_V5_RULES = """\
+15. Parts. The setup goes through the business one part at a time, and the owner \
+sees only the current part on the screen. Each line of <candidates> ends with \
+(this part) or (another part). Stay with this part: ask about a candidate marked \
+(this part), the first unless the owner's message makes another one more natural. \
+Ask about one marked (another part) only when the owner's message, or the topic \
+they have just spoken of, leads there (they mention it, or what they said shows it \
+is missing); never because it comes first and never because this part has little \
+left.
+16. <system_note> may say chapter_end: nothing is left to ask in this part, and \
+<candidates> is "(none)". Rules 7 and 8 do not apply. Answer the owner's message \
+from <brain> and say what was recorded, as rules 3 and 4 say, then stop: "asks" is \
+"none", "panel" is null, and the text holds no question mark and no invitation to \
+carry on or to talk of something else (the screen gives the owner the way on). \
+When there is nothing to answer and nothing recorded, one short friendly sentence \
+is enough.
+
+"""
+REPLY_RULES_V5 = REPLY_RULES_V4.replace(
+    "Wrong, then right (the wording is an example; the rule is above):",
+    _REPLY_V5_RULES
+    + "Wrong, then right (the wording is an example; the rule is above):",
+)
+
 # The names `test_engine_has_no_salon_words.py` reads in this file.
 V2_CONSTANTS = (
     "DATA_RULE_V2",
     "EXTRACT_RULES_V8",
     "REPLY_RULES_V3",
     "REPLY_RULES_V4",
+    "REPLY_RULES_V5",
 )
 
 
@@ -1017,7 +1052,7 @@ def extract_rules_v8(catalog: Catalog) -> str:
 def reply_rules_v2(catalog: Catalog) -> str:
     """The reply call's rules with the template's noun, and the template's one line of
     guidance for each group of requirements (the vertical's words come from data)."""
-    rules = REPLY_RULES_V4.replace("{business}", _noun(catalog))
+    rules = REPLY_RULES_V5.replace("{business}", _noun(catalog))
     if catalog.discovery is None or not catalog.discovery.guidance:
         return rules
     lines = [
@@ -1081,13 +1116,14 @@ def reply_request(
     system_note: str | None = None,
     business_id: uuid.UUID | None = None,
 ) -> LLMRequest:
-    """The `interview-reply-v5` call: the reply after this turn's answer was recorded.
+    """The `interview-reply-v6` call: the reply after this turn's answer was recorded.
     `window`, `open_items` and `recorded` are the blocks of `context.py` (already
     escaped and bounded); `system_note` a code of the system's own
     (`bare_answer_without_question`), never owner text."""
     listed = "\n".join(
         f"- {c.id}: {escape(catalog.topic_of(c.id))}"
-        f"{' (important)' if c.critical else ''}{panel_note(c.id, catalog)}"
+        f"{' (important)' if c.critical else ''}"
+        f" ({'another' if c.other else 'this'} part){panel_note(c.id, catalog)}"
         for c in candidates
     )
     blocks = [

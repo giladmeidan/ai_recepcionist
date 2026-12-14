@@ -147,3 +147,47 @@ def test_the_cooldown_comes_before_the_cut_and_the_cut_is_six() -> None:
     # never empties the list
     every = candidates_v2(["hours.sunday"], session, ["hours.sunday"])
     assert ids(every) == ["hours.sunday"]
+
+
+def test_a_requirement_outside_the_chapter_is_marked_as_another_part() -> None:
+    ranked = ["policies.cancellation", "hours.sunday", "hours.monday"]
+    session = session_in(Chapter.POLICIES)
+    marks = {c.id: c.other for c in rank_v2(ranked, session)}
+    assert marks == {
+        "policies.cancellation": False,
+        "hours.sunday": True,
+        "hours.monday": True,
+    }
+    # a follow-up inside the chapter is still this part
+    inside = {c.id: c.other for c in rank_v2(ranked, session, touched={"policies"})}
+    assert inside["policies.cancellation"] is False
+
+
+def test_the_follow_up_of_another_part_counts_toward_the_three_and_leaves_room() -> (
+    None
+):
+    week = [f"hours.{d}" for d in ("sunday", "monday", "tuesday", "wednesday")]
+    ranked = [*week, "policies.cancellation", "policies.pets", "location.city"]
+    session = session_in(Chapter.POLICIES)
+    picked = ids(rank_v2(ranked, session, touched={"hours"}))
+    assert picked == [
+        "hours.sunday",
+        "hours.monday",
+        "hours.tuesday",
+        "policies.cancellation",
+        "policies.pets",
+    ]  # three of another part in all, then the chapter's; the rest is out
+
+
+def test_the_cooldown_keeps_a_parts_last_question_beside_the_others() -> None:
+    ranked = ["hours.sunday", "location.city", "policies.cancellation"]
+    session = session_in(Chapter.HOURS)
+    both = ids(candidates_v2(ranked, session, ["hours.sunday", "hours.sunday"]))
+    assert both[0] == "hours.sunday"  # the part's own question stays first
+    assert set(both) == set(ranked)
+    # with another of this part left, the cooled one is out as before
+    two = ["hours.sunday", "hours.monday", "location.city"]
+    assert ids(candidates_v2(two, session, ["hours.sunday"])) == [
+        "hours.monday",
+        "location.city",
+    ]
