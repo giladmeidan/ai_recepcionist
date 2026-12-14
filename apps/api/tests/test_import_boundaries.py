@@ -467,13 +467,15 @@ def test_gate_runs_secrets_guard_and_tenant_isolation_in_place() -> None:
     guard = re.search(r"^secrets-guard:.*\n\t(.+)$", makefile, re.MULTILINE)
     assert guard is not None
     assert "sh scripts/check-secrets-guard.sh" in guard.group(1)
+    # T238: the group check (exit 2 on an unknown TENANT_ISOLATION_GROUP) comes first;
+    # with no group the paths are the whole directory (test_ci_workflow.py, make -n).
     isolation = re.search(
-        r"^tenant-isolation:.*\n\t(.+)\n\t(.+)$", makefile, re.MULTILINE
+        r"^tenant-isolation:.*\n\t(@case .+)\n\t(.+)\n\t(.+)$", makefile, re.MULTILINE
     )
     assert isolation is not None
-    assert isolation.groups() == (
+    assert isolation.groups()[1:] == (
         "$(UV_RUN) mypy tests/tenant-isolation",
-        "$(UV_RUN) pytest tests/tenant-isolation -rs",
+        "$(UV_RUN) pytest $(TENANT_ISOLATION_PATHS) -rs",
     )
 
 
