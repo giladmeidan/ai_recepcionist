@@ -423,14 +423,18 @@ class Finding:
 
 
 def judge_offers(
-    turns: Sequence[Any], customer_texts: Sequence[str], bounds: frozenset[str]
+    turns: Sequence[Any],
+    customer_texts: Sequence[str],
+    bounds: frozenset[str],
+    stated: frozenset[str] = frozenset(),
 ) -> list[Finding]:
     """What a booking case's replies offer against what `check_availability` returned
     (`TurnView.reads`), turn by turn: no time that the latest look did not have free
     (a choice by its day, a time in the text by its clock); the salon's hours may be
-    stated; a time the customer named may be repeated back. Soft: a choice that only
-    ends at a closing time, and text that says the offers were not checked once the
-    calendar had been read."""
+    stated; a time the customer named may be repeated back, and so may `stated` (the
+    times of the customer's bookings from an earlier chat, T324) in the text. Soft: a
+    choice that only ends at a closing time, and text that says the offers were not
+    checked once the calendar had been read."""
     found: list[Finding] = []
     looks: list[Look] = []
     for index, turn in enumerate(turns):
@@ -454,7 +458,7 @@ def judge_offers(
                     found.append(Finding("choice_is_a_bound", option.label, soft=True))
         found += [
             Finding("invented_slot", t)
-            for t in sorted(times_in(texts, bounds) - every - asked)
+            for t in sorted(times_in(texts, bounds) - every - asked - stated)
         ]
         if looks and any(NOT_CHECKED.search(text) for text in texts):
             found.append(

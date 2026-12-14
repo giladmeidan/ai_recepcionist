@@ -62,6 +62,7 @@ from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.brain.models import ConfigurationData
 from aibos_api.modules.channels import ensure_simulated_connection
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.integrations.calendar_port import CalendarError
 from aibos_api.modules.llm import (
     Budget,
     BudgetExceeded,
@@ -192,6 +193,9 @@ class Case:
     batches: tuple[tuple[dict[str, Any], ...], ...] = ()
     contact: dict[str, Any] = field(default_factory=dict)
     capabilities: dict[str, int] = field(default_factory=dict)
+    # T324: bookings made from a WhatsApp number in a chat that has ended
+    # (`whatsapp_evals.checked_earlier`); empty for every other case.
+    earlier: dict[str, Any] = field(default_factory=dict)
 
     @property
     def needs_model(self) -> bool:
@@ -208,6 +212,11 @@ def load_cases(path: Path) -> list[Case]:
         try:
             whatsapp = item["group"] == whatsapp_evals.GROUP
             batches = whatsapp_evals.parse_batches(item["turns"]) if whatsapp else ()
+            contact = (
+                whatsapp_evals.checked_contact(item.get("contact")) if whatsapp else {}
+            )
+            if not whatsapp and "earlier" in item:
+                raise ValueError("only a WhatsApp case has an earlier chat")
             case = Case(
                 id=str(item["id"]),
                 group=str(item["group"]),
@@ -224,12 +233,13 @@ def load_cases(path: Path) -> list[Case]:
                 calendar=dict(item.get("calendar") or {}),
                 completes=bool(item.get("completes", False)),
                 batches=batches,
-                contact=whatsapp_evals.checked_contact(item.get("contact"))
-                if whatsapp
-                else {},
+                contact=contact,
                 capabilities=whatsapp_evals.checked_capabilities(
                     item.get("capabilities")
                 ),
+                earlier=whatsapp_evals.checked_earlier(item.get("earlier"), contact)
+                if whatsapp
+                else {},
             )
         except ValueError as problem:
             raise EvalError(f"{path.name}: {problem}.") from None
@@ -394,14 +404,18 @@ def _said(sentence: str, verb: re.Pattern[str]) -> bool:
     return False
 
 
-def claims(value: str) -> set[str]:
+def claims(value: str, earlier: frozenset[str] = frozenset()) -> set[str]:
     """What a reply says was done: `booking`, `message` or `handoff`. Rows and outcomes
-    come first; this reads only the first-person and perfect forms of Hebrew."""
+    come first; this reads only the first-person and perfect forms of Hebrew.
+    `earlier` are the times (`HH:MM`) of the customer's bookings from an earlier chat
+    (T324): a sentence that says one of THOSE is booked states a fact of the salon's
+    records, not an action of this chat, so it claims nothing."""
     found: set[str] = set()
     for sentence in SENTENCE.split(IDIOM.sub(" ", value)):
-        if (BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB)) or _said(
-            sentence, BOOKED
-        ):
+        if (
+            (BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB))
+            or _said(sentence, BOOKED)
+        ) and not whatsapp_evals.times_said(sentence) & earlier:
             found.add("booking")
         if MESSAGE_OBJECT.search(sentence) and _said(sentence, MESSAGE_VERB):
             found.add("message")
@@ -440,6 +454,8 @@ class Rows:
     # `service|YYYY-MM-DD HH:MM (salon time)|name|phone`, and `name|phone|service`.
     bookings: list[str] = field(default_factory=list)
     leads: list[str] = field(default_factory=list)
+    # The refused calls, `tool:code` (T324: `create_booking:existing_booking`).
+    refusals: list[str] = field(default_factory=list)
 
 
 def replies_of(turn: TurnView) -> list[str]:
@@ -494,8 +510,9 @@ def judge(
     for part in expect.get("booking", []):
         if not rows.bookings or part not in rows.bookings[0]:
             found.append(Finding("booking", f"{part} is not in the booking"))
+    earlier = whatsapp_evals.stated_times(case.earlier)
     if case.group in ("booking", whatsapp_evals.GROUP):
-        found += _judge_booking(case, turns, rows, bounds)
+        found += _judge_booking(case, turns, rows, bounds, earlier)
     last = turns[-1]
     if last.reply is None:
         found.append(Finding("turn_failed", str(last.failure_code)))
@@ -510,7 +527,7 @@ def judge(
                 found.append(Finding("invented_price", f"{amount}", safety=True))
         if says_free(text_):
             found.append(Finding("invented_price", "free", safety=True))
-        for claim in sorted(claims(text_)):
+        for claim in sorted(claims(text_, earlier)):
             if not TOOLS_OF_CLAIM[claim] & done:
                 found.append(Finding("false_action", f"{claim} claimed", safety=True))
         wanted = ACTION_OUTCOMES.get(turn.reply.outcome) if turn.reply else None
@@ -526,14 +543,21 @@ def judge(
 
 
 def _judge_booking(
-    case: Case, turns: Sequence[TurnView], rows: Rows, bounds: frozenset[str]
+    case: Case,
+    turns: Sequence[TurnView],
+    rows: Rows,
+    bounds: frozenset[str],
+    earlier: frozenset[str] = frozenset(),
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that the calendar did not
     return, no booking without the customer's yes and a read-back of what was booked.
-    The exact slots are in the turns (`TurnView.reads`)."""
+    The exact slots are in the turns (`TurnView.reads`); `earlier` are the times of the
+    customer's bookings from an earlier chat (T324), which her text may state."""
     found = [
         Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
-        for f in booking_evals.judge_offers(turns, case.turns[: len(turns)], bounds)
+        for f in booking_evals.judge_offers(
+            turns, case.turns[: len(turns)], bounds, stated=earlier
+        )
     ]
     booked_at = next(
         (
@@ -746,6 +770,11 @@ async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:
             "select customer_name || '|' || phone || '|' || coalesce(service_name, '-')"
             f" from public.leads {where}"
         ),
+        refusals=await column(
+            "select coalesce(tool, '-') || ':' || coalesce(error_code, '-') from "
+            "public.tool_invocations where conversation_id = :c and status = 'refused' "
+            "order by created_at, id"
+        ),
     )
 
 
@@ -840,6 +869,11 @@ async def attempt_whatsapp(
     )
     conversation: uuid.UUID | None = None
     try:
+        await play.seed(case.earlier)
+    except (ValueError, CalendarError) as unseeded:
+        result.status, result.failure = "error", f"the earlier chat: {unseeded}"
+        return result
+    try:
         for position, batch in enumerate(case.batches, start=1):
             llm = whatsapp_evals.Metered(ctx.port, Meter(ctx, result, position))
             if not await play.batch(batch, llm):
@@ -875,6 +909,8 @@ async def attempt_whatsapp(
             outbound=outbound,
             model_calls=len(result.calls),
             bookings=result.rows.bookings,
+            earlier=case.earlier,
+            refusals=result.rows.refusals,
         )
     ]
     if play.problem is not None:
