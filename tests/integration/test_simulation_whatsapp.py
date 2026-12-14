@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.llm import scripted_reply
+from aibos_api.modules.llm.errors import ProviderTimeout
 from aibos_api.modules.receptionist.prompt import PHONE_KNOWN
 from aibos_api.modules.simulation import ScenarioPayload, jobs, run_scenario
 from aibos_api.modules.simulation import service as simulation
@@ -212,3 +213,56 @@ async def test_a_whatsapp_scenario_played_again_asks_nothing_and_taps_the_same_r
             session, salon.business, run.id, "booking_free"
         )
     assert shown.scenario.state == "passed"
+
+
+@pytest.mark.parametrize("mode", ["text", "whatsapp"])
+async def test_a_last_turn_that_times_out_fails_the_scenario_in_both_modes(
+    salon: Salon, mode: str
+) -> None:
+    """Review R1: every turn of the scenario is judged, the customer's last "yes"
+    included, and in WhatsApp mode her list row tapped is a turn more than the scenario
+    has lines, so the last turn is the fourth, not the third."""
+    salon.target.sql(
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.business}', true)"
+    )
+    run = await salon.start(mode)  # type: ignore[arg-type]
+    async with scope(salon.sessions, salon.user) as session:
+        draft = await get_draft(session, salon.business)
+    index, found = next(
+        (i, s)
+        for i, s in enumerate(generate(draft.document, CLOCK), start=1)
+        if s.key == "booking_busy"
+    )
+    chosen = f"{found.start:%H:%M}"
+    first = (
+        with_choices("מתי נוח לך?", ["08:00", chosen, "12:30", "16:00"])
+        if mode == "whatsapp"
+        else scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=()))
+    )
+    salon.model.queue.extend(
+        [
+            first,
+            scripted_reply(answer("איך קוראים לך?", outcome="clarify", facts=())),
+            scripted_reply(answer(f"לאשר ל{chosen}?", outcome="clarify", facts=())),
+            ProviderTimeout("slow"),  # the last turn: the customer's yes
+        ]
+        if mode == "whatsapp"
+        else [
+            first,
+            scripted_reply(answer(f"לאשר ל{chosen}?", outcome="clarify", facts=())),
+            ProviderTimeout("slow"),
+        ]
+    )
+    await run_scenario(
+        salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=index)
+    )
+    async with scope(salon.sessions, salon.user) as session:
+        shown = await simulation.get_scenario(
+            session, salon.business, run.id, "booking_busy"
+        )
+    last = 4 if mode == "whatsapp" else 3
+    replied = next(c for c in shown.checks if c.code == "turns_replied")
+    assert not replied.passed and replied.params["turn"] == last
+    assert shown.scenario.state == "failed"
+    assert count(salon, "bookings") == 0

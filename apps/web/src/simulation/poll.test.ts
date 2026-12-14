@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDetail } from "../api/simulation";
-import { watchRun } from "./poll";
+import { cannotRefresh, endedAs, MISSES_BEFORE_SAYING, watchRun } from "./poll";
 
 const detail = (state: "running" | "finished" | "stalled") => ({
   detail: { run: { state }, scenarios: [] } as unknown as RunDetail,
@@ -74,5 +74,26 @@ describe("watchRun", () => {
     release(detail("running"));
     await vi.advanceTimersByTimeAsync(0);
     expect(onRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the screen makes of the poll", () => {
+  it("a stalled run ends as stalled, not as finished, and a running one has not ended", () => {
+    expect(endedAs("finished")).toBe("finished");
+    expect(endedAs("stalled")).toBe("stalled");
+    expect(endedAs("running")).toBeNull();
+  });
+
+  it("says it cannot refresh only after a few reads in a row failed", () => {
+    expect(cannotRefresh(0)).toBe(false);
+    expect(cannotRefresh(MISSES_BEFORE_SAYING - 1)).toBe(false);
+    expect(cannotRefresh(MISSES_BEFORE_SAYING)).toBe(true);
+  });
+
+  it("reports each read it could not make, so the screen can count them", async () => {
+    const onUnread = vi.fn();
+    watchRun({ read: async () => null, onRead: vi.fn(), onUnread });
+    await vi.advanceTimersByTimeAsync(3000 * MISSES_BEFORE_SAYING);
+    expect(onUnread).toHaveBeenCalledTimes(MISSES_BEFORE_SAYING);
   });
 });

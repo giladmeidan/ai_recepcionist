@@ -339,7 +339,8 @@ export function ScenarioPanel({
         ? t("draft")
         : t("version", { version: run.version });
   return (
-    <section aria-label={t("label")} className="flex min-w-0 flex-col gap-4">
+    // The region (named, and scrollable beside the list) is drawn by the screen around this.
+    <div className="flex min-w-0 flex-col gap-4">
       <Card className="flex flex-col gap-1 px-5 py-4">
         <h2 dir="auto" className="text-h2">
           {title(status)}
@@ -402,6 +403,6 @@ export function ScenarioPanel({
           <ChecksCard checks={detail.checks} rerun={rerun} />
         </>
       )}
-    </section>
+    </div>
   );
 }

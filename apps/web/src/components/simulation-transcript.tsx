@@ -66,7 +66,6 @@ function WhatsappBlock({ message }: { message: Whatsapp }) {
             {message.choices.map((choice) => (
               <li
                 key={choice.id}
-                aria-label={t("row")}
                 dir="auto"
                 className="rounded-lg border bg-card px-3 py-1.5 wrap-anywhere"
               >

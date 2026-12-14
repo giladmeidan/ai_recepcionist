@@ -287,6 +287,8 @@ def check_run(rig: Rig, played: Played) -> None:
     # each result keeps six decimals, so the two may differ by half a millionth per
     # scenario.
     assert played.llm_calls > 0
+    # On real prices a zero is a cost that broke on both sides (review Q6).
+    assert run.cost_usd > 0 and rig.llm_cost(run.id) > 0
     assert abs(Decimal(str(run.cost_usd)) - rig.llm_cost(run.id)) <= Decimal(
         "0.0000005"
     ) * Decimal(rig.count)

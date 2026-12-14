@@ -4,6 +4,16 @@ import type { RunDetail } from "../api/simulation";
 // React in it, so that one test proves the timing: a slow answer is not asked over, the poll stops itself when the run is
 // no longer `running` (finished or stalled), and the function it returns stops it when the screen goes away.
 export const POLL_MS = 3000;
+// Reads that fail in a row before the screen says it cannot refresh (one dropped answer is not news).
+export const MISSES_BEFORE_SAYING = 3;
+
+export type Ended = "finished" | "stalled";
+
+// How a run that is no longer going ended, for the live region: a stalled run is not a finished one.
+export const endedAs = (state: RunDetail["run"]["state"]): Ended | null =>
+  state === "finished" || state === "stalled" ? state : null;
+
+export const cannotRefresh = (misses: number): boolean => misses >= MISSES_BEFORE_SAYING;
 
 export type RunWatch<Read extends { detail: RunDetail }> = {
   read: () => Promise<Read | null>;

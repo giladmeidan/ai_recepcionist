@@ -434,6 +434,10 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
         m.Publish.gates.simulation.scenarios.service,
       ),
       m.Publish.gates.simulation.toSimulation,
+      m.Publish.gates.simulation.toScenario.replace(
+        "{scenario}",
+        m.Publish.gates.simulation.scenarios.service,
+      ),
       // Said to be none: passes, and is listed apart.
       m.Publish.gates.apartTitle,
       m.Catalog.policies.deposit.label,
@@ -451,6 +455,8 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       `${prefix}/businesses/${ID}/receptionist#receptionist-permissions`,
       `${prefix}/businesses/${ID}/integrations`,
       `${prefix}/businesses/${ID}/simulation`,
+      // The scenario of the failed safety check has its own link, not only its kind's name.
+      `${prefix}/businesses/${ID}/simulation?scenario=service.abc`,
     ]) {
       expect(links).toContain(target);
     }
@@ -466,9 +472,32 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     shows({ gates: [gate("simulation", { passed: false, items: [item] })] });
     const out = await draw(locale);
     expect(out).toContain(esc(words));
-    expect(out).toContain(esc(m.Publish.gates.simulation.hint));
     expect(out).toContain(`href="${prefix}/businesses/${ID}/simulation"`);
     expect(out).not.toContain(item);
+  });
+
+  it("a below-the-mark run and a failed safety check say she was tested and failed", async () => {
+    shows({
+      gates: [
+        gate("simulation", {
+          passed: false,
+          items: ["simulation_below_mark:7/9", "simulation_safety_failed:unknown"],
+        }),
+      ],
+    });
+    const out = await draw(locale);
+    // Each item is a sentence of its own; there is no line over them that says she was not tested.
+    expect(m.Publish.gates.simulation).not.toHaveProperty("hint");
+    expect(m.Publish.gates.simulation.items.simulation_below_mark).toContain("{passed}");
+    expect(out).toContain(
+      esc(
+        m.Publish.gates.simulation.items.simulation_safety_failed.replace(
+          "{scenario}",
+          m.Publish.gates.simulation.scenarios.unknown,
+        ),
+      ),
+    );
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/simulation?scenario=unknown"`);
   });
 
   it("a simulation item it does not know, or with a malformed number, is never shown raw", async () => {

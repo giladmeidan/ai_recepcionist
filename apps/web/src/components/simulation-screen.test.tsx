@@ -223,6 +223,17 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain('name="mode" value="text"');
   });
 
+  it("the chosen scenario is a named region that stays in view beside the list and that a choice can scroll to", () => {
+    const out = draw(locale, finishedWithFailure());
+    // One region, focusable (it scrolls inside itself when taller than the window), sticky from the wide layout on.
+    const region = /<section tabindex="0" aria-label="([^"]*)" class="([^"]*)"/.exec(out);
+    expect(region).not.toBeNull();
+    expect(region![1]).toBe(esc(t.detail.label));
+    expect(region![2]).toContain("lg:sticky");
+    expect(region![2]).toContain("lg:overflow-y-auto");
+    expect(out.match(new RegExp(`aria-label="${esc(t.detail.label)}"`, "g"))).toHaveLength(1);
+  });
+
   it("a failed safety check is marked as one, and its reason says what it costs", () => {
     const out = draw(
       locale,
@@ -330,6 +341,8 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain('data-whatsapp="list"');
     expect(out).toContain(">בחירת שעה</span>");
     expect(out).toContain(">יום ג׳ 10:00</li>");
+    // A list row has no label of its own over its text (a screen reader reads the time she offered).
+    expect(out).toMatch(/<li dir="auto" class="[^"]*">יום ג׳ 10:00<\/li>/);
     // Her text mode reply and her ready answers are not drawn a second time.
     expect(out).not.toContain(esc(t.chat.offered));
     // No greeting of hers before the customer's first message on WhatsApp.

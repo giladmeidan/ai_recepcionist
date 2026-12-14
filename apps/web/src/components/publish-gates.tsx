@@ -10,6 +10,7 @@ import {
   simulationPath,
 } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { scenarioPath } from "../simulation/choose";
 import { setupPath } from "../setup/paths";
 import { useCatalog } from "./setup-parts";
 
@@ -30,6 +31,8 @@ const SIMULATION_CODES = [
   "simulation_below_mark",
   "simulation_safety_failed",
 ] as const;
+// A scenario key is a code that goes into an address: only its plain characters are linked.
+const KEY_PATTERN = /^[A-Za-z0-9._-]{1,120}$/;
 const SCENARIO_KINDS = [
   "service",
   "policy",
@@ -177,6 +180,18 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
           label: t("simulation.toSimulation"),
           href: href(simulationPath(businessId)),
         });
+        // A failed safety check names its scenario: its own link, since the kind alone does not say which
+        // service or policy it was (the key is the scenario's, a code, never a name).
+        for (const item of gate.items.slice(0, SHOWN)) {
+          const [code, key] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
+          const kind = SCENARIO_KINDS.find((known) => known === key.split(".")[0]);
+          if (code === "simulation_safety_failed" && kind && KEY_PATTERN.test(key)) {
+            fixes.push({
+              label: t("simulation.toScenario", { scenario: t(`simulation.scenarios.${kind}`) }),
+              href: href(scenarioPath(businessId, key)),
+            });
+          }
+        }
         break;
     }
   }
@@ -193,7 +208,8 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
           {gate.passed ? t("passed") : t("failed")}
         </Badge>
       </div>
-      {!gate.passed && gate.id !== "document" && (
+      {/* The simulation's items are whole sentences of their own: she may have been tested and failed. */}
+      {!gate.passed && gate.id !== "document" && gate.id !== "simulation" && (
         <p className="text-sm text-muted-foreground">{t(`${gate.id}.hint`)}</p>
       )}
       {!gate.passed && names.length > 0 && <Items names={names} />}

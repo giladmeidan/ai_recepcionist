@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, buttonVariants, Card, PageHeader, SegmentedControl } from "@aibos/ui";
 import type { RunDetail, RunMode, ScenarioDetail, SimulationOverview } from "../api/simulation";
@@ -8,7 +8,8 @@ import { orUnavailable } from "../business/or-unavailable";
 import { detailsPath, publishPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { readRunAction, startRunAction, type StartState } from "../simulation/actions";
-import { watchRun } from "../simulation/poll";
+import { cannotRefresh, endedAs, type Ended, watchRun } from "../simulation/poll";
+import { revealOnPhone } from "../simulation/reveal";
 import {
   Counters,
   rowsOfOverview,
@@ -92,12 +93,16 @@ export function SimulationScreen(props: SimulationScreenProps) {
 
   // What the poll read, until the page is drawn again with newer data.
   const [live, setLive] = useState<Live | null>(null);
-  const [finished, setFinished] = useState(false);
+  // How the run ended while this screen watched it ("finished" or "stalled"), for the live region.
+  const [ended, setEnded] = useState<Ended | null>(null);
+  // Polls in a row that could not read: a few, and the screen says it quietly.
+  const [misses, setMisses] = useState(0);
   const [seen, setSeen] = useState({ run: props.run, scenario: props.scenario });
   if (seen.run !== props.run || seen.scenario !== props.scenario) {
     setSeen({ run: props.run, scenario: props.scenario });
     setLive(null);
-    setFinished(false);
+    setEnded(null);
+    setMisses(0);
   }
   const detail = live?.detail ?? props.run;
   const chosen = live ? live.chosen : props.chosen;
@@ -106,7 +111,13 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const going = run?.state === "running";
   const runId = run?.id ?? null;
 
-  // The scenario the owner is looking at stays the one shown while the run goes on, whatever fails meanwhile.
+  // The scenario the owner is looking at stays the one shown while the run goes on, whatever fails meanwhile: the poll
+  // asks for the one on screen (a ref, so the effect that started it does not hold the first one for ever), and the
+  // server picks only when there was none.
+  const shown = useRef(chosen);
+  useEffect(() => {
+    shown.current = chosen;
+  });
   useEffect(() => {
     if (!going || runId === null) return;
     return watchRun({
@@ -115,7 +126,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
         form.set("locale", locale);
         form.set("business", businessId);
         form.set("run", runId);
-        form.set("scenario", chosen ?? "");
+        form.set("scenario", shown.current ?? "");
         try {
           const read = await readRunAction(form);
           return read.status === "ok" ? read : null;
@@ -125,12 +136,27 @@ export function SimulationScreen(props: SimulationScreenProps) {
       },
       onRead: (read) => {
         setLive({ detail: read.detail, chosen: read.chosen, scenario: read.scenario });
-        if (read.detail.run.state !== "running") setFinished(true);
+        setMisses(0);
+        setEnded(endedAs(read.detail.run.state));
       },
+      onUnread: () => setMisses((count) => count + 1),
     });
-    // `chosen` is read when the poll starts: a change of what is shown is a new page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [going, runId, businessId, locale]);
+
+  // Choosing a row on a phone brings its detail into view (a link keeps the scroll position, so nothing seemed to happen).
+  const panelRef = useRef<HTMLElement>(null);
+  const was = useRef(props.chosen);
+  useEffect(() => {
+    if (was.current === props.chosen) return;
+    was.current = props.chosen;
+    if (props.chosen !== null) {
+      revealOnPhone(
+        panelRef.current,
+        (query) => window.matchMedia(query),
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      );
+    }
+  }, [props.chosen]);
 
   const canRun = overview.can_run;
   const ready = overview.draft.ready;
@@ -201,8 +227,19 @@ export function SimulationScreen(props: SimulationScreenProps) {
 
       {/* Always in the page, so that what is put in it is announced. */}
       <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {finished ? t("finished") : state.status === "started" && going ? t("started") : null}
+        {ended === "stalled"
+          ? t("stalled.title")
+          : ended === "finished"
+            ? t("finished")
+            : state.status === "started" && going
+              ? t("started")
+              : null}
       </p>
+      {going && cannotRefresh(misses) && (
+        <p data-poll-failed className="text-small text-muted-foreground">
+          {t("pollFailed")}
+        </p>
+      )}
       {going && (
         <p id="simulation-going" className="text-small text-muted-foreground">
           {t("refusal.simulation_running")}
@@ -265,12 +302,21 @@ export function SimulationScreen(props: SimulationScreenProps) {
             linked={detail !== null}
           />
           {status !== null && (
-            <ScenarioPanel
-              detail={scenario}
-              status={status}
-              timeZone={timeZone}
-              rerun={canRun && run !== null && !going ? form(run.mode, true) : null}
-            />
+            // Beside the list on a wide screen the detail stays in view (and scrolls inside itself when it is taller
+            // than the window); on a phone it comes under the list and the screen scrolls to it on a choice.
+            <section
+              ref={panelRef}
+              tabIndex={0}
+              aria-label={t("detail.label")}
+              className="min-w-0 outline-offset-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+            >
+              <ScenarioPanel
+                detail={scenario}
+                status={status}
+                timeZone={timeZone}
+                rerun={canRun && run !== null && !going ? form(run.mode, true) : null}
+              />
+            </section>
           )}
         </div>
       )}
