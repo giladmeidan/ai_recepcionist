@@ -23,12 +23,19 @@ a row, are in `loop.py`, and so is the streaming of the text (`ReplyStreamer`): 
 `TurnSink` the model is asked through `stream()`, and only text that the stored reply
 may also say goes out. The events and the way to the browser are in `events.py`; the
 route that runs a turn in a task of its own is `router.py`.
+
+A RETURNING CUSTOMER (T324, ADR-037). For a conversation whose own row names a contact,
+the context's short read also takes that contact's upcoming bookings from its other
+chats (`tools.upcoming_bookings`); `earlier.py` checks them against the calendar with no
+transaction open (once per chat, kept with it) and the prompt lists them in the last
+message. A playground or simulation chat has no contact: no read and no calendar call.
 """
 
 import asyncio
 import logging
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from aibos_api.modules.llm import (
@@ -55,6 +62,10 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     turn_views,
 )
+from aibos_api.modules.receptionist.earlier import (
+    checked_against_calendar,
+    stored_checks,
+)
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.loop import (
     Surroundings,
@@ -78,7 +89,13 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot,
     get_snapshot_for_job,
 )
-from aibos_api.modules.tools import CalendarPort, chat_permissions
+from aibos_api.modules.tools import (
+    BookingCheck,
+    CalendarPort,
+    Upcoming,
+    chat_permissions,
+    upcoming_bookings,
+)
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -125,13 +142,31 @@ def failure_code(error: BaseException) -> FailureCode:
     return "internal_error"
 
 
+@dataclass(frozen=True)
+class TurnContext:
+    """What a turn reads before the model: the pinned snapshot, the turns before this
+    one, and (T324) the contact's upcoming bookings from other chats with the chat's
+    stored read-back of them (`earlier.py`)."""
+
+    snapshot: Snapshot | PinnedSnapshot
+    history: list[TurnView]
+    upcoming: Upcoming = field(default_factory=Upcoming)
+    stored: dict[uuid.UUID, BookingCheck] | None = None
+
+
 async def read_context(
-    scope: SessionScope, turn: BegunTurn, *, as_job: bool = False
-) -> tuple[Snapshot | PinnedSnapshot, list[TurnView]]:
-    """The pinned snapshot and the turns before this one, in one short transaction.
-    Raises `TurnClosed` when the turn is not open (S3): its own customer message is not
-    there (the member was removed after the claim) or it has an ending already. Then no
-    model is asked."""
+    scope: SessionScope,
+    turn: BegunTurn,
+    *,
+    now: datetime | None = None,
+    as_job: bool = False,
+) -> TurnContext:
+    """The pinned snapshot and the turns before this one, in one short transaction, and
+    in the same one, for a conversation with a contact, that contact's upcoming bookings
+    made in its other chats (ADR-037 decision 2: by the conversation, in the turn's own
+    scope; `now` is the turn's clock). Raises `TurnClosed` when the turn is not open
+    (S3): its own customer message is not there (the member was removed after the
+    claim) or it has an ending already. Then no model is asked."""
     async with scope() as session:
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
@@ -139,7 +174,17 @@ async def read_context(
         snapshot = await (get_snapshot_for_job if as_job else get_snapshot)(
             session, turn.business_id, turn.snapshot_id
         )
-    return snapshot, [v for v in turn_views(rows) if v.turn < turn.turn]
+        upcoming = Upcoming()
+        if turn.contact_id is not None and now is not None:
+            upcoming = await upcoming_bookings(
+                session, turn.business_id, turn.conversation_id, turn.contact_id, now
+            )
+    return TurnContext(
+        snapshot,
+        [v for v in turn_views(rows) if v.turn < turn.turn],
+        upcoming,
+        stored_checks(rows),
+    )
 
 
 async def _ask(
@@ -157,15 +202,25 @@ async def _ask(
     """Everything between the claim and the ending: read, prompt, model and tools,
     reply. Returns the payload of a `reply` event and the entries its facts point at
     (read from the pinned snapshot, never stored). Raises whatever fails."""
-    snapshot, history = await read_context(scope, turn, as_job=as_job)
-    document = snapshot.document
+    now = clock()
+    context = await read_context(scope, turn, now=now, as_job=as_job)
+    document = context.snapshot.document
+    # The calendar, with no transaction open, only on the turns ADR-037 decision 3
+    # names; never for a chat with no contact.
+    earlier = await checked_against_calendar(
+        scope, turn, context.upcoming, calendar, now, context.stored
+    )
+    if earlier is None:
+        raise TurnClosed
     prompt = build_prompt(
         document,
-        history,
+        context.history,
         turn.text,
-        now=clock(),
+        now=now,
         calendar=calendar,
         phone_known=turn.contact_phone is not None,
+        earlier=earlier.bookings,
+        more_earlier=earlier.more,
     )
     # What the pinned configuration allows, with the calendar there is. A caller may
     # grant less (a channel that must not take messages), never more.

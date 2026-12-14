@@ -45,6 +45,13 @@ itself. In each of them `enter` takes the conversation's lock and checks the tur
 still open, and in the one that wrote the booking `leave` writes the `action` event. No
 connection and no lock is held while the calendar answers. The turn's document, clock
 and calendar are in the tool's context; code decides "now", never the model.
+
+A RETURNING CUSTOMER'S BOOKING (T324, ADR-037 decisions 3 and 5). Right before a
+`create_booking` in a chat whose contact has an upcoming booking from another chat, the
+first transaction also reads those bookings, the calendar is asked again for them (no
+transaction open; `earlier.py` keeps the result with the chat), and the tool's context
+carries them with the text of every earlier reply of hers: the tool refuses
+`existing_booking` while none of those replies named one.
 """
 
 import logging
@@ -77,6 +84,7 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     write_event,
 )
+from aibos_api.modules.receptionist.earlier import Earlier, checked_against_calendar
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.models import (
     MAX_REPLY_CHARS,
@@ -92,10 +100,13 @@ from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
     CALENDAR_TOOLS,
     CalendarPort,
+    EarlierBooking,
     ToolContext,
     ToolOutcome,
+    Upcoming,
     execute,
     execute_calendar_tool,
+    upcoming_bookings,
 )
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
@@ -290,11 +301,26 @@ def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
     return "\n".join(p.text for p in stored.parts if isinstance(p, TextPart))
 
 
+def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
+    """The text of every reply of hers before turn `turn`, in order (text parts only,
+    never the choices): ADR-037 decision 5 reads whether one named a booking."""
+    return tuple(
+        "\n".join(
+            p.text
+            for p in StoredReply.model_validate(r.payload).parts
+            if isinstance(p, TextPart)
+        )
+        for r in rows
+        if r.kind == "reply" and r.turn < turn
+    )
+
+
 def _context(
     turn: BegunTurn,
     rows: Sequence[EventRow],
     permissions: frozenset[str],
     world: Surroundings | None,
+    earlier: tuple[EarlierBooking, ...] = (),
 ) -> ToolContext:
     return ToolContext(
         business_id=turn.business_id,
@@ -312,6 +338,8 @@ def _context(
         calendar=None if world is None else world.calendar,
         previous_reply=previous_reply_text(rows, turn.turn),
         channel=turn.channel,
+        earlier_bookings=earlier,
+        replies=reply_texts(rows, turn.turn) if earlier else (),
     )
 
 
@@ -330,11 +358,39 @@ async def _run_calendar_call(
     transactions (before and after the calendar call, never during it). In each of them
     `enter` takes the conversation's lock and checks the turn is still open, and in the
     one that writes a success `leave` writes the `action` event with it."""
+    # T324 (ADR-037 decisions 3 and 5): right before a booking, the contact's upcoming
+    # bookings from other chats, read in the same short transaction and then checked
+    # against the calendar again (no transaction open), so the refusal of an unnamed
+    # one rests on what the calendar holds now.
+    rebook = (
+        call.name == "create_booking"
+        and turn.contact_id is not None
+        and world is not None
+    )
+    upcoming = Upcoming()
     async with scope() as session:
         first = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(first, turn.turn):
             raise TurnClosed
-    context = _context(turn, first, permissions, world)
+        if rebook:
+            assert turn.contact_id is not None and world is not None
+            upcoming = await upcoming_bookings(
+                session,
+                turn.business_id,
+                turn.conversation_id,
+                turn.contact_id,
+                world.clock(),
+            )
+    earlier = Earlier()
+    if upcoming.rows:
+        assert world is not None
+        checked = await checked_against_calendar(
+            scope, turn, upcoming, world.calendar, world.clock()
+        )
+        if checked is None:
+            raise TurnClosed
+        earlier = checked
+    context = _context(turn, first, permissions, world, earlier.bookings)
     held: list[Sequence[EventRow]] = [first]
 
     async def enter(session: AsyncSession) -> None:

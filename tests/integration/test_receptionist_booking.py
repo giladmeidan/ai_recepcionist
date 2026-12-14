@@ -45,6 +45,7 @@ from tests.support.booking_world import (
     TUESDAY,
     at,
 )
+from tests.support.contact_reads import spy_on_contact_reads
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["throwaway"]
@@ -347,6 +348,25 @@ async def test_a_conversation_to_a_booking_is_one_row_one_event_and_one_action(
         "4:action",
         "4:reply",
     ]
+
+
+async def test_a_playground_booking_reads_no_earlier_bookings_and_no_event_back(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T324 criterion 8: a playground chat has no contact, so no read of a contact's
+    bookings and no calendar read-back, at the turn's start or before the booking."""
+    reads = spy_on_contact_reads(monkeypatch)
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    last = await world.say(conversation, YES)
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert reads == {}
+    # Only the booking's own calls: its read-back by id, the live check, the event.
+    assert world.calendar.calls == ["get_event", "free_busy", "create_event"]
 
 
 async def test_what_a_look_returned_is_kept_and_shown_to_her_in_the_next_turns(
