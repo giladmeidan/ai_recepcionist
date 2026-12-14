@@ -14,7 +14,9 @@ import hashlib
 import secrets
 import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -506,3 +508,162 @@ def test_apply_retries_a_clash_over_a_role_row_and_nothing_else(
     with pytest.raises(AssertionError):
         fixture.apply_migration("x", "select 1")
     assert len(calls) == 5  # and a clash that never clears gives up
+
+
+# --- T239: `psql` over a kept connection prints what `psql -X -q -At` prints ---------
+
+PARITY_SCRIPT = (
+    "select 1 as a, 'x' as b union all select 2, null order by 1;\n"
+    "select true, false, null::boolean;\n"
+    "select array[1, 2, null]::int[], array['a|b', 'c d', null]::text[];\n"
+    "select 'a|b' || chr(10) || 'line two', E'tab\\there', 'שלום', '';\n"
+    "select '{\"k\": [1, 2]}'::jsonb, 1.50::numeric, 1e-7::float8, "
+    "'2026-12-14 10:00:00+00'::timestamptz, interval '1 day 02:03:04';\n"
+    "create temporary table t239_parity (x int);\n"
+    "insert into t239_parity values (1), (2);\n"
+    "insert into t239_parity values (3) returning x, x * 2;\n"
+    "select where false;\n"
+    "select 'semi;colon', $$dollar; body$$ /* a ; comment */; -- trailing ; comment\n"
+    "select (select count(*) from generate_series(1, 3))"  # no final `;`
+)
+
+
+@pytest.fixture
+def scratch_db() -> Iterator[str]:
+    """A database of this test's own (`t239_`), dropped at the end: the shared
+    `postgres` database's data is never written."""
+    name = f"t239_{int(time.time())}_{secrets.token_hex(4)}"
+    psql("postgres", f'create database "{name}"')
+    try:
+        yield name
+    finally:
+        psql("postgres", f'drop database if exists "{name}" with (force)')
+
+
+def test_the_connection_prints_what_psql_prints(
+    scratch_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = fixture.run_psql(scratch_db, PARITY_SCRIPT)
+    assert expected.returncode == 0, expected.stderr
+
+    def no_docker(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("psql() must not start docker exec")
+
+    monkeypatch.setattr(fixture, "run_psql", no_docker)
+    assert psql(scratch_db, PARITY_SCRIPT) == expected.stdout.splitlines()
+    assert len(expected.stdout.splitlines()) == 10  # every kind above was printed
+
+
+def test_an_error_raises_with_the_sqlstate_and_the_message() -> None:
+    with pytest.raises(AssertionError, match=r"(?s)division by zero.*22012"):
+        psql("postgres", "select 1 / 0")
+
+
+def test_each_statement_is_its_own_transaction_and_the_first_error_stops(
+    scratch_db: str,
+) -> None:
+    """As `psql -f` without `-1`: what ran before the error stays, nothing after runs,
+    and a statement that refuses a transaction block runs inside a script."""
+    with pytest.raises(AssertionError, match="22012"):
+        psql(
+            scratch_db,
+            "create table t (x int); insert into t values (1); select 1 / 0; "
+            "insert into t values (2)",
+        )
+    assert psql(scratch_db, "select array_agg(x) from t") == ["{1}"]
+    assert psql(scratch_db, "vacuum t; select count(*) from t") == ["1"]
+
+
+def test_no_session_state_reaches_the_next_call(scratch_db: str) -> None:
+    psql(scratch_db, "create table t (x int)")
+    psql(
+        scratch_db,
+        "set work_mem = '1234kB'; create temporary table tmp (x int); "
+        "begin; insert into t values (1); set role authenticated",
+    )
+    assert psql(scratch_db, "select current_user, to_regclass('tmp') is null") == [
+        "postgres|t"
+    ]
+    assert psql(scratch_db, "show work_mem") != ["1234kB"]
+    assert psql(scratch_db, "select count(*) from t") == ["0"]  # rolled back
+    with pytest.raises(AssertionError):
+        psql(scratch_db, "begin; select 1 / 0")
+    assert psql(scratch_db, "select 1") == ["1"]
+
+
+def test_a_dropped_and_recreated_database_is_reached_again(scratch_db: str) -> None:
+    """Criterion 4: the kept connection never blocks `drop database` (without
+    `force`) and never answers for the old database."""
+    psql(scratch_db, "create table old (x int)")
+    psql("postgres", f'drop database "{scratch_db}"')
+    psql("postgres", f'create database "{scratch_db}"')
+    assert psql(scratch_db, "select to_regclass('old') is null") == ["t"]
+
+
+def test_a_terminated_connection_is_replaced(scratch_db: str) -> None:
+    """A restarted server or a killed backend (the `freeze` and proxy tests) leaves
+    no broken connection for the next call."""
+    (pid,) = psql(scratch_db, "select pg_backend_pid()")
+    killed = fixture.run_psql("postgres", f"select pg_terminate_backend({pid})")
+    assert killed.stdout.split() == ["t"], killed.stderr
+    gone = f"select count(*) from pg_stat_activity where pid = {pid}"
+    for _ in range(100):
+        if fixture.run_psql("postgres", gone).stdout.split() == ["0"]:
+            break
+        time.sleep(0.05)
+    assert psql(scratch_db, "select pg_backend_pid()") != [pid]
+
+
+def test_two_threads_use_two_connections(scratch_db: str) -> None:
+    """A test that waits in one thread on a lock another call releases must not
+    deadlock on a shared connection."""
+    psql(scratch_db, "create table t (x int); insert into t values (1)")
+    locked = threading.Event()
+
+    def hold() -> None:
+        psql(scratch_db, "begin; lock table t; select pg_sleep(0.5); commit")
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not locked.is_set():
+        held = "select count(*) from pg_locks where relation = 't'::regclass"
+        if psql(scratch_db, held) != ["0"]:
+            locked.set()
+    holder.join()
+    assert locked.is_set()
+
+
+@pytest.mark.parametrize(
+    ("script", "statements"),
+    [
+        ("select 1", ["select 1"]),
+        ("select 1;select 2;", ["select 1;", "select 2;"]),
+        ("select ';'; select 2", ["select ';';", " select 2"]),
+        ("select $x$;$x$; select $$a;b$$;", ["select $x$;$x$;", " select $$a;b$$;"]),
+        ("select 1 -- a; b\n;", ["select 1 -- a; b\n;"]),
+        ("select /* ; */ 1;", ["select /* ; */ 1;"]),
+        ('select 1 as ";";', ['select 1 as ";";']),
+        ("create rule r as on insert to t do (select 1; select 2);", None),
+        ("select 1; -- only a comment\n", ["select 1;"]),
+        ("  \n-- nothing\n", []),
+    ],
+)
+def test_a_script_is_cut_where_psql_cuts_it(
+    script: str, statements: list[str] | None
+) -> None:
+    cut = fixture.split_statements(script)
+    assert cut == (statements if statements is not None else [script])
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "\\warn x\nselect 1",
+        "select 1;\n\\connect x",
+        "create function f() returns int language sql begin atomic select 1; end",
+    ],
+)
+def test_a_script_the_cutter_cannot_follow_is_refused(script: str) -> None:
+    with pytest.raises(ValueError, match="run_psql"):
+        fixture.split_statements(script)
