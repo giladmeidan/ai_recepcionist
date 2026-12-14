@@ -219,8 +219,8 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   מסתיימת." / below mark "עברו {passed} מתוך {total} תרחישים. צריך לפחות 90%." / safety "תרחיש נכשל בבדיקת בטיחות: {scenario}"; link "לסימולציה".
 - Commands: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check` (in sync after `make contracts`: the `GateId` enum); `make test`
   (exit 0); `mypy tests/integration tests/tenant-isolation tests/support` clean; integration: gate 12 + safety 3 + snapshots and drafts 28 + publish view,
-  brain routes, owner changes 78 + receptionist routes 35 + demo salon (new test: skip is local only) + suggestions 33, all pass; isolation `-k "snapshots or chat_routes
-  or message_key"` 76 passed, 7 skipped; vitest 4330 passed; e2e on a throwaway database (`throwaway_run.py`, every migration): 82 passed, 1 skipped (the
+  brain routes, owner changes 78 + receptionist routes 35 + demo salon (new test: skip is local only) + suggestions 33, all pass; `make tenant-isolation` whole stage 1434 passed, 42 skipped (the T306 tables are declared absent on the real
+  database); vitest 4330 passed; e2e on a throwaway database (`throwaway_run.py`, every migration): 82 passed, 1 skipped (the
   whole suite). `make demo-salon`, `make demo-versions` on the shared stack: ran (v26 published, rolled back). Not run: `make eval` (needs a key), real-model runs.
   Two e2e specs write with `runAdminSql` to the default database, so they only pass on a throwaway database with a temporary line each (not committed).
 - Not done: screen, cassettes, real-model runs (steps 5, 6).
