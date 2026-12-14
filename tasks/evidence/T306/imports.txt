@@ -1,0 +1,36 @@
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+
+---------
+Contracts
+---------
+
+Analyzed 179 files, 694 dependencies.
+-------------------------------------
+
+core imports no module and not aibos_api.app KEPT
+modules do not import aibos_api.app KEPT
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+identity may import only audit (overview §3) KEPT
+audit imports no other module (overview §3) KEPT
+llm imports no other module (overview §3) KEPT
+brain may import only identity, audit (overview §3) KEPT
+proposals may import only identity, audit, brain (overview §3) KEPT
+sources may import only identity, audit, llm, brain, proposals (overview §3) KEPT
+onboarding may import only identity, audit, llm, brain, proposals, sources (overview §3) KEPT
+snapshots may import only identity, audit, brain, proposals, integrations (overview §3) KEPT
+integrations may import only identity, audit (overview §3) KEPT
+tools may import only identity, audit, snapshots, integrations (overview §3) KEPT
+receptionist may import only identity, audit, llm, snapshots, tools (overview §3) KEPT
+simulation may import only identity, audit, llm, snapshots, receptionist, tools, integrations, channels (overview §3) KEPT
+channels may import only identity, audit, integrations, receptionist (overview §3) KEPT
+aibos_api does not import aibos_workers (ADR-001) KEPT
+a module whose name starts with _ is imported only from inside its parent package KEPT
+only proposals imports the file that writes the Brain (ADR-024) KEPT
+only proposals and onboarding.confirm import the file that approves a suggestion (ADR-024, ADR-035) KEPT
+sources, the worker, suggest, onboarding.inferred, onboarding.preferences and onboarding.reply cannot reach the owner's 
+path or an approval (ADR-024) KEPT
+sources and the worker reach proposals only through suggest.py KEPT (2 ignored imports)
+snapshots reaches proposals only through reads.py KEPT (2 ignored imports)
+router.py files are imported only by aibos_api.app KEPT
+
+Contracts: 24 kept, 0 broken.

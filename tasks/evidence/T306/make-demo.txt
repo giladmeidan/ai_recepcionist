@@ -1,0 +1,23 @@
+0
+APP_ENV=local uv run --locked --all-packages python scripts/demo_salon.py demo
+Checking the local database ...
+Signing in as the demo account ...
+
+The salon is already live (version 25). Nothing was changed: your edits and deletions are as you left them.
+
+SIGN IN TO THE WEB APP (local only)
+--------------------------------------------------------
+  Address:   http://127.0.0.1:3000   (start it with:  make start)
+  Email:     demo-salon@example.com
+  Password:  demo-salon-local-only
+
+THE RECEPTIONIST'S KEY
+--------------------------------------------------------
+  ANTHROPIC_API_KEY is set. Every message you send costs a little.
+
+TRY IT
+--------------------------------------------------------
+  1. Start the app:   make start      (Ctrl-C stops it)
+  2. Sign in at the address above, then open the playground:
+     http://127.0.0.1:3000/businesses/c91589b1-43d9-48e7-8f21-6ae9504e2eaf/playground
+  3. Follow the guide: docs/runbooks/demo-phase-1.md

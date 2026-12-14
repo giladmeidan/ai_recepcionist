@@ -371,6 +371,13 @@ Verdict: no blocker; conditional pass. Fix E1 and E2 (two fair-check bugs that f
 
 ## Verification — written by `verifier`
 
+Head 9f1f8dea, 2026-12-14. Full table with the test names: `tasks/evidence/T306/verification.md`.
+- Criteria 1-9, 11, 12 PASS: apps unit 255 passed; integration (simulation tables, runs, gate, safety gate, WhatsApp, cassettes, drafts, demo salon) 107 passed, 1 skipped (opt-in recording); simulated bookings 7 passed; isolation `-k simulation` 35 passed on the throwaway database (35 skipped on the shared stack by registry); `make imports` 24 kept. Cassette replay ran with no key; evidence of the real run is the 114-call, 0.0313 USD, 30/30 recording.
+- 12: `make demo` from a fresh `env -i` login shell ran with the local skip (salon already live v25, nothing written); `APP_ENV=staging` is refused and does nothing.
+- 10 PASS: throwaway-database e2e screenshots, Hebrew 1280 and 390 (never run, failed with a safety-marked reason, gate refusing with a link, stale, publish allowed after a passing run), English once; UX 1 seen in a real browser: `ux1-phone-390-low-row.png`, `ux1-desktop-1280-far-row.png` (detail panel in view in both). Running, viewer and refusal states are covered by component tests only.
+- 13 NOT VERIFIED (owner): steps in the verification file and `docs/runbooks/simulation.md`.
+- No failures. Environmental only: shared stack lacks T306's tables (isolation on real skipped by registry). Definition of done: no line unmet that applies; CI on the PR not waited for.
+
 ---
 
 ## Outcome — written by the orchestrator

@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+import { callApi } from "./support/api";
+import { newBusiness } from "./support/details";
+import { he } from "./support/messages";
+import { webUrl } from "./support/ports";
+import { completeCriticalFacts, setHandoff } from "./support/publish";
+import { shot } from "./support/shots";
+
+// Verifier's check of UX fix #1 (T306): a scenario picked low in a long list shows its detail in view.
+test("ux1: detail in view at 390 (low row) and 1280 (far row)", async ({ page }) => {
+  test.setTimeout(900_000);
+  const id = await newBusiness(page, "uxone");
+  const api = `/v1/businesses/${id}`;
+  for (let i = 1; i <= 24; i += 1) {
+    await callApi(page, "POST", `${api}/brain/services`, {
+      name: `שירות מספר ${i}`,
+      price_kind: "fixed",
+      price_amount: 100 + i,
+      duration_minutes: 30,
+    });
+  }
+  await completeCriticalFacts(page, id);
+  await setHandoff(page, id, true);
+  const url = `${webUrl}/businesses/${id}/simulation`;
+  await page.goto(url);
+  await page.getByRole("button", { name: he("Simulation.run"), exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(he("Simulation.finished"), { timeout: 800_000 });
+  const list = page.getByRole("list", { name: he("Simulation.list.label") });
+  const rows = list.getByRole("link");
+  const n = await rows.count();
+  console.log("rows", n);
+
+  const inView = async (label: string) => {
+    const panel = page.getByRole("region", { name: he("Simulation.detail.transcript") });
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    const vh = page.viewportSize()!.height;
+    console.log(label, "panel box", JSON.stringify(box), "viewport h", vh, "scrollY", await page.evaluate(() => window.scrollY));
+    expect(box!.y).toBeLessThan(vh);
+    expect(box!.y + Math.min(box!.height, 100)).toBeGreaterThan(0);
+  };
+
+  // 1280, far row
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(url);
+  const far = list.getByRole("link").nth(n - 3);
+  await far.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 300));
+  await far.click();
+  await page.waitForTimeout(1200);
+  await inView("desktop");
+  await shot(page, "ux1-desktop-1280-far-row", false);
+
+  // 390, low row
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  const low = list.getByRole("link").nth(n - 3);
+  await low.scrollIntoViewIfNeeded();
+  await low.click();
+  await page.waitForTimeout(1500);
+  await inView("phone");
+  await shot(page, "ux1-phone-390-low-row", false);
+});

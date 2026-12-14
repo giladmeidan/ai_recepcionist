@@ -1,0 +1,3 @@
+Stopped: the demo only runs on your own computer's local stack.
+  APP_ENV is not set to 'local'.
+Nothing was done.
