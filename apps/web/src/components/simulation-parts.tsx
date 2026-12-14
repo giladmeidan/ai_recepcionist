@@ -1,5 +1,5 @@
 import { useFormatter, useTranslations } from "next-intl";
-import { Badge, type BadgeTone, Card, CheckIcon, cn, StrokeIcon } from "@aibos/ui";
+import { Badge, type BadgeTone, Card, cn, StrokeIcon } from "@aibos/ui";
 import type { RunSummary, ScenarioDetail, ScenarioInfo, ScenarioStatus } from "../api/simulation";
 import { scenarioPath } from "../simulation/choose";
 import { Link } from "../i18n/navigation";
@@ -98,11 +98,20 @@ type Row = Pick<ScenarioStatus, "key" | "title" | "subject" | "ordinal"> & {
   safety_failed: boolean;
 };
 
+// The design's check mark, at the size of the others (the kit's `CheckIcon` takes its size from a badge).
+function TickIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M3 8.5l3 3 7-7" />
+    </StrokeIcon>
+  );
+}
+
 function StateIcon({ state }: { state: Row["state"] }) {
   const common = "shrink-0";
   switch (state) {
     case "passed":
-      return <CheckIcon className={cn(common, "text-success")} />;
+      return <TickIcon className={cn(common, "text-success")} />;
     case "failed":
       return (
         <StrokeIcon className={cn(common, "text-destructive")}>
@@ -251,7 +260,7 @@ function ChecksCard({
                 className="flex items-start gap-2.5 border-t py-2.5 text-sm first:border-t-0"
               >
                 {check.passed ? (
-                  <CheckIcon className="mt-0.5 shrink-0 text-success" />
+                  <TickIcon className="mt-0.5 shrink-0 text-success" />
                 ) : (
                   <StrokeIcon className="mt-0.5 shrink-0 text-destructive">
                     <path d="M4 4l8 8M12 4l-8 8" />

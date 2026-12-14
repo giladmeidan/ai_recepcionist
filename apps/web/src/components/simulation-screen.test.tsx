@@ -434,7 +434,19 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
 
   it("says that it started, in a region that is in the page before it is filled", () => {
     expect(draw(locale, props())).toMatch(/<p role="status"[^>]*><\/p>/);
-    expect(draw(locale, props(), { status: "started" })).toContain(esc(t.started));
+    // It says so while the run goes on, and no longer once the page shows it finished.
+    const going = props({
+      overview: overview({ latest_on_draft: run({ state: "running" }) }),
+      run: detail({ state: "running", finished: 0, passed: 0, failed: 0 }, [
+        "pending",
+        "pending",
+        "pending",
+      ]),
+    });
+    expect(draw(locale, going, { status: "started" })).toContain(esc(t.started));
+    expect(draw(locale, finishedWithFailure(), { status: "started" })).not.toContain(
+      esc(t.started),
+    );
   });
 });
 

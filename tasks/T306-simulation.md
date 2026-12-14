@@ -225,6 +225,26 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   Two e2e specs write with `runAdminSql` to the default database, so they only pass on a throwaway database with a temporary line each (not committed).
 - Not done: screen, cassettes, real-model runs (steps 5, 6).
 
+**Step 5 (2026-12-14): the screen "סימולציה".** Built, not yet reviewed.
+- Page `/businesses/<id>/simulation` (server page, client screen, `?scenario=`), sidebar item between "שיחת ניסיון" and "פרסום", header line, text/WhatsApp
+  `SegmentedControl`, "הרצת כל התרחישים", "לפרסום", five counters, the scenario list, and per scenario: run date, "טיוטה"/"גרסה N", the transcript (the
+  playground's bubbles and action lines; in WhatsApp mode the buttons and list rows as sent), "בדיקות" N/M, "למה זה נכשל" from code+params (safety marked),
+  "הרצה חוזרת", the cost. Polls through a server action every 3 s while running, stops when finished/stalled or on unmount (`simulation/poll.ts`, fake-timer tests).
+- States all render and are tested (he and en): never run, running, finished with a failure, stale, viewer (no run button), refused (429, 409 running,
+  503 no model, 409 not ready with its blockers), stalled, unreadable.
+- Deviations: the contract has no run number, so the screen shows the run's date and time. `startRun` uses `apiRequest` directly (the shared `send()` does not map 429
+  or tell 503 `model_unavailable` apart). Outside the brief's list: `simulation/*.ts` (load, actions, poll, choose), `components/simulation-{screen,parts,transcript,words}`,
+  `playground-parts.tsx` (`Said` exported), `Dashboard.links.simulation` + its test row, `publish.spec.ts` (sidebar order now playground, simulation, publish),
+  e2e support: the API queue gets `SIMULATION_JOBS`, the e2e worker binds `simulation.scenario` with a scripted receptionist.
+- Hebrew drafts for the owner (all in `messages/he.json`, `Simulation.*`, `Sidebar.simulation`, `Dashboard.links.simulation`): the header line, "אופן ההרצה", "הרצת כל
+  התרחישים", "הרצה חוזרת", "לפרסום", the viewer line, counters (עברו, נכשלו, רצים, סף לפרסום, תרחישים), pills (לא הורץ, עבר, נכשל, רץ, ממתין, בטיחות), the never/stale/stalled/
+  not-ready texts, every refusal, the 16 check labels and reasons, the 12 scenario titles, five unknown-topic names, "למה זה נכשל" and its safety note.
+- Commands: `make lint`, `make typecheck`, `make imports`, `make contract-check` clean; vitest 153 files, 4399 passed; e2e on a throwaway database:
+  simulation 1 passed (run, failure and reason, gate refuses, rerun, publish, WhatsApp run, English), playground 6 passed, publish gates 1 passed,
+  details/setup/suggestions passed. Failing only where a spec writes with `runAdminSql` to the shared database (publish conflict, receptionist settings), the step 4 note.
+- Screenshots (Hebrew, one finished-with-failure state at 1280 and 390, plus never-run, passed, WhatsApp): `tasks/evidence/T306/`.
+- Not verified: Keyboard-only was driven for run, mode radio, scenario link and publish, not a full tab audit; no real-model run; `make build` ran inside `make e2e` only.
+
 ---
 
 ## Review — one round

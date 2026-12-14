@@ -34,7 +34,8 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
   const links = await sidebar.getByRole("link").allInnerTexts();
   const group = links.map((name) => name.trim());
-  expect(group.indexOf(he("Sidebar.publish"))).toBe(group.indexOf(he("Sidebar.playground")) + 1);
+  // T306: the simulation sits between the playground and publishing.
+  expect(group.indexOf(he("Sidebar.publish"))).toBe(group.indexOf(he("Sidebar.simulation")) + 1);
   await sidebar.getByRole("link", { name: he("Sidebar.publish") }).click();
   await expect(page).toHaveURL(publishUrl);
   await expectHebrewRtl(page);

@@ -165,9 +165,26 @@ test("simulation: a run, a failure and its reason, the gate, a second run, and t
     he("Publish.result.done", { version: "1" }),
   );
 
-  // The draft is now the live version: a run on it shows "גרסה 1"? No: the run was on the stored draft; it still says so.
+  // Published, the draft is also a version, and its run still counts for it. A run as WhatsApp delivers it (the other
+  // radio, chosen by the keyboard): the same scenarios, the run says how it was made, and nothing of hers is a greeting.
   await page.goto(simulationUrl);
   await expect(main).toContainText(he("Simulation.detail.draft"));
+  await page.getByRole("radio", { name: he("Simulation.mode.text") }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("radio", { name: he("Simulation.mode.whatsapp") })).toBeChecked();
+  await runButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(status).toHaveText(he("Simulation.finished"), { timeout: 150_000 });
+  await list
+    .getByRole("link")
+    .filter({ hasText: he("Simulation.scenario.language_switch") })
+    .click();
+  await expect(page).toHaveURL(`${simulationUrl}?scenario=language_switch`);
+  await expect(main).toContainText(he("Simulation.detail.runMode.whatsapp"));
+  await expect(
+    page.getByRole("region", { name: he("Simulation.detail.transcript") }),
+  ).not.toContainText("שלום, אני המזכירה הדיגיטלית");
+  await shot(page, "simulation-whatsapp-he-1280");
 
   // The same screen in English, in the opposite direction.
   await page.goto(`/en/businesses/${id}/simulation`);

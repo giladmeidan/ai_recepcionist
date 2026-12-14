@@ -201,7 +201,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
 
       {/* Always in the page, so that what is put in it is announced. */}
       <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {finished ? t("finished") : state.status === "started" ? t("started") : null}
+        {finished ? t("finished") : state.status === "started" && going ? t("started") : null}
       </p>
       {going && (
         <p id="simulation-going" className="text-small text-muted-foreground">
@@ -250,7 +250,13 @@ export function SimulationScreen(props: SimulationScreenProps) {
       )}
 
       {(detail !== null || overview.scenarios.length > 0) && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">
+        <div
+          className={
+            status === null
+              ? "grid gap-4"
+              : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start"
+          }
+        >
           <ScenarioList
             businessId={businessId}
             rows={rows}
