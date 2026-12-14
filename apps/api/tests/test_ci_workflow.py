@@ -2,7 +2,9 @@
 the Makefile and `scripts/verify.sh` and fail when they drift apart: a gate stage that
 no leg runs, an integration or tenant-isolation group that is not in the Makefile, a
 `verify` job that would accept a failed, cancelled or skipped `gate`, or a
-`make verify` that a variable could shorten.
+`make verify` that a variable could shorten. T241 adds the Docker image cache: the
+pull request legs only restore it, the writer workflow on main is the only one that
+saves, and `scripts/ci-images.sh load` never fails a leg.
 
 The real runs (time, a red `verify`, a docs-only run) are checked on GitHub, not here.
 """
@@ -25,6 +27,8 @@ yaml: Any = importlib.import_module("yaml")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+IMAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci-images.yml"
+CI_IMAGES = REPO_ROOT / "scripts" / "ci-images.sh"
 MAKEFILE = REPO_ROOT / "Makefile"
 VERIFY_SH = REPO_ROOT / "scripts" / "verify.sh"
 INTEGRATION_DIR = "tests/integration"
@@ -40,8 +44,8 @@ STACK_TARGETS = {"integration", "tenant-isolation", "e2e"}
 MAKE = shutil.which("make")
 
 
-def workflow() -> dict[str, Any]:
-    loaded = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+def workflow(path: Path = WORKFLOW) -> dict[str, Any]:
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)
     return loaded
 
@@ -151,6 +155,12 @@ GATE_STEP_IF: dict[str, str | None] = {
     "Install gitleaks (SHA-256 checked)": f"{FULL_RUN} || matrix.leg == 'checks'",
     "make setup": FULL_RUN,
     "Install Playwright's Linux libraries": f"{FULL_RUN} && matrix.browser",
+    # T241: the image cache, read only, in exactly the legs that run `make up`
+    "Supabase images cache key": f"{FULL_RUN} && matrix.stack",
+    "Restore the Supabase images (read only; main writes them)": (
+        f"{FULL_RUN} && matrix.stack"
+    ),
+    "Load the Supabase images": f"{FULL_RUN} && matrix.stack",
     "make up": f"{FULL_RUN} && matrix.stack",
     "make (the leg's targets)": FULL_RUN,
     "make secrets (docs-only pull requests)": f"{DOCS_ONLY} && matrix.leg == 'checks'",
@@ -214,6 +224,7 @@ def test_a_full_run_installs_gitleaks_and_runs_the_stages_in_every_leg() -> None
         assert "make secrets (docs-only pull requests)" not in ran
         assert "make setup" in ran and "make (the leg's targets)" in ran
         assert ("make up" in ran) is leg["stack"]
+        assert ("Load the Supabase images" in ran) is leg["stack"]
         assert ("Install Playwright's Linux libraries" in ran) is leg["browser"]
 
 
@@ -287,28 +298,249 @@ def test_verify_passes_only_when_every_gate_leg_succeeded(
 # --------------------------------------------------------------------------------------
 
 
-def test_the_workflow_keeps_its_pins_and_least_privilege() -> None:
-    wf = workflow()
+@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+def test_the_workflow_keeps_its_pins_and_least_privilege(path: Path) -> None:
+    wf = workflow(path)
     assert wf["permissions"] == {"contents": "read"}
     for name, job in wf["jobs"].items():
         assert job["runs-on"] == "ubuntu-24.04", name
         assert "permissions" not in job, name
+        assert "cache-mode" not in job, name
         for step in job["steps"]:
             if "uses" in step:
                 assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"]), step
+    steps = [s for job in wf["jobs"].values() for s in job["steps"]]
     checkout = next(
-        s for s in gate_steps() if s.get("uses", "").startswith("actions/checkout@")
+        s for s in steps if s.get("uses", "").startswith("actions/checkout@")
     )
-    assert checkout["with"]["fetch-depth"] == 0
     assert checkout["with"]["persist-credentials"] is False
-    assert "secrets." not in WORKFLOW.read_text(encoding="utf-8")
+    if path == WORKFLOW:
+        assert checkout["with"]["fetch-depth"] == 0
+    assert "secrets." not in path.read_text(encoding="utf-8")
 
 
-def test_no_expression_is_expanded_inline_in_a_run_script() -> None:
+@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+def test_no_expression_is_expanded_inline_in_a_run_script(path: Path) -> None:
     """Matrix values, SHAs and everything else reach a script through `env` only."""
-    for name, job in workflow()["jobs"].items():
+    for name, job in workflow(path)["jobs"].items():
         for step in job["steps"]:
             assert "${{" not in step.get("run", ""), (name, step)
+
+
+# --------------------------------------------------------------------------------------
+# The Docker image cache (T241): written on main only, read by the pull request legs
+# --------------------------------------------------------------------------------------
+
+CACHE_PATH = "${{ runner.temp }}/supabase-images"
+KEY_RUN = 'sh scripts/ci-images.sh key >> "$GITHUB_OUTPUT"'
+
+
+def triggers(path: Path) -> dict[str, Any]:
+    wf = workflow(path)
+    # PyYAML reads the bare key `on` as the boolean True
+    found = wf.get("on", wf.get(True))
+    assert isinstance(found, dict)
+    return found
+
+
+def cache_steps(path: Path) -> list[dict[str, Any]]:
+    return [
+        s
+        for job in workflow(path)["jobs"].values()
+        for s in job["steps"]
+        if str(s.get("uses", "")).startswith("actions/cache")
+    ]
+
+
+def test_the_pull_request_workflow_only_reads_the_cache() -> None:
+    """A save in a pull_request run is scoped to its merge ref: no other pull request
+    could restore it. The platform refuses one too (`cache-mode: read`)."""
+    assert workflow()["cache-mode"] == "read"
+    (restore,) = cache_steps(WORKFLOW)
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert restore["with"] == {
+        "path": CACHE_PATH,
+        "key": "${{ steps.images-key.outputs.key }}",
+        "restore-keys": "${{ steps.images-key.outputs.prefix }}",
+    }
+    by_name = {s["name"]: s for s in gate_steps()}
+    assert by_name["Supabase images cache key"]["run"] == KEY_RUN
+    load = by_name["Load the Supabase images"]
+    assert load["run"] == 'sh scripts/ci-images.sh load "$IMAGES_DIR"'
+    assert load["env"]["IMAGES_DIR"] == CACHE_PATH
+    names = [s["name"] for s in gate_steps()]
+    assert names.index("Load the Supabase images") + 1 == names.index("make up")
+
+
+def test_the_writer_runs_only_on_trusted_triggers_of_main_and_saves_what_ci_reads() -> (
+    None
+):
+    on = triggers(IMAGES_WORKFLOW)
+    # each of these may write the default branch's scope; a pull_request, a
+    # pull_request_target or a workflow_run may not be a trigger of the writer
+    assert set(on) == {"push", "workflow_dispatch", "schedule"}
+    assert on["push"]["branches"] == ["main"]
+    assert on["schedule"], "a weekly run keeps the entry from the 7-day eviction"
+    assert set(triggers(WORKFLOW)) == {"pull_request", "workflow_dispatch"}
+
+    (job,) = workflow(IMAGES_WORKFLOW)["jobs"].values()
+    by_name = {s["name"]: s for s in job["steps"]}
+    assert by_name["Supabase images cache key"]["run"] == KEY_RUN
+    lookup, save = cache_steps(IMAGES_WORKFLOW)
+    assert lookup["uses"].startswith("actions/cache/restore@")
+    assert lookup["with"]["lookup-only"] is True
+    assert save["uses"].startswith("actions/cache/save@")
+    (restore,) = cache_steps(WORKFLOW)
+    # one entry: the same path (part of the cache version), key and action release
+    for step in (lookup, save):
+        assert step["with"]["path"] == restore["with"]["path"]
+        assert step["with"]["key"] == restore["with"]["key"]
+        assert step["uses"].split("@")[1] == restore["uses"].split("@")[1]
+    # an existing entry cannot be overwritten, so a hit ends the job before make up
+    skip = "steps.lookup.outputs.cache-hit != 'true'"
+    names = list(by_name)
+    for name in names[names.index("make up") :]:
+        if not name.startswith("Diagnostics"):
+            assert by_name[name].get("if") == skip, name
+
+
+# --------------------------------------------------------------------------------------
+# scripts/ci-images.sh, with a fake `docker` on PATH
+# --------------------------------------------------------------------------------------
+
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case "$1" in
+  load) exit "${FAKE_LOAD_RC:-0}" ;;
+  image) for i in $FAKE_PRESENT; do [ "$i" = "$3" ] && exit 0; done; exit 1 ;;
+  ps) printf '%s\n' $FAKE_RUNNING ;;
+  save) : > "$3" ;;
+esac
+"""
+
+
+@pytest.fixture
+def fake_docker(tmp_path: Path) -> dict[str, str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text(FAKE_DOCKER, encoding="utf-8")
+    docker.chmod(0o755)
+    return {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAKE_LOG": str(tmp_path / "docker.log"),
+    }
+
+
+def ci_images(
+    env: dict[str, str], *args: str, cwd: Path = REPO_ROOT
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sh", str(CI_IMAGES), *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def archive(tmp_path: Path, images: list[str]) -> Path:
+    found = tmp_path / "images"
+    found.mkdir()
+    (found / "images.tar").write_bytes(b"layers")
+    (found / "images.txt").write_text("".join(f"{i}\n" for i in images))
+    return found
+
+
+IMAGES = ["public.ecr.aws/supabase/postgres:17", "public.ecr.aws/supabase/kong:2"]
+
+
+def test_load_says_cache_miss_and_passes_when_nothing_was_restored(
+    tmp_path: Path, fake_docker: dict[str, str]
+) -> None:
+    done = ci_images(fake_docker, "load", str(tmp_path / "absent"))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("cache miss, pulling")
+    assert not Path(fake_docker["FAKE_LOG"]).exists(), "docker was not called"
+
+
+def test_a_failed_load_falls_through_to_the_pull(
+    tmp_path: Path, fake_docker: dict[str, str]
+) -> None:
+    found = archive(tmp_path, IMAGES)
+    done = ci_images({**fake_docker, "FAKE_LOAD_RC": "1"}, "load", str(found))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("cache load failed, pulling")
+    assert not (found / "images.tar").exists(), "the disk is given back"
+
+
+@pytest.mark.parametrize(
+    ("present", "said"),
+    [
+        (IMAGES, "restored 2 images from cache (entry k-1)"),
+        (
+            IMAGES[:1],
+            "restored 1 of 2 images from cache (entry k-1); make up pulls the rest",
+        ),
+    ],
+)
+def test_a_load_counts_the_images_docker_now_has(
+    tmp_path: Path, fake_docker: dict[str, str], present: list[str], said: str
+) -> None:
+    found = archive(tmp_path, IMAGES)
+    env = {**fake_docker, "FAKE_PRESENT": " ".join(present), "MATCHED_KEY": "k-1"}
+    done = ci_images(env, "load", str(found))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines()[-1] == said
+    assert f"load -i {found}/images.tar" in Path(fake_docker["FAKE_LOG"]).read_text()
+
+
+def test_save_takes_the_images_of_this_projects_containers(
+    tmp_path: Path, fake_docker: dict[str, str]
+) -> None:
+    out = tmp_path / "out"
+    done = ci_images(
+        {**fake_docker, "FAKE_RUNNING": " ".join(IMAGES)}, "save", str(out)
+    )
+    assert done.returncode == 0, done.stderr
+    assert (out / "images.txt").read_text().split() == sorted(IMAGES)
+    log = Path(fake_docker["FAKE_LOG"]).read_text()
+    assert "--filter label=com.supabase.cli.project=ai_recepcionist" in log
+    assert f"save -o {out}/images.tar {' '.join(sorted(IMAGES))}" in log
+    nothing = ci_images(fake_docker, "save", str(tmp_path / "none"))
+    assert nothing.returncode != 0
+    assert "run make up first" in nothing.stderr
+
+
+def key_of(root: Path, config: str, version: str) -> dict[str, str]:
+    (root / "supabase").mkdir(parents=True, exist_ok=True)
+    (root / "supabase" / "config.jsonc").write_text(config)
+    package = root / "node_modules" / "supabase"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "package.json").write_text(
+        f'{{\n  "name": "supabase",\n  "version": "{version}",\n}}\n'
+    )
+    done = ci_images({"PATH": os.environ["PATH"]}, "key", cwd=root)
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    assert set(lines) == {"key", "prefix"}
+    assert lines["key"].startswith(lines["prefix"])
+    return lines
+
+
+def test_the_key_names_the_cli_version_and_changes_with_the_config(
+    tmp_path: Path,
+) -> None:
+    first = key_of(tmp_path, "{}", "3.4.0")
+    assert "-cli3.4.0-" in first["prefix"]
+    assert key_of(tmp_path, "{}", "3.4.0") == first
+    edited = key_of(tmp_path, '{"studio": {}}', "3.4.0")
+    assert edited["prefix"] == first["prefix"] and edited["key"] != first["key"]
+    assert key_of(tmp_path, "{}", "3.6.0")["prefix"] != first["prefix"]
+    (tmp_path / "node_modules" / "supabase" / "package.json").unlink()
+    missing = ci_images({"PATH": os.environ["PATH"]}, "key", cwd=tmp_path)
+    assert missing.returncode != 0
 
 
 # --------------------------------------------------------------------------------------
