@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 3 — Receptionist that books, on WhatsApp (MVP).** Planned on 2026-12-10 (owner: "approve all"). Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04. Phase 2 (Setup agent and knowledge) closed on 2026-12-10: the owner said the demo went well (retro in `tasks/T212-judge-and-demo.md`).
-**In progress:** none. Setup Agent v2: T229 (#135), T230 (#134), T231 (#136, the design) merged 2026-12-12; the owner approved the design with its §16.3 defaults on 2026-12-12; T233 (#140, row V1) and T234 (#142, row V2), behind `SETUP_AGENT_V2`, T235 (#143, row V3) merged 2026-12-13, T237 (#144, row V4) merged 2026-12-14; next T236, or V5/V6 as the owner decides. Phase 3: T306 (#145) merged 2026-12-14; next T309; T318 once the Meta app exists.
+**In progress:** T241 (CI image cache, fast track). Setup Agent v2: T229 (#135), T230 (#134), T231 (#136, the design) merged 2026-12-12; the owner approved the design with its §16.3 defaults on 2026-12-12; T233 (#140, row V1) and T234 (#142, row V2), behind `SETUP_AGENT_V2`, T235 (#143, row V3) merged 2026-12-13, T237 (#144, row V4) merged 2026-12-14; next T236, or V5/V6 as the owner decides. Phase 3: T306 (#145) merged 2026-12-14; next T309; T318 once the Meta app exists.
 
 ## Waiting on the owner
 
@@ -79,6 +79,7 @@ migration slot from a phase task without the owner's word.
 |---|---|---|---|---|---|---|
 | T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
 | T236 | Setup Agent v2: a partial hours change completes from the Brain ("בחמישי סוגרים ב-17:00" moves only the closing time; "שישי בדיוק כמו חמישי" copies Thursday), and a value the Brain already holds is not dropped as window-only (T229 checks 11–12; owner's Q1, 2026-12-13) | full | `ai` `security` | T235 | `apps/api` (onboarding, proposals: `suggest.stated_fields`), `packages/eval-datasets`, `tests`, docs | todo |
+| T241 | CI loads the Supabase Docker images from GitHub's Actions cache (written on `main`, read by pull requests) instead of pulling them in nine legs; no more registry rate-limit failures (owner, 2026-12-14) | fast | — | T240 | `.github/workflows`, `scripts`, `apps/api/tests/test_ci_workflow.py`, docs | building |
 
 Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark, baseline `docs/plan/setup-agent-v2-baseline.md`), T230 (spend cap) and T231 (design `docs/plan/setup-agent-v2-design.md`, ADR-035 Proposed) done; its build rows V1–V7 (design §16) replace the audit's T4–T9; the owner approved them on 2026-12-12. V1 is T233 (done, #140); V2 is T234 (done, #142); V3 is T235 (done, #143); V4 is T237 (done, #144); T236 is V3's follow-up (owner's Q1).
 
