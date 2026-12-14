@@ -1,0 +1,60 @@
+# T238 — Faster CI: split the two long legs
+
+| | |
+|---|---|
+| Phase | 3 (Upgrades and additions) |
+| Track | `fast` (CI and Makefile tooling; no migration, policy, route, prompt or secret) |
+| Tags | — |
+| Depends on | — |
+| Branch | `task/T238-split-ci-legs` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by the orchestrator
+
+### Goal
+A pull request's CI finishes in about half the time, with every test still run once. Baseline (run 49292706640, T306, 2026-12-14):
+30 min wall; `integration-rest` 29.7 min (2,674 tests, 27.8 min pytest), `isolation-e2e` 22.5 min (tenant-isolation 14.4 min + e2e 5.9 min).
+Audit behind it: `tasks/evidence/test-audit-2026-12-13/REPORT.md`, fix S1. Owner: "start this task. do it" (2026-12-14).
+
+### In scope
+- `Makefile`: three new `INTEGRATION_GROUP`s carved out of `rest` by globs (`$(wildcard ...)`), so a new file in a family joins it:
+  `setup` = `test_onboarding*`, `test_interview*`, `test_setup_*` (~7.0 min measured);
+  `sources` = `test_suggestions*`, `test_conflict*`, `test_preferences*`, `test_owner_changes*`, `test_conversation_evals*`,
+  `test_extraction*`, `test_document*`, `test_website*`, `test_sources*` (~6.0 min);
+  `receptionist` = `test_receptionist*`, `test_whatsapp*`, `test_booking*`, `test_google*`, `test_simulation*`, `test_worker_google*` (~6.8 min).
+  `rest` stays the whole directory minus every other group's files (~7.8 min), so a new file outside the families still runs.
+- `Makefile`: `make tenant-isolation TENANT_ISOLATION_GROUP=matrix|rest`, same rules as `INTEGRATION_GROUP` (counts only on the
+  command line; unknown value fails before mypy/pytest; empty = all). `matrix` = `test_isolation_matrix.py` (~69% of the time),
+  `rest` = the directory minus it.
+- `.github/workflows/ci.yml`: legs `checks`, `integration-{worker,timeouts,setup,sources,receptionist,rest}`,
+  `isolation-matrix`, `isolation-rest`, `e2e` (10 legs). `verify` still the one required check. Header comments updated.
+- `apps/api/tests/test_ci_workflow.py`: extend the guards to the new variable: tenant-isolation in exactly the two group legs,
+  the groups collect exactly the tests of `make tenant-isolation`, none twice (same pattern as the integration test), unknown group
+  fails, environment/`make verify` never shortens it.
+- Docs that name the legs: `CLAUDE.md` (Commands), `README.md`, `docs/process/testing.md`, `docs/references/github-actions.md` (the
+  leg list; keep its history table as history).
+
+### Out of scope
+Any change to a test's body, fixtures, `throwaway_db.py`, pytest-xdist, Playwright workers (audit S2–S6), deleting tests.
+
+### Acceptance criteria
+1. `make integration INTEGRATION_GROUP=<g>` for the six groups collects every test of `make integration` exactly once (the
+   `--collect-only` guard in `test_ci_workflow.py` passes with six groups).
+2. Same for `make tenant-isolation TENANT_ISOLATION_GROUP=matrix|rest` against plain `make tenant-isolation`.
+3. `make integration INTEGRATION_GROUP=nonsense` and `make tenant-isolation TENANT_ISOLATION_GROUP=nonsense` exit 2 before mypy.
+4. `make verify` (`scripts/verify.sh`) still runs every stage in full, with either variable in the environment or on its line.
+5. `make test` passes (it runs `test_ci_workflow.py`).
+6. CI on the pull request: all 10 legs green, `verify` green; wall time of the run reported against the 30 min baseline.
+
+### Files likely touched
+`Makefile`, `.github/workflows/ci.yml`, `apps/api/tests/test_ci_workflow.py`, `CLAUDE.md`, `README.md`, `docs/process/testing.md`,
+`docs/references/github-actions.md`, this file.
+
+### Tests
+`uv run pytest apps/api/tests/test_ci_workflow.py` locally (no stack needed). The real proof is the CI run of the pull request.
+
+## Build log — builder (30 lines at most)
+
+## Review — reviewer
+
+## Outcome (10 lines at most)
