@@ -44,6 +44,36 @@ Product code, test bodies beyond what a found race needs, S3/S4/S6, sharding e2e
 override is added), `docs/process/testing.md`, this file.
 
 ## Build log — builder (30 lines at most)
+- Built: `workers: e2eWorkers()` in `playwright.config.ts`, default 3, `E2E_WORKERS=<n>` overrides (checked: a whole number
+  ≥ 1, else the config throws); `fullyParallel` stays false, `retries` 0, no `serial` block added. No Makefile change (the
+  variable passes through `make e2e`). Docs: testing.md (new "Files side by side" item; the stale sign-up count), playwright.md.
+- Local runs (all on a throwaway database, `throwaway_run.py`, see deviation): workers 1 (baseline, unchanged config):
+  84 passed 5 skipped, Playwright 5.8m, 371 s with the build. Workers 2: 84 passed 5 skipped, 3.2m (208 s). Workers 3:
+  84 passed 5 skipped, 2.5m (166 s), and again on the committed head 2.5m (167 s). Every run: `e2e cleanup: ... removed 54
+  users ..., 0 left`. Chose 3: fastest and green twice locally; CI (4 vCPU, 7 servers) is criterion 2, the orchestrator's.
+- Shared-state audit (criterion 3):
+  - Users: every `emailOf` name (direct, `newBusiness`, the files' `newOwner`, `recept${role}`) is used by one spec only;
+    tag per run, set in globalSetup and seen by workers (playwright.md). No change.
+  - Businesses: all reads/writes by business id or by the test user; `businessCountOf` by one email; no "latest"/global
+    count (sign-in-code counts one address in auth.users). Same business name across specs is harmless (per-user lists).
+  - Mailpit: by one address, `recovery`/`codeuser`/`codeghost` each in one spec. No change.
+  - Cleanup: globalSetup sweeps only `e2e-` users older than 1 h; teardown only this run's tag; both run once (not per worker).
+  - `chat_api.py` `_Script._slot`: per process, but only `playground` books, and its file is on one worker. `_failed`:
+    keyed by text; the four "תקלה" texts differ per spec. No change; documented as "safe while one spec uses it".
+  - API's one in-memory `FakeCalendar` (all businesses without Google): only `playground` books on it; `FakeGoogle` only
+    `integrations`. No change, documented.
+  - `e2e_worker.py`: concurrency 1 (`WORKER_CONCURRENCY`), so a documents/websites/simulation job can wait behind another
+    file's; waits are 60–150 s and runs stayed green. `_Receptionist._invented` (first parking answer wrong) is used only by
+    `simulation` (`publish` uses `simulate_draft.py`, no worker). No change, documented.
+  - Two web servers on one API, stub, v2 API: per-request, no state. Auth rate limit `sign_in_sign_ups` 30/5 min: 54 sign-ups
+    in 2.5 min never hit it (nor in 5.8 min serial); not explained, noted in testing.md.
+  - Found and fixed: `publish` and `receptionist-settings` wrote SQL with `runAdminSql` to the stack's database, not the
+    API's (`E2E_BUSINESS_DATABASE`). New `runBusinessSql`; identical on CI. Not a parallel race.
+- Deviation: the owner's `make start` (API 8010, `aibos_workers`, web 3000, started 16:34) was running with a key in the
+  main `.env`; on the shared queue its worker would take e2e jobs and call the real model. Not stopped; every local run
+  used `throwaway_run.py` (own database, own queue) instead of bare `make e2e`. Bare `make e2e` not run locally.
+- Commands: `make lint` 0, `make typecheck` 0, `make imports` "24 kept, 0 broken"; e2e runs above. `make test` not run
+  (no unit code changed). Nothing pushed; CI two-run measurement is open.
 
 ## Review — reviewer
 
