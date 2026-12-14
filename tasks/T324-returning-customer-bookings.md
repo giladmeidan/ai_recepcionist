@@ -103,6 +103,22 @@ Ran: lint, typecheck, imports (24 kept) pass; tenant-isolation 1477 passed, 1 sk
 integration receptionist 417 passed, 3 skipped; rest 1331 passed, 1 skipped; worker 161 passed; `make test` pytest 4090
 passed, 1 skipped, vitest all passed. Nothing applied to the shared database.
 
+**Step 2 (2026-12-14).** `tools/contact_bookings.py`: the read (one statement by chat AND contact, joined to the chat's row
+as `create_booking`'s insert already reads it, so a wrong contact finds nothing; no phone), the read-back (all at once,
+`READ_BACK_SECONDS` 5.0, never raises; another provider's booking: unconfirmed; moved into the past: gone) and `unnamed`
+(T301's time test, stated or booked start). `BegunTurn.contact_id` is the conversation row's, read in the claim. **D3
+storage:** an `action` event `{"bookings_read": {"checks": [...]}}` (ids, state, a held event's times; no name) beside
+T301's `read`, left out of `turn_views`; reused while it covers every listed id; nothing stored with no calendar.
+Before `create_booking` in a contact chat `loop.py` re-reads and passes the list and her earlier reply texts;
+`existing_booking` is checked after `not_confirmed` (result: service, local start, weekdays). `receptionist-v8`: block
+after `<contact_phone>`; `RULES`, configuration and tool texts are v7's bytes (`V7_SENTENCES` pins it); the digest now also
+hashes `PHONE_KNOWN` and `EARLIER_*`. No cassette changed. Deviations: D5's "no calendar call" holds for phase A, but D3's
+re-read is a `get_event` just before it; AC 8's spy (`tests/support/contact_reads.py`) went into two existing tests of
+`test_simulation_whatsapp.py` (outside the list). Red shown by mutation (D5 off, always re-read, no pre-booking read).
+Ran: lint, typecheck, imports (24 kept) pass; `make test` pytest 4115 passed, 1 skipped, vitest all passed; integration
+receptionist 428 passed, 3 skipped (record tests); worker 161 passed; rest 1331 passed, 1 skipped; tenant-isolation 1478
+passed, 2 skipped (both T324 cases on `real`; pass on the throwaway). Open: eval runner and D6 (step 3), Haiku (step 4).
+
 ---
 
 ## Review — one round
