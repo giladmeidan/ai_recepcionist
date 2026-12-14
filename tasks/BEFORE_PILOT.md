@@ -96,7 +96,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   shows nothing without JavaScript is unreadable until a headless browser is decided (D7); (4) text hidden off-screen or by
   a class and a stylesheet cannot be dropped without CSS (ADR-027 decision 8): the prompt and the quote check are the defence
 
-- **T080** `ai` `owner` · *before the pilot (WhatsApp turns are capped since T315, the setup interview since T230)*
+- **T080** `ai` `owner` · *T323, **blocking**: gate G1, before any phone but the owner's test recipients reaches the receptionist (owner, 2026-12-14)*
+
+  Taken by T323 (`docs/plan/whatsapp-protection-plan.md`, sections 4 and 6): the per-process budget becomes a platform-wide
+  rolling 24 h cap from `llm_calls`, and every paid path gets a per-business daily cap. T232 depends on T323. The text
+  below is the history of the finding.
 
   Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
@@ -211,6 +215,20 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T315** `ai` · *the next receptionist prompt change*
 
   Her handoff summaries call the customer "הלקוח" (assumed gender in 3 of 3 runs of `wa-handoff-without-a-phone`).
+
+- **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
+
+  Not in T320–T323 (plan section 6): automatic temporary blocks (30 minutes, then 24 hours) from repeated stops; a
+  stalling policy; model-assisted abuse scoring; owner-set thresholds and a per-business monthly AI budget (with pricing
+  plans); alerts outside the app (email or WhatsApp to the owner); a platform-admin screen for protection events (until
+  then SQL on `audit_events` with a runbook); retention periods for block history, usage events and message metadata;
+  blocking by a typed phone number. A reputation shared across businesses stays out: it needs its own ADR on consent
+  and appeal.
+
+- **WhatsApp protection plan** `ai` · *T323*
+
+  Model calls the SDK retried after a dropped connection write no `llm_calls` row, so T323's platform cap undercounts by
+  them; reconcile its sums with the Console before the pilot (the same gap as in T080's entry).
 
 ## Before the pilot
 
