@@ -46,7 +46,7 @@ quote, so the owner's path records them:
     תקלה                 overloaded the first time the same text is sent
     anything else        nothing
 
-The v2 reply (T233, `interview-reply-v6` since T237, same purpose `interview_ask`; the
+The v2 reply (T233, `interview-reply-v7` since T237, same purpose `interview_ask`; the
 API of the `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by
 its prompt version, and listens to the owner's words, the extraction being the one
 above (its v8 output adds `set_aside`, empty unless the owner says "לא רוצה לתת אימייל",
@@ -59,7 +59,7 @@ T235 Q4):
     לא רוצה לתת אימייל  names the set-aside row ("לא נשאל על אימייל"), then the question
     a <confirm_target>  (a waiting suggestion code may offer, T235) offers it: a short
                       lead-in, `confirms` its alias, `asks: none`; code adds its line
-    נחזור לחלק אחר     (T237) asks the first candidate marked "(another part)", the
+    נחזור לחלק אחר     (T237) asks the first candidate marked "(another part", the
                       question a message that leads to an earlier part gets
     chapter_end       (T237, the request's `<system_note>`) answers and asks nothing:
                       names the row when `<recorded>` lists one, else one plain
@@ -346,19 +346,19 @@ def _first_candidate(
     request: LLMRequest, *, another_part: bool = False
 ) -> re.Match[str] | None:
     """The first line of `<candidates>`; with `another_part`, the first one marked
-    "(another part)" (reply-v6)."""
+    "(another part" (reply-v7, with or without ", just spoken of")."""
     content = next(
         (m.content for m in request.messages if isinstance(m.content, str)), ""
     )
     block = content.split("<candidates>", 1)[-1].split("</candidates>", 1)[0]
     for line in CANDIDATE.finditer(block):
-        if not another_part or "(another part)" in line.group(2):
+        if not another_part or "(another part" in line.group(2):
             return line
     return None
 
 
 def _reply_v2(request: LLMRequest) -> Reply:
-    """The v2 reply (`interview-reply-v6`): its fields are `asks`, `acknowledges`,
+    """The v2 reply (`interview-reply-v7`): its fields are `asks`, `acknowledges`,
     `confirms` (the alias of a `<confirm_target>` when the request lists one),
     `panel`, `text`. A text with no question has no `?` and no record word (the code
     refuses both); one that names a row says it only when `<recorded>` lists a row."""
@@ -411,7 +411,7 @@ def _reply_v2(request: LLMRequest) -> Reply:
 
 
 def _question(request: LLMRequest) -> Reply:
-    if request.prompt_version == "interview-reply-v6":
+    if request.prompt_version == "interview-reply-v7":
         return _reply_v2(request)
     found = _first_candidate(request)
     asks = found.group(1) if found else "none"

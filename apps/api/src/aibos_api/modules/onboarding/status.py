@@ -204,9 +204,14 @@ def rank_v2(
     picked = [*followed, *here, *elsewhere]
     if focus in picked:
         picked = [focus, *(rid for rid in picked if rid != focus)]
+    # `lead` (reply-v7): another part's requirement the owner has just spoken of
+    led = {*followed, *([focus] if focus else [])}
     return [
         Candidate(
-            rid, catalog.requirement(rid).tier == Tier.CRITICAL, other=not current(rid)
+            rid,
+            catalog.requirement(rid).tier == Tier.CRITICAL,
+            other=not current(rid),
+            lead=not current(rid) and rid in led,
         )
         for rid in picked
     ]

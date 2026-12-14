@@ -78,7 +78,7 @@ O1 was answered by the owner on 2026-12-12 (design section 4.6): the chapters st
 Built in T237, in the same two-call turn, with no migration and no new route: the candidates are ranked across chapters
 (`rank_v2`, the follow-up first, this chapter's, then at most three from other parts); the open question stands while it is a
 candidate in any chapter (`read_open_question(v2=True)`); a chapter that has nothing left makes the reply call with no
-candidates and the `chapter_end` note (`interview-reply-v6`), and the screen keeps the message box under the end card. The model
+candidates and the `chapter_end` note (`interview-reply-v7`), and the screen keeps the message box under the end card. The model
 still proposes and code decides: a pick outside the code's list is `off_list`, a question where none is allowed is
 `question_when_none`, and a refused chapter-end reply ends in v1's `chapter_done` look. Flag off: v1, byte for byte.
 

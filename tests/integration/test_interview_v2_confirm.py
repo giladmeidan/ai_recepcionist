@@ -113,7 +113,7 @@ async def test_the_reply_is_told_the_one_suggestion_code_may_offer_and_its_line(
     await rig.turn("שלום", extracted(), offering())
     request = reply_requests(rig)[0]
     assert request.output_model is ReplyV4
-    assert request.prompt_version == REPLY_V2_VERSION == "interview-reply-v6"
+    assert request.prompt_version == REPLY_V2_VERSION == "interview-reply-v7"
     assert f'<confirm_target alias="p1">{LINE}</confirm_target>' in text_of(request)
 
 

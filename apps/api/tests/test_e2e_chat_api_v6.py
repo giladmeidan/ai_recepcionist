@@ -1,4 +1,4 @@
-"""The e2e API's scripted reply knows `interview-reply-v6` (T237 step 3): it asks the
+"""The e2e API's scripted reply knows `interview-reply-v7` (T237 step 3): it asks the
 first candidate marked "(another part)" when the owner's words lead there, and at a
 chapter's end it answers and asks nothing. `tests/e2e/support/chat_api.py` is test-only
 and not a package, so it is loaded by path."""
@@ -36,7 +36,7 @@ def request(owner: str, candidates: str, note: str | None = None) -> LLMRequest:
         messages=(Message(role="user", content="\n\n".join(blocks)),),
         output_model=Reply,
         purpose="interview_ask",
-        prompt_version="interview-reply-v6",
+        prompt_version="interview-reply-v7",
     )
 
 

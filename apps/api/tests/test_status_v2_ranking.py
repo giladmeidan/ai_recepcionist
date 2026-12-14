@@ -163,6 +163,30 @@ def test_a_requirement_outside_the_chapter_is_marked_as_another_part() -> None:
     assert inside["policies.cancellation"] is False
 
 
+def test_lead_marks_only_another_parts_follow_up_or_focus() -> None:
+    """reply-v7: `lead` is set for what the owner has just spoken of (a follow-up group
+    or the focus) when it belongs to another part, and for nothing else."""
+    ranked = ["policies.cancellation", "policies.pets", "hours.sunday", "location.city"]
+    session = session_in(Chapter.POLICIES)
+    plain = {c.id: c.lead for c in rank_v2(ranked, session)}
+    assert not any(plain.values())  # others listed only because there is room
+    led = {c.id: c.lead for c in rank_v2(ranked, session, touched={"hours"})}
+    assert led == {
+        "hours.sunday": True,
+        "policies.cancellation": False,
+        "policies.pets": False,
+        "location.city": False,
+    }
+    # a follow-up of THIS part is not "another part, just spoken of"
+    here = {c.id: c.lead for c in rank_v2(ranked, session, touched={"policies"})}
+    assert not any(here.values())
+    # the focus of another part leads; the focus of this part does not
+    away = {c.id: c.lead for c in rank_v2(ranked, session, focus="location.city")}
+    assert away["location.city"] is True and away["hours.sunday"] is False
+    near = {c.id: c.lead for c in rank_v2(ranked, session, focus="policies.pets")}
+    assert not any(near.values())
+
+
 def test_the_follow_up_of_another_part_counts_toward_the_three_and_leaves_room() -> (
     None
 ):

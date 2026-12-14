@@ -98,12 +98,12 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
-        "interview-reply-v6",
+        "interview-reply-v7",
         ASK_PURPOSE,
     )
     assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
-        "interview-reply-v6",
+        "interview-reply-v7",
     )
     assert first.output_model is ExtractionV8
     assert second.output_model is prompts.ReplyV4
@@ -348,9 +348,9 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     # 0.0414 becomes 0.0415: the runbook says "about 0.042". T235: reply-v5's offer rule
     # and the two note rules make it 0.01157 (the two calls 0.02935, the 50 KB Brain's
     # 0.0418: still "about 0.029" and "about 0.042"; a retried turn adds one reply)
-    # T237: reply-v6's two rules (the parts and the chapter's end) make it 0.011696 (the
-    # two calls 0.02948, still "about 0.029")
-    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01170")
+    # T237: reply-v7's two rules (the parts, with the lead mark, and the chapter's end)
+    # make it 0.011707 (the two calls 0.02949, still "about 0.029")
+    assert request_reservation_usd(MODEL, reply_one) <= Decimal("0.01171")
 
 
 def test_reply_v4_tells_the_model_what_the_notes_after_a_yes_and_a_retry_mean() -> None:
@@ -369,12 +369,15 @@ def test_each_candidate_is_marked_this_part_or_another_part() -> None:
         candidates=[
             Candidate("location.phone", True),
             Candidate("hours.saturday", True, other=True),
+            Candidate("hours.sunday", True, other=True, lead=True),
         ]
     )
     listed = user_text(request).split("<candidates>\n")[1].split("\n</candidates>")[0]
     lines = listed.splitlines()
     assert "(important) (this part)" in lines[0]
     assert "(important) (another part); panel: week" in lines[1]
+    # reply-v7: what the owner has just spoken of carries its own mark
+    assert "(important) (another part, just spoken of); panel: week" in lines[2]
 
 
 def test_at_a_chapters_end_the_candidates_are_none_and_the_note_is_in_the_request() -> (
@@ -393,8 +396,9 @@ def test_at_a_chapters_end_the_candidates_are_none_and_the_note_is_in_the_reques
     )  # reply-v5's rules stay as they were
 
 
-def test_reply_v6_says_stay_with_this_part_and_ask_nothing_at_its_end() -> None:
+def test_reply_v7_asks_the_first_candidate_and_asks_nothing_at_a_parts_end() -> None:
     flat = prompts.reply_rules_v2(CATALOG).replace("\n", " ")
-    assert "Stay with this part" in flat
-    assert "never because it comes first" in flat
+    assert "Ask the FIRST candidate, whichever part it is marked" in flat
+    assert "just spoken of" in flat
+    assert "Stay with this part" not in flat  # v6's rule 15 told it to skip the first
     assert '"asks" is "none"' in flat and "no question mark" in flat

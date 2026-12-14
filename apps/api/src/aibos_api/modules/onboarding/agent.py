@@ -20,7 +20,7 @@ bare yes or no is read against the question asked and never against the window.
     (e) `recorded`, then a read of what the reply is told and judged against: the
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
-    (f) `interview-reply-v6`, judged whole by `reply.py`; in (e) code also picks the
+    (f) `interview-reply-v7`, judged whole by `reply.py`; in (e) code also picks the
         ONE waiting suggestion the reply may offer (`confirm`, rule C, T235) and writes
         its line: the model only lead-ins it. THE CHAPTERS (T237, design 4.6): they stay
         on the screen but the server does not hold the agent to them. The candidates are

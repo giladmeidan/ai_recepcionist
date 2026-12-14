@@ -525,11 +525,21 @@ def _block(tag: str, body: str) -> str:
 @dataclass(frozen=True)
 class Candidate:
     """What a question may be about. `other` (T237, v2 only): it belongs to another part
-    of the setup than the one the owner is in; the reply is told so."""
+    of the setup than the one the owner is in; the reply is told so. `lead`: it is
+    another part's and the owner has just spoken of it (a follow-up, or the move's
+    focus), so code lists it first and the reply is told it stands."""
 
     id: str
     critical: bool
     other: bool = False
+    lead: bool = False
+
+
+def part_mark(c: Candidate) -> str:
+    """The end of a candidate's line in the reply request (reply-v7, rule 15)."""
+    if not c.other:
+        return "this part"
+    return "another part, just spoken of" if c.lead else "another part"
 
 
 def extract_request(
@@ -655,7 +665,7 @@ def ask_request(
 # a text is replaced by the template's noun.
 
 EXTRACT_V8_VERSION = "interview-extract-v8"
-REPLY_V2_VERSION = "interview-reply-v6"
+REPLY_V2_VERSION = "interview-reply-v7"
 # Both calls keep the purposes of v1, so the daily cap (T230) sums both flows.
 REPLY_PURPOSE = ASK_PURPOSE
 REPLY_MAX_TOKENS = ASK_MAX_TOKENS
@@ -987,21 +997,24 @@ REPLY_RULES_V4 = REPLY_RULES_V3.replace(
     + "Wrong, then right (the wording is an example; the rule is above):",
 ).replace(_REPLY_V3_TAIL, _REPLY_V4_TAIL)
 
-# `interview-reply-v6` (T237): reply-v5's rules with two more. Every candidate line
-# ends with "(this part)" or "(another part)" (the chapters stay on the screen and the
-# server no longer holds the agent to them: it may go back, but only when the
-# conversation leads there), and a `chapter_end` note says nothing is left to ask in
-# this part: the reply answers and asks nothing. The words are generic: no chapter,
-# requirement or salon word (`test_engine_has_no_salon_words.py`).
+# `interview-reply-v7` (T237): reply-v5's rules with two more. Every candidate line
+# ends with "(this part)", "(another part)" or "(another part, just spoken of)" (the
+# chapters stay on the screen and the server no longer holds the agent to them: it may
+# go back, but only when the conversation leads there; what the owner has just spoken
+# of is listed first and stands), and a `chapter_end` note says nothing is left to ask
+# in this part: the reply answers and asks nothing. v6's rule 15 told the model to skip
+# the first line when it was another part's: v7 replaces it. The words are generic: no
+# chapter, requirement or salon word (`test_engine_has_no_salon_words.py`).
 _REPLY_V5_RULES = """\
-15. Parts. The setup goes through the business one part at a time, and the owner \
-sees only the current part on the screen. Each line of <candidates> ends with \
-(this part) or (another part). Stay with this part: ask about a candidate marked \
-(this part), the first unless the owner's message makes another one more natural. \
-Ask about one marked (another part) only when the owner's message, or the topic \
-they have just spoken of, leads there (they mention it, or what they said shows it \
-is missing); never because it comes first and never because this part has little \
-left.
+15. Parts. The owner sees only the current part on the screen. Each line of \
+<candidates> ends with (this part) or (another part); a line of another part may \
+add "just spoken of": its topic is the one the owner has just spoken of and it is \
+still unfinished. <candidates> is in code's order: what was just spoken of first, \
+then this part, then other parts. Ask the FIRST candidate, whichever part it is \
+marked, unless the owner's message makes another one more natural (rule 7). Ask a \
+later candidate marked (another part) only when the owner's message leads there \
+(they mention it, or what they said shows it is missing); never because this part \
+has little left.
 16. <system_note> may say chapter_end: nothing is left to ask in this part, and \
 <candidates> is "(none)". Rules 7 and 8 do not apply. Answer the owner's message \
 from <brain> and say what was recorded, as rules 3 and 4 say, then stop: "asks" is \
@@ -1116,14 +1129,14 @@ def reply_request(
     system_note: str | None = None,
     business_id: uuid.UUID | None = None,
 ) -> LLMRequest:
-    """The `interview-reply-v6` call: the reply after this turn's answer was recorded.
+    """The `interview-reply-v7` call: the reply after this turn's answer was recorded.
     `window`, `open_items` and `recorded` are the blocks of `context.py` (already
     escaped and bounded); `system_note` a code of the system's own
     (`bare_answer_without_question`), never owner text."""
     listed = "\n".join(
         f"- {c.id}: {escape(catalog.topic_of(c.id))}"
         f"{' (important)' if c.critical else ''}"
-        f" ({'another' if c.other else 'this'} part){panel_note(c.id, catalog)}"
+        f" ({part_mark(c)}){panel_note(c.id, catalog)}"
         for c in candidates
     )
     blocks = [
