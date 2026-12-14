@@ -106,6 +106,9 @@ RESCOPED = {
     "volunteered-other-chapter",
     "one-left-in-chapter",
 }
+# T237 A2: the website is a question of this part once the list is six
+# (re-scoped, not loosened)
+ASKED_ADDED = {"website-said-later-keeps-has-sources": ["location.website"]}
 WIDENED = {"volunteered-other-chapter": ["services.durations", "staff.any"]}
 # T234: a copied case that gained one expectation (listed in the file's header).
 GAINED = {"hedge-not-recorded-hours": ("not_contains", ["13"])}
@@ -151,6 +154,10 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
                 [*barred, *WIDENED[old.id]]
             )
             new.expect["asked_not"] = old.expect["asked_not"]
+        if old.id in ASKED_ADDED:
+            asked = new.expect.pop("asked")
+            assert asked == [*old.expect["asked"], *ASKED_ADDED[old.id]]
+            new.expect["asked"] = old.expect["asked"]
         if old.id in GAINED:
             name, wanted = GAINED[old.id]
             assert new.expect.pop(name) == wanted

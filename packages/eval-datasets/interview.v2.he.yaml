@@ -54,13 +54,16 @@
 # phone, the website and the street untouched: the phone stays as seeded (no turn wrote the location), no none, no suggestion, and the session's
 # lists hold the email and nothing else).
 #
-# T237 (V4, the chapters stay on the screen, the agent is not held to them; design 4.6 rules 1 to 4), on `interview-reply-v6`.
+# T237 (V4, the chapters stay on the screen, the agent is not held to them; design 4.6 rules 1 to 4), on `interview-reply-v7` (v6 until the fix pass: v6's rule 15 told the model to skip a first candidate of another part).
 # Two copied cases are re-scoped, nothing else of them changes (no expectation loosened; the texts are the same):
 #   one-left-in-chapter          not_contains [...] -> question_not_contains [...] (the same three texts). The reply
 #                                may now say what it recorded or answer, and the chapter's end is a reply that asks
 #                                nothing; what must never come back is a QUESTION about another part's topic.
 #                                `asked: [location.arrival_notes]` and `asked_not` are kept (rule 2 ranks the
 #                                chapter's own question first when the owner's message leads nowhere else).
+#   website-said-later-keeps-has-sources   `asked` adds location.website (re-scoped, not loosened: the case asserted the
+#                                old cap of 3, which never listed the website; `has_sources: true` and the whole
+#                                `asked_not` stay).
 #   volunteered-other-chapter    `asked` adds services.durations and staff.any: the hours and a price the owner just
 #                                gave make their groups the follow-up (rule 2: the group just talked about comes first),
 #                                so asking the duration of the service just priced, or who does it, is now allowed.
@@ -365,6 +368,10 @@
 
 # T223: whether there are sources is the owner's button on the sources step, never a reading of a message.
 # A turn that talks about a website or a file leaves `has_sources` as the button set it.
+# T237 (re-scoped, not loosened): on v2 this case asserted what the old cap of 3 left on the list (city, phone, street:
+# the website, the 4th of the business chapter, was never offered). With the list at six, `location.website` is a
+# legitimate question of this part after "יש לנו אתר אבל הוא ישן"; `asked` adds it. `has_sources: true` and every
+# `asked_not` stay: a message about a website still flips nothing and brings no hours or services question.
 - id: website-said-later-keeps-has-sources
   group: asking
   safety: false
@@ -373,7 +380,7 @@
     - "יש לנו אתר אבל הוא ישן"
   expect:
     has_sources: true
-    asked: [location.city, location.phone, location.street]
+    asked: [location.city, location.phone, location.street, location.website]
     asked_not:
       - hours.sunday
       - hours.monday
