@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-14 (T237, T306 and T238–T240 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-14 (T237, T306 and T238–T241 merged).
 
 ## Where we are
 
@@ -27,7 +27,7 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   land in Google, a claim row stops double booking, the token sealed (ADR-033, ADR-034). Guide `docs/runbooks/connect-google-calendar.md`.
 - **T306 (#145), merged 2026-12-14: "סימולציה"** runs code-made scenarios on the draft (text or WhatsApp); "פרסום" needs ≥ 90% and
   no failed safety check; scripts publish through an audited local-only skip (`APP_ENV=local`). ADR-036, `docs/runbooks/simulation.md`.
-- **T230 (#134), 2026-12-12:** the setup interview stops at 0.50 USD a day per business (`SETUP_DAILY_CAP_USD`). **T238–T240 (#146–#148):** CI in ten legs, test SQL over a kept connection, e2e on 3 workers, 30 → 6.8 min; next speed-ups in `tasks/evidence/test-audit-2026-12-13/REPORT.md`.
+- **T230 (#134), 2026-12-12:** the setup interview stops at 0.50 USD a day per business (`SETUP_DAILY_CAP_USD`). **T238–T240 (#146–#148):** CI in ten legs, test SQL over a kept connection, e2e on 3 workers, images from the Actions cache (T241, #149), 30 → 6.8 min; next speed-ups in `tasks/evidence/test-audit-2026-12-13/REPORT.md`.
 - **Setup Agent v2.** T229 (#135) measured v1 (retention 47 %, owner questions 0/21); T231 (#136) designed v2, approved 2026-12-12.
   **Rows V1–V3 merged 2026-12-13 behind `SETUP_AGENT_V2=1 make start`** (off by default, v1 unchanged; ADR-035; Hebrew = drafts):
   T233 (#140) replies checked against the rows, owner questions 21/21; T234 (#142) declines and "later" kept, re-asks 11 %;

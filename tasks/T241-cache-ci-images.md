@@ -106,3 +106,10 @@ code. Ran `key` and `load` on an empty dir locally: correct key, "cache miss, pu
 Track: CI tooling, not on the full-track list.
 
 ## Outcome (10 lines at most)
+Merged as pull request #149. `ci-images.yml` (push to `main` touching the images' inputs, dispatch, Mondays 03:17 UTC) runs
+`make up` once and saves the five images (`scripts/ci-images.sh save`) under key CLI version + config hash; the nine stack
+legs restore and `docker load` them before `make up`, and pull only on a miss. `ci.yml` has `cache-mode: read`.
+On the PR (runs 49349780880, 49351692186) every stack leg printed "cache miss, pulling" and passed (the writer cannot run
+before merge); CI 6.8 min. The hit path is proven on `main` after the merge (writer dispatch, then `ci.yml` dispatch).
+Also: `details.spec.ts` timed out at 30 s on one run under T240's three workers (22-24 s before); it now has 90 s.
+Review: 2 minors (bump `v1` when `save` changes: comment and doc; the after-merge proof).
