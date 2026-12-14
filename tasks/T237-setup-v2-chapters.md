@@ -300,7 +300,7 @@ Verifier: stack of this branch at `a3cd7de4` only (own API :8110 and web :3110 w
 
 ## Outcome — written by the orchestrator
 
-*Draft by the task session (started by the orchestrator): the board, `BEFORE_PILOT.md` and `HANDOFF.md` lines below are proposals for the orchestrator to apply.*
+*Drafted by the task session; applied by the orchestrator on 2026-12-14 (board Done row, `BEFORE_PILOT.md` resolved, re-triggered and new entries, `HANDOFF.md`).*
 
 - Pull request: #144. Works behind `SETUP_AGENT_V2=1`:
   - The chapters stay on the screen as today.

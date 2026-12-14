@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-13 (T235 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-14 (T237 merged; T306 in progress).
 
 ## Where we are
 
@@ -32,25 +32,26 @@ T201, T209), documents (T206) and websites (T207) read by the worker, `make eval
   question a third time running (re-asks 11 %, T229 57 %). ADR-035 Accepted. Hebrew = drafts.
   **T235 (#143), merged 2026-12-13: row V3.** The agent offers one waiting suggestion in code's words ("…לאשר?"); a bare "כן"
   approves exactly it; anything else fails closed; the model never writes the offer. Retention 87 %; checks 11–12 are T236.
+  **T237 (#144), 2026-12-14: row V4.** Chapters shown, not enforced; a chapter's end is answered with no question; reply-v7.
 
 ## In flight
 
 - T303's criterion 16 waits for the owner: connect the real Google test account from `make start` and
   follow the runbook's steps (board, "Waiting on the owner"). The local demo salon's draft holds the verifier's test edits (a test service, a removed FAQ, Friday to 14:00, men's
   haircut 85, reply length detailed, upselling on); live is v23. Undo them on "מוח עסקי" before `make demo-versions`.
-- `docs/product/knowledge_acquisition_notes.md` is an untracked owner file: leave it.
+- T306 ("סימולציה", PR #145) is in verification in its own session, holding the migration slot. Leave the owner's untracked
+  `docs/product/knowledge_acquisition_notes.md` and `docs/plan/whatsapp-protection-plan.md` alone.
 
 ## Next
 
-1. T306 (the migration slot is free), then T309; T318 once the Meta app exists.
-2. Setup Agent v2: T236 (partial hours, checks 11–12, full track) or row V4 (chapters, design §16.1); BEFORE_PILOT entries
-   with trigger V4 or T236.
+1. Merge T306, then T309; T318 once the Meta app exists.
+2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 
 ## Waiting on the owner
 
 - On the board (T228 logged, not started). Open: T303's criterion 16 (the real Google connect) and its draft Hebrew; GitGuardian false positives; the Meta app and
   `cloudflared`; the raw time zone and user ID on the account page; rate T229's 18 blind transcripts
-  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233, T234 and T235 build logs) and, optionally, T233's 12 blind transcripts.
+  (`tasks/evidence/T229/ratings.csv`, open `key.json` after); the Hebrew drafts of Setup Agent v2 (O4; lists in the T233, T234, T235 and T237 build logs) and, optionally, T233's 12 blind transcripts.
 
 ## Known issues (not blocking)
 
