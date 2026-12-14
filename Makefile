@@ -104,19 +104,25 @@ worker: ## Run the job worker with one sample job (needs make up; Ctrl-C stops i
 # T014: the integration stage of `make verify`. Needs the local stack (`make up`); it fails,
 # never skips, when the database is unreachable. `make typecheck` does not cover
 # tests/integration, so this target runs mypy on it first.
-# T096: CI splits this stage in three legs so they run side by side:
-# `make integration INTEGRATION_GROUP=<worker|timeouts|rest>`. `rest` is the whole directory
-# minus the files the other two name (--ignore), so a new test file always runs. No group means
-# all of it. The variable counts only when it is on the command line of `make integration`:
-# `make verify INTEGRATION_GROUP=...` runs the stage through a sub-make that sees it as an
-# environment variable (scripts/verify.sh clears MAKEFLAGS), and the environment is ignored too.
+# T096: CI splits this stage in legs so they run side by side:
+# `make integration INTEGRATION_GROUP=<worker|timeouts|setup|sources|receptionist|rest>`.
+# worker and timeouts name their files (T096); setup, sources and receptionist (T238) are
+# families named by globs, so a new file in a family joins it without an edit here.
+# `rest` is the whole directory minus the files every other group names (--ignore), so a new
+# test file outside the families always runs. No group means all of it. The variable counts
+# only when it is on the command line of `make integration`: `make verify INTEGRATION_GROUP=...`
+# runs the stage through a sub-make that sees it as an environment variable (scripts/verify.sh
+# clears MAKEFLAGS), and the environment is ignored too.
 # An unknown group fails before mypy or pytest start, so no empty path list can fall back to
 # the unit tests (`testpaths`).
-INTEGRATION_GROUPS := worker timeouts rest
+INTEGRATION_GROUPS := worker timeouts setup sources receptionist rest
 null :=
 space := $(null) $(null)
 INTEGRATION_WORKER_FILES := tests/integration/test_worker_process.py tests/integration/test_job_queue.py tests/integration/test_job_role.py
 INTEGRATION_TIMEOUTS_FILES := tests/integration/test_user_transaction_deadline.py tests/integration/test_user_server_bounds.py tests/integration/test_audit_events.py
+INTEGRATION_SETUP_FILES := $(sort $(wildcard tests/integration/test_onboarding*.py tests/integration/test_interview*.py tests/integration/test_setup_*.py))
+INTEGRATION_SOURCES_FILES := $(sort $(wildcard tests/integration/test_suggestions*.py tests/integration/test_conflict*.py tests/integration/test_preferences*.py tests/integration/test_owner_changes*.py tests/integration/test_conversation_evals*.py tests/integration/test_extraction*.py tests/integration/test_document*.py tests/integration/test_website*.py tests/integration/test_sources*.py))
+INTEGRATION_RECEPTIONIST_FILES := $(sort $(wildcard tests/integration/test_receptionist*.py tests/integration/test_whatsapp*.py tests/integration/test_booking*.py tests/integration/test_google*.py tests/integration/test_simulation*.py tests/integration/test_worker_google*.py))
 ifeq ($(origin INTEGRATION_GROUP),command line)
 INTEGRATION_SELECTED := $(INTEGRATION_GROUP)
 else
@@ -126,10 +132,13 @@ INTEGRATION_PATHS = $(strip \
 	$(if $(INTEGRATION_SELECTED),,tests/integration) \
 	$(if $(filter worker,$(INTEGRATION_SELECTED)),$(INTEGRATION_WORKER_FILES)) \
 	$(if $(filter timeouts,$(INTEGRATION_SELECTED)),$(INTEGRATION_TIMEOUTS_FILES)) \
-	$(if $(filter rest,$(INTEGRATION_SELECTED)),tests/integration $(addprefix --ignore=,$(INTEGRATION_WORKER_FILES) $(INTEGRATION_TIMEOUTS_FILES))))
+	$(if $(filter setup,$(INTEGRATION_SELECTED)),$(INTEGRATION_SETUP_FILES)) \
+	$(if $(filter sources,$(INTEGRATION_SELECTED)),$(INTEGRATION_SOURCES_FILES)) \
+	$(if $(filter receptionist,$(INTEGRATION_SELECTED)),$(INTEGRATION_RECEPTIONIST_FILES)) \
+	$(if $(filter rest,$(INTEGRATION_SELECTED)),tests/integration $(addprefix --ignore=,$(INTEGRATION_WORKER_FILES) $(INTEGRATION_TIMEOUTS_FILES) $(INTEGRATION_SETUP_FILES) $(INTEGRATION_SOURCES_FILES) $(INTEGRATION_RECEPTIONIST_FILES))))
 
 .PHONY: integration
-integration: ## Integration tests against the local Postgres (needs make up; INTEGRATION_GROUP=worker, timeouts or rest runs one third)
+integration: ## Integration tests against the local Postgres (needs make up; INTEGRATION_GROUP=worker, timeouts, setup, sources, receptionist or rest runs one part)
 	@case "$(INTEGRATION_SELECTED)" in ""|$(subst $(space),|,$(INTEGRATION_GROUPS))) ;; *) echo "integration: unknown INTEGRATION_GROUP '$(INTEGRATION_SELECTED)'; use one of: $(INTEGRATION_GROUPS)" >&2; exit 2 ;; esac
 	$(UV_RUN) mypy tests/integration
 	env -u LLM_RECORD $(UV_RUN) pytest $(INTEGRATION_PATHS)
@@ -137,10 +146,27 @@ integration: ## Integration tests against the local Postgres (needs make up; INT
 # T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
 # `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
 # fails and never skips when Postgres is down; -rs prints the reason of any skip.
+# T238: CI splits it in two legs, `make tenant-isolation TENANT_ISOLATION_GROUP=<matrix|rest>`,
+# by the same rules as INTEGRATION_GROUP: `matrix` is the one slow file, `rest` is the directory
+# minus it, so a new file always runs; the variable counts only on the command line; an unknown
+# value fails before mypy or pytest; no group means all of it.
+TENANT_ISOLATION_GROUPS := matrix rest
+TENANT_ISOLATION_MATRIX_FILES := tests/tenant-isolation/test_isolation_matrix.py
+ifeq ($(origin TENANT_ISOLATION_GROUP),command line)
+TENANT_ISOLATION_SELECTED := $(TENANT_ISOLATION_GROUP)
+else
+TENANT_ISOLATION_SELECTED :=
+endif
+TENANT_ISOLATION_PATHS = $(strip \
+	$(if $(TENANT_ISOLATION_SELECTED),,tests/tenant-isolation) \
+	$(if $(filter matrix,$(TENANT_ISOLATION_SELECTED)),$(TENANT_ISOLATION_MATRIX_FILES)) \
+	$(if $(filter rest,$(TENANT_ISOLATION_SELECTED)),tests/tenant-isolation $(addprefix --ignore=,$(TENANT_ISOLATION_MATRIX_FILES))))
+
 .PHONY: tenant-isolation
-tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; fails, never skips, if Postgres is unreachable)
+tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; TENANT_ISOLATION_GROUP=matrix or rest runs one part; fails, never skips, if Postgres is unreachable)
+	@case "$(TENANT_ISOLATION_SELECTED)" in ""|$(subst $(space),|,$(TENANT_ISOLATION_GROUPS))) ;; *) echo "tenant-isolation: unknown TENANT_ISOLATION_GROUP '$(TENANT_ISOLATION_SELECTED)'; use one of: $(TENANT_ISOLATION_GROUPS)" >&2; exit 2 ;; esac
 	$(UV_RUN) mypy tests/tenant-isolation
-	$(UV_RUN) pytest tests/tenant-isolation -rs
+	$(UV_RUN) pytest $(TENANT_ISOLATION_PATHS) -rs
 
 # T105: the one recording session of the receptionist's cassettes. NOT a stage of
 # `make verify`: it makes five real Haiku calls (about 0.002 USD; the budget the run
