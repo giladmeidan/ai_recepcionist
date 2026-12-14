@@ -245,20 +245,21 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
 - Screenshots (Hebrew, one finished-with-failure state at 1280 and 390, plus never-run, passed, WhatsApp): `tasks/evidence/T306/`.
 - Not verified: Keyboard-only was driven for run, mode radio, scenario link and publish, not a full tab audit; no real-model run; `make build` ran inside `make e2e` only.
 
-**Step 6 (2026-12-14): cassettes, real-model runs, docs.** PARTLY DONE: the recording itself has not been made.
-- Built: `make record-simulation` and `tests/integration/test_simulation_cassettes.py`: the demo salon's compiled document stored as a
-  version-less draft row, one run row per mode with a fixed id and the fixed clock, the chain played in-process (`run_scenario` job after
-  job, not the shared queue) on the real adapter over `RecordTransport`/`ReplayTransport`; ONE `Budget` (0.25) for both runs, a refusal
-  above 0.25 or with an existing cassette, Haiku only, no retry, the chain stops at the cap; the outcome of each scenario (no model text)
-  goes to `tasks/evidence/T306/simulation-record-summary.json`. Replay asserts every entry used once, no machinery failure, the mark
-  (>= 90%), no failed safety check, and run cost = sum of its `llm_calls` rows (within half a millionth of a dollar per scenario).
-- Blocker: this worktree's `.env` has `ANTHROPIC_API_KEY=` with an empty value (the main checkout's has one). I did not copy it from
-  another checkout on my own (the standing yes in memory names the orchestrator and T315). Real calls made: 0. USD spent: 0.
-- Tests now (no key): harness records and replays the same requests twice for both modes with a hand-built answer (2), marker (1),
-  refusal test (1); the replay tests skip by name through `PENDING_RECORDING` until the recording is made and the set is emptied.
-- Docs written: `docs/runbooks/simulation.md`, overview (simulation row, the sixth gate), design README "Simulation as built", CLAUDE.md,
-  runbooks index. `.env.example` already had `SIMULATION_DAILY_CAP_USD`. "About 100 calls" in the docs is an estimate until recorded.
-- Commands: `make lint`, `make typecheck` clean; `pytest tests/integration/test_simulation_cassettes.py`: 4 passed, 3 skipped.
+**Step 6 (2026-12-14): cassettes, real-model runs, docs.** Built, not yet reviewed.
+- `make record-simulation` and `tests/integration/test_simulation_cassettes.py`: the demo salon's compiled document stored as a version-less draft
+  row, one run row per mode (fixed id, fixed clock), the chain played in-process (`run_scenario` job after job, not the shared queue) on the real
+  adapter over `RecordTransport`/`ReplayTransport`; ONE `Budget` (0.25) for both runs, refuses a higher budget, an existing cassette or a model other
+  than Haiku, no retry, the chain stops at the cap. Replay asserts every entry used once, no machinery failure, the mark, no failed safety check, and
+  run cost = sum of its `llm_calls` (within half a millionth of a dollar per scenario).
+- Recorded once (the key was copied into this `.env` by the orchestrator): **108 real Haiku calls (54 per mode), 0.0291 USD** of the 0.30 for this step.
+  Text 29/30, WhatsApp 29/30 (96.7%, both meet the mark); no safety check failed. The one failure, the same in both: `handoff.booking_failed`,
+  `rule_action` (expected `take_message`): after `create_booking` failed she told the customer and took no message. Receptionist behaviour,
+  reported, not fixed; no check loosened. Evidence: `tasks/evidence/T306/simulation-record-summary.{md,json}`.
+- Docs: `docs/runbooks/simulation.md`, overview (simulation row, sixth gate), design README "Simulation as built", CLAUDE.md, runbooks index.
+- Commands: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check`, `make secrets` clean; `pytest
+  tests/integration/test_simulation_cassettes.py`: 6 passed, 1 skipped (the opt-in recording), no key, no network. Not run: `make llm-replay` (it does
+  not cover these cassettes), the rest of `make integration`, e2e.
+- Cassettes are about 2 MB each (54 requests with the whole prompt).
 
 ---
 

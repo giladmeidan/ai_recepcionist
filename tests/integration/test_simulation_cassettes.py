@@ -104,7 +104,7 @@ RUN_OF = {
 }
 # The cassettes that are not recorded yet: both, until the orchestrator records them
 # (`make record-simulation`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset(CASSETTE_NAMES)
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
 INFRASTRUCTURE = frozenset(

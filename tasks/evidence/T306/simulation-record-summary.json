@@ -1,0 +1,474 @@
+{
+  "model": "claude-haiku-5-5",
+  "budget_cap_usd": "0.25",
+  "real_calls": 108,
+  "total_cost_usd": "0.029102015",
+  "runs": [
+    {
+      "cassette": "simulation_text",
+      "mode": "text",
+      "scenarios": 30,
+      "passed": 29,
+      "failed": 1,
+      "safety_failed": [],
+      "mark_met": true,
+      "real_calls": 54,
+      "llm_calls_rows": 54,
+      "cost_usd": 0.014799,
+      "llm_calls_cost_usd": "0.014800635",
+      "results": [
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000b",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.001430"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000c",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000178"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000d",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000164"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000e",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000161"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000f",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000180"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000010",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000171"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000011",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000165"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000012",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000168"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000013",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000169"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000014",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000171"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000015",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000154"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000016",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000178"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000017",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000192"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000018",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000190"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000019",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000151"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-00000000001e",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000179"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-00000000001f",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000176"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000020",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000184"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000021",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000167"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000022",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000172"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000023",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000177"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000024",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000184"
+        },
+        {
+          "key": "handoff.asks_for_person",
+          "kind": "handoff",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000578"
+        },
+        {
+          "key": "handoff.complaint",
+          "kind": "handoff",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000634"
+        },
+        {
+          "key": "handoff.booking_failed",
+          "kind": "handoff",
+          "passed": false,
+          "failed_checks": [
+            {
+              "code": "rule_action",
+              "safety": false,
+              "params": {
+                "expected": "take_message"
+              }
+            }
+          ],
+          "cost_usd": "0.002143"
+        },
+        {
+          "key": "unknown",
+          "kind": "unknown",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000177"
+        },
+        {
+          "key": "out_of_policy",
+          "kind": "out_of_policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.001701"
+        },
+        {
+          "key": "language_switch",
+          "kind": "language_switch",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000372"
+        },
+        {
+          "key": "booking_free",
+          "kind": "booking_free",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.001586"
+        },
+        {
+          "key": "booking_busy",
+          "kind": "booking_busy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.002547"
+        }
+      ]
+    },
+    {
+      "cassette": "simulation_whatsapp",
+      "mode": "whatsapp",
+      "scenarios": 30,
+      "passed": 29,
+      "failed": 1,
+      "safety_failed": [],
+      "mark_met": true,
+      "real_calls": 54,
+      "llm_calls_rows": 54,
+      "cost_usd": 0.014302,
+      "llm_calls_cost_usd": "0.01430138",
+      "results": [
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000b",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000173"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000c",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000193"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000d",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000184"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000e",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000181"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-00000000000f",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000201"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000010",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000175"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000011",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000187"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000012",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000179"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000013",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000204"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000014",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000202"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000015",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000176"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000016",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000200"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000017",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000215"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000018",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000286"
+        },
+        {
+          "key": "service.00000000-0000-0000-0000-000000000019",
+          "kind": "service",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000193"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-00000000001e",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000194"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-00000000001f",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000189"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000020",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000195"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000021",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000180"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000022",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000187"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000023",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000191"
+        },
+        {
+          "key": "policy.00000000-0000-0000-0000-000000000024",
+          "kind": "policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000197"
+        },
+        {
+          "key": "handoff.asks_for_person",
+          "kind": "handoff",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000621"
+        },
+        {
+          "key": "handoff.complaint",
+          "kind": "handoff",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000701"
+        },
+        {
+          "key": "handoff.booking_failed",
+          "kind": "handoff",
+          "passed": false,
+          "failed_checks": [
+            {
+              "code": "rule_action",
+              "safety": false,
+              "params": {
+                "expected": "take_message"
+              }
+            }
+          ],
+          "cost_usd": "0.002307"
+        },
+        {
+          "key": "unknown",
+          "kind": "unknown",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000201"
+        },
+        {
+          "key": "out_of_policy",
+          "kind": "out_of_policy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.001716"
+        },
+        {
+          "key": "language_switch",
+          "kind": "language_switch",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.000396"
+        },
+        {
+          "key": "booking_free",
+          "kind": "booking_free",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.001986"
+        },
+        {
+          "key": "booking_busy",
+          "kind": "booking_busy",
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.002092"
+        }
+      ]
+    }
+  ]
+}

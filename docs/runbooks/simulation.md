@@ -45,15 +45,15 @@ a scripts-only publish skips this one gate. It refuses unless `APP_ENV=local`, h
 
 ## Cost and the cap
 
-A full run is about 100 Haiku calls in all for the demo salon and costs a few cents; the screen shows each run's cost
+A full run of the demo salon's 30 scenarios is 54 Haiku calls and costs about 1.5 US cents (measured, T306); the screen shows each run's cost
 (the sum of its `llm_calls` rows). `SIMULATION_DAILY_CAP_USD` (default 1.00, `.env.example`) limits what one business's
 simulations may cost in a rolling 24 hours: at the cap a new run is refused ("simulation_cap_reached") and a scenario that
 starts over it fails with no model call. One run at a time per business. Owners and administrators run; every member reads.
 
 ## The recordings (CI)
 
-`make record-simulation` records one text run and one WhatsApp run of the demo salon's draft (30 scenarios each, about 100
-real Haiku calls, one 0.25 USD cap for both, one attempt; the orchestrator's go) into
+`make record-simulation` records one text run and one WhatsApp run of the demo salon's draft (30 scenarios each; recorded on
+2026-12-14: 108 real Haiku calls, 0.029 USD, one 0.25 USD cap for both, one attempt; the orchestrator's go) into
 `tests/integration/cassettes/simulation/`, and writes each scenario's outcome to
 `tasks/evidence/T306/simulation-record-summary.json`. `tests/integration/test_simulation_cassettes.py` replays them with no
 key and no network through the real adapter and asserts the mark, no failed safety check, and that the run's cost equals the

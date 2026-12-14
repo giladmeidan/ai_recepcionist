@@ -197,7 +197,7 @@ record-whatsapp: ## Record the WhatsApp conversations' cassettes: about 9 real H
 
 # T306: the one recording session of the simulation's cassettes: ONE text run and ONE WhatsApp run of the demo salon's draft
 # (30 scenarios each, played in-process by the scenario job's own code, not through the shared job queue). NOT a stage
-# of `make verify`: about 100 real Haiku calls in all (well under 0.25 USD; the budget the run enforces on itself is
+# of `make verify`: 108 real Haiku calls in all (0.029 USD at the recording; well under 0.25 USD; the budget the run enforces on itself is
 # 0.25, one budget for both runs, and no call that would pass it is sent), needs ANTHROPIC_API_KEY in the root .env and
 # the stack with T306's migrations (`make up`; the runs write to a throwaway database). It refuses when a cassette exists
 # and the test refuses any budget above 0.25. It prints the calls and the cost and writes the outcome (no model text) to
