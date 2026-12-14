@@ -28,6 +28,7 @@ and `invocation` for the refusal rows.
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -158,10 +159,34 @@ def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checke
     )
 
 
+# T324 step 4 (BEFORE_PILOT, T315 `ai`): rule 5 and the summary's description ask for a
+# noun phrase with no customer as its subject, yet Haiku opened 3 of 3 summaries with
+# "הלקוח ביקש". Code decides what the team reads: a summary that OPENS with the customer
+# (any gendered or slash form) and a verb of asking or complaining is stored as the noun
+# phrase ("בקשה ...", "תלונה ..."). The model's own call is unchanged, so no recorded
+# request is. LIMIT: only that opening; the customer elsewhere in the text is kept.
+_SUBJECT = r"ה?לקוח(?:ה|/ה)?"
+_ASKS = r"ביקש(?:ה|/ה)?|מבקש(?:ת|/ת)?|רוצה|רצה|רצתה"
+_COMPLAINS = r"מתלונ(?:ן/ת|ן|נת)|התלונ(?:ן/ה|ן|נה)"  # final ן, but נ before a suffix
+_OPENING = re.compile(
+    rf"^\s*{_SUBJECT}\s+(?:(?P<asks>{_ASKS})|(?P<complains>{_COMPLAINS}))\s+(?P<rest>\S.*)$",
+    re.DOTALL,
+)
+
+
+def neutral_summary(summary: str) -> str:
+    """The summary as the team should read it: see `_OPENING`."""
+    found = _OPENING.match(summary)
+    if found is None:
+        return summary
+    noun = "בקשה" if found.group("asks") else "תלונה"
+    return f"{noun} {found.group('rest')}"
+
+
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
     return Checked(
         key="handoff_to_human",
-        values={"reason": given.reason, "summary": given.summary},
+        values={"reason": given.reason, "summary": neutral_summary(given.summary)},
         audit={"reason": given.reason},
     )
 
