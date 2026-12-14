@@ -175,6 +175,21 @@ export function redrawnOnLoad(
   return moves.some((move) => Date.parse(move.at) > at) ? question.requirement : null;
 }
 
+// A chapter's end that was answered (T237, v2 only: v1 ends a chapter with `chapter_done`, which has no text): the last
+// turn is a reply that asks nothing and the owner has not moved the setup since. With no open question left, the end card
+// is drawn under that reply and keeps the message box (the owner may keep typing: the agent answers, the card stays); a
+// move makes the chapter's own card the one to draw. The server's question is what says there is none left.
+export function endsAfterReply(
+  turns: readonly InterviewTurn[],
+  moves: readonly ChapterMoveView[],
+): boolean {
+  const last = turns.at(-1);
+  if (!answersOnly(last)) return false;
+  if (!last?.at) return true;
+  const at = Date.parse(last.at);
+  return !moves.some((move) => Date.parse(move.at) > at);
+}
+
 // What the open question is when a turn has just ended, until the server's is read again: the turn's own.
 export function questionAfter(
   turn: InterviewTurn,
@@ -301,6 +316,15 @@ export function chapterAt(moves: readonly ChapterMoveView[], at: number): Chapte
   return found;
 }
 
+const lastMoveAt = (moves: readonly ChapterMoveView[], at: number): ChapterMoveView | null => {
+  let found: ChapterMoveView | null = null;
+  for (const move of moves) {
+    if (Date.parse(move.at) > at) break;
+    found = move;
+  }
+  return found;
+};
+
 // The chapter of each turn, in the turns' order (the screen shows the current chapter's turns and folds the others).
 // The turn is an answer to the question before it: the last move before it puts it in `later` (put-off questions are
 // asked in the chapter that took them); else the chapter of the previous reply's question (so a session that never
@@ -325,9 +349,12 @@ export function chapterOfTurns(
           Date.parse(move.at) > (previous?.at ? Date.parse(previous.at) : 0),
       );
     const asked = previous?.asked ? chapterOf(previous.asked) : null;
+    // A move that names its chapter says where the owner was; only a session of before chapters (a move with none) groups
+    // by the question asked (T237: a v2 question may be another chapter's, and its answer is still said in this one).
+    const named = lastMoveAt(moves, at)?.chapter != null;
     let chapter: Chapter;
     if (opened === "later") chapter = "later";
-    else if (!movedSince && asked !== null) chapter = asked;
+    else if (!movedSince && asked !== null && !named) chapter = asked;
     else chapter = opened ?? asked ?? "business";
     out.push(chapter);
     previous = turn;

@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addMember, emailOf, runTag } from "./support/admin-sql";
-import { callApi } from "./support/api";
+import { accessToken, callApi } from "./support/api";
 import { randomPassword, signUp } from "./support/auth";
 import { msg } from "./support/messages";
-import { webV2Url } from "./support/ports";
+import { ports, webV2Url } from "./support/ports";
 import { shot } from "./support/shots";
 import { suggestFacts } from "./support/suggestions";
 
@@ -14,7 +14,8 @@ import { suggestFacts } from "./support/suggestions";
 // A no-question reply shows no open question under it and no end card; a reply names what was recorded; a refused
 // reply shows the catalog's hint; a viewer has no composer. T235 adds the owner's decline (Q4) and rule C: an offer
 // in code's line, a bare "כן", the stage line, the row, and two tabs. Three sign-ups in all: two owners and the viewer
-// (the shared Auth rate is about 30 in five minutes).
+// (the shared Auth rate is about 30 in five minutes). T237 adds the chapters' end: the reply that asks nothing with the
+// end card and the message box under it, and a question of another chapter (a fourth sign-up).
 
 test.setTimeout(180_000);
 
@@ -31,8 +32,14 @@ type Turn = {
 type View = { turns: Turn[]; open_question: { requirement: string } | null };
 
 const api = (id: string) => `/v1/businesses/${id}`;
-const viewOf = (page: Page, id: string) =>
-  callApi<View>(page, "GET", `${api(id)}/onboarding/messages`);
+// Read from the v2 API: the open question is the flag's (`callApi` reaches the flag-off API, which reads it as v1 does).
+async function viewOf(page: Page, id: string): Promise<View> {
+  const response = await fetch(`http://127.0.0.1:${ports.apiV2}${api(id)}/onboarding/messages`, {
+    headers: { authorization: `Bearer ${await accessToken(page)}` },
+  });
+  if (!response.ok) throw new Error(`GET messages answered ${response.status}`);
+  return (await response.json()) as View;
+}
 
 function screen(page: Page) {
   return {
@@ -50,6 +57,16 @@ async function answer(page: Page, text: string) {
   await composer.press("Enter");
   await expect(page.getByRole("button", { name: s("send") })).toBeVisible();
   await expect(page.getByText(s("writing"))).toHaveCount(0);
+}
+
+// The button is fully in the window and ends above the message box's top edge: nothing of the card is hidden under it.
+async function expectAboveComposer(page: Page, button: Locator, composer: Locator) {
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const [below, box] = await Promise.all([button.boundingBox(), composer.boundingBox()]);
+  expect(
+    below!.y + below!.height,
+    "the end card's button ends above the message box",
+  ).toBeLessThanOrEqual(box!.y);
 }
 
 async function noSidewaysScroll(page: Page) {
@@ -96,6 +113,29 @@ async function newSetup(page: Page, who: string): Promise<string> {
 }
 
 let businessId = "";
+
+// The business chapter with one question left (the city): the other five of its items are put off, so the owner's next
+// answer is the chapter's last (T237).
+async function oneLeftInBusiness(page: Page, id: string) {
+  for (const requirement of [
+    "location.phone",
+    "location.street",
+    "location.website",
+    "location.email",
+    "location.arrival_notes",
+  ]) {
+    await callApi(page, "POST", `${api(id)}/onboarding/session/skip`, { requirement });
+  }
+  // The hours are in too, so "ממשיכים" goes to the services chapter, which has few questions: with the week's seven a
+  // chapter fills the reply's six candidates and no other part's is listed (design 4.6 rule 2).
+  await callApi(page, "PUT", `${api(id)}/brain/weekly-hours`, {
+    days: [0, 1, 2, 3, 4, 5, 6].map((weekday) =>
+      weekday === 6
+        ? { weekday, is_closed: true }
+        : { weekday, is_closed: false, opens_at: "09:00", closes_at: "18:00" },
+    ),
+  });
+}
 
 test.describe.serial("setup with the v2 turn", () => {
   test("a no-question reply, a reply naming what was recorded, a refused reply", async ({
@@ -290,5 +330,90 @@ test.describe.serial("setup with the v2 turn", () => {
     await shot(page, "setup-v2-confirmed-he-1280");
     await page.goto(`/businesses/${id}/details?view=facts&section=services`);
     await expect(page.locator("main")).toContainText("תספורת גברים");
+  });
+  // T237 R4: the chapter's last answer, with a question of the owner's in the same message, gets a reply that answers and
+  // asks nothing. The end card is under it with "ממשיכים" and the message box (the owner may keep typing); no "לא עכשיו",
+  // no answer panel. "ממשיכים" opens the next chapter; a question of another chapter is drawn as any question.
+  test("a chapter's end: the reply, the end card with the message box, then the next chapter and a question of another", async ({
+    page,
+  }) => {
+    const id = await newSetup(page, "setupvchapter");
+    await oneLeftInBusiness(page, id);
+    const view = screen(page);
+    const goOn = view.end.getByRole("button", { name: s("chapters.end.continue") });
+    const current = page
+      .getByRole("list", { name: s("chapters.barLabel") })
+      .locator('[aria-current="step"]');
+
+    await page.goto(`/businesses/${id}/setup`);
+    await expect(view.chat).toContainText(hint("location.city"));
+    await expect(view.end).toHaveCount(0);
+
+    // 1. The last answer and a question in one message: stored, answered, nothing asked, no question bubble.
+    await answer(page, "אנחנו בחולון, ומה שעות הפתיחה שלכם?");
+    await expect(view.chat).toContainText("נרשם: העיר חולון.");
+    const ended = await viewOf(page, id);
+    expect(ended.turns.at(-1)).toMatchObject({ asked: null });
+    expect(ended.turns.at(-1)!.reply).toBe("נרשם: העיר חולון.");
+    expect(ended.turns.at(-1)!.fallback ?? null).toBeNull();
+    expect(ended.open_question).toBeNull();
+    await expect(view.end).toBeVisible();
+    await expect(goOn).toBeVisible();
+    await expect(view.composer).toBeVisible();
+    await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+    await expect(page.getByTestId("answer-panel")).toHaveCount(0);
+    // The card is above the message box, not under it (the box sticks to the bottom of the window): "ממשיכים" is
+    // reachable as the page stands after the reply, at 1280 and at 375 (viewport shots: what the owner sees).
+    await expectAboveComposer(page, goOn, view.composer);
+    await shot(page, "setup-v2-chapter-end-he-1280", false);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(view.end).toBeVisible();
+    await expect(view.composer).toBeInViewport();
+    await expectAboveComposer(page, goOn, view.composer);
+    await shot(page, "setup-v2-chapter-end-he-375", false);
+    await noSidewaysScroll(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // 2. The owner keeps typing: the agent answers, the card and the message box stay; so after a reload.
+    await answer(page, "שאלה אחת עוד");
+    await expect(view.chat).toContainText("זה כל מה שצריך בחלק הזה.");
+    await expect(view.end).toBeVisible();
+    await expect(view.composer).toBeVisible();
+    expect((await viewOf(page, id)).open_question).toBeNull();
+    await page.reload();
+    await expect(view.chat).toContainText("זה כל מה שצריך בחלק הזה.");
+    await expect(view.end).toBeVisible();
+    await expect(view.composer).toBeVisible();
+    await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+
+    // 3. "ממשיכים": the next chapter's question, its own message box, no end card.
+    await goOn.click();
+    await expect(current).toContainText(s("chapters.name.services"));
+    await expect(view.end).toHaveCount(0);
+    await expect(view.composer).toBeVisible();
+    const here = (await viewOf(page, id)).open_question!.requirement;
+    expect(here.startsWith("services.") || here.startsWith("staff.")).toBe(true);
+    await expect(view.chat).toContainText(hint(here));
+
+    // 4. A message that leads to an earlier or later part: the agent asks THAT part's question. It is drawn as any
+    // question (its words under the owner's), it stays the open question after a reload, and the owner's answer to it is
+    // said in this chapter's chat, not folded away; the header stays on this chapter.
+    await answer(page, "נחזור לחלק אחר");
+    const crossed = (await viewOf(page, id)).turns.at(-1)!;
+    expect(crossed.asked).not.toBeNull();
+    expect(/^(services|staff)\./.test(crossed.asked!)).toBe(false);
+    expect(crossed.reply).toBeTruthy();
+    await expect(view.chat).toContainText(crossed.reply!);
+    expect((await viewOf(page, id)).open_question?.requirement).toBe(crossed.asked);
+    await expect(current).toContainText(s("chapters.name.services"));
+    await page.reload();
+    await expect(view.chat).toContainText(crossed.reply!);
+    expect((await viewOf(page, id)).open_question?.requirement).toBe(crossed.asked);
+    await expect(page.getByRole("button", { name: s("skip") })).toBeVisible();
+    await shot(page, "setup-v2-cross-part-he-1280");
+    await answer(page, "הנה תשובה לשאלה");
+    await expect(view.chat.getByText("הנה תשובה לשאלה")).toBeVisible();
+    await expect(current).toContainText(s("chapters.name.services"));
   });
 });

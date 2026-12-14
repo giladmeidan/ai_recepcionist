@@ -39,6 +39,7 @@ import {
   completeMove,
   isOffer,
   offerParts,
+  endsAfterReply,
   openBubble,
   questionHidden,
   redrawnOnLoad,
@@ -308,13 +309,16 @@ export function SetupScreen(props: SetupScreenProps) {
     });
   }, [reading, onSourcesStep, locale, businessId, documents, website]);
 
-  // New text is followed when the end of the chat is near the bottom of the window.
+  // New text is followed when the end of the chat is near the bottom of the window. So is a chapter's end card, which
+  // comes after the turn that ended the chapter (T237: with the message box under it, a card left below the fold would
+  // sit behind the box).
+  const endCardDue = question === null && !running;
   useEffect(() => {
     const target = end.current;
     if (target && target.getBoundingClientRect().top < window.innerHeight + 200) {
       target.scrollIntoView({ block: "nearest" });
     }
-  }, [state.turns.length, state.pending?.partial]);
+  }, [state.turns.length, state.pending?.partial, endCardDue]);
 
   // The finished turn is read out once: its question (or failure), and how much it recorded. Taken in the render
   // that sees the reducer's new announcement (state from props of the reducer, not an effect).
@@ -523,6 +527,9 @@ export function SetupScreen(props: SetupScreenProps) {
     readiness.focus === null &&
     optional.length > 0 &&
     !dismissed.includes(`optional:${chapter}`);
+  // The chapter's last answer was answered and asked nothing (v2, T237): the end card is drawn under that reply and the
+  // owner may keep typing, so the composer stays (v1's `chapter_done` is no reply: no composer, as before).
+  const keepsTalking = question === null && endsAfterReply(state.turns, moves);
   // The composer is there while the chapter asks something (or a turn or a notice is on) and no card stands in the way.
   const composing =
     writes &&
@@ -530,7 +537,7 @@ export function SetupScreen(props: SetupScreenProps) {
     asking &&
     !waiting &&
     !optionalCard &&
-    (question !== null || running || state.notice !== null);
+    (question !== null || running || state.notice !== null || keepsTalking);
 
   const header = (
     <ChapterHeader
