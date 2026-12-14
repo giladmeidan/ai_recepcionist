@@ -36,7 +36,7 @@ from tests.integration.test_brain import scope
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_snapshots import fill, set_price
-from tests.support.publishable import publish_draft
+from tests.support.publishable import READER, publish_draft, run_on_draft
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["built", "throwaway"]
@@ -83,7 +83,7 @@ async def test_a_draft_is_stored_once_and_a_second_simulation_of_it_reuses_the_r
     )
     assert rows(throwaway, business) == ["draft"]
     async with scope(sessions, owner) as session:
-        view = await publish_view(session, business)
+        view = await publish_view(session, business, READER)
     assert first.content_hash == view.draft_hash
     # A changed Brain is another draft; the first is kept for its runs.
     set_price(throwaway, business, "190")
@@ -109,13 +109,14 @@ async def test_a_draft_is_in_no_history_picker_list_playground_or_version_number
     set_price(throwaway, business, "190")
     async with scope(sessions, owner) as session:
         draft = await store_draft(session, business)
-    assert rows(throwaway, business) == ["1", "draft"]
+    # Version 1 was simulated before it was published: its draft row stays beside it.
+    assert rows(throwaway, business) == ["1", "draft", "draft"]
     async with scope(sessions, owner) as session:
         listed = await list_snapshots(session, business)
         picker = await list_versions(session, business)
         live = await get_live_summary(session, business)
         live_full = await get_live_snapshot(session, business)
-        view = await publish_view(session, business)
+        view = await publish_view(session, business, READER)
     assert [s.version for s in listed] == [1]
     assert [v.version for v in picker.versions] == [1] and not picker.truncated
     assert live.live is not None and live.live.version == 1
@@ -132,15 +133,16 @@ async def test_a_draft_is_in_no_history_picker_list_playground_or_version_number
             await rollback(session, business, 2)
         assert refused.value.status_code == 404
     # The next publish is version 2 and a NEW row: the draft is never promoted.
+    await run_on_draft(sessions, throwaway.database, business)
     async with scope(sessions, owner) as session:
-        v2 = (await publish(session, business, draft.content_hash)).snapshot
+        v2 = (await publish(session, business, draft.content_hash, READER)).snapshot
     assert v2.version == 2 and v2.id != draft.snapshot_id and v2.is_live
-    assert rows(throwaway, business) == ["1", "2", "draft"]
+    assert rows(throwaway, business) == ["1", "2", "draft", "draft"]
     # Once published, the same draft is the published row: no second draft appears.
     async with scope(sessions, owner) as session:
         reused = await store_draft(session, business)
     assert (reused.snapshot_id, reused.version, reused.created) == (v2.id, 2, False)
-    assert rows(throwaway, business) == ["1", "2", "draft"]
+    assert rows(throwaway, business) == ["1", "2", "draft", "draft"]
     # The pointer is still on v2; the database refuses a pointer at the draft.
     assert throwaway.sqlstates(
         {

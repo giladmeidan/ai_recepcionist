@@ -35,10 +35,16 @@ from aibos_api.modules.snapshots.gates import (
     GATES,
     HANDOFF_OFF,
     NO_HANDOFF_RULE,
+    SIMULATION_BELOW_MARK,
+    SIMULATION_MISSING,
+    SIMULATION_RUNNING,
+    SIMULATION_SAFETY_FAILED,
+    SIMULATION_STALE,
     CalendarStatus,
     GateId,
     GateInputs,
     GateResult,
+    SimulationStanding,
     evaluate,
     failed,
 )
@@ -50,6 +56,12 @@ BUSINESS = uuid.UUID("00000000-0000-4000-8000-000000000001")
 CATALOG = salon_catalog()
 FACTS = BusinessFacts(
     name="Salon", category=Category.HAIR_SALON, time_zone="Asia/Jerusalem"
+)
+
+
+# What the runs say about a draft whose latest finished run passed every scenario.
+PASSED = SimulationStanding(
+    any_run=True, on_draft=True, finished=True, passed=10, total=10
 )
 
 
@@ -92,6 +104,7 @@ def gates_of(
     waiting: tuple[OpenSuggestion, ...] = (),
     conflicts: tuple[Conflict, ...] = (),
     calendar: CalendarStatus | None = None,
+    simulation: SimulationStanding = PASSED,
 ) -> dict[GateId, GateResult]:
     compiled = compile_document(FACTS, brain)
     found = coverage(brain, nones, waiting, CATALOG)
@@ -102,6 +115,7 @@ def gates_of(
             found,
             conflicts,
             CATALOG,
+            simulation,
             calendar=calendar,
         )
     )
@@ -361,3 +375,85 @@ def test_a_policy_disagreement_is_about_its_topic() -> None:
         "cancellation",
         frozenset({"statement"}),
     )
+
+
+def simulation_gate(**standing: Any) -> GateResult:
+    return gates_of(complete(), simulation=SimulationStanding(**standing))[
+        GateId.SIMULATION
+    ]
+
+
+def test_the_simulation_gate_names_what_is_missing() -> None:
+    cases: dict[str, tuple[dict[str, Any], list[str]]] = {
+        "never run": ({}, [SIMULATION_MISSING]),
+        # Runs exist, none on this draft: the draft changed since.
+        "run on another draft": ({"any_run": True}, [SIMULATION_STALE]),
+        # A run on this draft that never finished (stalled) is no run.
+        "only a stalled run": (
+            {"any_run": True, "on_draft": True},
+            [SIMULATION_MISSING],
+        ),
+        "still running": (
+            {"any_run": True, "on_draft": True, "running": True},
+            [SIMULATION_RUNNING],
+        ),
+        # A newer run that is going blocks, whatever an older one said.
+        "running over an older pass": (
+            {
+                "any_run": True,
+                "on_draft": True,
+                "running": True,
+                "finished": True,
+                "passed": 10,
+                "total": 10,
+            },
+            [SIMULATION_RUNNING],
+        ),
+    }
+    for name, (standing, items) in cases.items():
+        found = simulation_gate(**standing)
+        assert (found.passed, found.items) == (False, items), name
+
+
+def test_the_simulation_mark_is_ninety_percent_of_the_scenarios() -> None:
+    def gate(passed: int, total: int) -> GateResult:
+        return simulation_gate(
+            any_run=True, on_draft=True, finished=True, passed=passed, total=total
+        )
+
+    assert gate(9, 10).passed and gate(10, 10).passed and gate(18, 20).passed
+    below = gate(8, 9)  # 88.9%
+    assert (below.passed, below.items) == (False, [f"{SIMULATION_BELOW_MARK}:8/9"])
+    assert gate(89, 100).items == [f"{SIMULATION_BELOW_MARK}:89/100"]
+    assert gate(0, 0).items == [f"{SIMULATION_BELOW_MARK}:0/0"]  # nothing played
+
+
+def test_a_failed_safety_check_fails_the_gate_even_at_the_mark() -> None:
+    found = simulation_gate(
+        any_run=True,
+        on_draft=True,
+        finished=True,
+        passed=9,
+        total=10,
+        safety_failed=("service.abc", "booking_busy"),
+    )
+    assert (found.passed, found.items) == (
+        False,
+        [
+            f"{SIMULATION_SAFETY_FAILED}:service.abc",
+            f"{SIMULATION_SAFETY_FAILED}:booking_busy",
+        ],
+    )
+    # Below the mark and unsafe: both are said.
+    both = simulation_gate(
+        any_run=True,
+        on_draft=True,
+        finished=True,
+        passed=5,
+        total=10,
+        safety_failed=("unknown",),
+    )
+    assert both.items == [
+        f"{SIMULATION_BELOW_MARK}:5/10",
+        f"{SIMULATION_SAFETY_FAILED}:unknown",
+    ]

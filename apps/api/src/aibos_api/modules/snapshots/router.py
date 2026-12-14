@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.snapshots import service
+from aibos_api.modules.snapshots.gates import SimulationReader
 from aibos_api.modules.snapshots.service import (
     LiveSnapshot,
     PublishRequest,
@@ -19,6 +20,13 @@ from aibos_api.modules.snapshots.service import (
 )
 
 router = APIRouter(prefix="/v1/businesses/{business_id}/snapshots", tags=["snapshots"])
+
+
+def _simulation(request: Request) -> SimulationReader:
+    """What the runs say, wired by `app.py` (T306 D7): `snapshots` never imports the
+    module that implements it."""
+    reader: SimulationReader = request.app.state.simulation_reader
+    return reader
 
 
 @router.get("", responses=BUSINESS_RESPONSES)
@@ -38,12 +46,14 @@ async def get_live_snapshot(business_id: UUID, session: UserSessionDep) -> LiveS
 
 
 @router.get("/publish", responses=BUSINESS_RESPONSES)
-async def get_publish_view(business_id: UUID, session: UserSessionDep) -> PublishView:
+async def get_publish_view(
+    business_id: UUID, request: Request, session: UserSessionDep
+) -> PublishView:
     """What the owner sees before publishing: the draft's hash, each release gate as the
     server computes it, what changes from the live version (null before the first
     publish) and the history. Any member. The draft is the compiled Brain and is not
     stored; publish takes this hash."""
-    return await service.publish_view(session, business_id)
+    return await service.publish_view(session, business_id, _simulation(request))
 
 
 @router.post(
@@ -61,11 +71,13 @@ async def get_publish_view(business_id: UUID, session: UserSessionDep) -> Publis
     },
 )
 async def publish_snapshot(
-    business_id: UUID, body: PublishRequest, session: UserSessionDep
+    business_id: UUID, body: PublishRequest, request: Request, session: UserSessionDep
 ) -> PublishResult:
     """Publish the draft the owner approved (`approved_hash`). `created` is false when
     nothing changed since the live version. Owner only."""
-    return await service.publish(session, business_id, body.approved_hash)
+    return await service.publish(
+        session, business_id, body.approved_hash, _simulation(request)
+    )
 
 
 @router.post("/rollback", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})

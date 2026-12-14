@@ -8,7 +8,7 @@ suite's. Here: what a caller of each route gets, and what is in the tables after
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any
 
 import httpx
@@ -34,7 +34,12 @@ from tests.integration.test_businesses import (
     throwaway,
 )
 from tests.integration.test_snapshots import fill, state, wait_for_a_waiter
-from tests.support.publishable import NOT_THE_DRAFT, publish_over_http
+from tests.support.publishable import (
+    NOT_THE_DRAFT,
+    Outcome,
+    publish_over_http,
+    run_on_draft_of,
+)
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["sessions", "throwaway"]
@@ -89,6 +94,15 @@ class Salon:
         )
         assert ok is None or response.status_code == ok, response.text
         return response
+
+    async def simulate(
+        self, outcomes: Sequence[Outcome] | None = None, **options: bool
+    ) -> uuid.UUID:
+        """A finished run of the draft as it is now (T306 D7): what the publish gate
+        asks of the owner. `outcomes` and `options` as `run_on_draft`."""
+        return await run_on_draft_of(
+            self.target.settings, self.target.database, self.id, outcomes, **options
+        )
 
     async def brain(self) -> Json:
         body: Json = (await self.call("GET", "/brain", ok=200)).json()
@@ -715,7 +729,9 @@ async def test_publish_makes_a_version_only_when_something_changed(
     for edit in (False, False, True):
         if edit:
             await salon.call("POST", "/brain/services", NEW_SERVICE, ok=201)
-        result = (await publish_over_http(salon.call, ok=200)).json()
+        result = (
+            await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
+        ).json()
         seen.append((result["created"], result["snapshot"]["version"]))
         now = (await salon.call("GET", "/snapshots/live", ok=200)).json()
         assert now == {"live": result["snapshot"]}
@@ -733,9 +749,9 @@ async def test_the_version_list_is_newest_first_with_the_live_one_and_nothing_el
         "truncated": False,
     }
     fill(salon.target, salon.id)
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     await salon.call("POST", "/brain/services", NEW_SERVICE, ok=201)
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     audited = salon.events()
     listed = await salon.call("GET", "/snapshots", ok=200)
     body = listed.json()
@@ -766,8 +782,10 @@ async def test_a_refused_publish_gives_every_failed_gate_and_writes_nothing(
     )
     found = gates(nothing)
     assert found["document"] == ["document", "no_services", "no_weekly_hours"]
-    # The handoff gate passes on T301's default rules, an empty Brain included.
-    assert set(found) == {"document", "critical_facts"}
+    # The handoff gate passes on T301's default rules, an empty Brain included. An empty
+    # Brain cannot be simulated, so the simulation gate fails with the rest.
+    assert set(found) == {"document", "critical_facts", "simulation"}
+    assert found["simulation"] == ["simulation", "simulation_missing"]
     fill(salon.target, salon.id)
     salon.add_rows("services", "name, description", "'S' || g, repeat('x', 1000)", 70)
     view = (await salon.call("GET", "/snapshots/publish", ok=200)).json()

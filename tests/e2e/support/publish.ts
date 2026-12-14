@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { callApi } from "./api";
 
@@ -83,8 +85,24 @@ export async function completeCriticalFacts(page: Page, businessId: string): Pro
   }
 }
 
-// What the owner does on the screen, without it: the draft's hash from the view, then the publish with that hash.
+// A finished, passing simulation of the draft as it is now (T306 D7): the publish gate "mandatory scenarios" asks for
+// one on the very draft that is published, so a spec calls this after its last edit and before it publishes, by this
+// helper or by clicking the screen's button. `simulate_draft.py` stores the draft and writes the run and its results
+// the way the integration tests do; the screen and the real worker's run are tested on their own.
+export function simulateDraft(businessId: string): void {
+  if (!/^[0-9a-f-]{36}$/.test(businessId)) throw new Error("not a business id");
+  const command = ["run", "--locked", "--all-packages", "python"];
+  execFileSync("uv", [...command, "tests/e2e/support/simulate_draft.py", businessId], {
+    cwd: path.resolve(__dirname, "../../.."),
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+}
+
+// What the owner does on the screen, without it: a simulation of the draft, the draft's hash from the view, then the
+// publish with that hash.
 export async function publishDraft(page: Page, businessId: string): Promise<void> {
+  simulateDraft(businessId);
   const base = `/v1/businesses/${businessId}/snapshots`;
   const view = await callApi<{ draft_hash: string }>(page, "GET", `${base}/publish`);
   await callApi(page, "POST", base, { approved_hash: view.draft_hash });

@@ -523,6 +523,29 @@
           "calendar_needs_reconnect": "קביעת תורים מופעלת, אבל צריך לחבר מחדש את יומן Google."
         }
       },
+      "simulation": {
+        "title": "תרחישי החובה עברו (לפחות 90%)",
+        "hint": "המזכירה עוד לא נבדקה על הטיוטה הזאת:",
+        "toSimulation": "לסימולציה",
+        "items": {
+          "simulation_missing": "עוד לא הורצה סימולציה על הטיוטה הזאת.",
+          "simulation_stale": "הטיוטה השתנתה מאז הסימולציה האחרונה. צריך להריץ אותה שוב.",
+          "simulation_running": "הסימולציה עוד רצה. אפשר לפרסם כשהיא מסתיימת.",
+          "simulation_below_mark": "עברו {passed} מתוך {total} תרחישים. צריך לפחות 90%.",
+          "simulation_safety_failed": "תרחיש נכשל בבדיקת בטיחות: {scenario}"
+        },
+        "scenarios": {
+          "service": "שאלת מחיר",
+          "policy": "מדיניות",
+          "handoff": "העברה לאדם",
+          "unknown": "שאלה שאין עליה מידע",
+          "out_of_policy": "בקשה מחוץ למדיניות",
+          "booking_off": "בקשה לקבוע תור כשקביעת תורים כבויה",
+          "language_switch": "לקוח עובר לאנגלית",
+          "booking_free": "קביעת תור",
+          "booking_busy": "קביעת תור כשאין זמינות"
+        }
+      },
       "more": "{count, plural, one {ועוד פרט אחד} other {ועוד # פרטים}}"
     },
     "changes": {

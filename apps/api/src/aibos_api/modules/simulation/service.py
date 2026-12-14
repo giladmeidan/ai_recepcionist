@@ -49,6 +49,7 @@ from aibos_api.modules.simulation.scenarios import (
     generate,
 )
 from aibos_api.modules.simulation.whatsapp import WhatsappMessage, render_transcript
+from aibos_api.modules.snapshots.gates import SimulationStanding
 from aibos_api.modules.snapshots.service import (
     DraftNotReady,
     get_draft,
@@ -62,6 +63,7 @@ __all__ = [
     "CheckView",
     "RunDetail",
     "RunSummary",
+    "RunsReader",
     "ScenarioDetail",
     "ScenarioInfo",
     "SimulationOverview",
@@ -233,6 +235,7 @@ async def _runs(
     *,
     run_id: uuid.UUID | None = None,
     content_hash: str | None = None,
+    finished_only: bool = False,
     limit: int = 1,
 ) -> list[Any]:
     """Runs of the business, newest first, with their counters and derived state."""
@@ -244,6 +247,8 @@ async def _runs(
     if content_hash is not None:
         sql += " and s.content_hash = :hash"
         params["hash"] = content_hash
+    if finished_only:
+        sql += " and x.finished >= r.scenario_count"
     sql += " order by r.created_at desc, r.id limit :limit"
     params["limit"] = limit
     return list((await session.execute(text(sql), params)).all())
@@ -411,6 +416,51 @@ async def get_scenario(
 
 def _not_found() -> AppError:
     return AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
+
+
+class RunsReader:
+    """What the publish gate asks of the runs (`snapshots.gates.SimulationReader`),
+    read in the caller's session, so Row-Level Security applies and any member reads.
+    Runs on a snapshot row of the draft's hash count, a published row's included (a
+    version that was published is also a draft of its hash); a stalled run is never
+    finished and so never passes (D7)."""
+
+    async def read(
+        self, session: AsyncSession, business_id: uuid.UUID, content_hash: str
+    ) -> SimulationStanding:
+        any_run = bool(await _runs(session, business_id, limit=1))
+        newest = await _runs(session, business_id, content_hash=content_hash)
+        latest = await _runs(
+            session, business_id, content_hash=content_hash, finished_only=True
+        )
+        running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
+        if not latest:
+            return SimulationStanding(
+                any_run=any_run, on_draft=bool(newest), running=running
+            )
+        run = latest[0]
+        unsafe = (
+            await session.execute(
+                text(
+                    "select scenario_key from public.simulation_results y "
+                    "where y.business_id = :b and y.run_id = :r and exists "
+                    "(select 1 from jsonb_array_elements(y.checks) c "
+                    "where (c ->> 'safety')::boolean "
+                    "and not (c ->> 'passed')::boolean) "
+                    "order by y.ordinal"
+                ),
+                {"b": business_id, "r": run.id},
+            )
+        ).scalars()
+        return SimulationStanding(
+            any_run=any_run,
+            on_draft=True,
+            running=running,
+            finished=True,
+            passed=run.passed,
+            total=run.scenario_count,
+            safety_failed=tuple(unsafe),
+        )
 
 
 async def start_run(

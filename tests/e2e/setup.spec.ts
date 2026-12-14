@@ -4,7 +4,7 @@ import { callApi } from "./support/api";
 import { expectHebrewRtl, randomPassword, signIn, signUp } from "./support/auth";
 import { en, he, msg, type Locale } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
-import { setHandoff } from "./support/publish";
+import { setHandoff, simulateDraft } from "./support/publish";
 import { shot } from "./support/shots";
 
 // T203 step 4, the setup screen and the publish warning, in a real browser. The API behind it has a scripted
@@ -591,6 +591,7 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish gates", a
 
   // Every gate passed: ticking the box lets it publish.
   await setHandoff(page, id, true);
+  simulateDraft(id);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/businesses/${id}/publish`);
   await expectHebrewRtl(page);

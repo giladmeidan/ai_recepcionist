@@ -58,9 +58,14 @@ const gate = (id: string, over: object = {}) => ({
   apart: [],
   ...over,
 });
-const PASSED = ["document", "critical_facts", "critical_conflicts", "handoff", "calendar"].map(
-  (id) => gate(id),
-);
+const PASSED = [
+  "document",
+  "critical_facts",
+  "critical_conflicts",
+  "handoff",
+  "calendar",
+  "simulation",
+].map((id) => gate(id));
 const entry = (version: number, over: object = {}) => ({
   version,
   is_live: false,
@@ -162,9 +167,9 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(m.Publish.liveVersion.replace("{version}", "2")));
     expect(out).toContain(esc(m.Publish.draftNext.replace("{version}", "3")));
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "5").replace("{total}", "5")),
+      esc(m.Publish.gates.summary.replace("{passed}", "6").replace("{total}", "6")),
     );
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(5);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(6);
     // The four rows, by what happened to them, with the codes in words.
     expect([...out.matchAll(/<tr data-kind="(\w+)"/g)].map((row) => row[1])).toEqual([
       "changed",
@@ -399,12 +404,16 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
         gate("critical_conflicts", { passed: false, items: ["services.prices"] }),
         gate("handoff", { passed: false, items: ["handoff_off", "no_handoff_rule"] }),
         gate("calendar", { passed: false, items: ["calendar_needs_reconnect"] }),
+        gate("simulation", {
+          passed: false,
+          items: ["simulation_below_mark:7/9", "simulation_safety_failed:service.abc"],
+        }),
       ],
     });
     const out = await draw(locale);
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(5);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(6);
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "5")),
+      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "6")),
     );
     for (const text of [
       m.Publish.gates.document.no_services,
@@ -416,6 +425,15 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       m.Publish.gates.handoff.items.no_handoff_rule,
       m.Publish.gates.calendar.title,
       m.Publish.gates.calendar.items.calendar_needs_reconnect,
+      m.Publish.gates.simulation.title,
+      m.Publish.gates.simulation.items.simulation_below_mark
+        .replace("{passed}", "7")
+        .replace("{total}", "9"),
+      m.Publish.gates.simulation.items.simulation_safety_failed.replace(
+        "{scenario}",
+        m.Publish.gates.simulation.scenarios.service,
+      ),
+      m.Publish.gates.simulation.toSimulation,
       // Said to be none: passes, and is listed apart.
       m.Publish.gates.apartTitle,
       m.Catalog.policies.deposit.label,
@@ -432,11 +450,39 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       `${prefix}/businesses/${ID}/details`,
       `${prefix}/businesses/${ID}/receptionist#receptionist-permissions`,
       `${prefix}/businesses/${ID}/integrations`,
+      `${prefix}/businesses/${ID}/simulation`,
     ]) {
       expect(links).toContain(target);
     }
     expect(out).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
     expect(button(out)).toContain("disabled");
+  });
+
+  it.each([
+    ["simulation_missing", m.Publish.gates.simulation.items.simulation_missing],
+    ["simulation_stale", m.Publish.gates.simulation.items.simulation_stale],
+    ["simulation_running", m.Publish.gates.simulation.items.simulation_running],
+  ])("the simulation gate says %s in words and links to the simulation", async (item, words) => {
+    shows({ gates: [gate("simulation", { passed: false, items: [item] })] });
+    const out = await draw(locale);
+    expect(out).toContain(esc(words));
+    expect(out).toContain(esc(m.Publish.gates.simulation.hint));
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/simulation"`);
+    expect(out).not.toContain(item);
+  });
+
+  it("a simulation item it does not know, or with a malformed number, is never shown raw", async () => {
+    shows({
+      gates: [
+        gate("simulation", {
+          passed: false,
+          items: ["simulation_below_mark:x/y", "simulation_safety_failed:zz.new", "simulation_zz"],
+        }),
+      ],
+    });
+    const out = await draw(locale);
+    expect(out.match(new RegExp(esc(m.Publish.gates.unknownItem), "g"))).toHaveLength(3);
+    expect(out).not.toContain("simulation_zz");
   });
 
   it("a code it does not know is named as an item it does not know, never shown raw", async () => {

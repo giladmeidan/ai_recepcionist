@@ -366,7 +366,7 @@ async def test_an_undo_after_a_publish_leaves_the_live_version_as_it_is(
     complete_critical_facts(salon.target, salon.id)
     location = {"city": "אילת", "phone": "04-1"}  # a save replaces the whole row
     await salon.call("PUT", "/brain/location", location, ok=200)
-    await publish_over_http(salon.call, ok=200)
+    await publish_over_http(salon.call, simulated=salon.simulate, ok=200)
     before = state(salon.target, salon.id)
     await undo(salon, newest_change(salon), ok=204)
     assert (await salon.brain())["location"]["city"] == "חיפה"

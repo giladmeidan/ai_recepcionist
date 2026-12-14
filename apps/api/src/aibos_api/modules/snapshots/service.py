@@ -77,6 +77,8 @@ from aibos_api.modules.snapshots.gates import (
     GateId,
     GateInputs,
     GateResult,
+    SimulationReader,
+    SimulationStanding,
     evaluate,
     failed,
 )
@@ -537,9 +539,15 @@ class _Draft:
     gates: list[GateResult]
 
 
-async def _draft(session: AsyncSession, business_id: uuid.UUID) -> _Draft:
+async def _draft(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    simulation: SimulationReader | None,
+) -> _Draft:
     """The compiled Brain and every gate over it, from what the database says now. The
-    view and the publish both call this, so they cannot differ."""
+    view and the publish both call this, so they cannot differ. `simulation` says what
+    the runs on this draft found (T306 D7). None is for `store_draft` alone, which looks
+    at the `document` gate only: the `simulation` gate is then not meaningful."""
     view = await get_business(session, business_id)
     brain = await read_brain(session, business_id)
     compiled = compile_document(
@@ -559,6 +567,11 @@ async def _draft(session: AsyncSession, business_id: uuid.UUID) -> _Draft:
             coverage=found,
             conflicts=waiting.conflicts,
             catalog=catalog,
+            simulation=(
+                SimulationStanding()
+                if simulation is None
+                else await simulation.read(session, business_id, compiled.content_hash)
+            ),
             calendar=await connection_status(session, business_id),
         )
     )
@@ -592,13 +605,15 @@ async def _history(
     return kept, len(kept) < len(entries), max((e.version for e in entries), default=0)
 
 
-async def publish_view(session: AsyncSession, business_id: uuid.UUID) -> PublishView:
+async def publish_view(
+    session: AsyncSession, business_id: uuid.UUID, simulation: SimulationReader
+) -> PublishView:
     """What the owner is shown before publishing: the draft's hash, each gate, what
     changes from the live version, and the history. Any member (a stranger gets
     `not_found`); nothing is written and no lock is taken, so the answer is the draft at
     the moment of the read, which `publish` checks again."""
     await require_role(session, business_id, READERS)
-    draft = await _draft(session, business_id)
+    draft = await _draft(session, business_id, simulation)
     live = await _full(session, business_id, "a.snapshot_id is not null")
     history, truncated, newest = await _history(session, business_id)
     return PublishView(
@@ -623,23 +638,62 @@ async def publish_view(session: AsyncSession, business_id: uuid.UUID) -> Publish
 
 
 async def publish(
-    session: AsyncSession, business_id: uuid.UUID, approved_hash: str
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    approved_hash: str,
+    simulation: SimulationReader,
 ) -> PublishResult:
     """Compile the Brain and, unless it equals the live version, store it as the next
     version, make it live and write `snapshot.published`.
 
     Owner only. `approved_hash` is the draft the owner was shown: compiled again under
     the lock, another hash is `PublishRefused` (`draft_changed`), and so is any gate
-    that does not pass now (one detail per gate); nothing is written either way. The
+    that does not pass now (one detail per gate), the `simulation` gate included: it
+    reads the runs after the lock (`simulation`, T306 D7), so a run that finished below
+    the mark since the view refuses the publish. Nothing is written either way. The
     document that equals the live one is not published again: `created` is False and
     nothing is written."""
+    return await _publish(session, business_id, approved_hash, simulation)
+
+
+class LocalToolRefused(RuntimeError):
+    """`publish_from_local_tool` was called where it must not be: `APP_ENV` is not
+    `local`. Nothing was written."""
+
+
+async def publish_from_local_tool(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    approved_hash: str,
+    *,
+    app_env: str,
+) -> PublishResult:
+    """`publish` for the local demo and eval scripts only (T306 Q1): every gate but the
+    `simulation` one, which a script cannot pass without a model run. It refuses unless
+    `app_env` is `local`, has no route, and the audit event says
+    `simulation: skipped_local_tool`. Never called from the API."""
+    if app_env != "local":
+        raise LocalToolRefused("The simulation gate is skipped on a local stack only.")
+    return await _publish(session, business_id, approved_hash, None)
+
+
+async def _publish(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    approved_hash: str,
+    simulation: SimulationReader | None,
+) -> PublishResult:
+    """`publish`, or (`simulation` None) the local tool's publish without that gate."""
     await require_role(session, business_id, PUBLISHERS)
     await take_publish_lock(session, business_id)
-    draft = await _draft(session, business_id)
+    draft = await _draft(session, business_id, simulation)
     compiled = draft.compiled
     if compiled.content_hash != approved_hash:
         raise PublishRefused.draft_changed()
-    if blocked := failed(draft.gates):
+    skipped = simulation is None
+    if blocked := [
+        g for g in failed(draft.gates) if not (skipped and g.id is GateId.SIMULATION)
+    ]:
         raise PublishRefused.gates(blocked)
     live = await _summary(session, business_id, "a.snapshot_id is not null")
     if live is not None and live.content_hash == compiled.content_hash:
@@ -675,6 +729,7 @@ async def publish(
                 "previous_version": None if live is None else live.version,
                 "schema_version": SCHEMA_VERSION,
                 "size_chars": compiled.size_chars,
+                **({"simulation": "skipped_local_tool"} if skipped else {}),
             },
         )
     created = await _summary(session, business_id, "s.id = :id", id=snapshot_id)
@@ -712,7 +767,7 @@ async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDr
     that store the same hash at once end with one row (the partial unique index; the
     loser reads the winner's). Writes no audit event: the run that pins it does."""
     await require_role(session, business_id, DRAFT_WRITERS)
-    draft = await _draft(session, business_id)
+    draft = await _draft(session, business_id, None)
     blocked = next(
         (g for g in draft.gates if g.id is GateId.DOCUMENT and not g.passed), None
     )

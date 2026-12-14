@@ -90,7 +90,7 @@ from tests.integration.test_businesses import (
     state,
 )
 from tests.support.migration_window import t207_applied
-from tests.support.publishable import complete_critical_facts
+from tests.support.publishable import complete_critical_facts, run_on_draft_of
 from tests.support.throwaway_db import psql, run_psql
 
 pytestmark = pytest.mark.anyio
@@ -1246,12 +1246,17 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T307: the publish view (any member), the publish of the draft she saw and the
     # restore of an earlier version (owner only). A has v1 live first, so the restore of
     # version 1 is a call that works for her.
-    f"GET {BUSINESS}/snapshots/publish": RouteCase(),
-    f"POST {BUSINESS}/snapshots": RouteCase(200, {"approved_hash": DRAFT_HASH}),
+    # T306: the view and the publish read the simulation's runs (the gate), so they need
+    # its tables; A's publish needs a finished passing run of her draft first.
+    f"GET {BUSINESS}/snapshots/publish": RouteCase(tables=SIMULATION),
+    f"POST {BUSINESS}/snapshots": RouteCase(
+        200, {"approved_hash": DRAFT_HASH}, tables=SIMULATION
+    ),
     f"POST {BUSINESS}/snapshots/rollback": RouteCase(
         200,
         {"version": 1},
         first=("POST", "/snapshots", {"approved_hash": DRAFT_HASH}),
+        tables=SIMULATION,
     ),
     # T105: the receptionist's chat. `{conversation_id}` names a row of `conversations`;
     # the message route is also attacked with A's real `message_key`.
@@ -1693,6 +1698,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         verb, where, body = case.first
         url = f"/v1/businesses/{business_a}{where}"
         if body == {"approved_hash": DRAFT_HASH}:
+            await simulate(target, business_a)
             body = {"approved_hash": await draft_hash(http, user_a, business_a)}
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
@@ -1738,7 +1744,10 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     def everything_of_a() -> list[str]:
         return everything_of(target, registry_names, business_a)
 
-    a_hash = await draft_hash(http, user_a, business_a)
+    a_hash = ""
+    if case.body == {"approved_hash": DRAFT_HASH}:
+        await simulate(target, business_a)
+        a_hash = await draft_hash(http, user_a, business_a)
 
     async def call(
         who: AuthUser, business: uuid.UUID, entry: uuid.UUID
@@ -1941,6 +1950,11 @@ class Chat(NamedTuple):
     key: uuid.UUID
 
 
+async def simulate(target: Target, business: uuid.UUID) -> None:
+    """A finished run of the draft that passed: what the publish gate asks (T306 D7)."""
+    await run_on_draft_of(target.settings, target.database, business)
+
+
 async def draft_hash(
     http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
 ) -> str:
@@ -1952,8 +1966,9 @@ async def draft_hash(
 
 
 async def publish(
-    http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
+    target: Target, http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
 ) -> None:
+    await simulate(target, business)
     done = await http.post(
         f"/v1/businesses/{business}/snapshots",
         json={"approved_hash": await draft_hash(http, owner, business)},
@@ -2015,15 +2030,15 @@ async def test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one(
 ) -> None:
     """B names A's business, or B's own business with A's chat: the answer is the one a
     random business or chat gets. A's chat is real, so a leak would show."""
-    tables_or_skip(target, registry_names)
+    tables_or_skip(target, registry_names, (*CHAT_TABLES, *SIMULATION))
     http = http_with_model
     method, path = route.split(" ", 1)
     case = ROUTE_CASES[route]
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
-    await publish(http, user_a, business_a)
-    await publish(http, user_b, business_b)
+    await publish(target, http, user_a, business_a)
+    await publish(target, http, user_b, business_b)
     chat_a = await real_chat(http, scripted, user_a, business_a)
     assert len(scripted.requests) == 1
 
@@ -2067,13 +2082,13 @@ async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random
     """A message key is only unique inside its chat: B using the key A really sent gets,
     in B's own chat, what a fresh key gets (a normal turn), writes nothing of A's, and
     cannot learn that the key exists."""
-    tables_or_skip(target, registry_names)
+    tables_or_skip(target, registry_names, (*CHAT_TABLES, *SIMULATION))
     http = http_with_model
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
-    await publish(http, user_a, business_a)
-    await publish(http, user_b, business_b)
+    await publish(target, http, user_a, business_a)
+    await publish(target, http, user_b, business_b)
     chat_a = await real_chat(http, scripted, user_a, business_a)
     mine = await start_chat(http, user_b, business_b)
     other = await start_chat(http, user_b, business_b)

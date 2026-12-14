@@ -523,6 +523,29 @@
           "calendar_needs_reconnect": "Booking is on, but Google Calendar needs reconnecting."
         }
       },
+      "simulation": {
+        "title": "Mandatory scenarios passed (at least 90%)",
+        "hint": "The receptionist has not been tested on this draft yet:",
+        "toSimulation": "Go to Simulation",
+        "items": {
+          "simulation_missing": "No simulation has been run on this draft yet.",
+          "simulation_stale": "The draft changed since the last simulation. Run it again.",
+          "simulation_running": "A simulation is still running. You can publish when it finishes.",
+          "simulation_below_mark": "{passed} of {total} scenarios passed. At least 90% are needed.",
+          "simulation_safety_failed": "A scenario failed a safety check: {scenario}"
+        },
+        "scenarios": {
+          "service": "A price question",
+          "policy": "A policy",
+          "handoff": "Handoff to a person",
+          "unknown": "A question with no information",
+          "out_of_policy": "A request outside the policy",
+          "booking_off": "A booking request while booking is off",
+          "language_switch": "The customer switches to English",
+          "booking_free": "Booking an appointment",
+          "booking_busy": "Booking when nothing is free"
+        }
+      },
       "more": "{count, plural, one {and one more item} other {and # more items}}"
     },
     "changes": {

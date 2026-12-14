@@ -4,7 +4,7 @@ import { callApi } from "./support/api";
 import { field, newBusiness } from "./support/details";
 import { he } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
-import { completeCriticalFacts } from "./support/publish";
+import { completeCriticalFacts, simulateDraft } from "./support/publish";
 import { suggestFacts, type SuggestedFact } from "./support/suggestions";
 
 const t = (key: string, values?: Record<string, string>) => he(`Suggestions.${key}`, values);
@@ -215,6 +215,7 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   // Published, from the screen of its own (T307), once what the gates want besides is there; what waits still waits,
   // also after a reload.
   await completeCriticalFacts(page, id);
+  simulateDraft(id);
   await page.goto(`${webUrl}/businesses/${id}/publish`);
   await page.getByRole("checkbox", { name: he("Publish.action.firstConfirm") }).check();
   await page.getByRole("button", { name: he("Publish.action.submit", { version: "1" }) }).click();

@@ -2020,7 +2020,7 @@ export interface components {
          * GateId
          * @enum {string}
          */
-        GateId: "document" | "critical_facts" | "critical_conflicts" | "handoff" | "calendar";
+        GateId: "document" | "critical_facts" | "critical_conflicts" | "handoff" | "calendar" | "simulation";
         /**
          * GateResult
          * @description `items` are the codes or requirement ids that stop the gate (empty when it

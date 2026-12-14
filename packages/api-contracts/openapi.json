@@ -1693,7 +1693,8 @@
           "critical_facts",
           "critical_conflicts",
           "handoff",
-          "calendar"
+          "calendar",
+          "simulation"
         ],
         "title": "GateId",
         "type": "string"

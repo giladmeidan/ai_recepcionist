@@ -30,14 +30,26 @@ one check and one line of `GATES`.
   one: passed. Its item is `calendar_needs_reconnect`. The connection is live state,
   not the draft's: the service reads it with the rest (`integrations.connections`). A
   rollback is never gated.
+- `simulation` (T306 D7, owner Q3): the scenarios the owner ran on this very draft
+  passed. What the runs say is read through a `SimulationReader` (a Protocol defined
+  here and implemented by the `simulation` module, so `snapshots` never imports it) and
+  carried in `GateInputs.simulation`: the latest finished run on a snapshot row of the
+  draft's hash must have at least 90% of its scenarios passed AND no failed safety
+  check. Items: `simulation_missing` (no finished run on this draft and none running;
+  a stalled run is no run), `simulation_stale` (runs exist, none on this draft),
+  `simulation_running` (the newest run on this draft has not finished),
+  `simulation_below_mark:<passed>/<total>` and `simulation_safety_failed:<scenario key>`
+  (one for each scenario; keys are codes). A rollback is never gated.
 """
 
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.brain.catalog import (
     Catalog,
@@ -59,6 +71,13 @@ HANDOFF_REQUIREMENT = "preferences.handoff_rules"
 HANDOFF_OFF = "handoff_off"
 NO_HANDOFF_RULE = "no_handoff_rule"
 CALENDAR_NEEDS_RECONNECT = "calendar_needs_reconnect"
+SIMULATION_MISSING = "simulation_missing"
+SIMULATION_STALE = "simulation_stale"
+SIMULATION_RUNNING = "simulation_running"
+SIMULATION_BELOW_MARK = "simulation_below_mark"
+SIMULATION_SAFETY_FAILED = "simulation_safety_failed"
+# The share of a run's scenarios that must have passed (the product plan's 90%).
+SIMULATION_MARK = 0.90
 
 # The business's Google Calendar connection, as `GateInputs` carries it (None: none).
 type CalendarStatus = Literal["connected", "needs_reconnect"]
@@ -70,6 +89,7 @@ class GateId(StrEnum):
     CRITICAL_CONFLICTS = "critical_conflicts"
     HANDOFF = "handoff"
     CALENDAR = "calendar"
+    SIMULATION = "simulation"
 
 
 class GateResult(BaseModel):
@@ -85,12 +105,41 @@ class GateResult(BaseModel):
 
 
 @dataclass(frozen=True)
+class SimulationStanding:
+    """What the simulation's runs say about one draft hash, as the `simulation` gate
+    reads it. `any_run`: the business has a run on any snapshot row. `on_draft`: a run
+    is on a row of this hash. `running`: the newest run on this hash has not finished
+    and is not stalled. `finished`: a run on this hash has finished; the rest describe
+    the latest finished one: `passed` of `total` scenarios, and `safety_failed`, the
+    keys of those in which a safety check failed."""
+
+    any_run: bool = False
+    on_draft: bool = False
+    running: bool = False
+    finished: bool = False
+    passed: int = 0
+    total: int = 0
+    safety_failed: tuple[str, ...] = ()
+
+
+class SimulationReader(Protocol):
+    """Read what the runs say about a draft, in the caller's session (Row-Level
+    Security applies). Implemented by the `simulation` module; `snapshots` only knows
+    this shape."""
+
+    async def read(
+        self, session: AsyncSession, business_id: uuid.UUID, content_hash: str
+    ) -> SimulationStanding: ...
+
+
+@dataclass(frozen=True)
 class GateInputs:
     document: SnapshotDocument
     size_chars: int
     coverage: Coverage
     conflicts: Sequence[Conflict]
     catalog: Catalog
+    simulation: SimulationStanding
     calendar: CalendarStatus | None = None
 
 
@@ -209,6 +258,26 @@ def _calendar(inputs: GateInputs) -> GateResult:
     return GateResult(id=GateId.CALENDAR, passed=not items, items=items)
 
 
+def _simulation(inputs: GateInputs) -> GateResult:
+    standing = inputs.simulation
+    items: list[str] = []
+    if standing.running:
+        items.append(SIMULATION_RUNNING)
+    elif not standing.finished:
+        stale = standing.any_run and not standing.on_draft
+        items.append(SIMULATION_STALE if stale else SIMULATION_MISSING)
+    else:
+        # Integer arithmetic: 9 of 10 is the mark, 8 of 9 (0.888...) is not.
+        if standing.total <= 0 or standing.passed * 100 < standing.total * round(
+            SIMULATION_MARK * 100
+        ):
+            items.append(f"{SIMULATION_BELOW_MARK}:{standing.passed}/{standing.total}")
+        items.extend(
+            f"{SIMULATION_SAFETY_FAILED}:{key}" for key in standing.safety_failed
+        )
+    return GateResult(id=GateId.SIMULATION, passed=not items, items=items)
+
+
 # The order the screen lists them in.
 GATES: tuple[tuple[GateId, Callable[[GateInputs], GateResult]], ...] = (
     (GateId.DOCUMENT, _document),
@@ -216,6 +285,7 @@ GATES: tuple[tuple[GateId, Callable[[GateInputs], GateResult]], ...] = (
     (GateId.CRITICAL_CONFLICTS, _critical_conflicts),
     (GateId.HANDOFF, _handoff),
     (GateId.CALENDAR, _calendar),
+    (GateId.SIMULATION, _simulation),
 )
 
 

@@ -3,7 +3,12 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, buttonVariants, Card } from "@aibos/ui";
 import type { Gate, GateId } from "../api/snapshots";
-import { detailsPath, integrationsPath, receptionistPath } from "../business/sections";
+import {
+  detailsPath,
+  integrationsPath,
+  receptionistPath,
+  simulationPath,
+} from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { setupPath } from "../setup/paths";
 import { useCatalog } from "./setup-parts";
@@ -15,6 +20,27 @@ import { useCatalog } from "./setup-parts";
 const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
 const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
 const CALENDAR_CODES = ["calendar_needs_reconnect"] as const;
+// The simulation gate's items (T306 D7): a code, and after a colon what it is about (the passed/total of a run below
+// the mark; the key of a scenario in which a safety check failed). A scenario is named by what kind it is, which the key
+// starts with (`service.<id>`, `handoff.<condition>`, or the whole key for the others): no name of the draft is in it.
+const SIMULATION_CODES = [
+  "simulation_missing",
+  "simulation_stale",
+  "simulation_running",
+  "simulation_below_mark",
+  "simulation_safety_failed",
+] as const;
+const SCENARIO_KINDS = [
+  "service",
+  "policy",
+  "handoff",
+  "unknown",
+  "out_of_policy",
+  "booking_off",
+  "language_switch",
+  "booking_free",
+  "booking_busy",
+] as const;
 // Where each is put right on "הגדרות מזכירה" (T301's cards): the switch, or the rules.
 const HANDOFF_ANCHOR = {
   handoff_off: "receptionist-permissions",
@@ -58,6 +84,31 @@ function useItemNames(gate: GateId) {
       if (gate === "calendar") {
         const code = CALENDAR_CODES.find((known) => known === item);
         return code ? t(`calendar.items.${code}`) : t("unknownItem");
+      }
+      if (gate === "simulation") {
+        const colon = item.indexOf(":");
+        const code = SIMULATION_CODES.find(
+          (known) => known === (colon < 0 ? item : item.slice(0, colon)),
+        );
+        const about = colon < 0 ? "" : item.slice(colon + 1);
+        if (code === "simulation_below_mark") {
+          const counts = /^(\d+)\/(\d+)$/.exec(about);
+          return counts
+            ? t("simulation.items.simulation_below_mark", {
+                passed: Number(counts[1]),
+                total: Number(counts[2]),
+              })
+            : t("unknownItem");
+        }
+        if (code === "simulation_safety_failed") {
+          const kind = SCENARIO_KINDS.find((known) => known === about.split(".")[0]);
+          return kind
+            ? t("simulation.items.simulation_safety_failed", {
+                scenario: t(`simulation.scenarios.${kind}`),
+              })
+            : t("unknownItem");
+        }
+        return code && colon < 0 ? t(`simulation.items.${code}`) : t("unknownItem");
       }
       return catalog(item, "label") ?? t("unknownItem");
     });
@@ -118,6 +169,13 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
         fixes.push({
           label: t("calendar.toIntegrations"),
           href: href(integrationsPath(businessId)),
+        });
+        break;
+      // T306: the scenarios run on this draft; the screen of "סימולציה" runs and shows them.
+      case "simulation":
+        fixes.push({
+          label: t("simulation.toSimulation"),
+          href: href(simulationPath(businessId)),
         });
         break;
     }

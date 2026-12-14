@@ -192,6 +192,32 @@ async def raise_price(
         await demo_salon.publish_brain(sessions, user, business.id)
 
 
+async def test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """T306 Q1: the demo scripts publish with no simulation run, and say so in the
+    audit event; where `APP_ENV` is not `local` they refuse and write nothing."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    business = await demo_salon.seed_salon(sessions, user, demo)
+    assert [
+        r.split("|")[0]
+        for r in throwaway.sql(
+            "select payload ->> 'simulation' from public.audit_events "
+            f"where business_id = '{business.business.id}' "
+            "and action = 'snapshot.published'"
+        )
+    ] == ["skipped_local_tool"]
+    await demo_salon.set_service(
+        sessions, user, business.business.id, demo.service(SERVICE)
+    )
+    before = await versions_of(sessions, user)
+    with pytest.raises(demo_salon.DemoError, match="local stack only"):
+        await demo_salon.publish_brain(
+            sessions, user, business.business.id, app_env="production"
+        )
+    assert await versions_of(sessions, user) == before
+
+
 async def test_a_versions_run_stopped_after_raising_the_price_leaves_nothing_behind(
     throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:

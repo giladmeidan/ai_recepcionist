@@ -59,7 +59,12 @@ from tests.integration.test_businesses import (
     seed,
     throwaway,
 )
-from tests.support.publishable import complete_critical_facts, publish_draft
+from tests.support.publishable import (
+    READER,
+    complete_critical_facts,
+    publish_draft,
+    run_on_draft,
+)
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["throwaway"]
@@ -391,7 +396,7 @@ def state(target: Target, business: uuid.UUID) -> tuple[list[str], list[str], in
     """Snapshot rows (md5 of each, by version), the pointer, and the publish events."""
     rows = target.sql(
         f"select version || ':' || md5(s::text) from public.snapshots s "
-        f"where business_id = '{business}' order by version"
+        f"where business_id = '{business}' and version is not null order by version"
     )
     pointer = target.sql(
         "select snapshot_id from public.active_snapshots "
@@ -431,7 +436,7 @@ async def test_publish_makes_version_one_live_and_audits_codes_only(
     # What the database holds is the document as the model made it, in characters.
     assert throwaway.sql(
         f"select size_chars, length(document::text) > 0 from public.snapshots "
-        f"where business_id = '{business}'"
+        f"where business_id = '{business}' and version is not null"
     ) == [f"{live.size_chars}|t"]
     (event,) = snapshot_events(throwaway, business)
     assert event[:4] == ("snapshot.published", "snapshot", str(live.id), str(owner))
@@ -515,7 +520,8 @@ async def test_publish_writes_a_version_two_document_with_the_configuration(
     assert live.document.configuration.handoff_rules[0].condition == "asks_for_person"
     assert throwaway.sql(
         f"select document->>'schema_version', document->'configuration'->>'book' "
-        f"from public.snapshots where business_id = '{business}'"
+        f"from public.snapshots where business_id = '{business}' "
+        "and version is not null"
     ) == ["2|false"]
     # The defaults saved are the same document: nothing new to publish.
     async with scope(sessions, owner) as session:
@@ -529,6 +535,8 @@ async def test_publish_writes_a_version_two_document_with_the_configuration(
             business,
             ConfigurationData(book=True, outside_hours=OutsideHours.MESSAGE_ONLY),
         )
+    # Its own transaction: the run of the draft reads what was committed.
+    async with scope(sessions, owner) as session:
         second = await publish_draft(session, business)
         newest = await get_snapshot(session, business, second.snapshot.id)
         older = await get_snapshot(session, business, first.snapshot.id)
@@ -663,7 +671,7 @@ async def test_a_brain_that_cannot_be_published_is_refused_and_writes_nothing(
         before = state(throwaway, business)
         async with scope(sessions, owner) as session:
             with pytest.raises(PublishRefused) as refused:
-                await publish_draft(session, business)
+                await publish_draft(session, business, run=False)
         details = {d.type: d.loc for d in refused.value.details or []}
         assert details["document"] == ["document", *reasons]
         assert "critical_facts" in details
@@ -723,7 +731,7 @@ async def test_a_non_member_gets_the_answer_for_a_business_that_does_not_exist(
     async def answers(target: uuid.UUID) -> list[tuple[str, int, str]]:
         found = []
         for call in (
-            lambda s: publish_draft(s, target),
+            lambda s: publish_draft(s, target, run=False),
             lambda s: rollback(s, target, 1),
             lambda s: get_live_snapshot(s, target),
             lambda s: get_snapshot(s, target, v1.id),
@@ -1030,8 +1038,9 @@ async def test_a_publish_that_waited_checks_the_gates_again_and_a_new_conflict_r
     owner = auth_users[0].id
     (business,) = seed(throwaway, Seed(owner))
     fill(throwaway, business)
+    await run_on_draft(sessions, throwaway.database, business)
     async with scope(sessions, owner) as session:
-        shown = await publish_view(session, business)
+        shown = await publish_view(session, business, READER)
     assert all(g.passed for g in shown.gates)
     fields = {"name": CUT, "price_kind": "fixed", "price_amount": "250.00"}
     async with scope(sessions, owner) as holder:
@@ -1039,7 +1048,7 @@ async def test_a_publish_that_waited_checks_the_gates_again_and_a_new_conflict_r
 
         async def waiting() -> Any:
             async with scope(sessions, owner) as session:
-                return await publish(session, business, shown.draft_hash)
+                return await publish(session, business, shown.draft_hash, READER)
 
         task = asyncio.create_task(waiting())
         await wait_for_a_waiter(throwaway)

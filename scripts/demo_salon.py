@@ -126,12 +126,13 @@ from aibos_api.modules.proposals.suggest import Suggestion, SuggestResult, sugge
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts, PolicyTopic
 from aibos_api.modules.snapshots.service import (
+    LocalToolRefused,
     PublishRefused,
     Snapshot,
     SnapshotSummary,
+    get_draft,
     get_live_snapshot,
-    publish,
-    publish_view,
+    publish_from_local_tool,
     rollback,
 )
 from dotenv import dotenv_values
@@ -578,13 +579,25 @@ def existing_entries_of(brain: Brain) -> list[Any]:
 
 
 async def publish_brain(
-    factory: SessionFactory, user: UserContext, business_id: Any
+    factory: SessionFactory,
+    user: UserContext,
+    business_id: Any,
+    *,
+    app_env: str | None = None,
 ) -> tuple[SnapshotSummary, bool]:
+    """Publish the Brain the way the owner does (read the draft, publish its hash) but
+    as a local tool: every release gate except the simulation's, which needs a model run
+    (T306 Q1; the audit event says `simulation: skipped_local_tool`). It refuses unless
+    `APP_ENV` is `local` (`app_env`, else the settings')."""
+    env = app_env if app_env is not None else load_settings().app_env
     try:
         async with user_session_scope(factory, user) as session:
-            # What the owner does on the publish screen: read the draft, publish it.
-            shown = await publish_view(session, business_id)
-            result = await publish(session, business_id, shown.draft_hash)
+            shown = await get_draft(session, business_id)
+            result = await publish_from_local_tool(
+                session, business_id, shown.content_hash, app_env=env
+            )
+    except LocalToolRefused as refused:
+        raise DemoError(str(refused)) from None
     except PublishRefused as refused:
         raise DemoError(
             "The salon cannot be published; these release gates are not passed: "

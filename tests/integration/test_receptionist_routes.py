@@ -62,7 +62,7 @@ from tests.integration.test_receptionist_turn import (
     throwaway_db,
 )
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
-from tests.support.publishable import complete_critical_facts
+from tests.support.publishable import complete_critical_facts, run_on_draft_of
 
 __all__ = ["engine", "throwaway", "throwaway_db"]
 
@@ -1214,6 +1214,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         assert saved.status_code == 200, saved.text
 
     async def publish() -> int:
+        await run_on_draft_of(rig.target.settings, rig.target.database, rig.a)
         shown = await rig.client.get(f"{rig.base()}/snapshots/publish", headers=head)
         assert shown.status_code == 200, shown.text
         made = await rig.client.post(

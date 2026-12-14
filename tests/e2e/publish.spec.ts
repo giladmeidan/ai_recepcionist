@@ -5,7 +5,7 @@ import { expectHebrewRtl } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
-import { completeCriticalFacts, setHandoff } from "./support/publish";
+import { completeCriticalFacts, setHandoff, simulateDraft } from "./support/publish";
 import { shot } from "./support/shots";
 import { suggestFacts } from "./support/suggestions";
 
@@ -58,6 +58,13 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await expect(gate("critical_facts")).toContainText(he("Catalog.location.phone.label"));
   await expect(gate("handoff")).toContainText(he("Publish.gates.handoff.items.handoff_off"));
   await expect(gate("critical_conflicts")).toHaveAttribute("data-passed", "true");
+  // No simulation was ever run: the gate says so and links to the screen where it is run (T306).
+  await expect(gate("simulation")).toContainText(
+    he("Publish.gates.simulation.items.simulation_missing"),
+  );
+  await expect(
+    gate("simulation").getByRole("link", { name: he("Publish.gates.simulation.toSimulation") }),
+  ).toHaveAttribute("href", `/businesses/${id}/simulation`);
   await expect(
     gate("document").getByRole("link", { name: he("Publish.gates.document.toHours") }),
   ).toHaveAttribute("href", `/businesses/${id}/details/hours`);
@@ -89,7 +96,14 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await completeCriticalFacts(page, id);
   await setHandoff(page, id, true);
   await page.reload();
-  await expect(main).toContainText(he("Publish.gates.summary", { passed: "5", total: "5" }));
+  // Every other gate passes and the one left is the simulation: it blocks until the draft was played.
+  await expect(main).toContainText(he("Publish.gates.summary", { passed: "5", total: "6" }));
+  await expect(page.locator('[data-passed="false"]')).toHaveCount(1);
+  await expect(gate("simulation")).toHaveAttribute("data-passed", "false");
+  await expect(approve).toBeDisabled();
+  simulateDraft(id);
+  await page.reload();
+  await expect(main).toContainText(he("Publish.gates.summary", { passed: "6", total: "6" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(0);
   await expect(submit(1)).toBeDisabled();
   await approve.focus();
@@ -128,6 +142,7 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
     reply_length: "short",
     languages: ["he"],
   });
+  simulateDraft(id);
   await page.reload();
   const changes = page.locator('section[aria-labelledby="publish-changes"]');
   const row = (item: string) => changes.getByRole("row").filter({ hasText: item });
@@ -171,6 +186,12 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await expect(confirm).not.toBeChecked();
   await expect(submit(2)).toBeDisabled();
   await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
+  // The draft changed since it was played: the gate says so, and a new simulation lets it through.
+  await expect(gate("simulation")).toContainText(
+    he("Publish.gates.simulation.items.simulation_stale"),
+  );
+  simulateDraft(id);
+  await page.reload();
 
   // Ticked again, it publishes version 2.
   await confirm.check();
