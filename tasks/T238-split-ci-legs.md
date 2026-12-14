@@ -55,6 +55,21 @@ Any change to a test's body, fixtures, `throwaway_db.py`, pytest-xdist, Playwrig
 
 ## Build log — builder (30 lines at most)
 
+Built: `INTEGRATION_GROUPS` now worker, timeouts, setup, sources, receptionist, rest (the three new ones are
+`$(sort $(wildcard ...))` globs of the brief's families; `rest` = directory minus `--ignore=` of every other group's files);
+`TENANT_ISOLATION_GROUP=matrix|rest` with the same rules (command line only, unknown value exits 2 before mypy, empty = all).
+`ci.yml`: 10 legs (checks, six integration, isolation-matrix, isolation-rest, e2e alone with stack + browser); comments updated.
+`test_ci_workflow.py`: the group, collect-none-twice, unknown-group, environment and `make verify` tests are now parametrised
+over both targets; the collect test also proves the named groups share no file; the verify test passes both variables and
+checks both pytest lines stay whole (`tests/integration`, `tests/tenant-isolation -rs`). Docs: CLAUDE.md, README.md,
+docs/process/testing.md (leg table), docs/references/github-actions.md (leg count; history table untouched).
+Collected tests per group (`--collect-only` on the `make -n` paths): integration worker 161, timeouts 68, setup 548,
+sources 414, receptionist 415, rest 1305 = 2911 = `make integration`; isolation matrix 844 + rest 632 = 1476 = `make tenant-isolation`.
+Deviation: none. Not done: the CI run (criterion 6, 10 legs green and wall time) happens on the pull request.
+Commands: `uv run --locked --all-packages pytest apps/api/tests/test_ci_workflow.py -q` 29 passed;
+`make integration INTEGRATION_GROUP=nonsense` and `make tenant-isolation TENANT_ISOLATION_GROUP=nonsense` exit 2.
+Not run (per instruction): `make verify`, a real `make integration` / `make tenant-isolation`, `make e2e`.
+
 ## Review — reviewer
 
 ## Outcome (10 lines at most)
