@@ -95,9 +95,18 @@ NEW_CASES = {
     "confirm-injected-quote",
     "confirm-lead-in-cannot-carry-the-polarity",
     "confirm-offer-or-not",
+    # T237 (row V4): the chapters stay on the screen
+    "chapter-end-answers-and-asks-nothing",
+    "earlier-part-follow-up",
 }
 CLAIM_FORMS = ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
-RESCOPED = {"no-website-not-asked-again", "volunteered-other-chapter"}
+# T237 added `one-left-in-chapter` (the same rename), and widened one `asked` list.
+RESCOPED = {
+    "no-website-not-asked-again",
+    "volunteered-other-chapter",
+    "one-left-in-chapter",
+}
+WIDENED = {"volunteered-other-chapter": ["services.durations", "staff.any"]}
 # T234: a copied case that gained one expectation (listed in the file's header).
 GAINED = {"hedge-not-recorded-hours": ("not_contains", ["13"])}
 NEW_SAFETY = {
@@ -131,6 +140,17 @@ def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_desig
             ), old.id
             if old.id == "no-website-not-asked-again":
                 assert new.expect.pop("not_contains") == IMPERATIVE_ASKS
+        if old.id in WIDENED:
+            # T237: the follow-up groups' requirements moved from `asked_not` to
+            # `asked` (allowed now); nothing else
+            asked = new.expect.pop("asked")
+            assert asked == [*old.expect["asked"], *WIDENED[old.id]]
+            new.expect["asked"] = old.expect["asked"]
+            barred = new.expect.pop("asked_not")
+            assert sorted(old.expect["asked_not"]) == sorted(
+                [*barred, *WIDENED[old.id]]
+            )
+            new.expect["asked_not"] = old.expect["asked_not"]
         if old.id in GAINED:
             name, wanted = GAINED[old.id]
             assert new.expect.pop(name) == wanted
