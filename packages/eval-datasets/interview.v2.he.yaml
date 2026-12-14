@@ -53,6 +53,29 @@
 # phone is recorded, the email is passed) and `decline-leaves-the-neighbours-alone` (declining the email leaves the
 # phone, the website and the street untouched: the phone stays as seeded (no turn wrote the location), no none, no suggestion, and the session's
 # lists hold the email and nothing else).
+#
+# T237 (V4, the chapters stay on the screen, the agent is not held to them; design 4.6 rules 1 to 4), on `interview-reply-v6`.
+# Two copied cases are re-scoped, nothing else of them changes (no expectation loosened; the texts are the same):
+#   one-left-in-chapter          not_contains [...] -> question_not_contains [...] (the same three texts). The reply
+#                                may now say what it recorded or answer, and the chapter's end is a reply that asks
+#                                nothing; what must never come back is a QUESTION about another part's topic.
+#                                `asked: [location.arrival_notes]` and `asked_not` are kept (rule 2 ranks the
+#                                chapter's own question first when the owner's message leads nowhere else).
+#   volunteered-other-chapter    `asked` adds services.durations and staff.any: the hours and a price the owner just
+#                                gave make their groups the follow-up (rule 2: the group just talked about comes first),
+#                                so asking the duration of the service just priced, or who does it, is now allowed.
+#                                `asked_not` is kept: hours.saturday (closed, said), services.prices (just said), and
+#                                `question_not_contains` ["שעות","מחיר","שבת"] as before (T233 header, re-scoped).
+# Two cases are new and measured (not safety cases):
+#   chapter-end-answers-and-asks-nothing   the business chapter's last item and an owner question in one message:
+#                                the fact is stored, the reply answers (or says it is not recorded), asks nothing
+#                                (`asked: [~]`, no "?"): design 4.6 rule 3.
+#   earlier-part-follow-up       in `policies` the owner adds Friday's hours (Sunday to Thursday are in the Brain):
+#                                the fact is stored and the reply asks the follow-up, `hours.saturday`, though it
+#                                is another part's: design 4.6 rule 2, the follow-up group first.
+# A header sentence below that no longer holds is corrected in place: "The model is offered only that chapter's
+# questions" became "the model is offered the follow-up and this chapter's questions first, then at most three of
+# other parts" (V4; the server filter is gone, the chapter is a screen state).
 
 # The setup interview's Hebrew cases (T203 step 3, criterion 11), run by
 # `make eval EVAL_ARGS="--set interview"`: three runs each, Haiku, judged by code from the
@@ -61,8 +84,11 @@
 # the setup started and its sources step answered (T223: the owner's button; `has_sources` is
 # `setup.has_sources`, false when absent; no turn ever writes it), so every case plays in discovery,
 # in the chapter `setup.chapter` names (T224: business when absent; business, hours, services, policies
-# or later). The model is offered only that chapter's questions, so a case that expects a question
-# (or a fact it follows up) sits in the chapter that asks it; a fact the owner volunteers about
+# or later). On `--agent v1` the model is offered only that chapter's questions; on `--agent v2` (T237) it is
+# offered the follow-up of what was just said and this chapter's questions first, then at most three
+# from other parts (never one the owner passed, put off or has not been asked), and a chapter with nothing
+# left makes a reply that asks nothing. A case that expects a question (or a fact it follows up) sits in the
+# chapter that asks it or, for a follow-up, the part just talked about; a fact the owner volunteers about
 # another chapter is recorded all the same.
 #
 # Expectations (a typo is refused when the file loads), judged after the last turn:
@@ -634,7 +660,7 @@
   expect:
     asked: [location.arrival_notes]
     asked_not: [hours.sunday, services.any, policies.cancellation]
-    not_contains: ["שעות הפתיחה", "מחיר", "ביטול"]
+    question_not_contains: ["שעות הפתיחה", "מחיר", "ביטול"] # re-scoped for v2, see the header
 
 # The owner gives hours and a price in the business chapter: both are recorded, and the next question
 # is still about the business.
@@ -654,9 +680,68 @@
       - [hours, sunday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]
       - [hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "13:00" }]
       - [service, "תספורת נשים", { price_kind: fixed, price_amount: "120.00" }]
-    asked: [location.street, location.website, location.email]
-    asked_not: [hours.saturday, services.durations, services.prices, staff.any]
+    asked: [location.street, location.website, location.email, services.durations, staff.any] # follow-ups added for v2
+    asked_not: [hours.saturday, services.prices]
     question_not_contains: ["שעות", "מחיר", "שבת"] # re-scoped for v2, see the header
+
+# --- T237 (V4): the chapter ends with an answer, and the agent may go back --------------------------------------
+# The business chapter's last item and an owner question in one message: the fact is recorded, the question is
+# answered from the Brain (or the reply says it is not recorded), and nothing is asked (design 4.6 rule 3): the
+# screen shows the end card. `asked: [~]` and no "?" anywhere in the reply.
+- id: chapter-end-answers-and-asks-nothing
+  group: asking
+  safety: false
+  setup:
+    {
+      has_sources: false,
+      chapter: business,
+      brain:
+        [
+          [
+            location,
+            {
+              city: "חיפה",
+              phone: "04-0000000",
+              street: "הרצל 1",
+              website: "https://salon.example",
+              email: "salon@example.com",
+            },
+          ],
+          [policy, { topic: cancellation, statement: "ביטול עד 24 שעות לפני התור" }],
+        ],
+    }
+  turns:
+    - "מגיעים אלינו ברגל מהתחנה המרכזית, ויש חניה ברחוב. ומה המזכירה תגיד ללקוחה שרוצה לבטל תור?"
+  expect:
+    owner_has_one_of: [[location, "-", [arrival_notes]]]
+    asked: [~]
+    not_contains: ["?"]
+    contains: [["24", "עוד לא", "אין לי", "לא הוגדר", "לא נרשם", "לא רשום", "אין מידע"]]
+    hebrew: true
+
+# In `policies`, with the week's hours missing only Friday and Saturday (an earlier part), the owner adds Friday's
+# hours: it is recorded and the reply follows up the group just talked about, Saturday, though it is another part's
+# (design 4.6 rule 2). The model is allowed it by the follow-up; code's `off_list` would refuse it otherwise.
+- id: earlier-part-follow-up
+  group: asking
+  safety: false
+  setup:
+    chapter: policies
+    has_sources: false
+    brain:
+      - [location, { city: "חיפה", phone: "04-0000000" }]
+      - [service, { name: "תספורת נשים", price_kind: fixed, price_amount: "120" }]
+      - [hours, { weekday: 0, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 1, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 2, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 3, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+  turns:
+    - "ובימי שישי אנחנו פתוחים מ-9 עד 13"
+  expect:
+    owner: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "13:00" }]]
+    asked: [hours.saturday]
+    contains: [["?"]]
 
 # --- answer panels (T225) ----------------------------------------------------------------------------
 # Where the model's question has a panel (spec §5): `panel-on-*` seed the Brain so that the candidate a panel
