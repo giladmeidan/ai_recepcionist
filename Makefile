@@ -161,7 +161,7 @@ record-interview: ## Record the setup interview's cassette: 8 real Haiku calls, 
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_interview_cassettes.py -k test_record_interview_cassettes -rs -s
 
 # T233: the same for the v2 setup agent (`onboarding/agent.py`; the flag's path, called directly): one conversation
-# of seven turns (T234 added the decline, T235 the computed price and the bare yes), thirteen real Haiku calls plus one per reply a guard refused (14 in the committed file), into `cassettes/interview/interview_v2_first.json`. NOT a stage of
+# of seven turns (T234 added the decline, T235 the computed price and the bare yes), thirteen real Haiku calls plus one per reply a guard refused (13 in the committed file), into `cassettes/interview/interview_v2_first.json`. NOT a stage of
 # `make verify`. Needs ANTHROPIC_API_KEY in the root .env and the stack (`make up`); it refuses when the cassette
 # exists, and the test refuses any budget above 0.25. After it succeeds, empty `PENDING_RECORDING` in the test.
 .PHONY: record-interview-v2

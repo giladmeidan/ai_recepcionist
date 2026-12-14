@@ -2,7 +2,7 @@
 the one session that records it (T233 step 9, criterion 19; design 11.5).
 
 ONE CONVERSATION, seven turns (thirteen real calls on Haiku, plus one per reply a
-guard refused: the committed file holds 14; cap
+guard refused: the committed file holds 13, none refused; cap
 `MAX_RECORDED_CALLS`: six turns of two calls and the bare yes of turn 7 of one, since
 a yes makes no extract call), recorded once into
 `cassettes/interview/interview_v2_first.json` (v1's `interview_first.json` stays
@@ -132,7 +132,7 @@ TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TWO_CALLS = ["interview-extract-v8", "interview-reply-v7"]
 # The replies a guard refused that the recording holds (asked once more): what the
 # model did in that one recording, pinned so the replay is exact.
-RETRIES = {FIRST: 1}  # T237: reply-v7's recording had one (the cassette holds 14 calls)
+RETRIES = {FIRST: 0}  # T237: reply-v7 recording: none (13 calls)
 
 
 def cassette(name: str) -> Path:
