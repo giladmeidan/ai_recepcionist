@@ -36,7 +36,10 @@ naming the booking already held. `bookings` had no `contact_id`, only `conversat
    its own sentences say these are data, bookings made from this number possibly for someone else, to answer "when" from them and
    to name one before booking again. `RULES` and the tool descriptions are unchanged, so a chat with none sends today's request.
 5. **"You already have one" is code.** `create_booking` is refused with a typed code while a booking decision 3 listed in this turn
-   has not been named by any of her stored replies in this chat before this turn ("named" is ADR-030 decision 15's time test). The
+   has not been named by any of her stored replies in this chat before this turn. "Named" (T324 review, R1): ONE sentence of a
+   reply holds both its local time (ADR-030 decision 15's time test) and its day, a weekday or a date; when the sentence writes a
+   date, it must be the booking's (so "the same hour next week" with its date, or a list of free times on another day, does not
+   name it). The
    refusal writes nothing and calls no calendar; its result lists the service and local start only (no name, no phone). Once
    named, the call goes on to every other check; a second booking is never blocked outright. Bookings made in this chat are not
    listed and count as named (they are in the chat's history).
@@ -54,14 +57,19 @@ Bad:
 
 - The database refuses a wrong contact, not a missing one (MATCH SIMPLE): a writer that left it null would hide a booking from
   decisions 2 and 5. Only `create_booking` writes bookings, and it reads the chat's own in the same statement.
-- Decision 5's time-only test confuses two bookings at the same hour on different days: naming one names both.
+- Decision 5's test reads digits and day words, not meaning. A sentence with a weekday and no date names that weekday of any
+  week ("ביום שלישי הבא ב-10:00" names this Tuesday's 10:00); a sentence that names a booking's day and time while speaking of
+  something else in it names it too; a day said only as "מחר" or "היום" does not name it (the refusal's hint asks for the day
+  and the time as digits).
 - Up to 5 Google calls, bounded, on the turns decision 3 names; a moved event is stated at the calendar's time with no
   explanation of why it moved.
 - A booking someone else made for this person, or one under a changed WhatsApp id, is not shown (plan decision 5, ADR-031).
 
 ## Alternatives considered
 
-- **Join through `conversations` (plan option A).** `tools` would read `receptionist`'s table; rejected.
+- **Join through `conversations` alone (plan option A): the bookings of every chat of the contact, with no `contact_id`.**
+  Rejected: the database would not keep a booking's contact. `tools` does read `conversations` (as `create_booking`'s insert has
+  since T306): the read of decision 2 joins it only to hold the contact equal to the chat row's own, in the same statement.
 - **A read tool for the model.** The model would choose when and for whom to look; a phone in a message could steer it.
 - **The database's rows alone, with no calendar read.** A booking the owner deleted or moved would be stated as held.
 

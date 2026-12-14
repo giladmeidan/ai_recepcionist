@@ -20,14 +20,17 @@ than the booking's leaves it `unconfirmed`: stated from the salon's records, "ma
 changed". It never raises.
 
 "YOU ALREADY HAVE ONE" (decision 5). `unnamed` is the listed bookings none of her
-replies in this chat named, by T301's time test (`confirmation.times_named`, in the
-salon's zone, text parts only): `create_booking` is refused `existing_booking` while one
-is left. Its limit is ADR-037's: two bookings at the same time on different days are
-named together.
+replies in this chat named: ONE sentence of a reply (text parts only) must hold both the
+booking's time (T301's test, `confirmation.times_named`, in the salon's zone) and its
+day, as a weekday or a date (`days_named`); a date the sentence writes must be the
+booking's own, so "the same hour next week" with its date does not name it, and a list
+of free times on another day does not either. `create_booking` is refused
+`existing_booking` while one is left. Its limits are ADR-037's.
 """
 
 import asyncio
 import datetime
+import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,10 +49,14 @@ __all__ = [
     "UPCOMING_SQL",
     "BookingCheck",
     "BookingRow",
+    "DayNamed",
     "EarlierBooking",
     "Upcoming",
+    "days_named",
     "listed_bookings",
+    "names_start",
     "read_back",
+    "sentences",
     "unnamed",
     "upcoming_bookings",
 ]
@@ -241,23 +248,147 @@ def listed_bookings(
     return tuple(out)
 
 
-def _clock_of(moment: datetime.datetime, zone: ZoneInfo) -> tuple[int, int]:
-    local = moment.astimezone(zone)
-    return local.hour, local.minute
+# A sentence ends at a line break, "!", "?", ";" or a full stop that is not inside a
+# number ("8.12" is a date, "10.30" a time; "p.m." goes on).
+_SENTENCE_END = re.compile(r"[\n!?;]+|\.(?=\s|$)")
+# A date: "8.12", "8/12", "2026-12-08", "8 בדצמבר", "8 December".
+_DAY_OF_MONTH = re.compile(r"(?<![\d:.])(\d{1,2})[./](\d{1,2})(?![\d:])")
+_ISO_DAY = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+_MONTHS = {
+    "ינואר": 1,
+    "פברואר": 2,
+    "מרץ": 3,
+    "מרס": 3,
+    "אפריל": 4,
+    "מאי": 5,
+    "יוני": 6,
+    "יולי": 7,
+    "אוגוסט": 8,
+    "ספטמבר": 9,
+    "אוקטובר": 10,
+    "נובמבר": 11,
+    "דצמבר": 12,
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
+_MONTH_DAY = re.compile(
+    r"(?<![\d:.])(\d{1,2})\s+(?:[בל]|of\s+)?("
+    + "|".join(_MONTHS)
+    + r")(?![א-תA-Za-z])",
+    re.IGNORECASE,
+)
+# A weekday: "שלישי", "ביום שלישי", "יום ג'", "Tuesday", "Tue". Not after the article
+# ("השני" is "the second").
+_WEEKDAYS = {
+    "ראשון": 6,
+    "שני": 0,
+    "שלישי": 1,
+    "רביעי": 2,
+    "חמישי": 3,
+    "שישי": 4,
+    "שבת": 5,
+    "mon": 0,
+    "tue": 1,
+    "wed": 2,
+    "thu": 3,
+    "fri": 4,
+    "sat": 5,
+    "sun": 6,
+}
+_WEEKDAY = re.compile(
+    r"(?<![א-תA-Za-z])[ובלמ]{0,2}(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])"
+    r"|(?<![A-Za-z])(sun|mon|tue|wed|thu|fri|sat)"
+    r"(?:day|sday|nesday|rsday|urday)?(?![A-Za-z])",
+    re.IGNORECASE,
+)
+_LETTER_DAYS = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4, "ש": 5}
+_LETTER_DAY = re.compile(r"(?<![א-ת])[ובלמ]{0,2}יום\s+([א-ו]|ש)['׳](?![א-ת])")
+
+
+@dataclass(frozen=True)
+class DayNamed:
+    """A day a sentence names: a `weekday` (Monday is 0), or a `day` and `month`, with
+    the `year` when it was written."""
+
+    weekday: int | None = None
+    day: int | None = None
+    month: int | None = None
+    year: int | None = None
+
+    @property
+    def is_date(self) -> bool:
+        return self.day is not None
+
+    def matches(self, on: datetime.date) -> bool:
+        if self.weekday is not None:
+            return on.weekday() == self.weekday
+        return (self.day, self.month) == (on.day, on.month) and self.year in (
+            None,
+            on.year,
+        )
+
+
+def sentences(text: str) -> list[str]:
+    """A text's sentences and lines, a date or a time kept whole."""
+    return [s for s in _SENTENCE_END.split(text) if s.strip()]
+
+
+def days_named(sentence: str) -> list[DayNamed]:
+    """Every day a sentence names, as a weekday or a date."""
+    found: list[DayNamed] = []
+    rest = sentence
+    for m in _ISO_DAY.finditer(sentence):
+        found.append(DayNamed(day=int(m[3]), month=int(m[2]), year=int(m[1])))
+    rest = _ISO_DAY.sub(" ", rest)
+    found += [
+        DayNamed(day=int(m[1]), month=int(m[2])) for m in _DAY_OF_MONTH.finditer(rest)
+    ]
+    found += [
+        DayNamed(day=int(m[1]), month=_MONTHS[m[2].lower()])
+        for m in _MONTH_DAY.finditer(rest)
+    ]
+    found += [
+        DayNamed(weekday=_WEEKDAYS[(m[1] or m[2]).lower()])
+        for m in _WEEKDAY.finditer(rest)
+    ]
+    found += [DayNamed(weekday=_LETTER_DAYS[m[1]]) for m in _LETTER_DAY.finditer(rest)]
+    return found
+
+
+def names_start(sentence: str, local: datetime.datetime) -> bool:
+    """Whether ONE sentence names this local start: its time (T301's test) and its
+    day. When the sentence writes a date, one of its dates must be the start's (a
+    weekday alone could be next week's); otherwise its weekday."""
+    if (local.hour, local.minute) not in times_named(sentence):
+        return False
+    days = days_named(sentence)
+    dates = [d for d in days if d.is_date]
+    return any(d.matches(local.date()) for d in (dates or days))
 
 
 def unnamed(
     bookings: Iterable[EarlierBooking], replies: Iterable[str], zone: ZoneInfo
 ) -> list[EarlierBooking]:
-    """The listed bookings that none of `replies` (her replies in this chat before this
-    turn, text parts only) names by its time in the salon's zone: the stated start or
-    the row's own."""
-    named: set[tuple[int, int]] = set()
-    for reply in replies:
-        named |= times_named(reply)
+    """The listed bookings that no sentence of `replies` (her replies in this chat
+    before this turn, text parts only) names by its day and time in the salon's zone
+    (`names_start`): the stated start or the row's own."""
+    said = [s for reply in replies for s in sentences(reply)]
     return [
         b
         for b in bookings
-        if _clock_of(b.start, zone) not in named
-        and _clock_of(b.booked_start, zone) not in named
+        if not any(
+            names_start(s, b.start.astimezone(zone))
+            or names_start(s, b.booked_start.astimezone(zone))
+            for s in said
+        )
     ]

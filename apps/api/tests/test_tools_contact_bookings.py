@@ -216,11 +216,15 @@ def earlier(start: datetime, *, booked: datetime | None = None) -> EarlierBookin
     [
         ("יש לך תור לצבע ביום שלישי 1.6 בשעה 10:00. זה תור נוסף?",),
         ("שלום!", "You have a colour on Tuesday at 10 AM. Another one?"),
+        ("התור על שם נועה לוי: 1/6 ב-10:00",),
+        ("התור ב-1 ביוני, 10:00",),
+        ("2027-06-01 10:00",),
+        ("יש תור ביום ג' ב-10:00",),
         # The row's own time names it too (the owner moved it to 15:00 since).
-        ("התור שלך ב-15:00",),
+        ("התור שלך ביום שלישי ב-15:00",),
     ],
 )
-def test_a_booking_is_named_by_its_time_in_any_reply_of_hers(
+def test_a_booking_is_named_by_its_day_and_time_in_one_sentence_of_a_reply(
     replies: tuple[str, ...],
 ) -> None:
     booking = earlier(at(TUESDAY, 10), booked=at(TUESDAY, 15))
@@ -229,16 +233,40 @@ def test_a_booking_is_named_by_its_time_in_any_reply_of_hers(
 
 @pytest.mark.parametrize(
     "replies",
-    [(), ("שלום, איך אפשר לעזור?",), ("לאשר תספורת ביום רביעי בשעה 11:00?",)],
+    [
+        (),
+        ("שלום, איך אפשר לעזור?",),
+        ("לאשר תספורת ביום רביעי בשעה 11:00?",),
+        # R1: a list of free times on another day that holds its hour
+        (
+            "ביום רביעי יש מקום ב-10:00, 12:00 או 15:00",
+            "לאשר צבע ביום רביעי 2.6 ב-12:00?",
+        ),
+        # R1: the same hour a week later, by its date (its weekday is the same)
+        ("לאשר צבע ביום שלישי 8.6 ב-10:00?",),
+        # the time with no day, or the day and the time in different sentences
+        ("יש לך תור ב-10:00",),
+        ("יש לך צבע ביום שלישי. השעה 10:00",),
+        ("יש לך צבע ביום שלישי", "לאשר ב-10:00?"),
+    ],
 )
-def test_a_booking_no_reply_names_is_unnamed(replies: tuple[str, ...]) -> None:
+def test_a_booking_no_sentence_names_by_day_and_time_is_unnamed(
+    replies: tuple[str, ...],
+) -> None:
     booking = earlier(at(TUESDAY, 10))
     assert unnamed([booking], replies, ZONE) == [booking]
 
 
 def test_the_time_is_named_in_the_salons_zone_not_utc() -> None:
     booking = earlier(at(TUESDAY, 10))  # 07:00 UTC in June
-    assert unnamed([booking], ("07:00",), ZONE) == [booking]
+    assert unnamed([booking], ("ביום שלישי 1.6 ב-07:00",), ZONE) == [booking]
+
+
+def test_a_booking_after_the_autumn_clock_change_is_named_at_its_local_time() -> None:
+    # Israel leaves summer time on Sunday 31.10.2027: Monday 1.11 10:00 is 08:00 UTC.
+    booking = earlier(datetime(2027, 11, 1, 8, 0, tzinfo=UTC))
+    assert unnamed([booking], ("ביום שני 1.11 ב-10:00",), ZONE) == []
+    assert unnamed([booking], ("ביום שני 1.11 ב-11:00",), ZONE) == [booking]
 
 
 def plan_with(**more: Any) -> Any:

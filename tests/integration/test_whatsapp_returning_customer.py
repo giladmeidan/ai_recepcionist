@@ -267,17 +267,25 @@ async def test_a_contact_who_types_anothers_phone_learns_nothing_of_her_bookings
 # --- criterion 7: several bookings ----------------------------------------------------
 
 
-def seed_bookings(chat: Chat, bookings: list[tuple[datetime, str, str]]) -> None:
-    """Bookings of the chat's contact made in an older chat (25 hours ago), each with
-    its event in the fake calendar: (start, service, name)."""
+def seed_bookings(
+    chat: Chat,
+    bookings: list[tuple[datetime, str, str]],
+    conversation: str | None = None,
+) -> None:
+    """Bookings of the chat's contact made in an older chat (25 hours ago), or in
+    `conversation`, each with its event in the fake calendar: (start, service, name)."""
     (snapshot,) = chat.table(
         "select snapshot_id from public.active_snapshots "
         f"where business_id = '{chat.business}'"
     )
-    (old,) = chat.table(
-        "insert into public.conversations (business_id, snapshot_id, channel, "
-        f"contact_id, created_at) values ('{chat.business}', '{snapshot}', "
-        f"'whatsapp', '{chat.contact}', now() - interval '25 hours') returning id"
+    (old,) = (
+        [conversation]
+        if conversation
+        else chat.table(
+            "insert into public.conversations (business_id, snapshot_id, channel, "
+            f"contact_id, created_at) values ('{chat.business}', '{snapshot}', "
+            f"'whatsapp', '{chat.contact}', now() - interval '25 hours') returning id"
+        )
     )
     for start, service, name in bookings:
         key = f"create_booking:seed-{uuid.uuid4().hex}"
@@ -333,6 +341,70 @@ async def test_over_five_bookings_five_are_listed_and_the_block_says_more_exist(
     block = told(chat)
     assert len([x for x in block.splitlines() if x.startswith("- service:")]) == 5
     assert EARLIER_MORE in block and "2027-06-05" in block and "2027-06-06" not in block
+
+
+@pytest.mark.parametrize("calendar_answers", [True, False])
+async def test_only_upcoming_bookings_of_other_chats_are_listed(
+    chat: Chat, calendar_answers: bool
+) -> None:
+    # Q1: five past bookings (they would fill the five places, oldest first) and one
+    # upcoming, made in an older chat; then one made in THIS chat.
+    past = [(at(TUESDAY - timedelta(days=n), 10), "צבע", "נועה") for n in range(2, 7)]
+    seed_bookings(chat, [*past, (at(TUESDAY, 10), "תספורת אישה", NAME)])
+    if not calendar_answers:
+        calendar_of(chat).fail("get_event", times=10)
+    await ask(chat, "היי")
+    seed_bookings(chat, [(at(WEDNESDAY, 12), "פן", "מיכל")], chat.chats()[-1])
+    await ask(chat, "מתי התורים שלי?")
+    state = EARLIER_HELD if calendar_answers else EARLIER_UNCONFIRMED
+    listed = [x for x in told(chat).splitlines() if x.startswith("- service:")]
+    assert listed == [line("תספורת אישה", "Tuesday 2027-06-01 10:00", NAME, state)]
+
+
+async def test_the_customers_own_words_never_name_the_booking(chat: Chat) -> None:
+    # Q4: only HER replies count. The customer writes the booking's day and time; her
+    # reply reads back only the new one: the booking is still refused.
+    await book_in_chat_a(chat)
+    a_day_later(chat)
+    await ask(
+        chat,
+        "יש לי תור ביום שלישי 1.6 ב-10:00, אפשר עוד אחד ביום רביעי ב-11:00?",
+        said("לאשר תספורת אישה, רביעי 2.6 בשעה 11:00?"),
+    )
+    await ask(
+        chat,
+        "כן",
+        asking(book(at(WEDNESDAY, 11))),
+        said("רגע, יש תספורת אישה בשלישי 1.6 בשעה 10:00. זה תור נוסף?"),
+    )
+    assert result_of(chat)["error"] == "existing_booking"
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_booking_deleted_before_the_next_one_does_not_hold_it_up(
+    chat: Chat,
+) -> None:
+    # Q5: the block listed it; the owner deletes its event before the customer's yes.
+    # The read right before `create_booking` finds it gone, so nothing is left to name.
+    seed_bookings(chat, [(at(TUESDAY, 10), "תספורת אישה", NAME)])
+    await ask(
+        chat,
+        "אפשר תור ביום רביעי ב-11?",
+        said("לאשר תספורת אישה, רביעי 2.6 בשעה 11:00?"),
+    )
+    assert "Tuesday 2027-06-01 10:00" in told(chat)
+    calendar_of(chat).events.clear()
+    await ask(
+        chat,
+        "כן",
+        asking(book(at(WEDNESDAY, 11))),
+        said("התור נקבע: רביעי 2.6 בשעה 11:00.", outcome="booked"),
+    )
+    assert "error" not in result_of(chat)
+    assert chat.table(
+        "select to_char(starts_at at time zone 'Asia/Jerusalem', 'DD.MM HH24:MI') "
+        "from public.bookings order by starts_at"
+    ) == ["01.06 10:00", "02.06 11:00"]
 
 
 # --- criterion 9: gone, or the calendar cannot say -----------------------------------
