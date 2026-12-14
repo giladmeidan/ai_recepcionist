@@ -687,6 +687,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     const out = draw(locale, { turns: [turn(), answered], question: null });
     expect(out).toContain(esc("נרשם: העיר חולון."));
     expect(out).toContain('data-card="end"');
+    // UX5: the end of the chapter is announced (a polite live region on the card's first line)
+    const done = s.chapters.end.done.business.replace("{done}", "2").replace("{total}", "6");
+    expect(out).toContain(`<p role="status" class="font-medium">${esc(done)}</p>`);
     expect(buttons(out)).toContain(s.chapters.end.continue);
     expect(out).toContain("<textarea");
     expect(buttons(out)).toContain(s.send);
