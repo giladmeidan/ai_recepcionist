@@ -74,17 +74,27 @@ Another session's live run owns every other `t047` name.
 name only. The two `t047` throwaway roles match `EXCLUDED_ROLE`, so the before/after
 snapshot is equal in both modes.
 
-This module is plain Python plus `psql` through `docker exec` into the db container (the
-admin path, as `conftest.py`'s `admin_sql`). No credential is involved.
+The admin path has two roads (T239). `psql(database, sql)` sends the script over a
+libpq connection as `postgres`, kept open per database for the session, to the host and
+port of `DATABASE_URL`, with the local CLI's public default password (`postgres`, not a
+per-machine secret: `docs/runbooks/local-stack.md`). It prints what
+`psql -X -q -At -f -` printed, statement by statement (see `psql`). `run_psql` is
+`psql` through `docker exec` into the db container, for what needs psql itself: `-1`
+(`apply_migration`, the stubs), `\\warn` (`sqlstates`), and a script the cutter
+refuses.
 """
 
+import atexit
 import contextlib
 import fcntl
 import hashlib
+import os
 import re
 import secrets
+import select
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
@@ -160,9 +170,294 @@ def run_psql(
 
 
 def psql(database: str, sql: str, *, single_transaction: bool = False) -> list[str]:
-    result = run_psql(database, sql, single_transaction=single_transaction)
-    assert result.returncode == 0, result.stderr
-    return result.stdout.splitlines()
+    """The lines `psql -X -q -At -v ON_ERROR_STOP=1 -f -` prints for `sql` on
+    `database`, as `postgres`; an error raises `AssertionError` with the server's
+    message and SQLSTATE.
+
+    Without `single_transaction` it runs over a kept connection (T239), as psql does:
+    the script is cut into statements where psql cuts it (`split_statements`), each is
+    sent on its own in autocommit, so each is its own transaction (or part of the
+    script's own `begin` ... `commit`), and the first error stops the rest. After the
+    call any open transaction is rolled back and `discard all` resets the session
+    (role, settings, temp tables, locks). A custom setting (`set a.b`, or
+    `set_config('a.b', ...)`) would survive that as `''` where a new session reads
+    NULL, so a script that holds a `set`/`reset` statement or `set_config` closes its
+    connection instead (the merged migrations hold neither; a function a test defines
+    that calls `set_config` is the one case this does not see). With
+    `single_transaction` (`-1`) it is psql in the
+    container (`run_psql`)."""
+    if single_transaction:
+        result = run_psql(database, sql, single_transaction=True)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.splitlines()
+    statements = split_statements(sql)
+    if any(_DROP_DATABASE.search(normalize_sql(s)) for s in statements):
+        # `drop database` refuses while a session is open on it (and `with (force)`
+        # would kill a kept one): no idle connection of this process stays open.
+        close_connections()
+    keep = not any(_SETS_STATE.search(normalize_sql(s)) for s in statements)
+    with _connection(database, keep=keep) as connection:
+        out: list[str] = []
+        for statement in statements:
+            out += _send(connection, statement)
+        return "".join(out).splitlines()
+
+
+# --- T239: the kept connections behind `psql` ----------------------------------------
+
+ADMIN_USER = "postgres"
+ADMIN_PASSWORD = "postgres"  # the Supabase CLI's public default, not a secret
+_DROP_DATABASE = re.compile(r"\bdrop\s+database\b")
+_SETS_STATE = re.compile(r"^\s*(?:set|reset)\b|\bset_config\b")
+_COPY = re.compile(r"^\s*copy\b")
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+TIMEOUT_SECONDS = 120  # as `run_psql`
+# libpq sends these from the environment as startup settings, whatever the conninfo
+# says (`PGOPTIONS` is overridden by `options`, these are not). `docker exec psql` never
+# saw the shell's environment, so the connection must not either.
+_LIBPQ_ENV_SETTINGS = ("PGTZ", "PGDATESTYLE", "PGGEQO", "PGSERVICE", "PGSERVICEFILE")
+_env_lock = threading.Lock()
+_idle: dict[str, list[Any]] = {}
+_idle_lock = threading.Lock()
+
+
+def split_statements(sql: str) -> list[str]:
+    """`sql` cut into the statements psql would send one by one: at each `;` outside
+    strings, quoted identifiers, dollar quotes, comments and parentheses. A part with
+    only whitespace and comments is dropped (psql sends nothing for it, or the server
+    answers it with nothing). A psql backslash command or a `begin atomic` body (psql
+    follows its `end`) raises `ValueError`: such a script goes through `run_psql`."""
+    statements: list[str] = []
+    current: list[str] = []
+    has_code = False
+    depth = 0
+    for kind, text in _segments(sql):
+        if kind != "code":
+            current.append(text)
+            has_code = has_code or kind == "string"
+            continue
+        if "\\" in text:
+            raise ValueError(
+                "a psql backslash command cannot go over the connection; use run_psql"
+            )
+        start = 0
+        for i, char in enumerate(text):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth = max(depth - 1, 0)
+            elif char == ";" and depth == 0:
+                current.append(text[start : i + 1])
+                has_code = has_code or bool(text[start:i].strip())
+                if has_code:
+                    statements.append("".join(current))
+                current, has_code, start = [], False, i + 1
+        current.append(text[start:])
+        has_code = has_code or bool(text[start:].strip())
+    if has_code:
+        statements.append("".join(current))
+    for statement in statements:
+        if _COPY.search(normalize_sql(statement)):
+            raise ValueError("COPY cannot go over the connection; use run_psql")
+        if re.search(r"\bbegin\s+atomic\b", normalize_sql(statement)):
+            raise ValueError(
+                "psql cuts a `begin atomic` body at its `end`, not here; use run_psql"
+            )
+    return statements
+
+
+def _connect(database: str) -> Any:
+    from aibos_api.core.settings import load_settings  # lazy, as `login_connection`
+    from psycopg import conninfo, pq
+
+    url = load_settings().engine_url
+    if url.host not in LOCAL_HOSTS:
+        raise AssertionError(
+            f"the admin connection goes only to the local stack, not to {url.host!r}"
+        )
+    info = conninfo.make_conninfo(
+        host=url.host,
+        port=url.port,
+        user=ADMIN_USER,
+        password=ADMIN_PASSWORD,
+        dbname=database,
+        connect_timeout=5,
+        client_encoding="UTF8",
+        application_name="aibos-tests-admin",
+        options="",  # not the shell's PGOPTIONS
+    )
+    with _env_lock:
+        saved = {k: os.environ.pop(k) for k in _LIBPQ_ENV_SETTINGS if k in os.environ}
+        try:
+            connection = pq.PGconn.connect(info.encode())
+        finally:
+            os.environ.update(saved)
+    if connection.status != pq.ConnStatus.OK:
+        message = connection.get_error_message()
+        connection.finish()
+        raise AssertionError(f"could not connect to {database} as postgres: {message}")
+    try:
+        identity = _send(connection, _IDENTITY)
+    except AssertionError:
+        connection.finish()
+        raise
+    if identity != ["postgres|postgres|0\n"]:
+        connection.finish()
+        raise AssertionError(
+            "the admin connection must run as postgres with no setting from the client "
+            f"(user|session user|settings from the client): {identity}"
+        )
+    return connection
+
+
+# Who the connection is, and how many settings came from the client beyond the two the
+# conninfo names (`PGTZ`, a role in `options`, ... would show here).
+_IDENTITY = (
+    "select current_user, session_user, (select count(*) from pg_catalog.pg_settings "
+    "where source = 'client' and name not in ('client_encoding', 'application_name'))"
+)
+
+
+def _usable(connection: Any) -> bool:
+    """An idle kept connection still works: the server did not end it (a dropped
+    database, a terminated backend, a restart) while it waited. One empty query, a
+    round trip of well under a millisecond."""
+    import psycopg
+    from psycopg import pq
+
+    if connection.status != pq.ConnStatus.OK:
+        return False
+    try:
+        _send(connection, "")
+    except (AssertionError, psycopg.Error):
+        return False
+    return bool(
+        connection.status == pq.ConnStatus.OK
+        and connection.transaction_status == pq.TransactionStatus.IDLE
+    )
+
+
+@contextlib.contextmanager
+def _connection(database: str, *, keep: bool = True) -> Iterator[Any]:
+    """An idle kept connection to `database`, or a new one; one caller at a time, so
+    two threads never share one. It goes back reset, or is closed (always, when not
+    `keep`)."""
+    import psycopg
+    from psycopg import pq
+
+    connection = None
+    while connection is None:
+        with _idle_lock:
+            pool = _idle.get(database)
+            candidate = pool.pop() if pool else None
+        if candidate is None:
+            break
+        if _usable(candidate):  # pinged outside the lock: a slow one blocks no other
+            connection = candidate
+        else:
+            candidate.finish()
+    if connection is None:
+        connection = _connect(database)
+    try:
+        yield connection
+    finally:
+        kept = False
+        if keep and connection.status == pq.ConnStatus.OK:
+            try:
+                if connection.transaction_status != pq.TransactionStatus.IDLE:
+                    _send(connection, "rollback")
+                _send(connection, "discard all")
+                kept = connection.transaction_status == pq.TransactionStatus.IDLE
+            except (AssertionError, psycopg.Error):
+                kept = False
+        if kept:
+            with _idle_lock:
+                _idle.setdefault(database, []).append(connection)
+        else:
+            connection.finish()
+
+
+def close_connections() -> None:
+    """Close every idle kept connection (a `drop database` is coming, or the session
+    ends). A connection in use by another thread is left to that call."""
+    with _idle_lock:
+        pools = list(_idle.values())
+        _idle.clear()
+    for pool in pools:
+        for connection in pool:
+            connection.finish()
+
+
+atexit.register(close_connections)
+
+
+def _text(value: bytes | None) -> str:
+    return "" if value is None else value.decode("utf-8")
+
+
+def _send(connection: Any, statement: str) -> list[str]:
+    """One statement, its rows as psql `-At` prints them: one line per row, fields
+    joined by `|`, NULL as empty, each line ending in a newline."""
+    from psycopg import pq
+
+    connection.send_query(statement.encode("utf-8"))
+    lines: list[str] = []
+    error: str | None = None
+    while (result := _next_result(connection)) is not None:
+        status = result.status
+        if status == pq.ExecStatus.TUPLES_OK:
+            for row in range(result.ntuples):
+                fields = (result.get_value(row, col) for col in range(result.nfields))
+                lines.append("|".join(_text(f) for f in fields) + "\n")
+        elif status == pq.ExecStatus.FATAL_ERROR:
+            error = error or _error_text(result, connection)
+        elif status in (pq.ExecStatus.COPY_OUT, pq.ExecStatus.COPY_IN):
+            # `split_statements` refuses COPY; one reached anyway (inside a rule?) would
+            # wait for data forever, so the connection is given up.
+            connection.finish()
+            raise AssertionError("COPY cannot go over the connection; use run_psql")
+    if error is None and connection.status != pq.ConnStatus.OK:
+        error = _text(connection.get_error_message()) or "the connection was lost"
+    if error is not None:
+        raise AssertionError(error)
+    return lines
+
+
+def _next_result(connection: Any) -> Any:
+    """`get_result`, waiting in `select` (which lets other threads run) instead of in
+    libpq (which would hold the GIL for as long as the statement takes)."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    while connection.is_busy():
+        left = deadline - time.monotonic()
+        ready, _, _ = select.select([connection.socket], [], [], max(left, 0))
+        if not ready:
+            connection.get_cancel().cancel()
+            connection.finish()
+            raise AssertionError(
+                f"no answer in {TIMEOUT_SECONDS} s; the call was cancelled"
+            )
+        connection.consume_input()
+    return connection.get_result()
+
+
+def _error_text(result: Any, connection: Any) -> str:
+    """The server's error as psql prints it at default verbosity, plus the SQLSTATE."""
+    from psycopg import pq
+
+    field = pq.DiagnosticField
+    if result.error_field(field.MESSAGE_PRIMARY) is None:  # libpq's own: a lost link
+        return _text(result.error_message or connection.get_error_message())
+    severity = _text(result.error_field(field.SEVERITY))
+    parts = [f"{severity}:  {_text(result.error_field(field.MESSAGE_PRIMARY))}"]
+    for label, code in (
+        ("DETAIL", field.MESSAGE_DETAIL),
+        ("HINT", field.MESSAGE_HINT),
+        ("CONTEXT", field.CONTEXT),
+    ):
+        if (value := result.error_field(code)) is not None:
+            parts.append(f"{label}:  {_text(value)}")
+    parts.append(f"SQLSTATE: {_text(result.error_field(field.SQLSTATE))}")
+    return "\n".join(parts)
 
 
 def sqlstates(database: str, cases: dict[str, str]) -> dict[str, str | None]:
