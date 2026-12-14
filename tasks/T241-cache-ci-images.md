@@ -80,5 +80,29 @@ a target helps, `apps/api/tests/test_ci_workflow.py`, `docs/references/github-ac
   and restore + load time, `cache-mode` being accepted, and whether `lookup-only` refreshes the 7-day clock.
 
 ## Review — reviewer
+0 blockers, 0 majors, 2 minors. Verdict: ready.
+- **minor** `scripts/ci-images.sh:42`, `.github/workflows/ci-images.yml:13-19`: the writer re-runs when the script
+  or workflow changes ("or how the entry is made"), but the key does not change with them, so `lookup-only` hits and
+  the job ends before `make up`. A fix to `save` (say, a different image filter) never reaches the cache until the
+  `v1` in the prefix is bumped, and nothing says so. Seen: edit `cmd_save`, merge → writer log "cache hit", old
+  entry kept. Fix: a comment at the prefix and a line in `github-actions.md` ("change `save` → bump `v1`").
+- **minor** AC2 hit path and AC3 "after" are unproven until merge (writer cannot be dispatched before; this PR's legs
+  can only show "cache miss, pulling"). After merge: dispatch `ci-images.yml`, re-run one stack leg of a PR, and put
+  restore + load + `make up` seconds and the writer's tar size in the Outcome. Also look at the runner's disk then:
+  the restored tar (about 3.4 GB raw) and the loaded layers coexist until `load` deletes the tar.
+
+Checked, no finding: (1) poisoning — ci.yml has only `pull_request`/`workflow_dispatch`, `cache-mode: read`
+(accepted: run 49349780880 started its jobs), one `actions/cache/restore` and no save; the writer has only
+`push: main`, `workflow_dispatch`, `schedule`, `contents: read`, no secrets, `persist-credentials: false`; a fork
+PR can at most write its own merge-ref scope; the archive only ever holds what main's `make up` pulled from ECR.
+(2) fallback — restore errors are warnings; `load` exits 0 on miss, empty files, failed/partial load (tar removed,
+`make up` pulls the rest); 3-min segment timeout set. (3) key — installed CLI version from
+`node_modules/supabase/package.json` plus config hash; no committed `supabase/.temp` overrides; prefix ends in `-`,
+so a restore-key match only costs pulls. (4) script — quoting fine, empty list dies in `save`, `docker ps`
+failure caught by the count. (5) SHA `55cc8345…` = `refs/tags/v6.1.0` and `v6` (`git ls-remote`); no `${{` in
+`run`; `make up` works without `make setup` (needs node, CLI, `.env.example`). (6) tests fail on a combined
+`actions/cache`, a missing `cache-mode`, a nonzero `load`, a wrong trigger; 39 passed locally. (7) docs match the
+code. Ran `key` and `load` on an empty dir locally: correct key, "cache miss, pulling", exit 0. No shellcheck here.
+Track: CI tooling, not on the full-track list.
 
 ## Outcome (10 lines at most)
