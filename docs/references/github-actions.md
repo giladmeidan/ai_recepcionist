@@ -124,7 +124,7 @@ workflow. For a new gitleaks, take the SHA-256 from the release's `checksums.txt
 with the release API's asset `digest` before writing it in.
 
 ## Recommended approach for this project
-- A matrix job `gate` (five legs, `fail-fast: false`) plus a job `verify` that needs it. Each leg
+- A matrix job `gate` (ten legs since T238, `fail-fast: false`) plus a job `verify` that needs it. Each leg
   installs tools and calls `make` only, so CI adds no logic the laptop does not run. The legs and
   their targets are in `docs/process/testing.md`; `apps/api/tests/test_ci_workflow.py` keeps them
   equal to the stages of `scripts/verify.sh` plus `e2e`.

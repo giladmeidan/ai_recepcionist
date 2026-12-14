@@ -1,5 +1,5 @@
 # CI (task T005, split in legs by T096): the same gate a laptop runs. The `gate` matrix runs the
-# stages of `make verify` plus `make e2e` as five legs side by side; each leg only installs the
+# stages of `make verify` plus `make e2e` as ten legs side by side (T238); each leg only installs the
 # pinned tools and calls make targets, so it holds no test logic of its own and CI and the laptop
 # cannot drift apart (apps/api/tests/test_ci_workflow.py fails when a stage is in no leg). The
 # `verify` job is the one required check: it passes only when every leg did.
@@ -42,7 +42,8 @@ jobs:
       fail-fast: false
       matrix:
         # targets: the make goals of the leg. The stages of scripts/verify.sh, plus e2e, each in
-        #   exactly one leg; `integration` in three, one INTEGRATION_GROUP each (see the Makefile).
+        #   exactly one leg; `integration` in six, one INTEGRATION_GROUP each, and `tenant-isolation`
+        #   in two, one TENANT_ISOLATION_GROUP each (see the Makefile).
         # stack: the leg runs `make up`. browser: it also needs Playwright's Linux libraries.
         include:
           - leg: checks
@@ -57,14 +58,34 @@ jobs:
             stack: true
             browser: false
             targets: integration INTEGRATION_GROUP=timeouts
+          - leg: integration-setup
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=setup
+          - leg: integration-sources
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=sources
+          - leg: integration-receptionist
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=receptionist
           - leg: integration-rest
             stack: true
             browser: false
             targets: integration INTEGRATION_GROUP=rest
-          - leg: isolation-e2e
+          - leg: isolation-matrix
+            stack: true
+            browser: false
+            targets: tenant-isolation TENANT_ISOLATION_GROUP=matrix
+          - leg: isolation-rest
+            stack: true
+            browser: false
+            targets: tenant-isolation TENANT_ISOLATION_GROUP=rest
+          - leg: e2e
             stack: true
             browser: true
-            targets: tenant-isolation e2e
+            targets: e2e
     steps:
       - name: Check out (full history, for the gitleaks scan)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,7 +168,7 @@ jobs:
           TARGETS: ${{ matrix.targets }}
         run: make $TARGETS
 
-      # Only one leg scans on a docs-only pull request; the other four have nothing to do.
+      # Only one leg scans on a docs-only pull request; the other nine have nothing to do.
       - name: make secrets (docs-only pull requests)
         if: steps.changes.outputs.docs_only == 'true' && matrix.leg == 'checks'
         run: make secrets

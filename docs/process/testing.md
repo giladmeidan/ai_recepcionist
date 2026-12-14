@@ -31,7 +31,7 @@ Other targets: `make e2e` (Playwright, [End-to-end (T013)](#end-to-end-t013)), `
 (local stack).
 
 CI (`.github/workflows/ci.yml`, task T005, split in legs by T096) runs the stages of `make verify` and, since T013,
-`make e2e` as five parallel legs of one `gate` matrix, on every pull request to `main` and on demand
+`make e2e` as ten parallel legs (T238 split the long ones) of one `gate` matrix, on every pull request to `main` and on demand
 (`workflow_dispatch`); it adds no checks of its own. Each leg runs `make setup`, then `make up` when it needs the
 stack, then `make <its targets>`:
 
@@ -40,16 +40,21 @@ stack, then `make <its targets>`:
 | `checks` (no stack) | doctor, lint, typecheck, imports, test, secrets-guard, secrets, contract-check, llm-replay, build |
 | `integration-worker` | `make integration INTEGRATION_GROUP=worker` (`test_worker_process`, `test_job_queue`, `test_job_role`) |
 | `integration-timeouts` | `make integration INTEGRATION_GROUP=timeouts` (`test_user_transaction_deadline`, `test_user_server_bounds`, `test_audit_events`) |
+| `integration-setup` | `make integration INTEGRATION_GROUP=setup` (`test_onboarding*`, `test_interview*`, `test_setup_*`) |
+| `integration-sources` | `make integration INTEGRATION_GROUP=sources` (`test_suggestions*`, `test_conflict*`, `test_preferences*`, `test_owner_changes*`, `test_conversation_evals*`, `test_extraction*`, `test_document*`, `test_website*`, `test_sources*`) |
+| `integration-receptionist` | `make integration INTEGRATION_GROUP=receptionist` (`test_receptionist*`, `test_whatsapp*`, `test_booking*`, `test_google*`, `test_simulation*`, `test_worker_google*`) |
 | `integration-rest` | `make integration INTEGRATION_GROUP=rest` (the whole directory minus the files above, so a new test file always runs) |
-| `isolation-e2e` | tenant-isolation, e2e |
+| `isolation-matrix` | `make tenant-isolation TENANT_ISOLATION_GROUP=matrix` (`test_isolation_matrix.py`) |
+| `isolation-rest` | `make tenant-isolation TENANT_ISOLATION_GROUP=rest` (the directory minus the matrix file) |
+| `e2e` (stack and browser) | `make e2e` |
 
 The required check is the job named `verify`: it needs the matrix, runs `always()`, and passes only when the
 matrix result is `success` (a skipped required check counts as passed on GitHub, so a failed, cancelled or skipped
 leg must turn it red). `apps/api/tests/test_ci_workflow.py` fails when a stage of `scripts/verify.sh` is in no leg, when
-the integration legs are not the groups of the Makefile, when the three groups do not collect exactly the tests
-`make integration` collects, or when `verify` would accept a result other than `success`. `INTEGRATION_GROUP` counts
-only on the command line of `make integration`; the environment and `make verify INTEGRATION_GROUP=...` never shorten the gate.
-A new slow integration file goes into a group list in the `Makefile` and into the sentence above in the same change.
+the integration legs are not the groups of the Makefile, when the groups of either target do not collect exactly the tests
+`make integration` or `make tenant-isolation` collects, none twice, or when `verify` would accept a result other than `success`. `INTEGRATION_GROUP` and `TENANT_ISOLATION_GROUP` count
+only on the command line of their target; the environment and `make verify INTEGRATION_GROUP=...` never shorten the gate.
+A new integration file whose name starts like a family (the globs in the `Makefile`) joins that group; any other new file runs in `rest`. A new slow family gets a group in the `Makefile` and a row above in the same change.
 
 What exists now (tasks T001, T012, T014, T005, T016, T009, T023, T104): stages 0 to 10 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
@@ -304,7 +309,7 @@ migration has been on every database for good.
 
 `make e2e` runs the Playwright suite in `tests/e2e` in a real Chromium. It is its own target, not a
 stage of `make verify`: the build, four servers and a browser would slow every laptop run, including
-API-only tasks. CI runs it in the `isolation-e2e` leg of the `gate` matrix, which the required `verify` job waits for, so a failure
+API-only tasks. CI runs it in the `e2e` leg of the `gate` matrix, which the required `verify` job waits for, so a failure
 blocks the merge just the same. A task that touches `apps/web` or an API route the journey uses runs
 `make e2e` before review.
 

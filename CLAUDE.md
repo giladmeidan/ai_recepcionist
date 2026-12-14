@@ -84,9 +84,10 @@ stages that need the stack.
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
-the same stages as five parallel legs (plus `make e2e`) on every pull request to `main`; the required `verify` check passes when all five
-did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|timeouts|rest` runs one third of the integration stage
-(the variable counts only on that command line; `make verify` always runs it all).
+the same stages as ten parallel legs (plus `make e2e`, T238) on every pull request to `main`; the required `verify` check passes when all ten
+did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|timeouts|setup|sources|receptionist|rest` runs one sixth of the integration stage,
+`make tenant-isolation TENANT_ISOLATION_GROUP=matrix|rest` one half of that one
+(the variables count only on that command line; `make verify` always runs it all).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
 API on port 8010, the job worker that reads uploaded documents (T206) and the web app on port 3000;
