@@ -245,6 +245,21 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
 - Screenshots (Hebrew, one finished-with-failure state at 1280 and 390, plus never-run, passed, WhatsApp): `tasks/evidence/T306/`.
 - Not verified: Keyboard-only was driven for run, mode radio, scenario link and publish, not a full tab audit; no real-model run; `make build` ran inside `make e2e` only.
 
+**Step 6 (2026-12-14): cassettes, real-model runs, docs.** PARTLY DONE: the recording itself has not been made.
+- Built: `make record-simulation` and `tests/integration/test_simulation_cassettes.py`: the demo salon's compiled document stored as a
+  version-less draft row, one run row per mode with a fixed id and the fixed clock, the chain played in-process (`run_scenario` job after
+  job, not the shared queue) on the real adapter over `RecordTransport`/`ReplayTransport`; ONE `Budget` (0.25) for both runs, a refusal
+  above 0.25 or with an existing cassette, Haiku only, no retry, the chain stops at the cap; the outcome of each scenario (no model text)
+  goes to `tasks/evidence/T306/simulation-record-summary.json`. Replay asserts every entry used once, no machinery failure, the mark
+  (>= 90%), no failed safety check, and run cost = sum of its `llm_calls` rows (within half a millionth of a dollar per scenario).
+- Blocker: this worktree's `.env` has `ANTHROPIC_API_KEY=` with an empty value (the main checkout's has one). I did not copy it from
+  another checkout on my own (the standing yes in memory names the orchestrator and T315). Real calls made: 0. USD spent: 0.
+- Tests now (no key): harness records and replays the same requests twice for both modes with a hand-built answer (2), marker (1),
+  refusal test (1); the replay tests skip by name through `PENDING_RECORDING` until the recording is made and the set is emptied.
+- Docs written: `docs/runbooks/simulation.md`, overview (simulation row, the sixth gate), design README "Simulation as built", CLAUDE.md,
+  runbooks index. `.env.example` already had `SIMULATION_DAILY_CAP_USD`. "About 100 calls" in the docs is an estimate until recorded.
+- Commands: `make lint`, `make typecheck` clean; `pytest tests/integration/test_simulation_cassettes.py`: 4 passed, 3 skipped.
+
 ---
 
 ## Review — one round

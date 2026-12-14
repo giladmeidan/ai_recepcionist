@@ -223,6 +223,29 @@ document (the table shows the fields that differ).
   says "המוח העסקי מלא ב-N%" until the setup is complete, and "ההקמה הושלמה" only at 100%.
 - Screenshots: `tasks/evidence/T307/` (he at 390 and 1280 px, en at 1280 px, a failing gate, the changes, the restore dialog).
 
+## Simulation as built (T306)
+
+"סימולציה" (`/businesses/<id>/simulation`, in the sidebar between "שיחת ניסיון" and "פרסום") is design row 6 with what the
+server holds built: scenarios made by code from the draft, a run of them, the reason for each failure, and the gate on
+"פרסום". Not built, on purpose: a scenario the owner writes ("תרחיש חדש"), "תיקון מוצע" / "החלת התיקון", rerunning one
+scenario, voice, cancellation and move scenarios, the sidebar's status line. Strings are `Simulation.*`; the Hebrew is a
+draft for the owner.
+
+- **Top to bottom:** the header line "שיחות מדומות מול הטיוטה · בודקים מה המזכירה עשתה בפועל, לא רק מה אמרה"; "הרצת כל
+  התרחישים" with a טקסט / וואטסאפ `SegmentedControl` and "לפרסום"; five counters (עברו, נכשלו, רצים, סף לפרסום 90%,
+  תרחישים); the scenario list, each row with its title and a pill (לא הורץ, ממתין, רץ, עבר, נכשל; "בטיחות" on a failed safety
+  check); beside it the chosen scenario (`?scenario=`).
+- **The chosen scenario:** the run's date and time (the contract carries no run number), "טיוטה" or "גרסה N", the transcript
+  (the playground's bubbles and action lines; in WhatsApp mode her buttons and list rows exactly as sent, rendered on
+  every read from the stored reply), "בדיקות" N/M, "למה זה נכשל" (one plain-Hebrew reason per failed check from its code
+  and parameters, a safety check marked), "הרצה חוזרת" (reruns every scenario) and the run's cost in USD.
+- **States:** never run, running (polls every 3 s through a server action, stops when finished, stalled or unmounted),
+  finished with a failure, stale ("הטיוטה השתנתה מאז ההרצה הזאת"), stalled, a viewer (no run button), refused (cap, a run
+  still going, no model, the draft not ready with its blockers) and unreadable.
+- **The gate on "פרסום":** "תרחישי החובה עברו (לפחות 90%)" with one item for missing, stale, running, below the mark (N/M)
+  and a failed safety check (one per scenario); each links here.
+- Screenshots: `tasks/evidence/T306/` (he at 1280 and 390 px for a finished run with a failure; never run; passed; WhatsApp).
+
 ## The receptionist settings screen as built (T211)
 
 "הגדרות מזכירה" (`/businesses/<id>/receptionist`, sidebar between "מוח עסקי" and "שיחת ניסיון") is the design's Config screen

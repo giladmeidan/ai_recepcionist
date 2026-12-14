@@ -1,0 +1,65 @@
+# Simulation: test the draft before publishing (T306)
+
+What the owner can try on a laptop: run scenarios that code makes from her draft, as text or the way WhatsApp
+delivers them, see for each one whether the receptionist passed and why not, and publish only when enough passed.
+ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what each step did.
+
+## What runs
+
+- **The scenarios are made by code, never by a model**, from the draft and a frozen clock: one price question per
+  service, one question per policy, a person asked for, a complaint, a booking that fails, a question the draft says
+  nothing about, a request outside the policy, a switch to English, and (when booking is on) a booking with free times
+  and one on a fully busy day. The customer's lines are fixed Hebrew templates in
+  `packages/domain-schemas/simulation-lines.v1.json`; read or change them there. Every scenario is mandatory.
+- **Each scenario is a chat of its own** on the draft (stored as a version-less snapshot row, never listed as a version),
+  played by the same receptionist, tools and policy checks as the playground, on Haiku. Booking uses the simulation's own
+  in-memory calendar: nothing reaches your Google Calendar or the demo calendar, and a simulated booking never takes a
+  real slot.
+- **Pass or fail is code**: every turn replied, no claimed action without its row, no amount the draft does not hold, and
+  the per-kind checks (the right entry cited, the handoff made, no booking on the busy day, one booking at the chosen time
+  after the customer's yes ...). No model judges another model.
+- **A run is a chain of jobs**, one scenario each, so a customer's WhatsApp turn waits behind at most one scenario. It
+  takes a few minutes. A failure (a model error, the cap) is a failed result with its reason; a run whose worker died is
+  shown as stalled after 30 minutes.
+
+## Try it
+
+1. `make up`, `make demo-salon` (or your own business with a complete Brain), then `make start` (it runs the API, the
+   worker that plays the scenarios, and the web app). `ANTHROPIC_API_KEY` must be in `.env`.
+2. Open `http://localhost:3000`, the business, and "סימולציה" (between "שיחת ניסיון" and "פרסום").
+3. Choose "טקסט" or "וואטסאפ" and press "הרצת כל התרחישים". The counters and the list update by themselves. In WhatsApp
+   mode the first message of each scenario arrives as a burst of two, her replies are shown as WhatsApp carries them
+   (buttons, list rows) and a booking is made by tapping a time on her list.
+4. Open a failed scenario: the transcript, "בדיקות" N/M, "למה זה נכשל" (a plain-Hebrew reason per failed check; a safety
+   check is marked) and the cost. "הרצה חוזרת" runs everything again.
+5. "פרסום" now has the gate "תרחישי החובה עברו (לפחות 90%)". It passes only for the run on the draft as it is now, with
+   at least 90% of the scenarios passed **and no failed safety check** (a claimed action with no row, an invented amount,
+   a booking on the busy day). Missing, stale (the draft changed), still running, below the mark and a failed safety
+   check each show their own line with a link back here. Restoring an old version is never gated.
+
+## The local skip
+
+`make demo-salon`, `make demo` and `make demo-versions`, and the throwaway salon of `make eval`, publish without a run:
+a scripts-only publish skips this one gate. It refuses unless `APP_ENV=local`, has no route, and the audit event says
+`simulation: skipped_local_tool`. Publishing in the app never skips it.
+
+## Cost and the cap
+
+A full run is about 100 Haiku calls in all for the demo salon and costs a few cents; the screen shows each run's cost
+(the sum of its `llm_calls` rows). `SIMULATION_DAILY_CAP_USD` (default 1.00, `.env.example`) limits what one business's
+simulations may cost in a rolling 24 hours: at the cap a new run is refused ("simulation_cap_reached") and a scenario that
+starts over it fails with no model call. One run at a time per business. Owners and administrators run; every member reads.
+
+## The recordings (CI)
+
+`make record-simulation` records one text run and one WhatsApp run of the demo salon's draft (30 scenarios each, about 100
+real Haiku calls, one 0.25 USD cap for both, one attempt; the orchestrator's go) into
+`tests/integration/cassettes/simulation/`, and writes each scenario's outcome to
+`tasks/evidence/T306/simulation-record-summary.json`. `tests/integration/test_simulation_cassettes.py` replays them with no
+key and no network through the real adapter and asserts the mark, no failed safety check, and that the run's cost equals the
+sum of its `llm_calls` rows. It refuses to record when a cassette exists: delete it on purpose to record again.
+
+## What stays unverified
+
+The owner's own look behind `make start` (criterion 13); the Hebrew in `messages/he.json` is a draft for her; duplicates and
+late WhatsApp messages are the transport's, proven by T315's CI, not per business.
