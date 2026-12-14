@@ -192,6 +192,39 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
 - Not done: gate (step 4), screen (5), cassettes and real-model runs (6). The screen does not show the customer's taps as taps (the
   transcript shows the row's label as her bubble); the web can mark them later from the read if the owner wants it.
 
+**Step 4 (2026-12-14): the publish gate (D7, Q1, Q3).** Built, not yet reviewed.
+- `GateId.SIMULATION` (`snapshots/gates.py`, a sixth gate, last) fed by `GateInputs.simulation`, a `SimulationStanding` that a `SimulationReader`
+  (Protocol in `snapshots`; `RunsReader` in `simulation/service.py`, wired in `app.py` as `app.state.simulation_reader`, read by the router)
+  gives, after the publish lock. Decisions the brief left open: items carry their argument after a colon, one per scenario
+  (`simulation_below_mark:7/9`, `simulation_safety_failed:<scenario key>`; keys are codes, no Brain text); the newest run on the draft
+  still going is `simulation_running` even over an older pass; a run stalled with no finished run beside it is `simulation_missing`
+  (there is no sixth item for it); the mark is integer arithmetic (8 of 9 fails, 9 of 10 passes). `publish` and `publish_view` take the reader
+  as a required argument; `store_draft` alone passes None (it reads the `document` gate only).
+- Q1: `publish_from_local_tool(session, business, hash, app_env=)` in `snapshots/service.py`: refuses (`LocalToolRefused`) unless `app_env == "local"`,
+  has no route, skips only the simulation gate, writes `simulation: skipped_local_tool` in the `snapshot.published` payload.
+  `scripts/demo_salon.publish_brain` is its one caller (`make demo-salon`, `demo`, `demo-versions`, `make eval`'s throwaway salon); `app_env`
+  defaults to the settings'. Run: `make demo-salon` and `make demo-versions` on the shared stack (v26 published, rolled back).
+- Test helper `tests/support/publishable.py`: `run_on_draft` (`store_draft` as the owner, then run and results as `postgres`; options for a
+  failed scenario, a failed safety check, a run still going, a stalled one), `publish_draft` makes a passing run first (`run=False` for refusals);
+  `Salon.simulate` for the HTTP tests, `simulate_draft.py`/`simulateDraft` for e2e. Existing publish tests, the isolation matrix (its snapshot routes
+  now need the simulation tables, so they skip on `real` until the merge window) and five e2e specs use it. Snapshot-row counts in tests now ignore drafts.
+- Orchestrator requirement, one integration test for each safety check through the real `simulation.scenario` job (`test_simulation_safety_gate.py`),
+  each asserting the stored failed check and the refusal at 19-of-20-style passed counts. Honest limits: the receptionist's loop already refuses a
+  claim no tool confirmed, so `claimed_without_row` is proven with a real `handoff_to_human` whose row the evidence read is made not to see; a correct
+  simulation calendar refuses the busy day, so `booked_when_busy` is proven with a calendar that lacks that busy day. `invented_amount` needs no trick.
+  The other checks stay unit-tested only (`test_simulation_checks.py`), by the orchestrator's decision.
+- Web: the gate row "תרחישי החובה עברו (לפחות 90%)" with its five items in plain Hebrew and English (messages `Publish.gates.simulation`), kind names
+  for the failed scenarios, a link to `/businesses/<id>/simulation` (the screen is step 5). Hebrew drafts for the owner: simulation_missing "עוד לא הורצה
+  סימולציה על הטיוטה הזאת." / stale "הטיוטה השתנתה מאז הסימולציה האחרונה. צריך להריץ אותה שוב." / running "הסימולציה עוד רצה. אפשר לפרסם כשהיא
+  מסתיימת." / below mark "עברו {passed} מתוך {total} תרחישים. צריך לפחות 90%." / safety "תרחיש נכשל בבדיקת בטיחות: {scenario}"; link "לסימולציה".
+- Commands: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check` (in sync after `make contracts`: the `GateId` enum); `make test`
+  (exit 0); `mypy tests/integration tests/tenant-isolation tests/support` clean; integration: gate 12 + safety 3 + snapshots and drafts 28 + publish view,
+  brain routes, owner changes 78 + receptionist routes 35 + demo salon (new test: skip is local only) + suggestions 33, all pass; isolation `-k "snapshots or chat_routes
+  or message_key"` 76 passed, 7 skipped; vitest 4330 passed; e2e on a throwaway database (`throwaway_run.py`, every migration): 82 passed, 1 skipped (the
+  whole suite). `make demo-salon`, `make demo-versions` on the shared stack: ran (v26 published, rolled back). Not run: `make eval` (needs a key), real-model runs.
+  Two e2e specs write with `runAdminSql` to the default database, so they only pass on a throwaway database with a temporary line each (not committed).
+- Not done: screen, cassettes, real-model runs (steps 5, 6).
+
 ---
 
 ## Review — one round
