@@ -49,7 +49,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   "must be absent", not "may be": remove it in the change the merge window applies.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
 - The tests' `psql(database, sql)` (T239) is not psql: it cuts the script at `;` and sends each statement over a
-  connection kept per database, so a psql backslash command or a `begin atomic` body raises; use `run_psql` (docker
+  connection kept per database, so a psql backslash command, `COPY` or a `begin atomic` body raises; use `run_psql` (docker
   exec) for those, for `-1` and for `\warn`. Session state (`set`, temp tables, an open `begin`) is reset after each call.
 - Never call `auth.uid()` inside a `SECURITY DEFINER` function: a planted `pg_temp` type ran as `postgres` (ADR-019).
 - A statement in a user transaction has 3 s, the whole transaction about 4.5 s. A deadline during COMMIT leaves the

@@ -88,6 +88,7 @@ import atexit
 import contextlib
 import fcntl
 import hashlib
+import os
 import re
 import secrets
 import select
@@ -177,9 +178,14 @@ def psql(database: str, sql: str, *, single_transaction: bool = False) -> list[s
     the script is cut into statements where psql cuts it (`split_statements`), each is
     sent on its own in autocommit, so each is its own transaction (or part of the
     script's own `begin` ... `commit`), and the first error stops the rest. After the
-    call any open transaction is rolled back and `discard all` resets the session, so
-    nothing reaches the next call that a new psql process would not have had. With
-    `single_transaction` (`-1`) it is psql in the container (`run_psql`)."""
+    call any open transaction is rolled back and `discard all` resets the session
+    (role, settings, temp tables, locks). A custom setting (`set a.b`, or
+    `set_config('a.b', ...)`) would survive that as `''` where a new session reads
+    NULL, so a script that holds a `set`/`reset` statement or `set_config` closes its
+    connection instead (the merged migrations hold neither; a function a test defines
+    that calls `set_config` is the one case this does not see). With
+    `single_transaction` (`-1`) it is psql in the
+    container (`run_psql`)."""
     if single_transaction:
         result = run_psql(database, sql, single_transaction=True)
         assert result.returncode == 0, result.stderr
@@ -189,7 +195,8 @@ def psql(database: str, sql: str, *, single_transaction: bool = False) -> list[s
         # `drop database` refuses while a session is open on it (and `with (force)`
         # would kill a kept one): no idle connection of this process stays open.
         close_connections()
-    with _connection(database) as connection:
+    keep = not any(_SETS_STATE.search(normalize_sql(s)) for s in statements)
+    with _connection(database, keep=keep) as connection:
         out: list[str] = []
         for statement in statements:
             out += _send(connection, statement)
@@ -201,6 +208,15 @@ def psql(database: str, sql: str, *, single_transaction: bool = False) -> list[s
 ADMIN_USER = "postgres"
 ADMIN_PASSWORD = "postgres"  # the Supabase CLI's public default, not a secret
 _DROP_DATABASE = re.compile(r"\bdrop\s+database\b")
+_SETS_STATE = re.compile(r"^\s*(?:set|reset)\b|\bset_config\b")
+_COPY = re.compile(r"^\s*copy\b")
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+TIMEOUT_SECONDS = 120  # as `run_psql`
+# libpq sends these from the environment as startup settings, whatever the conninfo
+# says (`PGOPTIONS` is overridden by `options`, these are not). `docker exec psql` never
+# saw the shell's environment, so the connection must not either.
+_LIBPQ_ENV_SETTINGS = ("PGTZ", "PGDATESTYLE", "PGGEQO", "PGSERVICE", "PGSERVICEFILE")
+_env_lock = threading.Lock()
 _idle: dict[str, list[Any]] = {}
 _idle_lock = threading.Lock()
 
@@ -241,6 +257,8 @@ def split_statements(sql: str) -> list[str]:
     if has_code:
         statements.append("".join(current))
     for statement in statements:
+        if _COPY.search(normalize_sql(statement)):
+            raise ValueError("COPY cannot go over the connection; use run_psql")
         if re.search(r"\bbegin\s+atomic\b", normalize_sql(statement)):
             raise ValueError(
                 "psql cuts a `begin atomic` body at its `end`, not here; use run_psql"
@@ -253,6 +271,10 @@ def _connect(database: str) -> Any:
     from psycopg import conninfo, pq
 
     url = load_settings().engine_url
+    if url.host not in LOCAL_HOSTS:
+        raise AssertionError(
+            f"the admin connection goes only to the local stack, not to {url.host!r}"
+        )
     info = conninfo.make_conninfo(
         host=url.host,
         port=url.port,
@@ -262,13 +284,38 @@ def _connect(database: str) -> Any:
         connect_timeout=5,
         client_encoding="UTF8",
         application_name="aibos-tests-admin",
+        options="",  # not the shell's PGOPTIONS
     )
-    connection = pq.PGconn.connect(info.encode())
+    with _env_lock:
+        saved = {k: os.environ.pop(k) for k in _LIBPQ_ENV_SETTINGS if k in os.environ}
+        try:
+            connection = pq.PGconn.connect(info.encode())
+        finally:
+            os.environ.update(saved)
     if connection.status != pq.ConnStatus.OK:
         message = connection.get_error_message()
         connection.finish()
         raise AssertionError(f"could not connect to {database} as postgres: {message}")
+    try:
+        identity = _send(connection, _IDENTITY)
+    except AssertionError:
+        connection.finish()
+        raise
+    if identity != ["postgres|postgres|0\n"]:
+        connection.finish()
+        raise AssertionError(
+            "the admin connection must run as postgres with no setting from the client "
+            f"(user|session user|settings from the client): {identity}"
+        )
     return connection
+
+
+# Who the connection is, and how many settings came from the client beyond the two the
+# conninfo names (`PGTZ`, a role in `options`, ... would show here).
+_IDENTITY = (
+    "select current_user, session_user, (select count(*) from pg_catalog.pg_settings "
+    "where source = 'client' and name not in ('client_encoding', 'application_name'))"
+)
 
 
 def _usable(connection: Any) -> bool:
@@ -291,28 +338,31 @@ def _usable(connection: Any) -> bool:
 
 
 @contextlib.contextmanager
-def _connection(database: str) -> Iterator[Any]:
+def _connection(database: str, *, keep: bool = True) -> Iterator[Any]:
     """An idle kept connection to `database`, or a new one; one caller at a time, so
-    two threads never share one. It goes back reset, or is closed."""
+    two threads never share one. It goes back reset, or is closed (always, when not
+    `keep`)."""
     import psycopg
     from psycopg import pq
 
     connection = None
-    with _idle_lock:
-        pool = _idle.setdefault(database, [])
-        while pool and connection is None:
-            candidate = pool.pop()
-            if _usable(candidate):
-                connection = candidate
-            else:
-                candidate.finish()
+    while connection is None:
+        with _idle_lock:
+            pool = _idle.get(database)
+            candidate = pool.pop() if pool else None
+        if candidate is None:
+            break
+        if _usable(candidate):  # pinged outside the lock: a slow one blocks no other
+            connection = candidate
+        else:
+            candidate.finish()
     if connection is None:
         connection = _connect(database)
     try:
         yield connection
     finally:
         kept = False
-        if connection.status == pq.ConnStatus.OK:
+        if keep and connection.status == pq.ConnStatus.OK:
             try:
                 if connection.transaction_status != pq.TransactionStatus.IDLE:
                     _send(connection, "rollback")
@@ -362,7 +412,10 @@ def _send(connection: Any, statement: str) -> list[str]:
         elif status == pq.ExecStatus.FATAL_ERROR:
             error = error or _error_text(result, connection)
         elif status in (pq.ExecStatus.COPY_OUT, pq.ExecStatus.COPY_IN):
-            error = error or "COPY cannot go over the connection; use run_psql"
+            # `split_statements` refuses COPY; one reached anyway (inside a rule?) would
+            # wait for data forever, so the connection is given up.
+            connection.finish()
+            raise AssertionError("COPY cannot go over the connection; use run_psql")
     if error is None and connection.status != pq.ConnStatus.OK:
         error = _text(connection.get_error_message()) or "the connection was lost"
     if error is not None:
@@ -373,8 +426,16 @@ def _send(connection: Any, statement: str) -> list[str]:
 def _next_result(connection: Any) -> Any:
     """`get_result`, waiting in `select` (which lets other threads run) instead of in
     libpq (which would hold the GIL for as long as the statement takes)."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while connection.is_busy():
-        select.select([connection.socket], [], [])
+        left = deadline - time.monotonic()
+        ready, _, _ = select.select([connection.socket], [], [], max(left, 0))
+        if not ready:
+            connection.get_cancel().cancel()
+            connection.finish()
+            raise AssertionError(
+                f"no answer in {TIMEOUT_SECONDS} s; the call was cancelled"
+            )
         connection.consume_input()
     return connection.get_result()
 

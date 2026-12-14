@@ -12,6 +12,7 @@ change holds the fixture's lock while it does.
 
 import fcntl
 import hashlib
+import os
 import secrets
 import shutil
 import subprocess
@@ -647,6 +648,12 @@ def test_two_threads_use_two_connections(scratch_db: str) -> None:
         ('select 1 as ";";', ['select 1 as ";";']),
         ("create rule r as on insert to t do (select 1; select 2);", None),
         ("select 1; -- only a comment\n", ["select 1;"]),
+        ("select E'it\\'s; x'; select 2", ["select E'it\\'s; x';", " select 2"]),
+        (
+            "select /* /* ; */ ; */ 1; select 2",
+            ["select /* /* ; */ ; */ 1;", " select 2"],
+        ),
+        ('select 1 as "a"";b"; select 2', ['select 1 as "a"";b";', " select 2"]),
         ("  \n-- nothing\n", []),
     ],
 )
@@ -663,8 +670,46 @@ def test_a_script_is_cut_where_psql_cuts_it(
         "\\warn x\nselect 1",
         "select 1;\n\\connect x",
         "create function f() returns int language sql begin atomic select 1; end",
+        "select 1; copy (select 1) to stdout",
     ],
 )
 def test_a_script_the_cutter_cannot_follow_is_refused(script: str) -> None:
     with pytest.raises(ValueError, match="run_psql"):
         fixture.split_statements(script)
+
+
+def test_the_shells_libpq_settings_do_not_reach_the_connection(
+    scratch_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`docker exec psql` never saw the shell's PG* variables; the connection must not
+    either: no other role, time zone or date style."""
+    script = (
+        "select current_user, session_user, current_setting('TimeZone');\n"
+        "select '2026-12-14 10:00:00+00'::timestamptz, date '2026-12-14'"
+    )
+    expected = fixture.run_psql(scratch_db, script)
+    assert expected.stdout.splitlines()[0] == "postgres|postgres|UTC"
+    monkeypatch.setenv("PGOPTIONS", "-c role=authenticated")
+    monkeypatch.setenv("PGTZ", "Asia/Jerusalem")
+    monkeypatch.setenv("PGDATESTYLE", "SQL, DMY")
+    fixture.close_connections()  # a new connection, opened under these variables
+    assert psql(scratch_db, script) == expected.stdout.splitlines()
+    assert os.environ["PGTZ"] == "Asia/Jerusalem"  # put back after the connect
+
+
+def test_the_connection_goes_only_to_a_local_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fixture, "LOCAL_HOSTS", frozenset({"db.example.com"}))
+    with pytest.raises(AssertionError, match="only to the local stack"):
+        fixture._connect("postgres")
+
+
+def test_a_custom_setting_does_not_reach_the_next_call(scratch_db: str) -> None:
+    """A fresh psql reads an unknown custom setting as NULL; `discard all` would leave
+    `''`, so a script that sets one is not kept."""
+    unset = "select current_setting('t239.x', true) is null"
+    psql(scratch_db, "set t239.x = 'v'")
+    assert psql(scratch_db, unset) == ["t"]
+    psql(scratch_db, "begin; select set_config('t239.x', 'v', true); commit")
+    assert psql(scratch_db, unset) == ["t"]

@@ -55,35 +55,36 @@ The suites need the stack (`make up`, it is running locally). Run the slices of 
 `test_businesses.py`, and the whole `make tenant-isolation` once locally if time allows. CI proves the rest.
 
 ## Build log — builder (30 lines at most)
-- Built: `psql(database, sql)` in `tests/support/throwaway_db.py` runs over a libpq connection (`psycopg.pq`,
-  `send_query`/`get_result`, raw text values) as `postgres` to `DATABASE_URL`'s host and port, with the CLI's public
-  default password (documented in `docs/runbooks/local-stack.md`, F5; no new secret). Kept per database in a small pool
-  (one caller per connection, so threads never share one); waits in `select`, so other threads run meanwhile.
-- Deviation, on purpose: the script is NOT sent as one simple query. `split_statements` cuts it where psql cuts it (`;`
-  outside strings, quoted names, dollar quotes, comments, parentheses) and each statement goes alone in autocommit. So
-  the semantics are psql's exactly (each statement its own transaction, first error stops, earlier ones kept), and a
-  script with `create database`, `vacuum` etc. among others still runs (`test_throwaway_db` plants one). No caller
-  audit for "one implicit transaction" was needed, and no `now()` ties between statements appear.
-- After each call: open transaction rolled back, then `discard all` (no `set`, role, temp table or `begin` leaks).
-  Reused connection is pinged (empty query) first; a dead one (terminated backend, restart, dropped database) is
-  replaced. A script holding `drop database` first closes every idle kept connection (criterion 4).
-- Refused with `ValueError` ("use run_psql"): a psql backslash command, a `begin atomic` body, `COPY`. No caller has one.
-- Moved: every `psql(...)` without `-1` and every wrapper of it: `Target.sql` (test_businesses), the throwaway build's
-  sweep, snapshot, create/drop database, `publishable.py`, `migration_window.py`, and the ~216 test call sites.
-- Stayed on docker exec: `apply_migration` and `set_login_password` (`-1`, migration bytes as scanned), the stubs and
-  `psql(..., single_transaction=True)` (`-1`), `sqlstates` (`\warn`), the direct `run_psql` calls (matrix plant,
-  `load_facts`, role cleanups), and `conftest.py`'s `run_admin_sql`/`admin_sql` (queue and storage tests): its role-file
-  error tests and the Ctrl-C sweep (`application_name = 'psql'`) are built on a psql process; not in this change.
-- Tests (`test_throwaway_db.py`): parity with `run_psql` (rows, statements, NULL, bool, arrays, `|`, newlines, Hebrew,
-  timestamptz...), error + SQLSTATE, per-statement transactions, no session leak, drop-then-recreate, killed backend,
-  two threads, 10 cutter cases, 3 refusals.
-- Timings, same laptop, stack shared (criterion 2): matrix slice `-k "public.b or public.p"` (180 tests) before 98.2 s
-  in pytest (103 s wall; a first run 101.6 s wall), after 7.7 s (12 s wall). `test_owner_changes.py` (26 tests)
-  before 59.3 s wall, after 8.8 s in pytest (10 s wall). Whole `make tenant-isolation` after: 1476 passed in 81 s.
-- Commands: `make lint`, `make typecheck`, `make imports` (24 kept, 0 broken): pass. `make test`: pass (217 s).
-  `make tenant-isolation`: 1476 passed. `make integration`: 2923 passed, 8 skipped (2931 = T238's 2911 + 20 new;
-  skip reasons not printed by the target, not checked) in 755 s.
-- Not done: criterion 1 and 5 need CI (not pushed, per instructions); CI wall and matrix time vs run 49319772426 open. Gotcha added to `docs/process/gotchas.md`.
+- Built: `psql(database, sql)` in `tests/support/throwaway_db.py` runs over libpq (`psycopg.pq`, raw text values) as
+  `postgres` to `DATABASE_URL`'s host and port (refused unless 127.0.0.1/localhost/::1), with the CLI's public default
+  password (`docs/runbooks/local-stack.md`, F5; no new secret). Kept per database in a small pool, one caller per
+  connection; waits in `select` (120 s, then cancel), so other threads run meanwhile.
+- Deviation, on purpose: NOT one simple query. `split_statements` cuts the script where psql does (`;` outside strings,
+  quoted names, dollar quotes, nested comments, parentheses), each statement goes alone in autocommit: psql's semantics
+  exactly (own transaction each, first error stops, earlier kept; `create database` inside a script still runs). So no
+  caller audit for "one implicit transaction" was needed. Refused (`ValueError`, "use run_psql"): backslash commands,
+  `begin atomic`, `COPY` (before sending). No caller has one.
+- After each call: rollback if open, `discard all`. A reused connection is pinged first (outside the pool lock); a dead
+  one is replaced. A `drop database` script first closes every idle kept connection (criterion 4).
+- Fix pass (review): identity pinned. `options=''` beats `PGOPTIONS`; `PGTZ`, `PGDATESTYLE`, `PGGEQO`, `PGSERVICE*` are
+  sent by libpq from the environment whatever the conninfo says, so they are lifted from `os.environ` for the connect
+  (under a lock) and put back; then the connection must answer `postgres|postgres` with no client-sourced setting
+  besides `client_encoding`/`application_name`, or it is refused. Custom settings: a placeholder survives `discard all`
+  as `''` (a fresh psql reads NULL) and cannot be listed, so a script with a `set`/`reset` statement or `set_config` is
+  not kept (reconnect ~5 ms). Merged migrations call neither; a test-made function calling `set_config` is the one
+  case not seen (docstring says so). COPY refused before sending; a COPY state gives the connection up, never hangs.
+- Moved: every `psql(...)` without `-1` and its wrappers (`Target.sql`, the throwaway build, `publishable.py`,
+  `migration_window.py`, ~216 call sites). Stayed on docker exec: `apply_migration`, `set_login_password` and
+  `single_transaction=True` (`-1`), `sqlstates` (`\warn`), direct `run_psql` calls (matrix plant, `load_facts`, role
+  cleanups), and `conftest.py`'s `run_admin_sql` (its role-file error tests and Ctrl-C sweep rely on a psql process).
+- Tests (`test_throwaway_db.py`): parity with `run_psql`, error + SQLSTATE, per-statement transactions, no session or
+  custom-setting leak, PG* env ignored, local host only, drop+recreate, killed backend, threads, 13 cuts, 4 refusals.
+- Timings, same laptop (criterion 2): matrix slice `-k "public.b or public.p"` (180) 98.2 s -> 7.7 s, 7.5 s after the
+  fix pass (pytest time). `test_owner_changes.py` (26) 59.3 s wall -> 8.8 s, 8.1 s after the fix pass.
+- Commands: `make lint`, `make typecheck`, `make imports` (24 kept): pass. `make test`: pass. `make integration` (before
+  the fix pass): 2923 passed, 8 skipped (2931 = 2911 + 20 new; skip reasons not printed). After the fix pass:
+  `test_throwaway_db.py` 111 passed; businesses + rls_probe + job_role 141 passed; `make tenant-isolation` 1476 passed.
+- Not done: criteria 1 and 5 need CI on the new head. Gotcha added to `docs/process/gotchas.md`.
 
 ## Review — reviewer
 Counts: 0 blocker, 1 major, 3 minor. Ran `test_throwaway_db.py` T239 cases (24 passed) and probes on the local stack.
