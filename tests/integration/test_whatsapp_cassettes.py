@@ -144,7 +144,7 @@ EARLIER: dict[str, dict[str, Any]] = {
 }
 # The cassettes that are not recorded yet; whoever records them (`make record-whatsapp`)
 # empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset({RETURNING})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 
