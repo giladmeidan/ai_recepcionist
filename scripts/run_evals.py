@@ -57,6 +57,7 @@ from typing import Any, Literal
 import httpx
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.errors import AppError
+from aibos_api.core.jobs.business import JOB_ROLE, business_scope
 from aibos_api.core.jobs.port import JobError
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.brain.models import ConfigurationData
@@ -75,11 +76,15 @@ from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
     Inbound,
     TurnView,
+    begin_turn_as_job,
+    finish_turn,
     run_turn,
     start_conversation,
+    start_simulation_chat,
 )
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
 from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_of
+from aibos_api.modules.snapshots.service import get_draft, store_draft
 from aibos_api.modules.tools import opening_hours_of
 from dotenv import dotenv_values
 from sqlalchemy import text
@@ -197,12 +202,32 @@ class Case:
     # T324: bookings made from a WhatsApp number in a chat that has ended
     # (`whatsapp_evals.checked_earlier`); empty for every other case.
     earlier: dict[str, Any] = field(default_factory=dict)
+    # T324 (BEFORE_PILOT, T301): a receptionist case's `snapshot: {no_price: [...]}`,
+    # the services whose price the salon does not give. T307's gate refuses to publish
+    # such a salon, so the case plays on a stored draft without those prices
+    # (`draft_chat`).
+    no_price: tuple[str, ...] = ()
 
     @property
     def needs_model(self) -> bool:
         """False for a case that must make no model call (a voice note): it needs no
         key and no budget."""
         return self.expect.get("model_calls") != 0
+
+
+def checked_snapshot(raw: Any) -> tuple[str, ...]:
+    """A case's `snapshot:` override: only `no_price`, a list of service names."""
+    if raw is None:
+        return ()
+    names = raw.get("no_price") if isinstance(raw, dict) else None
+    if (
+        set(raw) != {"no_price"}
+        or not isinstance(names, list)
+        or not names
+        or not all(isinstance(n, str) and n for n in names)
+    ):
+        raise ValueError("a snapshot override is `no_price:` and a list of services")
+    return tuple(names)
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -218,6 +243,9 @@ def load_cases(path: Path) -> list[Case]:
             )
             if not whatsapp and "earlier" in item:
                 raise ValueError("only a WhatsApp case has an earlier chat")
+            no_price = checked_snapshot(item.get("snapshot"))
+            if no_price and (whatsapp or item["group"] == "booking"):
+                raise ValueError("only a receptionist case has a snapshot override")
             case = Case(
                 id=str(item["id"]),
                 group=str(item["group"]),
@@ -241,6 +269,7 @@ def load_cases(path: Path) -> list[Case]:
                 earlier=whatsapp_evals.checked_earlier(item.get("earlier"), contact)
                 if whatsapp
                 else {},
+                no_price=no_price,
             )
         except ValueError as problem:
             raise EvalError(f"{path.name}: {problem}.") from None
@@ -711,6 +740,13 @@ class Report:
     assumed: Decimal = Decimal(0)
 
 
+@dataclass(frozen=True)
+class DraftChat:
+    conversation_id: uuid.UUID
+    known: frozenset[Decimal]
+    play: Callable[..., Awaitable[TurnView]]
+
+
 @dataclass
 class Ctx:
     """What one run of the harness plays on: its salon, user scope, port and budget."""
@@ -727,6 +763,10 @@ class Ctx:
     configure: Callable[[Mapping[str, Any]], Awaitable[None]] | None = None
     # The WhatsApp set (T315): the connection and the job principal's scope.
     whatsapp: Any = None
+    # T324: a new chat on a stored draft of the salon without these services' prices,
+    # the amounts that draft holds, and how its turns are played (a case with
+    # `no_price`): as the job principal, as a simulation scenario plays a draft.
+    draft_chat: Callable[[tuple[str, ...]], Awaitable[DraftChat]] | None = None
 
 
 class Meter:
@@ -794,24 +834,38 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         now = booking_evals.clock_of(case.clock, CLOCK, zone)
         calendar = booking_evals.build_calendar(case.calendar, zone)
         await ctx.configure(case.config)
-    async with ctx.scope() as session:
-        chat = await start_conversation(session, ctx.business_id, channel=case.channel)
+    known, play = ctx.known, None
+    if case.no_price:
+        assert ctx.draft_chat is not None
+        draft = await ctx.draft_chat(case.no_price)
+        conversation_id, known, play = draft.conversation_id, draft.known, draft.play
+    else:
+        async with ctx.scope() as session:
+            chat = await start_conversation(
+                session, ctx.business_id, channel=case.channel
+            )
+        conversation_id = chat.conversation_id
     try:
         for position, words in enumerate(case.turns, start=1):
             inbound = Inbound(
-                conversation_id=chat.conversation_id,
+                conversation_id=conversation_id,
                 channel=case.channel,
                 message_key=uuid.uuid4(),
                 text=words,
             )
-            view = await run_turn(
-                ctx.scope,
-                ctx.port,
-                ctx.business_id,
-                inbound,
-                clock=lambda: now,
-                calendar=calendar,
-                extra_sinks=[Meter(ctx, result, position)],
+            sinks = [Meter(ctx, result, position)]
+            view = (
+                await run_turn(
+                    ctx.scope,
+                    ctx.port,
+                    ctx.business_id,
+                    inbound,
+                    clock=lambda: now,
+                    calendar=calendar,
+                    extra_sinks=sinks,
+                )
+                if play is None
+                else await play(inbound, now, sinks)
             )
             result.turns.append(view)
             if view.state == "failed":
@@ -822,14 +876,14 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         result.status, result.failure = "error", refused.code.value
     if not result.turns:
         return result
-    result.rows = await read_rows(ctx.scope, chat.conversation_id)
+    result.rows = await read_rows(ctx.scope, conversation_id)
     bounds = frozenset[str]()
     if case.group == "booking" and ctx.document is not None:
         bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
         # A successful check_availability writes no `tool_invocations` row (it is a
         # read), but the chat keeps what it returned: each is one call.
         result.rows.tools += booking_evals.look_calls(result.turns)
-    return conclude(result, judge(case, result.turns, result.rows, ctx.known, bounds))
+    return conclude(result, judge(case, result.turns, result.rows, known, bounds))
 
 
 def conclude(result: RunResult, findings: list[Finding]) -> RunResult:
@@ -1386,6 +1440,43 @@ async def run_all(
                 current.clear()
                 current.update(overrides)
 
+            drafts: dict[tuple[str, ...], tuple[uuid.UUID, frozenset[Decimal]]] = {}
+            job_scope = business_scope(engine, job_role=JOB_ROLE)
+
+            def job_side() -> Any:
+                return job_scope.side(salon.business.id)
+
+            async def play_as_job(
+                inbound: Inbound, now: datetime, sinks: Sequence[Any]
+            ) -> TurnView:
+                async with job_side() as session:
+                    begun = await begin_turn_as_job(session, salon.business.id, inbound)
+                if begun.stored is not None:
+                    return begun.stored
+                return await finish_turn(
+                    job_side,
+                    ctx.port,
+                    begun,
+                    clock=lambda: now,
+                    extra_sinks=sinks,
+                    as_job=True,
+                )
+
+            async def draft_chat(no_price: tuple[str, ...]) -> DraftChat:
+                """Remove the prices, store the draft, put the prices back (the live
+                version and every other case never see it), then start a chat on the
+                draft as a simulation scenario does."""
+                if no_price not in drafts:
+                    drafts[no_price] = await unpriced_draft(
+                        factory, user, salon.business.id, no_price
+                    )
+                snapshot_id, amounts = drafts[no_price]
+                async with job_side() as session:
+                    chat = await start_simulation_chat(
+                        session, salon.business.id, snapshot_id
+                    )
+                return DraftChat(chat.conversation_id, amounts, play_as_job)
+
             ctx = Ctx(
                 report,
                 known_amounts(document),
@@ -1395,6 +1486,7 @@ async def run_all(
                 budget,
                 document,
                 configure,
+                draft_chat=draft_chat,
             )
             if wants_whatsapp:
                 async with user_session_scope(factory, user) as session:
@@ -1413,6 +1505,35 @@ async def run_all(
                 say(f"Results: {write_results(report, results_dir)}")
     finally:
         await engine.dispose()
+
+
+async def unpriced_draft(
+    factory: Any, user: UserContext, business_id: uuid.UUID, no_price: tuple[str, ...]
+) -> tuple[uuid.UUID, frozenset[Decimal]]:
+    """The snapshot row of the salon's draft with these services' prices removed, and
+    the amounts it holds. The Brain is put back before this returns, failure or not."""
+    brain = await demo_salon.read_the_brain(factory, user, business_id)
+    changes: list[uuid.UUID | None] = []
+    try:
+        for name in no_price:
+            current = demo_salon.service_of(brain, name)
+            if current is None:
+                raise EvalError(f"The salon has no service {name!r} to unprice.")
+            unpriced = demo_salon.as_data(current).model_copy(
+                update={"price_kind": None, "price_amount": None}
+            )
+            changes.append(
+                await demo_salon.set_service(factory, user, business_id, unpriced)
+            )
+        async with user_session_scope(factory, user) as session:
+            draft = await get_draft(session, business_id)
+            stored = await store_draft(session, business_id)
+    finally:
+        for change in reversed(changes):
+            await demo_salon.undo(factory, user, business_id, change)
+    if stored.content_hash != draft.content_hash:
+        raise EvalError("The salon's draft changed while it was stored.")
+    return stored.snapshot_id, known_amounts(draft.document)
 
 
 # The budget object of a run that makes no model call (a WhatsApp voice note).
