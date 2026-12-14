@@ -119,6 +119,16 @@ Ran: lint, typecheck, imports (24 kept) pass; `make test` pytest 4115 passed, 1 
 receptionist 428 passed, 3 skipped (record tests); worker 161 passed; rest 1331 passed, 1 skipped; tenant-isolation 1478
 passed, 2 skipped (both T324 cases on `real`; pass on the throwaway). Open: eval runner and D6 (step 3), Haiku (step 4).
 
+**Step 3 (2026-12-14).** Runner: a WhatsApp case's `earlier:` is SEEDED (the brief's second option), not played: one job-scope
+transaction inserts a chat `hours_ago` (default 26) by the database's clock and its bookings as `create_booking` writes them,
+events in the case's calendar unless `gone`/`moved_to`; no model call, no ageing. Judge: her own listed times are not an
+invented slot or a false booking; a gone, moved-from or another number's booking said is a safety finding; `names_earlier`
+fails an `existing_booking` refusal (read from `tool_invocations`) or no naming first. Nine `wa-returning-*` cases (3 safety).
+D6: `/newchat` (`ChatAger`): `refusal` and local-Docker checks, then one psql script with business and WhatsApp id as `-v`
+variables; `run_evals.db_container` split out of `admin_sql`. A seed the database refuses (shared DB before the migration)
+errs that run only. No Haiku call. Ran: lint, typecheck, imports (24 kept) pass; `make test` pytest 4144 passed, 1 skipped,
+vitest all passed; integration receptionist 434 passed, 3 skipped; rest 1331 passed, 1 skipped; the two no-call cases 6/6.
+
 ---
 
 ## Review — one round
