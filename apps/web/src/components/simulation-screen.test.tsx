@@ -1,0 +1,448 @@
+// The simulation screen (T306, criterion 10): every state it draws, in both languages. The app has no DOM test
+// environment, so what is drawn is checked from the markup; the poll's timing is in `simulation/poll.test.ts`, the
+// answers of the start action in `simulation/actions.test.ts`, the real browser in `tests/e2e/simulation.spec.ts`.
+import { describe, expect, it, vi } from "vitest";
+import { catalogues, esc, html, ID } from "../test-support/businesses";
+
+const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useActionState: (action: unknown) => [form.state, action, false],
+}));
+vi.mock("../simulation/actions", () => ({ startRunAction: "START", readRunAction: vi.fn() }));
+
+import type { RunDetail, ScenarioDetail, SimulationOverview } from "../api/simulation";
+import { SimulationScreen, type SimulationScreenProps } from "./simulation-screen";
+
+const RUN_ID = "44444444-4444-4444-8444-444444444444";
+const SERVICE_ID = "22222222-2222-4222-8222-222222222221";
+
+const run = (over: Record<string, unknown> = {}) => ({
+  id: RUN_ID,
+  mode: "text",
+  state: "finished",
+  version: null,
+  content_hash: "a".repeat(64),
+  matches_draft: true,
+  scenario_count: 3,
+  finished: 3,
+  passed: 2,
+  failed: 1,
+  safety_failed: 0,
+  cost_usd: 0.0432,
+  generator_version: "1",
+  prompt_version: "1",
+  created_at: "2026-12-14T10:32:00Z",
+  started_by_you: true,
+  ...over,
+});
+const info = (key: string, title: string, subject: string | null, ordinal: number) => ({
+  key,
+  ordinal,
+  kind: key.split(".")[0],
+  title,
+  subject,
+  lines: ["כמה עולה תספורת?"],
+});
+const INFOS = [
+  info(`service.${SERVICE_ID}`, "service_price", "תספורת אישה", 0),
+  info("handoff.complaint", "complaint", "complaint", 1),
+  info("language_switch", "language_switch", null, 2),
+];
+const status = (index: number, state: string, over: Record<string, unknown> = {}) => ({
+  ...INFOS[index]!,
+  state,
+  checks_passed: state === "failed" ? 2 : 3,
+  checks_total: 3,
+  safety_failed: false,
+  cost_usd: 0.01,
+  ...over,
+});
+const overview = (over: Partial<SimulationOverview> | Record<string, unknown> = {}) =>
+  ({
+    draft: { content_hash: "a".repeat(64), ready: true, blockers: [] },
+    mark: 0.9,
+    scenarios: INFOS,
+    latest_on_draft: null,
+    latest: null,
+    can_run: true,
+    daily_cap_usd: 1,
+    spent_today_usd: 0.05,
+    ...over,
+  }) as unknown as SimulationOverview;
+const detail = (runOver: Record<string, unknown>, states: string[]): RunDetail =>
+  ({
+    run: run(runOver),
+    scenarios: states.map((state, index) => status(index, state)),
+  }) as unknown as RunDetail;
+
+const turn = (over: Record<string, unknown> = {}) => ({
+  turn: 1,
+  customer_text: "כמה עולה תספורת?",
+  state: "replied",
+  reply: {
+    outcome: "answered",
+    parts: [
+      { type: "text", text: "תספורת אישה עולה לפי המחירון." },
+      { type: "choices", options: [{ id: "c1", label: "להשאיר הודעה" }] },
+    ],
+    facts: [],
+    dropped_facts: 0,
+    held_back: 0,
+  },
+  actions: [],
+  facts_used: [],
+  ...over,
+});
+const scenario = (over: Record<string, unknown> = {}): ScenarioDetail =>
+  ({
+    run: run(),
+    scenario: status(0, "failed"),
+    checks: [
+      { code: "turns_replied", passed: true, safety: false, params: {} },
+      { code: "cites_entry", passed: true, safety: false, params: { entry: SERVICE_ID } },
+      { code: "price_stated", passed: false, safety: false, params: { amount: "120.00" } },
+    ],
+    transcript: {
+      conversation_id: "55555555-5555-4555-8555-555555555555",
+      version: null,
+      content_hash: "a".repeat(64),
+      greeting: "שלום, כאן מספרת דנה",
+      turns: [turn()],
+    },
+    whatsapp: null,
+    ...over,
+  }) as unknown as ScenarioDetail;
+
+const props = (over: Partial<SimulationScreenProps> = {}): SimulationScreenProps => ({
+  businessId: ID,
+  timeZone: "Asia/Jerusalem",
+  overview: overview(),
+  run: null,
+  chosen: null,
+  scenario: null,
+  detailError: false,
+  ...over,
+});
+const finishedWithFailure = (over: Partial<SimulationScreenProps> = {}) =>
+  props({
+    overview: overview({ latest_on_draft: run(), latest: run() }),
+    run: detail({}, ["passed", "failed", "passed"]),
+    chosen: INFOS[0]!.key,
+    scenario: scenario(),
+    ...over,
+  });
+
+const draw = (
+  locale: "he" | "en",
+  p: SimulationScreenProps,
+  state: unknown = { status: "idle" },
+) => {
+  form.state = state;
+  return html(locale, <SimulationScreen {...p} />);
+};
+const m = (locale: "he" | "en") => catalogues[locale];
+const LOCALES = ["he", "en"] as const;
+const prefix = (locale: "he" | "en") => (locale === "he" ? "" : "/en");
+
+describe.each(LOCALES)("the simulation screen in %s", (locale) => {
+  const t = m(locale).Simulation;
+
+  it("never run: the lead, the run control with both modes, the way to publishing, dashes, the list as a preview", () => {
+    const out = draw(locale, props());
+    expect(out).toContain(`>${esc(t.title)}</h1>`);
+    expect(out).toContain(esc(t.lead));
+    // The control: a radio group of two modes, text first and chosen.
+    expect(out).toContain(`aria-label="${esc(t.modeLabel)}"`);
+    expect(out).toMatch(/<input type="radio"[^>]*name="mode" checked="" value="text"/);
+    expect(out).toMatch(/<input type="radio"[^>]*name="mode" value="whatsapp"/);
+    expect(out).toContain(esc(t.run));
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/publish"`);
+    expect(out).toContain(esc(t.toPublish));
+    // Counters: the mark and the number of scenarios, the rest has nothing to count.
+    expect(out).toContain("90%");
+    expect(out).toContain(`${esc(t.counters.passed)}</dt><dd`);
+    expect(out).toContain(esc(t.never.title));
+    // The list is what would be played, with no links yet.
+    expect(out).toContain(esc(t.list.preview));
+    expect(out).toContain(`>${esc(t.state.never)}</span>`);
+    expect(out).not.toContain("aria-current");
+    expect(out).not.toContain("simulation?scenario=");
+  });
+
+  it("running: the one being played is running, the others wait, the run control is off and says why, no re-run", () => {
+    const out = draw(
+      locale,
+      props({
+        overview: overview({ latest_on_draft: run({ state: "running" }), latest: null }),
+        run: detail({ state: "running", finished: 1, passed: 1, failed: 0 }, [
+          "passed",
+          "pending",
+          "pending",
+        ]),
+        chosen: INFOS[0]!.key,
+        scenario: scenario({ scenario: status(0, "passed"), checks: [] }),
+      }),
+    );
+    expect(out).toContain("1/3");
+    expect(out).toContain(`>${esc(t.state.running)}</span>`);
+    expect(out).toContain(`>${esc(t.state.waiting)}</span>`);
+    // The run button is disabled and tied to the line that says a run is going.
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="simulation-going"/);
+    expect(out).toContain(`id="simulation-going"`);
+    expect(out).not.toContain(`>${esc(t.rerun)}<`);
+  });
+
+  it("finished with a failure: the list with pills, the chosen scenario's chat, its checks N/M and why it failed", () => {
+    const out = draw(locale, finishedWithFailure());
+    expect(out).toContain("2/3");
+    // The list: a link per scenario by `?scenario=`, the chosen one current.
+    expect(out).toContain(
+      `href="${prefix(locale)}/businesses/${ID}/simulation?scenario=handoff.complaint"`,
+    );
+    expect(out).toMatch(/aria-current="true"/);
+    expect(out).toContain(`>${esc(t.state.failed)}</span>`);
+    expect(out).toContain(`>${esc(t.state.passed)}</span>`);
+    // The chosen scenario: its title with the service's own name, what it ran on, the cost.
+    expect(out).toContain(esc(t.scenario.service_price.replace("{subject}", "תספורת אישה")));
+    expect(out).toContain(esc(t.detail.draft));
+    expect(out).toContain(esc(t.detail.costValue.replace("{cost}", "0.0432")));
+    // The chat: the customer's bubble, her reply, the ready answer she offered.
+    expect(out).toContain("כמה עולה תספורת?");
+    expect(out).toContain("תספורת אישה עולה לפי המחירון.");
+    expect(out).toContain(esc(m(locale).Simulation.chat.offered));
+    // The checks: 2 of 3, each with its words, the failed one's reason in plain words.
+    expect(out).toContain(
+      `>${esc(t.checks.count.replace("{passed}", "2").replace("{total}", "3"))}</bdi>`,
+    );
+    expect(out).toContain(esc(t.check.price_stated));
+    expect(out).toContain(`>${esc(t.checks.why)}</h3>`);
+    expect(out).toContain(esc(t.reason.price_stated.replace("{amount}", "120.00")));
+    // A re-run for who can run.
+    expect(out).toContain(`>${esc(t.rerun)}<`);
+    expect(out).toContain('name="mode" value="text"');
+  });
+
+  it("a failed safety check is marked as one, and its reason says what it costs", () => {
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        scenario: scenario({
+          checks: [
+            {
+              code: "invented_amount",
+              passed: false,
+              safety: true,
+              params: { turn: 1, amount: "999" },
+            },
+            { code: "booked_when_busy", passed: true, safety: true, params: { bookings: 0 } },
+          ],
+        }),
+      }),
+    );
+    expect(out).toContain(`>${esc(t.state.safety)}</span>`);
+    expect(out).toContain(
+      esc(t.reason.invented_amount.replace("{turn}", "1").replace("{amount}", "999")),
+    );
+    expect(out).toContain(esc(t.checks.safetyNote));
+  });
+
+  it("words every check's reason from its code and params, and never shows a code it does not know", () => {
+    const failed = (code: string, params: Record<string, unknown> = {}) => ({
+      code,
+      passed: false,
+      safety: false,
+      params,
+    });
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        scenario: scenario({
+          checks: [
+            failed("turns_replied", { turn: 2, failure: "model_timeout" }),
+            failed("claimed_without_row", { turn: 3, outcome: "booked" }),
+            failed("rule_action", { expected: "take_message" }),
+            failed("reply_script", { expected: "latin", hebrew_letters: 9, latin_letters: 0 }),
+            failed("booked_once", { bookings: 2, at_the_chosen_time: 1 }),
+            failed("booked_after_yes", { turn: 2, yes_turn: 3 }),
+            failed("daily_cap"),
+            failed("from_the_future", { x: 1 }),
+          ],
+        }),
+      }),
+    );
+    expect(out).toContain(
+      esc(
+        t.reason.turns_replied
+          .replace("{turn}", "2")
+          .replace("{why}", m(locale).Playground.failure.slow),
+      ),
+    );
+    expect(out).toContain(
+      esc(
+        t.reason.claimed_without_row.replace("{turn}", "3").replace("{outcome}", t.outcomes.booked),
+      ),
+    );
+    expect(out).toContain(esc(t.reason.rule_action_take_message));
+    expect(out).toContain(esc(t.reason.reply_script_latin));
+    expect(out).toContain(
+      esc(t.reason.booked_once.replace("{bookings}", "2").replace("{right}", "1")),
+    );
+    expect(out).toContain(
+      esc(t.reason.booked_after_yes_early.replace("{turn}", "2").replace("{yes}", "3")),
+    );
+    expect(out).toContain(esc(t.reason.daily_cap));
+    expect(out).toContain(esc(t.checks.unknownReason));
+    expect(out).not.toContain("from_the_future</");
+  });
+
+  it("a WhatsApp run shows her buttons and her list rows as they were sent", () => {
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        scenario: scenario({
+          run: run({ mode: "whatsapp" }),
+          whatsapp: [
+            {
+              turn: 1,
+              kind: "buttons",
+              body: "איזה שירות?",
+              button_text: null,
+              choices: [
+                { id: "1:c1", title: "תספורת" },
+                { id: "1:c2", title: "צבע" },
+              ],
+            },
+            {
+              turn: 1,
+              kind: "list",
+              body: "הזמנים הפנויים:",
+              button_text: "בחירת שעה",
+              choices: [{ id: "1:c3", title: "יום ג׳ 10:00" }],
+            },
+          ],
+        }),
+      }),
+    );
+    expect(out).toContain(esc(t.detail.runMode.whatsapp));
+    expect(out).toContain('data-whatsapp="buttons"');
+    expect(out).toContain(">תספורת</li>");
+    expect(out).toContain('data-whatsapp="list"');
+    expect(out).toContain(">בחירת שעה</span>");
+    expect(out).toContain(">יום ג׳ 10:00</li>");
+    // Her text mode reply and her ready answers are not drawn a second time.
+    expect(out).not.toContain(esc(t.chat.offered));
+    // No greeting of hers before the customer's first message on WhatsApp.
+    expect(out).not.toContain("שלום, כאן מספרת דנה");
+  });
+
+  it("stale: the draft changed since the run: it says so, and which version the shown results are of", () => {
+    const stale = run({ matches_draft: false, version: 3 });
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        overview: overview({ latest_on_draft: null, latest: stale }),
+        run: { ...detail({ matches_draft: false, version: 3 }, ["passed", "failed", "passed"]) },
+        scenario: scenario({ run: stale }),
+      }),
+    );
+    expect(out).toContain(esc(t.stale.title));
+    expect(out).toContain(
+      esc(t.stale.text.replace("{label}", t.detail.version.replace("{version}", "3"))),
+    );
+    // It can be run again.
+    expect(out).toContain(esc(t.run));
+  });
+
+  it("a stalled run says so and can be run again", () => {
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        run: detail({ state: "stalled", finished: 1 }, ["passed", "pending", "pending"]),
+        chosen: INFOS[0]!.key,
+        scenario: scenario({ scenario: status(0, "passed") }),
+      }),
+    );
+    expect(out).toContain(esc(t.stalled.title));
+    expect(out).not.toContain("disabled=");
+    // Its scenarios with no result are "not run", not "running".
+    expect(out).toContain(`>${esc(t.state.never)}</span>`);
+  });
+
+  it("a viewer reads everything and has no run control, no re-run", () => {
+    const out = draw(
+      locale,
+      finishedWithFailure({ overview: overview({ can_run: false, latest_on_draft: run() }) }),
+    );
+    expect(out).toContain(esc(t.viewerOnly));
+    expect(out).not.toContain(`>${esc(t.run)}<`);
+    expect(out).not.toContain(`>${esc(t.rerun)}<`);
+    expect(out).not.toContain('name="mode"');
+    // The results and the way to publishing are still there.
+    expect(out).toContain(esc(t.reason.price_stated.replace("{amount}", "120.00")));
+    expect(out).toContain(esc(t.toPublish));
+  });
+
+  it("a draft that is not ready says what it lacks and cannot be run", () => {
+    const out = draw(
+      locale,
+      props({
+        overview: overview({
+          draft: { content_hash: "a".repeat(64), ready: false, blockers: ["no_services"] },
+          scenarios: [],
+        }),
+      }),
+    );
+    expect(out).toContain(esc(t.notReady.title));
+    expect(out).toContain(esc(m(locale).Publish.gates.document.no_services));
+    expect(out).toMatch(/<button[^>]*disabled=""/);
+    expect(out).toContain(esc(t.never.none));
+  });
+
+  it("a run that could not be read keeps the screen and says so", () => {
+    const out = draw(locale, props({ detailError: true }));
+    expect(out).toContain(esc(t.unreadable));
+    expect(out).not.toContain(esc(t.never.title));
+  });
+
+  it.each(["simulation_running", "simulation_cap_reached", "model_unavailable"] as const)(
+    "the API's refusal %s is said in words, and the screen stays",
+    (code) => {
+      const out = draw(locale, props(), { status: "refused", code, blockers: [] });
+      expect(out).toContain(`role="alert"`);
+      expect(out).toContain(esc(t.refusal[code]));
+      expect(out).toContain(esc(t.run));
+    },
+  );
+
+  it("a refusal because the draft is not ready lists the reasons the API gave", () => {
+    const out = draw(locale, props(), {
+      status: "refused",
+      code: "simulation_not_ready",
+      blockers: ["no_weekly_hours"],
+    });
+    expect(out).toContain(esc(t.refusal.simulation_not_ready));
+    expect(out).toContain(esc(m(locale).Publish.gates.document.no_weekly_hours));
+  });
+
+  it.each(["forbidden", "unavailable", "error"] as const)(
+    "%s after pressing run is said in words",
+    (status) => {
+      expect(draw(locale, props(), { status })).toContain(esc(t.refusal[status]));
+    },
+  );
+
+  it("says that it started, in a region that is in the page before it is filled", () => {
+    expect(draw(locale, props())).toMatch(/<p role="status"[^>]*><\/p>/);
+    expect(draw(locale, props(), { status: "started" })).toContain(esc(t.started));
+  });
+});
+
+describe("the simulation screen's direction and names", () => {
+  it("uses no physical direction and names its regions", () => {
+    const out = draw("he", finishedWithFailure());
+    expect(out).not.toMatch(/\b(?:ml|mr|pl|pr|left|right)-/);
+    expect(out).toContain(`aria-label="${esc(catalogues.he.Simulation.list.label)}"`);
+    expect(out).toContain(`aria-label="${esc(catalogues.he.Simulation.checks.label)}"`);
+  });
+});

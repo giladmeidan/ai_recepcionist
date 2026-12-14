@@ -156,6 +156,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
       ["/details", m.Sidebar.details, m.Dashboard.links.details],
       ["/receptionist", m.Sidebar.receptionist, m.Dashboard.links.receptionist],
       ["/playground", m.Sidebar.playground, m.Dashboard.links.playground],
+      ["/simulation", m.Sidebar.simulation, m.Dashboard.links.simulation],
     ];
     for (const [path, name, line] of rows) {
       const row = links.filter((link) => link.href === `${prefix}/businesses/${ID}${path}`);

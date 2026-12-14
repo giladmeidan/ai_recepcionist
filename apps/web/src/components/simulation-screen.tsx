@@ -1,0 +1,273 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { Alert, buttonVariants, Card, PageHeader, SegmentedControl } from "@aibos/ui";
+import type { RunDetail, RunMode, ScenarioDetail, SimulationOverview } from "../api/simulation";
+import { orUnavailable } from "../business/or-unavailable";
+import { detailsPath, publishPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
+import { readRunAction, startRunAction, type StartState } from "../simulation/actions";
+import { watchRun } from "../simulation/poll";
+import {
+  Counters,
+  rowsOfOverview,
+  rowsOfRun,
+  ScenarioList,
+  ScenarioPanel,
+} from "./simulation-parts";
+import { SubmitButton } from "./submit-button";
+
+// The simulation screen (T306, the design's Simulation): the header with "run all scenarios" (as text or as WhatsApp
+// delivers it) and the way to publishing, the counters, the scenarios of the run and the chosen one with its chat, its
+// checks and why it failed. The page reads everything once on the server; while the run is going this screen asks for
+// it again every few seconds (`simulation/poll.ts`) and stops when it is no longer running or the screen goes away.
+// Anyone in the business reads; only an owner or administrator runs (`can_run`, the API decides again).
+
+const START: StartState = { status: "idle" };
+const start = orUnavailable<StartState>(startRunAction, () => ({ status: "unavailable" }));
+
+export type SimulationScreenProps = {
+  businessId: string;
+  timeZone: string;
+  overview: SimulationOverview;
+  // The run shown: the latest on the draft, else the latest at all.
+  run: RunDetail | null;
+  chosen: string | null;
+  scenario: ScenarioDetail | null;
+  // The run or the scenario could not be read.
+  detailError: boolean;
+};
+
+type Live = { detail: RunDetail; chosen: string | null; scenario: ScenarioDetail | null };
+
+const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
+
+function Blockers({ codes }: { codes: string[] }) {
+  const t = useTranslations("Publish.gates");
+  return (
+    <ul className="mt-1 list-disc ps-5">
+      {codes.map((code, index) => {
+        const known = DOCUMENT_CODES.find((item) => item === code);
+        return <li key={index}>{known ? t(`document.${known}`) : t("unknownItem")}</li>;
+      })}
+    </ul>
+  );
+}
+
+function Refusal({ state, businessId }: { state: StartState; businessId: string }) {
+  const t = useTranslations("Simulation");
+  const locale = useLocale();
+  if (state.status === "refused") {
+    return (
+      <Alert tone="warning" role="alert">
+        {t(`refusal.${state.code}`)}
+        {state.code === "simulation_not_ready" && <Blockers codes={state.blockers} />}
+        {state.code === "simulation_not_ready" && (
+          <a
+            href={getPathname({ href: detailsPath(businessId), locale })}
+            className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-2" })}
+          >
+            {t("notReady.toDetails")}
+          </a>
+        )}
+      </Alert>
+    );
+  }
+  if (state.status === "forbidden" || state.status === "unavailable" || state.status === "error") {
+    return (
+      <Alert tone="danger" role="alert">
+        {t(`refusal.${state.status}`)}
+      </Alert>
+    );
+  }
+  return null;
+}
+
+export function SimulationScreen(props: SimulationScreenProps) {
+  const { businessId, timeZone, overview, detailError } = props;
+  const t = useTranslations("Simulation");
+  const locale = useLocale();
+  const [state, formAction] = useActionState(start, START);
+
+  // What the poll read, until the page is drawn again with newer data.
+  const [live, setLive] = useState<Live | null>(null);
+  const [finished, setFinished] = useState(false);
+  const [seen, setSeen] = useState({ run: props.run, scenario: props.scenario });
+  if (seen.run !== props.run || seen.scenario !== props.scenario) {
+    setSeen({ run: props.run, scenario: props.scenario });
+    setLive(null);
+    setFinished(false);
+  }
+  const detail = live?.detail ?? props.run;
+  const chosen = live ? live.chosen : props.chosen;
+  const scenario = live ? live.scenario : props.scenario;
+  const run = detail?.run ?? null;
+  const going = run?.state === "running";
+  const runId = run?.id ?? null;
+
+  // The scenario the owner is looking at stays the one shown while the run goes on, whatever fails meanwhile.
+  useEffect(() => {
+    if (!going || runId === null) return;
+    return watchRun({
+      read: async () => {
+        const form = new FormData();
+        form.set("locale", locale);
+        form.set("business", businessId);
+        form.set("run", runId);
+        form.set("scenario", chosen ?? "");
+        try {
+          const read = await readRunAction(form);
+          return read.status === "ok" ? read : null;
+        } catch {
+          return null;
+        }
+      },
+      onRead: (read) => {
+        setLive({ detail: read.detail, chosen: read.chosen, scenario: read.scenario });
+        if (read.detail.run.state !== "running") setFinished(true);
+      },
+    });
+    // `chosen` is read when the poll starts: a change of what is shown is a new page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [going, runId, businessId, locale]);
+
+  const canRun = overview.can_run;
+  const ready = overview.draft.ready;
+  const stale = run !== null && !run.matches_draft;
+  const status = detail?.scenarios.find((item) => item.key === chosen) ?? null;
+  const rows = detail === null ? rowsOfOverview(overview.scenarios) : rowsOfRun(detail.scenarios);
+  const versionLabel =
+    run === null
+      ? ""
+      : run.version === null
+        ? t("detail.draft")
+        : t("detail.version", { version: run.version });
+
+  const form = (mode: RunMode, rerun: boolean) => (
+    <form action={formAction} className="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="business" value={businessId} />
+      {rerun ? (
+        <>
+          <input type="hidden" name="mode" value={mode} />
+          <SubmitButton
+            variant="secondary"
+            label={t("rerun")}
+            pendingLabel={t("rerunning")}
+            disabled={going || !ready}
+          />
+        </>
+      ) : (
+        <>
+          <SegmentedControl
+            name="mode"
+            aria-label={t("modeLabel")}
+            defaultValue={mode}
+            options={[
+              { value: "text", label: t("mode.text") },
+              { value: "whatsapp", label: t("mode.whatsapp") },
+            ]}
+          />
+          <SubmitButton
+            variant="secondary"
+            label={t("run")}
+            pendingLabel={t("running")}
+            disabled={going || !ready}
+            describedBy={going ? "simulation-going" : undefined}
+          />
+        </>
+      )}
+    </form>
+  );
+
+  return (
+    <main className="flex flex-col gap-6">
+      <PageHeader
+        title={t("title")}
+        description={t("lead")}
+        actions={
+          <>
+            {canRun && form(run?.mode ?? "text", false)}
+            <a
+              href={getPathname({ href: publishPath(businessId), locale })}
+              className={buttonVariants({ variant: "primary" })}
+            >
+              {t("toPublish")}
+            </a>
+          </>
+        }
+      />
+
+      {/* Always in the page, so that what is put in it is announced. */}
+      <p role="status" className="text-small text-muted-foreground empty:hidden">
+        {finished ? t("finished") : state.status === "started" ? t("started") : null}
+      </p>
+      {going && (
+        <p id="simulation-going" className="text-small text-muted-foreground">
+          {t("refusal.simulation_running")}
+        </p>
+      )}
+      {!canRun && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
+      <Refusal state={state} businessId={businessId} />
+      {!ready && (
+        <Alert tone="warning" title={t("notReady.title")}>
+          {t("notReady.text")}
+          <Blockers codes={overview.draft.blockers} />
+          <a
+            href={getPathname({ href: detailsPath(businessId), locale })}
+            className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-2" })}
+          >
+            {t("notReady.toDetails")}
+          </a>
+        </Alert>
+      )}
+      {stale && (
+        <Alert tone="warning" title={t("stale.title")}>
+          {t("stale.text", { label: versionLabel })}
+        </Alert>
+      )}
+      {run?.state === "stalled" && (
+        <Alert tone="warning" title={t("stalled.title")}>
+          {t("stalled.text")}
+        </Alert>
+      )}
+      {detailError && (
+        <Alert tone="danger" role="alert">
+          {t("unreadable")}
+        </Alert>
+      )}
+
+      <Counters run={run} scenarios={overview.scenarios.length} mark={overview.mark} />
+
+      {detail === null && !detailError && (
+        <Card className="flex flex-col gap-1.5">
+          <h2 className="text-h3">{t("never.title")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {overview.scenarios.length > 0 ? t("never.text") : t("never.none")}
+          </p>
+        </Card>
+      )}
+
+      {(detail !== null || overview.scenarios.length > 0) && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">
+          <ScenarioList
+            businessId={businessId}
+            rows={rows}
+            chosen={chosen}
+            going={going}
+            linked={detail !== null}
+          />
+          {status !== null && (
+            <ScenarioPanel
+              detail={scenario}
+              status={status}
+              timeZone={timeZone}
+              rerun={canRun && run !== null && !going ? form(run.mode, true) : null}
+            />
+          )}
+        </div>
+      )}
+    </main>
+  );
+}

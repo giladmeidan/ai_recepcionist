@@ -11,8 +11,8 @@ vi.mock("next/navigation", async (original) =>
 const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 
 // The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled. ("סוכן הקמה" has
-// one since T203, "הגדרות מזכירה" since T211, "פרסום" since T307, "חיבורים" since T303.)
-const OUT_OF_SCOPE = ["שיחות", "סימולציה", "המזכירה פעילה", "Calls", "Simulation"];
+// one since T203, "הגדרות מזכירה" since T211, "פרסום" since T307, "חיבורים" since T303, "סימולציה" since T306.)
+const OUT_OF_SCOPE = ["שיחות", "המזכירה פעילה", "Calls"];
 
 describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
   const m = catalogues[locale];
@@ -50,6 +50,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       m.Sidebar.integrations,
       `href="${prefix}/businesses/${ID}/playground"`,
       m.Sidebar.playground,
+      `href="${prefix}/businesses/${ID}/simulation"`,
+      m.Sidebar.simulation,
       `href="${prefix}/businesses/${ID}/publish"`,
       m.Sidebar.publish,
       `href="${prefix}/businesses"`,
@@ -93,6 +95,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     [`/playground/conversations/${ID}/messages`, "/playground"],
     ["/detailsx", ""],
     ["/playgroundx", ""],
+    ["/simulation", "/simulation"],
+    ["/simulationx", ""],
     ["/publish", "/publish"],
     ["/publishx", ""],
     ["/setup", "/setup"],
@@ -146,8 +150,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     ];
     expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
     // The daily group has the overview; the setup group has the setup agent, the details, the receptionist's settings,
-    // the connections, the playground and publishing.
-    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 6]);
+    // the connections, the playground, the simulation and publishing.
+    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 7]);
     const last = groups.at(-1)!;
     expect(out.slice(last.index + last[0].length)).toMatch(
       new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),
