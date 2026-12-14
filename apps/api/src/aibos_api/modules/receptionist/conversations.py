@@ -48,6 +48,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import Entry, entry_index
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
+    PinnedSnapshot,
     Snapshot,
     get_live_snapshot,
     get_live_snapshot_for_job,
@@ -420,7 +421,7 @@ async def _claim(
     inbound: Inbound,
     stale_seconds: float,
     *,
-    snapshot_of: Callable[..., Awaitable[Snapshot]],
+    snapshot_of: Callable[..., Awaitable[Snapshot | PinnedSnapshot]],
 ) -> BegunTurn:
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
@@ -568,6 +569,37 @@ async def start_contact_conversation(
         greeting=greeting_of(snapshot.document),
         channel=channel,
     )
+
+
+@dataclass(frozen=True)
+class SimulationChat:
+    """A simulated customer's chat, as a scenario starts it: its id, the version it pins
+    (None: a stored draft) and the greeting a customer would see first."""
+
+    conversation_id: uuid.UUID
+    version: int | None
+    greeting: str
+
+
+async def start_simulation_chat(
+    session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> SimulationChat:
+    """A new `simulation` chat pinned to exactly `snapshot_id`, published or a stored
+    draft (T306, ADR-036 decision 1), for a session of the JOB principal: a scenario
+    runs in the worker, which has no member. `not_found` for a snapshot that is not this
+    business's. The chat belongs to no contact and is never on the live version unless
+    that is the one named."""
+    snapshot = await get_snapshot_for_job(session, business_id, snapshot_id)
+    made = (
+        await session.execute(
+            text(
+                "insert into public.conversations (business_id, snapshot_id, channel) "
+                "values (:b, :s, 'simulation') returning id"
+            ),
+            {"b": business_id, "s": snapshot.id},
+        )
+    ).scalar_one()
+    return SimulationChat(made, snapshot.version, greeting_of(snapshot.document))
 
 
 @dataclass(frozen=True)

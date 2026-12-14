@@ -622,6 +622,53 @@ def conversation_child(row_sql: str) -> SeedRow:
     )
 
 
+# T306 (ADR-036): the simulation tables. A run pins a snapshot of its own business; the
+# seeds reuse `SEED_CONVERSATION`'s (snapshot id = business id) and name the run's id
+# the same, so a seed needs no lookup. A user inserts a run (owner or administrator,
+# naming themselves) and only reads results (the job role writes them).
+RUN_COLUMNS = (
+    "business_id, snapshot_id, mode, scenario_count, generator_version, "
+    "prompt_version, clock_at"
+)
+RUN_VALUES = "'text', 3, 'scenarios-v1', 'receptionist-v7', '2027-03-01 08:00+00'"
+RUN_INSERT = (
+    f"insert into public.simulation_runs ({RUN_COLUMNS}) "
+    f"values (:business, :snap, {RUN_VALUES})"
+)
+RESULT_INSERT = (
+    "insert into public.simulation_results (business_id, run_id, scenario_key, "
+    "ordinal, kind, passed, checks) values (:business, :business, 'unknown', 1, "
+    "'unknown', true, cast('[]' as jsonb))"
+)
+SEED_RUN = (
+    SEED_CONVERSATION
+    + "insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
+    "scenario_count, generator_version, prompt_version, clock_at, started_by) values "
+    "('{business}', '{business}', '{business}', 'text', 3, 'scenarios-v1', "
+    "'receptionist-v7', '2027-03-01 08:00+00', '{owner}'); "
+)
+
+
+def own_run(user: uuid.UUID) -> list[SqlAndParams]:
+    """The user's business and membership, a snapshot, then a run on it."""
+    snapshot_id = uuid.uuid4()
+    snapshot = (
+        f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}) "
+        f"values (:snap, :business, {SNAPSHOT_VALUES})"
+    )
+    return [
+        *own_member(user),
+        (snapshot, {"snap": snapshot_id}),
+        (RUN_INSERT, {"snap": snapshot_id}),
+    ]
+
+
+def forge_run(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    return RUN_INSERT, {"business": business, "snap": business}
+
+
 # T201: `proposals`. A row an owner's save made is the simplest valid one: owner,
 # approved, decided by the caller, with a change id, its row and its `after`.
 # `auth.uid()` is the caller's own id, so the policy alone refuses the forged insert.
@@ -1082,6 +1129,37 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         touch="settled_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
         key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    # T306 (ADR-036): a simulation's runs (a user inserts one, naming themselves; owner
+    # or administrator, pinned in the self-check) and its results (the job role writes
+    # them; a user only reads). Both append-only. Absent from `real` until the merge
+    # window.
+    IsolationEntry(
+        "public.simulation_runs",
+        "business_id",
+        forge_run,
+        own_run,
+        seed_row=seeded(SEED_RUN),
+        id_insert=with_id(
+            "insert into public.simulation_runs (business_id, id, snapshot_id, mode, "
+            "scenario_count, generator_version, prompt_version, clock_at, started_by) "
+            "values (:business, :id, :business, 'text', {n} + 1, 'scenarios-v1', "
+            "'receptionist-v7', '2027-03-01 08:00+00', auth.uid())"
+        ),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.simulation_results",
+        "business_id",
+        forging(RESULT_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_RUN + "insert into public.simulation_results (business_id, run_id, "
+            "scenario_key, ordinal, kind, passed, checks) values ('{business}', "
+            "'{business}', 'seed', 1, 'unknown', true, cast('[]' as jsonb)); "
+        ),
+        grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),
     # T201: the suggestions and the owner's changes. UPDATE but never DELETE.

@@ -14,6 +14,7 @@ from aibos_api.modules.receptionist.contacts import (
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     ContactChat,
+    SimulationChat,
     begin_turn,
     begin_turn_as_job,
     get_conversation,
@@ -22,6 +23,7 @@ from aibos_api.modules.receptionist.conversations import (
     settle_open_turn,
     start_contact_conversation,
     start_conversation,
+    start_simulation_chat,
     turn_views,
     write_closed_turn,
 )
@@ -47,6 +49,7 @@ __all__ = [
     "ConversationStart",
     "ConversationView",
     "Inbound",
+    "SimulationChat",
     "SinkBinder",
     "StoredReply",
     "TurnOutput",
@@ -65,6 +68,7 @@ __all__ = [
     "settle_open_turn",
     "start_contact_conversation",
     "start_conversation",
+    "start_simulation_chat",
     "turn_views",
     "write_closed_turn",
 ]

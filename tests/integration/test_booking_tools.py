@@ -35,6 +35,7 @@ from aibos_api.modules.integrations.calendars import (
 from aibos_api.modules.integrations.demo_calendar import DemoCalendar
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist import start_conversation
+from aibos_api.modules.receptionist.models import Channel
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from aibos_api.modules.tools import (
     PERMISSION_BOOK,
@@ -149,11 +150,9 @@ class World:
         self.sessions = sessions
         self.calendar = FakeCalendar()
 
-    async def conversation(self) -> uuid.UUID:
+    async def conversation(self, channel: Channel = "playground") -> uuid.UUID:
         async with self.scope() as session:
-            made = await start_conversation(
-                session, self.business, channel="playground"
-            )
+            made = await start_conversation(session, self.business, channel=channel)
         return made.conversation_id
 
     def context(
@@ -832,6 +831,58 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     unseeded = DemoCalendar(lambda: MONDAY_MORNING)
     world.calendar = unseeded
     assert (await world.book(other, start=start)).outcome == "booked"
+
+
+# --- a simulated customer books only on the simulation's calendar (T306 D8) -------
+
+
+async def test_a_simulation_chat_is_refused_every_calendar_it_did_not_make(
+    world: World,
+) -> None:
+    """Criterion 5: the demo calendar and a fake that says "demo" are refused with
+    `not_available`, before any calendar call and with nothing written."""
+    conversation = await world.conversation(channel="simulation")
+    for other in (FakeCalendar(), DemoCalendar(lambda: MONDAY_MORNING)):
+        context = world.context(conversation, simulation=True, calendar=other)
+        refused = await world.book(conversation, context=context)
+        assert (refused.status, refused.error_code) == ("refused", "not_available")
+        assert getattr(other, "calls", []) == []
+    assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
+    assert world.target.sql(
+        "select count(*) from public.audit_events where action = 'booking.created'"
+    ) == ["0"]
+
+
+async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrounds(
+    world: World,
+) -> None:
+    """The booking is real as far as the tools go (a row, an event, an invocation),
+    on the calendar the simulation made; `booked_events`, which seeds the demo calendar
+    after a restart, leaves it out, so the playground's slot stays free."""
+    simulated = FakeCalendar.for_simulation()
+    conversation = await world.conversation(channel="simulation")
+    context = world.context(conversation, simulation=True, calendar=simulated)
+    made = await world.book(conversation, context=context)
+    assert made.outcome == "booked", made.content
+    assert len(simulated.events) == 1 and (
+        world.count("bookings"),
+        len(world.calendar.events),
+    ) == (1, 0)
+    # The calendar the simulation made refuses the same time twice, as any calendar.
+    other = await world.conversation(channel="simulation")
+    again = world.context(other, simulation=True, calendar=simulated)
+    assert (await world.book(other, context=again)).error_code == "slot_taken"
+
+    async def rows() -> list[Any]:
+        async with world.scope() as session:
+            return await booked_events(session, world.business)
+
+    assert await rows() == []
+    # The control: the same booking in a playground chat is a row the demo takes in.
+    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)
+    playground = await world.conversation()
+    assert (await world.book(playground)).outcome == "booked"
+    assert len(await rows()) == 1
 
 
 # --- limits (review S2) -----------------------------------------------------

@@ -7,6 +7,9 @@ Accepted, 2 December 2026. Amends ADR-004 and ADR-010 (no `proposals` yet), ADR-
 
 T201, 4 December 2026 (ADR-024): decision 1's "T201 widens `source`" is done. The seven Brain tables take `owner`, `website`, `file` and `interview`; a row's `source` says who stands behind its present values. `proposals` exists; the Brain's UPDATE and DELETE grants (decision 5) are unchanged.
 
+
+T306, 14 December 2026 (ADR-036): decision 4's "drafts wait for Phase 3" is built: `snapshots.version` is nullable, a row with no version is a draft kept for a simulation, and `active_snapshots` references a generated key (`published_id`) that no draft has, so the pointer cannot name one.
+
 ## Context
 
 T101 builds the first typed Brain tables and the snapshot tables they compile into. `proposals` (T201) and the

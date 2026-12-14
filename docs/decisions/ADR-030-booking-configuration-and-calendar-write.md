@@ -52,6 +52,8 @@ external system confirmed it, and invariant 4 says the model proposes and code d
    outcomes.
 10. `create_booking` stays `runs_in_simulation=False` (answer 2): a simulated customer must not write to a calendar until
     T306 decides what simulation means for it. Evals and the playground use the channel `playground`.
+    *T306, 14 December 2026 (ADR-036 decision 8): `create_booking` now runs in a `simulation` chat, and only on a calendar the simulation
+    made (`CalendarCapabilities.simulated`); any other is refused `not_available`.*
 11. B and C of `create_booking` run **shielded from the turn's deadline** (`asyncio.shield`, under their own bound of 60 s):
     a cancellation of the caller does not stop them between the calendar creating the event and the row being written.
     If C cannot keep the answer in the turn's transaction (the turn was closed meanwhile, `leave` failed), the row, the

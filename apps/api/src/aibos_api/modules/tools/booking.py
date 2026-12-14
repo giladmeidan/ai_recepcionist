@@ -170,6 +170,9 @@ class CalendarTool:
     input_model: type[BaseModel]
     permission: str
     runs_in_simulation: bool
+    # The tool writes to the calendar. In a simulation it runs only on a calendar the
+    # simulation made (`CalendarCapabilities.simulated`, T306 D8, ADR-030 decision 10).
+    writes: bool = False
 
     def described(self) -> ToolDescription:
         return ToolDescription(
@@ -209,9 +212,10 @@ CREATE_BOOKING = CalendarTool(
     ),
     input_model=CreateBookingInput,
     permission=PERMISSION_BOOK,
-    # The caller of a simulation hands over its own calendar; a write to a real
-    # business's calendar from a simulated customer stays refused until T306 decides.
-    runs_in_simulation=False,
+    # A simulated customer books only on a calendar the simulation made (T306 D8): the
+    # tool's own check refuses the demo and the Google calendar with `not_available`.
+    runs_in_simulation=True,
+    writes=True,
 )
 
 CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
@@ -697,17 +701,27 @@ def _slots_outcome(
     )
 
 
+def _is_simulated(calendar: CalendarPort | None) -> bool:
+    """Did the simulation make this calendar? The marker is the port's capability, so a
+    real adapter (Google) and the demo calendar can never claim it."""
+    return calendar is not None and calendar.capabilities.simulated
+
+
 async def booked_events(
     session: AsyncSession, business_id: uuid.UUID
 ) -> list[CalendarEvent]:
     """The events the business's booking rows say the calendar holds, for a calendar
     that keeps its events in memory (the demo one) to take in after a restart. In the
-    caller's scope: a member reads only their own business's rows."""
+    caller's scope: a member reads only their own business's rows. A booking made in a
+    `simulation` chat is on the simulation's own calendar and never here (T306 D8)."""
     rows = await session.execute(
         text(
-            "select event_id, starts_at, ends_at, service_name, customer_name "
-            "from public.bookings where business_id = :b and ends_at > now() "
-            "order by starts_at"
+            "select b.event_id, b.starts_at, b.ends_at, b.service_name, "
+            "b.customer_name from public.bookings b "
+            "join public.conversations c on c.business_id = b.business_id "
+            "and c.id = b.conversation_id "
+            "where b.business_id = :b and b.ends_at > now() "
+            "and c.channel <> 'simulation' order by b.starts_at"
         ),
         {"b": business_id},
     )
@@ -743,7 +757,10 @@ async def execute_calendar_tool(
             await enter(session)
         if tool.permission not in context.permissions:
             return await refuse(session, context, tool, "not_permitted")
-        if context.simulation and not tool.runs_in_simulation:
+        if context.simulation and (
+            not tool.runs_in_simulation
+            or (tool.writes and not _is_simulated(context.calendar))
+        ):
             return await refuse(session, context, tool, "not_available")
         try:
             parsed = tool.input_model.model_validate(given)

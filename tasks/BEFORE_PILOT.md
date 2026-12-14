@@ -166,7 +166,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   An entry the owner deleted stays readable in older versions, and any member can start a chat on one. `proposals` also keeps the
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
-  (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
+  (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version.
+  T306 (ADR-036) adds a third place: a simulated draft is stored as a snapshot row with no version and kept, so it also holds
+  details the owner later deletes; it is never listed to a member, but any member's simulation transcript reads it.
 
 - **T223, T224** `ui` · *the first setup task whose brief allows removing keys from `messages/{he,en}.json`*
 

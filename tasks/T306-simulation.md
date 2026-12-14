@@ -95,6 +95,35 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
 
 ## Build log — written by `builder`
 
+**Step 1 (2026-12-14): migration, drafts, start-on-snapshot, D8, ADR-036.** Built, not yet reviewed.
+- Migration `20261214120000_simulation.sql` (drafts, the two tables) and `20261214120001_simulation_job_policy.sql` (the job role's
+  SELECT on runs, SELECT and INSERT on results). Two files, not one as the instruction said: the T303 convention (a job-role file
+  the baseline-database tests leave out, `T206_SUFFIXES` in `test_job_role.py`) needs it. Both carry the full D2 columns.
+- Decision the brief left open: **the pointer cannot name a draft, in the database, no trigger.** `snapshots.published_id` is a
+  generated column (`id` when `version` is set, else null) with `unique (business_id, published_id)`; the pointer's foreign key now
+  references that key. The pointer's columns and every writer of it are unchanged. Conversations keep `(business_id, id)`.
+- `snapshots.store_draft` (owner or administrator; raises `DraftNotReady` when the `document` gate fails; the router in step 2 maps it
+  to 409 `simulation_not_ready`), `get_pinned_snapshot` (any member), and `PinnedSnapshot` (version may be None). Every reader filters
+  `version is not null`; `get_snapshot_for_job` now returns a `PinnedSnapshot` and sees drafts. `ConversationView`, `SnapshotSummary`
+  and the OpenAPI are unchanged (no `make contracts` needed).
+- `receptionist.start_simulation_chat(session, business, snapshot_id)` (job principal; returns `SimulationChat`).
+- D8: `create_booking` is `runs_in_simulation=True` with `writes=True`; in a simulation chat it needs
+  `CalendarCapabilities.simulated` (only `FakeCalendar.for_simulation()` sets it), else `not_available` before any call.
+  `booked_events` joins `conversations` and skips `simulation` chats.
+- `pyproject.toml`: the `module-simulation` contract now matches the overview row (brain is no longer allowed; llm, tools,
+  integrations, channels are). Overview, ADR-036 (+ README, dated notes in ADR-005, 022, 030) and BEFORE_PILOT updated.
+- Tests: `test_simulation_tables.py` (8), `test_snapshot_drafts.py` (5), D8 in `test_booking_tools.py` (2) and
+  `test_google_booking.py` (1); registry entries for both tables, the self-check (append-only, pinned run insert, job grants),
+  `test_job_isolation.py` (a granted-branch case for results). The new readers' filter was mutated away to see the tests fail.
+- The first migration names the job role in a comment on purpose: the planted-role builds of `test_job_role.py` skip every file
+  that does, and this one needs `snapshots`, which they skip. `test_job_role.py` also lists the new job file and the two ACL rows.
+- Commands (2026-12-14): `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check` (in sync; no route
+  changed); `pytest` of apps (1654 passed, then the import-contract test fixed: 109 passed); `tests/tenant-isolation`: 1437 passed,
+  31 skipped (the new tables absent from `real`, by registry); `tests/integration` of snapshots, publish view, drafts, simulation
+  tables, booking tools, Google booking, job role, receptionist routes and booking, WhatsApp turn, demo salon, channel tables: all
+  pass (job role 51). Not run: vitest (no web change), the rest of `make integration`, e2e, `make verify`.
+- Not done in this step: generator, checks, runner, jobs, routes, WhatsApp mode, gate, screen, cassettes (steps 2 to 6).
+
 ---
 
 ## Review — one round

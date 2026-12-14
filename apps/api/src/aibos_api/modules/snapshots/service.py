@@ -34,12 +34,15 @@ next publish picks the edit up.
 
 A refusal (`PublishRefused`) is a 409 with one detail per reason, and writes nothing.
 
-THE OWNER PUBLISHES WHAT SHE SAW (T307). The draft is the compiled Brain, named by its
-content hash and never stored. `publish_view` gives its hash, the gates (`gates.py`),
-what changes from the live version (`changes.py`) and the history; `publish` takes the
-hash the owner approved, compiles again under the lock and refuses (`draft_changed`)
-when it is another, then checks the same gates again (one detail per failed gate), and
-only then writes. `rollback` is never gated: it is the way back from a bad publish.
+A DRAFT MAY BE STORED (T306, ADR-036 decision 1). A simulation pins a snapshot row, so
+the draft it plays is stored as one with NO version (`store_draft`): one row per
+`(business_id, content_hash)`, reused by every later simulation of the same draft, and
+reusing a published row of that hash when there is one. A draft is never numbered,
+listed, shown in history or the picker, read by the playground, or counted by
+`max(version)` (every reader here filters `version is not null`; only the job's pinned
+read and `get_pinned_snapshot` see one), and the live pointer cannot name one: the
+database refuses it (`snapshots.published_id`, the migration's decision 2). Publishing a
+draft's content later inserts a NEW row with the next number, as always.
 """
 
 import uuid
@@ -70,6 +73,7 @@ from aibos_api.modules.snapshots.document import (
     content_hash_of,
 )
 from aibos_api.modules.snapshots.gates import (
+    GateId,
     GateInputs,
     GateResult,
     evaluate,
@@ -77,6 +81,8 @@ from aibos_api.modules.snapshots.gates import (
 )
 
 PUBLISHERS = frozenset({Role.OWNER})
+# A simulation costs money, as the playground's chat does: owner or administrator.
+DRAFT_WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 READERS = frozenset(Role)
 
 _NOT_FOUND = "Not found."
@@ -229,6 +235,42 @@ class PublishRefused(AppError):
         )
 
 
+class PinnedSnapshot(_Model):
+    """A snapshot as a conversation pins it: published (a version) or a stored draft
+    (`version` is None). Never listed or sent to a page as a version; the core reads its
+    document, a simulation's screen its label."""
+
+    id: uuid.UUID
+    version: int | None
+    schema_version: int
+    content_hash: str
+    size_chars: int
+    created_at: datetime
+    document: SnapshotDocument
+
+
+@dataclass(frozen=True)
+class StoredDraft:
+    """The snapshot row a simulation pins. `version` is None for a draft row, and the
+    number of a published row that already held this document. `created` is True only
+    when this call wrote a new row."""
+
+    snapshot_id: uuid.UUID
+    content_hash: str
+    version: int | None
+    created: bool
+
+
+class DraftNotReady(Exception):
+    """The draft cannot be played: its `document` gate is not passed (no services, no
+    weekly hours, too long). `blockers` are the gate's reason codes. Nothing was
+    written."""
+
+    def __init__(self, blockers: list[str]) -> None:
+        super().__init__("The draft cannot be simulated: " + ", ".join(blockers))
+        self.blockers = blockers
+
+
 class SnapshotCorrupt(RuntimeError):
     """A stored snapshot does not match its own hash or size. Nothing in the API can
     cause it; it is read as a fault, never served."""
@@ -260,13 +302,21 @@ _FROM = (
 )
 
 
+# A draft has no version and is not a version: every reader below that is not the job's
+# pinned read adds this.
+_PUBLISHED = " and s.version is not null"
+
+
 async def _summary(
     session: AsyncSession, business_id: uuid.UUID, where: str, **params: Any
 ) -> SnapshotSummary | None:
     row = (
         (
             await session.execute(
-                text(f"select {_SUMMARY} {_FROM} where s.business_id = :b and {where}"),
+                text(
+                    f"select {_SUMMARY} {_FROM} where s.business_id = :b and {where}"
+                    + _PUBLISHED
+                ),
                 {"b": business_id, **params},
             )
         )
@@ -296,7 +346,7 @@ async def _full(
             await session.execute(
                 text(
                     f"select {summary}, s.document {_FROM} "
-                    f"where s.business_id = :b and {where}"
+                    f"where s.business_id = :b and {where}" + _PUBLISHED
                 ),
                 {"b": business_id, **params},
             )
@@ -338,16 +388,50 @@ async def get_live_snapshot_for_job(
     )
 
 
+_PINNED = (
+    "select s.id, s.version, s.schema_version, s.content_hash, s.size_chars, "
+    "s.created_at, s.document from public.snapshots s "
+    "where s.business_id = :b and s.id = :id"
+)
+
+
+async def _pinned(
+    session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> PinnedSnapshot:
+    row = (
+        (await session.execute(text(_PINNED), {"b": business_id, "id": snapshot_id}))
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise _not_found()
+    stored = dict(row)
+    written = canonical_text(stored["document"])
+    if (
+        content_hash_of(written) != stored["content_hash"]
+        or len(written) != stored["size_chars"]
+    ):
+        raise SnapshotCorrupt("A stored snapshot does not match its hash or size.")
+    return PinnedSnapshot.model_validate(stored)
+
+
 async def get_snapshot_for_job(
     session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
-) -> Snapshot:
-    """`get_snapshot` for a job principal's session (`get_live_snapshot_for_job`)."""
-    found = await _full(
-        session, business_id, "s.id = :id", summary=_JOB_SUMMARY, id=snapshot_id
-    )
-    if found is None:
-        raise _not_found()
-    return found
+) -> PinnedSnapshot:
+    """The snapshot a chat pins, for a job principal's session
+    (`get_live_snapshot_for_job`): published or a stored draft (a simulation's chat
+    pins one)."""
+    return await _pinned(session, business_id, snapshot_id)
+
+
+async def get_pinned_snapshot(
+    session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> PinnedSnapshot:
+    """The snapshot a chat pins, published or a stored draft, for a member reading a
+    simulation's transcript. Any member; `not_found` for an id that is nowhere or
+    another business's."""
+    await require_role(session, business_id, READERS)
+    return await _pinned(session, business_id, snapshot_id)
 
 
 async def get_live_summary(
@@ -380,7 +464,7 @@ async def list_snapshots(
     result = await session.execute(
         text(
             f"select {_SUMMARY} {_FROM} "
-            "where s.business_id = :b order by s.version desc"
+            "where s.business_id = :b" + _PUBLISHED + " order by s.version desc"
         ),
         {"b": business_id},
     )
@@ -479,7 +563,8 @@ async def _history(
                     "s.created_at as published_at, "
                     "coalesce(s.published_by = (select auth.uid()), false) "
                     "as published_by_you "
-                    f"{_FROM} where s.business_id = :b order by s.version desc"
+                    f"{_FROM} where s.business_id = :b" + _PUBLISHED + " "
+                    "order by s.version desc"
                 ),
                 {"b": business_id},
             )
@@ -581,6 +666,71 @@ async def publish(
     if created is None:  # the policy hid what was just written: never answer a guess
         raise RuntimeError("published snapshot is not visible to its publisher")
     return PublishResult(snapshot=created, created=True)
+
+
+async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDraft:
+    """Compile the Brain as `_draft` does and keep it as a snapshot row a simulation can
+    pin (ADR-036 decision 1), unless a row of this hash is there already: then that row
+    is reused, a published one included. A new row has no version.
+
+    Owner or administrator (a simulation costs money); `not_found` for anyone else who
+    is not a member of the business. Raises `DraftNotReady` with nothing written when
+    the `document` gate is not passed. No lock: a draft takes no number, and two callers
+    that store the same hash at once end with one row (the partial unique index; the
+    loser reads the winner's). Writes no audit event: the run that pins it does."""
+    await require_role(session, business_id, DRAFT_WRITERS)
+    draft = await _draft(session, business_id)
+    blocked = next(
+        (g for g in draft.gates if g.id is GateId.DOCUMENT and not g.passed), None
+    )
+    if blocked is not None:
+        raise DraftNotReady(blocked.items)
+    compiled = draft.compiled
+    existing = await _row_of_hash(session, business_id, compiled.content_hash)
+    if existing is not None:
+        return StoredDraft(existing[0], compiled.content_hash, existing[1], False)
+    made = (
+        await session.execute(
+            text(
+                "insert into public.snapshots (business_id, schema_version, document, "
+                "content_hash, size_chars) values (:b, :schema_version, "
+                "cast(:document as jsonb), :hash, :size) "
+                "on conflict (business_id, content_hash) where version is null "
+                "do nothing returning id"
+            ),
+            {
+                "b": business_id,
+                "schema_version": SCHEMA_VERSION,
+                "document": compiled.text,
+                "hash": compiled.content_hash,
+                "size": compiled.size_chars,
+            },
+        )
+    ).scalar_one_or_none()
+    if made is not None:
+        return StoredDraft(made, compiled.content_hash, None, True)
+    # Another caller stored this hash between our read and our insert: theirs it is.
+    winner = await _row_of_hash(session, business_id, compiled.content_hash)
+    if winner is None:  # nothing deletes a snapshot: never answer a guess
+        raise RuntimeError("a stored draft is not visible to its writer")
+    return StoredDraft(winner[0], compiled.content_hash, winner[1], False)
+
+
+async def _row_of_hash(
+    session: AsyncSession, business_id: uuid.UUID, content_hash: str
+) -> tuple[uuid.UUID, int | None] | None:
+    """The snapshot row of this hash, the newest published one first, else the draft."""
+    row = (
+        await session.execute(
+            text(
+                "select id, version from public.snapshots "
+                "where business_id = :b and content_hash = :h "
+                "order by version desc nulls last, id limit 1"
+            ),
+            {"b": business_id, "h": content_hash},
+        )
+    ).one_or_none()
+    return None if row is None else (row.id, row.version)
 
 
 async def rollback(

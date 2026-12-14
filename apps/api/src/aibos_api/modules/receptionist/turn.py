@@ -73,6 +73,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.snapshots.service import (
+    PinnedSnapshot,
     Snapshot,
     get_snapshot,
     get_snapshot_for_job,
@@ -126,7 +127,7 @@ def failure_code(error: BaseException) -> FailureCode:
 
 async def read_context(
     scope: SessionScope, turn: BegunTurn, *, as_job: bool = False
-) -> tuple[Snapshot, list[TurnView]]:
+) -> tuple[Snapshot | PinnedSnapshot, list[TurnView]]:
     """The pinned snapshot and the turns before this one, in one short transaction.
     Raises `TurnClosed` when the turn is not open (S3): its own customer message is not
     there (the member was removed after the claim) or it has an ending already. Then no

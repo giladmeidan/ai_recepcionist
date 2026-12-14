@@ -97,6 +97,9 @@ class CalendarCapabilities:
     # Does a create refuse an overlap itself, or only the caller's re-check does?
     refuses_overlap: bool = False
     max_free_busy_days: int = 31
+    # True only for the calendar a simulation makes for itself (T306 D8): a `simulation`
+    # chat may write to no other. Real adapters and the demo calendar leave it False.
+    simulated: bool = False
 
 
 class CalendarPort(Protocol):
