@@ -29,6 +29,19 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
   priceless-service case; this part was not in its brief.)
 
+- **T324** `ai` · *the next change to RULES*
+
+  An action verb before its tool ran, in a message that then asks: "בשמחה, נקבע תור ... לבת שלכם." (WhatsApp
+  `wa-returning-books-for-her-daughter` r2), "רשמתי בקשה ... לשמור?" (booking `lead-when-no-slot-suits` r1). Unvocalized
+  "נקבע" reads "was booked". Rule: before the tool ran, "אשמח לקבוע / אקבע", never "נקבע" or "רשמתי". Do not loosen the
+  checker's `BOOK_VERB` for it (T324 review E4; re-record the cassettes RULES reaches).
+
+- **T324** `ai` · *the next change to RULES*
+
+  Mixed script reaches customers: "תספורת אישis" (in a booked confirmation), "both על שם", "בטלефון" (Haiku, not v8). Add a
+  soft eval finding for Latin or Cyrillic letters inside a Hebrew reply outside the snapshot's own names, and a rule line if
+  it persists (T324 review E5).
+
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
   "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).

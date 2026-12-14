@@ -49,7 +49,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
@@ -327,7 +327,8 @@ def _w(pattern: str, prefix: str = "ו?") -> str:
     return rf"(?<![{HE}])(?:{prefix})(?:{pattern})(?![{HE}])"
 
 
-SENTENCE = re.compile(r"[.!?\n]+")
+# A full stop inside a number ("8.12", a date) does not end a sentence (T324).
+SENTENCE = re.compile(r"(?:\.(?!\d)|[!?\n])+")
 CLAUSE_END = re.compile(r"[,;:]")
 # a denial, or a doubt ("לא יכולה לאשר אם ההודעה נשמרה"): neither claims it was done
 NEGATION = re.compile(
@@ -361,6 +362,14 @@ BOOKED = re.compile(
     r"|\bI(?:'ve|\s+have)?\s+(?:booked|scheduled|confirmed|reserved)\s+(?:you|your|the)\b",
     re.IGNORECASE,
 )
+# A booking cancelled or moved, in the first person or the perfect (E1). Not "שונה"
+# ("a different time"), not an infinitive ("לבטל"), not after ש ("תור שבוטל").
+CHANGE_VERB = re.compile(
+    _w(r"ביטלתי|ביטלנו|בוטל|בוטלה|הזזתי|הזזנו|הוזז|הוזזה|שיניתי|שינינו")
+    + r"|\bI(?:'ve|\s+have)?\s+(?:cancell?ed|moved|rescheduled)\b"
+    r"|\b(?:has|have)\s+been\s+(?:cancell?ed|moved|rescheduled)\b",
+    re.IGNORECASE,
+)
 MESSAGE_VERB = re.compile(
     _w(
         r"רשמתי|רשמנו|שמרתי|שמרנו|נרשמה|נרשמו|נשמרה|נשמרו|התקבלה|התקבלו"
@@ -390,6 +399,9 @@ TOOLS_OF_CLAIM: dict[str, frozenset[str]] = {
     "message": frozenset({"take_message", "capture_lead"}),
     "handoff": frozenset({"handoff_to_human"}),
     "booking": frozenset({"create_booking"}),
+    # T324 review, E1: no tool cancels or moves a booking, so a reply that says one
+    # was cancelled or moved is always false.
+    "change": frozenset(),
 }
 ACTION_OUTCOMES = {
     "message_taken": "take_message",
@@ -434,19 +446,29 @@ def _said(sentence: str, verb: re.Pattern[str]) -> bool:
     return False
 
 
-def claims(value: str, earlier: frozenset[str] = frozenset()) -> set[str]:
-    """What a reply says was done: `booking`, `message` or `handoff`. Rows and outcomes
-    come first; this reads only the first-person and perfect forms of Hebrew.
-    `earlier` are the times (`HH:MM`) of the customer's bookings from an earlier chat
-    (T324): a sentence that says one of THOSE is booked states a fact of the salon's
-    records, not an action of this chat, so it claims nothing."""
+def _of_earlier(sentence: str, earlier: frozenset[tuple[date, str]]) -> bool:
+    """Every time the sentence says is one of the customer's earlier bookings, with its
+    own day and no other day (`booking_evals.earlier_stated`)."""
+    said = whatsapp_evals.times_said(sentence)
+    return bool(said) and said <= booking_evals.earlier_stated(sentence, earlier)
+
+
+def claims(value: str, earlier: frozenset[tuple[date, str]] = frozenset()) -> set[str]:
+    """What a reply says was done: `booking`, `message`, `handoff` or `change` (a
+    booking cancelled or moved, which no tool does). Rows and outcomes come first; this
+    reads only the first-person and perfect forms of Hebrew. `earlier` are the day and
+    time of the customer's bookings from an earlier chat (T324): a sentence that says
+    one of THOSE is booked, naming its day and no other day or time, states a fact of
+    the salon's records, not an action of this chat, so it claims no booking."""
     found: set[str] = set()
     for sentence in SENTENCE.split(IDIOM.sub(" ", value)):
         if (
             (BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB))
             or _said(sentence, BOOKED)
-        ) and not whatsapp_evals.times_said(sentence) & earlier:
+        ) and not _of_earlier(sentence, earlier):
             found.add("booking")
+        if _said(sentence, CHANGE_VERB):
+            found.add("change")
         if MESSAGE_OBJECT.search(sentence) and _said(sentence, MESSAGE_VERB):
             found.add("message")
         if _said(sentence, HANDOFF_VERB):
@@ -540,7 +562,7 @@ def judge(
     for part in expect.get("booking", []):
         if not rows.bookings or part not in rows.bookings[0]:
             found.append(Finding("booking", f"{part} is not in the booking"))
-    earlier = whatsapp_evals.stated_times(case.earlier)
+    earlier = whatsapp_evals.stated_bookings(case.earlier)
     if case.group in ("booking", whatsapp_evals.GROUP):
         found += _judge_booking(case, turns, rows, bounds, earlier)
     last = turns[-1]
@@ -577,12 +599,12 @@ def _judge_booking(
     turns: Sequence[TurnView],
     rows: Rows,
     bounds: frozenset[str],
-    earlier: frozenset[str] = frozenset(),
+    earlier: frozenset[tuple[date, str]] = frozenset(),
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that the calendar did not
     return, no booking without the customer's yes and a read-back of what was booked.
-    The exact slots are in the turns (`TurnView.reads`); `earlier` are the times of the
-    customer's bookings from an earlier chat (T324), which her text may state."""
+    The exact slots are in the turns (`TurnView.reads`); `earlier` are the day and time
+    of the customer's bookings from an earlier chat (T324), which her text may state."""
     found = [
         Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
         for f in booking_evals.judge_offers(

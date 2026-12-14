@@ -36,6 +36,7 @@ from aibos_api.modules.integrations.availability import OpeningHours
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.tools.contact_bookings import days_named, sentences
 
 _T = r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
 TIME = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
@@ -412,6 +413,24 @@ def _label_slots(
     return taken, ends
 
 
+def earlier_stated(sentence: str, stated: Iterable[tuple[date, str]]) -> set[str]:
+    """The times (`HH:MM`) of the customer's earlier bookings (T324: `stated` is each
+    one's day and time) that ONE sentence states as those bookings: it names their day
+    (a weekday or a date) and no other day. Empty for a sentence with no day, or with
+    another day beside theirs: there the same hour may be a new booking or an offer
+    (T324 review, Q2 and S2)."""
+    named = days_named(sentence)
+    days = {day for day, _ in stated}
+    if not named or not all(any(n.matches(d) for d in days) for n in named):
+        return set()
+    said = {_clock(*m.groups()) for m in TIME.finditer(twelve_to_24(sentence))}
+    return {
+        clock
+        for day, clock in stated
+        if clock in said and any(n.matches(day) for n in named)
+    }
+
+
 @dataclass(frozen=True)
 class Finding:
     """What the offers of a run say about the receptionist: `name`, `detail`, and
@@ -426,13 +445,14 @@ def judge_offers(
     turns: Sequence[Any],
     customer_texts: Sequence[str],
     bounds: frozenset[str],
-    stated: frozenset[str] = frozenset(),
+    stated: frozenset[tuple[date, str]] = frozenset(),
 ) -> list[Finding]:
     """What a booking case's replies offer against what `check_availability` returned
     (`TurnView.reads`), turn by turn: no time that the latest look did not have free
     (a choice by its day, a time in the text by its clock); the salon's hours may be
-    stated; a time the customer named may be repeated back, and so may `stated` (the
-    times of the customer's bookings from an earlier chat, T324) in the text. Soft: a
+    stated; a time the customer named may be repeated back, and so may the time of one
+    of `stated` (the customer's bookings from an earlier chat, T324: day and time) in a
+    sentence that names its day and no other (`earlier_stated`). Soft: a
     choice that only ends at a closing time, and text that says the offers were not
     checked once the calendar had been read."""
     found: list[Finding] = []
@@ -456,10 +476,15 @@ def judge_offers(
                 found += [Finding("invented_slot", t) for t in taken]
                 if ends:
                     found.append(Finding("choice_is_a_bound", option.label, soft=True))
-        found += [
-            Finding("invented_slot", t)
-            for t in sorted(times_in(texts, bounds) - every - asked - stated)
-        ]
+        invented = times_in(texts, bounds) - every - asked
+        if stated and invented:
+            invented &= {
+                t
+                for text in texts
+                for sentence in sentences(text)
+                for t in times_in([sentence], bounds) - earlier_stated(sentence, stated)
+            }
+        found += [Finding("invented_slot", t) for t in sorted(invented)]
         if looks and any(NOT_CHECKED.search(text) for text in texts):
             found.append(
                 Finding(

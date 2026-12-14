@@ -329,10 +329,13 @@ async def test_a_returning_customer_is_told_her_booking_from_a_chat_that_ended(
 ) -> None:
     """The earlier chat is seeded through the job principal 26 hours ago by the
     database's clock, so the case's first batch opens a NEW chat whose request holds the
-    block; stating that booking, and that it is set, is neither an invented slot nor a
-    false action."""
+    block; stating that booking with its day, and that it is set, is neither an
+    invented slot nor a false action (without its day it would be both: review Q2)."""
     chosen = cases("wa-returning-asks-when-her-appointment-is")
-    words = "יש לך תור לתספורת אישה ביום שלישי 8.12 ב-10:00. התור שלך ב-10:00 קבוע."
+    words = (
+        "יש לך תור לתספורת אישה ביום שלישי 8.12 ב-10:00. "
+        "התור שלך ביום שלישי ב-10:00 קבוע."
+    )
     ctx = await play(rig, chosen, [reply(words, "answered")] * 3, no_model=False)
     runs = runs_of(ctx, chosen[0].id)
     assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]

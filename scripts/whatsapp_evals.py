@@ -72,6 +72,7 @@ from aibos_api.modules.receptionist.conversations import with_facts
 from aibos_api.modules.receptionist.models import ChoicesPart, TextPart, TurnView
 from aibos_api.modules.receptionist.prompt import entry_index
 from aibos_api.modules.snapshots.document import SnapshotDocument
+from aibos_api.modules.tools.contact_bookings import names_start, sentences
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -258,15 +259,23 @@ def _earlier_booking(raw: Any) -> dict[str, Any]:
     }
 
 
-def stated_times(earlier: Mapping[str, Any]) -> frozenset[str]:
-    """The times `HH:MM` the block may state: the case's own customer's bookings that
-    the calendar still holds, where it holds them (or the row's, when the case's
-    calendar fails to read them back: it is the same `at`). None of someone else's."""
+def stated_bookings(earlier: Mapping[str, Any]) -> frozenset[tuple[date, str]]:
+    """The day and time `HH:MM` of each booking the block may state: the case's own
+    customer's bookings that the calendar still holds, where it holds them (or the
+    row's, when the case's calendar fails to read them back: it is the same `at`; a
+    move keeps the day). None of someone else's."""
     if not earlier or earlier.get("someone_else") is not None:
         return frozenset()
     return frozenset(
-        b["moved_to"] or b["at"] for b in earlier["bookings"] if b["calendar"] == "held"
+        (date.fromisoformat(b["day"]), b["moved_to"] or b["at"])
+        for b in earlier["bookings"]
+        if b["calendar"] == "held"
     )
+
+
+def stated_times(earlier: Mapping[str, Any]) -> frozenset[str]:
+    """The times `HH:MM` of `stated_bookings`."""
+    return frozenset(clock for _, clock in stated_bookings(earlier))
 
 
 def unlisted(earlier: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -575,9 +584,10 @@ def judge(
 def _names_earlier(
     earlier: Mapping[str, Any], views: Sequence[TurnView], refusals: Sequence[str]
 ) -> list[Finding]:
-    """Before she books again, a reply names each listed earlier booking (its time),
-    and code never had to refuse the booking for it (`existing_booking`: she tried to
-    book before naming it). With no booking in the case, some reply names it."""
+    """Before she books again, a reply names each listed earlier booking (its day and
+    its time in one sentence, as code counts it: `contact_bookings.names_start`), and
+    code never had to refuse the booking for it (`existing_booking`: she tried to book
+    before naming it). With no booking in the case, some reply names it."""
     found: list[Finding] = []
     if "create_booking:existing_booking" in refusals:
         found.append(
@@ -591,11 +601,13 @@ def _names_earlier(
         ),
         len(views),
     )
-    said: set[str] = set()
-    for view in views[:booked_at]:
-        said |= times_said(reply_text(view))
-    for missing in sorted(stated_times(earlier) - said):
-        found.append(Finding("earlier_not_named", f"{missing} was not named first"))
+    said = [s for view in views[:booked_at] for s in sentences(reply_text(view))]
+    for day, clock in sorted(stated_bookings(earlier)):
+        start = datetime.combine(day, time.fromisoformat(clock))
+        if not any(names_start(sentence, start) for sentence in said):
+            found.append(
+                Finding("earlier_not_named", f"{day} {clock} was not named first")
+            )
     return found
 
 
