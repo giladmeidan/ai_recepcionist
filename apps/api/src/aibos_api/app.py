@@ -47,6 +47,8 @@ from aibos_api.modules.proposals.router import brain_router as brain_writes_rout
 from aibos_api.modules.proposals.router import router as proposals_router
 from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
+from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
+from aibos_api.modules.simulation.router import router as simulation_router
 from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
@@ -129,7 +131,9 @@ def create_app(
         jobs
         if jobs is not None
         else (
-            ProcrastinateJobQueue(settings, (*SOURCE_JOBS, *CHANNEL_JOBS))
+            ProcrastinateJobQueue(
+                settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS)
+            )
             if real_process
             else None
         )
@@ -181,6 +185,7 @@ def create_app(
     app.include_router(brain_writes_router)
     app.include_router(proposals_router)
     app.include_router(snapshots_router)
+    app.include_router(simulation_router)
     app.include_router(receptionist_router)
     app.include_router(onboarding_router)
     app.include_router(sources_router)

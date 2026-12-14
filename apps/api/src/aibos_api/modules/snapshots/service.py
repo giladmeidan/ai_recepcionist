@@ -71,6 +71,7 @@ from aibos_api.modules.snapshots.document import (
     SnapshotDocument,
     canonical_text,
     content_hash_of,
+    publish_blockers,
 )
 from aibos_api.modules.snapshots.gates import (
     GateId,
@@ -259,6 +260,20 @@ class StoredDraft:
     content_hash: str
     version: int | None
     created: bool
+
+
+@dataclass(frozen=True)
+class DraftView:
+    """The draft as a simulation's screen needs it: its hash and document, and whether
+    the `document` gate is passed (`blockers` are its reason codes)."""
+
+    content_hash: str
+    document: SnapshotDocument
+    blockers: list[str]
+
+    @property
+    def ready(self) -> bool:
+        return not self.blockers
 
 
 class DraftNotReady(Exception):
@@ -666,6 +681,24 @@ async def publish(
     if created is None:  # the policy hid what was just written: never answer a guess
         raise RuntimeError("published snapshot is not visible to its publisher")
     return PublishResult(snapshot=created, created=True)
+
+
+async def get_draft(session: AsyncSession, business_id: uuid.UUID) -> DraftView:
+    """The draft the Brain compiles to now, without its other gates and without storing
+    it: the screen of "סימולציה" lists the scenarios of this document. Any member;
+    `not_found` for anyone else."""
+    await require_role(session, business_id, READERS)
+    view = await get_business(session, business_id)
+    brain = await read_brain(session, business_id)
+    compiled = compile_document(
+        BusinessFacts(name=view.name, category=view.category, time_zone=view.time_zone),
+        brain,
+    )
+    return DraftView(
+        compiled.content_hash,
+        compiled.document,
+        [r.value for r in publish_blockers(compiled.document, compiled.size_chars)],
+    )
 
 
 async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDraft:

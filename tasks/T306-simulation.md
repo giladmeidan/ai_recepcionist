@@ -127,6 +127,37 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   pass (job role 51). Not run: vitest (no web change), the rest of `make integration`, e2e, `make verify`.
 - Not done in this step: generator, checks, runner, jobs, routes, WhatsApp mode, gate, screen, cassettes (steps 2 to 6).
 
+**Step 2 (2026-12-14): generator, checks, text runner, job chain, cap, routes, bookings marker.** Built, not yet reviewed.
+- Own commit first (orchestrator's addition): migration `20261214120002_simulated_bookings.sql` (third file; step 1's is unchanged).
+  `conversations.simulated` generated from `channel = 'simulation'`; `bookings.simulated` not null, no default, held equal to its chat
+  by a foreign key. A simulated booking writes no `booking_claims` row (the simulation calendar refuses overlap itself), so a real chat
+  books the same start; `booked_events` skips `simulated` (playground and worker seeding). Reads of `bookings` checked: `_existing_booking`
+  (by key, made from the chat), `booked_events`, `succeeded_count`/invocation limits (per chat), `run_evals.py`/`booking_evals.py`/
+  `whatsapp_evals.py` (`where conversation_id`), `spent_since` and the WhatsApp cap (no `bookings`), `booking_claims`. `booking.created`
+  audit has no reader yet: T309's lists must filter `simulated`. `tests/support/booking_sql.py` lets the isolation seeds insert a
+  booking on a database with and without the column (`real` lacks it until the merge window).
+- Decisions the brief left open: scenario keys `out_of_policy` (booking on) / `booking_off` (booking off), both playing the full
+  booking lines so a wrong booking is caught; `booked_when_busy` judges only bookings on the busy day; at most 60 services and 60
+  policies per run; a scenario's chat id is `uuid5(run, key)` (`start_simulation_chat` takes an optional id, idempotent) and its
+  line keys `uuid5(chat, line n)`, so a retried job goes on in its own chat and asks nothing twice; the result and the next job are
+  one transaction (`enqueue_once`, lock `simulation:{run}`); retry wait 125 s (longer than a stale turn), 2 attempts, the last turns
+  any error into `scenario_error`; failures are checks with codes `model_unavailable`, `daily_cap`, `scenario_error`, and a turn
+  that did not reply stops the scenario (`turns_replied` names it). A run's state is derived (finished, stalled after 30 minutes
+  with no result, else running). Cap: rolling 24 h sum of `simulation_results.cost_usd`; a result keeps cost to 6 decimals, so the
+  run's cost and the sum of `llm_calls` differ by at most half a millionth of a dollar per scenario.
+- **WhatsApp mode is accepted and runs as text until step 3** (`runner.play` has the seam; the mode is stored on the run).
+- Also added: `receptionist.read_simulation_chat` (draft-capable transcript), `snapshots.get_draft` (member-readable draft view),
+  error codes `simulation_running`/`simulation_not_ready`/`simulation_cap_reached` (the web's `REFUSAL_OF` lists them), the worker
+  binding `aibos_workers/simulation.py`, `SIMULATION_DAILY_CAP_USD` (default 1.00), audit `simulation.run_started`.
+- Hebrew drafts for the owner to review, all in `packages/domain-schemas/simulation-lines.v1.json`: the fixed customer lines
+  (price, policy per topic, "talk to a person", a complaint, leaving details, booking request/details/"כן, בבקשה תקבעו לי.",
+  the English line) and the five unknown-topic questions (parking, wheelchair access, students, vegan, massage).
+- Tests: units `test_simulation_scenarios.py` (11), `test_simulation_checks.py` (20), `test_simulation_routes.py` (6);
+  integration `test_simulation_runs.py` (20: start and its refusals with nothing written, the chain, retry, crash, model error,
+  cap, no model, a free and a busy booking, reads and 404s); bookings marker in `test_bookings_tables.py` (+3) and
+  `test_booking_tools.py` (+2); the four routes in the isolation matrix.
+- Not done: gate (step 4), screen (5), cassettes, real-model runs, e2e (6); WhatsApp mode (3); `make verify`, e2e not run.
+
 ---
 
 ## Review — one round

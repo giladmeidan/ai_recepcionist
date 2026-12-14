@@ -1053,7 +1053,9 @@ class RouteCase(NamedTuple):
     the website's address (T207): the first's body is the file, not JSON, and both
     need a fake Storage and queue, so they run in their own tests below. `google`
     marks the calendar connection's routes (T303): they run on an app with the fake
-    Google and a key of the test's own, and A has a connection row (no secret)."""
+    Google and a key of the test's own, and A has a connection row (no secret).
+    `simulation` (T306) gives A a finished run with one result, on a snapshot of A's
+    own; the run was made by another generator, so it is read from what is stored."""
 
     ok: int = 200
     body: Any = None
@@ -1069,9 +1071,26 @@ class RouteCase(NamedTuple):
     interview: bool = False
     upload: bool = False
     google: bool = False
+    simulation: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
+SIMULATION = ("public.simulation_runs", "public.simulation_results")
+# The run and result of `RouteCase.simulation`: a stored draft of A's, a run on it made
+# by a generator that is not this code's (so no document is read), and one result.
+SEED_A_RUN = (
+    "with draft as (insert into public.snapshots (business_id, schema_version, "
+    "document, content_hash, size_chars, published_by) values ('{business}', 1, "
+    "'{{}}'::jsonb, repeat('a', 64), 2, '{owner}') returning id), "
+    "run as (insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
+    "scenario_count, generator_version, prompt_version, clock_at, started_by) "
+    "select '{business}', '{business}', id, 'text', 1, 'old-generator', "
+    "'receptionist-v7', '2027-03-01 08:00+00', '{owner}' from draft returning id) "
+    "insert into public.simulation_results (business_id, run_id, scenario_key, "
+    "ordinal, kind, passed, checks) select '{business}', id, 'unknown', 1, "
+    "'unknown', true, cast('[]' as jsonb) from run"
+)
+RESULT_KEY = "unknown"
 SEND_KEY = "the key of the message a case sends"  # replaced by a real uuid when called
 # The hash of A's draft, which the owner's call must carry (T307): read from the view.
 DRAFT_HASH = "the hash of the draft A was shown"
@@ -1207,6 +1226,20 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T207: a website's address. It needs the queue too: its own test below.
     f"POST {BUSINESS}/sources/website": RouteCase(
         201, body={"address": "https://private.example"}, tables=SOURCES, upload=True
+    ),
+    # T306 (ADR-036): the simulation. Any member reads (the overview names A's draft;
+    # a run and a scenario are A's seeded ones); the owner's start answers 503 here,
+    # because this app has no model, and the refusals before that (404 for B) are the
+    # point. The tables are absent from `real` until the merge window.
+    f"GET {BUSINESS}/simulation": RouteCase(tables=SIMULATION),
+    f"POST {BUSINESS}/simulation/runs": RouteCase(
+        503, {"mode": "text"}, tables=SIMULATION
+    ),
+    f"GET {BUSINESS}/simulation/runs/{{run_id}}": RouteCase(
+        200, None, "public.simulation_runs", tables=SIMULATION, simulation=True
+    ),
+    f"GET {BUSINESS}/simulation/runs/{{run_id}}/scenarios/{{key}}": RouteCase(
+        200, None, "public.simulation_runs", tables=SIMULATION, simulation=True
     ),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
@@ -1670,6 +1703,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             f"connected_by) values ('{business_a}', 'google_calendar', "
             f"array['openid'], '{user_a.id}')"
         )
+    if case.simulation:
+        target.sql(SEED_A_RUN.format(business=business_a, owner=user_a.id))
     if case.said_none:
         target.sql(
             "insert into public.brain_nones (business_id, kind, field, quote) "
@@ -1714,6 +1749,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             change_id=entry,
             proposal_id=entry,
             none_id=entry,
+            run_id=entry,
+            key=RESULT_KEY,
         )
         body = case.body
         if body == {"proposal_ids": [HELD_ID]}:

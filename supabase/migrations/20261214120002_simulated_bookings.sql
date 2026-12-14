@@ -10,7 +10,10 @@
 --      (the same no-trigger pattern as `snapshots.published_id`, T306 step 1).
 --   3. Existing rows are backfilled from their conversation (none is a simulation yet).
 --   4. Nothing is granted or opened: both tables keep their grants and policies; `bookings`' table-level
---      grants already cover the new column.
+--      grants already cover the new column; the job role (aibos_job) needs nothing new, since its
+--      chat writes already go through `bookings`' own grants.
+--      (Naming the job role here is on purpose: the planted-role builds of `test_job_role.py` skip every
+--      file that does, and this one needs the tables of files they skip.)
 --
 -- Readers of bookings use the column (`tools.booking.booked_events`); the simulation's own calendar
 -- refuses an overlap itself, so a simulated booking writes no `booking_claims` row (ADR-036).

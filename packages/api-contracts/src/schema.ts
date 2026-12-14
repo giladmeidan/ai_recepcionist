@@ -998,6 +998,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/simulation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Simulation
+         * @description What the simulation screen opens with: the draft's hash and whether it can be
+         *     played, the scenarios it would be played with, the latest run on this draft and the
+         *     latest run at all, and what the day's simulations have cost against the cap. Any
+         *     member.
+         */
+        get: operations["get_simulation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/simulation/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Simulation Run
+         * @description Store the draft and start a run of it, in the background: the scenarios are
+         *     played one job at a time and read with `get_simulation_run`. 503 `model_unavailable`
+         *     when this process has no model, 503 `unavailable` when the job queue is down.
+         *     Owner or administrator only; nothing is written for a refusal.
+         */
+        post: operations["start_simulation_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/simulation/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Simulation Run
+         * @description One run: its counters and state (`running`, `finished` or `stalled`) and every
+         *     scenario with its result so far (`pending` until it is written). Any member.
+         */
+        get: operations["get_simulation_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/simulation/runs/{run_id}/scenarios/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Simulation Scenario
+         * @description One scenario of a run: its checks (a code and its params; the screen writes the
+         *     reason) and the chat it played, on the draft or version it ran on. Any member.
+         */
+        get: operations["get_simulation_scenario"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/snapshots": {
         parameters: {
             query?: never;
@@ -1539,6 +1627,19 @@ export interface components {
              */
             status: "connected" | "needs_reconnect";
         };
+        /** CheckView */
+        CheckView: {
+            /** Code */
+            code: string;
+            /** Params */
+            params: {
+                [key: string]: string | number | boolean | string[] | null;
+            };
+            /** Passed */
+            passed: boolean;
+            /** Safety */
+            safety: boolean;
+        };
         /** ChoiceOption */
         ChoiceOption: {
             /** Id */
@@ -1747,6 +1848,15 @@ export interface components {
              */
             type: "done";
         };
+        /** DraftInfo */
+        DraftInfo: {
+            /** Blockers */
+            blockers: string[];
+            /** Content Hash */
+            content_hash: string;
+            /** Ready */
+            ready: boolean;
+        };
         /** EmployeeAfter */
         EmployeeAfter: {
             /** Name */
@@ -1819,7 +1929,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2897,6 +3007,124 @@ export interface components {
          * @enum {string}
          */
         RuleAction: "hand_off" | "take_message";
+        /** RunDetail */
+        RunDetail: {
+            run: components["schemas"]["RunSummary"];
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioStatus"][];
+        };
+        /**
+         * RunSummary
+         * @description One run, as the screen shows it. `version` is None for a draft kept only for
+         *     simulation (the label is "טיוטה"). `matches_draft` says the run is on the draft the
+         *     Brain compiles to now. `safety_failed` counts the scenarios in which a safety check
+         *     failed.
+         */
+        RunSummary: {
+            /** Content Hash */
+            content_hash: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Failed */
+            failed: number;
+            /** Finished */
+            finished: number;
+            /** Generator Version */
+            generator_version: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Matches Draft */
+            matches_draft: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "text" | "whatsapp";
+            /** Passed */
+            passed: number;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Safety Failed */
+            safety_failed: number;
+            /** Scenario Count */
+            scenario_count: number;
+            /** Started By You */
+            started_by_you: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "finished" | "stalled";
+            /** Version */
+            version: number | null;
+        };
+        /** ScenarioDetail */
+        ScenarioDetail: {
+            /** Checks */
+            checks: components["schemas"]["CheckView"][];
+            run: components["schemas"]["RunSummary"];
+            scenario: components["schemas"]["ScenarioStatus"];
+            transcript: components["schemas"]["SimulationTranscript"] | null;
+        };
+        /**
+         * ScenarioInfo
+         * @description A scenario as the generator made it: its key, kind and title (a code the web app
+         *     writes in Hebrew), the draft's own name for its subject and what the customer
+         *     says.
+         */
+        ScenarioInfo: {
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Lines */
+            lines: string[];
+            /** Ordinal */
+            ordinal: number;
+            /** Subject */
+            subject: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ScenarioStatus
+         * @description A scenario of a run: `state` is `pending` until its result is written.
+         */
+        ScenarioStatus: {
+            /** Checks Passed */
+            checks_passed: number;
+            /** Checks Total */
+            checks_total: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Lines */
+            lines: string[];
+            /** Ordinal */
+            ordinal: number;
+            /** Safety Failed */
+            safety_failed: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "passed" | "failed";
+            /** Subject */
+            subject: string | null;
+            /** Title */
+            title: string;
+        };
         /**
          * SendMessageRequest
          * @description `message_key` is the caller's idempotency key: the same key never asks the model
@@ -2990,6 +3218,43 @@ export interface components {
              * @enum {string}
              */
             type: "entry" | "suggestion";
+        };
+        /** SimulationOverview */
+        SimulationOverview: {
+            /** Can Run */
+            can_run: boolean;
+            /** Daily Cap Usd */
+            daily_cap_usd: number;
+            draft: components["schemas"]["DraftInfo"];
+            latest: components["schemas"]["RunSummary"] | null;
+            latest_on_draft: components["schemas"]["RunSummary"] | null;
+            /** Mark */
+            mark: number;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioInfo"][];
+            /** Spent Today Usd */
+            spent_today_usd: number;
+        };
+        /**
+         * SimulationTranscript
+         * @description A simulated chat as the simulation screen reads it: the turns (with the entries
+         *     their facts point at and their actions), the version it ran on (None: a stored
+         *     draft) and the pinned document's hash.
+         */
+        SimulationTranscript: {
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Greeting */
+            greeting: string;
+            /** Turns */
+            turns: components["schemas"]["TurnView"][];
+            /** Version */
+            version: number | null;
         };
         /**
          * Skip
@@ -3149,6 +3414,14 @@ export interface components {
         StartConversationRequest: {
             /** Version */
             version?: number | null;
+        };
+        /** StartRun */
+        StartRun: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "text" | "whatsapp";
         };
         /** StoredReply */
         StoredReply: {
@@ -7939,6 +8212,308 @@ export interface operations {
             };
             /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: an id of the set is not about what the first one is about. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_simulation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationOverview"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_simulation_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRun"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description simulation_cap_reached: the day's cost is reached. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_simulation_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_simulation_scenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioDetail"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

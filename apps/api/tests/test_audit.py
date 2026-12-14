@@ -327,6 +327,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "integration.connected",
         "integration.disconnected",
         "integration.needs_reconnect",
+        "simulation.run_started",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -343,6 +344,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "onboarding_session",
         "knowledge_source",
         "integration",
+        "simulation_run",
     }
 
 

@@ -87,6 +87,13 @@ class ErrorCode(StrEnum):
     MODEL_FAILED = "model_failed"
     # T211 review S3: one suggestion at a time per business (429, nothing was asked).
     PREFERENCES_SUGGEST_BUSY = "preferences_suggest_busy"
+    # T306 (ADR-036): a simulation. One run at a time per business (409; a run that
+    # nothing has moved for 30 minutes is stalled, not running), the draft cannot be
+    # played (409; the details name the `document` gate's reasons), and the day's cost
+    # cap (429). Nothing was written for any of them.
+    SIMULATION_RUNNING = "simulation_running"
+    SIMULATION_NOT_READY = "simulation_not_ready"
+    SIMULATION_CAP_REACHED = "simulation_cap_reached"
 
 
 class ErrorDetail(BaseModel):

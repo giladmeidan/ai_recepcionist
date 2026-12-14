@@ -1,0 +1,505 @@
+"""What a simulation does for a person (T306 D2, D9, ADR-036): start a run, and read
+runs, results and transcripts. Every function takes the caller's session
+(`UserSessionDep`): Row-Level Security applies and the caller's transaction is the unit
+of work. Any member reads; only an owner or an administrator starts a run (it costs
+money, as the playground's chat does).
+
+STARTING A RUN is one transaction: a lock per business (two requests at once take
+turns), the role, whether a model is wired, one unfinished run at a time, the day's
+cost, then the draft is stored (`snapshots.store_draft`, or the row of its hash is
+reused), the run is written with its frozen clock, the audit event, and the first
+scenario is queued. Every refusal comes before the first write or rolls the
+transaction back, so it writes nothing. The scenarios themselves are not stored: they
+are made again from the run's snapshot and clock (`scenarios.generate`) whenever they
+are needed.
+
+A RUN'S STATE IS DERIVED, never stored (the tables are append-only): finished when its
+results equal its scenario count; stalled when it is not finished and nothing has been
+written for `STALLED_MINUTES` (its worker died); otherwise running. The database's
+clock decides. One unfinished and not stalled run per business: a stalled one does not
+block a new run."""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Final, Literal
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
+from aibos_api.core.jobs.user import enqueue_from_user_transaction
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.identity.businesses import Role, require_role
+from aibos_api.modules.receptionist import (
+    PROMPT_VERSION,
+    SimulationTranscript,
+    read_simulation_chat,
+)
+from aibos_api.modules.simulation.jobs import (
+    SIMULATION_SCENARIO,
+    ScenarioPayload,
+    spent_today,
+)
+from aibos_api.modules.simulation.scenarios import (
+    GENERATOR_VERSION,
+    Scenario,
+    generate,
+)
+from aibos_api.modules.snapshots.service import (
+    DraftNotReady,
+    get_draft,
+    get_pinned_snapshot,
+    store_draft,
+)
+
+__all__ = [
+    "MARK",
+    "STALLED_MINUTES",
+    "CheckView",
+    "RunDetail",
+    "RunSummary",
+    "ScenarioDetail",
+    "ScenarioInfo",
+    "SimulationOverview",
+    "StartRun",
+    "get_overview",
+    "get_run",
+    "get_scenario",
+    "start_run",
+]
+
+READERS: Final = frozenset(Role)
+WRITERS: Final = frozenset({Role.OWNER, Role.ADMINISTRATOR})
+# A run nothing has written to for this long, and not finished, is stalled.
+STALLED_MINUTES: Final = 30
+# The mark the publish gate asks of the latest run (D7); shown beside the counters.
+MARK: Final = 0.90
+# The last 24 hours of the lock are the transaction's own.
+_LOCK = text(
+    "select pg_advisory_xact_lock(hashtext('simulation.run'), hashtext(:business))"
+)
+
+Mode = Literal["text", "whatsapp"]
+State = Literal["running", "finished", "stalled"]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class StartRun(_Model):
+    mode: Mode
+
+
+class RunSummary(_Model):
+    """One run, as the screen shows it. `version` is None for a draft kept only for
+    simulation (the label is "טיוטה"). `matches_draft` says the run is on the draft the
+    Brain compiles to now. `safety_failed` counts the scenarios in which a safety check
+    failed."""
+
+    id: uuid.UUID
+    mode: Mode
+    state: State
+    version: int | None
+    content_hash: str
+    matches_draft: bool
+    scenario_count: int
+    finished: int
+    passed: int
+    failed: int
+    safety_failed: int
+    cost_usd: float
+    generator_version: str
+    prompt_version: str
+    created_at: datetime
+    started_by_you: bool
+
+
+class ScenarioInfo(_Model):
+    """A scenario as the generator made it: its key, kind and title (a code the web app
+    writes in Hebrew), the draft's own name for its subject and what the customer
+    says."""
+
+    key: str
+    ordinal: int
+    kind: str
+    title: str
+    subject: str | None
+    lines: list[str]
+
+
+class ScenarioStatus(ScenarioInfo):
+    """A scenario of a run: `state` is `pending` until its result is written."""
+
+    state: Literal["pending", "passed", "failed"]
+    checks_passed: int
+    checks_total: int
+    safety_failed: bool
+    cost_usd: float
+
+
+class DraftInfo(_Model):
+    content_hash: str
+    ready: bool
+    blockers: list[str]
+
+
+class SimulationOverview(_Model):
+    draft: DraftInfo
+    mark: float
+    scenarios: list[ScenarioInfo]
+    latest_on_draft: RunSummary | None
+    latest: RunSummary | None
+    can_run: bool
+    daily_cap_usd: float
+    spent_today_usd: float
+
+
+class RunDetail(_Model):
+    run: RunSummary
+    scenarios: list[ScenarioStatus]
+
+
+class CheckView(_Model):
+    code: str
+    passed: bool
+    safety: bool
+    params: dict[str, str | int | bool | list[str] | None]
+
+
+class ScenarioDetail(_Model):
+    run: RunSummary
+    scenario: ScenarioStatus
+    checks: list[CheckView]
+    transcript: SimulationTranscript | None
+
+
+_RUNS = (
+    "select r.id, r.mode, r.scenario_count, r.generator_version, r.prompt_version, "
+    "r.clock_at, r.created_at, r.snapshot_id, s.version, s.content_hash, "
+    "(r.started_by = (select auth.uid())) as by_you, "
+    "x.finished, x.passed, x.safety_failed, x.cost, "
+    "(x.finished >= r.scenario_count) as is_finished, "
+    "(x.finished < r.scenario_count and now() - coalesce(x.last_at, r.created_at) "
+    "> make_interval(mins => :stalled)) as is_stalled "
+    "from public.simulation_runs r "
+    "join public.snapshots s on s.business_id = r.business_id and s.id = r.snapshot_id "
+    "cross join lateral (select count(*)::int as finished, "
+    "count(*) filter (where y.passed)::int as passed, "
+    "count(*) filter (where exists (select 1 from jsonb_array_elements(y.checks) c "
+    "where (c ->> 'safety')::boolean and not (c ->> 'passed')::boolean))::int "
+    "as safety_failed, "
+    "coalesce(sum(y.cost_usd), 0) as cost, max(y.created_at) as last_at "
+    "from public.simulation_results y "
+    "where y.business_id = r.business_id and y.run_id = r.id) x "
+    "where r.business_id = :b"
+)
+
+
+def _summary(r: Any, draft_hash: str | None) -> RunSummary:
+    state: State = (
+        "finished" if r.is_finished else "stalled" if r.is_stalled else "running"
+    )
+    return RunSummary(
+        id=r.id,
+        mode=r.mode,
+        state=state,
+        version=r.version,
+        content_hash=r.content_hash,
+        matches_draft=draft_hash is not None and r.content_hash == draft_hash,
+        scenario_count=r.scenario_count,
+        finished=r.finished,
+        passed=r.passed,
+        failed=r.finished - r.passed,
+        safety_failed=r.safety_failed,
+        cost_usd=float(r.cost),
+        generator_version=r.generator_version,
+        prompt_version=r.prompt_version,
+        created_at=r.created_at,
+        started_by_you=bool(r.by_you),
+    )
+
+
+async def _runs(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    run_id: uuid.UUID | None = None,
+    content_hash: str | None = None,
+    limit: int = 1,
+) -> list[Any]:
+    """Runs of the business, newest first, with their counters and derived state."""
+    sql = _RUNS
+    params: dict[str, Any] = {"b": business_id, "stalled": STALLED_MINUTES}
+    if run_id is not None:
+        sql += " and r.id = :run"
+        params["run"] = run_id
+    if content_hash is not None:
+        sql += " and s.content_hash = :hash"
+        params["hash"] = content_hash
+    sql += " order by r.created_at desc, r.id limit :limit"
+    params["limit"] = limit
+    return list((await session.execute(text(sql), params)).all())
+
+
+def _info(scenario: Scenario) -> ScenarioInfo:
+    return ScenarioInfo(
+        key=scenario.key,
+        ordinal=scenario.ordinal,
+        kind=scenario.kind,
+        title=scenario.title,
+        subject=scenario.subject,
+        lines=list(scenario.lines),
+    )
+
+
+async def get_overview(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    clock: datetime,
+    daily_cap: Decimal,
+) -> SimulationOverview:
+    """What the screen opens with: the draft's hash, the scenarios the draft would be
+    played with (none while it is not ready), the latest run on this draft and the
+    latest run at all, and what the day has cost. Any member."""
+    member = await require_role(session, business_id, READERS)
+    draft = await get_draft(session, business_id)
+    on_draft = await _runs(session, business_id, content_hash=draft.content_hash)
+    latest = await _runs(session, business_id)
+    return SimulationOverview(
+        draft=DraftInfo(
+            content_hash=draft.content_hash, ready=draft.ready, blockers=draft.blockers
+        ),
+        mark=MARK,
+        scenarios=(
+            [_info(s) for s in generate(draft.document, clock)] if draft.ready else []
+        ),
+        latest_on_draft=_summary(on_draft[0], draft.content_hash) if on_draft else None,
+        latest=_summary(latest[0], draft.content_hash) if latest else None,
+        can_run=member.role in WRITERS,
+        daily_cap_usd=float(daily_cap),
+        spent_today_usd=float(await spent_today(session, business_id)),
+    )
+
+
+def _status(
+    scenario: Scenario | None, result: Any | None, key: str, kind: str, ordinal: int
+) -> ScenarioStatus:
+    """A scenario with its result, if there is one. `scenario` is None when this code
+    can no longer make the run's scenarios (a newer generator): the result alone."""
+    info = (
+        _info(scenario)
+        if scenario is not None
+        else ScenarioInfo(
+            key=key, ordinal=ordinal, kind=kind, title=kind, subject=None, lines=[]
+        )
+    )
+    if result is None:
+        return ScenarioStatus(
+            **info.model_dump(),
+            state="pending",
+            checks_passed=0,
+            checks_total=0,
+            safety_failed=False,
+            cost_usd=0.0,
+        )
+    checks = result.checks
+    return ScenarioStatus(
+        **info.model_dump(),
+        state="passed" if result.passed else "failed",
+        checks_passed=sum(1 for c in checks if c["passed"]),
+        checks_total=len(checks),
+        safety_failed=any(c["safety"] and not c["passed"] for c in checks),
+        cost_usd=float(result.cost_usd),
+    )
+
+
+_RESULTS = text(
+    "select scenario_key, ordinal, kind, conversation_id, passed, checks, cost_usd "
+    "from public.simulation_results where business_id = :b and run_id = :r "
+    "order by ordinal"
+)
+
+
+async def _scenarios_of(
+    session: AsyncSession, business_id: uuid.UUID, run: Any
+) -> list[Scenario] | None:
+    """The scenarios of the run, made again from its snapshot and clock, or None when
+    this code's generator is not the one that made the run's."""
+    if run.generator_version != GENERATOR_VERSION:
+        return None
+    snapshot = await get_pinned_snapshot(session, business_id, run.snapshot_id)
+    made = generate(snapshot.document, run.clock_at)
+    return made if len(made) == run.scenario_count else None
+
+
+async def get_run(
+    session: AsyncSession, business_id: uuid.UUID, run_id: uuid.UUID
+) -> RunDetail:
+    """One run with every scenario: its result, or `pending`. Any member; `not_found`
+    for a run that is nowhere or another business's."""
+    await require_role(session, business_id, READERS)
+    found = await _runs(session, business_id, run_id=run_id)
+    if not found:
+        raise _not_found()
+    run = found[0]
+    draft = await get_draft(session, business_id)
+    results = {
+        r.scenario_key: r
+        for r in (
+            await session.execute(_RESULTS, {"b": business_id, "r": run_id})
+        ).all()
+    }
+    made = await _scenarios_of(session, business_id, run)
+    if made is not None:
+        rows = [_status(s, results.get(s.key), s.key, s.kind, s.ordinal) for s in made]
+    else:
+        rows = [
+            _status(None, r, r.scenario_key, r.kind, r.ordinal)
+            for r in results.values()
+        ]
+    return RunDetail(run=_summary(run, draft.content_hash), scenarios=rows)
+
+
+async def get_scenario(
+    session: AsyncSession, business_id: uuid.UUID, run_id: uuid.UUID, key: str
+) -> ScenarioDetail:
+    """One scenario of a run: its checks and its transcript. Any member; `not_found`
+    for a key the run does not have, a run that is nowhere or another business's."""
+    detail = await get_run(session, business_id, run_id)
+    status = next((s for s in detail.scenarios if s.key == key), None)
+    if status is None:
+        raise _not_found()
+    result = (
+        await session.execute(
+            text(
+                "select conversation_id, checks from public.simulation_results "
+                "where business_id = :b and run_id = :r and scenario_key = :k"
+            ),
+            {"b": business_id, "r": run_id, "k": key},
+        )
+    ).one_or_none()
+    checks: list[CheckView] = []
+    transcript: SimulationTranscript | None = None
+    if result is not None:
+        checks = [CheckView.model_validate(c) for c in result.checks]
+        if result.conversation_id is not None:
+            transcript = await read_simulation_chat(
+                session, business_id, result.conversation_id
+            )
+    return ScenarioDetail(
+        run=detail.run, scenario=status, checks=checks, transcript=transcript
+    )
+
+
+def _not_found() -> AppError:
+    return AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
+
+
+async def start_run(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    mode: Mode,
+    *,
+    queue: JobQueuePort | None,
+    model_available: bool,
+    clock: datetime,
+    daily_cap: Decimal,
+) -> RunSummary:
+    """Start a simulation of the draft. See the module docstring. Raises, with nothing
+    written: `not_found` (a stranger), `forbidden` (an operator or a viewer),
+    503 `model_unavailable`, 409 `simulation_running`, 429 `simulation_cap_reached`,
+    409 `simulation_not_ready` (the `document` gate; its reasons are the details),
+    503 `unavailable` (the queue)."""
+    await require_role(session, business_id, WRITERS)
+    await session.execute(_LOCK, {"business": str(business_id)})
+    if not model_available:
+        raise AppError(
+            ErrorCode.MODEL_UNAVAILABLE,
+            503,
+            "The receptionist's model is not available.",
+        )
+    unfinished = await _runs(session, business_id, limit=1)
+    if unfinished and not (unfinished[0].is_finished or unfinished[0].is_stalled):
+        raise AppError(
+            ErrorCode.SIMULATION_RUNNING,
+            409,
+            "A simulation of this business is running.",
+        )
+    if await spent_today(session, business_id) >= daily_cap:
+        raise AppError(
+            ErrorCode.SIMULATION_CAP_REACHED,
+            429,
+            "The day's cost of simulations is reached.",
+        )
+    try:
+        stored = await store_draft(session, business_id)
+    except DraftNotReady as error:
+        raise AppError(
+            ErrorCode.SIMULATION_NOT_READY,
+            409,
+            "The draft cannot be simulated yet.",
+            details=[
+                ErrorDetail(loc=["draft"], msg="The draft is not ready.", type=code)
+                for code in error.blockers
+            ],
+        ) from None
+    snapshot = await get_pinned_snapshot(session, business_id, stored.snapshot_id)
+    count = len(generate(snapshot.document, clock))
+    run_id = (
+        await session.execute(
+            text(
+                "insert into public.simulation_runs (business_id, snapshot_id, mode, "
+                "scenario_count, generator_version, prompt_version, clock_at) values "
+                "(:b, :s, :mode, :count, :generator, :prompt, :clock) returning id"
+            ),
+            {
+                "b": business_id,
+                "s": stored.snapshot_id,
+                "mode": mode,
+                "count": count,
+                "generator": GENERATOR_VERSION,
+                "prompt": PROMPT_VERSION,
+                "clock": clock,
+            },
+        )
+    ).scalar_one()
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.SIMULATION_RUN_STARTED,
+        target_type=AuditTarget.SIMULATION_RUN,
+        target_id=run_id,
+        payload={
+            "mode": mode,
+            "scenario_count": count,
+            "version": stored.version,
+            "draft": stored.version is None,
+            "generator_version": GENERATOR_VERSION,
+        },
+    )
+    if queue is None:
+        raise _unavailable()
+    try:
+        await enqueue_from_user_transaction(
+            queue,
+            session,
+            SIMULATION_SCENARIO,
+            business_id=business_id,
+            payload=ScenarioPayload(run_id=run_id, index=1),
+        )
+    except JobQueueUnavailable:
+        raise _unavailable() from None
+    return _summary(
+        (await _runs(session, business_id, run_id=run_id))[0], snapshot.content_hash
+    )
+
+
+def _unavailable() -> AppError:
+    return AppError(
+        ErrorCode.UNAVAILABLE, 503, "The job queue is not available right now."
+    )

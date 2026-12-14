@@ -81,6 +81,9 @@ class AuditAction(StrEnum):
     INTEGRATION_CONNECTED = "integration.connected"
     INTEGRATION_DISCONNECTED = "integration.disconnected"
     INTEGRATION_NEEDS_RECONNECT = "integration.needs_reconnect"
+    # T306 (ADR-036): an owner or administrator started a simulation of the draft. Ids,
+    # the mode and counts only.
+    SIMULATION_RUN_STARTED = "simulation.run_started"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -116,6 +119,7 @@ class AuditTarget(StrEnum):
     ONBOARDING_SESSION = "onboarding_session"  # its id is the business's
     KNOWLEDGE_SOURCE = "knowledge_source"
     INTEGRATION = "integration"  # a row of `integrations`
+    SIMULATION_RUN = "simulation_run"  # a row of `simulation_runs`
 
 
 AuditValue = str | int | bool | None
