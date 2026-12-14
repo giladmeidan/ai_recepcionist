@@ -91,4 +91,10 @@ No blocker, no major. Two minors. Checked (static; `make e2e` not run, `pnpm exe
 Not verified: CI timing and green twice (criterion 2, open); a bare `make e2e` against the default database (the builder used `throwaway_run.py`; the only difference found is `E2E_BUSINESS_DATABASE`).
 
 ## Outcome (10 lines at most)
+Merged as pull request #148. Playwright runs spec files on 3 workers (`E2E_WORKERS=<n>` overrides); each file keeps its order,
+`retries` 0, no serial block added. Shared state audited (users, Mailpit, cleanup, scripted model, calendars, worker queue):
+nothing to fix for parallel files; documented in testing.md. Fixed: `publish` and `receptionist-settings` wrote SQL to the
+stack's database, not the API's (`runBusinessSql`; identical on CI).
+CI run 49341388806: 84 passed, 5 skipped in 2.8 min (5.8 before); `e2e` leg 7.7 → 5.0 min; whole run 7.9 → 6.8 min. Longest leg
+is now `integration-rest` (6.6 min). Watch: document waits (60 s) behind the one-job worker, and Auth's 30/5 min sign-up limit.
 Review: ready (0 blocker, 0 major, 2 minor). Open: CI two-run measurement.
