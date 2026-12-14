@@ -1,7 +1,8 @@
 """The v2 setup agent's recorded conversation, replayed through the real adapter, and
 the one session that records it (T233 step 9, criterion 19; design 11.5).
 
-ONE CONVERSATION, seven turns (thirteen real calls on Haiku, cap
+ONE CONVERSATION, seven turns (thirteen real calls on Haiku, plus one per reply a
+guard refused: the committed file holds 14; cap
 `MAX_RECORDED_CALLS`: six turns of two calls and the bare yes of turn 7 of one, since
 a yes makes no extract call), recorded once into
 `cassettes/interview/interview_v2_first.json` (v1's `interview_first.json` stays
@@ -105,7 +106,7 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "interview"
 RECORD_TEST = "test_record_interview_v2_cassette"
 RECORD_BUDGET_USD = Decimal("0.25")
-MAX_RECORDED_CALLS = 15  # thirteen expected
+MAX_RECORDED_CALLS = 15  # thirteen expected, plus a retried reply each
 FIRST = "interview_v2_first"
 CASSETTE_NAMES = (FIRST,)
 TURNS: dict[str, tuple[str, ...]] = {
@@ -479,7 +480,8 @@ async def test_the_harness_records_and_replays_the_same_requests(
     )
     turns = await salon.play(FIRST, replay_port(transport))
     await check(salon, FIRST, turns, 0)
-    assert next(served, None) is None  # thirteen calls, no more and no fewer
+    # the harness's thirteen calls (no retry), no more and no fewer
+    assert next(served, None) is None
     stored = recorded_to.read_text(encoding="utf-8")
     assert '"stream": true' in stored and '"json_schema"' in stored
     # The memory is in the recorded requests: the extraction of turn 3 carries the
