@@ -118,6 +118,15 @@ HINTS: Mapping[str, str] = {
         "their phone, ask for a yes with a yes and a no as the choices, and call it "
         "only after their next message says yes."
     ),
+    # T324 (ADR-037 decision 5).
+    "existing_booking": (
+        "Nothing was booked: this customer already has the booking listed here, made "
+        "in an earlier chat, and you have not named it in this chat. Do not call "
+        "create_booking again in this message. Name that booking (its service, day "
+        "and time as digits) and ask whether this is an additional booking, for "
+        "example for someone else; read the new booking back too, and call it only "
+        "after their next message says yes."
+    ),
     "calendar_unavailable": (
         "The calendar did not answer, so nothing is known to be booked. Do not say it "
         "is booked: say plainly that you could not book it now and offer to take a "
