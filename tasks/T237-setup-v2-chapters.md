@@ -260,6 +260,42 @@ Verdict: **changes needed (A1 and the A2 decision); no blocker.** No safety-tag 
 
 ## Verification — written by `verifier` (full track only)
 
+Verifier: stack of this branch at `a3cd7de4` only (own API :8110 and web :3110 with `SETUP_AGENT_V2=1`, real `claude-haiku-5-5`; a second API :8111 and web :3111 with the flag off for one look; no worker: nothing on this screen uses a job; the owner's `make start` on :3000/:8010 was not touched and not used). Own account and three businesses ("מספרת בדיקה א/ב/ג"), driven in headless Chromium. Screens: `tasks/evidence/T237/verify/`.
+
+**Spend (criterion 9):** 16 Haiku calls (8 extract `interview-extract-v8`, 8 reply `interview-reply-v7`, all `ok`), **0.0044 USD** (`llm_calls` of the three businesses). No eval run.
+
+| # | Criterion | Evidence | Result |
+|---|---|---|---|
+| 1 | Flag off unchanged | `git diff origin/main --name-only` has none of the v1 files, `supabase/migrations`, `packages/api-contracts`; `status.py` diff has no removed line (v1 `candidates_of`/`status_of` untouched); `make llm-replay`: 35 passed 1 skipped (v1 cassette, no key); `test_interview_cassettes.py` passed; flag-off API :8111 + web :3111 on the same business: the setup screen renders as v1 (header, bar, recap rows, chat) and `open_question` = `policies.cancellation` (v1's rule). `chromium` e2e: not run by me, CI's `isolation-e2e` leg. | pass (chromium e2e: CI) |
+| 2 | Ranking | `pytest apps/api/tests/test_status_v2_ranking.py` with the prompts and salon-words files: 40 passed | pass |
+| 3 | Request | same run: `test_interview_v2_prompts.py` (the version is now `interview-reply-v7`), `test_engine_has_no_salon_words.py` | pass |
+| 4, 5, 6 | Going back, chapter end, unhappy paths | `pytest tests/integration/test_interview_v2_chapters.py test_interview_v2_flag.py test_interview_v2_cassettes.py test_interview_cassettes.py`: 41 passed, 2 skipped. Not re-run by me: the other T233-T235 v2 integration files, `mypy` (CI). | pass |
+| 7 | Web | `vitest run src/setup/view.test.ts src/components/setup-screen.test.tsx`: 172 passed | pass |
+| 8 | e2e `chromium-v2` | not run by me (it starts its own servers; the owner's worker is known to take its jobs). Builder's run 4 of 4; CI's `isolation-e2e` leg was pending when I finished | unverified by me |
+| 9 | The real screen | below | pass, with one observation |
+| 10 | Interview set | not run (no eval allowed). Read from the committed baseline: `interview-extract-v8+interview-reply-v7`, 0.1259 USD, 3 runs; the four cases 3/3 and `asks-when-critical-is-missing` 3/3; the build log reports 27/27 safety, 170/174, 0 fallbacks | read from the record, not re-run |
+| 11 | Conversation set | not run; reported in the Review section and `tasks/evidence/T237/conversation-run.txt` | not re-run |
+| 12 | Replay | `make llm-replay`: 35 passed, 1 skipped, no key | pass |
+| 13 | CI; `llm_calls` shows the new reply version | `llm_calls`: `interview-reply-v7` x8 (`interview_ask`, `claude-haiku-5-5`, ok). CI at the end of my run: `checks`, `integration-timeouts`, `integration-worker` pass; `integration-rest`, `isolation-e2e` pending (`gh pr checks 144`) | partly (CI pending) |
+
+**Criterion 9, observed, Hebrew RTL (`dir=rtl`), no sideways scroll at 375 or 1280 in any state (scrollWidth - clientWidth = 0 each time):**
+1. **Header and bar as today.** "פרק 2 מתוך 7: פרטי העסק", the seven-segment bar, "לפרק הקודם", the "בפרק הזה" panel (`1280-he-02-chapter-end.png`). After "ממשיכים": "פרק 4 מתוך 7", recap rows for the finished chapters, the services question with its panel and "לא עכשיו".
+2. **Chapter end (business chapter, one item left: the city).** Owner: "העיר היא חולון. אגב, אפשר להחנות ליד הסלון?" Reply: "נרשם: חולון. על חניה ליד הסלון עוד לא נרשם אצלי כלום." (answers, no question). Under it the end card "פרטי העסק מוכנים: 1 מתוך 6 נרשמו ... ממשיכים", and **the message box under the card is visible at 1280** (`1280-he-02-chapter-end.png`) **and at 375** (`375-he-04-chapter-end-no-question.png`; the button's bottom edge 613 px, the box's top 665 px). Further messages there got replies and the card stayed: "והסלון פתוח ביום שישי עד 14:00" (code's confirmation of a change to existing Friday hours, "...לאשר?"), "ומה עוד חשוב שתדעי על הסלון?" (a grounded summary, nothing asked), "אחלה, תודה רבה" ("בשמחה."); the card and box also stayed after a reload. "ממשיכים" moved on to the services chapter and its first question.
+3. **Earlier chapter's topic from a later chapter.** Business in `policies` (chapter 5 of 7), hours Sunday to Thursday filled. Owner: "ובימי שישי אנחנו פתוחים מ-9 עד 13". Stored turn: reply "נרשם: יום שישי, פתיחה 09:00 וסגירה 13:00. מה שעות הפתיחה שלכם ביום שבת?", `asked: hours.saturday`, `fallback: null`; `open_question` = `hours.saturday` with the week panel (`1280-he-07-earlier-chapter-question.png`). The owner's bare "בשבת סגור" was read against it (Saturday stored closed, kind `hours`) and the next question went back to `policies.cancellation`. The owner's answer and the Friday message stay in the chat, also after a reload (`375-he-09-earlier-chapter-after-reload.png`).
+4. **Cross-part question on a long chapter.** Business in `hours` with no hours (seven items): owner "תספורת גברים עולה 80 שקל" -> service stored, reply "נרשם: תספורת גברים במחיר 80 שקל. כמה זמן לוקחת התספורת?", `asked: services.durations`, open (`1280-he-11-cross-part-from-long-chapter.png`).
+5. **English once** at 375 (`375-en-12-setup-chat.png`): `lang=en dir=ltr`, "Chapter 3 of 7: Opening hours", chapter list, recap row, "Your answer", "Send", "Not now". The agent's own sentences are Hebrew because the owner wrote Hebrew.
+
+**Observations (not criterion failures):**
+- O-A (375, flag on): after a fresh page load the page sits at its top. A turn sent from there does not scroll: the reply and the end card are below the fold (end card button at y 1398 px, the sticky box at 698), reproduced twice. When the owner has scrolled to the bottom first, the page follows and the button ends above the box (the 375 screenshot). This is T233's known BEFORE_PILOT `ui` item (scrolled-away); I did not compare with main's v1 screen.
+- O-B: the code's confirmation line on the Friday change ended a chapter-end turn with "?": it is code's sentence (T235 rule C), not the reply call; stated so it is not read as a `question_when_none` failure.
+- One read of the stored view in my script came before the turn had finished (`reply: null`); a re-read showed the turn complete. A script race, not a product state.
+
+**Two things the brief did not list:** (1) a second and third message in the finished chapter, and a reload (card and box stay); (2) a bare "בשבת סגור" to the earlier chapter's question, after which the chat returns to the current chapter's question.
+
+**Cleaned up:** my API and web processes stopped (ports 8110, 8111, 3110, 3111 free); the owner's :3000 and :8010 untouched. The test account and three businesses stay in the shared local DB.
+
+**Definition of done:** CI green: pending (`integration-rest`, `isolation-e2e` at the end of my run); evidence: this section and six screenshots; docs per the build log, not re-audited by me; criteria 8, 10, 11 not re-run by me (CI and the recorded eval).
+
 ---
 
 ## Outcome — written by the orchestrator
