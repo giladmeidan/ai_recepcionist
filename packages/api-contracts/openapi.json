@@ -4521,6 +4521,20 @@
                 "type": "null"
               }
             ]
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WhatsappMessage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
           }
         },
         "required": [
@@ -7104,6 +7118,75 @@
           "days"
         ],
         "title": "WeeklyHoursData",
+        "type": "object"
+      },
+      "WhatsappChoice": {
+        "additionalProperties": false,
+        "description": "A button or a list row: the id its tap returns and its title.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "WhatsappChoice",
+        "type": "object"
+      },
+      "WhatsappMessage": {
+        "additionalProperties": false,
+        "description": "One message as WhatsApp delivers it, for the reply of `turn`. `button_text` is\nthe label of the one button that opens a list.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "button_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Button Text"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsappChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "buttons",
+              "list"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "kind",
+          "body",
+          "choices"
+        ],
+        "title": "WhatsappMessage",
         "type": "object"
       }
     },

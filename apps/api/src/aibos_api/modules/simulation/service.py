@@ -48,6 +48,7 @@ from aibos_api.modules.simulation.scenarios import (
     Scenario,
     generate,
 )
+from aibos_api.modules.simulation.whatsapp import WhatsappMessage, render_transcript
 from aibos_api.modules.snapshots.service import (
     DraftNotReady,
     get_draft,
@@ -175,6 +176,9 @@ class ScenarioDetail(_Model):
     scenario: ScenarioStatus
     checks: list[CheckView]
     transcript: SimulationTranscript | None
+    # A WhatsApp run only: her replies as WhatsApp carries them (buttons, list rows),
+    # re-rendered on every read from the stored replies, so none of it is stored.
+    whatsapp: list[WhatsappMessage] | None = None
 
 
 _RUNS = (
@@ -391,8 +395,17 @@ async def get_scenario(
             transcript = await read_simulation_chat(
                 session, business_id, result.conversation_id
             )
+    shown = (
+        render_transcript(transcript.turns)
+        if transcript is not None and detail.run.mode == "whatsapp"
+        else None
+    )
     return ScenarioDetail(
-        run=detail.run, scenario=status, checks=checks, transcript=transcript
+        run=detail.run,
+        scenario=status,
+        checks=checks,
+        transcript=transcript,
+        whatsapp=shown,
     )
 
 

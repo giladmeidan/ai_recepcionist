@@ -19,12 +19,15 @@ THE JUDGMENT is `checks.run_checks` over what the chat left (turns, actions, row
 cost of a scenario is the sum of its chat's `llm_calls` rows, the same rows
 `persisting_sinks` wrote.
 
-MODES. Text is what runs here. WhatsApp mode (T306 step 3) will wrap the same turns
-in the channel's folding and rendering; until it is built a `whatsapp` run plays as
-text."""
+MODES. Text: each line is one `Inbound`. WhatsApp (`whatsapp.py`, ADR-036 decision 5):
+the same core and chat, but every input is folded by the channel's own `fold` (the first
+message of a scenario is a burst of two, one turn; a choice she offered is a tap), the
+contact carries a verified invented phone, and her replies are rendered on the read, not
+here. A tap is an extra turn before the line it precedes, so the turn of the customer's
+"yes" is not always the line's number: the checks are given the turn it really was."""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Final
@@ -40,6 +43,7 @@ from aibos_api.modules.integrations.calendar_port import (
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import (
+    Contact,
     Inbound,
     begin_turn_as_job,
     finish_turn,
@@ -47,6 +51,8 @@ from aibos_api.modules.receptionist import (
     start_simulation_chat,
     turn_views,
 )
+from aibos_api.modules.receptionist.models import TurnView
+from aibos_api.modules.simulation import whatsapp
 from aibos_api.modules.simulation.checks import (
     BookingRow,
     Check,
@@ -140,7 +146,7 @@ async def play(
     line whose turn did not reply ends the play (the rest would answer a conversation
     that is not there); `turns_replied` names it. Raises `AppError` `turn_in_progress`
     when a dead attempt's turn is still fresh: the queue retries later."""
-    del mode  # text only until T306 step 3; the seam is here
+    is_whatsapp = mode == "whatsapp"
     async with side() as session:
         chat = await start_simulation_chat(
             session,
@@ -149,17 +155,27 @@ async def play(
             conversation_id=chat_id(run_id, scenario.key),
         )
     calendar = calendar_of(scenario)
-    for number, line in enumerate(scenario.lines, start=1):
+    contact = Contact(phone=whatsapp.SIMULATED_PHONE) if is_whatsapp else None
+    turns: list[TurnView] = []  # the chat's turns so far, as stored
+    number = 0  # the turn being played; also the key of its input
+    yes_turn = scenario.confirm_turn
+    tapped = False
+
+    async def turn(text_: str, sources: tuple[str, ...] = ()) -> TurnView:
+        nonlocal number
+        number += 1
         inbound = Inbound(
             conversation_id=chat.conversation_id,
             channel="simulation",
             message_key=_line_key(chat.conversation_id, number),
-            text=line,
+            text=text_,
+            contact=contact,
+            sources=sources,
         )
         async with side() as session:
             begun = await begin_turn_as_job(session, business_id, inbound)
         if begun.stored is not None:
-            view = begun.stored  # this line was answered by an earlier attempt
+            view = begun.stored  # this input was answered by an earlier attempt
         else:
             view = await finish_turn(
                 side,
@@ -170,8 +186,38 @@ async def play(
                 calendar=calendar,
                 as_job=True,
             )
+        turns.append(view)
+        return view
+
+    for line_number, line in enumerate(scenario.lines, start=1):
+        if (
+            is_whatsapp
+            and line_number > 1
+            and not tapped
+            and scenario.start is not None
+        ):
+            tap = whatsapp.tap_for(turns[-1], scenario.start.strftime("%H:%M"))
+            if tap is not None:
+                tapped = True
+                folded = whatsapp.tapped(
+                    chat.conversation_id, number + 1, tap, turns, clock_at
+                )
+                view = await turn(folded.text, folded.sources)
+                if view.state != "replied":
+                    break
+        if is_whatsapp and line_number == 1:
+            folded = whatsapp.burst(chat.conversation_id, number + 1, line, clock_at)
+            view = await turn(folded.text, folded.sources)
+        elif is_whatsapp:
+            folded = whatsapp.plain(chat.conversation_id, number + 1, line, clock_at)
+            view = await turn(folded.text, folded.sources)
+        else:
+            view = await turn(line)
+        if line_number == scenario.confirm_turn:
+            yes_turn = view.turn
         if view.state != "replied":
             break
+    scenario = replace(scenario, confirm_turn=yes_turn)
     evidence = await _evidence(side, business_id, chat.conversation_id)
     async with side() as session:
         cost = Decimal(

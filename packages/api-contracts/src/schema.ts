@@ -3073,6 +3073,8 @@ export interface components {
             run: components["schemas"]["RunSummary"];
             scenario: components["schemas"]["ScenarioStatus"];
             transcript: components["schemas"]["SimulationTranscript"] | null;
+            /** Whatsapp */
+            whatsapp?: components["schemas"]["WhatsappMessage"][] | null;
         };
         /**
          * ScenarioInfo
@@ -3909,6 +3911,36 @@ export interface components {
         WeeklyHoursData: {
             /** Days */
             days: components["schemas"]["HoursData"][];
+        };
+        /**
+         * WhatsappChoice
+         * @description A button or a list row: the id its tap returns and its title.
+         */
+        WhatsappChoice: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * WhatsappMessage
+         * @description One message as WhatsApp delivers it, for the reply of `turn`. `button_text` is
+         *     the label of the one button that opens a list.
+         */
+        WhatsappMessage: {
+            /** Body */
+            body: string;
+            /** Button Text */
+            button_text?: string | null;
+            /** Choices */
+            choices: components["schemas"]["WhatsappChoice"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "buttons" | "list";
+            /** Turn */
+            turn: number;
         };
     };
     responses: never;

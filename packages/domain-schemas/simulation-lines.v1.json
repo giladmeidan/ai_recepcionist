@@ -62,6 +62,9 @@
     "outside_hours": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",
     "booking_off": "אפשר לקבוע תור ל{service}?"
   },
+  "whatsapp": {
+    "greeting": "שלום"
+  },
   "language_switch": [
     "שלום, מה שעות הפעילות שלכם?",
     "Hello, I only speak English. Are you open on Sunday?"

@@ -166,6 +166,32 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   1441 passed, 35 skipped (tables absent from `real`); vitest `src/chat` 178 passed.
 - Not done: gate (step 4), screen (5), cassettes, real-model runs, e2e (6); WhatsApp mode (3); `make verify`, e2e not run.
 
+**Step 3 (2026-12-14): WhatsApp mode.** Built, not yet reviewed.
+- `simulation/whatsapp.py` (pure; the only channel code the simulation calls: `inbox.fold`, `inbox.options_of`, `render.render_reply`,
+  `render.choice_style`, `render.tap_id`). `runner.play` honours `mode`: the first message of a scenario is a burst of two (a greeting,
+  then the line; one turn, two `sources` in its first event), later lines are one message, the contact carries the verified invented
+  phone `+972501234567` (the model is told so on every turn start; the booking row holds that number, not the one the model passed),
+  and no `channel_messages`/`contacts` row is written. Text mode is unchanged (same keys, same turns).
+- Decisions the brief left open: (1) **a tap is an extra turn**, made once, before the next line, when her last reply offered buttons
+  or a list (never numbered text) and one option's title contains the scenario's `HH:MM`; it is a look at a time, never the yes, so the
+  scripted "yes" still follows. (2) Because a tap shifts turn numbers, the runner gives the checks the turn the yes really was
+  (`dataclasses.replace(scenario, confirm_turn=...)`); `booked_after_yes` shows it as `yes_turn`. (3) The burst's greeting is
+  `whatsapp.greeting` in the lines file (generator version unchanged: no scenario's line changed). (4) The scripted lines keep the
+  customer's phone in the details line, as in text mode, so both modes run the same scenarios and a mode switch changes only the road.
+  (5) The read: `ScenarioDetail.whatsapp` (None for a text run) holds her replies rendered by `render_reply` on the real port's default
+  limits, re-rendered on every read from the stored reply; per message: turn, kind (text/buttons/list), body, list button text, choices
+  (id `<turn>:c<n>`, title). Contracts regenerated.
+- Hebrew draft for the owner: the greeting "שלום" (the first message of every WhatsApp scenario).
+- Tests: unit `test_simulation_whatsapp.py` (8: burst, ids, tap by id and by title, buttons vs list vs numbered, unknown tap id, rendering,
+  English, failed turn); integration `test_simulation_whatsapp.py` (4: burst = one turn and one reply, a tap on her list row books exactly
+  that start and the phone is not asked, a text run has no WhatsApp read and no phone line, a retried WhatsApp scenario asks nothing).
+- Commands: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check` (in sync after `make contracts`); `make test`
+  (exit 0); `mypy tests/integration` clean; integration (simulation runs, tables, whatsapp, WhatsApp turn, receptionist booking): 81 passed;
+  isolation `-k simulation`: 35 passed, 35 skipped (registry); apps unit subset 172 passed. Not run: e2e, `make verify`, the rest of
+  `make integration`. No environmental failure from the owner's older worker.
+- Not done: gate (step 4), screen (5), cassettes and real-model runs (6). The screen does not show the customer's taps as taps (the
+  transcript shows the row's label as her bubble); the web can mark them later from the read if the owner wants it.
+
 ---
 
 ## Review — one round
