@@ -998,6 +998,7 @@
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
     "send": "Send",
     "sending": "Sending…",
+    "writing": "The setup agent is writing…",
     "waiting": "Waiting for the answer…",
     "chapters": {
       "stage": {
