@@ -72,4 +72,21 @@ Not run (per instruction): `make verify`, a real `make integration` / `make tena
 
 ## Review — reviewer
 
+Checked: every glob family against the others and against the worker/timeouts files (`make -n` per group; `--ignore` list
+has all 61 files, paths relative to the repo root like the pytest paths); `$(origin ...)` rule for both variables;
+unknown value exits 2 in the first recipe line, before mypy; `make verify` path (verify.sh clears MAKEFLAGS, stub test covers
+both variables and both pytest lines); matrix flags (stack true on the 9 stack legs, browser only on `e2e`, `checks` neither);
+the guards: collect test sums to the union and compares file sets, so a file in two families or none would fail it; the
+test_ci_workflow.py run (29 passed). No blocker, no major.
+
+- minor — `CLAUDE.md:103` and `README.md:65`: both still say CI runs `make e2e` "in the `isolation-e2e` leg". That leg no longer
+  exists (now `e2e`). Fix: rename in both. (`docs/process/workflow.md:355` and the github-actions.md history table are history; leave.)
+- minor — `apps/api/tests/test_ci_workflow.py` `test_the_environment_alone_never_selects_a_group`: it sets the env to `matrix`
+  for both targets, which is not a valid `integration` group. It still fails if the environment were honored (the printed
+  `case` line would differ), but a valid value per target (`worker` / `matrix`) would prove the paths, not only the message.
+- minor — `docs/references/github-actions.md:189-191`: the history paragraph says "giving tenant-isolation a leg of its own is
+  the first thing to try"; now done. Optional one-line note; not required.
+
 ## Outcome (10 lines at most)
+Verdict: ready after the two doc renames (minor 1). 0 blockers, 0 majors, 3 minors. Criterion 6 (10 legs green, wall time)
+is still proven only by the pull request's CI.
