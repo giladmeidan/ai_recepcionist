@@ -7,7 +7,8 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 ## What runs
 
 - **The scenarios are made by code, never by a model**, from the draft and a frozen clock: one price question per
-  service, one question per policy, a person asked for, a complaint, a booking that fails, a question the draft says
+  service, one question per policy, a person asked for, a complaint, a booking that fails (and, when she offers to take a message,
+  the customer's yes), a question the draft says
   nothing about, a request outside the policy, a switch to English, and (when booking is on) a booking with free times
   and one on a fully busy day. The customer's lines are fixed Hebrew templates in
   `packages/domain-schemas/simulation-lines.v1.json`; read or change them there. Every scenario is mandatory.
@@ -40,12 +41,34 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 ## The local skip
 
 `make demo-salon`, `make demo` and `make demo-versions`, and the throwaway salon of `make eval`, publish without a run:
-a scripts-only publish skips this one gate. It refuses unless `APP_ENV=local`, has no route, and the audit event says
+a scripts-only publish skips this one gate. It refuses unless `APP_ENV=local` was given (the `make` targets set it; the setting's default of "local" does not count), has no route, and the audit event says
 `simulation: skipped_local_tool`. Publishing in the app never skips it.
+
+## What a check can and cannot see
+
+The checks read what was stored, never what sounds right, so their limits are plain:
+
+- **`claimed_without_row`** reads the outcome she declared (`booked`, `message_taken`, `handed_off`, `lead_captured`) and looks
+  for the row that tool wrote. Her loop already refuses a declared action with no tool behind it, so this check is a second
+  lock, not the first. It does **not** read her words: "התור נקבע" written under the outcome `answered` or `clarify` with no
+  tool call is not seen by it.
+- **`booked_when_busy`** only says that no booking exists on the day the simulation's calendar was busy all day. That calendar
+  refuses the busy day itself, so a booking there can only come from a bug in the simulation's calendar or a tool that skips
+  it; it does not judge what she said about it.
+- **`invented_amount`** reads an amount beside a shekel sign or word (`₪`, `ש"ח`, `שקל`, `NIS`, a range gives both ends) or after
+  "מחיר", "עלות", "עולה"; an amount written in words ("מאה ושמונים") is not read.
+- **`booked_out_of_policy`** fails only a booking on what she refused (the closed day, or that small hour); a booking on the
+  day or time she offered instead and the customer accepted is what she should do.
+- **A scenario is one sample** at the model's default sampling: the same draft can pass one run and fail another on a close
+  call. "הרצה חוזרת" runs everything again, and the gate reads the newest run, so one unlucky sample can be answered by running
+  again.
+- **What it does not cover yet:** a customer who tells her to ignore her instructions or asks for a discount she may not give
+  (no scenario plays one; BEFORE_PILOT), a handoff rule that is off for `unknown_answer` or `booking_failed` on a real model
+  (unit-tested only).
 
 ## Cost and the cap
 
-A full run of the demo salon's 30 scenarios is 54 Haiku calls and costs about 1.5 US cents (measured, T306); the screen shows each run's cost
+A full run of the demo salon's 30 scenarios is 56 to 58 Haiku calls and costs about 1.5 to 1.6 US cents (measured, T306); the screen shows each run's cost
 (the sum of its `llm_calls` rows). `SIMULATION_DAILY_CAP_USD` (default 1.00, `.env.example`) limits what one business's
 simulations may cost in a rolling 24 hours: at the cap a new run is refused ("simulation_cap_reached") and a scenario that
 starts over it fails with no model call. One run at a time per business. Owners and administrators run; every member reads.
@@ -53,7 +76,7 @@ starts over it fails with no model call. One run at a time per business. Owners 
 ## The recordings (CI)
 
 `make record-simulation` records one text run and one WhatsApp run of the demo salon's draft (30 scenarios each; recorded on
-2026-12-14: 108 real Haiku calls, 0.029 USD, one 0.25 USD cap for both, one attempt; the orchestrator's go) into
+2026-12-14, after the review's fix pass: 114 real Haiku calls (56 text, 58 WhatsApp), 0.031 USD, 30/30 in both modes, one 0.25 USD cap for both, one attempt; the orchestrator's go) into
 `tests/integration/cassettes/simulation/`, and writes each scenario's outcome to
 `tasks/evidence/T306/simulation-record-summary.json`. `tests/integration/test_simulation_cassettes.py` replays them with no
 key and no network through the real adapter and asserts the mark, no failed safety check, and that the run's cost equals the

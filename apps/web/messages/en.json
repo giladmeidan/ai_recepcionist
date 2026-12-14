@@ -2292,8 +2292,7 @@
     "whatsapp": {
       "label": "The messages as sent on WhatsApp",
       "buttons": "Buttons",
-      "list": "List",
-      "row": "List row"
+      "list": "List"
     },
     "chat": {
       "offered": "Ready answers offered to the customer"

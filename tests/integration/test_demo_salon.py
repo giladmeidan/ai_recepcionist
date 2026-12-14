@@ -9,6 +9,7 @@ nothing else. The data file's own rules are the unit tests'.
 
 import asyncio
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -73,10 +74,21 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
 
 
 @pytest.fixture(autouse=True)
-def app_env_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+def app_env_is_given() -> Iterator[None]:
     """The scripts publish only where `APP_ENV=local` was given (the `make` targets set
-    it): say it here, whatever this machine's `.env` holds."""
-    monkeypatch.setenv("APP_ENV", "local")
+    it): say it here, whatever this machine's `.env` holds. Plain `os.environ`, not
+    `monkeypatch`: a fixture that every test shares would otherwise be undone after the
+    `throwaway` fixture's teardown, which a test that points `DOCKER_HOST` elsewhere
+    must have undone first."""
+    before = os.environ.get("APP_ENV")
+    os.environ["APP_ENV"] = "local"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("APP_ENV", None)
+        else:
+            os.environ["APP_ENV"] = before
 
 
 @pytest.fixture
@@ -201,7 +213,10 @@ async def raise_price(
 
 
 async def test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only(
-    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """T306 Q1: the demo scripts publish with no simulation run, and say so in the
     audit event; where `APP_ENV` is not `local` they refuse and write nothing."""
@@ -221,6 +236,7 @@ async def test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only(
     before = await versions_of(sessions, user)
     # Not local, or local only by default (nobody gave APP_ENV): refused, no write.
     here = throwaway.settings
+    monkeypatch.delenv("APP_ENV")  # nobody gives it: the default "local" is not a yes
     for refused in (
         here.model_copy(update={"app_env": "production"}),
         Settings(database_url=here.database_url, supabase_url=here.supabase_url),
