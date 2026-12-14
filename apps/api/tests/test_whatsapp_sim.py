@@ -430,6 +430,119 @@ async def test_a_script_line_that_starts_with_a_hash_is_a_heading_not_a_message(
     assert posts.messages() == [] and shown == ["  # ברכה"]
 
 
+# --- /newchat: the contact's last chat ends (T324, D6) ---
+
+LOCAL = Settings(
+    app_env="local",
+    database_url=SecretStr("postgresql://u:pw@127.0.0.1:1/db"),
+    supabase_url="http://127.0.0.1:54321",
+)
+BUSINESS = "00000000-0000-4000-8000-0000000000b1"
+
+
+class Runs:
+    """A stand-in for `docker exec psql`: what it was asked, and what it prints."""
+
+    def __init__(self, *printed: str) -> None:
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.printed = list(printed)
+
+    def __call__(self, sql: str, variables: dict[str, str]) -> list[str]:
+        self.calls.append((sql, dict(variables)))
+        return self.printed
+
+
+def _ager(runs: Runs, settings: Settings = LOCAL, docker: str | None = None) -> Any:
+    return sim.ChatAger(
+        settings,
+        BUSINESS,
+        "IL.1111",
+        run_sql=runs,
+        docker_check=lambda: docker,
+    )
+
+
+@pytest.mark.anyio
+async def test_newchat_ages_the_last_chat_sends_nothing_and_says_what_it_left() -> None:
+    posts = Posts()
+    runs = Runs("1")
+    chatter, transcript, shown = _chatter(posts)
+    chatter.new_chat = _ager(runs)
+    assert await sim.run_line(chatter, "/newchat", transcript, wait=True) is True
+    await chatter.close()
+    assert posts.messages() == []  # nothing goes to the API: no message, no reply
+    assert len(runs.calls) == 1
+    said = " ".join(shown)
+    assert "25 hours" in said and "new chat" in said
+    assert "Bookings, the calendar and the clock are untouched" in said
+
+
+@pytest.mark.anyio
+async def test_newchat_with_no_chat_yet_or_no_ager_says_so() -> None:
+    posts = Posts()
+    chatter, transcript, shown = _chatter(posts)
+    with pytest.raises(sim.SimError, match="not available"):
+        await _say(chatter, transcript, "/newchat")
+    chatter.new_chat = _ager(Runs("0"))
+    await _say(chatter, transcript, "/newchat")
+    await chatter.close()
+    assert any("no chat yet" in line for line in shown)
+
+
+def test_the_ager_names_the_business_and_the_customer_only_as_psql_variables() -> None:
+    runs = Runs("1")
+    assert _ager(runs)() == 1
+    ((sql, variables),) = runs.calls
+    assert variables == {"business": BUSINESS, "user_id": "IL.1111"}
+    assert sql == sim.NEW_CHAT_SQL
+    assert ":'business'" in sql and ":'user_id'" in sql
+    assert BUSINESS not in sql and "IL.1111" not in sql
+    # what it moves: one chat's row and its events, 25 hours back; nothing else
+    assert "interval '25 hours'" in sql
+    assert "bookings" not in sql and "channel_messages" not in sql
+
+
+def test_the_ager_refuses_unless_the_stack_and_docker_are_this_computers() -> None:
+    remote = Settings(
+        app_env="local",
+        database_url=SecretStr("postgresql://u:pw@db.example.com:5432/db"),
+        supabase_url="http://127.0.0.1:54321",
+    )
+    hosted = LOCAL.model_copy(update={"app_env": "production"})
+    for settings, docker in (
+        (remote, None),
+        (hosted, None),
+        (LOCAL, "DOCKER_HOST names a Docker that is not a local socket."),
+    ):
+        runs = Runs("1")
+        with pytest.raises(sim.SimError, match="Nothing was changed"):
+            _ager(runs, settings, docker)()
+        assert runs.calls == []
+
+
+def test_psql_gets_the_variables_as_arguments_and_the_script_on_stdin() -> None:
+    seen: list[Any] = []
+
+    def run(args: list[str], **kwargs: Any) -> Any:
+        seen.append((args, kwargs))
+        return sim.subprocess.CompletedProcess(args, 0, stdout="1\n", stderr="")
+
+    lines = sim.local_psql(
+        "select :'user_id';", {"user_id": "x'; drop table y; --"}, run=run
+    )
+    assert lines == ["1"]
+    ((args, kwargs),) = seen
+    assert args[:3] == ["docker", "exec", "-i"]
+    assert ["-v", "user_id=x'; drop table y; --"] == args[-4:-2]
+    assert args[-2:] == ["-f", "-"] and kwargs["input"] == "select :'user_id';"
+
+    def broken(args: list[str], **kwargs: Any) -> Any:
+        return sim.subprocess.CompletedProcess(args, 3, stdout="", stderr="boom")
+
+    with pytest.raises(sim.SimError, match="make up"):
+        sim.local_psql("select 1;", {}, run=broken)
+
+
 # --- the window's own listener ---
 
 

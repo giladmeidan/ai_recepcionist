@@ -27,6 +27,9 @@ WHAT YOU TYPE
   /voice               a voice note: one polite text-only reply
   /image [caption]     an image: the same
   /late [text]         a message sent 25 hours ago: no reply (it is recorded)
+  /newchat             your last chat ends: it is aged 25 hours in the LOCAL database,
+                       so your next message starts a new chat (T324); bookings, the
+                       calendar and the clock are untouched
   /wait SECONDS        wait (script mode)
   /help, /quit
 
@@ -42,6 +45,16 @@ service on the owner's own session (RLS applies, an audit event is written): no
 service-role key, no SQL of its own. LOCAL ONLY: it refuses, before anything is sent,
 unless the stack is on this computer (`demo_salon.refusal`), and the signing secret
 below is a test value, never Meta's.
+
+`/newchat` (T324, ADR-037) is the one thing that writes to the database directly: a chat
+ends when it has been idle 24 hours by the DATABASE's clock (`latest_contact_chat`), so
+to try a returning customer on a laptop the window moves this customer's newest chat
+(its row and its events, nothing else) 25 hours back, as the integration tests do,
+through `docker exec psql` on the local database container (as `make demo-brain
+FRESH=1` removes its account). It refuses, and changes nothing, unless the stack is this
+computer's (`demo_salon.refusal`, checked again at the command) and Docker is a local
+socket (`run_evals.docker_refusal`). The business and the customer's WhatsApp id reach
+psql as variables, never inside the SQL text.
 """
 
 import argparse
@@ -51,9 +64,10 @@ import html
 import importlib
 import json
 import secrets
+import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -119,8 +133,103 @@ HELP = """  anything             a text message
   /voice               a voice note: one polite text-only reply
   /image [caption]     an image: the same
   /late [text]         a message sent 25 hours ago: no reply (it is recorded)
+  /newchat             your last chat ends (aged 25 hours in the local database);
+                       bookings, the calendar and the clock are untouched
   /wait SECONDS        wait
   /quit                stop"""
+
+
+NEW_CHAT_DONE = (
+    "Your last chat is now 25 hours old in the local database: your next message "
+    "starts a new chat. Bookings, the calendar and the clock are untouched."
+)
+NEW_CHAT_NONE = "You have no chat yet: nothing was aged."
+
+# `/newchat` (T324, D6): the customer's newest WhatsApp chat in this business, and its
+# events, 25 hours back. psql fills `:'business'` and `:'user_id'` as quoted literals
+# from `-v` arguments: neither is ever part of this text. It prints how many chats it
+# aged (0 or 1).
+NEW_CHAT_SQL = """\
+with chat as (
+  select c.business_id, c.id from public.conversations c
+  join public.contact_identities i
+    on i.business_id = c.business_id and i.contact_id = c.contact_id
+  where c.business_id = :'business' and c.channel = 'whatsapp'
+    and i.channel = 'whatsapp' and i.provider_user_id = :'user_id'
+  order by c.created_at desc, c.id desc
+  limit 1
+), events as (
+  update public.conversation_events e
+  set created_at = e.created_at - interval '25 hours'
+  from chat where e.business_id = chat.business_id and e.conversation_id = chat.id
+  returning 1
+), aged as (
+  update public.conversations c
+  set created_at = c.created_at - interval '25 hours'
+  from chat where c.business_id = chat.business_id and c.id = chat.id
+  returning 1
+)
+select count(*) from aged;
+"""
+
+
+def local_psql(
+    sql: str,
+    variables: Mapping[str, str],
+    *,
+    database: str = "postgres",
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> list[str]:
+    """`psql -U postgres` in the local database container, `sql` on stdin, each of
+    `variables` as `-v name=value` (an argument, never a shell word). The lines it
+    printed. The caller checked first that the stack and Docker are this computer's."""
+    run_evals: Any = importlib.import_module("run_evals")
+    args = ["docker", "exec", "-i", run_evals.db_container()]
+    args += ["psql", "-U", "postgres", "-d", database, "-X", "-q", "-At"]
+    args += ["-v", "ON_ERROR_STOP=1"]
+    for name, value in variables.items():
+        args += ["-v", f"{name}={value}"]
+    args += ["-f", "-"]
+    try:
+        done = run(args, input=sql, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    if done is None or done.returncode != 0:
+        raise SimError(
+            "Could not reach the local database. Is Docker running? (make up starts "
+            "it.) Nothing was changed."
+        )
+    return done.stdout.splitlines()
+
+
+def _docker_refusal() -> str | None:
+    run_evals: Any = importlib.import_module("run_evals")
+    reason: str | None = run_evals.docker_refusal(run_evals.environment())
+    return reason
+
+
+@dataclass(frozen=True)
+class ChatAger:
+    """`/newchat` for one customer of one business: the guards, then `NEW_CHAT_SQL`.
+    Returns how many chats it aged (0: she has none yet)."""
+
+    settings: Settings
+    business_id: str
+    user_id: str
+    run_sql: Callable[[str, Mapping[str, str]], list[str]] = local_psql
+    docker_check: Callable[[], str | None] = _docker_refusal
+
+    def __call__(self) -> int:
+        reason = demo_salon.refusal(self.settings) or self.docker_check()
+        if reason is not None:
+            raise SimError(
+                "/newchat only runs on your own computer's local stack. "
+                f"{reason} Nothing was changed."
+            )
+        printed = self.run_sql(
+            NEW_CHAT_SQL, {"business": self.business_id, "user_id": self.user_id}
+        )
+        return int(printed[-1]) if printed else 0
 
 
 # --- what she sent, as WhatsApp shows it ----------------------------------------------
@@ -391,6 +500,8 @@ class Chatter:
         self._t = transcript
         self._timing = timing
         self.replies: list[Reply] = []
+        # `/newchat` (T324): ages the customer's newest chat, returns how many it aged.
+        self.new_chat: Callable[[], int] | None = None
         self._arrived = asyncio.Event()
         self._last: Delivery | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -489,6 +600,14 @@ class Chatter:
         await self._send(f"[sent 25 hours ago] {body}", self._builder.late(body))
         return False
 
+    async def end_chat(self) -> None:
+        """`/newchat`: nothing is sent; the window says what changed and what did
+        not."""
+        if self.new_chat is None:
+            raise SimError("/newchat is not available here.")
+        aged = await asyncio.to_thread(self.new_chat)
+        self._t.note(NEW_CHAT_DONE if aged else NEW_CHAT_NONE)
+
     async def burst(self, parts: list[str]) -> bool:
         for update in self._builder.burst(parts):
             await self._send(_body_of(update), update, plain=True)
@@ -585,6 +704,9 @@ async def run_line(
         expect = await customer.image(rest or None)
     elif command == "/late":
         expect = await customer.late(rest or "היי")
+    elif command == "/newchat":
+        await customer.end_chat()
+        return True
     elif command == "/burst":
         expect = await customer.burst(split_parts(rest, 2))
     elif command == "/swap":
@@ -684,6 +806,7 @@ async def play(
         customer = Chatter(
             api, builder, out, options.timing, echo=options.script is not None
         )
+        customer.new_chat = ChatAger(settings, str(business.id), options.user_id)
         window = Window(connection.account_id, run, customer.receive, port=options.port)
         try:
             await window.start()

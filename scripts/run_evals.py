@@ -945,15 +945,20 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
 # --- the throwaway account ------------------------------------------------------------
 
 
-def admin_sql(sql: str) -> list[str]:
-    """One `psql -U postgres` inside the local db container, as the integration tests
-    do: the app's role cannot delete a business. Local stack only (checked first)."""
+def db_container() -> str:
+    """The local stack's database container (`supabase/config.jsonc`'s project)."""
     config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
     project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
     if project is None:
         raise EvalError("supabase/config.jsonc has no project_id.")
+    return f"supabase_db_{project.group(1)}"
+
+
+def admin_sql(sql: str) -> list[str]:
+    """One `psql -U postgres` inside the local db container, as the integration tests
+    do: the app's role cannot delete a business. Local stack only (checked first)."""
     done = subprocess.run(
-        ["docker", "exec", "-i", f"supabase_db_{project.group(1)}"]
+        ["docker", "exec", "-i", db_container()]
         + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
         + ["-v", "ON_ERROR_STOP=1"],
         input=sql,
