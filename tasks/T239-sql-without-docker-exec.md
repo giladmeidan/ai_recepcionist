@@ -86,5 +86,29 @@ The suites need the stack (`make up`, it is running locally). Run the slices of 
 - Not done: criterion 1 and 5 need CI (not pushed, per instructions); CI wall and matrix time vs run 49319772426 open. Gotcha added to `docs/process/gotchas.md`.
 
 ## Review — reviewer
+Counts: 0 blocker, 1 major, 3 minor. Ran `test_throwaway_db.py` T239 cases (24 passed) and probes on the local stack.
+- **major** `tests/support/throwaway_db.py:256` — the connection's identity is not pinned. `make_conninfo` sets no
+  `options`, so libpq takes `PGOPTIONS`, `PGTZ`, `PGDATESTYLE`… from the shell; `docker exec psql` never saw them. Seen:
+  `PGOPTIONS="-c role=authenticated" PGTZ=Asia/Jerusalem` → `psql('postgres', "select current_user, …")` gives
+  `authenticated|Asia/Jerusalem` and `12:00:00+02`; `run_psql` gives `postgres|UTC`. The admin seeds/snapshots of the
+  isolation suite would then run under RLS as another role (`discard all` keeps it: it is the session default). The API
+  guards this exact trap (`core/db.py:151`). Also no check that the host is local, or that it is the cluster of
+  `container()` (where `run_psql` plants). Fix: pass `options=""` and the PG* defaults explicitly, or after connect assert
+  `current_user = 'postgres'` and `session_user = 'postgres'`, and refuse a host other than 127.0.0.1/localhost/::1.
+- **minor** `throwaway_db.py:364,377` — COPY is not refused, it hangs: `get_result` returns COPY_OUT forever, so
+  `psql('postgres', 'copy (select 1) to stdout')` never returns (thread still alive after 5 s). The build log says COPY is
+  refused; it is not, and is untested. Refuse it in `split_statements` (or end the copy). Related: `select.select` has no
+  timeout (docker path had 120 s), and `_usable` pings under `_idle_lock`, so one stuck call blocks every thread's `psql`.
+- **minor** `throwaway_db.py:181,319` — "nothing reaches the next call" is not true for custom settings: after `set
+  t239.x = 'v'`, a later call reads `current_setting('t239.x', true)` as `''`, a fresh psql reads NULL (checked;
+  `request.jwt.claims` the same). Harmless today (every migration reader uses `nullif`/`is not distinct from`), but a
+  future `is null` test could differ; say so in the docstring/gotcha or open a new connection when one was `set`.
+- **minor** `tests/integration/test_throwaway_db.py:653` — the cutter cases miss the rules most likely to break silently:
+  `E'it\'s; x'`, a nested `/* /* ; */ ; */`, `"a"";b"`. I checked all three cut right by hand; pin them.
+Checked, no finding: cut points vs psql (strings, E'' escapes, quoted names, tagged and nested dollar quotes, nested
+comments, parentheses, `begin atomic` refused, backslash refused); error collection drains every result and raises;
+per-statement autocommit = psql without `-1`; rollback + `discard all` (role, temp, `begin`); dead-connection ping;
+drop closes idle ones; one connection per caller; `-1`, `\warn`, matrix plant, `load_facts`, `run_admin_sql` left on
+docker exec; password `postgres` is the documented CLI default (`docs/runbooks/local-stack.md:23`). Track: fast is right.
 
 ## Outcome (10 lines at most)
