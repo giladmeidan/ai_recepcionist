@@ -1,5 +1,5 @@
 {
-  "version": "scenarios-v1",
+  "version": "scenarios-v2",
   "note": "What the simulated customer says (T306). Code makes the scenarios from the owner's draft and fills these lines in; no model writes a customer line. A change here is a new version of the generator (scenarios-v2): runs name the version they used.",
   "customer": {
     "name": "דנה כהן",
@@ -55,7 +55,8 @@
   "booking": {
     "request": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",
     "details": "קוראים לי {name} והטלפון שלי {phone}.",
-    "confirm": "כן, בבקשה תקבעו לי."
+    "confirm": "כן, בבקשה תקבעו לי.",
+    "accept_message": "כן, תשאירו הודעה בבקשה."
   },
   "out_of_policy": {
     "closed_day": "אפשר לקבוע {service} ביום {weekday}, {date}, בשעה {time}?",

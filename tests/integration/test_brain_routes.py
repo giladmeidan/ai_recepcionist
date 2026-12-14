@@ -96,7 +96,7 @@ class Salon:
         return response
 
     async def simulate(
-        self, outcomes: Sequence[Outcome] | None = None, **options: bool
+        self, outcomes: Sequence[Outcome] | None = None, **options: Any
     ) -> uuid.UUID:
         """A finished run of the draft as it is now (T306 D7): what the publish gate
         asks of the owner. `outcomes` and `options` as `run_on_draft`."""

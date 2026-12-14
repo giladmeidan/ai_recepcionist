@@ -22,6 +22,7 @@ from typing import Any, NoReturn
 import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
+from aibos_api.core.settings import Settings
 from aibos_api.modules.brain.models import EntryKind, ServiceData
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import create_business
@@ -69,6 +70,13 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
         DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
     ) as name:
         yield name
+
+
+@pytest.fixture(autouse=True)
+def app_env_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts publish only where `APP_ENV=local` was given (the `make` targets set
+    it): say it here, whatever this machine's `.env` holds."""
+    monkeypatch.setenv("APP_ENV", "local")
 
 
 @pytest.fixture
@@ -211,11 +219,21 @@ async def test_the_demo_publish_skips_the_simulation_gate_on_a_local_stack_only(
         sessions, user, business.business.id, demo.service(SERVICE)
     )
     before = await versions_of(sessions, user)
-    with pytest.raises(demo_salon.DemoError, match="local stack only"):
-        await demo_salon.publish_brain(
-            sessions, user, business.business.id, app_env="production"
-        )
-    assert await versions_of(sessions, user) == before
+    # Not local, or local only by default (nobody gave APP_ENV): refused, no write.
+    here = throwaway.settings
+    for refused in (
+        here.model_copy(update={"app_env": "production"}),
+        Settings(database_url=here.database_url, supabase_url=here.supabase_url),
+    ):
+        with pytest.raises(demo_salon.DemoError, match="local stack only"):
+            await demo_salon.publish_brain(
+                sessions, user, business.business.id, settings=refused
+            )
+        assert await versions_of(sessions, user) == before
+    assert (
+        Settings(database_url=here.database_url, supabase_url=here.supabase_url).app_env
+        == "local"
+    )
 
 
 async def test_a_versions_run_stopped_after_raising_the_price_leaves_nothing_behind(

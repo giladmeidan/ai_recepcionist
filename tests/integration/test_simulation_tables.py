@@ -16,6 +16,7 @@ from tests.integration.test_businesses import (
     AuthUsers,
     Seed,
     Target,
+    read_ids,
     refusal,
     seed,
     throwaway,
@@ -302,11 +303,15 @@ async def test_only_an_owner_or_an_administrator_starts_a_run_naming_themselves(
     assert await refusal(sessions, user, run(viewer, user)) == DENIED
     # Naming another member as the starter is refused too.
     assert await refusal(sessions, user, run(owner, other)) == DENIED
-    # Every member reads the runs; nobody rewrites or removes one.
-    assert throwaway.sql(
-        f"select count(*) from public.simulation_runs where business_id in "
-        f"('{owner}', '{admin}')"
-    ) == ["2"]
+    # Every member reads the runs, as `authenticated` through RLS (an owner-only SELECT
+    # policy turns this red); nobody rewrites or removes one.
+    runs = "select business_id from public.simulation_runs"
+    for business in (operator, viewer):  # the owner's and the administrator's are there
+        throwaway.sql(run_sql(business, snapshots[business]))
+    seen = await read_ids(sessions, user, runs)
+    assert sorted(seen) == sorted([owner, admin, operator, viewer]), seen
+    # The stranger of all four sees none.
+    assert await read_ids(sessions, other, runs) == []
     for sql in (
         "update public.simulation_runs set scenario_count = 1",
         "delete from public.simulation_runs",
@@ -315,17 +320,29 @@ async def test_only_an_owner_or_an_administrator_starts_a_run_naming_themselves(
         assert await refusal(sessions, user, sql) == DENIED, sql
 
 
-async def test_a_user_can_read_results_and_never_write_one(
+async def test_a_viewer_and_an_operator_read_results_and_nobody_writes_one(
     throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
 ) -> None:
-    user = auth_users[0].id
-    (business,) = seed(throwaway, Seed(user, role="viewer"))
-    snapshot, run = uuid.uuid4(), uuid.uuid4()
-    throwaway.sql(draft_sql(business, draft_id=str(snapshot)))
-    throwaway.sql(run_sql(business, snapshot, run_id=run))
-    throwaway.sql(result_sql(business, run))
-    async with sessions() as session:  # a plain read as the user would do
-        del session
+    user, stranger = auth_users[0].id, auth_users[1].id
+    (viewer_of, operator_of) = seed(
+        throwaway, Seed(user, "V", role="viewer"), Seed(user, "Op", role="operator")
+    )
+    business = viewer_of
+    runs: dict[uuid.UUID, uuid.UUID] = {}
+    for member in (viewer_of, operator_of):
+        snapshot, runs[member] = uuid.uuid4(), uuid.uuid4()
+        throwaway.sql(draft_sql(member, draft_id=str(snapshot)))
+        throwaway.sql(run_sql(member, snapshot, run_id=runs[member]))
+        throwaway.sql(result_sql(member, runs[member]))
+    run = runs[viewer_of]
+    # The member reads runs and results through RLS as `authenticated`: both tables, a
+    # viewer and an operator alike (an owner-only SELECT policy turns this red).
+    for table in ("simulation_runs", "simulation_results"):
+        sql = f"select business_id from public.{table}"
+        assert sorted(await read_ids(sessions, user, sql)) == sorted(
+            [viewer_of, operator_of]
+        ), table
+        assert await read_ids(sessions, stranger, sql) == [], table
     for sql in (
         result_sql(business, run, "another", 2),
         "update public.simulation_results set passed = false",

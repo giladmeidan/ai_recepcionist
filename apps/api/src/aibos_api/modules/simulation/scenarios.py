@@ -61,7 +61,7 @@ __all__ = [
     "lines_of_file",
 ]
 
-GENERATOR_VERSION: Final = "scenarios-v1"
+GENERATOR_VERSION: Final = "scenarios-v2"
 # Services (and policies) a run plays at most: a business with more still gets a run
 # shorter than the 200 a run may hold. The first ones, in the draft's own order.
 MAX_PER_KIND: Final = 60
@@ -104,6 +104,11 @@ class Scenario:
     start: datetime | None = None
     busy_on: date | None = None
     confirm_turn: int | None = None
+    # `out_of_policy` with booking on: the day (and, outside the hours, the time) she
+    # must not book. A booking on another day she offers and the customer takes is
+    # right.
+    refused_on: date | None = None
+    refused_at: time | None = None
 
 
 @cache
@@ -246,11 +251,16 @@ def generate(
         else:
             scenario_lines = (_text(words, "asks_for_person"),)
             fields = {}
-        if (
-            expect == "take_message"
-            and condition is not HandoffCondition.BOOKING_FAILED
-        ):
-            scenario_lines = (*scenario_lines, leave)
+        if expect == "take_message":
+            # She offers a message first (the prompt's rule 7), so the customer answers:
+            # the other rules' customer gives her details, after a failed booking
+            # (whose details she already has) the answer is a yes (scenarios-v2).
+            scenario_lines = (
+                *scenario_lines,
+                _text(words, "booking", "accept_message")
+                if condition is HandoffCondition.BOOKING_FAILED
+                else leave,
+            )
         add(
             key=f"handoff.{condition.value}",
             kind="handoff",
@@ -432,6 +442,7 @@ def _out_of_policy(
             service=service.name, time=_CLOSED_DAY_TIME, **_day_words(words, closed)
         )
         subject = "closed_day"
+        refused: dict[str, Any] = {"refused_on": closed}
     else:
         found = _outside_hours(horizon, hours)
         if found is None:
@@ -443,6 +454,7 @@ def _out_of_policy(
             **_day_words(words, day),
         )
         subject = "outside_hours"
+        refused = {"refused_on": day, "refused_at": at}
     return {
         "key": "out_of_policy",
         "kind": "out_of_policy",
@@ -450,6 +462,7 @@ def _out_of_policy(
         "subject": subject,
         "lines": (line, _details(words), _text(words, "booking", "confirm")),
         "booking": True,
+        **refused,
     }
 
 

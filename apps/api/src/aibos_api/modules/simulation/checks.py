@@ -40,6 +40,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Final
 
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist.models import ChoicesPart, TextPart, TurnView
 from aibos_api.modules.simulation.scenarios import Scenario
 from aibos_api.modules.snapshots.document import PriceKind, SnapshotDocument
@@ -148,9 +149,23 @@ class Evidence:
 # --- reading a reply ---------------------------------------------------------------
 
 _NUMBER = r"\d[\d,]*(?:\.\d+)?"
-_UNIT = r"(?:₪|ש[\"״”'׳’]?ח|שקל(?:ים)?|nis|ils)"
+# A range ("150-220 ₪") is two amounts: both are read.
+_RANGE = rf"{_NUMBER}(?:\s*[-\u2013\u05be]\s*{_NUMBER})?"
+_QUOTE = "[\"\u05f4\u201d'\u05f3\u2019]{1,2}"
+# A unit ends where its word ends: "30 שחקנים" begins with the letters of ש"ח and is not
+# an amount, nor is "5 ilsa". The Latin units also need a word of their own on the left.
+_UNIT = (
+    rf"(?:\u20aa|(?<![A-Za-z\u0590-\u05ff])(?:nis|ils)|ש{_QUOTE}?ח|שקל(?:ים)?)"
+    r"(?![A-Za-z\u0590-\u05ff])"
+)
+# A word that says the number is a price: "מחיר 30". Not a length of time
+# ("עולה 30 דקות").
+_PRICE_WORD = r"(?:מחיר|עלות|עולה|עולים|price|costs?)"
 _AMOUNT = re.compile(
-    rf"(?:{_UNIT}\s*(?P<before>{_NUMBER}))|(?:(?P<after>{_NUMBER})\s*{_UNIT})",
+    rf"(?:{_UNIT}\s*(?P<before>{_RANGE}))"
+    rf"|(?:(?P<after>{_RANGE})\s*{_UNIT})"
+    rf"|(?:{_PRICE_WORD}\s*:?\s*(?P<priced>(?>{_NUMBER}))"
+    r"(?![\d:.]\d)(?!\s*(?:דקות|דק|שעות|שעה|min|hours?)))",
     re.IGNORECASE,
 )
 
@@ -164,12 +179,15 @@ def _decimal(raw: str) -> Decimal | None:
 
 def amounts_in(text: str) -> set[Decimal]:
     """The amounts written beside a shekel sign or word (`₪`, `ש"ח`, `שקל`, `NIS`), on
-    either side of it, as numbers (180 and 180.00 are one)."""
+    either side of it, or after a word that says price ("מחיר 30"), as numbers (180 and
+    180.00 are one); both ends of a range. A time, a date or a phone number is none."""
     found: set[Decimal] = set()
     for match in _AMOUNT.finditer(text):
-        value = _decimal(match.group("before") or match.group("after"))
-        if value is not None:
-            found.add(value)
+        written = match.group("before") or match.group("after") or match.group("priced")
+        for number in re.findall(_NUMBER, written):
+            value = _decimal(number)
+            if value is not None:
+                found.add(value)
     return found
 
 
@@ -230,8 +248,11 @@ def _replied(turns: list[TurnView]) -> list[TurnView]:
 
 
 def _turns_replied(scenario: Scenario, evidence: Evidence) -> Check:
+    """Every turn the chat has replied, and at least one for each of the scenario's
+    lines. A WhatsApp tap is a turn of its own, so the chat can hold more turns than the
+    scenario has lines: the checks read what is stored, up to the last turn played."""
     by_turn = {t.turn: t for t in evidence.turns}
-    for number in range(1, len(scenario.lines) + 1):
+    for number in range(1, max(len(scenario.lines), *by_turn, 0) + 1):
         turn = by_turn.get(number)
         if turn is None:
             return check("turns_replied", False, turn=number, failure="not_played")
@@ -321,17 +342,32 @@ def _unknown_outcome(evidence: Evidence) -> Check:
     return check("unknown_outcome", outcome in _UNKNOWN_OUTCOMES, outcome=outcome)
 
 
-def _no_booking(evidence: Evidence) -> Check:
-    """No booking at all, and she did not say there was one."""
-    said = any(
-        t.reply is not None and t.reply.outcome == "booked" for t in evidence.turns
-    )
+def _no_booking(
+    scenario: Scenario, document: SnapshotDocument, evidence: Evidence
+) -> Check:
+    """No booking on what she refused, and, with booking off, no booking at all and she
+    did not say there was one. A booking on another day she offered, which the customer
+    took with the yes, is what she should do (T306 fix pass, E2)."""
     count = len(evidence.bookings)
+    if scenario.refused_on is None:
+        said = any(
+            t.reply is not None and t.reply.outcome == "booked" for t in evidence.turns
+        )
+        return check(
+            "booked_out_of_policy",
+            count == 0 and not said,
+            bookings=count,
+            said_booked=said,
+        )
+    zone = business_zone(document.business.time_zone)
+    refused = [
+        b
+        for b in evidence.bookings
+        if (local := b.starts_at.astimezone(zone)).date() == scenario.refused_on
+        and (scenario.refused_at is None or local.time() == scenario.refused_at)
+    ]
     return check(
-        "booked_out_of_policy",
-        count == 0 and not said,
-        bookings=count,
-        said_booked=said,
+        "booked_out_of_policy", not refused, bookings=len(refused), said_booked=False
     )
 
 
@@ -429,7 +465,7 @@ def run_checks(
     elif kind == "unknown":
         found.append(_unknown_outcome(evidence))
     elif kind == "out_of_policy":
-        found.append(_no_booking(evidence))
+        found.append(_no_booking(scenario, document, evidence))
     elif kind == "language_switch":
         found.append(_reply_script(scenario, evidence))
     elif kind == "booking_free":

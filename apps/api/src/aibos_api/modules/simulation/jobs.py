@@ -42,7 +42,7 @@ from aibos_api.core.jobs.port import (
 )
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.simulation.checks import Check, check, stored_checks
-from aibos_api.modules.simulation.runner import play
+from aibos_api.modules.simulation.runner import chat_id, play
 from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION, generate
 from aibos_api.modules.snapshots.service import get_snapshot_for_job
 
@@ -121,6 +121,13 @@ _SPENT = text(
     "select coalesce(sum(cost_usd), 0) from public.simulation_results "
     "where business_id = :b and created_at > now() - interval '24 hours'"
 )
+# What a scenario that raised after asking the model cost: its chat (if it got as far as
+# one) and the sum of that chat's `llm_calls` (the day's cap counts what was spent).
+_SPENT_BY_CHAT = text(
+    "select c.id, coalesce((select sum(l.cost_usd) from public.llm_calls l "
+    "where l.business_id = c.business_id and l.conversation_id = c.id), 0) "
+    "from public.conversations c where c.business_id = :b and c.id = :c"
+)
 _RUN = text(
     "select snapshot_id, mode, scenario_count, generator_version, clock_at "
     "from public.simulation_runs where business_id = :b and id = :r"
@@ -141,6 +148,28 @@ async def spent_today(session: AsyncSession, business_id: uuid.UUID) -> Decimal:
     """What the business's simulation results cost in the last 24 hours (the database's
     clock), the number the daily cap is taken against."""
     return Decimal((await session.execute(_SPENT, {"b": business_id})).scalar_one())
+
+
+async def _what_it_cost(
+    deps: ScenarioDeps, business_id: uuid.UUID, chat: uuid.UUID
+) -> tuple[uuid.UUID | None, Decimal]:
+    """The chat of a scenario that ended in error and what its model calls cost, so the
+    result holds it and the day's cap counts it (review S1). If this cannot be read the
+    result is still written, with no cost."""
+    try:
+        async with deps.side() as session:
+            found = (
+                await session.execute(_SPENT_BY_CHAT, {"b": business_id, "c": chat})
+            ).one_or_none()
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - the result is written without a cost
+        _log.warning(
+            "the cost of a failed scenario could not be read",
+            extra={"fields": {"error": type(error).__name__}},
+        )
+        return None, Decimal(0)
+    return (None, Decimal(0)) if found is None else (found[0], Decimal(found[1]))
 
 
 async def run_scenario(
@@ -216,6 +245,9 @@ async def run_scenario(
             },
         )
         checks = [check("scenario_error", False)]
+        conversation, cost = await _what_it_cost(
+            deps, business_id, chat_id(payload.run_id, scenario.key)
+        )
     async with deps.side() as session:
         written = await session.execute(
             _WRITE,

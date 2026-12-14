@@ -311,8 +311,10 @@ def refusal(settings: Settings, environ: Mapping[str, str] | None = None) -> str
     The messages name a setting or a variable, never its value (an address can hold a
     password)."""
     environ = os.environ if environ is None else environ
-    if settings.app_env != "local":
-        return "APP_ENV is not 'local'."
+    # `app_env` defaults to "local": only a value that was GIVEN counts (the `make`
+    # targets that publish set `APP_ENV=local` themselves; T306 review S3).
+    if "app_env" not in settings.model_fields_set or settings.app_env != "local":
+        return "APP_ENV is not set to 'local'."
     if not is_loopback(urlsplit(settings.supabase_url).hostname):
         return "The sign-in service (Auth) is not on this computer."
     if not is_loopback(settings.engine_url.host):
@@ -583,18 +585,19 @@ async def publish_brain(
     user: UserContext,
     business_id: Any,
     *,
-    app_env: str | None = None,
+    settings: Settings | None = None,
 ) -> tuple[SnapshotSummary, bool]:
     """Publish the Brain the way the owner does (read the draft, publish its hash) but
     as a local tool: every release gate except the simulation's, which needs a model run
     (T306 Q1; the audit event says `simulation: skipped_local_tool`). It refuses unless
-    `APP_ENV` is `local` (`app_env`, else the settings')."""
-    env = app_env if app_env is not None else load_settings().app_env
+    `APP_ENV=local` was given (`settings`, else the ones loaded from the environment and
+    `.env`; the `make` targets that publish set it)."""
+    settings = settings or load_settings()
     try:
         async with user_session_scope(factory, user) as session:
             shown = await get_draft(session, business_id)
             result = await publish_from_local_tool(
-                session, business_id, shown.content_hash, app_env=env
+                session, business_id, shown.content_hash, settings=settings
             )
     except LocalToolRefused as refused:
         raise DemoError(str(refused)) from None

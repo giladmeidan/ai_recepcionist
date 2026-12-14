@@ -601,7 +601,8 @@ async def _write_booking(
                 ":service_id, :service_name, :starts_at, :ends_at, :customer_name, "
                 ":phone, c.simulated from public.conversations c "
                 "where c.business_id = :business_id and c.id = :conversation_id "
-                "on conflict (business_id, booking_key) do nothing returning id"
+                "on conflict (business_id, booking_key) do nothing "
+                "returning id, simulated"
             ),
             {
                 "business_id": context.business_id,
@@ -617,32 +618,35 @@ async def _write_booking(
                 "phone": plan.phone,
             },
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
     if made is None:  # a call with the same key got here first: one booking
         raced = await _existing_booking(session, context, plan)
         assert raced is not None
         return raced
+    booking_id, simulated = made
     await invocation(
         session,
         context,
         plan.tool,
         key=plan.key,
-        result_id=made,
+        result_id=booking_id,
     )
     await record(
         session,
         business_id=context.business_id,
         action=AuditAction.BOOKING_CREATED,
         target_type=AuditTarget.BOOKING,
-        target_id=made,
+        target_id=booking_id,
         payload={
             "tool": plan.tool.name,
             "tool_version": plan.tool.version,
             "service_id": str(plan.service.id),
+            # T306 review R2: an audit reader needs no join to tell a simulated booking.
+            "simulated": simulated,
         },
     )
     return _booked_row(
-        made,
+        booking_id,
         plan.service.id,
         plan.start,
         plan.end,

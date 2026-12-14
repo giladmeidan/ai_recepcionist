@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.settings import Settings
 from aibos_api.modules.snapshots.service import (
     LocalToolRefused,
     PublishRefused,
@@ -93,6 +94,20 @@ async def test_a_run_on_an_older_draft_is_stale(salon: Salon) -> None:
     answer = await publish(salon)
     assert refused(answer)[2] == [(["simulation", "simulation_stale"], "simulation")]
     assert state(salon.target, salon.id) == ([], [], 0)
+
+
+async def test_a_run_made_on_an_older_prompt_is_stale(salon: Salon) -> None:
+    """Review R3: her behaviour is the prompt's too. A pass made before the prompt
+    version changed does not open the gate for the same draft."""
+    fill(salon.target, salon.id)
+    await salon.simulate(prompt_version="receptionist-v0")
+    gate = await gate_of(salon)
+    assert (gate["passed"], gate["items"]) == (False, ["simulation_stale"])
+    assert refused(await publish(salon))[2] == [
+        (["simulation", "simulation_stale"], "simulation")
+    ]
+    await salon.simulate()  # a run on the current prompt opens it
+    assert (await gate_of(salon))["passed"]
 
 
 async def test_a_run_that_is_still_going_blocks_and_a_stalled_one_never_passes(
@@ -222,15 +237,23 @@ async def test_the_local_tool_skips_only_the_simulation_gate_and_says_so(
         factory = create_session_factory(engine)
         async with scope(factory, salon.user.id) as session:
             hash_ = (await get_draft(session, salon.id)).content_hash
-        # Not local: refused before anything is read or written.
-        with pytest.raises(LocalToolRefused):
-            async with scope(factory, salon.user.id) as session:
-                await publish_from_local_tool(session, salon.id, hash_, app_env="prod")
+        # Not local, or "local" only because that is the default (nobody gave APP_ENV):
+        # refused before anything is read or written.
+        here = salon.target.settings
+        unset = Settings(database_url=here.database_url, supabase_url=here.supabase_url)
+        assert unset.app_env == "local"
+        given_local = here.model_copy(update={"app_env": "local"})
+        for refused_settings in (here.model_copy(update={"app_env": "prod"}), unset):
+            with pytest.raises(LocalToolRefused):
+                async with scope(factory, salon.user.id) as session:
+                    await publish_from_local_tool(
+                        session, salon.id, hash_, settings=refused_settings
+                    )
         assert state(salon.target, salon.id) == ([], [], 0)
         # Local, no run on the draft: it publishes, and the audit says what was skipped.
         async with scope(factory, salon.user.id) as session:
             made = await publish_from_local_tool(
-                session, salon.id, hash_, app_env="local"
+                session, salon.id, hash_, settings=given_local
             )
         assert made.created and made.snapshot.version == 1
         (event,) = [e for e in salon.events() if e[0] == "snapshot.published"]
@@ -247,7 +270,7 @@ async def test_the_local_tool_skips_only_the_simulation_gate_and_says_so(
         with pytest.raises(PublishRefused) as other:
             async with scope(factory, salon.user.id) as session:
                 await publish_from_local_tool(
-                    session, no_hours.id, current, app_env="local"
+                    session, no_hours.id, current, settings=given_local
                 )
         assert [d.type for d in other.value.details or []] == ["critical_facts"]
     finally:

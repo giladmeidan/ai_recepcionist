@@ -214,6 +214,16 @@ def test_a_stack_that_is_not_local_is_refused(case: Settings) -> None:
     assert demo_salon.refusal(case, {}) is not None
 
 
+def test_an_app_env_nobody_gave_is_refused_though_its_default_is_local() -> None:
+    unset = Settings(
+        database_url=LOCAL_DB,  # type: ignore[arg-type]
+        supabase_url="http://127.0.0.1:54321",
+    )
+    assert unset.app_env == "local" and "app_env" not in unset.model_fields_set
+    assert demo_salon.refusal(unset, {}) == "APP_ENV is not set to 'local'."
+    assert demo_salon.refusal(settings(), {}) is None  # given: allowed
+
+
 LOOPBACK_DB = "postgresql://u:pw-sentinel@127.0.0.1:5432/postgres"
 # A part of the database address after `?` that the driver reads as "connect there
 # instead": the host in the address is then a lie (review C4).

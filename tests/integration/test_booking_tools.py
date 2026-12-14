@@ -292,7 +292,8 @@ async def test_a_booking_is_one_row_one_event_one_invocation_and_one_audit_event
         "from public.audit_events where action like 'booking.%'"
     )
     payload = (
-        f'{{"tool": "create_booking", "service_id": "{HAIRCUT}", "tool_version": 1}}'
+        f'{{"tool": "create_booking", "simulated": false, "service_id": "{HAIRCUT}", '
+        '"tool_version": 1}'
     )
     assert audit == [f"booking.created booking {outcome.result_id} {payload}"]
 
@@ -850,7 +851,9 @@ async def test_a_simulation_chat_is_refused_every_calendar_it_did_not_make(
         context = world.context(conversation, simulation=True, calendar=other)
         refused = await world.book(conversation, context=context)
         assert (refused.status, refused.error_code) == ("refused", "not_available")
+        # No call at all, and no event in it (the demo calendar keeps no call log).
         assert getattr(other, "calls", []) == []
+        assert other.events == {}
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
     assert world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
@@ -868,6 +871,10 @@ async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrou
     context = world.context(conversation, simulation=True, calendar=simulated)
     made = await world.book(conversation, context=context)
     assert made.outcome == "booked", made.content
+    assert world.target.sql(
+        "select payload ->> 'simulated' from public.audit_events "
+        "where action = 'booking.created'"
+    ) == ["true"]  # the event says so itself (review R2)
     assert len(simulated.events) == 1 and (
         world.count("bookings"),
         len(world.calendar.events),

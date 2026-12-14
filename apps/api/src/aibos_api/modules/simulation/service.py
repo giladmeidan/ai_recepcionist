@@ -235,6 +235,7 @@ async def _runs(
     *,
     run_id: uuid.UUID | None = None,
     content_hash: str | None = None,
+    prompt_version: str | None = None,
     finished_only: bool = False,
     limit: int = 1,
 ) -> list[Any]:
@@ -247,6 +248,9 @@ async def _runs(
     if content_hash is not None:
         sql += " and s.content_hash = :hash"
         params["hash"] = content_hash
+    if prompt_version is not None:
+        sql += " and r.prompt_version = :prompt"
+        params["prompt"] = prompt_version
     if finished_only:
         sql += " and x.finished >= r.scenario_count"
     sql += " order by r.created_at desc, r.id limit :limit"
@@ -422,16 +426,28 @@ class RunsReader:
     """What the publish gate asks of the runs (`snapshots.gates.SimulationReader`),
     read in the caller's session, so Row-Level Security applies and any member reads.
     Runs on a snapshot row of the draft's hash count, a published row's included (a
-    version that was published is also a draft of its hash); a stalled run is never
-    finished and so never passes (D7)."""
+    version that was published is also a draft of its hash), and only those made on the
+    receptionist's current prompt version (an older one reads as stale); a stalled
+    run is never finished and so never passes (D7)."""
 
     async def read(
         self, session: AsyncSession, business_id: uuid.UUID, content_hash: str
     ) -> SimulationStanding:
         any_run = bool(await _runs(session, business_id, limit=1))
-        newest = await _runs(session, business_id, content_hash=content_hash)
+        # A run made on another version of her prompt says nothing of how she behaves
+        # now: it is not a run of this draft as far as the gate goes (review R3).
+        newest = await _runs(
+            session,
+            business_id,
+            content_hash=content_hash,
+            prompt_version=PROMPT_VERSION,
+        )
         latest = await _runs(
-            session, business_id, content_hash=content_hash, finished_only=True
+            session,
+            business_id,
+            content_hash=content_hash,
+            prompt_version=PROMPT_VERSION,
+            finished_only=True,
         )
         running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
         if not latest:

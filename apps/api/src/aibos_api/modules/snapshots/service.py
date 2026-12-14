@@ -55,6 +55,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.coverage import coverage
@@ -657,8 +658,8 @@ async def publish(
 
 
 class LocalToolRefused(RuntimeError):
-    """`publish_from_local_tool` was called where it must not be: `APP_ENV` is not
-    `local`. Nothing was written."""
+    """`publish_from_local_tool` was called where it must not be: `APP_ENV` was not
+    given as `local`. Nothing was written."""
 
 
 async def publish_from_local_tool(
@@ -666,14 +667,18 @@ async def publish_from_local_tool(
     business_id: uuid.UUID,
     approved_hash: str,
     *,
-    app_env: str,
+    settings: Settings,
 ) -> PublishResult:
     """`publish` for the local demo and eval scripts only (T306 Q1): every gate but the
     `simulation` one, which a script cannot pass without a model run. It refuses unless
-    `app_env` is `local`, has no route, and the audit event says
-    `simulation: skipped_local_tool`. Never called from the API."""
-    if app_env != "local":
-        raise LocalToolRefused("The simulation gate is skipped on a local stack only.")
+    `APP_ENV=local` was GIVEN (the setting's default is "local", so an unset one does
+    not count, like every other local-only switch: review S3), has no route, and the
+    audit event says `simulation: skipped_local_tool`. Never called from the API."""
+    if not ("app_env" in settings.model_fields_set and settings.app_env == "local"):
+        raise LocalToolRefused(
+            "The simulation gate is skipped on a local stack only: "
+            "set APP_ENV=local to say so."
+        )
     return await _publish(session, business_id, approved_hash, None)
 
 

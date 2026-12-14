@@ -509,9 +509,10 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
     assert started["jobs"] == [
         "channels.whatsapp_turn",
         "sample.ping",
+        "simulation.scenario",
         "sources.extract",
         "sources.read_website",
-    ]  # T206 binds the second, T207 the third, T315 the WhatsApp turn
+    ]  # T206 extract, T207 website, T315 WhatsApp turn, T306 simulation
     assert started["concurrency"] == 1
     assert started["shutdown_timeout_seconds"] == SHUTDOWN_SECONDS
     assert "://" not in str(started)

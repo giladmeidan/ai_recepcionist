@@ -31,6 +31,7 @@ import httpx
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.receptionist import PROMPT_VERSION
 from aibos_api.modules.simulation.service import RunsReader
 from aibos_api.modules.snapshots.service import (
     PublishResult,
@@ -147,6 +148,7 @@ async def run_on_draft(
     *,
     unfinished: bool = False,
     stalled: bool = False,
+    prompt_version: str = PROMPT_VERSION,
 ) -> uuid.UUID:
     """Store the draft and write a run of it with `outcomes` (default: ten that
     passed); its id. `unfinished` leaves the last scenario without a result (a run still
@@ -175,7 +177,7 @@ async def run_on_draft(
         "insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
         "scenario_count, generator_version, prompt_version, clock_at, started_by, "
         f"created_at) values ('{run}', '{business}', '{stored.snapshot_id}', 'text', "
-        f"{len(found)}, 'test', 'test', now(), '{owner}', "
+        f"{len(found)}, 'test', '{prompt_version}', now(), '{owner}', "
         f"now() - interval '{'46 minutes' if stalled else '0 minutes'}'); "
         + (
             "insert into public.simulation_results (business_id, run_id, "
@@ -192,7 +194,7 @@ async def run_on_draft_of(
     database: str,
     business: uuid.UUID,
     outcomes: Sequence[Outcome] | None = None,
-    **options: bool,
+    **options: Any,
 ) -> uuid.UUID:
     """`run_on_draft` for a test that has the target's settings and no session."""
     engine = create_engine(settings)

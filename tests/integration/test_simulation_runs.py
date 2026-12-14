@@ -5,6 +5,7 @@ in-memory queue: nothing leaves this machine. THROWAWAY ONLY (the T315 database 
 job role). The pure parts are `apps/api/tests/test_simulation_{scenarios,checks}.py`.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -12,12 +13,14 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
+from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
-from aibos_api.modules.llm import LLMRequest, ToolCall, scripted_reply
+from aibos_api.modules.llm import LLMRequest, ToolCall, Usage, scripted_reply
 from aibos_api.modules.llm.errors import ProviderTimeout
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
@@ -34,7 +37,14 @@ from aibos_api.modules.snapshots.service import get_draft
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_brain import scope
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    bearer,
+    read_ids,
+    seed,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.integration.test_snapshots import fill
@@ -46,6 +56,7 @@ pytestmark = pytest.mark.anyio
 
 CLOCK = datetime(2027, 3, 1, 6, 0, tzinfo=UTC)
 CAP = Decimal("1.00")
+COSTLY = Usage(input_tokens=100_000, output_tokens=0)  # $0.01 a call
 
 
 @pytest.fixture
@@ -63,11 +74,18 @@ def sessions(engine: AsyncEngine) -> SessionFactory:
 
 
 class SaysUnknown(Model):
-    """Answers every line "I do not know", citing nothing; records what was asked."""
+    """Answers every line "I do not know", citing nothing; records what was asked. Each
+    answer costs `usage` (the fake's default costs a fraction of a millionth of a
+    dollar; `COSTLY` is a cent: 100,000 input tokens of Haiku, $0.10 a million)."""
+
+    usage = Usage(input_tokens=10, output_tokens=5)
 
     async def send(self, request: LLMRequest, model: str) -> Any:
         self.queue.append(
-            scripted_reply(answer("אין לי מידע על זה.", outcome="unknown", facts=()))
+            scripted_reply(
+                answer("אין לי מידע על זה.", outcome="unknown", facts=()),
+                usage=self.usage,
+            )
         )
         return await super().send(request, model)
 
@@ -304,6 +322,21 @@ async def test_a_second_run_waits_and_a_stalled_one_does_not_block(
     assert third.id not in (first.id, second.id)
 
 
+async def test_two_starts_at_once_make_one_run_and_the_other_is_refused(
+    salon: Salon,
+) -> None:
+    """A double click, or two tabs: the advisory lock serializes the two requests, so
+    the second one sees the first's run and answers 409: one run and one job exist."""
+    outcomes = await asyncio.gather(
+        salon.start(), salon.start(), return_exceptions=True
+    )
+    runs = [o for o in outcomes if not isinstance(o, BaseException)]
+    refused = [o for o in outcomes if isinstance(o, AppError)]
+    assert len(runs) == 1 and len(refused) == 1, outcomes
+    assert refused[0].code == ErrorCode.SIMULATION_RUNNING
+    assert count(salon, "simulation_runs") == 1 and len(salon.queue.jobs) == 1
+
+
 async def test_a_job_an_older_worker_failed_leaves_a_stalled_run_that_never_passes(
     salon: Salon,
 ) -> None:
@@ -365,6 +398,99 @@ async def test_the_days_cap_refuses_a_new_run_and_writes_nothing(salon: Salon) -
         ErrorCode.SIMULATION_CAP_REACHED,
     )
     assert (count(salon, "simulation_runs"), len(salon.queue.jobs)) == before
+
+
+def age_results(salon: Salon, interval: str) -> None:
+    salon.target.sql(
+        "alter table public.simulation_results disable trigger user; "
+        f"update public.simulation_results set cost_usd = 0.6, "
+        f"created_at = now() - interval '{interval}' "
+        f"where business_id = '{salon.business}'; "
+        "alter table public.simulation_results enable trigger user"
+    )
+
+
+async def test_the_cap_counts_only_the_last_24_hours(salon: Salon) -> None:
+    """Spend older than a day does not refuse a run or a scenario; spend inside the day
+    still does. Without the window a business that once spent the cap is refused for
+    ever, and cannot get a passing run, so cannot publish (review Q2)."""
+    run = await salon.start()
+    await salon.chain(ScenarioPayload(run_id=run.id, index=1))
+    age_results(salon, "23 hours")  # 0.6 a result: over the cap, inside the day
+    with pytest.raises(AppError) as refused:
+        await salon.start()
+    assert refused.value.code == ErrorCode.SIMULATION_CAP_REACHED
+    age_results(salon, "25 hours")  # the same spend, a day and an hour ago
+    second = await salon.start()  # nothing is refused
+    assert second.id != run.id
+    await run_scenario(
+        salon.deps(), salon.business, ScenarioPayload(run_id=second.id, index=1)
+    )
+    first_of_second = salon.rows(
+        "select checks -> 0 ->> 'code' from public.simulation_results "
+        f"where run_id = '{second.id}' and ordinal = 1"
+    )
+    assert first_of_second != ["daily_cap"]  # it was played, not refused
+
+
+async def test_the_cap_stops_a_chain_when_spend_grows_past_it_during_the_run(
+    salon: Salon,
+) -> None:
+    """Every answer costs a cent; the cap is two cents. The scenarios play while the
+    day's spend is under the cap and the rest end `daily_cap`: the boundary is `>=`
+    (spend equal to the cap refuses) and the spend is read before each scenario."""
+    salon.model.usage = COSTLY
+    cap = Decimal("0.02")
+    run = await salon.start(cap=cap)
+    await salon.chain(ScenarioPayload(run_id=run.id, index=1), daily_cap_usd=cap)
+    rows = salon.rows(
+        "select (checks -> 0 ->> 'code') || ' ' || cost_usd from "
+        f"public.simulation_results where business_id = '{salon.business}' "
+        "order by ordinal"
+    )
+    assert len(rows) == run.scenario_count  # the chain still reached the end
+    capped = [i for i, r in enumerate(rows) if r.startswith("daily_cap ")]
+    played = [Decimal(r.split(" ")[1]) for r in rows[: capped[0]]]
+    assert capped == list(range(capped[0], len(rows)))  # from one on, all of them
+    assert played and all(cost > 0 for cost in played)  # the first ones were played
+    assert sum(played) >= cap  # the cap was reached by what they spent...
+    assert sum(played[:-1]) < cap  # ...and not one scenario sooner than that
+
+
+async def test_a_scenario_that_asked_the_model_and_then_failed_still_counts_its_cost(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review S1: the cap counts what was spent, not what a result says. A scenario that
+    called the model and then raised on its last attempt is a failed result that holds
+    its chat and the cost of that chat's `llm_calls`, and the day's spend counts it."""
+    salon.model.usage = COSTLY
+    run = await salon.start()
+    real = play
+
+    async def raises_after_playing(*args: Any, **kwargs: Any) -> Any:
+        await real(*args, **kwargs)
+        raise RuntimeError("the checks broke")
+
+    monkeypatch.setattr(jobs, "play", raises_after_playing)
+    await run_scenario(
+        salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
+    )
+    row = salon.rows(
+        "select (checks -> 0 ->> 'code') || ' ' || cost_usd || ' ' || "
+        "(conversation_id is not null) from public.simulation_results "
+        f"where business_id = '{salon.business}'"
+    )
+    code, cost, has_chat = row[0].split(" ")
+    assert (code, has_chat) == ("scenario_error", "true")
+    paid = salon.rows(
+        "select coalesce(sum(cost_usd), 0) from public.llm_calls "
+        f"where business_id = '{salon.business}'"
+    )[0]
+    assert Decimal(cost) > 0 and Decimal(cost) == Decimal(paid).quantize(
+        Decimal("0.000001")
+    )
+    async with salon.scope.side(salon.business) as session:
+        assert await jobs.spent_today(session, salon.business) == Decimal(cost)
 
 
 # --- the chain --------------------------------------------------------------------
@@ -663,6 +789,60 @@ async def test_a_booking_on_the_busy_day_is_refused_by_her_own_calendar(
 # --- the reads ------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_and_an_operator_read_runs_results_and_the_transcript(
+    salon: Salon,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    role: str,
+) -> None:
+    """Criterion 9, "any member reads", through the routes and through RLS as
+    `authenticated`: a member who may not start a run still reads its runs, results and
+    a scenario's transcript, and starting one is still refused (403)."""
+    run = await salon.start()
+    await run_scenario(
+        salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
+    )
+    key = salon.results()[0].split(":")[0]
+    member = auth_users[1]
+    salon.target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{salon.business}', '{member.id}', '{role}')"
+    )
+    base = f"/v1/businesses/{salon.business}/simulation"
+    app = create_app(throwaway.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    headers = bearer(member)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        overview = await client.get(base, headers=headers)
+        assert overview.status_code == 200
+        assert overview.json()["can_run"] is False
+        assert overview.json()["latest"]["id"] == str(run.id)
+        one_run = await client.get(f"{base}/runs/{run.id}", headers=headers)
+        assert one_run.status_code == 200 and one_run.json()["run"]["finished"] == 1
+        scenario = await client.get(
+            f"{base}/runs/{run.id}/scenarios/{key}", headers=headers
+        )
+        assert scenario.status_code == 200
+        assert scenario.json()["transcript"]["turns"]
+        assert scenario.json()["checks"]
+        refused = await client.post(
+            f"{base}/runs", json={"mode": "text"}, headers=headers
+        )
+        assert refused.status_code == 403
+    # And in the database, as `authenticated` under RLS: both tables.
+    for table in ("simulation_runs", "simulation_results"):
+        seen = await read_ids(
+            salon.sessions,
+            member.id,
+            f"select business_id from public.{table}",
+        )
+        assert seen and set(seen) == {salon.business}, table
+    assert count(salon, "simulation_runs") == 1  # the refused start wrote nothing
+
+
 async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_found(
     salon: Salon,
     throwaway: Target,
@@ -674,19 +854,6 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
         salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
     )
     key = salon.results()[0].split(":")[0]
-    viewer = auth_users[2].id if len(auth_users) > 2 else None
-    if viewer is not None:
-        salon.target.sql(
-            "insert into public.business_members (business_id, user_id, role) values "
-            f"('{salon.business}', '{viewer}', 'viewer')"
-        )
-        async with scope(salon.sessions, viewer) as session:
-            overview = await simulation.get_overview(
-                session, salon.business, clock=CLOCK, daily_cap=CAP
-            )
-            assert overview.can_run is False and overview.latest is not None
-            detail = await simulation.get_scenario(session, salon.business, run.id, key)
-            assert detail.transcript is not None
     async with scope(salon.sessions, salon.user) as session:
         overview = await simulation.get_overview(
             session, salon.business, clock=CLOCK, daily_cap=CAP

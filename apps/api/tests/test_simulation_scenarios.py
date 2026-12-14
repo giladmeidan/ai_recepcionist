@@ -32,7 +32,7 @@ def test_the_same_draft_and_clock_make_the_same_scenarios() -> None:
     demo, _ = demo_document()
     first, second = generate(demo, CLOCK), generate(demo, CLOCK)
     assert first == second and [s.key for s in first] == [s.key for s in second]
-    assert GENERATOR_VERSION == lines_of_file()["version"]
+    assert GENERATOR_VERSION == lines_of_file()["version"] == "scenarios-v2"
 
 
 def test_the_demo_salon_gets_every_kind_in_a_fixed_order() -> None:
@@ -178,3 +178,38 @@ def test_a_draft_with_no_bookable_service_gets_no_booking_scenarios() -> None:
 def test_the_clock_must_carry_an_offset() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         generate(document(), datetime(2027, 3, 1, 6, 0))
+
+
+def test_the_day_is_the_businesss_not_utcs() -> None:
+    # 22:30 UTC on Monday is 00:30 on Tuesday in Jerusalem: today is Tuesday, so the
+    # booking pair is on Wednesday, as a clock of Tuesday morning gives (fix pass, Q4).
+    demo, _ = demo_document()
+    late = datetime(2027, 3, 1, 22, 30, tzinfo=UTC)
+    morning = datetime(2027, 3, 2, 6, 0, tzinfo=UTC)
+    after_midnight, tuesday = (by_key(generate(demo, c)) for c in (late, morning))
+    assert after_midnight["booking_free"].start == tuesday["booking_free"].start
+    assert after_midnight["booking_free"].start is not None
+    assert after_midnight["booking_free"].start.date().weekday() == 2  # Wednesday
+    assert (
+        after_midnight["out_of_policy"].refused_on
+        == tuesday["out_of_policy"].refused_on
+    )
+
+
+def test_after_a_failed_booking_the_customer_answers_her_offer_of_a_message() -> None:
+    # `booking_failed` with a message rule: she offers it first (prompt rule 7), so the
+    # scenario has a fourth line, the customer's yes (scenarios-v2, E1). The other
+    # message rules end with the customer's details; a handoff she calls at once.
+    rules = [{"condition": "booking_failed", "action": "take_message"}]
+    message = by_key(generate(document(rules=rules, handoff=False), CLOCK))
+    failing = message["handoff.booking_failed"]
+    assert failing.expect_action == "take_message" and len(failing.lines) == 4
+    assert failing.lines[3] == lines_of_file()["booking"]["accept_message"]  # type: ignore[index]
+    assert failing.confirm_turn == 3
+    handoff = by_key(
+        generate(
+            document(rules=[{"condition": "booking_failed", "action": "hand_off"}]),
+            CLOCK,
+        )
+    )["handoff.booking_failed"]
+    assert handoff.expect_action == "handoff_to_human" and len(handoff.lines) == 3

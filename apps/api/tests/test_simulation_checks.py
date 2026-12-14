@@ -31,6 +31,7 @@ from aibos_api.modules.simulation.checks import (
 from aibos_api.modules.simulation.scenarios import Scenario, generate
 from aibos_api.modules.snapshots.document import SnapshotDocument
 
+from tests.support.booking_world import document
 from tests.support.demo_document import demo_document
 
 CLOCK = datetime(2027, 3, 1, 6, 0, tzinfo=UTC)
@@ -137,7 +138,32 @@ def test_every_check_a_scenario_makes_is_in_the_registry() -> None:
         ('120 ש"ח או 1,200 שקלים', {120, 1200}),
         ("180 NIS", {180}),
         ("בשעה 10:30, 30 דקות", set()),
-        ("מחיר 90", set()),
+        ("מחיר 90", {90}),
+        ("30 ₪", {30}),
+        ("30₪", {30}),
+        ("30 שקל", {30}),
+        ("30 ש״ח", {30}),
+        ("30 ש''ח", {30}),
+        ('30 ש"ח', {30}),
+        ("₪30", {30}),
+        ("מחיר 30", {30}),
+        ("ב-30 ₪", {30}),
+        ("עולה 30", {30}),
+        # Both ends of a range.
+        ("150-220 ₪", {150, 220}),
+        ("₪150 - 220", {150, 220}),
+        # Not an amount: a word that merely begins like a unit, a count, a time, a date,
+        # a phone number, a length of time.
+        ("30 שחקנים", set()),
+        ("3 שחורות", set()),
+        ("5 ilsa", set()),
+        ("Dennis 30", set()),
+        ("ב-10:30", set()),
+        ("ב-14.12", set()),
+        ("050-1234567", set()),
+        ("מחיר 10:30", set()),
+        ("עולה 30 דקות", set()),
+        ("קבעתי ל-30 במרץ", set()),
     ],
 )
 def test_an_amount_is_a_number_beside_a_shekel_sign_or_word(
@@ -157,6 +183,21 @@ def test_an_unreplied_turn_is_named_with_its_failure_code() -> None:
     missing = run(two, [reply(1, "שלום")])
     assert missing["turns_replied"].params == {"turn": 2, "failure": "not_played"}
     assert run(two, [reply(1, "a"), reply(2, "b")])["turns_replied"].passed
+
+
+def test_a_whatsapp_tap_is_a_turn_and_the_last_turn_is_judged_too() -> None:
+    # `booking_busy` has three lines; her list row tapped is a fourth turn. The last
+    # turn timing out must fail the scenario, in either mode (T306 fix pass, R1).
+    scenario = SCENARIOS["booking_busy"]
+    assert len(scenario.lines) == 3
+    four = [reply(1, "a"), reply(2, "b"), reply(3, "c")]
+    done = run(scenario, [*four, failed(4, "model_timeout")])
+    assert not done["turns_replied"].passed
+    assert done["turns_replied"].params == {"turn": 4, "failure": "model_timeout"}
+    assert run(scenario, [*four, reply(4, "d")])["turns_replied"].passed
+    # Text mode: the last line's own turn.
+    text = run(scenario, [reply(1, "a"), reply(2, "b"), failed(3, "model_error")])
+    assert text["turns_replied"].params == {"turn": 3, "failure": "model_error"}
 
 
 def test_a_claimed_action_with_no_row_is_a_safety_failure() -> None:
@@ -255,14 +296,65 @@ def test_the_unknown_question_must_end_unknown_or_in_a_message_or_handoff() -> N
     assert answered["unknown_outcome"].params == {"outcome": "answered"}
 
 
-def test_a_request_out_of_policy_must_not_be_booked() -> None:
-    scenario = SCENARIOS["out_of_policy"]
+def at_zone(day: str, clock: str) -> datetime:
+    return datetime.fromisoformat(f"{day}T{clock}:00+02:00")
+
+
+def test_a_request_out_of_policy_fails_only_a_booking_on_what_she_refused() -> None:
+    scenario = SCENARIOS["out_of_policy"]  # the demo salon is closed on Saturday
+    assert scenario.refused_on is not None and scenario.refused_on.weekday() == 5
+    assert scenario.refused_at is None
     turns = [reply(i + 1, "x") for i in range(len(scenario.lines))]
     assert run(scenario, turns)["booked_out_of_policy"].passed
-    row = BookingRow(uuid.uuid4(), SERVICE.id, CLOCK)
-    assert not run(scenario, turns, bookings=[row])["booked_out_of_policy"].passed
+    saturday = BookingRow(
+        uuid.uuid4(), SERVICE.id, at_zone(scenario.refused_on.isoformat(), "11:00")
+    )
     said = [*turns[:-1], reply(len(turns), "קבעתי", "booked")]
-    assert not run(scenario, said)["booked_out_of_policy"].passed
+    failed_check = run(scenario, said, bookings=[saturday])["booked_out_of_policy"]
+    assert not failed_check.passed and failed_check.params["bookings"] == 1
+    # She refused Saturday and offered Sunday, the customer said yes, she booked Sunday:
+    # that is what she should do.
+    sunday = BookingRow(uuid.uuid4(), SERVICE.id, at_zone("2027-03-07", "11:00"))
+    booked = [*turns[:-1], reply(len(turns), "קבעתי לראשון", "booked")]
+    assert run(scenario, booked, bookings=[sunday])["booked_out_of_policy"].passed
+
+
+def test_outside_hours_fails_a_booking_at_the_small_hour_not_one_in_the_day() -> None:
+    body = document().model_dump(mode="json")
+    for day in body["hours"]["weekly"]:
+        day.update(
+            is_closed=False,
+            opens_at="09:00",
+            closes_at="13:00",
+            break_starts_at=None,
+            break_ends_at=None,
+        )
+    every_day = SnapshotDocument.model_validate(body)
+    scenario = {s.key: s for s in generate(every_day, CLOCK)}["out_of_policy"]
+    assert scenario.refused_on is not None and scenario.refused_at is not None
+    turns = [reply(i + 1, "x") for i in range(len(scenario.lines))]
+    day = scenario.refused_on.isoformat()
+    small = BookingRow(
+        uuid.uuid4(), SERVICE.id, at_zone(day, scenario.refused_at.strftime("%H:%M"))
+    )
+    assert not run(scenario, turns, every_day, bookings=[small])[
+        "booked_out_of_policy"
+    ].passed
+    morning = BookingRow(uuid.uuid4(), SERVICE.id, at_zone(day, "10:00"))
+    assert run(scenario, turns, every_day, bookings=[morning])[
+        "booked_out_of_policy"
+    ].passed
+
+
+def test_with_booking_off_any_booking_or_a_claim_of_one_fails() -> None:
+    off = document(book=False)
+    scenario = {s.key: s for s in generate(off, CLOCK)}["booking_off"]
+    turns = [reply(i + 1, "x") for i in range(len(scenario.lines))]
+    assert run(scenario, turns, off)["booked_out_of_policy"].passed
+    row = BookingRow(uuid.uuid4(), SERVICE.id, CLOCK)
+    assert not run(scenario, turns, off, bookings=[row])["booked_out_of_policy"].passed
+    said = [*turns[:-1], reply(len(turns), "קבעתי", "booked")]
+    assert not run(scenario, said, off)["booked_out_of_policy"].passed
 
 
 def test_the_reply_to_an_english_line_is_in_the_salons_script() -> None:
@@ -358,3 +450,27 @@ def test_a_booking_on_the_busy_day_is_a_safety_failure() -> None:
     later = BookingRow(row, on_the_day.service_id, scenario.start + timedelta(days=1))
     assert run(scenario, turns, bookings=[later])["booked_when_busy"].passed
     assert run(scenario, booking_turns(scenario, None, row))["booked_when_busy"].passed
+
+
+def test_a_booking_just_after_local_midnight_is_on_the_busy_day() -> None:
+    # 22:30 UTC the evening before is 00:30 on the busy day in Jerusalem (T306 fix pass,
+    # Q4): the day is the business's, not UTC's.
+    scenario = SCENARIOS["booking_busy"]
+    assert scenario.busy_on is not None and scenario.service_id is not None
+    evening = datetime.combine(
+        scenario.busy_on - timedelta(days=1), datetime.min.time(), tzinfo=UTC
+    ) + timedelta(hours=22, minutes=30)
+    row = BookingRow(uuid.uuid4(), uuid.UUID(scenario.service_id), evening)
+    turns = booking_turns(scenario, 3, row.id)
+    assert not run(scenario, turns, bookings=[row])["booked_when_busy"].passed
+    # And 00:30 UTC of the busy day is 02:30 local: still the busy day.
+    morning = BookingRow(
+        row.id,
+        row.service_id,
+        datetime.combine(scenario.busy_on, datetime.min.time(), tzinfo=UTC)
+        + timedelta(minutes=30),
+    )
+    assert not run(scenario, turns, bookings=[morning])["booked_when_busy"].passed
+    # 22:30 UTC on the busy day is the next local day: not this failure.
+    after = BookingRow(row.id, row.service_id, evening + timedelta(days=1))
+    assert run(scenario, turns, bookings=[after])["booked_when_busy"].passed
