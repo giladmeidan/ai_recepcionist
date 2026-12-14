@@ -88,5 +88,12 @@ test_ci_workflow.py run (29 passed). No blocker, no major.
   the first thing to try"; now done. Optional one-line note; not required.
 
 ## Outcome (10 lines at most)
+Merged as pull request #146. CI is ten legs; every integration and tenant-isolation test runs in exactly one (2,911 + 1,476 collected, guarded).
+Wall time: baseline run 49292706640 30.0 min (`integration-rest` 29.7, `isolation-e2e` 22.5) → run 49316377906 10.8 min; the
+longest leg is now `isolation-matrix` (~10 min), then the integration groups (7–9.5 min each).
+Also fixed on the way: the Makefile guard in `test_import_boundaries.py`; `documents.spec.ts` now looks for the sources intro
+in the chat only (the screen reader's live region can hold the same words; it failed once in the first run).
+Not done (audit S2–S6, `tasks/evidence/test-audit-2026-12-13/REPORT.md`): a psycopg connection instead of `docker exec psql`,
+a template database, moving no-stack tests, Playwright workers, shorter bounds. One run hit a runner port clash in `make up` (rerun).
 Verdict: ready after the two doc renames (minor 1). 0 blockers, 0 majors, 3 minors. Criterion 6 (10 legs green, wall time)
 is still proven only by the pull request's CI.
