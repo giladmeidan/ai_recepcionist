@@ -62,6 +62,12 @@ Bad:
 - Publishing now needs a run: every publishing test and local tool uses a helper (Q1: a scripts-only skip with `APP_ENV=local`).
 - `snapshots` gains a generated column and a second key; `snapshots.version` can be null, so a reader that forgets the filter shows
   a draft. Tests pin each reader.
+- **An older worker never makes a pass.** A process whose job table lacks `simulation.scenario` (a worker started before this
+  task, sharing the queue) may claim a scenario job. Procrastinate's worker (`_process_job`) raises `TaskNotFound` for a task it
+  has not registered, takes no retry decision for it (`job_retry = ... if task else None`), and stores the job `failed` once: no
+  retry loop. That scenario then has no result and the chain queues no next one, so the run stays unfinished, is `stalled` after
+  30 minutes, and a stalled run is never `finished`: the gate (step 4) counts only a finished run on the draft's hash, and a
+  stalled run does not block a new one. Pinned by a test in `tests/integration/test_simulation_runs.py`.
 - **T043 residual (Q4, accepted again).** `aibos_job` may SELECT `simulation_runs` and INSERT `simulation_results`; code on an
   `aibos_api` connection can switch to the job role and write a result for any business (ADR-020 decisions 1 and 6), so a forged pass
   is possible for code that already has that reach. It goes with the worker's own login (T043).

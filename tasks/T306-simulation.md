@@ -145,6 +145,10 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   that did not reply stops the scenario (`turns_replied` names it). A run's state is derived (finished, stalled after 30 minutes
   with no result, else running). Cap: rolling 24 h sum of `simulation_results.cost_usd`; a result keeps cost to 6 decimals, so the
   run's cost and the sum of `llm_calls` differ by at most half a millionth of a dollar per scenario.
+- Older worker (orchestrator's note): Procrastinate's `_process_job` raises `TaskNotFound` for an unregistered task, takes no retry
+  decision and stores the job `failed` once; no result is written, no next job queued, so the run stalls (30 min) and is never
+  `finished`; pinned by a test and a line in ADR-036. A local test failing because the owner's older `make start` worker claimed a
+  simulation job is environmental.
 - **WhatsApp mode is accepted and runs as text until step 3** (`runner.play` has the seam; the mode is stored on the run).
 - Also added: `receptionist.read_simulation_chat` (draft-capable transcript), `snapshots.get_draft` (member-readable draft view),
   error codes `simulation_running`/`simulation_not_ready`/`simulation_cap_reached` (the web's `REFUSAL_OF` lists them), the worker
@@ -153,9 +157,13 @@ Given on 2026-12-14 (typed in the orchestrator session, relayed): the brief as w
   (price, policy per topic, "talk to a person", a complaint, leaving details, booking request/details/"כן, בבקשה תקבעו לי.",
   the English line) and the five unknown-topic questions (parking, wheelchair access, students, vegan, massage).
 - Tests: units `test_simulation_scenarios.py` (11), `test_simulation_checks.py` (20), `test_simulation_routes.py` (6);
-  integration `test_simulation_runs.py` (20: start and its refusals with nothing written, the chain, retry, crash, model error,
+  integration `test_simulation_runs.py` (21: start and its refusals with nothing written, the chain, retry, crash, model error,
   cap, no model, a free and a busy booking, reads and 404s); bookings marker in `test_bookings_tables.py` (+3) and
   `test_booking_tools.py` (+2); the four routes in the isolation matrix.
+- Commands: `make lint`, `make typecheck`, `make imports` (24 kept), `make contract-check` (in sync after `make contracts`); `make test`
+  (4014 passed, then 2 pinned lists fixed: audit actions, settings); integration subset (snapshots, drafts, bookings, booking tools,
+  Google booking, receptionist, WhatsApp turn, job role, demo salon, simulation runs): 417 passed, then job role fixed; tenant-isolation
+  1441 passed, 35 skipped (tables absent from `real`); vitest `src/chat` 178 passed.
 - Not done: gate (step 4), screen (5), cassettes, real-model runs, e2e (6); WhatsApp mode (3); `make verify`, e2e not run.
 
 ---

@@ -304,6 +304,43 @@ async def test_a_second_run_waits_and_a_stalled_one_does_not_block(
     assert third.id not in (first.id, second.id)
 
 
+async def test_a_job_an_older_worker_failed_leaves_a_stalled_run_that_never_passes(
+    salon: Salon,
+) -> None:
+    """A worker that does not know `simulation.scenario` marks the job failed once
+    (Procrastinate: `TaskNotFound`, no retry) and writes no result: here the chain plays
+    two scenarios and the third job vanishes. The run is unfinished, then stalled; it is
+    never `finished`, which is all the gate counts; and a new run may start."""
+    run = await salon.start()
+    for index in (1, 2):
+        await run_scenario(
+            salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=index)
+        )
+    assert len(salon.pending) == 2 and run.scenario_count > 3
+    async with scope(salon.sessions, salon.user) as session:
+        now = (await simulation.get_run(session, salon.business, run.id)).run
+    assert (now.state, now.finished) == ("running", 2)
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        "update public.simulation_runs set created_at = now() - interval '2 hours'; "
+        "alter table public.simulation_results disable trigger user; "
+        "update public.simulation_results set created_at = "
+        "now() - interval '31 minutes'; "
+        "alter table public.simulation_results enable trigger user; "
+        "alter table public.simulation_runs enable trigger user"
+    )
+    async with scope(salon.sessions, salon.user) as session:
+        stalled = (await simulation.get_run(session, salon.business, run.id)).run
+        overview = await simulation.get_overview(
+            session, salon.business, clock=CLOCK, daily_cap=CAP
+        )
+    assert stalled.state == "stalled" and stalled.finished < stalled.scenario_count
+    assert overview.latest_on_draft is not None
+    assert overview.latest_on_draft.state != "finished"
+    again = await salon.start()  # a stalled run does not block a new one
+    assert again.id != run.id and again.state == "running"
+
+
 async def test_the_days_cap_refuses_a_new_run_and_writes_nothing(salon: Salon) -> None:
     run = await salon.start()
     await salon.chain(ScenarioPayload(run_id=run.id, index=1))
