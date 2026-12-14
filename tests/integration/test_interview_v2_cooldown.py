@@ -61,9 +61,14 @@ def rig(salon: Salon, sessions: SessionFactory) -> V2Rig:
 
 
 def sent(rig: V2Rig) -> list[str]:
-    """The hours chapter's own candidates, the first three of the request's list: since
-    T237 the list holds up to six, the chapter's first and some of other parts'."""
-    return candidates_of_request(reply_requests(rig)[-1])[:3]
+    """The whole candidate list of the last reply request: since T237 it holds up to
+    six, the chapter's first and some of other parts'. A `not in` check reads all of
+    it; an order check reads `[:3]` (`first(rig)`): the chapter's own."""
+    return candidates_of_request(reply_requests(rig)[-1])
+
+
+def first(rig: V2Rig) -> list[str]:
+    return sent(rig)[:3]
 
 
 async def test_an_unanswered_question_is_not_asked_again_in_the_next_two_turns(
@@ -71,15 +76,16 @@ async def test_an_unanswered_question_is_not_asked_again_in_the_next_two_turns(
 ) -> None:
     await rig.chapter("hours")
     await rig.turn("היי", ex(), replied("ביום ראשון?", SUNDAY))
-    assert sent(rig) == [SUNDAY, MON, TUE]
+    assert first(rig) == [SUNDAY, MON, TUE]
     # the owner talks of prices (another group): Sunday is off, and so is the next turn
     await rig.turn("תספורת 80", ex([PRICE_FACT]), replied("ביום שני?", MON))
-    assert sent(rig) == [MON, TUE, WED]
+    assert first(rig) == [MON, TUE, WED]
     await rig.turn("עוד משהו", ex(), replied("ביום שלישי?", TUE))
-    assert sent(rig) == [TUE, WED, THU]  # Sunday and Monday both cooled
+    assert first(rig) == [TUE, WED, THU]  # Sunday and Monday both cooled
+    assert SUNDAY not in sent(rig) and MON not in sent(rig)  # and nowhere in the six
     # the third turn after it was asked: back, first
     await rig.turn("ועוד", ex(), replied("ביום ראשון?", SUNDAY))
-    assert sent(rig) == [SUNDAY, WED, THU]
+    assert first(rig) == [SUNDAY, WED, THU]
 
 
 async def test_a_question_whose_group_this_message_touched_is_not_cooled(

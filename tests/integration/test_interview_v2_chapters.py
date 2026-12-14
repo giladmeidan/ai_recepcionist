@@ -214,7 +214,9 @@ async def test_in_policies_a_message_about_hours_may_be_followed_by_an_hours_que
     assert len(listed) <= 6
     assert SATURDAY in listed  # a follow-up of what was just said, from another part
     body = text_of(reply_requests(rig)[0])
-    assert f"- {SATURDAY}:" in body and "(another part)" in body
+    saturday = next(ln for ln in body.splitlines() if ln.startswith(f"- {SATURDAY}:"))
+    # reply-v7: what was just spoken of is marked, listed first, and stands
+    assert "(another part, just spoken of)" in saturday
     assert "(this part)" in body
     async with served(with_flag(throwaway, True), rig.model) as app:
         question = (await get_view(through(rig.salon, app.http)))["open_question"]
@@ -314,7 +316,10 @@ async def test_a_reply_that_asks_at_a_chapters_end_is_refused_retried_then_chapt
         "chapter_done",
     )
     assert len(reply_requests(rig)) == 2  # the first and the one retry
-    assert "previous_reply_refused: off_list" in text_of(reply_requests(rig)[1])
+    retry = text_of(reply_requests(rig)[1])
+    assert "previous_reply_refused: off_list" in retry
+    # the retry repeats what the first request said: the chapter's end, no candidates
+    assert "chapter_end" in retry and "<candidates>\n(none)\n</candidates>" in retry
     assert (await get_view(rig.salon))["open_question"] is None
     assert len(rig.salon.rows("business_locations")) == 1  # the answer stays recorded
 
@@ -331,9 +336,9 @@ async def test_a_question_mark_with_asks_none_is_refused_the_same_way(
         says(f"{UNDERSTOOD} עוד משהו?"),
     )
     assert (turn.reply, turn.fallback) == (None, "chapter_done")
-    assert "previous_reply_refused: question_when_none" in text_of(
-        reply_requests(rig)[1]
-    )
+    retry = text_of(reply_requests(rig)[1])
+    assert "previous_reply_refused: question_when_none" in retry
+    assert "chapter_end" in retry and "<candidates>\n(none)\n</candidates>" in retry
 
 
 async def test_the_retry_may_answer_and_then_the_turn_is_an_ordinary_chapter_end(
@@ -426,7 +431,11 @@ async def test_a_list_the_cooldown_emptied_is_never_read_as_a_chapters_end(
 ) -> None:
     """Nothing is askable outside the business chapter and its one question was asked
     in both of the latest replies: the cooldown would empty the list, so it keeps it;
-    the chapter has something left, so this is not a chapter's end."""
+    the chapter has something left, so this is not a chapter's end. Two guards hold
+    this and each covers the other (`cooled` keeps a part's last question; so does
+    `candidates_v2`; the end itself is read from the uncooled list), so this test cannot
+    go red for one of them alone: `test_status_cooldown.py` and
+    `test_status_v2_ranking.py` pin each; this one pins the three together."""
     elsewhere = [
         r.id
         for r in salon_catalog().requirements
@@ -444,6 +453,77 @@ async def test_a_list_the_cooldown_emptied_is_never_read_as_a_chapters_end(
     assert (turn.asked, turn.fallback) == (CITY, None)
     assert candidates_of_request(reply_requests(rig)[0]) == [CITY]
     assert "chapter_end" not in text_of(reply_requests(rig)[0])
+
+
+async def test_a_refusal_at_a_chapters_end_with_no_time_for_the_retry_is_one_call(
+    rig: V2Rig,
+) -> None:
+    """The file's default (`RETRY_MIN_SECONDS` huge): no time for a whole second call,
+    so the first refusal is final: one reply call, then today's end card."""
+    await rig.chapter("business", passed=ONE_LEFT)
+    turn = await rig.turn(
+        OWNER_CITY, ex([CITY_FACT]), replied(f"{UNDERSTOOD} מה השעות?", "hours.sunday")
+    )
+    assert (turn.state, turn.reply, turn.asked, turn.fallback) == (
+        "replied",
+        None,
+        None,
+        "chapter_done",
+    )
+    assert len(reply_requests(rig)) == 1
+    assert len(rig.salon.rows("business_locations")) == 1
+
+
+async def test_the_later_chapter_ends_when_nothing_put_off_is_left(
+    rig: V2Rig,
+) -> None:
+    """`later` holds what the owner put off: when the answer takes the last one, the
+    turn is a chapter's end like any other (a reply with no candidates)."""
+    await rig.chapter("later", skipped="array['location.phone']")
+    phone = fact("location", "הטלפון 04-9550123", phone="04-9550123")
+    turn = await rig.turn("הטלפון 04-9550123", ex([phone]), says(UNDERSTOOD))
+    assert (turn.state, turn.reply, turn.asked, turn.fallback) == (
+        "replied",
+        UNDERSTOOD,
+        None,
+        None,
+    )
+    (request,) = reply_requests(rig)
+    body = text_of(request)
+    assert "<candidates>\n(none)\n</candidates>" in body and "chapter_end" in body
+    assert (await get_view(rig.salon))["open_question"] is None
+
+
+async def test_a_chapter_end_message_that_touches_another_parts_group_lists_nothing(
+    rig: V2Rig,
+) -> None:
+    """The last item of this part and a fact of another part's group in one message:
+    the follow-up group would be listed outside a chapter's end, but at its end code
+    gives none, so the reply asks nothing (and asking the hours question is refused)."""
+    await rig.chapter("business", passed=ONE_LEFT)
+    turn = await rig.turn(
+        f"{OWNER_CITY}. ביום שישי פתוחים 9–13",
+        ex([CITY_FACT, FRIDAY]),
+        says(UNDERSTOOD),
+    )
+    assert (turn.reply, turn.asked, turn.fallback) == (UNDERSTOOD, None, None)
+    assert len(rig.salon.rows("business_hours")) == 1
+    (request,) = reply_requests(rig)
+    body = text_of(request)
+    assert "<candidates>\n(none)\n</candidates>" in body and "chapter_end" in body
+    assert (await get_view(rig.salon))["open_question"] is None
+
+
+async def test_at_a_chapters_end_asking_about_the_hours_just_spoken_of_is_off_list(
+    rig: V2Rig,
+) -> None:
+    await rig.chapter("business", passed=ONE_LEFT)
+    turn = await rig.turn(
+        f"{OWNER_CITY}. ביום שישי פתוחים 9–13",
+        ex([CITY_FACT, FRIDAY]),
+        replied(ASK_SATURDAY, SATURDAY),
+    )
+    assert (turn.reply, turn.asked, turn.fallback) == (None, None, "chapter_done")
 
 
 async def test_a_chapter_end_turn_at_the_daily_cap_stops_before_any_call(
