@@ -84,9 +84,10 @@ stages that need the stack.
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
-the same stages as five parallel legs (plus `make e2e`) on every pull request to `main`; the required `verify` check passes when all five
-did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|timeouts|rest` runs one third of the integration stage
-(the variable counts only on that command line; `make verify` always runs it all).
+the same stages as ten parallel legs (plus `make e2e`, T238) on every pull request to `main`; the required `verify` check passes when all ten
+did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|timeouts|setup|sources|receptionist|rest` runs one sixth of the integration stage,
+`make tenant-isolation TENANT_ISOLATION_GROUP=matrix|rest` one half of that one
+(the variables count only on that command line; `make verify` always runs it all).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
 API on port 8010, the job worker that reads uploaded documents (T206) and the web app on port 3000;
@@ -99,7 +100,7 @@ refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a 
 publishes version 1, prints the sign-in details and the salon; needs `make up`; repeatable; refuses unless the stack is local).
 `make demo-versions` then raises a price, publishes, rolls back and restores it, step by step.
 `make demo-proposals` (T201) adds about 12 sample suggested facts to the demo salon, to review in the app; writes no Brain row, no version; repeatable. Guide: `docs/runbooks/review-suggestions.md`.
-`make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
+`make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `e2e` leg).
 `make eval` (T108) runs the receptionist's Hebrew cases on the real model (Haiku, costs money, refuses without `EVAL_BUDGET_USD` of at most 1.00, needs a key in `.env`; one case: `make eval EVAL_ARGS="--case <id>"`).
 `make eval EVAL_ARGS="--set interview"` (T203) runs the setup agent's cases instead, the same way; `make record-interview` records the interview's cassette (8 real Haiku calls, cap 0.25 USD, the orchestrator's go). `--agent v1|v2` (T233, default v1) picks the turn the cases play through (`--set interview --agent v2` plays `interview.v2.he.yaml`); `make record-interview-v2` records the v2 cassette (13 real Haiku calls plus one per reply a guard refused, so 13 in the committed file; seven turns with a decline, a computed price and a bare yes, cap 0.25 USD, the orchestrator's go; T235 rule C: with `SETUP_AGENT_V2=1` a waiting suggestion may be offered in a line code writes and a bare "כן" approves exactly it). The setup agent's screen: `make start`, then `/businesses/<id>/setup`; guide `docs/runbooks/setup-agent.md`.
 `make eval EVAL_ARGS="--set documents"` (T206) is the same for the document reading's cases (Haiku, the same budget rule, no database or stack);

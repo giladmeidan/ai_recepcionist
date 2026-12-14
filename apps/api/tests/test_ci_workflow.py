@@ -1,8 +1,8 @@
 """T096: CI is a matrix of legs plus one `verify` job. These tests read the workflow,
 the Makefile and `scripts/verify.sh` and fail when they drift apart: a gate stage that
-no leg runs, an integration group that is not in the Makefile, a `verify` job that would
-accept a failed, cancelled or skipped `gate`, or a `make verify` that a variable could
-shorten.
+no leg runs, an integration or tenant-isolation group that is not in the Makefile, a
+`verify` job that would accept a failed, cancelled or skipped `gate`, or a
+`make verify` that a variable could shorten.
 
 The real runs (time, a red `verify`, a docs-only run) are checked on GitHub, not here.
 """
@@ -28,6 +28,12 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 MAKEFILE = REPO_ROOT / "Makefile"
 VERIFY_SH = REPO_ROOT / "scripts" / "verify.sh"
 INTEGRATION_DIR = "tests/integration"
+TENANT_ISOLATION_DIR = "tests/tenant-isolation"
+# The make variable that selects a group, per target (T096, T238).
+GROUP_VARIABLE = {
+    "integration": "INTEGRATION_GROUP",
+    "tenant-isolation": "TENANT_ISOLATION_GROUP",
+}
 # The targets that need the local stack (`make up`); e2e also needs Playwright's libs.
 STACK_TARGETS = {"integration", "tenant-isolation", "e2e"}
 
@@ -54,13 +60,14 @@ def words(leg: dict[str, Any]) -> list[str]:
     return str(leg["targets"]).split()
 
 
-def test_a_leg_may_set_no_make_variable_but_the_integration_group() -> None:
+def test_a_leg_may_set_no_make_variable_but_the_group_of_its_one_target() -> None:
     """`E2E_ARGS=-gx` after a target would filter the gate."""
     for leg in legs():
         for word in words(leg):
             if "=" in word:
-                assert word.startswith("INTEGRATION_GROUP="), leg
-                assert targets_of(leg) == ["integration"], leg
+                target = targets_of(leg)
+                assert len(target) == 1, leg
+                assert word.startswith(f"{GROUP_VARIABLE[target[0]]}="), leg
 
 
 def targets_of(leg: dict[str, Any]) -> list[str]:
@@ -68,10 +75,9 @@ def targets_of(leg: dict[str, Any]) -> list[str]:
     return [w for w in words(leg) if "=" not in w]
 
 
-def group_of(leg: dict[str, Any]) -> str | None:
-    found = [
-        w.split("=", 1)[1] for w in words(leg) if w.startswith("INTEGRATION_GROUP=")
-    ]
+def group_of(leg: dict[str, Any], target: str = "integration") -> str | None:
+    prefix = f"{GROUP_VARIABLE[target]}="
+    found = [w.split("=", 1)[1] for w in words(leg) if w.startswith(prefix)]
     assert len(found) <= 1
     return found[0] if found else None
 
@@ -82,11 +88,10 @@ def verify_stages() -> list[str]:
     )
 
 
-def makefile_groups() -> list[str]:
-    found = re.search(
-        r"^INTEGRATION_GROUPS\s*:?=\s*(.+)$", MAKEFILE.read_text(), re.MULTILINE
-    )
-    assert found is not None, "the Makefile names its groups in INTEGRATION_GROUPS"
+def makefile_groups(target: str = "integration") -> list[str]:
+    name = GROUP_VARIABLE[target] + "S"
+    found = re.search(rf"^{name}\s*:?=\s*(.+)$", MAKEFILE.read_text(), re.MULTILINE)
+    assert found is not None, f"the Makefile names its groups in {name}"
     return found.group(1).split()
 
 
@@ -105,21 +110,24 @@ def test_gate_is_a_matrix_that_does_not_stop_at_the_first_failure() -> None:
 
 def test_the_legs_run_exactly_the_stages_of_make_verify_plus_e2e() -> None:
     """A stage missing from CI, or run twice, fails here. `integration` is the one
-    target that runs in several legs (one per group, below)."""
+    two targets that run in several legs (one per group, below)."""
     every = [t for leg in legs() for t in targets_of(leg)]
     assert sorted(set(every)) == sorted({*verify_stages(), "e2e"})
     repeated = {t for t in every if every.count(t) > 1}
-    assert repeated == {"integration"}, repeated
+    assert repeated == {"integration", "tenant-isolation"}, repeated
 
 
-def test_the_integration_legs_are_exactly_the_groups_of_the_makefile() -> None:
-    groups = [group_of(leg) for leg in legs() if "integration" in targets_of(leg)]
-    assert sorted(g or "" for g in groups) == sorted(makefile_groups())
+@pytest.mark.parametrize("target", ["integration", "tenant-isolation"])
+def test_the_legs_of_a_target_are_exactly_the_groups_of_the_makefile(
+    target: str,
+) -> None:
+    groups = [group_of(leg, target) for leg in legs() if target in targets_of(leg)]
+    assert sorted(g or "" for g in groups) == sorted(makefile_groups(target))
     for leg in legs():
-        if "integration" in targets_of(leg):
+        if target in targets_of(leg):
             # one group per leg, and the whole directory is never split by hand in a leg
-            assert targets_of(leg) == ["integration"], leg
-            assert group_of(leg) is not None, leg
+            assert targets_of(leg) == [target], leg
+            assert group_of(leg, target) is not None, leg
 
 
 def test_only_the_legs_that_need_the_stack_or_a_browser_start_them() -> None:
@@ -308,14 +316,15 @@ def test_no_expression_is_expanded_inline_in_a_run_script() -> None:
 # --------------------------------------------------------------------------------------
 
 
-def make_n(*args: str, env_group: str | None = None) -> str:
-    """`make -n integration ...`: the recipe lines, nothing runs."""
+def make_n(target: str, *args: str, env_group: str | None = None) -> str:
+    """`make -n <target> ...`: the recipe lines, nothing runs."""
     assert MAKE is not None
-    env = {k: v for k, v in os.environ.items() if k != "INTEGRATION_GROUP"}
+    variable = GROUP_VARIABLE[target]
+    env = {k: v for k, v in os.environ.items() if k != variable}
     if env_group is not None:
-        env["INTEGRATION_GROUP"] = env_group
+        env[variable] = env_group
     done = subprocess.run(
-        [MAKE, "-n", "integration", *args],
+        [MAKE, "-n", target, *args],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -352,32 +361,47 @@ def collect(recipe: str) -> set[str]:
     return ids
 
 
-def test_the_groups_collect_exactly_the_tests_of_make_integration_none_twice() -> None:
-    everything = collect(make_n())
+def files_of(ids: set[str]) -> set[str]:
+    return {i.split("::")[0] for i in ids}
+
+
+@pytest.mark.parametrize("target", ["integration", "tenant-isolation"])
+def test_the_groups_collect_exactly_the_tests_of_the_whole_target_none_twice(
+    target: str,
+) -> None:
+    variable = GROUP_VARIABLE[target]
+    everything = collect(make_n(target))
     per_group = {
-        g: collect(make_n(f"INTEGRATION_GROUP={g}")) for g in makefile_groups()
+        g: collect(make_n(target, f"{variable}={g}")) for g in makefile_groups(target)
     }
     assert set().union(*per_group.values()) == everything
     assert sum(len(ids) for ids in per_group.values()) == len(everything)
     assert all(per_group.values())
     # a new test file lands in `rest` without anyone editing a list
-    assert {i.split("::")[0] for i in per_group["rest"]}.isdisjoint(
-        {i.split("::")[0] for g in ("worker", "timeouts") for i in per_group[g]}
-    )
+    named = [files_of(ids) for g, ids in per_group.items() if g != "rest"]
+    for files in named:
+        assert files.isdisjoint(files_of(per_group["rest"]))
+    # the families named by globs hold a file in one group only
+    for i, files in enumerate(named):
+        for other in named[i + 1 :]:
+            assert files.isdisjoint(other)
 
 
 def test_the_named_files_exist_so_a_rename_cannot_empty_a_group() -> None:
-    recipe = " ".join(make_n(f"INTEGRATION_GROUP={g}") for g in ("worker", "timeouts"))
-    named = set(re.findall(rf"{INTEGRATION_DIR}/test_\w+\.py", recipe))
+    recipe = " ".join(
+        make_n("integration", f"INTEGRATION_GROUP={g}") for g in ("worker", "timeouts")
+    ) + make_n("tenant-isolation", "TENANT_ISOLATION_GROUP=matrix")
+    named = set(re.findall(r"tests/[\w-]+/test_\w+\.py", recipe))
     assert named, "the recipe of a group names files"
     for path in named:
         assert (REPO_ROOT / path).is_file(), path
 
 
-def test_an_unknown_group_fails_before_any_test_runs() -> None:
+@pytest.mark.parametrize("target", ["integration", "tenant-isolation"])
+def test_an_unknown_group_fails_before_any_test_runs(target: str) -> None:
     assert MAKE is not None
     done = subprocess.run(
-        [MAKE, "integration", "INTEGRATION_GROUP=nonsense"],
+        [MAKE, target, f"{GROUP_VARIABLE[target]}=nonsense"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -388,8 +412,10 @@ def test_an_unknown_group_fails_before_any_test_runs() -> None:
     assert "pytest" not in done.stdout and "mypy" not in done.stdout
 
 
-def test_the_environment_alone_never_selects_a_group() -> None:
-    assert make_n(env_group="worker") == make_n()
+@pytest.mark.parametrize("target", ["integration", "tenant-isolation"])
+def test_the_environment_alone_never_selects_a_group(target: str) -> None:
+    valid = {"integration": "worker", "tenant-isolation": "matrix"}[target]
+    assert make_n(target, env_group=valid) == make_n(target)
 
 
 # --------------------------------------------------------------------------------------
@@ -407,7 +433,8 @@ def stub_make(tmp_path: Path) -> Path:
         "#!/bin/sh\n"
         "for stage; do :; done\n"
         'echo "STAGE $stage"\n'
-        f'[ "$stage" = integration ] && exec {shlex.quote(MAKE)} -n integration\n'
+        'case "$stage" in integration|tenant-isolation) '
+        f'exec {shlex.quote(MAKE)} -n "$stage" ;; esac\n'
         "exit 0\n",
         encoding="utf-8",
     )
@@ -420,7 +447,11 @@ def test_make_verify_runs_every_stage_in_full_whatever_the_group_variable_says(
     stub_make: Path, group: str
 ) -> None:
     assert MAKE is not None
-    args = [f"INTEGRATION_GROUP={group}"] if group else []
+    args = (
+        [f"INTEGRATION_GROUP={group}", f"TENANT_ISOLATION_GROUP={group}"]
+        if group
+        else []
+    )
     done = subprocess.run(
         [MAKE, "verify", f"MAKE={stub_make}", *args],
         cwd=REPO_ROOT,
@@ -432,5 +463,8 @@ def test_make_verify_runs_every_stage_in_full_whatever_the_group_variable_says(
     ran = re.findall(r"^STAGE (\S+)$", done.stdout, re.MULTILINE)
     assert ran == verify_stages()
     assert "RESULT: pass" in done.stdout
-    pytest_line = next(ln for ln in done.stdout.splitlines() if " pytest " in ln)
-    assert pytest_line.split(" pytest ", 1)[1].split() == [INTEGRATION_DIR]
+    pytest_lines = [ln for ln in done.stdout.splitlines() if " pytest " in ln]
+    assert [ln.split(" pytest ", 1)[1].split() for ln in pytest_lines] == [
+        [INTEGRATION_DIR],
+        [TENANT_ISOLATION_DIR, "-rs"],
+    ]

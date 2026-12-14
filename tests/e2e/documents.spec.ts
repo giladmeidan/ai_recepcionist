@@ -229,7 +229,12 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
       .getByRole("list", { name: he("Setup.chapters.barLabel") })
       .locator('[aria-current="step"]'),
   ).toContainText(he("Setup.chapters.name.sources"));
-  await expect(page.getByText(he("Setup.sourcesStep.intro"))).toBeVisible();
+  // The screen reader's live region may hold the same words for a moment: look in the chat only.
+  await expect(
+    page
+      .getByRole("region", { name: he("Setup.chatLabel") })
+      .getByText(he("Setup.sourcesStep.intro")),
+  ).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: he("Setup.chatLabel") })
@@ -317,7 +322,11 @@ test("documents: a viewer sees the list and no upload, on the tab and in the set
     await expect(page.getByText(d("hintReadOnly"))).toBeVisible();
     if (where.endsWith("/setup")) {
       // T223: a viewer sees the intro and the list, no website form, upload or button of the step.
-      await expect(page.getByText(he("Setup.sourcesStep.intro"))).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: he("Setup.chatLabel") })
+          .getByText(he("Setup.sourcesStep.intro")),
+      ).toBeVisible();
       await expect(
         page.getByRole("button", { name: he("Setup.sourcesStep.continue") }),
       ).toHaveCount(0);
