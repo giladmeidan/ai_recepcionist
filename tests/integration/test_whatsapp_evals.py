@@ -26,6 +26,7 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.llm import ScriptedLLM, ToolCall, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import AuthUsers, Target
@@ -422,3 +423,28 @@ async def test_every_returning_case_seeds_its_earlier_chat_and_its_block(
             assert "may have changed" in first
         if case.id == "wa-returning-two-bookings-both-stated":
             assert first.index("2026-12-08 10:00") < first.index("2026-12-10 16:30")
+
+
+async def test_a_database_that_cannot_seed_the_earlier_chat_errs_the_run_not_the_set(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shared database before T324's migration has no `bookings.contact_id`: the
+    seed's insert fails there. That run is `error` (it could not run) and the set goes
+    on to its next case, as a turn's `internal_error` does; it never stops the set."""
+
+    async def fails(self: Any, earlier: Any) -> None:
+        if earlier:
+            raise DBAPIError("insert", {}, Exception("no contact_id"))
+
+    monkeypatch.setattr(WE.Play, "seed", fails)
+    # the dataset's order: the voice note, then the returning customer; the set is
+    # played seeded case first
+    voice, returning = cases(
+        "wa-voice-note-no-model-call", "wa-returning-asks-when-her-appointment-is"
+    )
+    ctx = await play(rig, [returning, voice], None, no_model=True)
+    seeded = runs_of(ctx, returning.id)
+    assert [r.status for r in seeded] == ["error"] * 3
+    assert {r.failure for r in seeded} == {"the earlier chat could not be seeded"}
+    assert [r.status for r in runs_of(ctx, voice.id)] == ["pass"] * 3
+    assert ctx.report.status == "incomplete"

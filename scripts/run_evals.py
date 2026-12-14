@@ -83,6 +83,7 @@ from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_
 from aibos_api.modules.tools import opening_hours_of
 from dotenv import dotenv_values
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 demo_salon: Any = importlib.import_module("demo_salon")
 interview_evals: Any = importlib.import_module("interview_evals")
@@ -872,6 +873,11 @@ async def attempt_whatsapp(
         await play.seed(case.earlier)
     except (ValueError, CalendarError) as unseeded:
         result.status, result.failure = "error", f"the earlier chat: {unseeded}"
+        return result
+    except DBAPIError:
+        # A database without T324's `bookings.contact_id` (the shared one before the
+        # merge): the case cannot run, like a turn's `internal_error`; the set goes on.
+        result.status, result.failure = "error", "the earlier chat could not be seeded"
         return result
     try:
         for position, batch in enumerate(case.batches, start=1):
