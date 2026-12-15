@@ -283,7 +283,9 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     )
     for text in notes:
         assert "noun phrase" in text and "no customer as its subject" in text
-    assert PROMPT_VERSION == "receptionist-v7"
+    # v8 (T324) added a per-turn block only; these rules are v7's bytes
+    # (`test_receptionist_booking_prompt.py` pins that).
+    assert PROMPT_VERSION == "receptionist-v8"
 
 
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:

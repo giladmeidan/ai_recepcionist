@@ -1319,6 +1319,7 @@ T206_SUFFIXES = (
     "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
     "_simulation_job_policy.sql",  # T306's: the job role's simulation runs and results
+    "_bookings_contact.sql",  # T324's: a booking's contact, which needs T315's contacts
 )
 
 

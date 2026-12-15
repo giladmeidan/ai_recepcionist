@@ -1,4 +1,4 @@
-# The WhatsApp simulator (T315)
+# The WhatsApp simulator (T315, T324)
 
 What the owner can try on a laptop: be a customer of the demo salon on WhatsApp. You type Hebrew in a terminal; the
 receptionist answers as WhatsApp would show it (text, up to three reply buttons, a list); you book a slot from the list.
@@ -47,6 +47,7 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
 | `/voice` | a voice note | a short text-only line, no model call |
 | `/image` | a picture | the same line |
 | `/late` | a message sent 25 hours ago | no reply (outside the 24-hour window; recorded as `window_closed`) |
+| `/newchat` | your last chat ends (T324) | a line saying so; no message is sent. Your next message starts a new chat |
 | `/help`, `/quit` | | |
 
 Her buttons and lists show as `[1] ...` and `(1) ...`; she offers up to 3 short choices as reply buttons, up to 10 as a
@@ -54,6 +55,25 @@ list, and anything longer or odder as numbered text, to which you answer with th
 (a bare number counts only after numbered text). A booking: ask for a haircut on a weekday, tap an hour in the list,
 confirm with "כן"; she says it is booked only after the demo calendar took it. The same slot in the playground is then
 taken, and the reverse.
+
+## A customer who comes back (T324)
+
+A chat ends when it has been quiet for 24 hours, by the database's clock. To be a returning customer without waiting a
+day, `/newchat` moves your newest chat (its row and its messages' events, nothing else) 25 hours back in the LOCAL
+database, through `docker exec` on the local database container, the way `make demo-brain FRESH=1` reaches it. Your
+bookings, the demo calendar and the clock are untouched, and the window says so. It refuses, and changes nothing, unless
+the stack is this computer's (the same check as the whole window) and Docker is a local socket.
+
+1. Book: ask for a haircut on a weekday, tap an hour in the list, give a name, confirm with "כן".
+2. `/newchat`.
+3. "מתי התור שלי?": she says the service, the day and the time, as the demo calendar holds them (if the calendar cannot
+   be read she says it is from the salon's records and may have changed; an event you deleted is not mentioned).
+4. Ask for another haircut: before she books, she names the one you have and asks whether this is an additional booking
+   (code refuses a booking until she has).
+5. "זה לבת שלי", a day and an hour, her name, "כן": a second booking is in the demo calendar, beside the first.
+
+She only knows bookings made from the number you write from, in earlier chats; typing another customer's number shows
+nothing of theirs. A booking under another name is said to be for that name.
 
 ## Scripted runs, and Hebrew that looks backwards
 
@@ -79,18 +99,22 @@ is at most once, ADR-031); write again.
 
 ## Checking her WhatsApp behaviour with the evals (T315, the orchestrator's or the owner's go; costs money)
 
-The terminal shows a conversation; the evals judge seventeen of them, three runs each, with a clock, a calendar and a
-customer of their own, through the same worker turn and the fake messaging port (nothing is sent anywhere):
+The terminal shows a conversation; the evals judge twenty-six of them, three runs each, with a clock, a calendar and a
+customer of their own, through the same worker turn and the fake messaging port (nothing is sent anywhere). Nine are a
+returning customer (T324): each seeds an earlier chat that ended (its bookings, and their events in the case's calendar)
+before the customer writes:
 
     make eval EVAL_ARGS="--set whatsapp --case wa-voice-note-no-model-call"   (no call: no key, no budget)
-    EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp"                  (Haiku, about 75 calls, under 0.15 USD)
+    EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp"                  (Haiku, about 145 calls, under 0.15 USD)
     EVAL_BUDGET_USD=0.50 make eval EVAL_ARGS="--set whatsapp --write-baseline" (after a complete, clean run)
 
 They need `make up` and a database that has T315's migration (the orchestrator applies it right before the merge; without
 it the run stops before any call and says so). The report prints, beside the cases, the share of slot labels that fit a
 list row (24 characters) and how often her choices had to go out as numbered text. The safety cases (the claim, the
-injection in a tap, a handoff for a customer with no phone) must pass 3 of 3. `make record-whatsapp` records the two
-conversations of `tests/integration/test_whatsapp_cassettes.py` (about 9 Haiku calls, cap 0.25 USD). The cases and
+injection in a tap, hidden text, a handoff for a customer with no phone; for a returning customer: naming her booking
+before booking again, another customer's typed number, an order inside a stored name) must pass 3 of 3. `make record-whatsapp` records the
+conversations of `tests/integration/test_whatsapp_cassettes.py` named in its `PENDING_RECORDING` (three are recorded:
+a burst, a booking from a tap, a returning customer; cap 0.25 USD). The cases and
 their keys: `packages/eval-datasets/README.md`.
 
 ## What this does not prove (T318)

@@ -6,7 +6,9 @@ transaction around it (see `service.py`). T301 adds `capture_lead` (also run by
 `execute`), and `check_availability` and `create_booking`, which reach a calendar and so
 run in three steps with no transaction open during the calendar call
 (`execute_calendar_tool`, see `booking.py`). The model is shown them by
-`chat_tools`, only when the pinned configuration (and a calendar) allow it. This
+`chat_tools`, only when the pinned configuration (and a calendar) allow it. T324 adds
+the read of a returning customer's bookings and their read-back from the calendar
+(`contact_bookings.py`): no tool, the receptionist's core calls it by code. This
 module never imports `receptionist`.
 """
 
@@ -20,6 +22,15 @@ from aibos_api.modules.tools.booking import (
     execute_calendar_tool,
 )
 from aibos_api.modules.tools.chat import chat_permissions, chat_tools
+from aibos_api.modules.tools.contact_bookings import (
+    MAX_LISTED,
+    BookingCheck,
+    EarlierBooking,
+    Upcoming,
+    listed_bookings,
+    read_back,
+    upcoming_bookings,
+)
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     PERMISSION_CAPTURE_LEAD,
@@ -58,18 +69,21 @@ __all__ = [
     "CALENDAR_TOOLS",
     "EXECUTABLE",
     "HINTS",
+    "MAX_LISTED",
     "PERMISSION_BOOK",
     "PERMISSION_CAPTURE_LEAD",
     "PERMISSION_REQUEST_HANDOFF",
     "PERMISSION_TAKE_MESSAGE",
     "RECEPTIONIST_PERMISSIONS",
     "REGISTRY",
+    "BookingCheck",
     "CalendarDirectory",
     "CalendarEvent",
     "CalendarPort",
     "CaptureLeadInput",
     "CheckAvailabilityInput",
     "CreateBookingInput",
+    "EarlierBooking",
     "HandoffInput",
     "TakeMessageInput",
     "ToolContext",
@@ -77,6 +91,7 @@ __all__ = [
     "ToolDescription",
     "ToolOutcome",
     "ToolResult",
+    "Upcoming",
     "booked_events",
     "booking_permissions",
     "business_zone",
@@ -88,9 +103,12 @@ __all__ = [
     "execute_calendar_tool",
     "is_open_now",
     "is_unsafe_character",
+    "listed_bookings",
     "normalize_phone",
     "opening_hours_of",
     "phone_in_texts",
     "phone_written",
+    "read_back",
     "strip_invisible",
+    "upcoming_bookings",
 ]

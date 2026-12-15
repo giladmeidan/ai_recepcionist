@@ -18,6 +18,11 @@ from aibos_api.modules.receptionist import configuration
 from aibos_api.modules.receptionist.configuration import render_configuration
 from aibos_api.modules.receptionist.models import AvailabilityRead, TurnView
 from aibos_api.modules.receptionist.prompt import (
+    EARLIER_HEAD,
+    EARLIER_HELD,
+    EARLIER_MORE,
+    EARLIER_UNCONFIRMED,
+    PHONE_KNOWN,
     PROMPT_VERSION,
     RULES,
     build_prompt,
@@ -264,21 +269,43 @@ def test_a_conditional_wish_to_book_is_not_the_yes() -> None:
 
 # A sentence changed without a new version name is the failure this pins: the evals
 # and the cassettes are of one version. Change a sentence, bump `PROMPT_VERSION`, and
-# put the new version and the new digest here.
+# put the new version and the new digest here. (T324 step 4: v8's block was reworded
+# for attribution, then (review E2, S1) told it cannot look a booking up and quoted its
+# values, before v8 was merged, so it keeps its name; its evals were re-run.)
 SENTENCES_OF = {
-    "receptionist-v7": (
-        "876f0fc22be4404894d203be4d154a4d7e4e67b86e6e8436f677aa983c2b58a5"
+    "receptionist-v8": (
+        "1360ceadfaef6f615d872cd314d15a2c682007853f03acb0405dc82b3103ad09"
     ),
 }
+# v7's sentences (the rules and the configuration's), which v8 kept byte for byte: a
+# chat with no earlier booking sends v7's request, so the recorded cassettes still play.
+V7_SENTENCES = "876f0fc22be4404894d203be4d154a4d7e4e67b86e6e8436f677aa983c2b58a5"
 
 
-def sentences_digest() -> str:
-    parts = [RULES] + [
+def _digest(parts: list[str]) -> str:
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def v7_parts() -> list[str]:
+    return [RULES] + [
         getattr(configuration, name)
         for name in sorted(vars(configuration))
         if name.isupper() and isinstance(getattr(configuration, name), str)
     ]
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def sentences_digest() -> str:
+    # T324: the sentences of the per-turn blocks code writes, from v8 on.
+    return _digest(
+        [
+            *v7_parts(),
+            PHONE_KNOWN,
+            EARLIER_HEAD,
+            EARLIER_HELD,
+            EARLIER_UNCONFIRMED,
+            EARLIER_MORE,
+        ]
+    )
 
 
 def test_a_changed_sentence_needs_a_new_version_name() -> None:
@@ -287,6 +314,10 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
         "A sentence of the prompt changed: bump PROMPT_VERSION (and record the "
         "cassettes and run the evals), then update SENTENCES_OF."
     )
+
+
+def test_v8_kept_the_rules_and_the_configuration_sentences_of_v7() -> None:
+    assert _digest(v7_parts()) == V7_SENTENCES
 
 
 @pytest.mark.parametrize("calendar", [None, CALENDAR])

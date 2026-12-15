@@ -22,6 +22,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, AuditValue
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.snapshots.document import SnapshotDocument
+from aibos_api.modules.tools.contact_bookings import EarlierBooking
 from aibos_api.modules.tools.validation import clean_text
 
 MAX_NAME_CHARS = 100
@@ -296,6 +297,13 @@ class ToolContext:
     # T315: where the chat is (`playground`, `simulation`, `whatsapp`), for the few
     # results that say something only some channels need.
     channel: str | None = None
+    # T324 (ADR-037 decision 5): the bookings of the chat's contact made in its other
+    # chats, as the calendar was read right before this call, and the text of every
+    # reply of hers in this chat before this turn (text parts only). `create_booking` is
+    # refused while one of those bookings is named by none of them. Empty for a chat
+    # with no contact.
+    earlier_bookings: tuple[EarlierBooking, ...] = ()
+    replies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

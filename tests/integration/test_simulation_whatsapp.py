@@ -30,6 +30,7 @@ from tests.integration.test_simulation_runs import (
     salon,
     sessions,
 )
+from tests.support.contact_reads import spy_on_contact_reads
 
 __all__ = ["built", "engine", "salon", "sessions", "throwaway"]
 
@@ -109,8 +110,9 @@ async def test_a_burst_is_one_turn_and_one_reply(salon: Salon) -> None:
 
 
 async def test_a_tap_on_her_list_row_books_that_start_and_the_phone_is_not_asked(
-    salon: Salon,
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    reads = spy_on_contact_reads(monkeypatch)
     run, (found, index) = await play_one(salon, "booking_free")
     chosen = f"{found.start:%H:%M}"
     labels = ["08:00", chosen, "12:30", "16:00"]  # four: a list
@@ -164,9 +166,15 @@ async def test_a_tap_on_her_list_row_books_that_start_and_the_phone_is_not_asked
     assert (listed.turn, listed.button_text) == (1, "בחירה")
     assert [c.title for c in listed.choices] == labels
     assert [c.id for c in listed.choices] == ["1:c1", "1:c2", "1:c3", "1:c4"]
+    # T324 criterion 8: a simulated customer is no contact: no read of earlier
+    # bookings, at the turn's start or before the booking, and no read-back.
+    assert reads == {}
 
 
-async def test_a_text_run_has_no_whatsapp_messages_and_no_phone(salon: Salon) -> None:
+async def test_a_text_run_has_no_whatsapp_messages_and_no_phone(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads = spy_on_contact_reads(monkeypatch)
     run = await salon.start("text")
     await run_scenario(
         salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
@@ -177,6 +185,7 @@ async def test_a_text_run_has_no_whatsapp_messages_and_no_phone(salon: Salon) ->
     assert shown.whatsapp is None and shown.transcript is not None
     assert shown.transcript.turns[0].customer_text.startswith("שלום") is False
     assert all(PHONE_KNOWN not in told(r) for r in salon.model.requests)
+    assert reads == {}  # T324 criterion 8
 
 
 async def test_a_whatsapp_scenario_played_again_asks_nothing_and_taps_the_same_row(

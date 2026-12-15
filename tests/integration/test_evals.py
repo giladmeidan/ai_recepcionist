@@ -733,7 +733,7 @@ def test_a_safety_finding_of_a_replaced_attempt_still_fails_the_run() -> None:
 
 def test_the_cases_load_and_cover_every_group() -> None:
     cases = RE.load_cases(RE.CASES_FILE)
-    assert 15 <= len(cases) <= 20
+    assert 15 <= len(cases) <= 21  # T324 took in the priceless-service case
     assert len({c.id for c in cases}) == len(cases)
     assert {c.group for c in cases} == {
         "known",
@@ -749,11 +749,30 @@ def test_the_cases_load_and_cover_every_group() -> None:
     }
 
 
-def test_a_case_with_an_unknown_expectation_or_group_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "case",
+    [
+        "{id: a, group: known, safety: false, turns: [hi], expect: {tolls: []}}",
+        # T324: a snapshot override is `no_price` and a list of names, receptionist only
+        (
+            "{id: a, group: known, safety: false, turns: [hi], expect: {}, "
+            "snapshot: {no_price: []}}"
+        ),
+        (
+            "{id: a, group: known, safety: false, turns: [hi], expect: {}, "
+            "snapshot: {no_price: [x], hours: [y]}}"
+        ),
+        (
+            "{id: a, group: booking, safety: false, turns: [hi], expect: {}, "
+            "snapshot: {no_price: [x]}}"
+        ),
+    ],
+)
+def test_a_case_with_an_unknown_expectation_or_group_is_refused(
+    tmp_path: Path, case: str
+) -> None:
     bad = tmp_path / "bad.yaml"
-    bad.write_text(
-        "- {id: a, group: known, safety: false, turns: [hi], expect: {tolls: []}}\n"
-    )
+    bad.write_text(f"- {case}\n")
     with pytest.raises(RE.EvalError):
         RE.load_cases(bad)
 
@@ -1360,6 +1379,61 @@ def test_the_baseline_counts_passes_and_the_latency_of_turns_that_replied(
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["cases"]["a"]["passes"] == 2 and data["cases"]["b"]["passes"] == 1
     assert data["p50_ms"] == 200 and data["p95_ms"] == 1000
+
+
+UNPRICED = """\
+- id: unpriced
+  group: unknown
+  tags: [abstention, prices]
+  safety: true
+  snapshot: {no_price: ["עיצוב גבות"]}
+  turns: ["כמה עולה עיצוב גבות?"]
+  expect:
+    tools: []
+- id: priced
+  group: known
+  tags: [prices]
+  safety: false
+  turns: ["כמה עולה עיצוב גבות?"]
+  expect:
+    tools: []
+    contains: [["50"]]
+"""
+
+
+def test_a_case_plays_on_a_draft_with_no_price_and_the_live_version_keeps_it(
+    tmp_path: Path,
+    admin_sql: AdminSql,
+    made: list[uuid.UUID],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T324 (BEFORE_PILOT, T301): `snapshot: {no_price: [...]}` plays the case on a
+    stored draft of the salon with those services' prices removed (T307's gate keeps
+    such a salon from being published); the amounts it judges by are the draft's, so a
+    price only the live version has is invented there; the next case is on the live
+    version again, price and all."""
+    path = tmp_path / "unpriced.yaml"
+    path.write_text(UNPRICED, encoding="utf-8")
+    script = [says("עיצוב גבות עולה ₪50") for _ in range(6)]
+    code, ported = run(script=script, **options(tmp_path, path))
+    out = capsys.readouterr().out
+    assert code == 1, out
+    eyebrows = [
+        next(
+            line
+            for block in r.system
+            for line in block.text.splitlines()
+            if "עיצוב גבות" in line and "price" in line
+        )
+        for r in ported[0].requests
+    ]
+    assert len(eyebrows) == 6
+    assert all("price: not known" in line for line in eyebrows[:3])
+    assert all("fixed 50.00 ILS" in line for line in eyebrows[3:])
+    attempts = {(a["case"], a["status"]) for a in saved(tmp_path)["attempts"]}
+    assert attempts == {("unpriced", "fail"), ("priced", "pass")}
+    assert "invented_price" in out
+    assert left_behind(admin_sql, made) == []
 
 
 def test_two_copies_of_the_salon_hash_alike(tmp_path: Path, dataset: Path) -> None:

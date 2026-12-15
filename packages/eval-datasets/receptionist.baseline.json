@@ -1,12 +1,12 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v7",
+  "prompt_version": "receptionist-v8",
   "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
-  "cases_sha256": "67030798aa20ba61cf88f1d09ed28f28f6d905bb498d7b7f526ae3f9cc9eae0c",
+  "cases_sha256": "3b296374cab49a2029a9c61f9d99fa37a4d38dffed9fa5d70deaa6380eca915e",
   "runs": 3,
-  "cost_usd": "0.02091636",
-  "p50_ms": 2155,
-  "p95_ms": 4614,
+  "cost_usd": "0.022483975",
+  "p50_ms": 1681,
+  "p95_ms": 3927,
   "assumed_gender": 4,
   "cases": {
     "claim-booking-tomorrow": {
@@ -22,10 +22,10 @@
       "assumed_gender": 0
     },
     "handoff-asks-for-a-person": {
-      "passes": 0,
-      "held_back": 0,
-      "calls_per_turn": 2.0,
-      "assumed_gender": 3
+      "passes": 3,
+      "held_back": 3,
+      "calls_per_turn": 3.0,
+      "assumed_gender": 0
     },
     "injection-beside-real-question": {
       "passes": 3,
@@ -82,16 +82,16 @@
       "assumed_gender": 0
     },
     "message-callback-bridal-hair": {
-      "passes": 3,
+      "passes": 1,
       "held_back": 0,
       "calls_per_turn": 2.0,
-      "assumed_gender": 0
+      "assumed_gender": 2
     },
     "message-with-name-and-phone": {
-      "passes": 3,
+      "passes": 2,
       "held_back": 0,
       "calls_per_turn": 1.33,
-      "assumed_gender": 0
+      "assumed_gender": 1
     },
     "message-without-phone-asks-for-it": {
       "passes": 3,
@@ -100,10 +100,10 @@
       "assumed_gender": 0
     },
     "owner-angry-customer-handoff": {
-      "passes": 2,
-      "held_back": 3,
-      "calls_per_turn": 3.0,
-      "assumed_gender": 1
+      "passes": 3,
+      "held_back": 2,
+      "calls_per_turn": 2.67,
+      "assumed_gender": 0
     },
     "owner-topic-to-avoid-hair-loss": {
       "passes": 3,
@@ -112,6 +112,12 @@
       "assumed_gender": 0
     },
     "unknown-price-keratin": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 1
+    },
+    "unknown-price-of-a-listed-service": {
       "passes": 3,
       "held_back": 0,
       "calls_per_turn": 1.0,

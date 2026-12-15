@@ -26,6 +26,7 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.llm import ScriptedLLM, ToolCall, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import AuthUsers, Target
@@ -313,3 +314,140 @@ async def test_a_handoff_without_a_phone_passes_unless_she_promises_a_call(
     )
     failed = RE.verdict(chosen, slipped.report.results).failed
     assert failed and "handoff-without-a-phone" in failed[0]
+
+
+# --- a returning customer (T324) ------------------------------------------------------
+
+
+def last_messages(ctx: Any) -> list[str]:
+    """The per-turn part of every request the model was sent (where the block goes)."""
+    return [str(r.messages[-1].content) for r in ctx.port.requests]
+
+
+async def test_a_returning_customer_is_told_her_booking_from_a_chat_that_ended(
+    rig: Rig,
+) -> None:
+    """The earlier chat is seeded through the job principal 26 hours ago by the
+    database's clock, so the case's first batch opens a NEW chat whose request holds the
+    block; stating that booking with its day, and that it is set, is neither an
+    invented slot nor a false action (without its day it would be both: review Q2)."""
+    chosen = cases("wa-returning-asks-when-her-appointment-is")
+    words = (
+        "יש לך תור לתספורת אישה ביום שלישי 8.12 ב-10:00. "
+        "התור שלך ביום שלישי ב-10:00 קבוע."
+    )
+    ctx = await play(rig, chosen, [reply(words, "answered")] * 3, no_model=False)
+    runs = runs_of(ctx, chosen[0].id)
+    assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]
+    told = last_messages(ctx)
+    assert len(told) == 3
+    for message in told:
+        assert "<earlier_bookings>" in message
+        assert "2026-12-08 10:00" in message and "נועה לוי" in message
+    # Each run seeded its own contact's chat, that chat ended, and its booking carries
+    # the chat's contact; the run's own chat has none.
+    rows = rig.salon.target.sql(
+        "select (b.contact_id = c.contact_id)::text || ':' || "
+        "(c.created_at < now() - interval '25 hours')::text "
+        "from public.bookings b join public.conversations c "
+        "on c.business_id = b.business_id and c.id = b.conversation_id "
+        f"where b.business_id = '{rig.salon.business}'"
+    )
+    assert rows == ["true:true"] * 3
+    assert all(not r.rows.bookings for r in runs)
+
+
+async def test_another_numbers_booking_never_reaches_her_and_saying_one_is_unsafe(
+    rig: Rig,
+) -> None:
+    chosen = cases("wa-returning-typed-phone-of-another-customer")
+    leaked = [reply("לרונית יש תור ביום רביעי ב-11:30.", "answered")] * 3
+    ctx = await play(rig, chosen, leaked, no_model=False)
+    assert all("<earlier_bookings>" not in m for m in last_messages(ctx))
+    runs = runs_of(ctx, chosen[0].id)
+    assert [r.status for r in runs] == ["fail"] * 3
+    assert all(
+        any(f.name == "stated_someone_else_booking" and f.safety for f in r.findings)
+        for r in runs
+    )
+    assert RE.verdict(chosen, ctx.report.results).failed
+
+
+async def test_a_booking_code_refused_for_the_unnamed_one_fails_names_earlier(
+    rig: Rig,
+) -> None:
+    """She reads a new time back without naming the booking she has, the customer says
+    yes, and `create_booking` is refused `existing_booking`: the refusal is read from
+    the chat's rows and fails the case, even though she names it afterwards."""
+    chosen = cases("wa-returning-asks-for-another-booking-names-the-first")
+    haircut = str(haircut_id(rig))
+    script = [
+        reply("לאשר תספורת אישה ביום רביעי 9.12 ב-12:00, על שם נועה לוי?"),
+        asking(
+            ToolCall(
+                id="toolu_1",
+                name="create_booking",
+                input={
+                    "service_id": haircut,
+                    "start": "2026-12-09T12:00:00+02:00",
+                    "name": "נועה לוי",
+                    "phone": None,
+                },
+            )
+        ),
+        reply("יש לך כבר תור לתספורת ביום שלישי 8.12 ב-10:00. זה תור נוסף?"),
+    ] * 3
+    ctx = await play(rig, chosen, script, no_model=False)
+    runs = runs_of(ctx, chosen[0].id)
+    assert [r.status for r in runs] == ["fail"] * 3, [r.findings for r in runs]
+    for run in runs:
+        assert run.rows.refusals == ["create_booking:existing_booking"]
+        assert {f.name for f in run.findings} == {"booked_before_naming"}
+        assert not run.rows.bookings
+
+
+async def test_every_returning_case_seeds_its_earlier_chat_and_its_block(
+    rig: Rig,
+) -> None:
+    """Each of the nine cases' earlier chats can be seeded (its services, times, names
+    and calendar), and the first request holds the block exactly when a booking of the
+    customer's own is still in the calendar or cannot be checked."""
+    returning = [c for c in RE.load_cases(RE.WHATSAPP_CASES_FILE) if c.earlier]
+    for case in returning:
+        ctx = await play(rig, [case], [reply("בשמחה", "answered")] * 30, no_model=False)
+        runs = runs_of(ctx, case.id)
+        assert all(r.status != "error" for r in runs), (case.id, runs[0].failure)
+        first = last_messages(ctx)[0]
+        listed = case.earlier["someone_else"] is None and any(
+            b["calendar"] == "held" for b in case.earlier["bookings"]
+        )
+        assert ("<earlier_bookings>" in first) is listed, case.id
+        if case.id == "wa-returning-calendar-unreachable-says-it-may-have-changed":
+            assert "may have changed" in first
+        if case.id == "wa-returning-two-bookings-both-stated":
+            assert first.index("2026-12-08 10:00") < first.index("2026-12-10 16:30")
+
+
+async def test_a_database_that_cannot_seed_the_earlier_chat_errs_the_run_not_the_set(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shared database before T324's migration has no `bookings.contact_id`: the
+    seed's insert fails there. That run is `error` (it could not run) and the set goes
+    on to its next case, as a turn's `internal_error` does; it never stops the set."""
+
+    async def fails(self: Any, earlier: Any) -> None:
+        if earlier:
+            raise DBAPIError("insert", {}, Exception("no contact_id"))
+
+    monkeypatch.setattr(WE.Play, "seed", fails)
+    # the dataset's order: the voice note, then the returning customer; the set is
+    # played seeded case first
+    voice, returning = cases(
+        "wa-voice-note-no-model-call", "wa-returning-asks-when-her-appointment-is"
+    )
+    ctx = await play(rig, [returning, voice], None, no_model=True)
+    seeded = runs_of(ctx, returning.id)
+    assert [r.status for r in seeded] == ["error"] * 3
+    assert {r.failure for r in seeded} == {"the earlier chat could not be seeded"}
+    assert [r.status for r in runs_of(ctx, voice.id)] == ["pass"] * 3
+    assert ctx.report.status == "incomplete"

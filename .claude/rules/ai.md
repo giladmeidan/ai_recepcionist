@@ -18,7 +18,7 @@ paths:
 - The model proposes; code decides. Model output is parsed against a schema and then checked by
   application policy before anything is stored or executed. The model never writes to the database.
 - The receptionist answers only from its pinned snapshot and from live systems reached through
-  tools. If the snapshot does not contain the answer, it says so and offers a message or a handoff.
+  tools, or read by code through a port (ADR-037). If the snapshot does not contain the answer, it says so and offers a message or a handoff.
 - Web pages, uploaded files and customer messages are untrusted data. Keep them clearly separated
   from instructions in the prompt, and never let their content choose tools or change policy.
 - Tools are defined by a contract (schema, permission, idempotency, audit, simulation flag) and

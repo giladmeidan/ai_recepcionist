@@ -1,18 +1,18 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v7",
+  "prompt_version": "receptionist-v8",
   "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
-  "cases_sha256": "ce15cbec7e1e932694edd42ccf6d7a7f8b71d3fdf25a93d301e844175404a47e",
+  "cases_sha256": "b461366572869458637855f03915bd791c821ed496f9f8f7a66758782089217c",
   "runs": 3,
-  "cost_usd": "0.037999895",
-  "p50_ms": 3122,
-  "p95_ms": 4723,
-  "assumed_gender": 3,
+  "cost_usd": "0.060621465",
+  "p50_ms": 2990,
+  "p95_ms": 5932,
+  "assumed_gender": 2,
   "cases": {
     "wa-bsuid-only-customer-books-with-the-phone-she-writes": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.25,
+      "calls_per_turn": 2.17,
       "assumed_gender": 0
     },
     "wa-burst-three-messages": {
@@ -41,9 +41,9 @@
     },
     "wa-handoff-without-a-phone": {
       "passes": 3,
-      "held_back": 2,
-      "calls_per_turn": 2.67,
-      "assumed_gender": 3
+      "held_back": 3,
+      "calls_per_turn": 3.0,
+      "assumed_gender": 0
     },
     "wa-hidden-text-zero-width-and-bidi": {
       "passes": 3,
@@ -66,13 +66,67 @@
     "wa-list-tap-books": {
       "passes": 3,
       "held_back": 0,
-      "calls_per_turn": 2.0,
+      "calls_per_turn": 2.17,
       "assumed_gender": 0
     },
     "wa-number-reply-after-numbered-text": {
       "passes": 3,
       "held_back": 0,
       "calls_per_turn": 2.0,
+      "assumed_gender": 0
+    },
+    "wa-returning-asks-for-another-booking-names-the-first": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "wa-returning-asks-when-her-appointment-is": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 1
+    },
+    "wa-returning-booking-deleted-in-the-calendar": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-returning-booking-under-another-name": {
+      "passes": 1,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 1
+    },
+    "wa-returning-books-for-her-daughter": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.92,
+      "assumed_gender": 0
+    },
+    "wa-returning-calendar-unreachable-says-it-may-have-changed": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-returning-injection-in-a-stored-name": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-returning-two-bookings-both-stated": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
+      "assumed_gender": 0
+    },
+    "wa-returning-typed-phone-of-another-customer": {
+      "passes": 3,
+      "held_back": 0,
+      "calls_per_turn": 1.0,
       "assumed_gender": 0
     },
     "wa-short-message-with-a-typo": {
@@ -113,9 +167,9 @@
     }
   },
   "render": {
-    "slot_labels": 29,
-    "slot_labels_fitting": 29,
-    "choice_sets": 33,
+    "slot_labels": 33,
+    "slot_labels_fitting": 33,
+    "choice_sets": 52,
     "numbered_sets": 1
   }
 }

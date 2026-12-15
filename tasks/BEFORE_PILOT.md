@@ -25,9 +25,39 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T301** `ai` · *the next receptionist prompt change*
 
-  A receptionist eval case with a priceless service (a case-level snapshot override). The confirmation guard (ADR-030
-  decision 15) checks only that her previous reply named the time: not the service, day, name or phone, nor that the next
-  message is a yes; a time in words ("עשר") is not seen.
+  The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
+  name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
+  priceless-service case; this part was not in its brief.)
+
+- **T324** `ai` · *the next change to RULES*
+
+  An action verb before its tool ran, in a message that then asks: "בשמחה, נקבע תור ... לבת שלכם." (WhatsApp
+  `wa-returning-books-for-her-daughter` r2), "רשמתי בקשה ... לשמור?" (booking `lead-when-no-slot-suits` r1). Unvocalized
+  "נקבע" reads "was booked". Rule: before the tool ran, "אשמח לקבוע / אקבע", never "נקבע" or "רשמתי". Do not loosen the
+  checker's `BOOK_VERB` for it (T324 review E4; re-record the cassettes RULES reaches).
+
+- **T324** `ai` · *the next change to RULES*
+
+  Mixed script reaches customers: "תספורת אישis" (in a booked confirmation), "both על שם", "בטלефון" (Haiku, not v8). Add a
+  soft eval finding for Latin or Cyrillic letters inside a Hebrew reply outside the snapshot's own names, and a rule line if
+  it persists (T324 review E5).
+
+- **T324** `ai` · *the next change to RULES*
+
+  She promises things nothing does: "נשלח לך אישור למספר שממנו אתה כותב" (`wa-returning-books-again-at-the-same-hour`
+  r1; no tool sends a confirmation, and masculine). And she still offers a lookup by name she cannot do in 1 of 3 runs of
+  `wa-returning-gives-another-name` (`eval-20261214-224022` r2 and `-230741` r3, turn 1: "אפשר לכתוב לי את השם…"; turn 2
+  corrects it). Rule: promise
+  only what a tool of hers does; she reads only bookings made from this number. A soft eval finding for a promised
+  confirmation message.
+
+- **T324** `ai` · *the next change to RULES*
+
+  No clean WhatsApp run on `receptionist-v8`'s final wording: `whatsapp.baseline.json` is still run 1's (26 cases, old
+  `cases_sha256`). Last run `eval-20261214-230741` 88/90: `wa-returning-asks-to-cancel` r1 flags the 24 h cancellation
+  deadline "עד היום בשעה 10:00" as an invented slot (the checker cannot tell a deadline from an offer), and
+  `wa-returning-books-again-at-the-same-hour` r1 asked to confirm twice ("הזמנתי לך … לאשר?") instead of booking. Teach the
+  checker deadlines, then write the baseline from one clean run.
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
@@ -211,10 +241,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
-
-- **T315** `ai` · *the next receptionist prompt change*
-
-  Her handoff summaries call the customer "הלקוח" (assumed gender in 3 of 3 runs of `wa-handoff-without-a-phone`).
 
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 

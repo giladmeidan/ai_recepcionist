@@ -231,6 +231,18 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
     return message_of(rows, turn) is not None and ending_of(rows, turn) is None
 
 
+# An `action` event whose payload has one of these keys is a record code keeps with the
+# chat, not an action: `read` is what `check_availability` found (T301), `bookings_read`
+# what the calendar said of the contact's earlier bookings (T324, `earlier.py`). Neither
+# backs a claim; the second is never shown to the model or a page.
+BOOKINGS_READ = "bookings_read"
+_RECORD_KEYS = ("read", BOOKINGS_READ)
+
+
+def _is_record(payload: Mapping[str, Any]) -> bool:
+    return any(key in payload for key in _RECORD_KEYS)
+
+
 def turn_views(
     rows: list[EventRow], stale_seconds: float = STALE_TURN_SECONDS
 ) -> list[TurnView]:
@@ -271,7 +283,7 @@ def turn_views(
                 actions=[
                     ActionRecord.model_validate(r.payload)
                     for r in mine
-                    if r.kind == "action" and "read" not in r.payload
+                    if r.kind == "action" and not _is_record(r.payload)
                 ],
                 reads=[
                     AvailabilityRead.model_validate(r.payload["read"])
@@ -312,8 +324,8 @@ async def _conversation_row(
     row = (
         await session.execute(
             text(
-                "select snapshot_id, channel, created_at from public.conversations "
-                "where business_id = :b and id = :c"
+                "select snapshot_id, channel, created_at, contact_id "
+                "from public.conversations where business_id = :b and id = :c"
             ),
             {"b": business_id, "c": conversation_id},
         )
@@ -362,6 +374,10 @@ class BegunTurn:
     contact_phone: str | None
     contact_name: str | None
     stored: TurnView | None = None
+    # T324: the contact the CONVERSATION's own row names (a WhatsApp chat's), read in
+    # the claim's transaction; never the channel's `Inbound`. None for the playground
+    # and a simulation. The core reads the contact's earlier bookings by it (ADR-037).
+    contact_id: uuid.UUID | None = None
 
 
 def _claim_payload(inbound: Inbound) -> dict[str, Any]:
@@ -443,6 +459,7 @@ async def _claim(
             contact_phone=None if contact is None else contact.phone,
             contact_name=None if contact is None else contact.name,
             stored=stored,
+            contact_id=row.contact_id,
         )
 
     async def close_if_stale(turn: int) -> list[EventRow]:
@@ -781,4 +798,5 @@ async def write_closed_turn(
         text=inbound.text,
         contact_phone=None if contact is None else contact.phone,
         contact_name=None if contact is None else contact.name,
+        contact_id=row.contact_id,
     )

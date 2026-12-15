@@ -31,6 +31,7 @@ user matrix does.
 import re
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import psycopg
@@ -39,18 +40,20 @@ from aibos_api.core.db import SessionFactory, create_engine
 from aibos_api.core.jobs.business import apply_job_business, business_scope
 from aibos_api.core.settings import load_settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.tools import contact_bookings
 from pydantic import SecretStr
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
 from tests.support.booking_sql import booking_sql
-from tests.support.migration_window import t207_applied
+from tests.support.migration_window import T324_ABSENT, t207_applied, t324_applied
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
 pytestmark = pytest.mark.anyio
 
 SqlAndParams = tuple[str, dict[str, Any]]
 DECLARED_ABSENT = "declared absent in the registry"  # the marker conftest.py allows
+FOREIGN_KEY = "23503"
 TABLES = (
     "public.businesses",
     "public.business_members",
@@ -980,7 +983,11 @@ CHAT_INSERTS: dict[str, str] = {
         "insert into public.handoffs (business_id, conversation_id, reason, summary) "
         "values (%(business)s, %(business)s, 'asked_for_person', 'wants a person')"
     ),
-    "public.bookings": booking_sql("%(business)s::uuid", "%(business)s::uuid"),
+    # T324: the seeded chat's own contact (ADR-037); ignored where the column is not
+    # on the database yet (`real`, until the merge window).
+    "public.bookings": booking_sql(
+        "%(business)s::uuid", "%(business)s::uuid", contact="%(business)s::uuid"
+    ),
     "public.leads": (
         "insert into public.leads (business_id, conversation_id, customer_name, "
         "phone, note) values (%(business)s, %(business)s, 'Dana', '+972501234567', "
@@ -1113,6 +1120,113 @@ def test_the_job_roles_chat_writes_stay_inside_its_business(
         "and a.attnum = d.adnum where d.adrelid = 'public.conversations'::regclass "
         "and a.attname = 'started_by'"
     ) == ["t"]
+
+
+# --- T324: a booking's contact is its chat's own (ADR-037 decision 1) ---------------
+
+
+def test_a_job_of_a_books_only_for_its_chats_own_contact(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """Criterion 1, attacked from A's job transaction (where `create_booking` runs for a
+    WhatsApp chat): a booking in A's chat naming B's contact, another contact of A or a
+    contact nobody has is refused by the foreign keys, though the row is A's and passes
+    A's policy; the chat's own contact is taken. Nothing of B moves."""
+    if not channels_applied(target) or not t324_applied(target.database):
+        pytest.skip(f"{T324_ABSENT} on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_chat(target, a, user_a.id)
+    seed_chat(target, b, user_b.id)
+    (sibling,) = target.sql(
+        f"insert into public.contacts (business_id) values ('{a}') returning id"
+    )
+    target.sql(booking_sql(f"'{b}'::uuid", f"'{b}'::uuid", contact=f"'{b}'::uuid"))
+    of_b = f"select md5(t::text) from public.bookings t where business_id = '{b}'"
+    before = target.sql(of_b)
+    assert len(before) == 1
+
+    def book(contact: str) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(
+            connection,
+            job_principal,
+            a,
+            booking_sql("%(a)s::uuid", "%(a)s::uuid", contact=contact)
+            + " returning contact_id",
+            {"a": a, "b": b, "sibling": sibling},
+        )
+
+    with login_connection(target.database, job_principal) as connection:
+        assert book("%(a)s::uuid") == ([(a,)], None)
+        for contact in ("%(b)s::uuid", "%(sibling)s::uuid", "gen_random_uuid()"):
+            assert book(contact) == ([], FOREIGN_KEY), contact
+    assert target.sql(of_b) == before
+
+
+def test_a_job_of_a_reads_only_its_chats_own_contacts_earlier_bookings(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """Criterion 6 (ADR-037 decision 2), attacked from A's job transaction, where the
+    turn reads: the statement the core runs (`UPCOMING_SQL`) finds A's contact's booking
+    from its other chat, and nothing with B's contact, B's chat, or another contact of
+    A that is not the chat's own; it writes nothing, and nothing of B moves."""
+    if not channels_applied(target) or not t324_applied(target.database):
+        pytest.skip(f"{T324_ABSENT} on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_chat(target, a, user_a.id)
+    seed_chat(target, b, user_b.id)
+
+    def earlier_chat(business: uuid.UUID, contact: str) -> str:
+        """Another WhatsApp chat of `contact`, with one booking of it in that chat."""
+        (chat,) = target.sql(
+            "insert into public.conversations (business_id, snapshot_id, channel, "
+            f"contact_id) values ('{business}', '{business}', 'whatsapp', "
+            f"'{contact}') returning id"
+        )
+        target.sql(
+            booking_sql(
+                f"'{business}'::uuid", f"'{chat}'::uuid", contact=f"'{contact}'"
+            )
+        )
+        return chat
+
+    (sibling,) = target.sql(
+        f"insert into public.contacts (business_id) values ('{a}') returning id"
+    )
+    earlier_chat(a, str(a))
+    earlier_chat(a, sibling)
+    earlier_chat(b, str(b))
+    of_b = f"select md5(t::text) from public.bookings t where business_id = '{b}'"
+    before = target.sql(of_b)
+
+    def read(
+        conversation: Any, contact: Any
+    ) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(
+            connection,
+            job_principal,
+            a,
+            contact_bookings.UPCOMING_SQL,
+            {
+                "business": a,
+                "conversation": conversation,
+                "contact": contact,
+                "now": datetime(2027, 1, 1, tzinfo=UTC),
+                "limit": 6,
+            },
+        )
+
+    with login_connection(target.database, job_principal) as connection:
+        found, refused = read(a, a)  # the chat's own contact: its other chat's booking
+        assert refused is None and [r[4] for r in found] == ["Dana"]
+        for conversation, contact in ((a, b), (b, b), (a, sibling)):
+            assert read(conversation, contact) == ([], None), (conversation, contact)
+    assert target.sql(of_b) == before
+    # The read moved nothing of A's either: its two bookings, as seeded.
+    assert target.sql(
+        f"select count(*) from public.bookings where business_id = '{a}'"
+    ) == ["2"]
 
 
 # --- T303: the job role and the calendar connection (owner, 2026-12-11, question 4) ---

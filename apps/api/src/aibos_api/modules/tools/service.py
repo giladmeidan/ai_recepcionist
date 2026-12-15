@@ -28,6 +28,7 @@ and `invocation` for the refusal rows.
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
@@ -118,6 +119,15 @@ HINTS: Mapping[str, str] = {
         "their phone, ask for a yes with a yes and a no as the choices, and call it "
         "only after their next message says yes."
     ),
+    # T324 (ADR-037 decision 5).
+    "existing_booking": (
+        "Nothing was booked: this customer already has the booking listed here, made "
+        "in an earlier chat, and you have not named it in this chat. Do not call "
+        "create_booking again in this message. Name that booking (its service, day "
+        "and time as digits) and ask whether this is an additional booking, for "
+        "example for someone else; read the new booking back too, and call it only "
+        "after their next message says yes."
+    ),
     "calendar_unavailable": (
         "The calendar did not answer, so nothing is known to be booked. Do not say it "
         "is booked: say plainly that you could not book it now and offer to take a "
@@ -149,10 +159,48 @@ def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checke
     )
 
 
+# T324 step 4 (BEFORE_PILOT, T315 `ai`): rule 5 and the summary's description ask for a
+# noun phrase with no customer as its subject, yet Haiku opened 3 of 3 summaries with
+# "הלקוח ביקש". Code decides what the team reads: a summary that OPENS with the customer
+# (any gendered or slash form) and a verb of asking or complaining is stored as the noun
+# phrase: "בקשה ל..."/"בקשה ש..." and "תלונה על..."/"תלונה ש..." when such a clause
+# follows the verb, otherwise the noun, a colon and the rest ("בקשה: תור לפן", a leading
+# object marker "את" dropped; T324 review R3). The model's own call is unchanged, so no
+# recorded request is. LIMIT: only that opening, and only the verbs below ("הלקוח שאל"
+# is kept); a noun that starts with ל or ש is read as a clause ("בקשה שינוי"); the
+# customer elsewhere in the text is kept.
+_SUBJECT = r"ה?לקוח(?:ה|/ה)?"
+_ASKS = r"ביקש(?:ה|/ה)?|מבקש(?:ת|/ת)?|רוצה|רצה|רצתה"
+_COMPLAINS = r"מתלונ(?:ן/ת|ן|נת)|התלונ(?:ן/ה|ן|נה)"  # final ן, but נ before a suffix
+_OPENING = re.compile(
+    rf"^\s*{_SUBJECT}\s+(?:(?P<asks>{_ASKS})|(?P<complains>{_COMPLAINS}))\s+(?P<rest>\S.*)$",
+    re.DOTALL,
+)
+
+_ASK_CLAUSE = re.compile(r"[לש]")
+_COMPLAINT_CLAUSE = re.compile(r"על\s|ש")
+_OBJECT_MARKER = re.compile(r"^את\s+")
+
+
+def neutral_summary(summary: str) -> str:
+    """The summary as the team should read it: see `_OPENING`."""
+    found = _OPENING.match(summary)
+    if found is None:
+        return summary
+    rest = found.group("rest")
+    if found.group("asks"):
+        noun, joins = "בקשה", _ASK_CLAUSE.match(rest)
+    else:
+        noun, joins = "תלונה", _COMPLAINT_CLAUSE.match(rest)
+    if joins:
+        return f"{noun} {rest}"
+    return f"{noun}: {_OBJECT_MARKER.sub('', rest, count=1)}"
+
+
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
     return Checked(
         key="handoff_to_human",
-        values={"reason": given.reason, "summary": given.summary},
+        values={"reason": given.reason, "summary": neutral_summary(given.summary)},
         audit={"reason": given.reason},
     )
 

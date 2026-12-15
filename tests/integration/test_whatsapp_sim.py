@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import time
+import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import (
     CHANNEL_JOBS,
     SimulatorMessaging,
@@ -37,11 +39,18 @@ from aibos_api.modules.channels.turn import run_whatsapp_turn
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import scripted_reply
 from aibos_api.modules.receptionist import whatsapp_texts as texts
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.integration.test_booking_tools import publish
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_whatsapp_returning_customer import (
+    ask,
+    book_in_chat_a,
+    told,
+)
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     USER_ID,
     Chat,
@@ -310,3 +319,101 @@ async def test_the_demo_salons_connection_is_made_once_by_an_owner_on_their_own_
         "select count(*) from public.channel_connections "
         f"where business_id = '{theirs}'"
     ) == ["0"]
+
+
+# --- /newchat (T324, D6) --------------------------------------------------------------
+
+
+def _chat_of(target: Target, business: uuid.UUID, user_id: str) -> None:
+    """A WhatsApp contact `user_id` of `business` with one chat on its live version."""
+    (contact,) = target.sql(
+        f"insert into public.contacts (business_id) values ('{business}') returning id"
+    )
+    target.sql(
+        "insert into public.contact_identities (business_id, channel, "
+        f"provider_user_id, contact_id) values ('{business}', 'whatsapp', "
+        f"'{user_id}', '{contact}'); "
+        "insert into public.conversations (business_id, snapshot_id, channel, "
+        f"contact_id) select business_id, snapshot_id, 'whatsapp', '{contact}' "
+        f"from public.active_snapshots where business_id = '{business}'"
+    )
+
+
+async def test_newchat_ages_only_her_newest_chat_and_her_next_turn_opens_a_new_one(
+    chat: Chat, throwaway: Target
+) -> None:
+    """`/newchat`'s own SQL, through the window's own psql runner, on the throwaway
+    database: this customer's newest chat and its events move 25 hours back; another
+    customer's chat, the same WhatsApp id's chat in another business and every booking
+    stay as they were. Her next message then opens a new chat, which is told the
+    booking she made in the first."""
+    await book_in_chat_a(chat)
+    _chat_of(throwaway, chat.business, "IL.2222")
+    (other_business,) = seed(throwaway, Seed(chat.user, "B"))
+    publish(throwaway, other_business, chat.user)
+    _chat_of(throwaway, other_business, USER_ID)
+    hers = (
+        f"select id from public.conversations where contact_id = '{chat.contact}' "
+        "order by created_at"
+    )
+    (first,) = chat.table(hers)
+    chats_before = dict(
+        r.split("|")
+        for r in throwaway.sql(
+            "select id || '|' || extract(epoch from created_at) "
+            "from public.conversations"
+        )
+    )
+    events_sql = (
+        "select seq || '|' || extract(epoch from created_at) "
+        "from public.conversation_events order by seq"
+    )
+    events_before = dict(r.split("|") for r in throwaway.sql(events_sql))
+    bookings_sql = (
+        "select id || '|' || starts_at || '|' || created_at || '|' || contact_id "
+        "from public.bookings order by id"
+    )
+    bookings_before = throwaway.sql(bookings_sql)
+
+    local = Settings(
+        app_env="local",
+        database_url=SecretStr("postgresql://u:pw@127.0.0.1:1/db"),
+        supabase_url="http://127.0.0.1:54321",
+    )
+    ager = sim.ChatAger(
+        local,
+        str(chat.business),
+        USER_ID,
+        run_sql=lambda sql, v: sim.local_psql(sql, v, database=throwaway.database),
+        docker_check=lambda: None,
+    )
+    assert ager() == 1
+
+    chats_after = dict(
+        r.split("|")
+        for r in throwaway.sql(
+            "select id || '|' || extract(epoch from created_at) "
+            "from public.conversations"
+        )
+    )
+    for chat_id, before in chats_before.items():
+        moved = float(before) - float(chats_after[chat_id])
+        assert moved == (25 * 3600 if chat_id == first else 0), chat_id
+    events_after = dict(r.split("|") for r in throwaway.sql(events_sql))
+    in_first = set(
+        throwaway.sql(
+            "select seq from public.conversation_events "
+            f"where conversation_id = '{first}'"
+        )
+    )
+    assert in_first and set(events_after) == set(events_before)
+    for seq, before in events_before.items():
+        moved = float(before) - float(events_after[seq])
+        assert moved == (25 * 3600 if seq in in_first else 0), seq
+    assert throwaway.sql(bookings_sql) == bookings_before
+
+    # Her next message, on the next day's clock: a new chat, told of the booking.
+    chat.now += timedelta(days=1)
+    await ask(chat, "מתי התור שלי?")
+    assert chat.table(hers)[0] == first and len(chat.table(hers)) == 2
+    assert "<earlier_bookings>" in told(chat)

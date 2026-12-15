@@ -838,6 +838,58 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     assert (await world.book(other, start=start)).outcome == "booked"
 
 
+# --- a booking carries its chat's contact (T324 step 1, ADR-037) -------------------
+
+
+async def test_a_booking_carries_its_chats_own_contact_and_no_other(
+    world: World,
+) -> None:
+    """Criterion 1: a WhatsApp chat's booking carries the contact its conversation row
+    names (written in the insert, from that row: nothing in the call names a contact),
+    a playground or a simulation booking none."""
+    (snapshot,) = world.target.sql(
+        "select snapshot_id from public.active_snapshots "
+        f"where business_id = '{world.business}'"
+    )
+    whatsapp: dict[str, uuid.UUID] = {}
+    for _ in range(2):
+        (contact,) = world.target.sql(
+            "insert into public.contacts (business_id) "
+            f"values ('{world.business}') returning id"
+        )
+        (made_chat,) = world.target.sql(
+            "insert into public.conversations (business_id, snapshot_id, channel, "
+            f"contact_id) values ('{world.business}', '{snapshot}', 'whatsapp', "
+            f"'{contact}') returning id"
+        )
+        whatsapp[contact] = uuid.UUID(made_chat)
+    playground = await world.conversation()
+    simulation = await world.conversation(channel="simulation")
+    simulated = world.context(
+        simulation, simulation=True, calendar=FakeCalendar.for_simulation()
+    )
+    chats: list[tuple[uuid.UUID, ToolContext | None]] = [
+        *((chat_id, None) for chat_id in whatsapp.values()),
+        (playground, None),
+        (simulation, simulated),
+    ]
+    for hour, (chat, context) in zip((10, 11, 14, 15), chats, strict=True):
+        made = await world.book(chat, start=at(TUESDAY, hour), context=context)
+        assert made.outcome == "booked", made.content
+    assert world.target.sql(
+        "select c.channel || ':' || coalesce(b.contact_id::text, 'none') || ':' || "
+        "(b.contact_id is not distinct from c.contact_id)::text "
+        "from public.bookings b join public.conversations c "
+        "on c.business_id = b.business_id and c.id = b.conversation_id order by 1"
+    ) == sorted(
+        [
+            "playground:none:true",
+            "simulation:none:true",
+            *(f"whatsapp:{contact}:true" for contact in whatsapp),
+        ]
+    )
+
+
 # --- a simulated customer books only on the simulation's calendar (T306 D8) -------
 
 

@@ -233,3 +233,32 @@ def t315_applied(database: str) -> bool:
     if not applied and t315_required():
         pytest.fail(T315_ABSENT + " (CI or REQUIRE_T315 is set)")
     return applied
+
+
+# --- T324: a booking's contact (`bookings.contact_id`), its keys and its index -------
+
+T324_ABSENT = (
+    "the T324 migration is not applied to this database (a skip is not a pass)"
+)
+
+
+def t324_required() -> bool:
+    """True where an unapplied T324 migration is a failure, not a pass or a skip: CI,
+    and the merge window (`REQUIRE_T324=1`), as T315's gate is."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_T324")
+
+
+def t324_applied(database: str) -> bool:
+    """T324's migration (`bookings.contact_id`, its two foreign keys, the backfill and
+    the index) is on `database`. It applies in one transaction, so one column says it.
+    Tests that use the column skip where it is not applied: `real` until the merge
+    window. Where `t324_required()`, an unapplied database FAILS the test."""
+    applied = psql(
+        database,
+        "select exists (select from pg_attribute where "
+        "attrelid = to_regclass('public.bookings') and attname = 'contact_id' "
+        "and not attisdropped)",
+    ) == ["t"]
+    if not applied and t324_required():
+        pytest.fail(T324_ABSENT + " (CI or REQUIRE_T324 is set)")
+    return applied

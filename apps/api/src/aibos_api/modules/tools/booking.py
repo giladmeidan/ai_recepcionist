@@ -47,9 +47,10 @@ no calendar (`no_calendar`), closed now under `message_only` (`outside_hours`), 
 service not in the pinned version (`unknown_service`) or with no duration
 (`service_not_bookable`), a date too far or a bad range, a start that is not a slot
 (`not_a_slot`) or no longer free (`slot_taken`), a phone the customer never wrote, a
-time her previous reply did not read back (`not_confirmed`, `confirmation.py`). A
-refusal leaves one `refused` row in `tool_invocations` and is the model's `is_error`
-result with a fixed hint.
+time her previous reply did not read back (`not_confirmed`, `confirmation.py`), a
+booking of the customer's from another chat that no reply of hers named
+(`existing_booking`, T324, `contact_bookings.py`). A refusal leaves one `refused` row
+in `tool_invocations` and is the model's `is_error` result with a fixed hint.
 
 AUDIT. `booking.created` carries the tool, its version and the service id. Never a name,
 a phone or a time. The success of `check_availability` is a read: it writes no row, no
@@ -90,6 +91,7 @@ from aibos_api.modules.integrations.calendar_port import (
 )
 from aibos_api.modules.snapshots.document import Service, SnapshotDocument
 from aibos_api.modules.tools.confirmation import read_back_names
+from aibos_api.modules.tools.contact_bookings import EarlierBooking, unnamed
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     AvailabilityResult,
@@ -315,6 +317,11 @@ def _plan(
     # read the time back. Before any key, row or calendar call.
     if not read_back_names(context.previous_reply, given.start.astimezone(zone)):
         raise ToolRefusal("not_confirmed")
+    # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
+    # reply of hers in this chat named. Before any key, claim or calendar call.
+    left = unnamed(context.earlier_bookings, context.replies, zone)
+    if left:
+        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
@@ -327,6 +334,20 @@ def _plan(
         start=start,
         end=start + datetime.timedelta(minutes=plan.duration),
     )
+
+
+def _existing_extra(left: list[EarlierBooking], zone: ZoneInfo) -> dict[str, Any]:
+    """What `existing_booking` tells the model: each unnamed booking's service and
+    local start, and the weekday of each date. Never the name it was made for, never a
+    phone."""
+    starts = [_iso(b.start, zone) for b in left]
+    return {
+        "bookings": [
+            {"service": b.service_name, "start": start}
+            for b, start in zip(left, starts, strict=True)
+        ],
+        "weekdays": _weekdays(starts),
+    }
 
 
 def _invalid_fields(model: type[BaseModel], error: ValidationError) -> list[str]:
@@ -587,7 +608,9 @@ async def _existing_booking(
 async def _write_booking(
     session: AsyncSession, context: ToolContext, plan: _Plan, event: CalendarEvent
 ) -> ToolOutcome:
-    """Step C of a confirmed booking: the row, the invocation, the audit event."""
+    """Step C of a confirmed booking: the row, the invocation, the audit event. The
+    flag and the contact are the conversation row's own (T306, T324): read in the same
+    statement, never taken from the call, the model or the customer (ADR-037)."""
     assert plan.start is not None and plan.end is not None
     given = plan.given
     assert isinstance(given, CreateBookingInput)
@@ -596,10 +619,10 @@ async def _write_booking(
             text(
                 "insert into public.bookings (business_id, conversation_id, "
                 "booking_key, event_id, calendar_provider, service_id, service_name, "
-                "starts_at, ends_at, customer_name, phone, simulated) "
+                "starts_at, ends_at, customer_name, phone, simulated, contact_id) "
                 "select :business_id, :conversation_id, :key, :event_id, :provider, "
                 ":service_id, :service_name, :starts_at, :ends_at, :customer_name, "
-                ":phone, c.simulated from public.conversations c "
+                ":phone, c.simulated, c.contact_id from public.conversations c "
                 "where c.business_id = :business_id and c.id = :conversation_id "
                 "on conflict (business_id, booking_key) do nothing "
                 "returning id, simulated"

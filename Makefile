@@ -218,7 +218,7 @@ record-preferences: ## Record the preferences suggestion's cassettes: 4 real Hai
 # the turns write to a throwaway database that has T315's migration). It refuses when a cassette exists, and the
 # test refuses any budget above 0.25. Whoever records empties PENDING_RECORDING in the same change.
 .PHONY: record-whatsapp
-record-whatsapp: ## Record the WhatsApp conversations' cassettes: about 9 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+record-whatsapp: ## Record the WhatsApp cassettes named in PENDING_RECORDING (T324: the returning customer, about 4 real Haiku calls), cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_whatsapp_cassettes.py -k test_record_whatsapp_cassettes -rs -s
 
 # T306: the one recording session of the simulation's cassettes: ONE text run and ONE WhatsApp run of the demo salon's draft
@@ -286,7 +286,7 @@ demo-brain: ## Make the empty account for the Phase 2 demo, print the sign-in an
 # example  make whatsapp-sim WA_ARGS="--script my.txt --html out.html". Local only. The guide: docs/runbooks/whatsapp-simulator.md
 whatsapp-sim: ## Chat as a customer of the demo salon on WhatsApp, simulated (needs make up, make demo and make start)
 	@test -d .venv && test -d node_modules || { echo "whatsapp-sim: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
-	$(UV_RUN) python scripts/whatsapp_sim.py $(WA_ARGS)
+	APP_ENV=local $(UV_RUN) python scripts/whatsapp_sim.py $(WA_ARGS)
 
 # T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes
 # nothing and says whether the Brain has unpublished edits. Then it prints the sign-in, `make start` and the
