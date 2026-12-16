@@ -69,7 +69,7 @@ export function BillingAccountForm({
       : t(`problems.${state.status}`);
   const saved = state.status === "saved" && !answer.edited && !pending;
   return (
-    <Card className="flex flex-col gap-4 p-5">
+    <Card className="flex flex-col gap-4 p-5" id="billing-account">
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold">{t("title")}</h2>
         <p className="text-sm text-muted-foreground">{t("lead")}</p>

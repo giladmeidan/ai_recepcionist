@@ -2292,7 +2292,7 @@
     "loadError": "We couldn't read the billing details. Try again in a moment.",
     "placeholder": {
       "title": "Prices are for illustration only",
-      "text": "The prices shown here are examples until the final prices are set. Nothing is really charged."
+      "text": "The prices here are examples until the final prices are set. The charges and payment notices on this page are from a test system too: no real money is taken."
     },
     "subscription": {
       "title": "Subscription",
@@ -2322,8 +2322,8 @@
         "none": "Nothing to do right now.",
         "trialing": "Nothing to do right now.",
         "active": "Nothing to do right now.",
-        "past_due": "The last payment did not go through. Please contact us.",
-        "suspended": "The subscription is suspended. Contact us to bring it back.",
+        "past_due": "The last payment did not go through. We will try again on our own. To change the card, contact us.",
+        "suspended": "The subscription is suspended because we could not charge it. To bring it back, contact us to change the card.",
         "canceled": "The subscription was canceled. You can contact us to start again."
       }
     },
@@ -2364,7 +2364,8 @@
         "closedOn": "Closed on {date}",
         "linesCaption": "Charges for the period {range}",
         "errorTitle": "We couldn't read the closed periods",
-        "error": "Try refreshing the page in a moment. The rest of the page is fine."
+        "error": "Try refreshing the page in a moment. The rest of the page is fine.",
+        "documentNote": "You cannot download the invoice itself from here yet."
       },
       "lines": {
         "base": "{what}",
@@ -2386,44 +2387,64 @@
       "card": {
         "title": "Card for charging",
         "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
-        "none": "No card is saved yet. Nothing can be charged until one is.",
+        "none": "No card is saved, so nothing can be charged.",
         "ending": "Card ending in {last}",
         "expires": "Expires {month}/{year}",
-        "addNote": "Adding or changing a card is not available on this screen yet.",
+        "addNote": "You cannot add or change a card on this screen yet. To add or change one, contact us and we will do it.",
         "errorTitle": "We couldn't read the card",
         "error": "Try refreshing the page in a moment. The rest of the page is fine."
       },
       "payment": {
-        "paid": "Paid on {date}. Tax invoice-receipt {document}",
-        "checking": "The charge was sent and we are confirming with the card company whether it went through.",
-        "retryingAt": "The charge failed ({reason}). We will try again on {date}.",
-        "retrying": "The charge failed ({reason}). We will try again soon.",
-        "exhausted": "The charge failed ({reason}) and no tries are left. The subscription is suspended until a new card is saved or we sort it out.",
-        "refused": "The charge was not sent because we refused the request on our side, not yours. We will look into it.",
-        "held": "This bill is unusually high, so it was not charged. Someone from our team will check it before it is charged.",
-        "ready": "It will be charged shortly.",
-        "waiting": "Not charged yet.",
-        "nothing": "Nothing to charge for this period.",
+        "paidOn": "Paid on {date}.",
+        "paidNoDate": "Paid.",
+        "document": "Tax invoice-receipt",
+        "checking": "Sent to the card company. Waiting for its answer.",
+        "retryingAt": "Did not go through ({reason}). We will try again on {date}.",
+        "retrying": "Did not go through ({reason}). We will try again soon.",
+        "exhausted": "Did not go through ({reason}), and no automatic tries are left.",
+        "refused": "Not sent for payment because of a problem on our side, not yours. We are looking into it.",
+        "held": "The amount is higher than usual, so it has not been charged yet. We will check it before we charge it.",
+        "ready": "Will be charged in the next charging round.",
+        "waitingNoCard": "No card is saved, so it has not been charged yet.",
+        "waiting": "Waiting for the next charging round.",
+        "nothing": "The summary came to zero, so there is nothing to collect.",
         "state": {
           "paid": "Paid",
           "checking": "Checking",
           "retrying": "Failed, will retry",
           "exhausted": "Failed",
-          "refused": "Needs our attention",
-          "held": "Held for review",
-          "ready": "Soon",
+          "refused": "Problem on our side",
+          "held": "Awaiting approval",
+          "ready": "Ready to charge",
           "waiting": "Not charged yet",
           "nothing_to_charge": "No charge"
         },
         "reasons": {
-          "declined": "the card was declined",
+          "declined": "the card was not approved",
           "insufficient_funds": "not enough funds",
           "expired_card": "the card has expired",
-          "invalid_token": "the saved card is not valid",
+          "invalid_token": "the saved card is no longer valid",
           "no_payment_method": "no card is saved",
           "billing_details_missing": "invoice details are missing",
-          "payment_method_unreadable": "we could not read the saved card",
+          "payment_method_unreadable": "we could not open the saved card",
           "unknown": "unknown reason"
+        },
+        "alert": {
+          "title": {
+            "retrying": "The last charge did not go through",
+            "exhausted": "We could not charge you, and there are no more tries",
+            "refused": "The charge stopped because of a problem on our side",
+            "held": "One charge is waiting for our approval"
+          },
+          "retryingAt": "{range}: {reason}. We will try again on {date}.",
+          "retrying": "{range}: {reason}. We will try again soon.",
+          "exhausted": "{range}: {reason}. No automatic tries are left.",
+          "refused": "{range}: the charge was not sent. There is nothing for you to do, we are looking into it.",
+          "held": "{range}: the amount is higher than usual, so we have not charged it yet. We will check it and charge it once approved. There is nothing for you to do.",
+          "nextCard": "To change the card, contact us. You cannot change it on this screen yet. As soon as we save a new card we charge it.",
+          "nextDetails": "Fill in the <link>tax invoice details</link> at the bottom of the page. We will charge again on the next try.",
+          "nextDetailsExhausted": "Fill in the <link>tax invoice details</link> at the bottom of the page, then contact us so we charge again.",
+          "more": "{count, plural, one {One more charge needs attention} other {# more charges need attention}}. The detail of each is below."
         }
       }
     },

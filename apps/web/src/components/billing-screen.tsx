@@ -4,7 +4,7 @@ import type { AccountView, BillingView, SubscriptionView } from "../api/billing"
 import type { BusinessView } from "../api/businesses";
 import { BillingAccountForm } from "./billing-account-form";
 import { day, lastDayBefore } from "./billing-labels";
-import { BillingMoney, type Money } from "./billing-money";
+import { BillingMoney, PaymentAlert, type Money } from "./billing-money";
 import { BillingUsage } from "./billing-usage";
 
 // "חיוב" (T452): the subscription (its state, the end of the trial, the current period, what it holds) and the
@@ -48,6 +48,7 @@ export function BillingScreen({
           <p>{t("placeholder.text")}</p>
         </Alert>
       )}
+      {money !== null && <PaymentAlert money={money} timeZone={business.time_zone} />}
       <Card className="flex flex-col gap-4 p-5" data-subscription={subscription?.status ?? "none"}>
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("subscription.title")}</h2>
