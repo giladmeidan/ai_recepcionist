@@ -2,8 +2,8 @@
 
 **Status: approved, revision 2, 2026-12-14.** The owner approved revision 2's architecture and O1: T320 and T323 are on the
 board in Phase 3, T321 and T322 written early for Phase 4, and gate G1 is recorded (T232 depends on T323; BEFORE_PILOT's
-T080 entry is taken by T323, blocking). O2, O3 and O5 were approved as recommended the same day ("approve all"); O4 and
-O6 stay open on the board's "Waiting on the owner", settled in T321's and T323's briefs.
+T080 entry is taken by T323, blocking). O2, O3 and O5 were approved as recommended the same day ("approve all"); O4 was
+approved as recommended on 2026-12-17 (keep a blocked contact's messages, unanswered); O6 was settled in T323's brief.
 
 Revision 2 answers the owner's review of revision 1 (architecture approved: Postgres, not Redis; block by contact; checks
 in the worker's claim): (1) a per-contact cap on outbound **parts**, so the limits bound what Meta bills and not only the
