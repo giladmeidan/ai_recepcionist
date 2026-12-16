@@ -6,6 +6,11 @@
 - `GET .../billing/account` and `PUT .../billing/account` (owner, administrator): the
   buyer's details for a tax invoice. `PUT` replaces the four details; an empty one is
   cleared. The database enforces the same roles.
+- `GET .../billing/preview` and `GET .../billing/statements` (owner, administrator,
+  T455):
+  what the current period would cost now (computed by `rate()` from the same inputs the
+  close uses, never stored, nothing charged), and the closed statements, newest first.
+  Money is read by those two roles only (RLS says the same).
 
 A price is shown from the checked-in catalog by its id (ADR-038 decision 6); an id the
 catalog no longer holds is shown without its price, never an error.
@@ -27,6 +32,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 from sqlalchemy import text
 
+from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.billing.accounts import (
     ADDRESS_MAX,
@@ -42,6 +48,13 @@ from aibos_api.modules.billing.accounts import (
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.periods import Period
 from aibos_api.modules.billing.rating import PinnedItem, RatingError, included_units
+from aibos_api.modules.billing.statements import (
+    Computed,
+    StatementLine,
+    StatementRow,
+    list_statements,
+    preview,
+)
 from aibos_api.modules.billing.subscriptions import Item, current_period, read_live
 from aibos_api.modules.billing.usage import usage_totals
 from aibos_api.modules.identity.businesses import Role, require_role
@@ -114,6 +127,80 @@ class BillingView(_Model):
 
     subscription: SubscriptionView | None
     can_edit_account: bool
+    placeholder_prices: bool
+
+
+class LineView(_Model):
+    """One line of a statement: a charge (a price, and for an overage its metric) or an
+    adjustment (negative, with its reason). `amount_minor` is before VAT."""
+
+    kind: Literal["base", "proration", "overage", "trial_overage", "adjustment"]
+    price_id: str | None
+    metric: str | None
+    quantity: int
+    amount_minor: int
+    currency: str
+    reason: str | None
+
+
+class TrialUseLine(_Model):
+    """Units a metric recorded during the trial (not billed unless the catalog gives the
+    trial a threshold)."""
+
+    metric: str
+    unit: str
+    used: int
+
+
+class PreviewView(_Model):
+    """What the current period would cost with the usage so far. Not a bill: nothing is
+    charged and nothing is stored. `usage` is the billed days' usage against what the
+    items include over them; `trial_usage` is the trial's own (empty outside
+    period 0)."""
+
+    as_of: datetime
+    period: PeriodView
+    status: Literal["trialing", "active", "past_due", "suspended", "canceled"]
+    trial_end_day: date | None
+    currency: str
+    lines: list[LineView]
+    net_minor: int
+    vat_minor: int
+    gross_minor: int
+    vat_basis_points: int
+    carry_forward_minor: int
+    limits_exceeded: list[str]
+    usage: list[UsageLine]
+    trial_usage: list[TrialUseLine]
+    placeholder_prices: bool
+
+
+class PreviewResponse(_Model):
+    """`preview` is null until a subscription is started."""
+
+    preview: PreviewView | None
+
+
+class StatementView(_Model):
+    """One closed period: immutable, written once by the close."""
+
+    id: uuid.UUID
+    period_number: int
+    period: PeriodView
+    currency: str
+    lines: list[LineView]
+    net_minor: int
+    vat_minor: int
+    gross_minor: int
+    vat_basis_points: int
+    carry_forward_minor: int
+    limits_exceeded: list[str]
+    trial_end_day: date | None
+    created_at: datetime
+
+
+class StatementsView(_Model):
+    statements: list[StatementView]
     placeholder_prices: bool
 
 
@@ -311,3 +398,133 @@ async def update_billing_account(
         ),
     )
     return _account_view(account)
+
+
+def _line_views(lines: list[StatementLine]) -> list[LineView]:
+    return [
+        LineView(
+            kind=line.kind.value,
+            price_id=line.price_id,
+            metric=line.metric,
+            quantity=line.quantity,
+            amount_minor=line.amount_minor,
+            currency=line.currency,
+            reason=line.reason,
+        )
+        for line in lines
+    ]
+
+
+def _preview_view(computed: Computed, catalog: Catalog, as_of: datetime) -> PreviewView:
+    draft, period = computed.draft, computed.period
+    lines = [
+        LineView(
+            kind=line.kind.value,
+            price_id=line.price_id,
+            metric=line.metric,
+            quantity=line.quantity,
+            amount_minor=line.amount.minor,
+            currency=line.amount.currency,
+            reason=line.reason,
+        )
+        for line in draft.lines
+    ]
+    return PreviewView(
+        as_of=as_of,
+        period=PeriodView(
+            first_day=period.first_day,
+            end_day=period.end_day,
+            start=period.start,
+            end=period.end,
+        ),
+        status=computed.subscription.status.value,
+        trial_end_day=computed.trial_end_day,
+        currency=draft.net.currency,
+        lines=lines,
+        net_minor=draft.net.minor,
+        vat_minor=draft.vat.minor,
+        gross_minor=draft.gross.minor,
+        vat_basis_points=draft.vat_basis_points,
+        carry_forward_minor=draft.carry_forward.minor,
+        limits_exceeded=list(draft.limits_exceeded),
+        usage=[
+            UsageLine(
+                metric=m.code,
+                unit=m.unit,
+                used=computed.usage.get(m.code, 0),
+                included=computed.included.get(m.code, 0),
+            )
+            for m in catalog.metrics
+        ],
+        trial_usage=[
+            TrialUseLine(
+                metric=m.code, unit=m.unit, used=computed.trial_usage.get(m.code, 0)
+            )
+            for m in catalog.metrics
+        ]
+        if computed.trial_end_day is not None
+        else [],
+        placeholder_prices=catalog.placeholder,
+    )
+
+
+@router.get(f"{_BUSINESS}/preview", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+async def get_billing_preview(
+    business_id: uuid.UUID, session: UserSessionDep
+) -> PreviewResponse:
+    """What the current period would cost now, or null with no subscription. Owner,
+    administrator. A subscription that cannot be rated (a price the catalog lost) is
+    409 `billing_not_rateable`, never a 500."""
+    await require_role(session, business_id, ACCOUNT_ROLES)
+    now = await _now(session)
+    try:
+        computed = await preview(session, business_id, now)
+    except RatingError:
+        raise AppError(
+            ErrorCode.BILLING_NOT_RATEABLE,
+            409,
+            "The subscription cannot be priced right now.",
+        ) from None
+    if computed is None:
+        return PreviewResponse(preview=None)
+    return PreviewResponse(preview=_preview_view(computed, load_catalog(), now))
+
+
+def _statement_view(row: StatementRow) -> StatementView:
+    return StatementView(
+        id=row.id,
+        period_number=row.period_number,
+        period=PeriodView(
+            first_day=row.period_first_day,
+            end_day=row.period_end_day,
+            start=row.period_start,
+            end=row.period_end,
+        ),
+        currency=row.currency,
+        lines=_line_views(row.lines),
+        net_minor=row.net_minor,
+        vat_minor=row.vat_minor,
+        gross_minor=row.gross_minor,
+        vat_basis_points=row.vat_basis_points,
+        carry_forward_minor=row.carry_forward_minor,
+        limits_exceeded=row.limits_exceeded,
+        trial_end_day=row.trial_end_day,
+        created_at=row.created_at,
+    )
+
+
+@router.get(
+    f"{_BUSINESS}/statements", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES}
+)
+async def get_billing_statements(
+    business_id: uuid.UUID, session: UserSessionDep
+) -> StatementsView:
+    """The closed statements, newest first, at most 24, with their lines. Owner,
+    administrator."""
+    await require_role(session, business_id, ACCOUNT_ROLES)
+    return StatementsView(
+        statements=[
+            _statement_view(row) for row in await list_statements(session, business_id)
+        ],
+        placeholder_prices=load_catalog().placeholder,
+    )

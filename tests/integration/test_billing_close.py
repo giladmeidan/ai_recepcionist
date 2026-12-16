@@ -36,10 +36,17 @@ from aibos_api.modules.billing.subscriptions import Status, transition
 from aibos_workers import worker
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.integration.test_billing_subscription import Billing, billing, engine
+from tests.integration.test_billing_subscription import (
+    Api,
+    Billing,
+    api,
+    billing,
+    engine,
+)
+from tests.integration.test_businesses import Target
 from tests.integration.test_channel_tables import built, throwaway
 
-__all__ = ["billing", "built", "engine", "throwaway"]
+__all__ = ["api", "billing", "built", "engine", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
@@ -608,3 +615,116 @@ async def test_a_tick_queues_one_close_for_a_due_business_and_none_when_it_waits
     assert str(billing.business) not in billing.target.sql(
         "select business_id from private.billing_due_businesses(1000)"
     )
+
+
+# --- the routes -----------------------------------------------------------------------
+
+
+async def test_the_preview_route_equals_rate_on_the_same_inputs_and_writes_nothing(
+    billing: Billing, api: Api
+) -> None:
+    assert (await api.get("/preview")).json() == {"preview": None}
+    anchor = billing.local_today() - timedelta(days=45)  # period 1, the trial is over
+    await billing.start(today=anchor)
+    billing.target.sql(
+        "insert into public.usage_events (business_id, metric, quantity, source_kind, "
+        f"source_id) values ('{billing.business}', '{PARTS}', 1100, 't', 'now')"
+    )
+    async with billing.scope(billing.business) as session:
+        await add_adjustment(
+            session,
+            billing.business,
+            reason="goodwill",
+            credit_minor=500,
+            currency="ILS",
+        )
+    body = (await api.get("/preview")).json()["preview"]
+    period = period_number(anchor, Cycle.MONTHLY, 1, ZoneInfo("Asia/Jerusalem"))
+    want = rate(
+        load_catalog(),
+        period,
+        [PinnedItem(PLAN, 1, anchor)],
+        {PARTS: 1100},
+        [Adjustment.credit(500, "goodwill")],
+    )
+    assert body["period"]["first_day"] == period.first_day.isoformat()
+    assert body["trial_end_day"] is None and body["trial_usage"] == []
+    assert [(x["kind"], x["amount_minor"], x["reason"]) for x in body["lines"]] == [
+        (line.kind.value, line.amount.minor, line.reason) for line in want.lines
+    ]
+    assert [x["kind"] for x in body["lines"]] == ["base", "overage", "adjustment"]
+    assert (body["net_minor"], body["vat_minor"], body["gross_minor"]) == (
+        want.net.minor,
+        want.vat.minor,
+        want.gross.minor,
+    )
+    assert body["vat_basis_points"] == 1800 and body["placeholder_prices"] is True
+    usage = {u["metric"]: (u["used"], u["included"]) for u in body["usage"]}
+    assert usage[PARTS] == (1100, 1000) and usage[TURNS] == (0, 300)
+    assert body["as_of"]
+    # nothing was written: no statement, no new adjustment, the credit still pending
+    assert statements(billing) == [] and next_close(billing) == "null"
+    assert billing.target.sql("select count(*) from public.billing_adjustments") == [
+        "1"
+    ]
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_an_operator_or_viewer_reads_no_money(
+    billing: Billing, throwaway: Target, role: str
+) -> None:
+    member = billing.users[1]
+    throwaway.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{billing.business}', '{member.id}', '{role}')"
+    )
+    await started(billing)
+    await close(billing, AFTER_0)
+    other = Api(billing, throwaway, member)
+    try:
+        assert (await other.get("/preview")).status_code == 403
+        assert (await other.get("/statements")).status_code == 403
+    finally:
+        await other.client.aclose()
+
+
+async def test_a_stranger_gets_not_found_on_the_money_routes(
+    billing: Billing, throwaway: Target
+) -> None:
+    other = Api(billing, throwaway, billing.users[1])
+    try:
+        assert (await other.get("/preview")).status_code == 404
+        assert (await other.get("/statements")).status_code == 404
+    finally:
+        await other.client.aclose()
+
+
+async def test_a_lost_price_is_the_stable_code_not_a_server_error(
+    billing: Billing, api: Api
+) -> None:
+    await billing.start(today=billing.local_today() - timedelta(days=45))
+    billing.target.sql(
+        "update public.billing_subscription_items set price_id = "
+        f"'plan.gone.monthly.ils.v1' where business_id = '{billing.business}'"
+    )
+    refused = await api.get("/preview")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "billing_not_rateable"
+    assert "gone" not in refused.text
+
+
+async def test_the_statements_route_lists_closed_periods_newest_first_with_lines(
+    billing: Billing, api: Api
+) -> None:
+    empty = await api.get("/statements")
+    assert empty.status_code == 200 and empty.json()["statements"] == []
+    await started(billing)
+    await close(billing, AFTER_0)
+    await close(billing, AFTER_1)
+    body = (await api.get("/statements")).json()
+    assert [x["period_number"] for x in body["statements"]] == [1, 0]
+    first = body["statements"][1]
+    assert [x["kind"] for x in first["lines"]] == ["proration"]
+    assert first["trial_end_day"] == "2027-01-24" and first["currency"] == "ILS"
+    assert first["gross_minor"] == first["net_minor"] + first["vat_minor"]
+    assert first["period"]["first_day"] == "2027-01-10"

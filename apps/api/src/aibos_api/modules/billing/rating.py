@@ -263,12 +263,16 @@ def _included(active: list[_Active], period_days: int) -> dict[str, int]:
 
 
 def included_units(
-    catalog: Catalog, period: Period, items: Sequence[PinnedItem]
+    catalog: Catalog,
+    period: Period,
+    items: Sequence[PinnedItem],
+    floor: date | None = None,
 ) -> dict[str, int]:
     """The allowance of each metric the subscription's items include in `period`, in
-    units (the same arithmetic `rate` uses for the overage). Pure. A metric no active
-    item includes is absent. Raises `RatingError` for what cannot be rated."""
-    _, active = _active_items(catalog, period, items)
+    units (the same arithmetic `rate` uses for the overage). `floor` is a trial's end
+    day: the items count from it on, as in `rate`. Pure. A metric no active item
+    includes is absent. Raises `RatingError` for what cannot be rated."""
+    _, active = _active_items(catalog, period, items, floor)
     return _included(active, period.days)
 
 

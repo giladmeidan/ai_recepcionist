@@ -68,10 +68,12 @@ from aibos_api.modules.billing.adjustments import (
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.periods import Period, period_number
 from aibos_api.modules.billing.rating import (
+    LineKind,
     PinnedItem,
     RatingError,
     StatementDraft,
     Trial,
+    included_units,
     rate,
 )
 from aibos_api.modules.billing.subscriptions import (
@@ -142,6 +144,7 @@ class Computed:
     trial_end_day: date | None
     adjustments: tuple[Pending, ...]
     draft: StatementDraft
+    included: dict[str, int]  # the allowance per metric over the billed days
 
 
 async def _computed(
@@ -188,6 +191,7 @@ async def _computed(
         trial_end_day,
         tuple(adjustments),
         draft,
+        included_units(catalog, period, pinned, trial_end_day),
     )
 
 
@@ -502,7 +506,7 @@ async def close_period_now(
 @dataclass(frozen=True, slots=True)
 class StatementLine:
     position: int
-    kind: str
+    kind: LineKind
     price_id: str | None
     metric: str | None
     quantity: int
@@ -566,7 +570,21 @@ async def list_statements(
                 {"b": business_id, "ids": list(lines)},
             )
         ).all():
-            lines[r[0]].append(StatementLine(*tuple(r)[1:]))
+            position, kind, price_id, metric, quantity, amount, currency, reason = (
+                tuple(r)[1:]
+            )
+            lines[r[0]].append(
+                StatementLine(
+                    position,
+                    LineKind(kind),
+                    price_id,
+                    metric,
+                    quantity,
+                    amount,
+                    currency,
+                    reason,
+                )
+            )
     out: list[StatementRow] = []
     for row in rows:
         (
