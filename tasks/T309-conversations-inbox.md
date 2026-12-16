@@ -152,6 +152,13 @@ done and open questions.
 
 **Hebrew drafts for the owner.** The whole `Conversations` namespace in `apps/web/messages/he.json` (page lead; "ממתינות לך", "שאלה ללא מענה"; the paused banner and the window-closed notice; delivery words "ממתינה לשליחה / בשליחה / נשלחה / נמסרה / נקראה / לא נשלחה / לא נשלחה: חלון ה-24 שעות נסגר / לא ברור אם נשלחה"; the reply, give-back and take-over hints; the six reasons; the four refusal words) and `Sidebar.conversations` "שיחות".
 
+### Step 6 — the docs and the owner's try (Opus 5.5)
+
+**Built.** ADR-042 checked against steps 2 to 5 and fixed where it had drifted: the detail route is `GET /conversations/{id}/inbox`; "paused" also needs her newest chat and under 24 h idle; a reply the window closes on at the send is a visible `failed` row (`window_closed_at_send`) plus one audit event, not a silent skip; the worker waits for a running turn so a reply never falls between her parts; a reply written during the pause is still sent after a resume; the contact-limit handoff changes O2; the module placement (`channels`, `inbox_routes` in the `routers` contract). Overview §3 (the channels row: new files, routes, the two tables), §5 (f) (pause, staff round, resume) and the glossary ("Paused chat", "Staff reply"); design README row 9 and "שיחות as built"; the simulator runbook (the owner's try for criterion 20, the migration note); `whatsapp-protection-plan.md` O2 and its contact-line note ("Changed 2026-12-17"); `book-in-playground.md` (its "no screen lists bookings" line). `CLAUDE.md`'s Commands: no command changed, left alone. `tasks/BEFORE_PILOT.md` not edited (the orchestrator's, Outcome).
+
+**Not done, and open.** (1) The migration is on no shared database: the e2e (criterion 19) ran on a throwaway database only (`throwaway_run.py`), not `make e2e` on the shared stack; the merge window must apply it (`pnpm exec supabase migration up` from the main checkout) and remove `absent_on={"real"}` from the registry entries in the tenant-isolation tests. (2) Criterion 20 (the owner's try in the simulator, evidence in `tasks/evidence/T309/`) waits for the owner: steps are in the runbook. (3) `make integration` and `make e2e` on the whole stage, `make contract-check`, the review panel and the Hebrew approval are the merge window's and the reviewers'.
+**Commands.** `make lint`: pass (ruff, eslint, prettier). `uv run pytest apps/api/tests/test_import_boundaries.py -q` (it reads the overview's module table): 124 passed. Docs only: no other stage run.
+
 ---
 
 ## Review — one round

@@ -107,7 +107,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 6   | Simulation: scenarios, transcript with tool calls, checks, fix proposal        | [Simulation](screens/Simulation.dc.html)     | simulation                | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest                                                                                                                                                      |
 | 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (built: see "Publish as built"; T101 built the services and the version data it shows; T102 had the plain button)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046 (dashboard), later phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 9   | Call detail: call list, transcript with actions, outcome, metadata             | [Calls](screens/Calls.dc.html)               | conversations             | Phase 3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 9   | Call detail: call list, transcript with actions, outcome, metadata             | [Calls](screens/Calls.dc.html)               | conversations             | T309 builds the part that exists today at `/businesses/<id>/conversations` (below, "שיחות as built"); the rest is left out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
 customer chat): build them from `docs/design-system.md` and the patterns below, and say in the task
@@ -328,6 +328,37 @@ call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקו�
   builder's draft, for the owner to approve.
 - Where the owner browses matters: Google returns to `http://127.0.0.1:3000/auth/google-calendar`, so the app must be opened at
   `127.0.0.1:3000` (`docs/runbooks/connect-google-calendar.md`).
+
+## שיחות as built (T309)
+
+"שיחות" (`/businesses/<id>/conversations`, in the sidebar's "תפעול יומי" group after "סקירה") is design row 9 (Calls) for
+WhatsApp only, and the owner's place to answer a customer after a handoff (ADR-042). Not built, on purpose: call recordings,
+the transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations and the cost in shekels (the
+cost is the model's, in USD). Test chats from "שיחת ניסיון" and simulations are never listed.
+
+- **Layout:** the list of customers (a third) and the chat (two thirds) side by side from 1024 px; on a phone the list, then
+  the chat below it (no sideways scroll at 375 px). The list is one row per customer, not per chat: the masked number
+  (`•••-1234`) or "ללא מספר", the time and a preview of her last message, the outcome in words, the counts (chats, bookings,
+  messages taken, leads, handoffs, questions without an answer, failures) and the model's cost. Paused customers come first
+  and are marked "ממתינה לך"; the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a
+  cursor link.
+- **The chat:** one timeline of the customer's texts, her replies and actions, the owner's replies (each with its delivery
+  word: "ממתינה לשליחה / בשליחה / נשלחה / נמסרה / נקראה / לא נשלחה", and "לא נשלחה: חלון ה-24 שעות נסגר" when the window
+  closed at the send), the silent turns while she was paused, and a voice note or a picture as a marker. The outcome card
+  holds the handoff (reason and summary), messages taken, leads, the customer's bookings, the pinned version, the chat's
+  model cost and her other chats.
+- **A paused chat** shows the banner "המזכירה מושהית בשיחה הזאת", the reply box (4,096 characters, "אפשר לכתוב ללקוח עד ...")
+  and "החזרת השיחה למזכירה". When the 24-hour window has closed, a notice takes the box's place; the owner can still give the
+  chat back. After a resume the banner says the customer's next message starts a new chat and she will not see what was
+  written during the pause. "השתלטות" (on a chat that is not paused and whose window is open) pauses her on any WhatsApp
+  chat.
+- **Roles:** an owner and an administrator have the box and both buttons; every member, a viewer included, reads the
+  conversations (a line says who may answer). The service and the database both refuse an operator or a viewer.
+- **States:** a reply that is waiting makes the page draw again every 3 seconds, at most 20 times; empty, filtered-empty,
+  error and "the chat is gone" states; the four refusals (`not_paused`, `window_closed`, `already_paused`, `chat_over`) have
+  their own words. `he` (RTL) and `en`.
+- Screenshots: `tasks/evidence/T309/conversations-*.png` (he at 1440 and 375 px: paused, reply sent, resumed). The Hebrew is
+  the builder's draft, for the owner to approve (the whole `Conversations` namespace in `apps/web/messages/he.json`).
 
 ## Recurring patterns
 
