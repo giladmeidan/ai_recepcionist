@@ -62,9 +62,10 @@ does not include (the receptionist on WhatsApp, booking), or an allowance used u
 and overage are not limited. Needs `make up`, `make demo-salon`, `make demo` and the worker started as
 `BILLING_ENFORCEMENT=shadow make start` (the default is `off`; `enforce` makes the app refuse to start).
 
-1. `make whatsapp-sim`, ask something and book. The customer's replies are exactly what `off` gives: the check runs after the
-   reply is sent, in its own short transaction, and a fault in it is only logged ("the billing shadow check failed", with the
-   error class and the business id).
+1. `make whatsapp-sim`, ask something and book. The customer's replies are exactly what `off` gives: the check runs once the
+   job's last reply is sent, in short transactions of its own under a 2-second budget for the whole job, and a fault in it is
+   only logged ("the billing shadow check did not finish cleanly", with the error class and the business id; a timeout during
+   the final commit can leave the record all the same).
 2. `make billing-shadow` (`ARGS='--days 30'` for more; 1 to 90, default 14) prints, per local day of the salon's own time
    zone: new contacts, model turns, confirmed bookings and what would have been limited, by event and reason. Counts only:
    no phone, name or message text is read or printed.

@@ -103,9 +103,10 @@ period 0 moves `trialing` to `active`. Nothing here cancels a subscription.
 
 `billing/entitlements.py` decides whether the plan would limit a customer event: no live subscription, `suspended`, a
 feature no active item has, or an allowance used with no overage price to bill it by (the rating engine's own
-`limits_exceeded`, so there is one copy of that arithmetic). `trialing`, `active` and `past_due`, overage and a trial are
+`limits_exceeded`; what is left of a trial is `rating.trial_free_units`, the function the
+`trial_overage` lines are made from, so there is one copy of that arithmetic). `trialing`, `active` and `past_due`, overage and a trial are
 never limited. With `BILLING_ENFORCEMENT=shadow` (default `off`; `enforce` is refused when the settings load) the worker
-asks it after the reply of a WhatsApp turn is delivered, in its own transaction bounded by a timeout, and writes one
+asks it once, after the job's last reply is delivered, in transactions of their own under one deadline for the whole job (`core.db.transaction_deadline` and a statement timeout), and writes one
 `billing_entitlement.would_limit` audit event (the job principal, the grants it already has) with a fixed payload and no
 contact data; a fault is logged once and changes nothing the customer gets. `channels` may import `entitlements` beside
 `usage.py` (contract `billing-usage`); `receptionist` and `tools` may not. `make billing-shadow` prints the

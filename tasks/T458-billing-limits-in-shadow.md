@@ -135,6 +135,19 @@ removed, UTC day instead of local day in the script.
 `supabase_migrations`); Storage tests. `make e2e`, `make verify` and AC14 (the owner's walk-through on the stack) were not run: CI and the verifier.
 **Open questions.** None blocking. `enforce` stays its own row (BEFORE_PILOT).
 
+**Fix pass** (after the three reviews). R1: the trial threshold is `rating.trial_free_units`, built on the one function `_trial_lines` uses; `_trial_threshold`, the ADR
+claim and the BEFORE_PILOT sentence are corrected; a seeded property (300 random catalogs and item sets, quantity above 1, items after the trial or before the period)
+holds `left` to `rate`'s own `trial_overage` line, and an integration property (12 random item sets) holds `allowance_left` to `preview` (a real trial too). R2, R3,
+Security minor: the checks run ONCE after the job's rounds under `transaction_deadline` (2 s for the whole job), `statement_timeout` kept, a library-wrapped cancel
+re-raised by the worker's `cancelling()` rule; tests: a `pg_sleep` in the database ends at the deadline (one warning for the job), the statement timeout is pinned (delete it,
+the test fails), the check is asked only after every reply is sent, a rewrapped cancel is a cancel. The log reads "did not finish cleanly" (a timeout in the final commit can
+leave a record). R4/QA M2: `would_limit_each` reads once and judges the k-th booking with the later ones taken off; the tool allows one booking a reply today
+(`MAX_BOOKINGS_PER_TURN`), so that test lifts the cap. QA M1, minors: trialing subscription on the real read, local-date `today` (22:30 UTC) for the turn and the script (and
+its exclusive end), a non-booking action and a canceled plan write what they should, off-vs-shadow on a booking turn with non-empty usage; R5 asserts where the unit went.
+Mutations caught: `later=0`, `now >` trial end, `now.date()`, all actions, no statement timeout, the script's UTC date. Not done: the Security note on a direct `usage_totals(B)`
+assert in `test_shadow_isolation.py`, and the import-rule note (left as is, as asked). Run: ruff, mypy (3 sets), `make imports` 26 kept; unit 4568 passed, 1 failed
+(`test_llm_guards`, the proxy); integration billing, channel and WhatsApp files 385 passed; tenant-isolation 937 passed, 2 environment failures as before.
+
 ---
 
 ## Review — one round

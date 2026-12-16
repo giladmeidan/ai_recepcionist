@@ -1,10 +1,10 @@
 """What the plan would limit: one read, then a pure decision (T458, ADR-038 note,
 `docs/plan/billing-foundation-plan.md` 3.8, billing row B6c).
 
-IN SHADOW ONLY, so far. `channels/turn.py` asks `would_limit` AFTER a customer's reply
-is delivered, and writes one audit record when the answer is yes (`record_would_limit`).
-Nothing here stops, shortens or delays anything; `enforce` is its own row and the
-owner's yes (the setting refuses it).
+IN SHADOW ONLY, so far. `channels/turn.py` asks `would_limit_each` ONCE, when the job
+has delivered its last reply, and writes one audit record for each yes
+(`record_would_limit`). Nothing here stops, shortens or delays anything; `enforce` is
+its own row and the owner's yes (the setting refuses it).
 
 LIMITED (the owner, 2026-12-16), the first reason that applies:
 
@@ -20,10 +20,11 @@ LIMITED (the owner, 2026-12-16), the first reason that applies:
 NOT limited, whatever the status: `trialing`, `active` and `past_due` (a late payment is
 dunning's business, ADR-041, not a reason to stop answering); use past an allowance that
 has an overage price (it is billed: an `overage` line); a trial's use past
-`trial_included` (a `trial_overage` line) and a trial with none set (free). There is no
-second copy of the allowance arithmetic: the decision calls `rating.rate` on the inputs
-the preview and the close read (`statements.period_windows`), so the screen, the bill
-and the limit cannot disagree.
+`trial_included` (a `trial_overage` line) and a trial with none set (free). There is
+no second copy of the allowance arithmetic: the decision calls `rating.rate` on the
+inputs the preview and the close read (`statements.period_windows`), and what is left of
+a trial is `rating.trial_free_units`, the function the `trial_overage` lines are made
+from, so the screen, the bill and the limit cannot disagree.
 
 ONE READ, THEN A PURE DECISION. `read_facts` reads the subscription, the items that
 touch the period and `period_windows` (the usage in the paid window, the trial's apart,
@@ -34,6 +35,9 @@ A suspended subscription's usage is not read (nothing needs it).
 `counted`: True (the default) when the event is already in the ledger (a turn is written
 in the transaction of its reply, a booking with its row), False when it is not yet, and
 its quantity is added before deciding (for the `enforce` row, which asks first).
+`later`: how many units of the same metric were counted AFTER this event, taken off
+first, so the k-th of n bookings made in one turn is judged by the count at that booking
+and not at the turn's end (`would_limit_each`: one read for all of them).
 
 THE OWNER'S OWN TOOLS ARE NEVER LIMITED: the playground and a simulation
 (`OWNER_CHANNELS`) get no verdict, as `usage.record_chat_usage` records nothing for
@@ -50,7 +54,7 @@ contact id, no user id, no name, no text (the audit payload rule, `audit/service
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -62,7 +66,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.periods import Period
-from aibos_api.modules.billing.rating import PinnedItem, RatingError, Trial, rate
+from aibos_api.modules.billing.rating import (
+    PinnedItem,
+    RatingError,
+    Trial,
+    rate,
+    trial_free_units,
+)
 from aibos_api.modules.billing.statements import Windows, period_windows, pinned_items
 from aibos_api.modules.billing.subscriptions import (
     NoSubscription,
@@ -91,6 +101,7 @@ __all__ = [
     "read_facts",
     "record_would_limit",
     "would_limit",
+    "would_limit_each",
 ]
 
 # The catalog's two features, as a turn and a booking need them.
@@ -194,13 +205,15 @@ def _active_today(item: PinnedItem, today: date) -> bool:
     )
 
 
-def _used(facts: Facts, metric: str, added: int) -> int | None:
-    """The metric's units in the window the instant is in, plus `added`."""
+def _used(facts: Facts, metric: str, shift: int) -> int | None:
+    """The metric's units in the window the instant is in, moved by `shift` (never
+    below zero: a ledger write that failed in its savepoint leaves fewer rows than
+    events)."""
     windows = facts.windows
     if windows is None:
         return None
     base = windows.trial_usage if facts.in_trial else windows.usage
-    return base.get(metric, 0) + added
+    return max(0, base.get(metric, 0) + shift)
 
 
 def decide(
@@ -211,17 +224,19 @@ def decide(
     metric: str,
     counted: bool = True,
     quantity: int = 1,
+    later: int = 0,
 ) -> Verdict | None:
     """The first reason the plan limits an event of `metric` that needs `feature`, or
-    None. Pure. `counted` False adds `quantity` to the metric's use before deciding.
-    Raises `RatingError` for inputs `rate` refuses."""
-    added = 0 if counted else quantity
+    None. Pure. `counted` False adds `quantity` to the metric's use before deciding;
+    `later` takes off the units counted after the event. Raises `RatingError` for
+    inputs `rate` refuses."""
+    shift = (0 if counted else quantity) - later
     status = "none" if facts.status is None else facts.status.value
     number = None if facts.period is None else facts.period.number
 
     def verdict(reason: Reason, included: int | None = None) -> Verdict:
         return Verdict(
-            reason, metric, status, _used(facts, metric, added), included, number
+            reason, metric, status, _used(facts, metric, shift), included, number
         )
 
     if facts.status is None or facts.status is Status.CANCELED:
@@ -235,12 +250,13 @@ def decide(
     assert windows is not None  # a subscription with an item active today has items
     usage = dict(windows.usage)
     trial = windows.trial
-    if added and facts.in_trial and trial is not None:
+    if shift and facts.in_trial and trial is not None:
         trial = Trial(
-            trial.end_day, {**trial.usage, metric: trial.usage.get(metric, 0) + added}
+            trial.end_day,
+            {**trial.usage, metric: max(0, trial.usage.get(metric, 0) + shift)},
         )
-    elif added:
-        usage[metric] = usage.get(metric, 0) + added
+    elif shift:
+        usage[metric] = max(0, usage.get(metric, 0) + shift)
     draft = rate(catalog, facts.period, list(facts.items), usage, (), trial)
     if metric in draft.limits_exceeded:
         return verdict(Reason.ALLOWANCE_USED, windows.included.get(metric, 0))
@@ -261,29 +277,6 @@ def _has_feature_today(catalog: Catalog, facts: Facts, feature: str) -> bool:
     return False
 
 
-def _trial_threshold(
-    catalog: Catalog, facts: Facts, trial: Trial, metric: str
-) -> int | None:
-    """The units a trial includes free for `metric`: the sum over the items that are
-    part of the subscription during the trial of `trial_included x quantity`, as
-    `rating._trial_lines` reads it; None when no item sets one (a free trial)."""
-    assert facts.period is not None
-    total: int | None = None
-    for item in facts.items:
-        if item.active_from >= trial.end_day or (
-            item.active_to is not None and item.active_to <= facts.period.first_day
-        ):
-            continue
-        try:
-            price = catalog.price(item.price_id)
-        except KeyError:
-            raise RatingError(f"price {item.price_id} is not in the catalog") from None
-        for allowance in price.allowances:
-            if allowance.metric == metric and allowance.trial_included is not None:
-                total = (total or 0) + allowance.trial_included * item.quantity
-    return total
-
-
 def left(facts: Facts, catalog: Catalog, metric: str) -> int | None:
     """Units of `metric` left in the window the instant is in: what the preview shows
     (`included - used`, below zero past it; in a trial, the trial's free threshold less
@@ -293,25 +286,28 @@ def left(facts: Facts, catalog: Catalog, metric: str) -> int | None:
     if facts.status is None or facts.period is None or windows is None:
         raise NoSubscription("there is no allowance to measure")
     if facts.in_trial and windows.trial is not None:
-        threshold = _trial_threshold(catalog, facts, windows.trial, metric)
-        if threshold is None:
+        free = trial_free_units(catalog, facts.period, list(facts.items), windows.trial)
+        if metric not in free:
             return None
-        return threshold - windows.trial_usage.get(metric, 0)
+        return free[metric] - windows.trial_usage.get(metric, 0)
     return windows.included.get(metric, 0) - windows.usage.get(metric, 0)
 
 
-async def would_limit(
+async def would_limit_each(
     session: AsyncSession,
     business_id: uuid.UUID,
     conversation_id: uuid.UUID,
     *,
-    event: Event,
+    events: Sequence[Event],
     now: datetime,
-    counted: bool = True,
-) -> Verdict | None:
-    """The verdict for one customer event, or None (not limited, or not a customer's:
-    a conversation that is not there, the owner's playground or a simulation). One read
-    in the caller's transaction, nothing written; raises on a fault."""
+) -> list[Verdict | None]:
+    """The verdict for each of `events`, in order: the events one customer turn made,
+    all already in the ledger. One read for all. Of several events of one metric, the
+    k-th is judged by the count at that event (the ones after it taken off), so with an
+    allowance of 2, one booking before and two in the turn, only the second is over.
+    Each verdict is None when not limited, or when the conversation is not a customer's
+    (not there, the owner's playground or a simulation). Nothing written; raises on a
+    fault."""
     channel = (
         await session.execute(
             text(
@@ -322,15 +318,39 @@ async def would_limit(
         )
     ).scalar_one_or_none()
     if channel is None or channel in OWNER_CHANNELS:
-        return None
+        return [None] * len(events)
     facts = await read_facts(session, business_id, now)
-    return decide(
-        facts,
-        load_catalog(),
-        feature=EVENT_FEATURE[event],
-        metric=EVENT_METRIC[event],
-        counted=counted,
+    catalog = load_catalog()
+    verdicts: list[Verdict | None] = []
+    for index, event in enumerate(events):
+        metric = EVENT_METRIC[event]
+        later = sum(1 for other in events[index + 1 :] if EVENT_METRIC[other] == metric)
+        verdicts.append(
+            decide(
+                facts,
+                catalog,
+                feature=EVENT_FEATURE[event],
+                metric=metric,
+                later=later,
+            )
+        )
+    return verdicts
+
+
+async def would_limit(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    event: Event,
+    now: datetime,
+) -> Verdict | None:
+    """The verdict for one customer event already in the ledger, or None (not limited,
+    or not a customer's). One read, nothing written."""
+    (verdict,) = await would_limit_each(
+        session, business_id, conversation_id, events=[event], now=now
     )
+    return verdict
 
 
 async def allowance_left(

@@ -49,7 +49,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from aibos_api.modules.billing.catalog import Catalog, Price
 from aibos_api.modules.billing.money import (
@@ -71,6 +71,7 @@ __all__ = [
     "Trial",
     "included_units",
     "rate",
+    "trial_free_units",
 ]
 
 
@@ -318,6 +319,64 @@ def _overage_lines(
     return lines, tuple(limits)
 
 
+class _TrialHolder(NamedTuple):
+    """One allowance that gives a metric free trial units: its price, the units it gives
+    (`trial_included` x the item's quantity) and the block and price of its overage."""
+
+    price: Price
+    units: int
+    block: int
+    price_minor: int
+
+
+def _trial_holders(
+    catalog: Catalog, period: Period, items: Sequence[PinnedItem], trial: Trial
+) -> dict[str, list[_TrialHolder]]:
+    """Per metric, the allowances of the items that are part of the subscription during
+    the trial and set a `trial_included`. The one place that decides which items count
+    and what each gives: `trial_free_units` (what is left of a trial) and the
+    `trial_overage` lines (what is billed past it) both read it, so they cannot
+    disagree."""
+    if not period.first_day < trial.end_day <= period.end_day:
+        raise RatingError("the trial does not fit in the period it is rated in")
+    holders: dict[str, list[_TrialHolder]] = defaultdict(list)
+    for item in items:
+        if item.active_from >= trial.end_day or (
+            item.active_to is not None and item.active_to <= period.first_day
+        ):
+            continue  # not part of the subscription during the trial
+        try:
+            price = catalog.price(item.price_id)
+        except KeyError:
+            raise RatingError(f"price {item.price_id} is not in the catalog") from None
+        for allowance in price.allowances:
+            if allowance.trial_included is None:
+                continue
+            assert allowance.overage is not None  # the catalog refuses one without
+            holders[allowance.metric].append(
+                _TrialHolder(
+                    price,
+                    allowance.trial_included * item.quantity,
+                    allowance.overage.block,
+                    allowance.overage.price_minor,
+                )
+            )
+    return holders
+
+
+def trial_free_units(
+    catalog: Catalog, period: Period, items: Sequence[PinnedItem], trial: Trial
+) -> dict[str, int]:
+    """The units of each metric a trial includes free: the sum over the items that are
+    part of the subscription during it of `trial_included x quantity`, whole, not
+    prorated. A metric not in the result has no threshold: its trial use is free
+    without limit. Pure; `trial.usage` is not read."""
+    return {
+        metric: sum(h.units for h in held)
+        for metric, held in _trial_holders(catalog, period, items, trial).items()
+    }
+
+
 def _trial_lines(
     catalog: Catalog,
     period: Period,
@@ -328,47 +387,25 @@ def _trial_lines(
     """The `trial_overage` lines: per metric, the trial's units past the free threshold
     the items give it, at the block price of the allowance that gives it. A metric with
     no threshold has none."""
-    if not period.first_day < trial.end_day <= period.end_day:
-        raise RatingError("the trial does not fit in the period it is rated in")
+    holders = _trial_holders(catalog, period, items, trial)
     _check_usage(catalog, trial.usage)
-    holders: dict[str, list[tuple[Price, int, int, int]]] = defaultdict(list)
-    for item in items:
-        if item.active_from >= trial.end_day or (
-            item.active_to is not None and item.active_to <= period.first_day
-        ):
-            continue  # not part of the subscription during the trial
-        price = catalog.price(item.price_id)
-        for allowance in price.allowances:
-            if allowance.trial_included is None:
-                continue
-            assert allowance.overage is not None  # the catalog refuses one without
-            holders[allowance.metric].append(
-                (
-                    price,
-                    allowance.trial_included * item.quantity,
-                    allowance.overage.block,
-                    allowance.overage.price_minor,
-                )
-            )
     lines: list[Line] = []
     for metric in sorted(trial.usage):
         if metric not in holders:
             continue
-        included = sum(h[1] for h in holders[metric])
+        included = sum(h.units for h in holders[metric])
         extra = trial.usage[metric] - included
         if extra <= 0:
             continue
-        price, _, block, price_minor = max(
-            holders[metric], key=lambda h: (h[0].kind == "plan", h[0].id)
-        )
-        blocks = -(-extra // block)
+        sells = max(holders[metric], key=lambda h: (h.price.kind == "plan", h.price.id))
+        blocks = -(-extra // sells.block)
         lines.append(
             Line(
                 LineKind.TRIAL_OVERAGE,
-                price.id,
+                sells.price.id,
                 metric,
                 blocks,
-                Money(price_minor, currency).times(blocks),
+                Money(sells.price_minor, currency).times(blocks),
             )
         )
     return lines

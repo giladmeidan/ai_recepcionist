@@ -8,7 +8,7 @@ import copy
 import json
 import random
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -28,6 +28,7 @@ from aibos_api.modules.billing.entitlements import (
 )
 from aibos_api.modules.billing.periods import Cycle, period_number
 from aibos_api.modules.billing.rating import (
+    LineKind,
     PinnedItem,
     RatingError,
     Trial,
@@ -238,12 +239,42 @@ def test_counted_false_differs_from_counted_true_by_the_quantity() -> None:
     assert ask(cat, f, counted=False, quantity=0) == ask(cat, f, counted=True)
 
 
-def test_counted_false_in_a_trial_adds_to_the_trials_own_use() -> None:
+def test_counted_false_in_a_trial_adds_to_the_trials_own_use_not_the_paid_windows() -> (
+    None
+):
     cat = catalog(trial_turns=100)
-    f = facts(cat, in_trial=True, trial_usage={TURN: 100})
-    assert (
-        ask(cat, f, TURN, counted=False) is None
-    )  # billed as trial overage, not a limit
+    # No booking add-on: the verdict is a missing feature and says what the count was.
+    f = facts(
+        cat,
+        prices=(PLAN,),
+        in_trial=True,
+        trial_usage={BOOKING: 4},
+        usage={BOOKING: 70},
+    )
+    verdict = ask(cat, f, counted=False)
+    assert verdict is not None and verdict.reason is Reason.FEATURE_NOT_INCLUDED
+    assert verdict.used == 5  # the trial's 4 and the event, not the paid window's 70
+    assert ask(cat, f, counted=True) is not None
+    assert ask(cat, f, counted=True).used == 4  # type: ignore[union-attr]
+    # Past a trial threshold is billed as a trial overage, never a limit.
+    over = facts(cat, in_trial=True, trial_usage={TURN: 100})
+    assert ask(cat, over, TURN, counted=False) is None
+
+
+def test_later_units_are_taken_off_so_the_kth_of_a_turns_bookings_is_judged_alone() -> (
+    None
+):
+    cat = catalog(booking_included=2)
+    f = facts(cat, usage={BOOKING: 3})  # one before, two in the turn: all in the ledger
+    first = ask(cat, f, later=1)
+    second = ask(cat, f, later=0)
+    assert first is None  # the count at the first of them was 2 of 2
+    assert second is not None and second.reason is Reason.ALLOWANCE_USED
+    assert (second.used, second.included) == (3, 2)
+    # More later units than the ledger holds (a failed usage write): never negative.
+    assert ask(cat, f, later=9) is None
+    shown = ask(cat, facts(cat, prices=(PLAN,), usage={BOOKING: 3}), later=9)
+    assert shown is not None and shown.used == 0
 
 
 def test_a_price_the_catalog_lost_is_a_rating_error_not_a_guess() -> None:
@@ -291,6 +322,63 @@ def test_in_a_trial_what_is_left_is_the_free_threshold_or_none_when_unset() -> N
         assert any(x.metric == TURN for x in draft.lines) is line
     free = catalog()
     assert left(facts(free, in_trial=True), free, TURN) is None
+
+
+def billed(cat: Catalog, items: list[PinnedItem], metric: str, used: int) -> bool:
+    """Whether `rate` bills a trial that used `used` units of `metric` anything."""
+    draft = rate(cat, MARCH, items, {}, (), Trial(TRIAL_END, {metric: used}))
+    return any(
+        x.kind is LineKind.TRIAL_OVERAGE and x.metric == metric for x in draft.lines
+    )
+
+
+def test_what_is_left_in_a_trial_is_the_threshold_rate_bills_by_for_any_items() -> None:
+    """Seeded: random trial thresholds, quantities, several items, items that start
+    after the trial or ended before the period. `left` at no use is the largest use
+    `rate` bills nothing for: at it no trial_overage line, one past it one."""
+    rng = random.Random(458)
+    seen: set[int | None] = set()
+    for _ in range(300):
+        data: dict[str, Any] = copy.deepcopy(
+            json.loads(CATALOG_PATH.read_text("utf-8"))
+        )
+        for price in data["prices"]:
+            for allowance in price["allowances"]:
+                if rng.random() < 0.7:
+                    allowance["trial_included"] = rng.randint(0, 40)
+                    allowance["overage"] = allowance["overage"] or {
+                        "block": rng.randint(1, 5),
+                        "price_minor": 100,
+                    }
+        cat = Catalog.model_validate(data)
+        items: list[PinnedItem] = []
+        for price in rng.sample([PLAN, ADDON], rng.randint(1, 2)):
+            start = date(2027, 3, 1) + timedelta(days=rng.randint(-20, 28))
+            end = None
+            if rng.random() < 0.4:
+                end = start + timedelta(days=rng.randint(1, 40))
+            items.append(PinnedItem(price, rng.randint(1, 3), start, end))
+        trial = Trial(TRIAL_END, {})
+        f = Facts(
+            Status.TRIALING,
+            MARCH,
+            TODAY,
+            tuple(items),
+            Windows(
+                {}, {}, TRIAL_END, trial, included_units(cat, MARCH, items, TRIAL_END)
+            ),
+            True,
+        )
+        for metric in (TURN, BOOKING):
+            free = left(f, cat, metric)
+            seen.add(free)
+
+            if free is None:
+                assert not billed(cat, items, metric, 10_000)
+            else:
+                assert not billed(cat, items, metric, free)
+                assert billed(cat, items, metric, free + 1)
+    assert len(seen) > 10  # the cases are not all one number
 
 
 def test_left_with_no_subscription_is_refused_not_unlimited() -> None:

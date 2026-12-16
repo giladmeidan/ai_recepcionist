@@ -561,8 +561,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   A booking whose usage write failed in its savepoint (T453) is under-counted by one, so the allowance check can miss it. Every
   demo booking is flagged `feature_not_included` because the demo trial has no booking add-on (the owner chose to keep it).
   No check on an outbound part, the setup turn or the start of a simulation; no screen or route shows the records (a local
-  script only). The check runs after the reply, so a limit it finds is seen one turn late. The trial threshold in
-  `entitlements.left` mirrors `rating._trial_lines`; a test pins them, but a third copy of that arithmetic must not appear.
+  script only). The check runs after the reply, so a limit it finds is seen one turn late. The tool allows one booking in a
+  reply (`MAX_BOOKINGS_PER_TURN`); the check judges several correctly, but that case is only tested with the cap lifted.
 
 ## Polish and tooling, when someone is in the area anyway
 

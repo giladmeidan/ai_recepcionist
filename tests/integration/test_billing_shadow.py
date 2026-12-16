@@ -19,20 +19,21 @@ grants and the cross-business case are the tenant-isolation suite's."""
 import asyncio
 import copy
 import json
+import random
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
 from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import JobContext, JobId
-from aibos_api.modules.billing import entitlements
+from aibos_api.modules.billing import entitlements, statements
 from aibos_api.modules.billing.catalog import CATALOG_PATH, Catalog
 from aibos_api.modules.billing.entitlements import PAYLOAD_KEYS, allowance_left
-from aibos_api.modules.billing.rating import RatingError
+from aibos_api.modules.billing.rating import LineKind, RatingError
 from aibos_api.modules.billing.statements import preview
 from aibos_api.modules.billing.subscriptions import start_trial
 from aibos_api.modules.channels import WHATSAPP_TURN
@@ -43,12 +44,13 @@ from aibos_api.modules.llm import ProviderTimeout
 from aibos_api.modules.receptionist import StoredReply, start_conversation
 from aibos_api.modules.receptionist.conversations import start_simulation_chat
 from aibos_api.modules.receptionist.models import TextPart
+from aibos_api.modules.tools import booking as booking_tool
 from aibos_workers import whatsapp
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
-from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_receptionist_turn import asking, handoff
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     LIMITS,
     NAME,
@@ -89,6 +91,31 @@ async def subscribe(
         f"update public.billing_subscriptions set status = '{status}', "
         f"trial_ends_at = null where business_id = '{chat.business}'"
     )
+
+
+async def subscribe_trial(
+    chat: Chat, prices: tuple[str, ...] = (PLAN, ADDON), more_days: int = 12
+) -> None:
+    """A `trialing` subscription whose trial still runs at the clock: the usual trial
+    ends 24 May, this one `more_days` later, 5 June (a local midnight, in period 0)."""
+    async with chat.scope(chat.business) as session:
+        await start_trial(session, chat.business, list(prices), ANCHOR)
+    chat.target.sql(
+        "update public.billing_subscriptions set trial_ends_at = trial_ends_at + "
+        f"interval '{more_days} days' where business_id = '{chat.business}'"
+    )
+
+
+def add_usage(chat: Chat, metric: str, count: int, tag: str) -> None:
+    """`count` ledger rows of `metric`, as `postgres` writes them (recorded at the
+    clock when the `frozen_ledger` fixture is in; the tag keeps their sources apart)."""
+    for n in range(count):
+        chat.target.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id, recorded_at) values "
+            f"('{chat.business}', '{metric}', 1, 'booking', '{tag}.{n}', "
+            f"'{(chat.now - timedelta(hours=1)).isoformat()}')"
+        )
 
 
 def limits(chat: Chat) -> list[Row]:
@@ -183,25 +210,36 @@ async def book(chat: Chat, hour: int, question: str, **deps: Any) -> None:
     await chat.run(**deps)
 
 
+class Spy(list[str]):
+    """The events the turn asked `entitlements.would_limit_each` about, flattened, with
+    each call's events and how many parts had been sent when it was asked."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[list[str]] = []
+        self.sent_when_asked: list[int] = []
+
+
 @pytest.fixture
-def spy(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """What the turn asked `entitlements.would_limit` (the event of each call)."""
-    calls: list[str] = []
-    real = entitlements.would_limit
+def spy(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> Spy:
+    seen = Spy()
+    real = entitlements.would_limit_each
 
     async def watched(*args: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs["event"])
+        seen.extend(kwargs["events"])
+        seen.calls.append(list(kwargs["events"]))
+        seen.sent_when_asked.append(len(chat.port.sent))
         return await real(*args, **kwargs)
 
-    monkeypatch.setattr(turn_module, "would_limit", watched)
-    return calls
+    monkeypatch.setattr(turn_module, "would_limit_each", watched)
+    return seen
 
 
 # --- off: nothing is read, nothing is written -----------------------------------------
 
 
 async def test_with_off_a_turn_that_books_makes_no_entitlement_read_and_no_row(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     # No subscription: with `shadow` this business would get a row for each turn.
     await book(chat, 10, "אפשר תספורת אישה ביום שלישי בעשר?")
@@ -210,7 +248,7 @@ async def test_with_off_a_turn_that_books_makes_no_entitlement_read_and_no_row(
 
 
 async def test_with_shadow_the_same_booking_is_asked_once_for_each_turn_and_booking(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     await book(chat, 10, "אפשר תספורת אישה ביום שלישי בעשר?", **SHADOW)
     assert spy == ["turn", "turn", "booking"]  # two replies, one booking made
@@ -336,7 +374,7 @@ async def control(chat: Chat) -> None:
 
 
 async def test_a_fixed_line_for_a_voice_note_is_not_a_turn_and_is_not_asked(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     chat.inbound(None, kind="audio", handled="fixed_reply")
     report = await chat.run(billing_enforcement="shadow")
@@ -347,7 +385,7 @@ async def test_a_fixed_line_for_a_voice_note_is_not_a_turn_and_is_not_asked(
 
 
 async def test_a_turn_closed_by_a_contact_limit_is_not_asked(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     one = replace(LIMITS, replies_per_day=1)
     await ask_a_question(chat, billing_enforcement="shadow", limits=one)
@@ -362,7 +400,7 @@ async def test_a_turn_closed_by_a_contact_limit_is_not_asked(
     assert spy == ["turn"] and len(limits(chat)) == 1  # the first turn's only
 
 
-async def test_a_turn_that_failed_is_not_asked(chat: Chat, spy: list[str]) -> None:
+async def test_a_turn_that_failed_is_not_asked(chat: Chat, spy: Spy) -> None:
     chat.inbound("שלום")
     chat.model.queue.append(ProviderTimeout("slow"))
     await chat.run(billing_enforcement="shadow")
@@ -372,7 +410,7 @@ async def test_a_turn_that_failed_is_not_asked(chat: Chat, spy: list[str]) -> No
 
 
 async def test_a_message_from_a_week_ago_and_a_late_reply_are_not_asked(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     chat.inbound("שלום", sent_ago=7 * 24 * 3600, age=7 * 24 * 3600)
     await chat.run(billing_enforcement="shadow")
@@ -391,7 +429,7 @@ async def test_a_message_from_a_week_ago_and_a_late_reply_are_not_asked(
 
 
 async def test_a_recovered_reply_is_not_asked_and_a_retried_job_records_once(
-    chat: Chat, spy: list[str]
+    chat: Chat, spy: Spy
 ) -> None:
     # The reply was stored and the process died before the send: the next job sends it.
     first = chat.inbound("אני רוצה תור", age=300, sent_ago=300)
@@ -522,7 +560,8 @@ async def test_a_fault_in_the_check_changes_nothing_the_customer_gets(
     assert stored(chat) == stored(twin)
     assert limits(chat) == []  # a fault leaves no row
     warned = [r for r in caplog.records if "shadow check" in r.getMessage()]
-    assert len(warned) == 2  # one line for each check that failed, the next round ran
+    # One line for each turn's check that failed; a hang is the job's one budget, once.
+    assert len(warned) == (1 if fault == "hang" else 2)
     for record in warned:
         fields = record.fields  # type: ignore[attr-defined]
         assert set(fields) == {"error", "business_id"}
@@ -540,6 +579,112 @@ async def test_a_cancelled_job_is_not_swallowed_by_the_check(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(entitlements, "read_facts", waits)
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום"))
+    task = asyncio.create_task(chat.run(billing_enforcement="shadow"))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_the_check_runs_once_after_the_jobs_last_reply_is_sent(
+    chat: Chat, spy: Spy
+) -> None:
+    """Between rounds nothing is asked: both replies are out at the first check."""
+    await two_rounds(chat, **SHADOW)
+    assert len(chat.port.sent) == 2
+    assert spy.calls == [["turn"], ["turn"]] and spy.sent_when_asked == [2, 2]
+
+
+@pytest.fixture
+def on_a_hanging_database(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The check's read blocks IN THE DATABASE (a sleeping statement on its own
+    connection) for a minute; the names of what ended it are collected."""
+    real = entitlements.read_facts
+
+    async def sleeps(session: Any, *args: Any, **kwargs: Any) -> Any:
+        await session.execute(text("select pg_sleep(60)"))
+        return await real(session, *args, **kwargs)
+
+    monkeypatch.setattr(entitlements, "read_facts", sleeps)
+    return []
+
+
+async def hang_run(
+    chat: Chat, twin: Chat, caplog: pytest.LogCaptureFixture, **deps: Any
+) -> list[str]:
+    """The same two-round job with `off` and under a hang; what the customer got is
+    equal, no row was written, and the warnings' error classes come back."""
+    await two_rounds(twin)
+    with caplog.at_level("DEBUG"):
+        async with asyncio.timeout(30):  # a broken bound fails here, it does not hang
+            shadow = await two_rounds(chat, **deps)
+    assert shadow.turns == 2 and shadow.sent.sent == 2
+    assert stored(chat) == stored(twin) and limits(chat) == []
+    return [
+        str(r.fields["error"])  # type: ignore[attr-defined]
+        for r in caplog.records
+        if "shadow check" in r.getMessage()
+    ]
+
+
+async def test_a_database_that_hangs_ends_at_the_jobs_deadline_and_changes_nothing(
+    chat: Chat,
+    twin: Chat,
+    on_a_hanging_database: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The statement timeout is out of the way: only the deadline can end the sleep, and
+    # it is ONE budget for the job's two checks (one warning, not one for each round).
+    monkeypatch.setattr(turn_module, "_SHADOW_STATEMENT_MS", 60_000)
+    errors = await hang_run(
+        chat, twin, caplog, billing_enforcement="shadow", shadow_timeout_seconds=0.3
+    )
+    assert errors == ["TransactionDeadlineExceeded"]
+
+
+async def test_the_statement_timeout_ends_a_slow_statement_before_the_deadline(
+    chat: Chat,
+    twin: Chat,
+    on_a_hanging_database: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Deleting `set local statement_timeout` leaves the sleep to the deadline (5 s):
+    the warning would then name the deadline, not the database's own cancel."""
+    monkeypatch.setattr(turn_module, "_SHADOW_STATEMENT_MS", 200)
+    seen: list[str] = []
+    real_text = text
+
+    def noted(sql: str) -> Any:
+        seen.append(sql)
+        return real_text(sql)
+
+    monkeypatch.setattr(turn_module, "text", noted)
+    errors = await hang_run(
+        chat, twin, caplog, billing_enforcement="shadow", shadow_timeout_seconds=5
+    )
+    assert "set local statement_timeout = 200" in seen
+    assert len(errors) == 2 and "TransactionDeadlineExceeded" not in errors
+
+
+async def test_a_cancel_a_library_turned_into_an_error_is_still_a_cancel(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job is cancelled while the check reads, and the driver answers with its own
+    error: the check does not log it as a fault and go on, the job is cancelled."""
+    started = asyncio.Event()
+
+    async def rewraps(*_: Any, **__: Any) -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise ConnectionError("the driver's own error") from None
+
+    monkeypatch.setattr(entitlements, "read_facts", rewraps)
     chat.inbound("שלום")
     chat.model.queue.append(said("שלום"))
     task = asyncio.create_task(chat.run(billing_enforcement="shadow"))
@@ -648,3 +793,241 @@ async def test_a_lost_price_is_a_rating_error_for_the_read_not_a_guess(
     async with chat.scope(chat.business) as session:
         with pytest.raises(RatingError):
             await allowance_left(session, chat.business, TURN, chat.now)
+
+
+# --- two bookings in one turn: each is judged by the count at that booking ----------
+
+
+def call(booking_call: Any, id: str) -> Any:
+    return booking_call.model_copy(update={"id": id})
+
+
+async def test_of_two_bookings_in_one_turn_only_the_one_past_the_allowance_is_limited(
+    chat: Chat, frozen_ledger: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Today the tool allows ONE booking in a reply (`MAX_BOOKINGS_PER_TURN`, review
+    S2), so this case cannot happen in production; the cap is lifted here so the
+    judgement is right the day it is raised."""
+    monkeypatch.setattr(booking_tool, "MAX_BOOKINGS_PER_TURN", 2)
+    monkeypatch.setattr(entitlements, "load_catalog", lambda: booking_allowance(2))
+    await subscribe(chat)
+    await book(chat, 9, "תור אחד?", **SHADOW)  # one of two, nothing limited
+    assert limits(chat) == []
+    chat.inbound("ועוד שניים, לי ולבת שלי?")
+    chat.model.queue.append(said("לאשר שני תורים: בשעה 10:00 ובשעה 11:00?"))
+    await chat.run(**SHADOW)
+    chat.inbound("כן, קבעי את שניהם")
+    chat.model.queue += [
+        asking(
+            call(booking(start=at(TUESDAY, 10).isoformat()), "toolu_a"),
+            call(booking(start=at(TUESDAY, 11).isoformat()), "toolu_b"),
+        ),
+        said("שני התורים נקבעו.", outcome="booked"),
+    ]
+    await chat.run(**SHADOW)
+    assert chat.number("select count(*) from public.bookings") == 3
+    ((kind, target, payload),) = limits(chat)  # the second of the turn, not the first
+    (last,) = chat.table(
+        f"select id from public.bookings where business_id = '{chat.business}' "
+        "order by starts_at desc limit 1"
+    )
+    assert (kind, target) == ("booking", last)
+    assert (payload["reason"], payload["used"], payload["included"]) == (
+        "allowance_used",
+        3,
+        2,
+    )
+
+
+# --- the trial, on the real read ------------------------------------------------------
+
+
+async def test_in_a_trial_a_booking_is_measured_by_the_trials_own_use(
+    chat: Chat, frozen_ledger: None
+) -> None:
+    await subscribe_trial(chat, (PLAN,))
+    add_usage(chat, BOOKING, 4, "seed")
+    await book(chat, 10, "תור אחד?", **SHADOW)
+    # The turns are within the plan; the booking is not, and `used` is the TRIAL's units
+    # (4 seeded, this booking the fifth), not the paid window's (nothing yet).
+    ((kind, _, payload),) = limits(chat)
+    assert kind == "booking"
+    assert (payload["reason"], payload["status"], payload["period"]) == (
+        "feature_not_included",
+        "trialing",
+        0,
+    )
+    assert payload["used"] == 5
+
+
+def trial_catalog(free: int) -> Catalog:
+    """The committed catalog, the booking add-on giving `free` booking units to a trial
+    (and an overage price for what is past them)."""
+    data = copy.deepcopy(json.loads(CATALOG_PATH.read_text("utf-8")))
+    for price in data["prices"]:
+        for allowance in price["allowances"]:
+            if allowance["metric"] == BOOKING:
+                allowance["trial_included"] = free
+                allowance["overage"] = {"block": 1, "price_minor": 500}
+    return Catalog.model_validate(data)
+
+
+async def test_in_a_trial_the_allowance_left_is_the_threshold_the_rating_bills_by(
+    chat: Chat, frozen_ledger: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in (entitlements, statements):
+        monkeypatch.setattr(module, "load_catalog", lambda: trial_catalog(3))
+    await subscribe_trial(chat)
+    chat.target.sql(  # two of the add-on: 2 x 3 free units
+        "update public.billing_subscription_items set quantity = 2 "
+        f"where business_id = '{chat.business}' and price_id = '{ADDON}'"
+    )
+    used = 0
+    for more in (2, 4, 1):  # 2 used (4 left), 6 used (none left), 7 used (one past)
+        add_usage(chat, BOOKING, more, f"u{used}")
+        used += more
+        async with chat.scope(chat.business) as session:
+            shown = await statements.preview(session, chat.business, chat.now)
+            left = await allowance_left(session, chat.business, BOOKING, chat.now)
+        assert shown is not None and left == 6 - used
+        billed = [
+            line
+            for line in shown.draft.lines
+            if line.kind is LineKind.TRIAL_OVERAGE and line.metric == BOOKING
+        ]
+        assert bool(billed) == (left < 0)  # past the threshold is what the bill shows
+
+
+# --- the day `today` is, in the business's zone ---------------------------------------
+
+
+async def test_an_addon_that_starts_on_the_local_date_counts_before_utc_midnight(
+    chat: Chat, frozen_ledger: None
+) -> None:
+    """22:30 UTC on the 24th is 01:30 on the 25th in Jerusalem: an add-on that starts
+    on the 25th gives the booking feature already (the UTC date would not)."""
+    await subscribe(chat)
+    chat.target.sql(
+        "update public.billing_subscription_items set active_from = '2027-05-25' "
+        f"where business_id = '{chat.business}' and price_id = '{ADDON}'"
+    )
+    chat.now = datetime(2027, 5, 24, 22, 30, tzinfo=UTC)
+    await book(chat, 10, "תור אחד?", **SHADOW)
+    assert chat.number("select count(*) from public.bookings") == 1
+    assert limits(chat) == []
+
+
+# --- what is not a booking, a booking turn against `off`, a canceled plan -------------
+
+
+async def test_an_action_that_is_not_a_booking_writes_no_booking_record(
+    chat: Chat,
+) -> None:
+    """A handoff, and a booking the tool refused (no `action` event at all), are not
+    bookings: on a plan WITHOUT the booking feature they add no row, while a real
+    booking (the test above) does."""
+    await subscribe(chat, (PLAN,))
+    chat.inbound("אפשר לדבר עם בעל המקום?")
+    chat.model.queue += [
+        asking(handoff()),
+        said("העברתי את הפנייה.", outcome="handed_off"),
+    ]
+    await chat.run(**SHADOW)
+    chat.inbound("ותקבעי לי בשלוש")
+    chat.model.queue += [
+        asking(booking(start=at(TUESDAY, 15).isoformat())),  # never read back: refused
+        said("לא הצלחתי לקבוע."),
+    ]
+    await chat.run(**SHADOW)
+    assert chat.table(
+        "select payload ->> 'result' from public.conversation_events "
+        f"where kind = 'action' and business_id = '{chat.business}'"
+    ) == ["handed_off"]
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert limits(chat) == []
+
+
+async def test_a_booking_turn_leaves_the_same_rows_with_shadow_as_with_off(
+    chat: Chat, twin: Chat, frozen_ledger: None
+) -> None:
+    for each in (chat, twin):
+        await subscribe(each, (PLAN,))  # the booking is flagged: a second transaction
+    await book(twin, 10, "תור אחד?")  # off
+    await book(chat, 10, "תור אחד?", **SHADOW)
+    assert stored(chat) == stored(twin)
+    # The comparison is not between two empty ledgers.
+    assert stored(chat)["usage"] != []
+    assert any("booking.confirmed" in row for row in stored(chat)["usage"])
+    assert [p["event"] for _, _, p in limits(chat)] == ["booking"]
+    assert limits(twin) == []
+
+
+async def test_a_canceled_subscription_is_no_subscription(chat: Chat) -> None:
+    await subscribe(chat)
+    chat.target.sql(
+        "update public.billing_subscriptions set status = 'canceled', "
+        f"canceled_at = now() where business_id = '{chat.business}'"
+    )
+    await ask_a_question(chat, **SHADOW)
+    ((_, _, payload),) = limits(chat)
+    assert (payload["reason"], payload["status"], payload["period"]) == (
+        "no_subscription",
+        "none",
+        None,
+    )
+
+
+# --- the allowance left is the preview's, for many items and many catalogs ------------
+
+
+async def test_the_allowance_left_is_the_previews_for_random_items_and_catalogs(
+    chat: Chat, frozen_ledger: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeded and fixed: items that start late, end early, several of one price and a
+    quantity above one, against a catalog with other allowances, outside a trial."""
+    rng = random.Random(458)
+    await subscribe(chat)
+    owed: list[int] = []
+    for case in range(12):
+        data = copy.deepcopy(json.loads(CATALOG_PATH.read_text("utf-8")))
+        for price in data["prices"]:
+            for allowance in price["allowances"]:
+                allowance["included"] = rng.randint(0, 400)
+        catalog = Catalog.model_validate(data)
+        for module in (entitlements, statements):
+            monkeypatch.setattr(module, "load_catalog", lambda c=catalog: c)
+        chat.target.sql(
+            "delete from public.billing_subscription_items "
+            f"where business_id = '{chat.business}'"
+        )
+        chat.target.sql("alter table public.usage_events disable trigger all")
+        chat.target.sql(
+            f"delete from public.usage_events where business_id = '{chat.business}'"
+        )
+        chat.target.sql("alter table public.usage_events enable trigger all")
+        prices = [PLAN, *rng.sample([ADDON], rng.randint(0, 1))]
+        for price in prices:
+            start = date(2027, 5, 10) + timedelta(days=rng.randint(0, 12))
+            end = (
+                "null"
+                if rng.random() < 0.6
+                else (f"'{start + timedelta(days=rng.randint(1, 25))}'")
+            )
+            chat.target.sql(
+                "insert into public.billing_subscription_items (business_id, "
+                "subscription_id, price_id, quantity, active_from, active_to) "
+                f"select business_id, id, '{price}', {rng.randint(1, 3)}, "
+                f"'{start}', {end} from public.billing_subscriptions "
+                f"where business_id = '{chat.business}'"
+            )
+        add_usage(chat, BOOKING, rng.randint(0, 30), f"b{case}")
+        add_usage(chat, TURN, rng.randint(0, 30), f"t{case}")
+        async with chat.scope(chat.business) as session:
+            shown = await statements.preview(session, chat.business, chat.now)
+            assert shown is not None
+            for metric in (BOOKING, TURN):
+                left = await allowance_left(session, chat.business, metric, chat.now)
+                want = shown.included.get(metric, 0) - shown.usage.get(metric, 0)
+                assert left == want, (case, metric)
+                owed.append(want)
+    assert len(set(owed)) > 6  # the cases differ: the comparison is not one number

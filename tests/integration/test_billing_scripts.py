@@ -577,6 +577,50 @@ async def test_billing_shadow_counts_local_days_of_the_salons_zone_and_no_phone(
     ) == ["3"]
 
 
+async def test_billing_shadow_today_is_the_salons_date_and_the_end_is_exclusive(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """22:30 UTC on the 28th is 01:30 on the 29th in Jerusalem: the last of the two
+    days is the 29th (the UTC date would end the window a day early), and an instant
+    at the next local midnight is not in it."""
+    business = await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    for n, instant in enumerate(
+        (
+            "2027-03-27 23:59:59+03",  # the 27th: before the window
+            "2027-03-28 00:00:00+03",  # the 28th, its first instant
+            "2027-03-29 23:59:59+03",  # the 29th, its last second
+            "2027-03-30 00:00:00+03",  # the next midnight: not in it
+        )
+    ):
+        throwaway.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            f"source_kind, source_id, recorded_at) values ('{business}', "
+            f"'receptionist.turn', 1, 't', 's{n}', '{instant}'); "
+            "insert into public.contacts (business_id, phone, phone_verified, "
+            f"created_at) values ('{business}', '+97250123457{n}', true, '{instant}')"
+        )
+    code, out = await run_script(
+        shadow_script,
+        ["--days", "2"],
+        throwaway,
+        auth_users,
+        monkeypatch,
+        capsys,
+        clock=lambda: datetime(2027, 3, 28, 22, 30, tzinfo=UTC),
+    )
+    assert code == 0, out
+    lines = {
+        line.split()[0]: line.split() for line in out.splitlines() if line[:3] == "202"
+    }
+    assert list(lines) == ["2027-03-28", "2027-03-29"]
+    assert lines["2027-03-28"][1:3] == ["1", "1"]  # contacts, turns
+    assert lines["2027-03-29"][1:3] == ["1", "1"]
+    assert "In these days: 2 new contacts, 2 turns, 0 bookings." in out
+
+
 async def test_billing_shadow_with_no_demo_salon_says_what_to_run(
     throwaway: Target,
     auth_users: AuthUsers,
