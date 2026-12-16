@@ -33,6 +33,7 @@ LIMITS = ProtectionLimits(
     reply_max_parts=4,
     duplicate_window_seconds=600.0,
     duplicate_min_chars=20,
+    duplicate_repeats=2,
 )
 # Non-default values for every field: a limit that is a constant in the code would not
 # move with them.
@@ -47,6 +48,7 @@ OTHER = ProtectionLimits(
     reply_max_parts=2,
     duplicate_window_seconds=30.0,
     duplicate_min_chars=5,
+    duplicate_repeats=3,
 )
 LONG = "מה השעות שלכם ביום שישי"  # more than 20 characters
 
@@ -62,8 +64,7 @@ def counts(**changes: object) -> ContactCounts:
         oldest_turn_age_seconds=None,
         contact_line_told=False,
         typed_text=None,
-        last_reply_text=None,
-        last_reply_age_seconds=None,
+        last_reply_texts=(),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
@@ -81,6 +82,11 @@ def test_the_business_cap_stops_at_the_cap_and_tells_once_per_chat() -> None:
     assert stop == Stop("budget_exhausted", notify=True)
     told = protect(counts(business_spent_usd=Decimal(1), cap_told=True), LIMITS)
     assert told == Stop("budget_exhausted", notify=False)
+
+
+def test_a_cap_of_zero_switches_the_model_off() -> None:
+    cap_zero = replace(LIMITS, business_cap_usd=Decimal(0))
+    assert protect(counts(), cap_zero) == Stop("budget_exhausted", notify=True)
 
 
 def test_the_cap_line_is_one_part_that_must_fit_under_the_parts_limit() -> None:
@@ -189,64 +195,79 @@ def test_a_stop_is_checked_before_the_wait() -> None:
 # --- check 7: repeated text (owner's Q2) ------------------------------------------
 
 
-def test_the_same_long_text_again_soon_after_a_reply_is_a_duplicate() -> None:
-    again = counts(typed_text=LONG, last_reply_text=LONG, last_reply_age_seconds=599.0)
-    assert protect(again, LIMITS) == Duplicate()
-    late = counts(typed_text=LONG, last_reply_text=LONG, last_reply_age_seconds=600.5)
-    assert protect(late, LIMITS) == Allow()
+def test_the_first_repeat_is_answered_and_the_third_in_a_row_is_not() -> None:
+    """Owner's ruling (E1): a customer whose answer did not help is answered once more;
+    it is silence only when each of the last two sent replies answered those words."""
+    assert protect(counts(typed_text=LONG), LIMITS) == Allow()
+    first_repeat = counts(typed_text=LONG, last_reply_texts=(LONG,))
+    assert protect(first_repeat, LIMITS) == Allow()
+    third = counts(typed_text=LONG, last_reply_texts=(LONG, LONG))
+    assert protect(third, LIMITS) == Duplicate()
+    # A different text between them breaks the run.
+    broken = counts(typed_text=LONG, last_reply_texts=(LONG, "משהו אחר לגמרי כאן"))
+    assert protect(broken, LIMITS) == Allow()
 
 
-def test_the_duplicate_window_and_length_are_limits_not_constants() -> None:
-    same = {"typed_text": "קבעו לי תור", "last_reply_text": "קבעו לי תור"}  # 11 chars
-    assert protect(counts(last_reply_age_seconds=29, **same), LIMITS) == Allow()
-    assert protect(counts(last_reply_age_seconds=29, **same), OTHER) == Duplicate()
-    assert protect(counts(last_reply_age_seconds=31, **same), OTHER) == Allow()
+def test_the_number_of_repeats_is_a_limit_not_a_constant() -> None:
+    """`OTHER` silences only after three: two earlier sent replies are not enough."""
+    same = "קבעו לי תור"  # 11 chars, over OTHER's minimum of 5
+    assert protect(counts(typed_text=same, last_reply_texts=(same,) * 2), OTHER) == (
+        Allow()
+    )
+    assert protect(counts(typed_text=same, last_reply_texts=(same,) * 3), OTHER) == (
+        Duplicate()
+    )
+    one = replace(LIMITS, duplicate_repeats=1)
+    assert protect(counts(typed_text=LONG, last_reply_texts=(LONG,)), one) == (
+        Duplicate()
+    )
+
+
+def test_the_duplicate_length_is_a_limit_not_a_constant() -> None:
+    same = "קבעו לי תור"  # 11 chars
+    texts = (same,) * 3
+    assert protect(counts(typed_text=same, last_reply_texts=texts), LIMITS) == Allow()
+    assert protect(counts(typed_text=same, last_reply_texts=texts), OTHER) == (
+        Duplicate()
+    )
 
 
 def test_a_short_text_is_never_a_duplicate() -> None:
     """Two yes/no questions answered כן twice must both be answered (Q2)."""
-    one_short = counts(typed_text="כן", last_reply_text="כן", last_reply_age_seconds=5)
+    one_short = counts(typed_text="כן", last_reply_texts=("כן", "כן"))
     assert protect(one_short, LIMITS) == Allow()
     nineteen = "א" * 19
-    edge = counts(
-        typed_text=nineteen, last_reply_text=nineteen, last_reply_age_seconds=5
-    )
+    edge = counts(typed_text=nineteen, last_reply_texts=(nineteen, nineteen))
     assert protect(edge, LIMITS) == Allow()
     twenty = "א" * 20
-    edge = counts(typed_text=twenty, last_reply_text=twenty, last_reply_age_seconds=5)
+    edge = counts(typed_text=twenty, last_reply_texts=(twenty, twenty))
     assert protect(edge, LIMITS) == Duplicate()
 
 
 def test_a_tap_or_a_number_is_not_typed_text() -> None:
     """The claim passes `typed_text=None` for a tap, a bare number and a non-text
     message; a repeated tap is answered both times."""
-    tap = counts(typed_text=None, last_reply_text="1:c1", last_reply_age_seconds=5.0)
+    tap = counts(typed_text=None, last_reply_texts=("1:c1", "1:c1"))
     assert protect(tap, LIMITS) == Allow()
 
 
 def test_a_different_text_or_no_sent_reply_is_not_a_duplicate() -> None:
-    other = counts(
-        typed_text=LONG, last_reply_text=LONG + "?", last_reply_age_seconds=5
-    )
+    other = counts(typed_text=LONG, last_reply_texts=(LONG + "?", LONG + "?"))
     assert protect(other, LIMITS) == Allow()
-    no_reply = counts(
-        typed_text=LONG, last_reply_text=None, last_reply_age_seconds=None
-    )
-    assert protect(no_reply, LIMITS) == Allow()
+    assert protect(counts(typed_text=LONG, last_reply_texts=()), LIMITS) == Allow()
 
 
 def test_spacing_and_line_breaks_do_not_hide_a_duplicate() -> None:
     first = "מה השעות שלכם\nביום שישי"
     second = "מה  השעות שלכם ביום שישי "
-    again = counts(typed_text=second, last_reply_text=first, last_reply_age_seconds=1)
+    again = counts(typed_text=second, last_reply_texts=(first, first))
     assert protect(again, LIMITS) == Duplicate()
 
 
 def test_a_duplicate_costs_nothing_so_it_comes_before_the_wait() -> None:
     both = counts(
         typed_text=LONG,
-        last_reply_text=LONG,
-        last_reply_age_seconds=5,
+        last_reply_texts=(LONG, LONG),
         turns_in_window=12,
         oldest_turn_age_seconds=5.0,
     )
@@ -254,9 +275,7 @@ def test_a_duplicate_costs_nothing_so_it_comes_before_the_wait() -> None:
 
 
 def test_a_stop_is_checked_before_a_duplicate() -> None:
-    both = counts(
-        typed_text=LONG, last_reply_text=LONG, last_reply_age_seconds=5, replies=40
-    )
+    both = counts(typed_text=LONG, last_reply_texts=(LONG, LONG), replies=40)
     assert protect(both, LIMITS) == Stop("contact_cap", True)
 
 
@@ -277,6 +296,7 @@ def test_the_limits_are_built_from_the_settings(
         whatsapp_reply_max_parts=2,
         whatsapp_duplicate_window_seconds=30,
         whatsapp_duplicate_min_chars=5,
+        whatsapp_duplicate_repeats=3,
     )
     assert limits_from_settings(settings) == OTHER
 

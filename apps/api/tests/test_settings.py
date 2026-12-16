@@ -87,6 +87,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_reply_max_parts",
         "whatsapp_duplicate_window_seconds",
         "whatsapp_duplicate_min_chars",
+        "whatsapp_duplicate_repeats",
         "simulation_daily_cap_usd",
         "setup_daily_cap_usd",
         "setup_agent_v2",
@@ -112,6 +113,7 @@ _CONTACT_LIMITS = [
     ("whatsapp_reply_max_parts", 4, 1, 20, 0, 21),
     ("whatsapp_duplicate_window_seconds", 600, 0, 3600, -1, 3601),
     ("whatsapp_duplicate_min_chars", 20, 1, 1000, 0, 1001),
+    ("whatsapp_duplicate_repeats", 2, 1, 10, 0, 11),
 ]
 
 

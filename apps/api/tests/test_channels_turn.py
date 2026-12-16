@@ -7,7 +7,6 @@ the turn does with them, in order and against a real database, is
 import random
 import time
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 
 import pytest
 from aibos_api.modules.channels.inbox import (
@@ -34,7 +33,7 @@ from aibos_api.modules.channels.render import (
     tap_id,
     utf16_length,
 )
-from aibos_api.modules.channels.turn import cap_reached, chat_reusable, window_open
+from aibos_api.modules.channels.turn import chat_reusable, window_open
 from aibos_api.modules.receptionist import ContactChat, Inbound
 from aibos_api.modules.receptionist.models import (
     ChoiceOption,
@@ -309,14 +308,6 @@ def test_a_chat_goes_on_unless_it_is_idle_over_a_day_or_full() -> None:
     assert chat_reusable(chat(39, 24 * 3600))
     assert not chat_reusable(chat(40, 60))
     assert not chat_reusable(chat(3, 24 * 3600 + 1))
-
-
-def test_the_cap_is_reached_at_the_cap() -> None:
-    cap = Decimal("1.00")
-    assert not cap_reached(Decimal("0.999999"), cap)
-    assert cap_reached(Decimal("1.00"), cap)
-    assert cap_reached(Decimal(2), cap)
-    assert cap_reached(Decimal(0), Decimal(0))  # a cap of 0 switches the model off
 
 
 def test_the_fixed_lines_follow_the_customers_letters() -> None:

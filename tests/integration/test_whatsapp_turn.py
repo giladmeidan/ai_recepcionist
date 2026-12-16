@@ -94,6 +94,7 @@ LIMITS = ProtectionLimits(
     reply_max_parts=4,
     duplicate_window_seconds=600.0,
     duplicate_min_chars=20,
+    duplicate_repeats=2,
 )
 
 

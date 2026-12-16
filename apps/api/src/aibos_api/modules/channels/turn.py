@@ -92,7 +92,9 @@ from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS, WhatsappTurnP
 from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
 from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
 from aibos_api.modules.channels.protect import (
+    BUDGET_EXHAUSTED,
     CONTACT_CODES,
+    DUPLICATE,
     NOT_ANSWERED,
     ContactCounts,
     Duplicate,
@@ -140,7 +142,6 @@ __all__ = [
     "TurnDeps",
     "TurnReport",
     "burst_ages",
-    "cap_reached",
     "chat_reusable",
     "read_contact_counts",
     "run_whatsapp_turn",
@@ -269,13 +270,17 @@ _SPENT = text(
     "join public.conversations v on v.business_id = l.business_id "
     "and v.id = l.conversation_id "
     "where l.business_id = :b and v.channel = 'whatsapp' "
-    "and l.created_at > now() - interval '24 hours'"
+    "and l.created_at > now() - make_interval(secs => :day)"
 )
 # The counts of `protect` for one contact, by the database's clock (T320). :day and
 # :window are the settings' roll and short window in seconds; every statement is
 # filtered by the business AND the contact. A stop turn's codes are in :stopped (a
 # stop notice is not a reply), and :uncounted (a stop, a duplicate, a record) is every
-# turn that did not answer, which the short window does not count.
+# turn that did not answer, which the short window does not count. `pending` counts the
+# contact's turns that ended within :recover seconds with something to send (an answer,
+# or a stop that carries its line) and have no outbound row yet: another worker is
+# between the ending and the send, so `read_contact_counts` reserves a reply's most
+# parts for each (S1: two jobs of one contact cannot both pass the parts limit).
 _OUTBOUND = (
     "m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
     "and m.delivery_status <> 'failed' "
@@ -318,14 +323,23 @@ _COUNTS = text(
     "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
     "and e.kind = 'turn_failed' and e.payload ->> 'code' = any(:stopped) "
     "and e.payload ->> 'notify' = 'true' "
-    "and e.created_at > now() - make_interval(secs => :day)) as told"
+    "and e.created_at > now() - make_interval(secs => :day)) as told, "
+    "(select count(*) from public.conversation_events x "
+    "join public.conversations v on v.business_id = x.business_id "
+    "and v.id = x.conversation_id where x.business_id = :b and v.contact_id = :c "
+    "and x.created_at > now() - make_interval(secs => :recover) "
+    "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
+    "and x.payload ->> 'code' <> all(:silent) "
+    "and (x.payload ->> 'code' <> all(:notified) "
+    "or x.payload ->> 'notify' = 'true'))) "
+    "and not exists (select 1 from public.channel_messages m "
+    "where m.business_id = x.business_id and m.conversation_id = x.conversation_id "
+    "and m.turn = x.turn and m.direction = 'outbound')) as pending"
 )
-# The customer's words of the contact's latest turn whose reply was sent, within the
-# repeated-text window, and how long ago it went out.
-_LAST_REPLY = text(
-    "select e.payload ->> 'text' as said, "
-    "extract(epoch from (now() - m.received_at))::float8 as age "
-    "from public.channel_messages m "
+# The customer's words of the contact's latest :n turns whose reply was sent within the
+# repeated-text window, newest first (a turn with two parts is one).
+_LAST_REPLIES = text(
+    "select e.payload ->> 'text' as said from public.channel_messages m "
     "join public.conversation_events e on e.business_id = m.business_id "
     "and e.conversation_id = m.conversation_id and e.turn = m.turn "
     "and e.kind = 'customer_message' "
@@ -336,13 +350,14 @@ _LAST_REPLY = text(
     "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
     "and x.turn = m.turn and x.kind = 'turn_failed' "
     "and x.payload ->> 'code' = any(:stopped)) "
-    "order by m.received_at desc limit 1"
+    "group by m.conversation_id, m.turn, e.payload ->> 'text' "
+    "order by max(m.received_at) desc limit :n"
 )
 _CAP_TOLD = text(
     "select exists (select 1 from public.conversation_events e "
     "where e.business_id = :b and e.conversation_id = :c and e.kind = 'turn_failed' "
     "and e.payload ->> 'code' = 'budget_exhausted' "
-    "and e.created_at > now() - interval '24 hours')"
+    "and e.created_at > now() - make_interval(secs => :day))"
 )
 
 
@@ -373,10 +388,6 @@ def burst_ages(ages: list[float], gap: float) -> tuple[float, float]:
             break
         start = age
     return ordered[0], start
-
-
-def cap_reached(spent: Decimal, cap: Decimal) -> bool:
-    return spent >= cap
 
 
 def _key(conversation: uuid.UUID, turn: int, sources: tuple[str, ...]) -> uuid.UUID:
@@ -438,13 +449,18 @@ async def read_contact_counts(
     lock). `conversation_id` is the chat the turn goes in (whether it was told the
     business is at its cap today); `typed_text` is what the customer typed, if she typed
     it (`inbox.typed_by_hand`)."""
-    spent = Decimal((await session.execute(_SPENT, {"b": business_id})).scalar_one())
+    spent = Decimal(
+        (
+            await session.execute(_SPENT, {"b": business_id, "day": limits.day_seconds})
+        ).scalar_one()
+    )
     told = False
     if spent >= limits.business_cap_usd:
         told = bool(
             (
                 await session.execute(
-                    _CAP_TOLD, {"b": business_id, "c": conversation_id}
+                    _CAP_TOLD,
+                    {"b": business_id, "c": conversation_id, "day": limits.day_seconds},
                 )
             ).scalar_one()
         )
@@ -458,37 +474,41 @@ async def read_contact_counts(
                 "window": limits.window_seconds,
                 "stopped": list(CONTACT_CODES),
                 "uncounted": list(NOT_ANSWERED),
+                "recover": RECOVER_AFTER_SECONDS,
+                "silent": ["interrupted", DUPLICATE],
+                "notified": [BUDGET_EXHAUSTED, *CONTACT_CODES],
             },
         )
     ).one()
-    last_text: str | None = None
-    last_age: float | None = None
+    said: tuple[str, ...] = ()
     if typed_text is not None and limits.duplicate_window_seconds > 0:
-        last = (
-            await session.execute(
-                _LAST_REPLY,
-                {
-                    "b": business_id,
-                    "c": contact_id,
-                    "dup": limits.duplicate_window_seconds,
-                    "stopped": list(CONTACT_CODES),
-                },
+        said = tuple(
+            r.said
+            for r in (
+                await session.execute(
+                    _LAST_REPLIES,
+                    {
+                        "b": business_id,
+                        "c": contact_id,
+                        "dup": limits.duplicate_window_seconds,
+                        "stopped": list(CONTACT_CODES),
+                        "n": limits.duplicate_repeats,
+                    },
+                )
             )
-        ).first()
-        if last is not None:
-            last_text, last_age = last.said, last.age
+        )
     return ContactCounts(
         business_spent_usd=spent,
         cap_told=told,
         contact_spent_usd=Decimal(row.spent),
-        parts=row.parts,
+        # What another job's unsent endings will add is counted at its largest.
+        parts=row.parts + row.pending * limits.reply_max_parts,
         replies=row.replies,
         turns_in_window=row.turns,
         oldest_turn_age_seconds=row.oldest,
         contact_line_told=bool(row.told),
         typed_text=typed_text,
-        last_reply_text=last_text,
-        last_reply_age_seconds=last_age,
+        last_reply_texts=said,
     )
 
 

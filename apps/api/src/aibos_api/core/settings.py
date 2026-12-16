@@ -126,8 +126,10 @@ class Settings(BaseSettings):
     # parts are the outbound messages Meta bills; a reply at most `reply_max_parts`
     # parts (more is not sent: the apology goes); the short window slows (never stops);
     # a repeat of a typed text of at least `duplicate_min_chars` characters within
-    # `duplicate_window_seconds` of a sent reply is not answered; `day_seconds` is the
-    # roll of the per-day counts. See `docs/plan/whatsapp-protection-plan.md` section 3.
+    # `duplicate_window_seconds` of a sent reply is not answered once each of the last
+    # `duplicate_repeats` sent replies answered that same text (the first repeat is
+    # answered); `day_seconds` is the roll of the per-day counts. See
+    # `docs/plan/whatsapp-protection-plan.md` section 3.
     whatsapp_contact_spend_share: float = Field(default=0.25, gt=0, le=1)
     whatsapp_contact_parts_per_day: int = Field(default=60, ge=1, le=1000)
     whatsapp_contact_replies_per_day: int = Field(default=40, ge=1, le=1000)
@@ -137,6 +139,7 @@ class Settings(BaseSettings):
     whatsapp_reply_max_parts: int = Field(default=4, ge=1, le=20)
     whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
     whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
+    whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
     # T306 (D9, ADR-036): what one business's simulations may cost in a day (a rolling
     # 24 hours, summed from `simulation_results`). At the cap a new run is refused (429
     # `simulation_cap_reached`) and a scenario that starts over it ends failed

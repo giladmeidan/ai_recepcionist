@@ -14,9 +14,12 @@ THE ORDER, each check a stop unless said, and stops before the wait:
     (`parts + reply_max_parts > parts_per_day`): `contact_parts`. This is the check that
     bounds what Meta bills; it comes before the replies' count;
  5. the contact's replies in the roll: `contact_cap`;
- 7. the same typed text again soon after a reply that was sent: a DUPLICATE, no model
-    call, no reply. It costs nothing, so it is decided before the wait (the plan lists
-    it after: the same outcome, sooner);
+ 7. the same typed text again, after the contact's last `duplicate_repeats` replies that
+    were sent all answered that very text, within the window: a DUPLICATE, no model
+    call, no reply. So the first repeat is answered once more (a customer whose answer
+    did not help, or never arrived, must be heard) and the next one in a row is not.
+    It costs nothing, so it is decided before the wait (the plan lists it after: the
+    same outcome, sooner);
  6. the turns in the short window: a WAIT (`contact_throttled`), never a stop.
 (Checks 1 and 8 are not here: 1 is T321; 8, a message that is not text, is answered by
 the claim once this function allows the turn.)
@@ -35,7 +38,9 @@ from typing import Final
 from aibos_api.core.settings import Settings
 
 __all__ = [
+    "BUDGET_EXHAUSTED",
     "CONTACT_CODES",
+    "DUPLICATE",
     "NOT_ANSWERED",
     "Allow",
     "ContactCounts",
@@ -82,6 +87,7 @@ class ProtectionLimits:
     reply_max_parts: int
     duplicate_window_seconds: float
     duplicate_min_chars: int
+    duplicate_repeats: int
 
 
 def limits_from_settings(settings: Settings) -> ProtectionLimits:
@@ -98,6 +104,7 @@ def limits_from_settings(settings: Settings) -> ProtectionLimits:
         reply_max_parts=settings.whatsapp_reply_max_parts,
         duplicate_window_seconds=settings.whatsapp_duplicate_window_seconds,
         duplicate_min_chars=settings.whatsapp_duplicate_min_chars,
+        duplicate_repeats=settings.whatsapp_duplicate_repeats,
     )
 
 
@@ -117,8 +124,9 @@ class ContactCounts:
       her chats;
     - `typed_text`: the folded text when the customer TYPED it, else None (a tap, a
       bare number, a message that is not text: a repeat of those is always answered,
-      owner's Q2); `last_reply_text` and `last_reply_age_seconds`: the customer's text
-      of the contact's latest turn whose reply was sent, and how long ago."""
+      owner's Q2); `last_reply_texts`: the customer's text of the contact's latest turns
+      whose reply was sent within the repeated-text window, newest first, at most
+      `duplicate_repeats` of them."""
 
     business_spent_usd: Decimal
     cap_told: bool
@@ -129,8 +137,7 @@ class ContactCounts:
     oldest_turn_age_seconds: float | None
     contact_line_told: bool
     typed_text: str | None
-    last_reply_text: str | None
-    last_reply_age_seconds: float | None
+    last_reply_texts: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -172,15 +179,16 @@ def _normal(value: str) -> str:
 
 
 def _is_duplicate(counts: ContactCounts, limits: ProtectionLimits) -> bool:
-    typed, last = counts.typed_text, counts.last_reply_text
-    age = counts.last_reply_age_seconds
-    if typed is None or last is None or age is None:
+    """Typed text of enough characters that each of the last `duplicate_repeats` sent
+    replies answered: the same words again, and again."""
+    if counts.typed_text is None:
         return False
-    text = _normal(typed)
+    text = _normal(counts.typed_text)
+    last = counts.last_reply_texts[: limits.duplicate_repeats]
     return (
         len(text) >= limits.duplicate_min_chars
-        and age <= limits.duplicate_window_seconds
-        and text == _normal(last)
+        and len(last) == limits.duplicate_repeats
+        and all(_normal(said) == text for said in last)
     )
 
 

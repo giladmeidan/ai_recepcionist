@@ -105,6 +105,7 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
             whatsapp_reply_max_parts=2,
             whatsapp_duplicate_window_seconds=60,
             whatsapp_duplicate_min_chars=8,
+            whatsapp_duplicate_repeats=3,
         ),
         messaging=port,
     )
@@ -125,6 +126,7 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
     assert (limits.window_seconds, limits.day_seconds) == (120, 7200)
     assert limits.contact_spend_share == Decimal("0.5") and limits.reply_max_parts == 2
     assert (limits.duplicate_window_seconds, limits.duplicate_min_chars) == (60, 8)
+    assert limits.duplicate_repeats == 3
     assert deps.messaging is port and deps.llm is model
 
 

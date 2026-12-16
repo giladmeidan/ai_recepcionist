@@ -9,7 +9,8 @@ turns than the window allows, 5 a fast customer over the line waits and is answe
 together, 4 and 12 a fast booking and a long conversation are never slowed, 6 a flood
 of 45 virtual minutes is slowed, told once and silenced while a second customer is
 answered every time, 7 parts stop before replies, 8 replies, 9 spend, 10 voice notes,
-11 repeated text, 13 every code is audited and no text is, 14 no mix of fixed lines
+11 repeated text (answered once more, silent the third time), 13 every code is
+audited and no text is, 14 no mix of fixed lines
 passes the parts limit by more than the one contact line, 15 another business's
 contact with the same id is answered. Criterion 3 (a signed body sent again adds
 nothing) is the first test of `test_whatsapp_turn.py`, which still runs."""
@@ -22,6 +23,8 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from aibos_api.modules.channels import MessagingCode
+from aibos_api.modules.channels import turn as turn_module
 from aibos_api.modules.llm import scripted_reply
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 
@@ -74,14 +77,20 @@ def spend(chat: Chat, conversation: str, dollars: str) -> None:
     )
 
 
-def seed_outbound(chat: Chat, conversation: str, turns: range, parts: int) -> None:
+def seed_outbound(
+    chat: Chat,
+    conversation: str,
+    turns: range,
+    parts: int,
+    status: str = "sent",
+) -> None:
     """Outbound rows as if earlier replies of `parts` parts each had been sent."""
     chat.table(
         "insert into public.channel_messages (business_id, connection_id, contact_id, "
         "conversation_id, direction, kind, turn, part, delivery_status, "
         "provider_message_id) select "
         f"'{chat.business}', '{chat.connection}', '{chat.contact}', "
-        f"'{conversation}', 'outbound', 'text', t, p, 'sent', "
+        f"'{conversation}', 'outbound', 'text', t, p, '{status}', "
         "'wamid.seed.' || t || '.' || p "
         f"from generate_series({turns.start}, {turns.stop - 1}) t, "
         f"generate_series(1, {parts}) p"
@@ -210,6 +219,48 @@ async def test_twenty_concurrent_jobs_never_run_more_turns_than_the_window_allow
         raise AssertionError("the waiting never ended")
     taken_once(chat)
     assert most_turns_in_a_window(chat, few.window_seconds) <= 3
+    assert non_failed_parts(chat) <= few.parts_per_day + 1
+
+
+async def test_a_claim_in_the_gap_before_a_reply_is_sent_counts_its_parts(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1, deterministic: job A's ending is written and its send is held (a second
+    worker's view); job B claims in that gap. Without the reservation A's two parts are
+    unseen and the contact ends at 11 parts of a limit of 8 (+1)."""
+    small = replace(LIMITS, parts_per_day=8, reply_max_parts=2)
+    await one_turn(chat, "שלום", limits=small, quiet_gap_seconds=0.0)  # 1 part
+    (conversation,) = chat.chats()
+    seed_outbound(chat, conversation, range(101, 106), 1)  # 5 more: 6 parts
+    assert non_failed_parts(chat) == 6
+    real = turn_module.send_outgoing
+    arrived, release = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def held(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # job A: its ending is written, no outbound row yet
+            arrived.set()
+            await release.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(turn_module, "send_outgoing", held)
+    chat.inbound("שאלה ראשונה")  # a text and a voice note: the answer and the line
+    chat.inbound(None, kind="audio", handled="fixed_reply")
+    chat.model.queue.append(said("תשובה א"))
+    job_a = asyncio.create_task(chat.run(limits=small, quiet_gap_seconds=0.0))
+    await arrived.wait()
+    chat.inbound("שאלה שנייה")
+    chat.inbound(None, kind="audio", handled="fixed_reply")
+    chat.model.queue.append(said("תשובה ב"))
+    await chat.run(limits=small, quiet_gap_seconds=0.0)  # job B, in the gap
+    release.set()
+    await job_a
+    chat.inbound("שאלה שלישית")
+    await chat.run(limits=small, quiet_gap_seconds=0.0)
+    assert non_failed_parts(chat) <= small.parts_per_day + 1
+    assert lines_sent(chat, LINE) <= 1
 
 
 # --- criteria 4 and 12: a fast, legitimate customer is never slowed -----------------
@@ -315,6 +366,10 @@ async def test_a_flood_is_slowed_told_once_and_silenced_and_others_are_answered(
     started = time.monotonic()
     other = _second_contact(chat)
     chat.model.queue += [said(f"תשובה {n}") for n in range(200)]
+    # The scripted model costs next to nothing, so the flooder's share of the cap would
+    # never be reached: each of HER calls is given a cost of a cent (a row, as in
+    # criterion 9), and the share (a quarter of the cap) is what must stop her.
+    cent = "0.01"
     # One step is the 20 seconds a flood's turn takes (the quiet gap's own bound), and
     # `due` is when the waiting job next runs.
     step, due = 20.0, 0.0
@@ -330,7 +385,10 @@ async def test_a_flood_is_slowed_told_once_and_silenced_and_others_are_answered(
         if writes:
             chat.inbound("מה השעות?", contact=other, age=20)
         if elapsed >= due:
+            before = chat.asked()
             report = await chat.run(quiet_gap_seconds=0.0)
+            for _ in range(chat.asked() - before):
+                spend(chat, chat.chats()[0], cent)
             if report.deferred_seconds is not None:
                 due = elapsed + report.deferred_seconds
         if writes:
@@ -354,9 +412,9 @@ async def test_a_flood_is_slowed_told_once_and_silenced_and_others_are_answered(
     assert most_turns_in_a_window(chat, 600) == 12
     taken_once(chat)
     assert lines_sent(chat, LINE) == 1  # once, and then silence
-    # Parts or replies, whichever the flood reaches first (a reply of one part and a
-    # voice note's line: the order is the unit test's, `test_channels_protect.py`).
-    assert stopped(chat)[0] in ("contact_parts:true", "contact_cap:true")
+    # Her share of the cap is what stops her (the parts and replies limits have their
+    # own tests: 7 and 8), then silence.
+    assert stopped(chat)[0] == "contact_budget:true"
     assert all(code.endswith(":false") for code in stopped(chat)[1:])
     flooder = chat.number(
         "select count(*) from public.channel_messages "
@@ -364,12 +422,13 @@ async def test_a_flood_is_slowed_told_once_and_silenced_and_others_are_answered(
         f"and contact_id = '{chat.contact}' and delivery_status <> 'failed'"
     )
     assert flooder <= 61
-    # The flooder's model spend is within her share of the cap.
-    assert chat.table(
-        "select (coalesce(sum(l.cost_usd), 0) <= 0.25)::text from public.llm_calls l "
+    # Her spend is within her share of the cap, plus the one call that was in flight.
+    spent = chat.table(
+        "select coalesce(sum(l.cost_usd), 0) from public.llm_calls l "
         "join public.conversations v on v.id = l.conversation_id "
         f"where v.contact_id = '{chat.contact}'"
-    ) == ["true"]
+    )
+    assert 0.25 <= float(spent[0]) <= 0.26, spent
     # The other customer was answered every time she wrote, and was told no limit.
     minutes = int(elapsed // 60)
     assert answered_other >= minutes - 1
@@ -449,6 +508,31 @@ async def test_the_same_reply_goes_whole_when_the_ceiling_allows_its_parts(
     assert chat.audited() == []
 
 
+async def test_a_reply_of_exactly_the_ceiling_is_sent_whole_and_one_more_is_not(
+    chat: Chat,
+) -> None:
+    long = ("שלום " * 300).strip()
+    chat.inbound("שאלה")
+    chat.model.queue.append(with_choices(long, "א", "ב"))
+    await chat.run()  # the default ceiling: how many parts does it render to?
+    parts = non_failed_parts(chat)
+    assert 2 <= parts <= 3
+    age_all(chat, 30)
+    exact = replace(LIMITS, reply_max_parts=parts)
+    chat.inbound("שאלה אחרת")
+    chat.model.queue.append(with_choices(long, "א", "ב"))
+    await chat.run(limits=exact)
+    assert non_failed_parts(chat) == 2 * parts  # whole, no apology
+    assert texts.FAILURE["he"] not in chat.bodies() and chat.audited() == []
+    age_all(chat, 30)
+    under = replace(LIMITS, reply_max_parts=parts - 1)
+    chat.inbound("שאלה שלישית")
+    chat.model.queue.append(with_choices(long, "א", "ב"))
+    await chat.run(limits=under)
+    assert chat.bodies()[-1] == texts.FAILURE["he"]
+    assert chat.audited() == ["reply_too_many_parts"]
+
+
 # --- criterion 8: replies in a day --------------------------------------------------
 
 
@@ -474,6 +558,33 @@ async def test_the_replies_limit_tells_once_and_lifts_when_the_oldest_is_a_day_o
     await chat.run(limits=three)
     assert chat.asked() == 4 and chat.bodies()[-1] == "בוקר טוב"
     taken_once(chat)
+
+
+async def test_a_part_that_failed_to_send_is_not_counted_as_a_part(chat: Chat) -> None:
+    await one_turn(chat, "שלום")
+    (conversation,) = chat.chats()
+    seed_outbound(chat, conversation, range(101, 161), 3, status="failed")  # 180 rows
+    chat.inbound("שאלה")
+    await chat.run()
+    assert stopped(chat) == [] and chat.asked() == 2  # answered: only 1 part counts
+
+
+async def test_the_contact_line_is_not_counted_as_a_reply(chat: Chat) -> None:
+    """A stop notice is not an answer: once the first real reply leaves the roll, the
+    contact has one reply left, not two, and is answered again."""
+    two = replace(LIMITS, replies_per_day=2, day_seconds=3600.0)
+    await one_turn(chat, "ראשונה", limits=two)
+    age_all(chat, 2000)
+    await one_turn(chat, "שניה", limits=two)
+    age_all(chat, 100)
+    chat.inbound("שלישית")
+    await chat.run(limits=two)  # two replies in the hour: a stop, and her line
+    assert stopped(chat) == ["contact_cap:true"] and chat.bodies()[-1] == LINE
+    age_all(chat, 1600)  # the first reply is 3,700 s old: out; the second is in
+    chat.inbound("רביעית")
+    chat.model.queue.append(said("רביעית נענית"))
+    await chat.run(limits=two)
+    assert chat.bodies()[-1] == "רביעית נענית"
 
 
 # --- criterion 9: spend -------------------------------------------------------------
@@ -506,6 +617,67 @@ async def test_an_english_customer_gets_the_english_contact_line(chat: Chat) -> 
     chat.inbound("And a colour, please?")
     await chat.run()
     assert chat.bodies()[-1] == texts.CONTACT_LIMIT["en"]
+
+
+async def test_the_contact_line_goes_once_across_her_chats_and_each_contact_has_her_own(
+    chat: Chat,
+) -> None:
+    """QA 2: the line is once per contact per roll, not per chat; a second contact at a
+    limit after the first was told still gets hers."""
+    three = replace(LIMITS, replies_per_day=3, day_seconds=3 * 86400.0)
+    for n in range(3):
+        await one_turn(chat, f"שאלה {n}", limits=three)
+        age_all(chat, 60)
+    chat.inbound("רביעית")
+    await chat.run(limits=three)
+    assert stopped(chat) == ["contact_cap:true"] and lines_sent(chat, LINE) == 1
+    # A day and an hour later her chat is idle, so a new one starts; the roll is three
+    # days, so she is still at the limit and has already been told.
+    age_all(chat, 25 * 3600)
+    chat.inbound("אחרי יום")
+    sent = len(chat.port.sent)
+    await chat.run(limits=three)
+    assert len(chat.chats()) == 2
+    assert stopped(chat) == ["contact_cap:true", "contact_cap:false"]
+    assert lines_sent(chat, LINE) == 1 and len(chat.port.sent) == sent
+    assert non_failed_parts(chat) <= three.parts_per_day + 1
+    # Another contact of the business reaches her own limit: her own line.
+    other = _second_contact(chat)
+    chat.inbound("שלום, מה השעות?", contact=other)
+    chat.model.queue.append(said("פתוח עד חמש"))
+    await chat.run(contact=other, limits=three)
+    other_chat = chat.chats()[-1]
+    spend(chat, other_chat, "0.25")
+    chat.inbound("ועוד שאלה", contact=other)
+    await chat.run(contact=other, limits=three)
+    assert chat.bodies()[-1] == LINE and lines_sent(chat, LINE) == 2
+
+
+async def test_the_business_cap_and_its_line_roll_over_the_day_setting(
+    chat: Chat,
+) -> None:
+    """R3: the business's spend and the once-per-chat cap line use `day_seconds`, like
+    every per-day count (a one-hour roll here), not a fixed 24 hours."""
+    hour = replace(LIMITS, day_seconds=3600.0)
+    await one_turn(chat, "שלום", limits=hour)
+    (conversation,) = chat.chats()
+    spend(chat, conversation, "1.00")
+    chat.inbound("שאלה", reply_id=None)
+    await chat.run(limits=hour)
+    assert (
+        chat.bodies()[-1] == texts.CAP_REACHED["he"]
+        and lines_sent(chat, texts.CAP_REACHED["he"]) == 1
+    )
+    age_all(chat, 7200)  # two hours: the spend and the line are out of the hour
+    chat.inbound("שאלה אחרי שעתיים")
+    chat.model.queue.append(said("נענית"))
+    await chat.run(limits=hour)
+    assert chat.bodies()[-1] == "נענית"  # the cap is not reached in the last hour
+    spend(chat, conversation, "1.00")  # the business is at its cap again
+    chat.inbound("ועוד אחת")
+    await chat.run(limits=hour)
+    # Her chat was told two hours ago: told again (a fixed 24 hours would stay silent).
+    assert lines_sent(chat, texts.CAP_REACHED["he"]) == 2
 
 
 # --- criterion 10: voice notes ------------------------------------------------------
@@ -548,22 +720,67 @@ async def test_voice_notes_after_a_stop_get_nothing_and_at_the_cap_the_cap_line(
 # --- criterion 11: repeated text ----------------------------------------------------
 
 
-async def test_the_same_long_text_again_is_not_answered_until_the_window_passes(
+async def test_the_first_repeat_is_answered_the_third_time_is_not_for_a_while(
     chat: Chat,
 ) -> None:
+    """Owner's ruling (E1): a customer whose answer did not help is answered once more;
+    only the same words a third time in a row, each answered, are not."""
+    await one_turn(chat, LONG)
+    age_all(chat, 30)
+    chat.inbound(LONG)  # the first repeat
+    chat.model.queue.append(said("עוד פעם"))
+    await chat.run()
+    assert chat.asked() == 2 and len(chat.port.sent) == 2
+    age_all(chat, 30)
+    chat.inbound(LONG)  # the third time
+    chat.model.queue.append(said("לא אמורה להישלח"))
+    await chat.run()
+    assert chat.asked() == 2 and len(chat.port.sent) == 2  # no call, no reply
+    assert chat.audited()[-1] == "duplicate"
+    assert chat.events()[-2:] == ["3:customer_message", "3:turn_failed"]
+    taken_once(chat)
+    age_all(chat, 600)  # more than ten minutes after her replies
+    chat.inbound(LONG)
+    await chat.run()
+    assert chat.asked() == 3 and len(chat.port.sent) == 3
+
+
+async def test_a_reply_that_failed_to_send_is_not_one_the_customer_got(
+    chat: Chat,
+) -> None:
+    """QA 1, with a single repeat as the rule (a non-default value): her answer never
+    arrived, she writes the same words again, and she is answered, not dropped."""
+    one = replace(LIMITS, duplicate_repeats=1)
+    chat.port.fail_next(MessagingCode.REFUSED)
+    await one_turn(chat, LONG, limits=one)
+    assert chat.outbound() == ["1.1:failed:"]
+    age_all(chat, 30)
+    chat.inbound(LONG)
+    chat.model.queue.append(said("הנה התשובה"))
+    await chat.run(limits=one)
+    assert chat.asked() == 2 and chat.bodies() == ["הנה התשובה"]
+    assert "duplicate" not in chat.audited()
+    # The same words once more, after one that WAS delivered: silent with one repeat.
+    age_all(chat, 30)
+    chat.inbound(LONG)
+    await chat.run(limits=one)
+    assert chat.asked() == 2 and chat.audited()[-1] == "duplicate"
+
+
+async def test_a_failed_send_between_two_answers_does_not_make_the_third_a_duplicate(
+    chat: Chat,
+) -> None:
+    """With the default two repeats: answered, answered but never delivered, again: the
+    run is broken by the undelivered one, so she is answered."""
+    await one_turn(chat, LONG)
+    age_all(chat, 30)
+    chat.port.fail_next(MessagingCode.REFUSED)
     await one_turn(chat, LONG)
     age_all(chat, 30)
     chat.inbound(LONG)
-    chat.model.queue.append(said("לא אמורה להישלח"))
+    chat.model.queue.append(said("שלישית נענית"))
     await chat.run()
-    assert chat.asked() == 1 and len(chat.port.sent) == 1  # no call, no reply
-    assert chat.audited()[-1] == "duplicate"
-    assert chat.events()[-2:] == ["2:customer_message", "2:turn_failed"]
-    taken_once(chat)
-    age_all(chat, 600)  # more than ten minutes after her reply
-    chat.inbound(LONG)
-    await chat.run()
-    assert chat.asked() == 2 and len(chat.port.sent) == 2
+    assert chat.asked() == 3 and chat.bodies()[-1] == "שלישית נענית"
 
 
 async def test_a_yes_twice_and_a_tap_twice_are_answered_both_times(chat: Chat) -> None:
@@ -636,10 +853,16 @@ async def test_no_mix_of_fixed_lines_takes_a_contact_past_the_limit_by_more_than
             chat.inbound(None, kind="audio", handled="fixed_reply")
         else:
             chat.inbound(f"שאלה {round_}")
-        await chat.run(limits=small, quiet_gap_seconds=0.0)
+        # Every fifth round the model is unavailable: the one-part apology.
+        no_model = {"llm": None} if round_ % 5 == 3 else {}
+        await chat.run(limits=small, quiet_gap_seconds=0.0, **no_model)
         age_all(chat, 5)
         assert non_failed_parts(chat) <= small.parts_per_day + 1, round_
     assert lines_sent(chat, LINE) <= 1
+    assert texts.FAILURE["he"] in chat.bodies()  # the mix really had an apology
+    assert texts.NON_TEXT["he"] in chat.bodies() and texts.CAP_REACHED["he"] in (
+        chat.bodies()
+    )
 
 
 # --- the owner's rule: every limit is a setting the claim really reads --------------
@@ -656,6 +879,7 @@ async def test_the_window_the_roll_and_the_repeat_are_the_settings_values(
         window_seconds=60.0,
         duplicate_window_seconds=30.0,
         duplicate_min_chars=5,
+        duplicate_repeats=1,
     )
     await one_turn(chat, "ראשונה", limits=mine)
     age_all(chat, 5)
