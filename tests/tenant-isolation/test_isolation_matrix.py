@@ -1505,10 +1505,21 @@ ROUTE_CASES: dict[str, RouteCase] = {
             "public.billing_adjustments",
         ),
     ),
+    # T457: each statement carries its payment state (read from its charges), and the
+    # card on file is its own route (owner and administrator; the answer never has a
+    # token).
     f"GET {BUSINESS}/billing/statements": RouteCase(
         200,
         None,
-        tables=("public.billing_statements", "public.billing_statement_lines"),
+        tables=(
+            "public.billing_statements",
+            "public.billing_statement_lines",
+            "public.billing_charges",
+            "public.billing_payment_methods",
+        ),
+    ),
+    f"GET {BUSINESS}/billing/card": RouteCase(
+        200, None, tables=("public.billing_payment_methods",)
     ),
 }
 

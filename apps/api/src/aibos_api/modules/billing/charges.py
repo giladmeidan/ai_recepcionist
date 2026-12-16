@@ -115,6 +115,7 @@ __all__ = [
     "Charge",
     "CollectResult",
     "PayState",
+    "PaymentSummary",
     "StatementDue",
     "assess",
     "build_document",
@@ -123,6 +124,7 @@ __all__ = [
     "db_clock",
     "held_by_amounts",
     "lookup_delay",
+    "payment_summaries",
     "release_statement",
     "retry_at_after",
 ]
@@ -1025,3 +1027,69 @@ async def release_statement(
         payload={"by": "operator"},
     )
     return True
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentSummary:
+    """What the owner is told about one statement's payment. `state` is a `PayState`
+    value, `waiting` (nothing tried yet) or `nothing_to_charge` (no amount). `reason`
+    is the last failure's code; `next_try_at` is None when a try is due now or never."""
+
+    state: str
+    reason: str | None = None
+    next_try_at: datetime | None = None
+    paid_at: datetime | None = None
+    document_number: str | None = None
+    attempts: int = 0
+
+
+async def payment_summaries(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    statements: Sequence[tuple[uuid.UUID, int, bool]],
+    now: datetime,
+    active_method_id: uuid.UUID | None,
+) -> dict[uuid.UUID, PaymentSummary]:
+    """The payment state of each statement `(id, gross_minor, held_rule)`, read from its
+    charges (an owner's or administrator's session sees them; any other role sees none,
+    and the route does not call this for one)."""
+    ids = [s[0] for s in statements]
+    charges: dict[uuid.UUID, list[Charge]] = {}
+    if ids:
+        rows = await session.execute(
+            text(
+                f"select {_CHARGE_COLUMNS} from public.billing_charges "
+                "where business_id = :b and statement_id = any(:ids) order by attempt"
+            ),
+            {"b": business_id, "ids": ids},
+        )
+        for row in rows.all():
+            charge = _charge(row)
+            charges.setdefault(charge.statement_id, []).append(charge)
+    out: dict[uuid.UUID, PaymentSummary] = {}
+    for statement_id, gross, held_rule in statements:
+        if gross <= 0:
+            out[statement_id] = PaymentSummary("nothing_to_charge")
+            continue
+        rows_of = charges.get(statement_id, [])
+        found = assess(
+            held_rule=held_rule,
+            charges=rows_of,
+            active_method_id=active_method_id,
+            now=now,
+        )
+        state = found.state.value
+        if found.state is PayState.READY and not rows_of:
+            state = "waiting"
+        last = found.charge
+        out[statement_id] = PaymentSummary(
+            state,
+            reason=last.reason if last is not None else None,
+            next_try_at=found.at if found.action == "wait" else None,
+            paid_at=last.settled_at if found.state is PayState.PAID and last else None,
+            document_number=last.document_number
+            if found.state is PayState.PAID and last
+            else None,
+            attempts=len([c for c in rows_of if c.status != "pending"]),
+        )
+    return out

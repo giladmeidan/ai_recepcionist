@@ -59,7 +59,7 @@ from tests.integration.test_billing_close import (
     started,
     throwaway,
 )
-from tests.integration.test_billing_subscription import Billing
+from tests.integration.test_billing_subscription import Api, Billing
 from tests.integration.test_businesses import Target
 
 __all__ = ["api", "billing", "built", "engine", "throwaway"]
@@ -636,3 +636,60 @@ async def test_the_tick_queues_a_real_job_the_worker_runs_and_the_statement_is_p
     assert pay.rows() == [["1", "succeeded", "", "", "0"]]
     assert pay.port.calls.count("charge") == 1
     assert str(billing.business) not in lookup(throwaway)
+
+
+# --- the routes ------------------------------------------------------------------
+
+
+async def test_the_statements_say_where_each_payment_stands_and_the_card_has_no_token(
+    billing: Billing, api: Api
+) -> None:
+    assert (await api.get("/card")).json() == {"card": None}
+    pay = await ready(billing, card=False)
+    first = (await api.get("/statements")).json()["statements"][0]["payment"]
+    assert first["state"] == "waiting" and first["attempts"] == 0
+    pay.port.decline()
+    await pay.card()
+    await pay.collect(T0)
+    card = (await api.get("/card")).json()["card"]
+    assert set(card) == {
+        "provider",
+        "last_four",
+        "expiry_month",
+        "expiry_year",
+        "added_at",
+    }
+    assert card["last_four"] == "4242"
+    payment = (await api.get("/statements")).json()["statements"][0]["payment"]
+    assert payment["state"] == "retrying" and payment["reason"] == "declined"
+    assert payment["attempts"] == 1 and payment["next_try_at"].startswith(
+        "2027-02-11T03:00"
+    )
+    await pay.collect(T0 + timedelta(days=1))
+    payment = (await api.get("/statements")).json()["statements"][0]["payment"]
+    assert payment["state"] == "paid" and payment["document_number"].startswith(
+        "fake-doc-"
+    )
+    assert (
+        payment["paid_at"].startswith("2027-02-11T03:00") and payment["reason"] is None
+    )
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer", None])
+async def test_the_card_and_the_payment_are_for_the_owner_and_administrator_only(
+    billing: Billing, throwaway: Target, role: str | None
+) -> None:
+    member = billing.users[1]
+    if role is not None:
+        throwaway.sql(
+            "insert into public.business_members (business_id, user_id, role) values "
+            f"('{billing.business}', '{member.id}', '{role}')"
+        )
+    await ready(billing)
+    other = Api(billing, throwaway, member)
+    try:
+        want = 404 if role is None else 403  # a stranger is told nothing exists
+        assert (await other.get("/card")).status_code == want
+        assert (await other.get("/statements")).status_code == want
+    finally:
+        await other.client.aclose()
