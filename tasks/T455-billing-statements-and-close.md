@@ -124,6 +124,173 @@ Given 2026-12-16: Q1 (D5), Q2 (cap in T457), Q3 (grants, lookup, residual in ADR
 
 ## Review — one round
 
+### QA (qa-reviewer)
+
+Read, not run (no stack): every test file in the brief's list. Ran the 34 unit tests of `test_billing_trial`, `test_billing_scripts` (unit) and `test_billing_tick`: green. Sound and checked: concurrent close (three sessions on the pool, lock then unique key; the injected `now` everywhere in `test_billing_close` except the two below), usage at `end-1s`/`end`/after-close, a credit above the net with its carry consumed once (counted per adjustment), backoff at +30 min and +1 h, canceled never due or closed, lookup bounds 0/-1/1001/null and 1/1000, EXECUTE ACL (login only, PUBLIC and `authenticated` out, job role out), pg_temp planting, trial unset/1000/1001/1101, lock unchanged and refused on a locked id, reconciliation zero and one-missing, operator/viewer 403 and stranger 404 on both routes, `--drain` runs no tick (the guard removed turns it red), the e2e in he and en, three roles in the tenant-isolation read matrix.
+
+**blocker**
+1. `tests/integration/test_billing_close.py:567-582` and `:605-621` depend on the wall clock and go red on 2027-02-09 22:00 UTC (about eight weeks). `test_the_due_businesses_are_found_by_the_lookup_then_not` closes at `END_0 - 3d`, which sets `next_close_at = END_0`, then asserts the business is NOT in the lookup; the lookup uses the database's `now()`, so once `now() >= END_0` it is due and the assert fails. `test_a_tick_queues_one_close...` asserts `close_period_now` gives `not_ended` ("the database's clock is before 2027") and the business not due afterwards; after 2027-02-09 it closes period 0 and, after 2027-03-09, is due again. Fix: anchor those two tests on the real today (as `test_the_preview_route...` does with `local_today()`), or set `next_close_at` far in the future (year 2100) by SQL.
+
+**major**
+2. Acceptance 11 ("tick through a serving worker") and the whole production path are never run: tick -> real `enqueue_once` under the job principal -> `billing.close_period` handler -> `close_period_now(sources=period_sources)`. `handle_billing_close` has no test that calls it; `billing_tick` runs only against `WaitingQueue`, a fake that assumes the real adapter's answers (`queueing_lock`, the empty `ClosePayload` serialising with `extra=forbid`, the job-role's grant on the queue enqueue). A wiring fault here writes no statement in production and every test stays green. Missing: one integration test that runs `billing_tick` on the real `ProcrastinateJobQueue` in a throwaway queue schema (a second tick queues nothing), then `run_worker(wait=False)` or the handler with a real `JobContext`, and checks the statement exists.
+3. Acceptance 10 ("ids of due businesses only, at most `max`"): no test has two businesses. With one business, deleting `limit billing_due_businesses.max` or the `order by` stays green (`test_the_lookup_returns_business_ids_only...` asserts `[billing.business]` for `max=1`). Missing: three businesses, two due and one not (a future `next_close_at`), `max=1` returns exactly the oldest (null-first/oldest `next_close_at`), `max=1000` returns the two and not the third.
+4. Acceptance 9 and the reconciliation's real readers: `confirmed_booking_keys` and `sent_part_ids` (`tools/usage_reads.py`, `channels/usage_reads.py`) have no test with data. The close tests pass a fake `reader([...], [...])`; the script test runs the real readers on a demo salon that has no bookings or parts. Inputs that slip through: a `booking_key` whose format differs from the ledger's `source_id` (every booking reported missing, or none), an owner-channel (playground) booking counted, `failed`/`unknown` parts counted, a `created_at` at `end` counted in the wrong period, a read in the wrong business. Missing: integration test with real `bookings`/`channel_messages` rows through the real booking/outbox writers (T453's fault injection: lose one usage row, expect one missing), plus the period bounds and the owner-channel and status exclusions.
+
+**minor**
+5. A failed rating (`test_a_period_that_cannot_be_rated...`) has no pending adjustment: nothing proves a `close_failed` leaves a credit pending and unconsumed (and writes no carry-forward). A pending adjustment in another currency, which makes `_computed` raise `RatingError` every hour (`statements.py` currency check), is also untested.
+6. The trial boundary is tested only at hours away (`TRIAL_END - 1h`, `+1 day`), not at `TRIAL_END - 1s` and `TRIAL_END` as the period end is; a `<=` slip would double-count a row at the instant. A trial that does not end at a local midnight (the `local.time() != time(0)` branch, an hourly `close_failed`) has no integration test either.
+7. Month-end clamp and DST at the close level: every close test uses anchor 10 January and stays in winter time (`ANCHOR`, `END_*`). `next_close_at` after a close and two consecutive statements (`period_start` of n+1 equals `period_end` of n, no gap, no overlap) on an anchor of 31 January (Feb 28) and on one that crosses 26 March 2027 are untested here; only `test_billing_periods.py` covers the arithmetic. The script refuses day > 28, so the demo cannot show it either.
+8. No administrator on the routes: `test_an_operator_or_viewer_reads_no_money` rejects two roles, the owner is the only caller allowed, and an owner-only guard would pass. Add `administrator` -> 200 on `/preview` and `/statements`. `list_statements` limit (24) and an over-bound `credit_minor` (`10**12 + 1`, bool) are untested.
+9. Timing: `test_a_serving_worker_ticks...` (`served >= 3` in 0.2 s at 20 ms) and `test_the_loop_ticks_at_once...` (`sleep(0.15)`, `>= 4`) depend on scheduler speed on a loaded CI runner; assert on an event or a counter reached with `wait_for`. The shutdown branch that cancels a tick that does not finish within `TICK_STOP_SECONDS` is untested. `test_billing_close_refuses_a_day_after_the_28th...` ends with `assert anchor != ["2026-11-30"]`, which asserts nothing about the script.
+10. `test_a_credit_above_the_net...` and `test_two_runs_at_once` never run `add_adjustment` concurrently with a close; the design (consumption by id, read committed) looks safe, but the property "an adjustment added during a close is listed by exactly one statement, now or next" is unproven.
+
+Gate: all new files sit under `tests/integration`, `tests/tenant-isolation`, `apps/*/tests` and `tests/e2e`, which the stages collect; `test_billing_scripts.py` exists in both `apps/api/tests` and `tests/integration` (different sessions, no clash today). Nothing prints `SKIP` for them. The e2e writes its closed statement by SQL (`closeFirstPeriod`), so it proves the screen, not the close; acceptable, the close is the integration tests'.
+
+Counts: 1 blocker, 3 major, 6 minor. Verdict: changes needed.
+
+### UX (ux-reviewer)
+
+**How checked.** Read the diff, T452's screen and `docs/design-system.md` (no design file exists for "חיוב", as the brief says).
+Web unit tests for billing and `chat/failure` pass (109). The Supabase stack cannot run, so I rendered `BillingScreen` with mocked
+data to static markup (a throwaway test, deleted; nothing in the tree changed), compiled the app's own Tailwind CSS and
+screenshotted it in headless Chrome at 375 and 1024 px, he (RTL) and en: full, empty preview, not rateable, no subscription.
+Screenshots: `tasks/evidence/T455/review/billing-*.png` (static markup, not the served app: no focus, no real fonts).
+Passes: `dir`/`lang` come from the layout; only logical/flex classes, no `left`/`right`, no hex; `Card`, `Alert`, `Badge` from
+`@aibos/ui`; both locale files have the same new keys; the period range and trial day use the local calendar days (UTC
+rendering of a date, as T452); "as of" uses the business zone; no horizontal scroll at 375; the `billing_not_rateable` 409
+is an in-page warning, not a crash; no subscription, no statements and not-rateable each have a message.
+
+**Blocker**: none.
+
+**Major**
+1. `billing-money.tsx:22-26` (`amount`), used by every line and total: the money span has no `whitespace-nowrap`, so at 375 px a
+   negative credit breaks as "-" on one line and "₪50.00" on the next (en: both credit lines; see
+   `billing-full-en-375.png`, the "Goodwill credit" and "Credit carried" rows; he wraps the same way when the label is long).
+   A detached minus reads as a dash; a salon owner can misread a credit as a charge. Add `whitespace-nowrap shrink-0` to the amount.
+   Also positive he amounts render "54.84₪" with no gap while negative ones render "-50.00 ₪" (`billing-full-he-*.png`): one
+   format, one spacing.
+2. `billing-money.tsx:36-52` (`lineLabel`, base and proration): every plan line reads "חבילה" / "Plan", every add-on "תוספת" /
+   "Add-on". Two different add-ons (or a plan and a plan after an upgrade) are indistinguishable on a statement, the document the
+   owner will later compare with a charge (T457). T452's card at least shows the price id under the label; the statement shows
+   nothing. Show the price id (Latin, `dir="ltr"`) or a name per price, as the subscription card does.
+3. `billing-money.tsx:109` (`!money.rateable`): the warning is a title only, so the whole message is bold warning-colour text,
+   and it ends "צריך לבדוק את המחירים של המנוי" with no who and no next step ("needs a look", by whom?). The screen's own
+   convention (`subscription.next.past_due`) is "כדאי ליצור איתנו קשר". Say what the owner does (contact us) and put the
+   sentence in the body, with a short title. Reachable only on a fault, so not a blocker, but the brief names this state.
+
+**Minor**
+4. `billing-money.tsx:153` and `:127`: the preview ends with "המחירים לפני מע״מ." (`subscription.beforeVat`, reused) directly
+   under rows that show VAT and a total including VAT, and on an empty preview under "אין מה לשלם עד עכשיו" followed by three
+   `0.00` rows (`billing-empty-preview-he-375.png`). It contradicts the block above it. Drop it from the preview, and when
+   there are no lines show the message instead of the all-zero totals.
+5. Statement lines are `ul`/`li` with a label and an amount; the brief asked for table semantics. Reading is label then
+   amount, which works for a screen reader, but there is no column header and no association. A `table` with a
+   visually-hidden caption per statement, or `role="list"` kept with each `li`'s amount tied to its label, would meet it.
+   Related: the header `Badge` with the gross amount (`:181`) is unlabeled (a screen reader hears an amount with no word), repeats
+   the total below, and uses a status component for money. Drop it or label it.
+6. `billing-money.tsx:38` adjustment lines print `line.reason` as written by an operator: not localized, not isolated (mixed
+   Hebrew and Latin as in my fixture reorders), and when it is null the row is an amount with no label
+   (`billing-full-he-375.png`, last row). Wrap the reason in `<bdi>` and fall back to a generic "התאמה" / "Adjustment" label.
+7. `:115-117` date range and "as of" sit in one sentence that wraps through the date at 375 px ("נכון ל־16 / בדצמ׳ 2026",
+   en "As of Dec 16, / 2026"). Put "as of" on its own line, or `whitespace-nowrap` each date.
+8. `:121` the trial note says "נמשכת עד" / "runs until" whenever `trial_end_day` is set, which is for all of period 0 including after
+   the trial ended (the API only checks `period.number == 0`). After the end date it states a past date in the present tense.
+   Branch on today's date (business zone) or reword neutrally ("הניסיון נמשך עד"... as past/future).
+
+**Notes, not requirements**
+- The page fails whole if the preview or statements read fails (`page.tsx` error branch), taking the subscription card and
+  the tax details form with it; T452's account read already does this, but these are two more read-only reads. Consider showing
+  the rest of the page with the failed card in an error state. Left to the builder's call.
+- A canceled or suspended subscription still gets a "this period so far" estimate; confirm that is intended.
+- No statement "closed on" date is shown; fine for now, likely wanted by T457.
+- `limits` joins metrics with ", " (`.join(", ")`, `:135` and `:188`); `format.list` gives the locale's "ו"/"and". Raw codes
+  ("voice.minute") for an unknown metric are the existing T453 rule, so not a finding.
+
+**Hebrew copy for the owner to approve** (new strings in `Billing.money`; I do not decide wording). Flagged ones read stiff,
+unclear or like internal terms:
+- `preview.title` "התקופה הנוכחית עד עכשיו"; `preview.notABill` "זו אינה חשבונית. זו הערכה של מה שהתקופה הזו הייתה עולה עם השימוש
+  עד עכשיו. שום דבר לא מחויב." (long; "הייתה עולה" is conditional and a little stilted)
+- `preview.asOf` "נכון ל־{date}"; `preview.none` "אין מה להעריך עד שיתחיל מנוי."; `preview.empty` "אין מה לשלם עד עכשיו בתקופה
+  הזו." (colloquial; check it is not read as a promise)
+- `preview.unavailable` "לא הצלחנו לחשב את ההערכה כרגע. צריך לבדוק את המחירים של המנוי. שום דבר לא חויב." (FLAG: passive, no
+  next step; see 3)
+- `preview.trialNote` "תקופת הניסיון נמשכת עד {date}. הימים והשימוש בה לא מחויבים."; `preview.trialUsage` "שימוש בתקופת הניסיון"
+- `preview.limits` "שימוש מעבר למה שכלול, ללא מחיר מוגדר: {metrics}" (FLAG: an owner cannot tell if this costs money or
+  stops service)
+- `statements.title` "תקופות שנסגרו"; `statements.lead` "תקופה נסגרת פעם אחת, אחרי שהיא נגמרת, ודף חשבון שנסגר לא משתנה. דף
+  חשבון אינו חשבונית." (FLAG: "דף חשבון" is the bank-statement term and "חשבון" also means bill, in a sentence that says it is
+  not one; the sentence reads like policy text); `statements.empty` "עוד לא נסגרה אף תקופה. דף החשבון הראשון יופיע אחרי
+  שהתקופה הראשונה תסתיים."; `statements.forPeriod` "תקופה {range}"
+- `lines.proration` "{what}, חלק מהתקופה"; `lines.overage` "{metric} מעבר למה שכלול ({blocks, plural, one {בלוק #} other {#
+  בלוקים}})" and `lines.trialOverage` "... מעבר למכסת הניסיון (...)" (FLAG: "בלוק" is an unexplained loanword, the line
+  does not say how many units a block holds or what a block costs, and "בלוק 1" should probably be "בלוק אחד"; same in en,
+  "block"); `lines.carryForward` "זיכוי שהועבר מהתקופה הקודמת"; `lines.unknownPrice` "מחיר שכבר אינו בקטלוג" (FLAG: "קטלוג" is
+  internal jargon)
+- `totals.net` "סך הכל לפני מע״מ"; `totals.vat` "מע״מ ({rate})"; `totals.gross` "סך הכל כולל מע״מ"; `totals.carry` "זיכוי שיועבר
+  לתקופה הבאה"
+
+**Counts:** 0 blocker, 3 major, 5 minor (4-8), 4 notes. **Changes needed.**
+
+### Security (security-reviewer)
+
+**Tested.** I applied T452's, T453's and T455's two migrations each to a throwaway native PG 16, with stand-ins for `auth.uid()` and
+`private.job_business_id()`, then dropped it.
+- Lookup `proacl` is `{postgres, aibos_api}`, `search_path=""`, definer. 0, 1001 and null are refused with 22023. It returns one
+  `business_id` column. Canceled subscriptions and those with a future `next_close_at` are left out.
+- `authenticated`, `anon` and `aibos_job` get "permission denied for function", including through `SET ROLE` from `aibos_api` and
+  with USAGE on `private` granted. A planted `pg_temp.billing_subscriptions`, `pg_temp.int4` and `pg_temp.uuid` change nothing.
+- Owner and administrator of A read A's 3 tables. Operator and viewer of A read 0 rows. B's owner reads none of A's.
+- Owner INSERT, UPDATE and DELETE on all three tables, and UPDATE of `next_close_at`, are refused (no privilege).
+- A's job:
+  - It reads only A's rows. With no scope it reads 0.
+  - INSERT for B is refused on adjustments and statements (RLS). A client `id` or `created_at` is refused (column grant).
+  - UPDATE and DELETE on the three tables and `usage_events` are refused. UPDATE of `anchor_date` is refused.
+  - UPDATE of `next_close_at` touches 0 rows of B's and 1 of A's. `for update` on A's live row works.
+- No trigger. Column ACLs equal the brief's list exactly; the self-check pins them (`JOB_COLUMN_GRANTS`, F2 exact ACL).
+- By reading the code:
+  - Both routes `require_role(ACCOUNT_ROLES)` before any read: 404 for a non-member, 403 for another role.
+  - No money comes from a request.
+  - The tick's lookup is the only login-level read (`guard_against_bypass_role` engine). Every enqueue and close runs in
+    `scope(business_id)`, with the queueing lock prefixed by the business in `aibos_enqueue_v2`.
+  - Both scripts refuse a non-local stack (and Docker) before any read, and use no service-role key. `AGE_SQL` passes only
+    `-v` literals.
+  - Audit payloads hold no reason text. Logs hold class names and ids. No `dangerouslySetInnerHTML`.
+  - The e2e `closeFirstPeriod` checks the UUID before it interpolates it.
+
+**minor**
+1. `apps/api/src/aibos_api/modules/billing/statements.py:412` with `apps/workers/src/aibos_workers/billing.py:75`.
+   - **Failure.** Only `RatingError` sets the hour's wait. Any other error in the close leaves `next_close_at` past or null:
+     an `IntegrityError` from `_store` (a 201st line, a `quantity` over 1e9, `usage` over 4096 bytes) or a bug.
+   - **Effect.** The business is re-found and re-queued every tick, 3 attempts each, on a one-concurrency worker, for good.
+     It is never billed and gets no `close_failed` event. Being oldest-first, it stays at the head of the ≤1000 list.
+   - **Fix.** Run compute and store in a savepoint. On any database or unexpected error, roll back to it, record
+     `close_failed` with a code, and set `next_close_at = now + RETRY_AFTER`. Add one test that injects an `IntegrityError`.
+
+**notes**
+- `20261216120000_billing_account_and_subscription.sql:176`: every member, operator and viewer included, reads
+  `next_close_at`, also through PostgREST. It is not money, but a `now()+1h` value shows a failed close.
+- `channels/door.py:69`: the public WhatsApp webhook opens a job scope in the API process. That unauthenticated path now holds
+  INSERT on statements and adjustments and SELECT on `usage_events` (ADR-020 decision 6 residual). ADR-039's "Bad" could name it.
+- `20261216140001_billing_statements_job_policy.sql:63`: any job of a business can append a line to an already-closed
+  statement. "Closed is closed" rests on code until T043, as the file says.
+- `rating.py:444`: operator percents summing over 100% give a permanent hourly `close_failed`, with no reversal path
+  (operator-only).
+
+**Counts:** 0 blocker, 0 major, 1 minor, 4 notes. **Ready** (security).
+
+### Code (reviewer)
+
+| # | Sev | Where | What is wrong, and how to see it fail |
+|---|---|---|---|
+| R1 | major | `billing/adjustments.py:163-171`; `rating.py:445` | `add_adjustment` checks each percent alone (1..10000) but not the sum of the pending ones, and `rate()` refuses a sum above 100%. Run `make billing-adjust ARGS='--percent-bp 6000 --reason a'` and then `--percent-bp 5000`. Both are stored. From then on the preview is 409 `billing_not_rateable` and every close is `close_failed`, retried hourly for ever. Nothing can undo it: adjustments are append-only, there is no reversal, and a later row cannot lower the sum. Refuse it in `add_adjustment` (as `currency_mismatch` is) and test it. Security lists the same case only as a note; I rate it major because the only remedy is a hand DELETE. |
+| R2 | major | `billing-money.tsx:106-160`; `billing-screen.tsx:132-171`; `router.py:336-365` | AC1 says "usage against the prorated allowance", but the preview never renders `preview.usage`. The only usage on "חיוב" is T453's card. That card counts the whole period (trial units included) against the full-period allowance, with no trial floor. In period 0, so the demo salon right after `make whatsapp-sim`, the screen contradicts the bill. Example: anchor 10 Jan, trial to 24 Jan, 900 parts after the trial. The card shows "900 of 1000" (under the allowance), while `rate()` includes only 548 (17 of 31 days) and the preview bills overage on 352. Render `preview.usage`/`included`, or have `_usage` use `_computed`'s window and floor. |
+| R3 | major | `tools/usage_reads.py:24`, `channels/usage_reads.py:24` | (Same as QA 4.) No test runs the two real readers, and a fault in them is swallowed by the savepoint (`statements.py:442`). Every close would then say `reconciled: false` and no test would fail. |
+| R4 | minor | `router.py:471` | The preview raises 409 `billing_not_rateable`, but its `responses` declare no 409 `ErrorEnvelope` (`openapi.json` lists 200/401/403/404/422/503). `.claude/rules/api.md` requires an explicit error status. |
+| R5 | minor | `statements.py:43-46`, ADR-039 "Bad", BEFORE_PILOT | These say that a usage row committing after the close read "is counted by reconciliation". It is not reliably counted. `_missing` searches the ledger at any time, so once that row has committed it is "found". Its `recorded_at < period.end` keeps it out of the next window too, so the unit is never billed and never flagged. Turns are never reconciled at all. Correct the claim. |
+| R6 | minor | `scripts/billing_close.py:249` | `whatsapp_sim.local_psql` raises `SimError` (`whatsapp_sim.py:694`), which is not in the caught tuple. With Docker down the owner sees "Something unexpected went wrong (SimError)" instead of its "Is Docker running?" text. |
+
+Checked, with no finding of mine: the preview and the close share `_computed`, and the preview writes nothing. Close idempotency: the `for update` lock and the re-read after the wait, `now` read in the transaction, and the unique period key. Adjustments: consumed by being listed, the carry-forward as a new row, a mismatched currency refused at insert. The trial window and its midnight check. `trial_included` and the fingerprint rule. `next_close_at` from `periods.py` in the business's zone. The tick: the login is used for the lookup only, each enqueue runs in its business's own scope, there is no tick in drain, and it stops by an event. The `billing.close_period` name passes `aibos_enqueue_v2`'s name check. Route roles. Invariants 1-3, 13 and 14. Script refusals. The 34 billing unit tests pass locally. The real-queue tick (QA 2) and the non-`RatingError` retry loop (Security 1) are not repeated here. **0 blocker, 3 major, 3 minor. Changes needed.**
+
 ---
 
 ## Verification — written by `verifier`
