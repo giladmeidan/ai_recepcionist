@@ -91,6 +91,29 @@ and file changed, no stack needed).
 
 ## Review — one round
 
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | blocker | `rating.py:299-319` | Each percent is rounded on its own (`round_half_up` per adjustment), so percents adding up to 100% (or close) can take off more than was charged: the net goes negative (criterion 2), and a following credit gets `applied = min(asked, -1) = -1`, which writes a **positive** adjustment line and a carry-forward larger than the credit. Round once: `off_total = round_half_up(charged × Σbp, 10000)`, split it over the percent lines with the last (or largest remainder) taking the rest; and clamp `remaining` at 0 before credits. Add the fixed case below; the seeded property test never draws it. | `rate(JAN, [item(active_from=2027-01-09)], {}, [percent(5000,"a"), percent(5000,"b")])` → lines 14765, -7383, -7383, net **-1**, gross -1. Add `credit(500,"c")` → a line of **+1**, net 0, carry_forward **501**. | |
+| 2 | major | `rating.py:161-183`, `:276-291` | A price's `cycle` is never checked against the period. A yearly price on a monthly period is charged its whole yearly amount as a `base` line every month (12× a year). Nothing is guessed but this is; the property test even feeds `YEARLY` into monthly periods. Refuse with `RatingError` when the period's span in months (`(end.year-first.year)*12 + end.month-first.month`, robust to the day clamp) differs from `price.cycle.months`, or take the cycle as an input. | `run([item(YEARLY)])` on `JAN` (monthly) → `[("base", 199000)]`, no error. | |
+| 3 | minor | `test_billing_rating.py:387-401` | "VAT once on the net" is pinned by no test that would fail: in every fixed case with several lines VAT per line sums to the same agora (percent case: 3582+522-410-180 = 3514), and the property test does not check VAT. | Change `rate` to sum `vat_on` per line → all 39 pass. Add `assert draft.vat == vat_on(draft.net, draft.vat_basis_points)` to the property test. | |
+| 4 | minor | `rating.py:276` | Item lines, and so the fingerprint, follow the caller's item order. The preview and the close (B5) will read items from the database; without the same `ORDER BY` on both, the same subscription gives two fingerprints. Sort item lines canonically (e.g. `active_from`, `price_id`, `quantity`) inside `rate()`; credits keep their given order, which matters. | `run([item(BASIC), item(MORE_TURNS)]).fingerprint != run([item(MORE_TURNS), item(BASIC)]).fingerprint` → True. | |
+| 5 | minor | `rating.py:202` | Builder's open question: allowances of a part-period item count in full. It follows the brief's "summed", but it is a revenue leak, not only a plan-switch kindness: an addon added on the period's last day costs 1/31 of its price and brings its whole allowance. Recommend prorating the allowance by `round_half_up(included × qty × days, period.days)` (units, not money); needs the planner's or owner's yes before B5, not a merge blocker for this task. | Plan + `MORE_TURNS` from 2027-01-31, `{TURN: 500}` → net 19997 (97 for the addon), against 25700 without it: 57 shekels of overage saved for 0.97. | |
+
+Open choices in the build log: several percents adding on one pre-discount subtotal is sound (no
+compounding, order-free), but only with one rounding on the sum (#1). The overage-seller tie-break (plan, then
+longest active, then later start, then price id) is deterministic and sensible for a switch: the plan held
+longer sets the block price, a tie goes to the newer plan. Full allowances for part-period items: see #5.
+Credits shown only as far as they fit (instead of clamping the net) is a sound reading of the brief: lines
+always sum to the net. Checked and found right: integer-only paths (no float, `prorate`/`vat_on`/
+`round_half_up` the only rounding), one rounding per proration on `price × quantity`, ceil of overage blocks
+(301→1, 400→1, 401→2), percents before credits, VAT on the net at the period's first day, currency mixing
+refused, usage sorted by metric, `json.dumps(sort_keys=True)` for the hash, track (pure code, nothing on the
+full-track list), scope (two files plus the task file, no dependency).
+
+Verdict: changes needed (1 blocker, 1 major, 3 minors).
+
 ---
 
 ## Outcome — written by the orchestrator
