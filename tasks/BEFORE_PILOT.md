@@ -553,6 +553,17 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a
   statement still owed.
 
+- **T458** `billing` · *`enforce` (its own row, the owner's yes), the first real customer, the owner's limits screen*
+
+  The limits run in shadow only (`BILLING_ENFORCEMENT=shadow`, ADR-038 note); left for later on purpose. `enforce` is not built and
+  the setting refuses it: it moves the check before the action and reuses `billing.entitlements`, and needs the owner's yes
+  and a decision on what the customer is told. Read `make billing-shadow` over real traffic first and tune T457's hold with it.
+  A booking whose usage write failed in its savepoint (T453) is under-counted by one, so the allowance check can miss it. Every
+  demo booking is flagged `feature_not_included` because the demo trial has no booking add-on (the owner chose to keep it).
+  No check on an outbound part, the setup turn or the start of a simulation; no screen or route shows the records (a local
+  script only). The check runs after the reply, so a limit it finds is seen one turn late. The trial threshold in
+  `entitlements.left` mirrors `rating._trial_lines`; a test pins them, but a third copy of that arithmetic must not appear.
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T233** `tests` · *when someone is in the setup agent's code anyway*

@@ -1,4 +1,4 @@
-# Billing: the preview, an adjustment, the close (T455), the card and the charge (T457)
+# Billing: the preview, an adjustment, the close (T455), the card and the charge (T457), limits in shadow (T458)
 
 What the owner can try on the laptop, and what runs by itself. Design: ADR-038, ADR-040 and ADR-041.
 
@@ -54,6 +54,25 @@ seconds) and a statement (`make billing-close`).
 
 The charge is made only by the worker's job `billing.collect`. The demo gateway lives in the worker's memory; restart the
 worker and an unknown result stays unknown (nothing is charged twice).
+
+## Limits in shadow (T458)
+
+The plan's limits are only recorded, never enforced. Limited means: no subscription, a `suspended` one, a feature the plan
+does not include (the receptionist on WhatsApp, booking), or an allowance used up with no overage price. `past_due`, a trial
+and overage are not limited. Needs `make up`, `make demo-salon`, `make demo` and the worker started as
+`BILLING_ENFORCEMENT=shadow make start` (the default is `off`; `enforce` makes the app refuse to start).
+
+1. `make whatsapp-sim`, ask something and book. The customer's replies are exactly what `off` gives: the check runs after the
+   reply is sent, in its own short transaction, and a fault in it is only logged ("the billing shadow check failed", with the
+   error class and the business id).
+2. `make billing-shadow` (`ARGS='--days 30'` for more; 1 to 90, default 14) prints, per local day of the salon's own time
+   zone: new contacts, model turns, confirmed bookings and what would have been limited, by event and reason. Counts only:
+   no phone, name or message text is read or printed.
+3. Every booking of the demo salon is listed as `booking feature_not_included`: its trial has no booking add-on (the owner
+   chose to keep it so). To see `turn suspended`, decline the card until the subscription is suspended (steps above).
+
+The records are `billing_entitlement.would_limit` audit events (members can read them; no screen shows them yet). Use the
+new-contacts column to tune the unusual-bill hold of T457.
 
 ## How the charge works
 
