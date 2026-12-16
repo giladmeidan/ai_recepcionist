@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 from aibos_api.modules.channels import MessagingCode
 from aibos_api.modules.channels import turn as turn_module
+from aibos_api.modules.channels.outbox import send_outgoing
 from aibos_api.modules.llm import scripted_reply
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 
@@ -233,7 +234,7 @@ async def test_a_claim_in_the_gap_before_a_reply_is_sent_counts_its_parts(
     (conversation,) = chat.chats()
     seed_outbound(chat, conversation, range(101, 106), 1)  # 5 more: 6 parts
     assert non_failed_parts(chat) == 6
-    real = turn_module.send_outgoing
+    real = send_outgoing  # the function `turn` imported, patched there below
     arrived, release = asyncio.Event(), asyncio.Event()
     calls = 0
 
