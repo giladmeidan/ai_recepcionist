@@ -1226,9 +1226,9 @@ T455_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
-# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's details,
-# the card and the charges (table-wide SELECT), writes the card and the charges through
-# named columns, and moves the subscription's `next_collect_at`.
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the card and the charges (table-wide SELECT), writes the card and the charges
+# through named columns, and moves the subscription's `next_collect_at`.
 T457_SELECT = ("billing_accounts", "billing_charges", "billing_payment_methods")
 T457_COLUMNS: dict[tuple[str, str], list[str]] = {
     ("billing_payment_methods", "INSERT"): [

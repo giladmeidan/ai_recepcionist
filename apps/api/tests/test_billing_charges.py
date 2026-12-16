@@ -10,6 +10,7 @@ import pytest
 from aibos_api.modules.billing.accounts import Account
 from aibos_api.modules.billing.charges import (
     LOOKUP_DELAYS,
+    MAX_ATTEMPTS,
     MAX_FAILURES,
     UNRESOLVED_AFTER_LOOKUPS,
     Charge,
@@ -117,6 +118,15 @@ def test_the_looks_fall_1_6_36_minutes_2h36_8h36_and_32h36_after_the_call() -> N
     assert (
         falls[UNRESOLVED_AFTER_LOOKUPS - 2] < day(1) <= falls[-1]
     )  # none before a day
+
+
+def test_the_row_bound_ends_the_attempts_even_for_a_new_card() -> None:
+    """The tenth row (control rows and failures together) is the last the table allows:
+    nothing more is attempted, whatever the card, whatever the retry date."""
+    rows = [charge(n, "failed", reason="released") for n in range(1, 10)]
+    rows.append(charge(MAX_ATTEMPTS, "failed", retry_at=T0 - day(1)))
+    due = decide(rows, T0, method=uuid.uuid4())
+    assert (due.state, due.action) == (PayState.EXHAUSTED, "none")
 
 
 # --- the hold --------------------------------------------------------------------

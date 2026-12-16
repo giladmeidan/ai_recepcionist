@@ -8,21 +8,35 @@ of the job role and the lookup's contract are the tenant-isolation suite's.
 
 import asyncio
 import json
+import logging
 import os
+import traceback
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import psycopg
 import pytest
 from aibos_api.core.credentials import (
     CredentialBinding,
     CredentialKeyring,
+    CredentialsNotConfigured,
     CredentialUnreadable,
 )
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
-from aibos_api.modules.billing.charges import CollectResult, collect, release_statement
+from aibos_api.modules.billing import statements as statements_module
+from aibos_api.modules.billing.adjustments import add_adjustment
+from aibos_api.modules.billing.catalog import Catalog, load_catalog
+from aibos_api.modules.billing.charges import (
+    REFUSED_REASONS,
+    CollectResult,
+    collect,
+    release_statement,
+)
 from aibos_api.modules.billing.fake_payments import FakePayments
 from aibos_api.modules.billing.money import Money
 from aibos_api.modules.billing.payment_methods import (
@@ -41,9 +55,15 @@ from aibos_api.modules.billing.payment_port import (
     PaymentError,
     TaxDocumentRequest,
 )
-from aibos_api.modules.billing.subscriptions import start_trial
+from aibos_api.modules.billing.subscriptions import (
+    Status,
+    TransitionRefused,
+    read_live,
+    start_trial,
+    transition,
+)
 from aibos_workers import worker
-from aibos_workers.billing import BILLING_COLLECT, configure_payments
+from aibos_workers.billing import BILLING_COLLECT, CollectPayload, configure_payments
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -89,13 +109,13 @@ class Pay:
         return self.now
 
     async def collect(
-        self, at: datetime | None = None, port: Any = None
+        self, at: datetime | None = None, port: Any = None, side: Any = None
     ) -> CollectResult:
         if at is not None:
             self.now = at
         return await collect(
             self.b.business,
-            side=lambda: self.b.scope(self.b.business),
+            side=side or (lambda: self.b.scope(self.b.business)),
             port=port or self.port,
             keyring=self.keyring,
             clock=self.clock,
@@ -430,8 +450,13 @@ async def test_a_charge_that_lands_late_and_a_lookup_that_cannot_tell_settle_whe
 class Broken:
     """A gateway wrapper: `charge` goes wrong after (or instead of) the real one."""
 
-    def __init__(self, port: FakePayments, how: str) -> None:
-        self.port, self.how = port, how
+    def __init__(
+        self,
+        port: FakePayments,
+        how: str,
+        code: PaymentCode = PaymentCode.INVALID_AMOUNT,
+    ) -> None:
+        self.port, self.how, self.code = port, how, code
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.port, name)
@@ -444,7 +469,7 @@ class Broken:
         document: TaxDocumentRequest,
     ) -> ChargeResult:
         if self.how == "refuse":
-            raise PaymentError(PaymentCode.INVALID_AMOUNT)
+            raise PaymentError(self.code)
         result = await self.port.charge(token, amount, idempotency_key, document)
         if self.how == "boom":
             raise RuntimeError("the connection dropped")
@@ -504,16 +529,31 @@ async def test_a_row_left_pending_by_a_crash_is_found_by_its_lookup(
     assert pay.port.calls.count("charge") == 1 and len(pay.rows()) == 1
 
 
+@pytest.mark.parametrize("code", sorted(REFUSED_REASONS))
 async def test_a_request_the_gateway_refuses_is_for_a_person_not_a_retry(
-    billing: Billing,
+    billing: Billing, code: str
 ) -> None:
     pay = await ready(billing)
-    await pay.collect(T0, port=Broken(pay.port, "refuse"))
-    assert pay.rows() == [["1", "failed", "invalid_amount", "", "0"]]
+    refusing = Broken(pay.port, "refuse", PaymentCode(code))
+    await pay.collect(T0, port=refusing)
+    assert pay.rows() == [["1", "failed", code, "", "0"]]
     assert pay.status() == "active"  # not the customer's failure
     assert len(pay.events("billing_charge.refused")) == 1
-    await pay.collect(T0 + timedelta(days=30), port=Broken(pay.port, "refuse"))
+    await pay.collect(T0 + timedelta(days=30), port=refusing)
     assert len(pay.rows()) == 1 and pay.next_collect() == "null"
+
+
+@pytest.mark.parametrize("code", [PaymentCode.EXPIRED_CARD, PaymentCode.INVALID_TOKEN])
+async def test_every_decline_the_provider_gives_is_a_payment_failure_with_a_retry(
+    billing: Billing, code: PaymentCode
+) -> None:
+    pay = await ready(billing)
+    pay.port.decline(code)
+    await pay.collect(T0)
+    assert pay.rows() == [["1", "failed", code.value, "02-11 03:00", "0"]]
+    assert pay.status() == "past_due"
+    await pay.collect(T0 + timedelta(days=1))
+    assert pay.rows()[-1][:3] == ["2", "succeeded", ""] and pay.status() == "active"
 
 
 # --- the hold --------------------------------------------------------------------
@@ -540,8 +580,6 @@ async def test_an_unusual_bill_is_held_until_released_and_then_charged(
         f"where business_id = '{billing.business}'"
     )
     async with billing.scope(billing.business) as session:
-        from uuid import UUID
-
         assert await release_statement(session, billing.business, UUID(statement))
         assert not await release_statement(session, billing.business, UUID(statement))
     assert len(pay.events("billing_statement.released")) == 1
@@ -815,40 +853,6 @@ async def test_the_card_and_the_payment_are_for_the_owner_and_administrator_only
         await other.client.aclose()
 
 
-# --- two real sessions on one subscription (BEFORE_PILOT, T452) ------------------
-
-
-async def test_two_sessions_moving_one_subscription_at_once_move_it_once(
-    billing: Billing,
-) -> None:
-    """The collection is the first job that moves a subscription beside the close: two
-    real connections ask for the same move and the row lock lets exactly one through."""
-    from aibos_api.modules.billing.subscriptions import (
-        Status,
-        TransitionRefused,
-        read_live,
-        transition,
-    )
-
-    await ready(billing, card=False)
-    async with billing.scope(billing.business) as session:
-        live = await read_live(session, billing.business)
-    assert live is not None
-
-    async def move() -> str:
-        try:
-            async with billing.scope(billing.business) as session:
-                await transition(session, live[0], Status.PAST_DUE, "payment_failed")
-            return "moved"
-        except TransitionRefused:
-            return "refused"
-
-    assert sorted(await asyncio.gather(move(), move())) == ["moved", "refused"]
-    assert billing.status() == ["past_due"]
-    moves = [p for a, p in billing.audit() if a == "billing_subscription.moved"]
-    assert [m["to"] for m in moves].count("past_due") == 1
-
-
 async def test_two_trials_started_at_once_leave_one_live_subscription(
     billing: Billing,
 ) -> None:
@@ -863,3 +867,356 @@ async def test_two_trials_started_at_once_leave_one_live_subscription(
 
     assert sorted(await asyncio.gather(start(), start())) == ["exists", "started"]
     assert billing.status() == ["trialing"]
+
+
+# --- what makes a business due, and the key ---------------------------------------
+
+
+def due_now(pay: Pay) -> bool:
+    (value,) = pay.b.target.sql(
+        "select coalesce(next_collect_at <= now(), false) "
+        f"from public.billing_subscriptions where business_id = '{pay.b.business}'"
+    )
+    return value == "t"
+
+
+async def test_a_new_card_makes_a_waiting_and_a_suspended_business_due_and_it_pays(
+    billing: Billing, throwaway: Target
+) -> None:
+    pay = await ready(billing, card=False)
+    await pay.collect(T0)  # no card: a failed attempt, the next try a day away
+    assert pay.next_collect() == "2027-02-11 03:00" and not due_now(pay)
+    await pay.card()
+    assert due_now(pay) and str(billing.business) in lookup(throwaway)
+    await pay.collect(T0 + MINUTE)
+    assert pay.rows()[-1][:3] == ["2", "succeeded", ""] and pay.status() == "active"
+
+
+async def test_a_new_card_after_the_fifth_failure_makes_a_suspended_business_due(
+    billing: Billing, throwaway: Target
+) -> None:
+    pay = await ready(billing)
+    pay.port.decline(times=5)
+    for days in (0, 1, 3, 7, 14):
+        await pay.collect(T0 + timedelta(days=days))
+    assert pay.status() == "suspended" and pay.next_collect() == "null"
+    assert not due_now(pay) and str(billing.business) not in lookup(throwaway)
+    await pay.card()
+    assert due_now(pay) and str(billing.business) in lookup(throwaway)
+    await pay.collect(T0 + timedelta(days=15))
+    assert pay.rows()[-1][:3] == ["6", "succeeded", ""] and pay.status() == "active"
+
+
+async def test_releasing_a_held_bill_makes_the_business_due_and_it_is_collected(
+    billing: Billing, throwaway: Target
+) -> None:
+    await started(billing)
+    put_usage(billing, PARTS, 100_000, TRIAL_END + timedelta(days=1), "big")
+    await close(billing, AFTER_0)
+    pay = Pay(billing)
+    pay.details()
+    await pay.card()
+    await pay.collect(T0 + MINUTE)  # held: nothing to charge, nothing due
+    assert pay.next_collect() == "null" and not due_now(pay)
+    (statement,) = throwaway.sql(
+        "select id from public.billing_statements "
+        f"where business_id = '{billing.business}'"
+    )
+    async with billing.scope(billing.business) as session:
+        assert await release_statement(session, billing.business, UUID(statement))
+    assert due_now(pay) and str(billing.business) in lookup(throwaway)
+    await pay.collect(T0 + 2 * MINUTE)
+    assert pay.rows()[-1][:3] == ["2", "succeeded", ""]
+
+
+async def test_with_no_key_an_attempt_waits_an_hour_but_a_lookup_still_runs(
+    billing: Billing,
+) -> None:
+    pay = await ready(billing)
+    pay.keyring = CredentialKeyring(())
+    skipped = await pay.collect(T0)
+    assert (skipped.skipped, skipped.attempted) == ("no_key", 0)
+    assert pay.rows() == [] and pay.port.calls.count("charge") == 0
+    assert pay.next_collect() == "2027-02-10 04:00"  # an hour, only because it is owed
+    # a charge that is already out is looked up without a key, and then nothing is owed
+    pay.keyring = KEYRING
+    pay.port.timeout_after_charge()
+    await pay.collect(T0 + 2 * MINUTE)
+    assert pay.rows()[0][1] == "unknown"
+    pay.keyring = CredentialKeyring(())
+    found = await pay.collect(T0 + 3 * MINUTE)
+    assert found.skipped is None and found.paid == 1
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+    assert pay.next_collect() == "null"  # not an hourly wake-up forever
+
+
+async def test_no_key_means_the_card_is_not_saved_and_nothing_is_written(
+    billing: Billing,
+) -> None:
+    pay = await ready(billing, card=False)
+    setup = await pay.port.start_card_setup(billing.business, "https://x.example/r")
+    info = await pay.port.complete_card_setup(setup.provider_reference)
+    before = pay.next_collect()
+    with pytest.raises(CredentialsNotConfigured):
+        async with billing.scope(billing.business) as session:
+            await save_card(
+                session, billing.business, info, "fake", CredentialKeyring(())
+            )
+    assert billing.target.sql(
+        "select count(*) from public.billing_payment_methods"
+    ) == ["0"]
+    assert pay.events("billing_payment_method") == [] and pay.next_collect() == before
+
+
+# --- the token is nowhere it should not be ----------------------------------------
+
+
+async def test_the_card_token_reaches_no_audit_log_route_job_or_error(
+    billing: Billing, api: Api, throwaway: Target, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    pay = await ready(billing)
+    token = next(iter(pay.port._tokens))
+    pay.keyring = CredentialKeyring((("t2", os.urandom(32)),))  # cannot open it
+    await pay.collect(T0)  # the unreadable-token path
+    pay.keyring = KEYRING
+    await pay.collect(T0 + timedelta(days=1), port=Broken(pay.port, "boom"))
+    await pay.collect(T0 + timedelta(days=1, minutes=1))  # the lookup finds it
+    assert pay.rows()[-1][1] == "succeeded"
+    # every log record of those collections, fields included
+    logged = " ".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    assert token not in logged
+    # the audit trail, the money rows, the routes
+    assert token not in json.dumps([p for _a, p in billing.audit()])
+    assert pay.events("billing_payment_method.saved")
+    for table in ("billing_charges", "billing_statements", "billing_subscriptions"):
+        assert token not in " ".join(
+            throwaway.sql(f"select row_to_json(t)::text from public.{table} t")
+        )
+    for path in ("/statements", "/card"):
+        assert token not in (await api.get(path)).text
+    # the job's payload has no field to carry it, and the token and the error that
+    # opening it raises do not show it
+    assert CollectPayload.model_fields == {}
+    assert token not in repr(CardToken(token)) + str(CardToken(token))
+    async with billing.scope(billing.business) as session:
+        card = await read_active_card(session, billing.business)
+    assert card is not None
+    with pytest.raises(CredentialUnreadable) as raised:
+        open_token(CredentialKeyring((("t2", os.urandom(32)),)), billing.business, card)
+    assert token not in repr(raised.value) + str(raised.value)
+    assert token not in "".join(traceback.format_exception(raised.value))
+
+
+async def test_a_card_row_with_another_method_id_does_not_open_and_is_a_failed_attempt(
+    billing: Billing, throwaway: Target
+) -> None:
+    pay = await ready(billing)
+    # the same sealed bytes under another method id: the binding no longer matches
+    throwaway.sql(
+        "update public.billing_payment_methods set id = gen_random_uuid() "
+        f"where business_id = '{billing.business}'"
+    )
+    await pay.collect(T0)
+    assert pay.rows()[-1][:3] == ["1", "failed", "payment_method_unreadable"]
+    assert pay.port.calls.count("charge") == 0
+
+
+# --- amounts: nothing to charge, and the hold at its edge ---------------------------
+
+
+async def test_a_statement_of_nothing_is_never_charged(billing: Billing) -> None:
+    await started(billing)
+    async with billing.scope(billing.business) as session:
+        await add_adjustment(
+            session, billing.business, reason="free month", percent_bp=10000
+        )
+    await close(billing, AFTER_0)
+    assert billing.target.sql(
+        f"select gross_minor from public.billing_statements "
+        f"where business_id = '{billing.business}'"
+    ) == ["0"]
+    pay = Pay(billing)
+    pay.details()
+    await pay.card()
+    result = await pay.collect(T0 + MINUTE)
+    assert result.attempted == 0 and pay.rows() == []
+    assert pay.port.calls.count("charge") == 0
+    assert pay.status() == "active" and pay.next_collect() == "null"
+
+
+def priced(price_minor: int) -> Catalog:
+    """The catalog with a trial threshold and one block of messages at `price_minor`."""
+    data = load_catalog().model_dump(mode="json")
+    for price in data["prices"]:
+        if price["id"] == PLAN:
+            for allowance in price["allowances"]:
+                if allowance["metric"] == PARTS:
+                    allowance["trial_included"] = 1000
+                    allowance["overage"]["price_minor"] = price_minor
+    return Catalog.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("block_price", "credit", "held"),
+    [
+        (10912, 0, False),  # the use above the trial's threshold, a minor unit below
+        (10913, 0, False),  # exactly the prorated plan: not above it
+        (10914, 0, True),  # a minor unit above
+        (10912, 500, False),  # a credit is not a usage charge: it changes nothing
+        (10914, 500, True),
+    ],
+)
+async def test_the_hold_through_the_whole_path_at_below_and_above_the_plans_own_charge(
+    billing: Billing,
+    monkeypatch: pytest.MonkeyPatch,
+    block_price: int,
+    credit: int,
+    held: bool,
+) -> None:
+    """The prorated plan of period 0 is 10 913; the trial's use is one block above its
+    threshold (a `trial_overage` line alone, which the hold counts in period 0)."""
+    await started(billing)
+    catalog = priced(block_price)
+    monkeypatch.setattr(statements_module, "load_catalog", lambda: catalog)
+    put_usage(billing, PARTS, 1001, TRIAL_END - timedelta(hours=2), "trial")
+    if credit:
+        async with billing.scope(billing.business) as session:
+            await add_adjustment(
+                session,
+                billing.business,
+                reason="sorry",
+                credit_minor=credit,
+                currency="ILS",
+            )
+    await close(billing, AFTER_0)
+    pay = Pay(billing)
+    pay.details()
+    await pay.card()
+    result = await pay.collect(T0 + MINUTE)
+    assert len(pay.events("billing_statement.held")) == int(held)
+    if held:
+        assert result.attempted == 0 and pay.rows() == []
+    else:
+        assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+
+
+# --- two real overlaps ------------------------------------------------------------
+
+
+async def test_two_lookups_of_one_unknown_row_at_once_settle_it_once(
+    billing: Billing,
+) -> None:
+    barrier = asyncio.Barrier(2)
+
+    async def meet(operation: str) -> None:
+        if operation == "find_charge":
+            await barrier.wait()  # both are inside the provider's lookup
+
+    pay = await ready(billing, FakePayments(before_call=meet))
+    pay.port.timeout_after_charge()
+    await pay.collect(T0)
+    results = await asyncio.gather(pay.collect(T0 + MINUTE), pay.collect(T0 + MINUTE))
+    assert sum(r.paid for r in results) == 1 and sum(r.errors for r in results) == 0
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+    assert len(pay.events("billing_charge.succeeded")) == 1
+    assert pay.port.calls.count("charge") == 1
+
+
+async def test_a_collection_during_the_provider_call_neither_calls_nor_disturbs_it(
+    billing: Billing,
+) -> None:
+    in_call, release = asyncio.Event(), asyncio.Event()
+    armed = False
+
+    async def hold(operation: str) -> None:
+        if operation == "charge" and armed:
+            in_call.set()
+            await release.wait()
+
+    pay = await ready(billing, FakePayments(before_call=hold))
+    pay.port.decline()
+    await pay.collect(T0)  # attempt 1 fails; the retry is a day away
+    armed = True
+    first = asyncio.ensure_future(pay.collect(T0 + timedelta(days=1)))
+    await in_call.wait()  # attempt 2 is `pending` and out at the provider
+    other = await pay.collect(T0 + timedelta(days=1))
+    assert (other.attempted, other.errors) == (0, 0)
+    release.set()
+    result = await first
+    assert (result.attempted, result.paid, result.errors) == (1, 1, 0)
+    assert [r[:3] for r in pay.rows()] == [
+        ["1", "failed", "declined"],
+        ["2", "succeeded", ""],
+    ]
+    assert pay.port.calls.count("charge") == 2
+
+
+async def test_a_result_that_cannot_be_written_leaves_the_row_pending_then_found(
+    billing: Billing,
+) -> None:
+    taken = False
+
+    async def mark(operation: str) -> None:
+        nonlocal taken
+        if operation == "charge":
+            taken = True
+
+    pay = await ready(billing, FakePayments(before_call=mark))
+
+    @asynccontextmanager
+    async def dying() -> AsyncIterator[Any]:
+        nonlocal taken
+        if taken:  # the provider took the charge: the result's write cannot happen
+            taken = False
+            raise ConnectionError("the database went away")
+        async with billing.scope(billing.business) as session:
+            yield session
+
+    result = await pay.collect(T0, side=dying)
+    assert result.errors == 1
+    assert pay.rows() == [["1", "pending", "", "", "0"]]  # not lost, not a failure
+    assert pay.status() == "active" and pay.port.calls.count("charge") == 1
+    await pay.collect(T0 + 10 * MINUTE)  # given a lookup date
+    await pay.collect(T0 + 12 * MINUTE)  # and found, never charged again
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+    assert pay.port.calls.count("charge") == 1
+
+
+async def test_a_second_session_waits_for_the_first_ones_move_and_is_then_refused(
+    billing: Billing, throwaway: Target
+) -> None:
+    """Forced overlap, not luck: the first session holds the subscription's row lock
+    (its move is not committed); the second is seen waiting on it in the database; the
+    first commits; the second finds the move made and is refused."""
+    await ready(billing, card=False)
+    async with billing.scope(billing.business) as session:
+        live = await read_live(session, billing.business)
+    assert live is not None
+    refused = False
+    async with billing.scope(billing.business) as first:
+        await transition(first, live[0], Status.PAST_DUE, "payment_failed")
+
+        async def second() -> None:
+            nonlocal refused
+            try:
+                async with billing.scope(billing.business) as session:
+                    await transition(
+                        session, live[0], Status.PAST_DUE, "payment_failed"
+                    )
+            except TransitionRefused:
+                refused = True
+
+        waiting = asyncio.ensure_future(second())
+        for _ in range(500):  # until the database shows a session waiting on a lock
+            (blocked,) = throwaway.sql(
+                "select count(*) from pg_stat_activity where wait_event_type = 'Lock'"
+            )
+            if blocked != "0":
+                break
+            await asyncio.sleep(0.02)
+        assert blocked != "0"
+    await asyncio.wait_for(waiting, 10)
+    assert refused and billing.status() == ["past_due"]
+    moves = [p for a, p in billing.audit() if a == "billing_subscription.moved"]
+    assert [m["to"] for m in moves].count("past_due") == 1
