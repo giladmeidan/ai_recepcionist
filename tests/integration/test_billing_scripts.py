@@ -6,17 +6,26 @@ rules are `test_billing_close.py`'s; the refusals that need no database are
 `apps/api/tests/test_billing_scripts.py`."""
 
 import asyncio
+import base64
 import importlib
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from datetime import date
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
+from aibos_api.core.credentials import CredentialKeyring
+from aibos_api.core.db import create_engine
+from aibos_api.core.jobs.business import JOB_ROLE, business_scope
+from aibos_api.modules.billing.charges import collect
+from aibos_api.modules.billing.demo_payments import DemoPayments
+from pydantic import SecretStr
 
 from tests.integration.test_businesses import AuthUsers, Target, throwaway
 from tests.integration.test_demo_salon import (
@@ -285,3 +294,202 @@ async def test_billing_adjust_refuses_percents_that_pass_one_hundred_and_writes_
         assert code == expected, out
     assert "more than 100%" in out and "Nothing was written" in out
     assert throwaway.sql("select count(*) from public.billing_adjustments") == ["1"]
+
+
+# --- T457: `make billing-card` and `make billing-collect` ----------------------------
+
+
+card_script: Any = load("billing_card")
+collect_script: Any = load("billing_collect")
+
+
+def keyed(target: Target) -> tuple[Any, CredentialKeyring]:
+    """The target's settings with a credentials key of this test's own, and its ring."""
+    raw = "k1:" + base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+    settings = target.settings.model_copy(
+        update={"connection_credentials_key": SecretStr(raw)}
+    )
+    return settings, CredentialKeyring.from_setting(SecretStr(raw))
+
+
+async def worker_tick(
+    target: Target, settings: Any, keyring: CredentialKeyring, business: str
+) -> None:
+    """What the worker's tick does for the business: `collect` on the demo gateway."""
+    engine = create_engine(settings)
+    try:
+        await collect(
+            UUID(business),
+            side=lambda: business_scope(engine, job_role=JOB_ROLE)(UUID(business)),
+            port=DemoPayments(),
+            keyring=keyring,
+        )
+    finally:
+        await engine.dispose()
+
+
+def charges(target: Target) -> list[str]:
+    return target.sql(
+        "select attempt || ':' || status || ':' || coalesce(reason, '') "
+        "from public.billing_charges order by attempt"
+    )
+
+
+async def test_billing_card_and_collect_age_a_declining_card_to_suspension_then_pay(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    business = await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    seams: dict[str, Any] = {
+        "docker_check": lambda: None,
+        "run_sql": psql_with(throwaway.database),
+    }
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 0 and statements(throwaway) == ["0"], out
+    throwaway.sql(
+        "insert into public.billing_accounts (business_id, legal_name, tax_number, "
+        f"address, billing_email) values ('{business}', 'Dana Ltd', '123456789', "
+        "'Haifa', 'dana@example.com')"
+    )
+    settings, keyring = keyed(throwaway)
+    # no key: nothing is written, and it says how to get one
+    keyless = throwaway.settings.model_copy(
+        update={"connection_credentials_key": SecretStr("")}
+    )
+    code, out = await asyncio.to_thread(
+        lambda: (
+            card_script.main(
+                ["--card", "decline"],
+                settings=keyless,
+                transport=httpx.MockTransport(FakeAuth(exists=True)),
+            ),
+            capsys.readouterr().out,
+        )
+    )
+    assert code == 1 and "CONNECTION_CREDENTIALS_KEY" in out
+    assert throwaway.sql("select count(*) from public.billing_payment_methods") == ["0"]
+    # a declining card: saved (sealed), the business is due, nothing says the token
+    code, out = await asyncio.to_thread(
+        lambda: (
+            card_script.main(
+                ["--card", "decline"],
+                settings=settings,
+                transport=httpx.MockTransport(FakeAuth(exists=True)),
+            ),
+            capsys.readouterr().out,
+        )
+    )
+    assert code == 0 and "**** 4242" in out and "demo-decline" not in out, out
+    assert throwaway.sql(
+        "select provider || '|' || status from public.billing_payment_methods"
+    ) == ["demo|active"]
+    assert "demo-decline" not in "".join(
+        throwaway.sql("select payload::text from public.audit_events")
+    )
+    # four times `--age` on a declining card, a collection between: the fifth failure
+    # suspends the subscription (never canceled)
+    await worker_tick(throwaway, settings, keyring, business)
+    for _ in range(4):
+        code, out = await asyncio.to_thread(
+            lambda: (
+                collect_script.main(
+                    ["--age"],
+                    settings=settings,
+                    transport=httpx.MockTransport(FakeAuth(exists=True)),
+                    wait_seconds=0,
+                    **seams,
+                ),
+                capsys.readouterr().out,
+            )
+        )
+        assert code == 0, out
+        await worker_tick(throwaway, settings, keyring, business)
+    assert charges(throwaway) == [f"{n}:failed:declined" for n in range(1, 6)]
+    assert throwaway.sql("select status from public.billing_subscriptions") == [
+        "suspended"
+    ]
+    # a new card that approves: tried at once, paid, active again
+    code, out = await asyncio.to_thread(
+        lambda: (
+            card_script.main(
+                ["--card", "approve"],
+                settings=settings,
+                transport=httpx.MockTransport(FakeAuth(exists=True)),
+            ),
+            capsys.readouterr().out,
+        )
+    )
+    assert code == 0, out
+    await worker_tick(throwaway, settings, keyring, business)
+    assert charges(throwaway)[-1] == "6:succeeded:"
+    assert throwaway.sql("select status from public.billing_subscriptions") == [
+        "active"
+    ]
+    code, out = await asyncio.to_thread(
+        lambda: (
+            collect_script.main(
+                [],
+                settings=settings,
+                transport=httpx.MockTransport(FakeAuth(exists=True)),
+                wait_seconds=0,
+                **seams,
+            ),
+            capsys.readouterr().out,
+        )
+    )
+    assert code == 0 and "PAID" in out and "The subscription is: active" in out, out
+
+
+async def test_billing_collect_release_writes_the_control_row_for_a_held_statement_only(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    business = await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    seams: dict[str, Any] = {
+        "docker_check": lambda: None,
+        "run_sql": psql_with(throwaway.database),
+    }
+    settings, _ = keyed(throwaway)
+
+    def collect_cli(argv: list[str]) -> tuple[int, str]:
+        return (
+            collect_script.main(
+                argv,
+                settings=settings,
+                transport=httpx.MockTransport(FakeAuth(exists=True)),
+                wait_seconds=0,
+                **seams,
+            ),
+            capsys.readouterr().out,
+        )
+
+    # nothing held yet (and nothing closed): it says so and writes nothing
+    code, out = await asyncio.to_thread(collect_cli, ["--release"])
+    assert code == 0 and "no statement waiting to be released" in out, out
+    # a period with far more messages than the plan includes is held
+    throwaway.sql(
+        "insert into public.usage_events (business_id, metric, quantity, source_kind, "
+        f"source_id, recorded_at) values ('{business}', 'whatsapp.outbound_part', "
+        "100000, 't', 'big', "
+        "(select anchor_date + 20 from public.billing_subscriptions limit 1))"
+    )
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 0, out
+    assert throwaway.sql(
+        "select count(*) from public.audit_events "
+        "where action = 'billing_statement.held'"
+    ) == ["1"], "the usage must land in the closed period for this test to hold"
+    code, out = await asyncio.to_thread(collect_cli, ["--release"])
+    assert code == 0 and "Released statement 0." in out, out
+    assert charges(throwaway) == ["1:failed:released"]
+    code, out = await asyncio.to_thread(collect_cli, ["--release"])
+    assert "no statement waiting to be released" in out or "not held" in out
+    assert charges(throwaway) == ["1:failed:released"]
