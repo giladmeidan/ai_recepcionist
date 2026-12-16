@@ -574,11 +574,12 @@ USAGE_INSERT = (
 )
 
 
-# T455: adjustments, closed statements and their lines. An owner or an administrator reads
-# them; no user writes them (the job principal does).
+# T455: adjustments, closed statements and their lines. An owner or an administrator
+# reads them; no user writes them (the job principal does).
 ADJUSTMENT_INSERT = (
     "insert into public.billing_adjustments (business_id, kind, amount_minor, "
-    "currency, reason, source) values (:business, 'credit', 100, 'ILS', 'x', 'operator')"
+    "currency, reason, source) values "
+    "(:business, 'credit', 100, 'ILS', 'x', 'operator')"
 )
 STATEMENT_INSERT = (
     "insert into public.billing_statements (business_id, subscription_id, "

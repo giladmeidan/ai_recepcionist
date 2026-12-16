@@ -1172,7 +1172,8 @@ async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statement
             factory,
             user_a.id,
             "insert into public.billing_adjustments (business_id, kind, amount_minor, "
-            "currency, reason, source) values (:id, 'credit', 1, 'ILS', 'x', 'operator')",
+            "currency, reason, source) values "
+            "(:id, 'credit', 1, 'ILS', 'x', 'operator')",
             id=business_a,
         )
     ).sqlstate == "42501"

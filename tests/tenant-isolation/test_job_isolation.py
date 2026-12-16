@@ -111,13 +111,14 @@ JOB_HOLDS: dict[str, set[str]] = {
     # business, five named columns; it changes none. T455 (ADR-039) adds the read: the
     # close sums a period's ledger.
     "public.usage_events": {"SELECT", "INSERT"},
-    # T455 (the owner's go of 2026-12-16; ADR-039): the period close reads and appends the
-    # operator's adjustments, the statements and their lines, never changes one.
+    # T455 (the owner's go of 2026-12-16; ADR-039): the period close reads and appends
+    # the operator's adjustments, the statements and their lines, never changes one.
     "public.billing_adjustments": {"SELECT", "INSERT"},
     "public.billing_statements": {"SELECT", "INSERT"},
     "public.billing_statement_lines": {"SELECT", "INSERT"},
 }
-# What T455's migration added, by table: a database without it holds JOB_HOLDS minus these.
+# What T455's migration added, by table: a database without it holds JOB_HOLDS minus
+# these.
 T455_ADDS: dict[str, set[str]] = {
     "public.usage_events": {"SELECT"},
     "public.billing_adjustments": {"SELECT", "INSERT"},
@@ -1581,7 +1582,8 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         ) == ([], "42501")
         # T455: `next_close_at` is the one column the close adds to the three it moves.
         close_at = (
-            "update public.billing_subscriptions set next_close_at = '2027-02-01 00:00+00' "
+            "update public.billing_subscriptions "
+            "set next_close_at = '2027-02-01 00:00+00' "
             "where business_id = %(business)s returning id"
         )
         assert job(close_at, business=a) == ([(a,)], None)
@@ -1782,7 +1784,8 @@ def test_the_job_roles_usage_writes_stay_inside_its_business(
     assert target.sql(f"select md5(t::text) from {USAGE_TABLE} t order by 1") == before
 
 
-# --- T455: the job role, adjustments, statements and their lines (the go of 2026-12-16) ---
+# --- T455: the job role, adjustments, statements and their lines (the go of 2026-12-16)
+# ---
 
 STATEMENT_TABLES = (
     "public.billing_adjustments",
@@ -1791,7 +1794,8 @@ STATEMENT_TABLES = (
 )
 SEED_STATEMENT = (
     "insert into public.billing_adjustments (business_id, kind, amount_minor, "
-    "currency, reason, source) values ('{b}', 'credit', 500, 'ILS', 'seed', 'operator'); "
+    "currency, reason, source) values "
+    "('{b}', 'credit', 500, 'ILS', 'seed', 'operator'); "
     "insert into public.billing_statements (id, business_id, subscription_id, "
     "period_number, period_first_day, period_end_day, period_days, period_start, "
     "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
@@ -1800,7 +1804,8 @@ SEED_STATEMENT = (
     "'2027-01-31 22:00+00', 1, 'ILS', 10000, 1800, 11800, 1800, 0, '{{}}', "
     "repeat('a', 64)); "
     "insert into public.billing_statement_lines (business_id, statement_id, position, "
-    "kind, price_id, quantity, amount_minor, currency) values ('{b}', '{b}', 1, 'base', "
+    "kind, price_id, quantity, amount_minor, currency) values "
+    "('{b}', '{b}', 1, 'base', "
     "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS')"
 )
 NEW_ADJUSTMENT = (
@@ -1827,10 +1832,10 @@ NEW_LINE = (
 def test_the_job_roles_statement_writes_stay_inside_its_business(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
-    """The job for A reads A's adjustments, statements and lines and appends A's, through
-    named columns, and nothing more: B's rows are not seen, a row naming B is refused by
-    `with check`, nothing is updated or deleted, an id or a timestamp is not the job's to
-    name, and the shapes the tables hold are their checks'."""
+    """The job for A reads A's adjustments, statements and lines and appends A's,
+    through named columns, and nothing more: B's rows are not seen, a row naming B is
+    refused by `with check`, nothing is updated or deleted, an id or a timestamp is not
+    the job's to name, and the shapes the tables hold are their checks'."""
     if target.sql("select to_regclass('public.billing_statements') is not null") != [
         "t"
     ]:
@@ -1865,7 +1870,8 @@ def test_the_job_roles_statement_writes_stay_inside_its_business(
         assert job(NEW_STATEMENT, business=b) == ([], "42501")
         assert job(NEW_LINE, business=a) == ([], None)
         assert job(NEW_LINE, business=b) == ([], "42501")
-        # The key of a period: the seeded one again is refused (a second run of a close).
+        # The key of a period: the seeded one again is refused (a second run of a
+        # close).
         assert (
             job(
                 NEW_STATEMENT.replace("1, '2027-02-01'", "0, '2027-02-01'"), business=a

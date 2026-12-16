@@ -215,3 +215,26 @@ export function startTrial(businessId: string): void {
     businessDatabase(),
   );
 }
+
+// A closed first period of that trial's subscription (T455), as the period close writes it: one statement and its one
+// base line (net 100.00, VAT 17.00). The close itself is the integration tests'; the screen only reads the rows. Only for
+// a business a test made, after `startTrial`.
+export function closeFirstPeriod(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `with st as (
+       insert into public.billing_statements
+         (business_id, subscription_id, period_number, period_first_day, period_end_day, period_days,
+          period_start, period_end, catalog_version, currency, net_minor, vat_minor, gross_minor,
+          vat_basis_points, carry_forward_minor, usage, fingerprint)
+       select '${businessId}', id, 0, anchor_date, anchor_date + 30, 30,
+              anchor_date::timestamp at time zone 'UTC', (anchor_date + 30)::timestamp at time zone 'UTC',
+              1, 'ILS', 10000, 1700, 11700, 1700, 0, '{}'::jsonb, repeat('a', 64)
+       from public.billing_subscriptions where business_id = '${businessId}'
+       returning id)
+     insert into public.billing_statement_lines
+       (business_id, statement_id, position, kind, price_id, quantity, amount_minor, currency)
+     select '${businessId}', id, 1, 'base', 'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS' from st`,
+    businessDatabase(),
+  );
+}

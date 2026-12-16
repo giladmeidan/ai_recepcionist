@@ -488,8 +488,9 @@ LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # T315 fix pass (ADR-032 decision 6): the delayed, deduplicated enqueue, executable by
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
-# T455 (ADR-039): the period close's lookup, executable by `aibos_api` (the worker's login)
-# only. Expected where `job["statements"]` (the migration is applied); allowed nowhere else.
+# T455 (ADR-039): the period close's lookup, executable by `aibos_api` (the worker's
+# login) only. Expected where `job["statements"]` (the migration is applied); allowed
+# nowhere else.
 DUE_SIG = "private.billing_due_businesses(integer)"
 DEFINERS = {
     **DEFINERS_BASE,
@@ -587,9 +588,9 @@ JOB_GRANTS_T452: dict[str, tuple[str, ...]] = {
     "public.billing_subscriptions": ("SELECT",),
     "public.billing_subscription_items": ("SELECT",),
 }
-# T455 (the owner's go of 2026-12-16; ADR-039): the period close reads the usage ledger and
-# the adjustments and writes the adjustments, the statements and their lines (INSERT of
-# named columns, never UPDATE or DELETE); `next_close_at` is a column grant of
+# T455 (the owner's go of 2026-12-16; ADR-039): the period close reads the usage ledger
+# and the adjustments and writes the adjustments, the statements and their lines (INSERT
+# of named columns, never UPDATE or DELETE); `next_close_at` is a column grant of
 # `JOB_COLUMN_GRANTS`. Required only where `job["statements"]`.
 JOB_GRANTS_T455: dict[str, tuple[str, ...]] = {
     "public.usage_events": ("SELECT",),
@@ -714,8 +715,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
         "INSERT": ("business_id", "metric", "quantity", "source_kind", "source_id"),
     },
     # T455: the close writes an adjustment (the operator's script, and the credit a
-    # statement carried forward), a statement and its lines. Named columns: the id and the
-    # timestamps are the server's. No UPDATE on any of them.
+    # statement carried forward), a statement and its lines. Named columns: the id and
+    # the timestamps are the server's. No UPDATE on any of them.
     "public.billing_adjustments": {
         "INSERT": (
             "amount_minor",
