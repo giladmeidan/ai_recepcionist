@@ -101,7 +101,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       m.subscription.status.trialing,
       m.subscription.trialIncludes,
       m.subscription.period,
-      m.subscription.kinds.plan,
+      m.banner.planName.monthly,
       m.placeholder.title,
       m.subscription.beforeVat,
     ]) {
@@ -203,24 +203,52 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     expect(out).toContain(`data-next-step="true">${esc(m.subscription.next.none)}<`);
   });
 
-  it("an item whose price the catalog no longer holds shows its id and no amount", () => {
+  // T459: a price's id is a technical key, never shown to the owner.
+  it("an item whose price the catalog no longer holds says so, with no amount and no id", () => {
     const item = { ...TRIAL.items[0]!, price: null, price_id: "plan.retired.monthly.ils.v1" };
     const out = draw({ subscription: { ...TRIAL, items: [item] } });
-    expect(out).toContain("plan.retired.monthly.ils.v1");
+    expect(out).toContain(esc(m.money.lines.unknownPrice));
+    expect(out).not.toContain("plan.retired");
     expect(out).not.toContain("₪");
-    expect(out).not.toContain(esc(m.subscription.kinds.plan));
   });
 
-  it("a priced item shows its kind, its id and the amount; a closed item is not listed", () => {
+  it("the price is what the open items cost, never an id; a closed item is not counted", () => {
     const closed = {
       ...TRIAL.items[0]!,
       id: "7f7f7f7f-7f7f-4f7f-8f7f-7f7f7f7f7f7f",
+      price: { ...TRIAL.items[0]!.price!, amount_minor: 55500 },
       active_to: "2026-12-20",
     };
     const out = draw({ subscription: { ...TRIAL, items: [TRIAL.items[0]!, closed] } });
-    expect(out).toContain(esc(m.subscription.kinds.plan));
-    expect(out.split("plan.placeholder.monthly.ils.v1")).toHaveLength(2);
+    expect(out).toContain(esc(m.banner.price));
+    expect(out).toMatch(/data-items="true">[\s\S]*?(100[.,]00|١٠٠)/);
+    expect(out).not.toMatch(/555|655/);
+    expect(out).not.toContain("plan.placeholder");
     expect(out).toMatch(/₪|ILS/);
+  });
+
+  it("a trial has its own section of what happens when it ends; any other state has none", () => {
+    const out = draw();
+    expect(out).toContain("data-trial-info");
+    expect(out).toContain(esc(m.trial.title));
+    // the first billed day is the trial's end day (30 December)
+    expect(out).toMatch(/data-trial-info[\s\S]*?(30|٣٠)/);
+    const active = draw({ subscription: { ...TRIAL, status: "active", trial_ends_at: null } });
+    expect(active).not.toContain("data-trial-info");
+    expect(active).toContain(esc(m.banner.periodEnds));
+  });
+
+  it("what cannot be done yet is a disabled control marked coming soon, never a working one", () => {
+    const out = draw();
+    expect(out).toContain("data-soon");
+    // its name says why it does nothing
+    expect(out).toContain(`aria-label="${esc(m.banner.changePlan)} (${esc(m.soon)})"`);
+    // only those who manage the billing see the plan's control
+    expect(draw({ can_edit_account: false }, null, "viewer")).not.toContain("data-soon");
+    expect(out).toMatch(
+      new RegExp(`<button[^>]*disabled=""[^>]*>[^<]*${esc(m.banner.changePlan)}`),
+    );
+    expect(out).toContain(esc(m.soon));
   });
 
   it("the fields are for the browser's autofill, and the tax number has its format hint", () => {
@@ -432,15 +460,15 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       );
     });
 
-    it("a plan line shows its price id, and an adjustment with no reason is called an adjustment", () => {
+    it("a line says plan or add-on, never its price id, and an adjustment with no reason is called an adjustment", () => {
       const lines = [
         PLAN_LINE,
         { ...PLAN_LINE, kind: "base", price_id: "addon.placeholder.extra.ils.v1" },
         { ...PLAN_LINE, kind: "adjustment", price_id: null, reason: null, amount_minor: 300 },
       ] as PreviewView["lines"];
       const out = draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, lines }) }));
-      expect(out).toContain("plan.placeholder.monthly.ils.v1");
-      expect(out).toContain("addon.placeholder.extra.ils.v1");
+      expect(out).not.toContain("plan.placeholder");
+      expect(out).not.toContain("addon.placeholder");
       expect(out).toContain(esc(m.subscription.kinds.addon));
       expect(out).toContain(esc(m.money.lines.adjustment));
     });
@@ -683,6 +711,50 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       expect(out).not.toContain("data-trial-usage");
     });
 
+    // T459
+    it("a usage row over its allowance is amber and says by how much; the percent is rounded down", () => {
+      const usage = [
+        { metric: "whatsapp.outbound_part", unit: "message", used: 1200, included: 1000 },
+        { metric: "receptionist.turn", unit: "turn", used: 999, included: 1000 },
+      ];
+      const out = draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, usage }) }));
+      const row = (metric: string) => {
+        const start = out.indexOf(`data-metric="${metric}"`);
+        return out.slice(start, out.indexOf("</li>", start));
+      };
+      const over = row("whatsapp.outbound_part");
+      expect(over).toContain("bg-warning");
+      expect(over).toContain(esc(m.usage.over.split("}")[1]!));
+      expect(over).toMatch(/200|٢٠٠/);
+      const under = row("receptionist.turn");
+      expect(under).not.toContain("bg-warning");
+      expect(under).not.toContain(esc(m.usage.over.split("}")[1]!));
+      expect(under).toMatch(/(99|٩٩)\s*(%|٪)/);
+    });
+
+    it("the trial strip says a card is needed when none is saved, and that there is nothing to do when one is", () => {
+      const none = draw({}, ACCOUNT, "owner", money({ card: { status: "ok", card: null } }));
+      expect(none).toContain('data-trial-action="card"');
+      expect(none).toContain(esc(m.trial.needCard));
+      const saved = draw({}, ACCOUNT, "owner", money());
+      expect(saved).toContain('data-trial-action="none"');
+      expect(saved).toContain(esc(m.trial.ready));
+      // the price of the plan, from its item
+      expect(saved).toMatch(/data-trial-info[\s\S]*?(100[.,]00|١٠٠)/);
+      // someone who reads no money is not told about a card
+      expect(draw({ can_edit_account: false }, null, "viewer")).not.toContain("data-trial-action");
+    });
+
+    it("the banner's estimate is the preview's total, called an estimate and not final", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      const banner = out.slice(out.indexOf("data-subscription="), out.indexOf("</section>"));
+      expect(banner).toContain(esc(m.banner.estimate));
+      expect(banner).toContain(esc(m.banner.estimateNote));
+      expect(banner).toMatch(/184[.,]23|١٨٤/);
+      const none = draw({}, ACCOUNT, "owner", money({ preview: { status: "error" } }));
+      expect(none).not.toContain(esc(m.banner.estimate));
+    });
+
     it("anyone who reads no money sees neither card", () => {
       const out = draw({ can_edit_account: false }, null, "viewer", null);
       expect(out).not.toContain("data-preview");
@@ -718,6 +790,40 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         /data-slot="alert"[^>]*data-tone="success"|data-tone="success"[^>]*data-slot="alert"/,
       );
       expect(out).toContain('value="123456789"');
+    });
+
+    // T459: the card reads first; the read view is what is stored, never what was typed.
+    const summary = (out: string) => {
+      const start = out.indexOf("data-account-summary");
+      return out.slice(start, out.indexOf("</dl>", start));
+    };
+
+    it("a refusal leaves the read view on what is stored, and opens the form", () => {
+      form.state = { status: "invalid", values: typed, fields: ["tax_number"] };
+      const out = draw();
+      expect(summary(out)).toContain("123456789");
+      expect(summary(out)).not.toContain(">12<");
+      expect(summary(out)).not.toContain("nope");
+      expect(out).toMatch(/<details[^>]*open=""/);
+    });
+
+    it("a save shows what it stored in the read view, and keeps the form open", () => {
+      form.state = { status: "saved", values: { ...typed, tax_number: "123456789" } };
+      const out = draw();
+      expect(summary(out)).toContain("nope");
+      expect(out).toMatch(/<details[^>]*open=""/);
+    });
+
+    it("an empty detail reads as not entered; stored details start with the form folded, none with it open", () => {
+      const out = draw();
+      expect(summary(out)).toContain(esc(m.account.notEntered));
+      expect(out).not.toMatch(/<details[^>]*open=""/);
+      expect(out).toContain(esc(m.account.edit));
+      const empty = draw(
+        {},
+        { ...ACCOUNT, legal_name: null, tax_number: null, billing_email: null },
+      );
+      expect(empty).toMatch(/<details[^>]*open=""/);
     });
 
     it("a save that is running again shows no old notice", () => {

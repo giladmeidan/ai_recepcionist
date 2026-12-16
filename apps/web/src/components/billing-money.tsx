@@ -1,8 +1,10 @@
+import type * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Badge, Card, type BadgeTone } from "@aibos/ui";
+import { Alert, Badge, Button, cn, type BadgeTone } from "@aibos/ui";
 import type { CardView, LineView, PaymentView, PreviewView, StatementView } from "../api/billing";
+import { CalendarIcon, CardIcon, DocumentIcon, DownloadIcon, PencilIcon } from "./billing-icons";
 import { CARRY_FORWARD_REASON, METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
-import { BillingUsage } from "./billing-usage";
+import { BillingCard, CardHead } from "./billing-parts";
 
 // The money of "חיוב" (T455), for the owner and an administrator: what the current period would cost now (a
 // preview: computed, never stored, nothing charged) and the closed statements (written once, never changed).
@@ -55,7 +57,8 @@ const localDay = (instant: Date, timeZone: string) =>
     day: "2-digit",
   }).format(instant);
 
-export function BillingMoney({ money, timeZone }: { money: Money; timeZone: string }) {
+// The formatting the money cards share: dates, amounts, period ranges and the labels of a bill's lines.
+function useMoneyFormat() {
   const t = useTranslations("Billing.money");
   const labels = useTranslations("Billing");
   const format = useFormatter();
@@ -84,10 +87,11 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
   const metricList = (codes: string[]) => format.list(codes.map(metric), { type: "conjunction" });
   const limits = (codes: string[]) =>
     codes.length > 0 && (
-      <p className="text-xs text-muted-foreground" data-limits>
+      <p className="text-small text-muted-foreground" data-limits>
         {t("preview.limits", { metrics: metricList(codes) })}
       </p>
     );
+  // What a line is, in words: a price's own id is never shown (T459), its kind (a plan, an add-on) is.
   const lineLabel = (line: LineView) => {
     if (line.kind === "adjustment") {
       if (line.reason === CARRY_FORWARD_REASON) return t("lines.carryForward");
@@ -124,16 +128,8 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       <tbody>
         {list.map((line, index) => (
           <tr key={index} data-line={line.kind}>
-            <td className="py-0.5 pe-3 text-start align-baseline">
-              <span>{lineLabel(line)}</span>
-              {/* The price's own id tells a plan from an add-on, as it does on the subscription card. */}
-              {(line.kind === "base" || line.kind === "proration") && line.price_id !== null && (
-                <span dir="ltr" className="block text-start text-xs text-muted-foreground">
-                  {line.price_id}
-                </span>
-              )}
-            </td>
-            <td className="py-0.5 text-end align-baseline">
+            <td className="py-1.5 pe-3 text-start align-baseline">{lineLabel(line)}</td>
+            <td className="py-1.5 text-end align-baseline font-medium">
               {amount(line.amount_minor, currency, line.kind === "adjustment")}
             </td>
           </tr>
@@ -141,17 +137,21 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       </tbody>
     </table>
   );
+  // The totals: before VAT, the VAT, and the total, which is the figure the eye goes to (`prominent`).
   const totals = (
     value: Pick<
       PreviewView,
       "net_minor" | "vat_minor" | "gross_minor" | "vat_basis_points" | "carry_forward_minor"
     >,
     currency: string,
+    prominent = false,
   ) => (
-    <dl className="flex flex-col gap-1 border-t pt-2 text-sm">
+    <dl className="flex flex-col gap-1.5 border-t pt-3 text-sm">
       <div className="flex items-baseline justify-between gap-3">
         <dt className="text-muted-foreground">{t("totals.net")}</dt>
-        <dd data-net={value.net_minor}>{amount(value.net_minor, currency)}</dd>
+        <dd data-net={value.net_minor} className="font-medium">
+          {amount(value.net_minor, currency)}
+        </dd>
       </div>
       <div className="flex items-baseline justify-between gap-3">
         <dt className="text-muted-foreground">
@@ -164,9 +164,16 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
         </dt>
         <dd>{amount(value.vat_minor, currency)}</dd>
       </div>
-      <div className="flex items-baseline justify-between gap-3 font-semibold">
+      <div
+        className={cn(
+          "flex items-baseline justify-between gap-3 font-semibold",
+          prominent && "mt-1.5 rounded-lg bg-accent px-4 py-3 text-accent-foreground",
+        )}
+      >
         <dt>{t("totals.gross")}</dt>
-        <dd data-gross={value.gross_minor}>{amount(value.gross_minor, currency)}</dd>
+        <dd data-gross={value.gross_minor} className={cn(prominent && "text-h2 text-primary")}>
+          {amount(value.gross_minor, currency)}
+        </dd>
       </div>
       {value.carry_forward_minor > 0 && (
         <div className="flex items-baseline justify-between gap-3" data-carry>
@@ -176,7 +183,56 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       )}
     </dl>
   );
-  const previewBody = () => {
+  return { t, labels, format, date, amount, range, limits, lines, totals };
+}
+
+// A control for something the product cannot do yet (T459, the owner's word: "dummy for now"): shown where the
+// design puts it, disabled, with "coming soon" beside it, so nobody takes it for a broken button.
+export function SoonAction({
+  icon,
+  label,
+  tone = "card",
+}: {
+  icon?: React.ReactNode;
+  label: string;
+  tone?: "card" | "banner";
+}) {
+  const t = useTranslations("Billing");
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2" data-soon>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled
+        // "Coming soon" is part of its name, so a screen reader hears why it does nothing.
+        aria-label={`${label} (${t("soon")})`}
+        className={cn(
+          tone === "banner" && "border-primary-foreground/40 bg-primary-foreground text-primary",
+        )}
+      >
+        {icon}
+        {label}
+      </Button>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "text-caption",
+          tone === "banner" ? "text-primary-foreground/85" : "text-muted-foreground",
+        )}
+      >
+        {t("soon")}
+      </span>
+    </span>
+  );
+}
+
+// The expected charge of the current period (T455; its own card in T459): a preview, computed now, never stored,
+// nothing charged. It says it is an estimate, at the top, in words and in a badge. The usage it counted is the
+// usage card beside it.
+export function ChargeCard({ money, timeZone }: { money: Money; timeZone: string }) {
+  const { t, date, range, limits, lines, totals } = useMoneyFormat();
+  const body = () => {
     const state = money.preview;
     if (state.status === "unavailable") {
       return (
@@ -203,12 +259,15 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
     const empty = preview.lines.length === 0 && preview.carry_forward_minor === 0;
     return (
       <>
-        <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
-          <p>{range(preview.period.first_day, preview.period.end_day)}</p>
-          <p className="whitespace-nowrap">{t("preview.asOf", { date: date(asOf, timeZone) })}</p>
-        </div>
+        <p className="text-small text-muted-foreground">
+          {range(preview.period.first_day, preview.period.end_day)}
+          <span aria-hidden="true"> · </span>
+          <span className="whitespace-nowrap">
+            {t("preview.asOf", { date: date(asOf, timeZone) })}
+          </span>
+        </p>
         {preview.trial_end_day !== null && (
-          <p className="text-sm" data-trial-note={trialRunning ? "running" : "over"}>
+          <p className="text-small" data-trial-note={trialRunning ? "running" : "over"}>
             {t(trialRunning ? "preview.trialNote" : "preview.trialOver", {
               date: date(lastDayBefore(preview.trial_end_day as string), "UTC"),
             })}
@@ -219,75 +278,39 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
             {t("preview.empty")}
           </p>
         ) : (
-          <>
+          <div className="flex flex-col">
             {preview.lines.length > 0 && lines(preview.lines, preview.currency, t("preview.title"))}
-            {totals(preview, preview.currency)}
-          </>
+            {totals(preview, preview.currency, true)}
+          </div>
         )}
         {limits(preview.limits_exceeded)}
-        <BillingUsage
-          nested
-          usage={preview.usage}
-          trialUsage={preview.trial_usage}
-          trialEndDay={preview.trial_end_day}
-        />
       </>
     );
   };
-  const reason = (code: string | null) =>
-    isReason(code) ? t(`payment.reasons.${code}`) : t("payment.reasons.unknown");
-  // Where one statement's payment stands, for the history: a short label, and one sentence that adds what the label does not
-  // (the cause, the date, what happens next). What the owner has to DO is the alert at the top of the page.
-  const paymentLine = (payment: PaymentView) => {
-    const noCard = money.card.status === "ok" && money.card.card === null;
-    const text = (() => {
-      switch (payment.state) {
-        case "paid":
-          return (
-            <>
-              {payment.paid_at === null
-                ? t("payment.paidNoDate")
-                : t("payment.paidOn", { date: date(new Date(payment.paid_at), timeZone) })}
-              {payment.document_number !== null && payment.document_number !== "" && (
-                <>
-                  {" "}
-                  {t("payment.document")} <bdi dir="ltr">{payment.document_number}</bdi>
-                </>
-              )}
-            </>
-          );
-        case "retrying":
-          return payment.next_try_at === null
-            ? t("payment.retrying", { reason: reason(payment.reason) })
-            : t("payment.retryingAt", {
-                reason: reason(payment.reason),
-                date: date(new Date(payment.next_try_at), timeZone),
-              });
-        case "exhausted":
-          return t("payment.exhausted", { reason: reason(payment.reason) });
-        case "waiting":
-          return t(noCard ? "payment.waitingNoCard" : "payment.waiting");
-        case "nothing_to_charge":
-          return t("payment.nothing");
-        default:
-          return t(`payment.${payment.state}`);
+  return (
+    <BillingCard
+      data-preview={
+        money.preview.status === "ok" && money.preview.preview !== null ? "shown" : "none"
       }
-    })();
-    return (
-      <div className="flex items-start gap-2 text-sm" data-payment={payment.state}>
-        <Badge
-          tone={PAYMENT_TONES[payment.state]}
-          check={payment.state === "paid"}
-          className="shrink-0"
-        >
-          {t(`payment.state.${payment.state}`)}
-        </Badge>
-        <p>{text}</p>
-      </div>
-    );
-  };
-  const cardBody = () => {
-    const state = money.card;
+    >
+      <CardHead
+        icon={<CalendarIcon />}
+        title={t("preview.title")}
+        aside={<Badge tone="brand">{t("preview.estimate")}</Badge>}
+        lead={<span data-not-a-bill>{t("preview.notABill")}</span>}
+      />
+      {body()}
+    </BillingCard>
+  );
+}
+
+// The card on file (T457): its last four and expiry, never a token or the provider's name. It cannot be added
+// or changed on the screen yet: the button is there, disabled, and the note says how to do it today.
+export function PaymentMethodCard({ money }: { money: Money }) {
+  const { t } = useMoneyFormat();
+  const state = money.card;
+  const saved = state.status === "ok" && state.card !== null;
+  const body = () => {
     if (state.status === "error") {
       return (
         <Alert tone="danger" title={t("card.errorTitle")} data-card-error>
@@ -303,22 +326,103 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       );
     }
     return (
-      <div className="flex flex-col gap-0.5 text-sm" data-card-last-four={state.card.last_four}>
-        <p>
-          {t("card.ending", {
-            last: state.card.last_four,
-          })}
-        </p>
-        <p className="text-muted-foreground">
-          {t("card.expires", {
-            month: String(state.card.expiry_month).padStart(2, "0"),
-            year: state.card.expiry_year,
-          })}
-        </p>
+      <div
+        className="flex items-center gap-4 rounded-lg border border-accent-border/70 bg-accent-faint p-4"
+        data-card-last-four={state.card.last_four}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-10 w-14 shrink-0 items-center justify-center rounded-md bg-card text-brand shadow-xs [&_svg]:size-6"
+        >
+          <CardIcon />
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <p className="sr-only">{t("card.ending", { last: state.card.last_four })}</p>
+          <p
+            aria-hidden="true"
+            dir="ltr"
+            className="text-start text-h3 tracking-wider whitespace-nowrap tabular-nums"
+          >
+            •••• {state.card.last_four}
+          </p>
+          <p className="text-small text-muted-foreground">
+            {t("card.expires", {
+              month: String(state.card.expiry_month).padStart(2, "0"),
+              year: state.card.expiry_year,
+            })}
+          </p>
+        </div>
       </div>
     );
   };
-  const statementsBody = () => {
+  return (
+    <BillingCard data-card>
+      <CardHead
+        icon={<CardIcon />}
+        title={t("card.title")}
+        aside={
+          saved && (
+            <Badge tone="success" check>
+              {t("card.saved")}
+            </Badge>
+          )
+        }
+      />
+      {body()}
+      <p className="text-small text-muted-foreground">{t("card.lead")}</p>
+      <div className="mt-auto flex flex-col gap-2">
+        <SoonAction icon={<PencilIcon />} label={t(saved ? "card.update" : "card.add")} />
+        <p className="text-caption text-muted-foreground">{t("card.addNote")}</p>
+      </div>
+    </BillingCard>
+  );
+}
+
+// The closed statements (T455), newest first: a compact row each (its period, the total, where its payment
+// stands, and the invoice download that is not built yet), with the lines and totals one click away. A statement
+// is written once and never changes; it is not an invoice, and the card says so.
+export function StatementsCard({ money, timeZone }: { money: Money; timeZone: string }) {
+  const { t, labels, date, amount, range, limits, lines, totals } = useMoneyFormat();
+  const labelSoon = labels("soon");
+  const reason = (code: string | null) =>
+    isReason(code) ? t(`payment.reasons.${code}`) : t("payment.reasons.unknown");
+  // Where one statement's payment stands, in one sentence that adds what the badge does not (the cause, the date,
+  // what happens next). What the owner has to DO is the alert at the top of the page.
+  const paymentText = (payment: PaymentView) => {
+    const noCard = money.card.status === "ok" && money.card.card === null;
+    switch (payment.state) {
+      case "paid":
+        return (
+          <>
+            {payment.paid_at === null
+              ? t("payment.paidNoDate")
+              : t("payment.paidOn", { date: date(new Date(payment.paid_at), timeZone) })}
+            {payment.document_number !== null && payment.document_number !== "" && (
+              <>
+                {" "}
+                {t("payment.document")} <bdi dir="ltr">{payment.document_number}</bdi>
+              </>
+            )}
+          </>
+        );
+      case "retrying":
+        return payment.next_try_at === null
+          ? t("payment.retrying", { reason: reason(payment.reason) })
+          : t("payment.retryingAt", {
+              reason: reason(payment.reason),
+              date: date(new Date(payment.next_try_at), timeZone),
+            });
+      case "exhausted":
+        return t("payment.exhausted", { reason: reason(payment.reason) });
+      case "waiting":
+        return t(noCard ? "payment.waitingNoCard" : "payment.waiting");
+      case "nothing_to_charge":
+        return t("payment.nothing");
+      default:
+        return t(`payment.${payment.state}`);
+    }
+  };
+  const body = () => {
     const state = money.statements;
     if (state.status === "error") {
       return (
@@ -329,46 +433,78 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
     }
     if (state.statements.length === 0) {
       return (
-        <p className="text-sm" data-statements-empty>
+        <p className="text-sm text-muted-foreground" data-statements-empty>
           {t("statements.empty")}
         </p>
       );
     }
     return (
       <>
-        <ul className="flex flex-col gap-4">
+        <ul className="flex flex-col divide-y divide-border">
           {state.statements.map((statement) => {
             const periodRange = range(statement.period.first_day, statement.period.end_day);
-            const forPeriod = t("statements.forPeriod", { range: periodRange });
+            const payment = statement.payment;
             return (
               <li
                 key={statement.id}
-                className="flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0"
+                className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0"
                 data-statement={statement.period_number}
               >
-                <div className="flex flex-col gap-0.5">
-                  <h3 className="text-base font-semibold">{forPeriod}</h3>
-                  <p className="whitespace-nowrap text-xs text-muted-foreground" data-closed-on>
-                    {t("statements.closedOn", {
-                      date: date(new Date(statement.created_at), timeZone),
-                    })}
-                  </p>
+                <div className="flex items-center gap-3">
+                  <span data-payment={payment.state} className="shrink-0">
+                    <Badge tone={PAYMENT_TONES[payment.state]} check={payment.state === "paid"}>
+                      {t(`payment.state.${payment.state}`)}
+                    </Badge>
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <h3 className="text-sm font-medium">
+                      {t("statements.forPeriod", { range: periodRange })}
+                    </h3>
+                    <p
+                      className="text-caption whitespace-nowrap text-muted-foreground"
+                      data-closed-on
+                    >
+                      {t("statements.closedOn", {
+                        date: date(new Date(statement.created_at), timeZone),
+                      })}
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold">
+                    {amount(statement.gross_minor, statement.currency)}
+                  </span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    disabled
+                    aria-label={`${t("statements.download")} (${labelSoon})`}
+                    className="text-brand"
+                  >
+                    <DownloadIcon />
+                  </Button>
                 </div>
-                {statement.lines.length > 0 &&
-                  lines(
-                    statement.lines,
-                    statement.currency,
-                    t("statements.linesCaption", { range: periodRange }),
-                  )}
-                {totals(statement, statement.currency)}
-                {limits(statement.limits_exceeded)}
-                {paymentLine(statement.payment)}
+                <p className="text-small text-muted-foreground">{paymentText(payment)}</p>
+                <details className="group">
+                  <summary className="w-fit cursor-pointer text-small font-medium text-brand hover:text-brand-hover">
+                    {t("statements.details")}
+                  </summary>
+                  <div className="mt-2 flex flex-col gap-2">
+                    {statement.lines.length > 0 &&
+                      lines(
+                        statement.lines,
+                        statement.currency,
+                        t("statements.linesCaption", { range: periodRange }),
+                      )}
+                    {totals(statement, statement.currency)}
+                    {limits(statement.limits_exceeded)}
+                  </div>
+                </details>
               </li>
             );
           })}
         </ul>
         {state.statements.some((statement) => statement.payment.state === "paid") && (
-          <p className="text-xs text-muted-foreground" data-document-note>
+          <p className="text-caption text-muted-foreground" data-document-note>
             {t("statements.documentNote")}
           </p>
         )}
@@ -376,37 +512,10 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
     );
   };
   return (
-    <>
-      <Card
-        className="flex flex-col gap-3 p-5"
-        data-preview={
-          money.preview.status === "ok" && money.preview.preview !== null ? "shown" : "none"
-        }
-      >
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold">{t("preview.title")}</h2>
-          <p className="text-sm text-muted-foreground" data-not-a-bill>
-            {t("preview.notABill")}
-          </p>
-        </div>
-        {previewBody()}
-      </Card>
-      <Card className="flex flex-col gap-3 p-5" data-card>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold">{t("card.title")}</h2>
-          <p className="text-sm text-muted-foreground">{t("card.lead")}</p>
-        </div>
-        {cardBody()}
-        <p className="text-xs text-muted-foreground">{t("card.addNote")}</p>
-      </Card>
-      <Card className="flex flex-col gap-3 p-5" data-statements>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold">{t("statements.title")}</h2>
-          <p className="text-sm text-muted-foreground">{t("statements.lead")}</p>
-        </div>
-        {statementsBody()}
-      </Card>
-    </>
+    <BillingCard data-statements>
+      <CardHead icon={<DocumentIcon />} title={t("statements.title")} lead={t("statements.lead")} />
+      {body()}
+    </BillingCard>
   );
 }
 
