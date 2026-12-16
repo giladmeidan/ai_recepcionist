@@ -21,8 +21,8 @@ import { SubmitButton } from "./submit-button";
 // typed stays after a refusal; after a save the fields show what was stored (the tax number comes back without its
 // spaces and dashes). The "saved" notice goes away as soon as a field is edited again.
 // T459: the card reads first (the four details, "not entered" for an empty one) and the form opens under
-// "עדכון פרטים". It opens by itself while nothing is entered, and after an answer that is not a save (a refusal or a
-// failure, so the fields the API named are in view); a save closes it and the read view shows what was stored.
+// "עדכון פרטים". It opens by itself while nothing is entered, and after a refusal or a failure (so the fields the API
+// named are in view); it stays open after a save, and the read view shows what was stored, never what was refused.
 const START: BillingSaveState = { status: "idle" };
 const save = orUnavailable<BillingSaveState>(saveBillingAccountAction, () => ({
   status: "unavailable",
@@ -57,24 +57,29 @@ export function BillingAccountForm({
     state,
     edited: false,
   });
-  const nothingEntered = BILLING_FIELDS.every((name) => !account[name]);
-  const [open, setOpen] = useState(
-    nothingEntered || (state.status !== "idle" && state.status !== "saved"),
-  );
-  if (answer.state !== state) {
-    setAnswer({ state, edited: false });
-    if (state.status === "saved") setOpen(false);
-    else if (state.status !== "idle") setOpen(true);
-  }
-  const shown: BillingValues =
-    "values" in state && state.values
+  // What is stored: the page's read, then what the last save stored (the action does not reload the page). The read
+  // view shows only this, never what was typed and refused.
+  const [stored, setStored] = useState<BillingValues>(() =>
+    state.status === "saved"
       ? state.values
       : {
           legal_name: account.legal_name ?? "",
           tax_number: account.tax_number ?? "",
           address: account.address ?? "",
           billing_email: account.billing_email ?? "",
-        };
+        },
+  );
+  const nothingEntered = BILLING_FIELDS.every((name) => !stored[name]);
+  // The form stays open once opened (after a save too, so the focus stays on its button); it opens by itself while
+  // nothing is entered and after an answer that is not a save, so the fields the API named are in view.
+  const [open, setOpen] = useState(nothingEntered || state.status !== "idle");
+  if (answer.state !== state) {
+    setAnswer({ state, edited: false });
+    if (state.status === "saved") setStored(state.values);
+    else if (state.status !== "idle") setOpen(true);
+  }
+  // The fields: what the last answer holds (what was stored, or what was typed), else what is stored.
+  const shown: BillingValues = "values" in state && state.values ? state.values : stored;
   const refused = state.status === "invalid" ? state.fields : [];
   const message =
     state.status === "idle" || state.status === "invalid" || state.status === "saved"
@@ -94,12 +99,12 @@ export function BillingAccountForm({
             <dd
               className={cn(
                 "min-w-0 break-words sm:text-end",
-                !shown[name] && "text-muted-foreground",
+                !stored[name] && "text-muted-foreground",
               )}
             >
-              {shown[name] ? (
+              {stored[name] ? (
                 <bdi dir={name === "billing_email" || name === "tax_number" ? "ltr" : undefined}>
-                  {shown[name]}
+                  {stored[name]}
                 </bdi>
               ) : (
                 t("notEntered")

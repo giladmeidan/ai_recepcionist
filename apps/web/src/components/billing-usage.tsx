@@ -42,7 +42,8 @@ export function BillingUsage({
           const label = METRIC_LABELS[line.metric];
           const Icon = label ? ICONS[label] : BarsIcon;
           const allowance = line.included !== null && line.included > 0 ? line.included : null;
-          const share = allowance === null ? null : line.used / allowance;
+          // Rounded down, so a bar reads 100 % only once the allowance is used up (999 of 1,000 is 99 %).
+          const share = allowance === null ? null : Math.floor((line.used / allowance) * 100) / 100;
           const over = allowance !== null && line.used > allowance;
           return (
             <li

@@ -61,6 +61,7 @@ export function BillingScreen({
         subscription={subscription}
         estimate={preview}
         timeZone={business.time_zone}
+        manages={view.can_edit_account}
       />
       {subscription !== null && subscription.status === "trialing" && (
         <TrialCard subscription={subscription} money={money} />
@@ -118,10 +119,13 @@ function SubscriptionBanner({
   subscription,
   estimate,
   timeZone,
+  manages,
 }: {
   subscription: SubscriptionView | null;
   estimate: Extract<Money["preview"], { status: "ok" }>["preview"];
   timeZone: string;
+  // The owner and an administrator: only they would change the plan, so only they see that control.
+  manages: boolean;
 }) {
   const t = useTranslations("Billing");
   const format = useFormatter();
@@ -178,7 +182,7 @@ function SubscriptionBanner({
             <p className="text-sm text-primary-foreground/90" data-next-step>
               {t(`subscription.next.${subscription?.status ?? "none"}`)}
             </p>
-            {subscription !== null && (
+            {subscription !== null && manages && (
               <div className="pt-1">
                 <SoonAction tone="banner" label={t("banner.changePlan")} />
               </div>

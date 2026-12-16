@@ -205,6 +205,8 @@ export function SoonAction({
         size="sm"
         variant="secondary"
         disabled
+        // "Coming soon" is part of its name, so a screen reader hears why it does nothing.
+        aria-label={`${label} (${t("soon")})`}
         className={cn(
           tone === "banner" && "border-primary-foreground/40 bg-primary-foreground text-primary",
         )}
@@ -213,6 +215,7 @@ export function SoonAction({
         {label}
       </Button>
       <span
+        aria-hidden="true"
         className={cn(
           "text-caption",
           tone === "banner" ? "text-primary-foreground/85" : "text-muted-foreground",

@@ -2295,7 +2295,6 @@
       "text": "The prices here are examples until the final prices are set. The charges and payment notices on this page are from a test system too: no real money is taken."
     },
     "subscription": {
-      "title": "Subscription",
       "none": "The business has no subscription yet.",
       "status": {
         "trialing": "Trial",
@@ -2304,14 +2303,8 @@
         "suspended": "Suspended",
         "canceled": "Canceled"
       },
-      "cycle": "Billing cycle",
-      "cycles": {
-        "monthly": "Monthly",
-        "yearly": "Yearly"
-      },
       "period": "Current period",
       "periodRange": "{from} to {to}",
-      "items": "What is included",
       "kinds": {
         "plan": "Plan",
         "addon": "Add-on"
@@ -2340,8 +2333,7 @@
       "unknownAllowance": "We could not work out what is included. The count is right.",
       "notCounted": "Trial chats and simulations are not counted.",
       "trial": "Used during the trial",
-      "over": "{count} over what is included",
-      "inTrial": "In the trial: {count}"
+      "over": "{count} over what is included"
     },
     "money": {
       "preview": {
@@ -2500,8 +2492,7 @@
       "periodEnds": "End of this period",
       "estimate": "Estimate for the period, with VAT",
       "estimateNote": "Not final yet",
-      "changePlan": "Change plan",
-      "changePlanSoon": "Changing the plan on this screen is coming soon."
+      "changePlan": "Change plan"
     },
     "trial": {
       "title": "What happens when the trial ends",
