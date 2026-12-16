@@ -132,7 +132,7 @@ Plan: [billing foundation](../docs/plan/billing-foundation-plan.md), from the [p
 | [T455](T455-billing-statements-and-close.md) (B4b+B5) | The statement preview, adjustments, period close and the cross-tenant tick (ADR-040) | full | schema security ui | T453, T454 | migrations, billing, worker, web | done |
 | [T456](T456-billing-payment-port.md) (B6a) | `PaymentPort` and a fake that plays approve, decline and "charged then timed out" | fast | — | T451 | billing/payment_port.py | done (merged) |
 | [T457](T457-billing-charges-and-dunning.md) (B6b) | Charges on the fake: a card on file, a closed statement charged, dunning to suspended, an unusual bill held for review (ADR-041) | full | schema security ui | T455, T456 | migrations, billing, worker, web | building |
-| T458 (B6c) | Limits in shadow: `BILLING_ENFORCEMENT=off|shadow`, what a customer's turn would have been limited by, recorded and never enforced; new contacts a day, to tune the hold | full | schema security | T457 | billing, channels, tools, worker | todo |
+| T458 (B6c) | Limits in shadow: `BILLING_ENFORCEMENT` (`off` or `shadow`), what a customer's turn would have been limited by, recorded and never enforced; new contacts a day, to tune the hold | full | schema security | T457 | billing, channels, tools, worker | todo |
 
 ## Later phases
 
