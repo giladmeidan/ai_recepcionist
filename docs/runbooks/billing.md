@@ -8,7 +8,8 @@ What the owner can try on the laptop, and what runs by itself. Design: ADR-038 a
 
 - **The period so far** (the preview): the same computation the close runs, on the usage so far, with the pending
   adjustments. It changes as usage arrives and writes nothing. A period that cannot be rated shows a short message
-  (409 `billing_not_rateable`); the close waits an hour and tries again.
+  (409 `billing_not_rateable`); the close waits an hour and tries again. The usage list shown with it is the count the
+  bill uses: the allowance is the part after the trial, in proportion, and the trial's own units are listed apart.
 - **Closed statements**: one per closed period, with its lines, the VAT once, the total and any carried credit.
   A closed statement never changes, even if the catalog does.
 
@@ -45,4 +46,8 @@ Reconciliation counts the period's confirmed bookings and sent parts that have n
 
 - `billing_period.close_failed` in the audit with `not_rateable`: the catalog or the trial end does not fit the
   period (the trial must end at the business's local midnight). It is retried every hour.
+- Any other error while closing (a database fault, say) is recorded the same way, with reason `error`, and retried in an hour;
+  the pending adjustments stay pending until a close succeeds.
+- Percent adjustments that would add up to more than 100% are refused when added (`make billing-adjust` says so), because
+  such a period could never be rated.
 - Nothing happens: the subscription is `canceled` (never due), or `now` is before `next_close_at`.

@@ -38,7 +38,10 @@ Good: a closed period never changes; the cross-business read is one id-only call
 type; the close is idempotent and repeatable under concurrency (the subscription row is locked).
 
 Bad: until T043 the job role's writes rest on reviewers (ADR-020 decision 6; the T452 note). A usage transaction that
-began before `period.end` and commits after the close read is missed (reconciliation counts it; no margin yet). A part
+began before `period.end` and commits after the close read is never billed and never flagged (reconciliation reads
+the ledger rows' source ids, not the commit time; a late row is simply absent from both); a settle margin is a
+BEFORE_PILOT item. The public WhatsApp webhook's job scope in the API process now holds the job grants (the ADR-020
+residual, until T043). A part
 that was `unknown` and later `delivered` is a false miss. A canceled subscription's last partial period is never billed.
 A pending adjustment cannot be reversed. The lookup scans subscriptions without an index on `next_close_at`.
 

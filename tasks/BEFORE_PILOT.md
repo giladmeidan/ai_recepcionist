@@ -532,7 +532,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T455** `billing` · *B6 onward, T457 (the usage cap), the first real operator*
 
   The close (ADR-040) is built; left for later on purpose. A usage transaction that began before `period.end` and commits
-  after the close read is lost to the statement (reconciliation counts it): add a settle margin. A part `unknown` that
+  after the close read is never billed and never flagged (the reconciliation does not see it either): add a settle margin. A part `unknown` that
   later turns `delivered` shows as a false reconciliation miss; a canceled subscription's last partial period is never
   billed. Adjustments cannot be reversed (append a correcting row by hand); the only operator path is the local script
   `make billing-adjust`; a trial does not yet become `active` by itself. No index on `billing_subscriptions.next_close_at`
