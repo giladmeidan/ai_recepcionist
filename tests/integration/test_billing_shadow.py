@@ -1000,11 +1000,9 @@ async def test_the_allowance_left_is_the_previews_for_random_items_and_catalogs(
             "delete from public.billing_subscription_items "
             f"where business_id = '{chat.business}'"
         )
-        chat.target.sql("alter table public.usage_events disable trigger all")
         chat.target.sql(
             f"delete from public.usage_events where business_id = '{chat.business}'"
         )
-        chat.target.sql("alter table public.usage_events enable trigger all")
         prices = [PLAN, *rng.sample([ADDON], rng.randint(0, 1))]
         for price in prices:
             start = date(2027, 5, 10) + timedelta(days=rng.randint(0, 12))
