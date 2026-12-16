@@ -274,6 +274,16 @@ or the owner accepting it with a BEFORE_PILOT entry. M2 to M4 are cheap.
 
 ---
 
+### Fix pass — checked by the orchestrator against each finding
+
+- M1 (orchestrator's ruling: only a turn's first call meets the platform cap; `LLMRequest.opens_turn`, set by the loop
+  as `number == 1`): `bda0df1e`. R1/Q1/S2/M4 (cap required, wiring asserted): `9a2a53ca`. S1 (per-business ceiling
+  inside the definer's sum, `LLM_PLATFORM_PER_BUSINESS_CEILING_USD`), S5, R2 (read deadline a setting), R3, R4:
+  `97baf78f`. Q2 (fail closed on all 8 paths): `0d06ac3f`. Q5/Q6: `31585e33`. M2: `95e3a07f`. ADR-039: `16b2a62b`.
+- Not fixed, to `BEFORE_PILOT.md`: R5, M3, S4 (T051 blocking before public sign-up), Q4's `simulation_results` seed.
+
+---
+
 ## Verification — written by `verifier`
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
