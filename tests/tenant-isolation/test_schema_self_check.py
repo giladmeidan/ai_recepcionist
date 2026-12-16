@@ -537,11 +537,12 @@ JOB_GRANTS_T306: dict[str, tuple[str, ...]] = {
 }
 # T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and
 # moves the status as the job principal. It reads and inserts the subscription and its
-# items and (in `JOB_COLUMN_GRANTS`) moves the status and closes an item; nothing on the
-# account, no DELETE. Required only where `job["billing"]`.
+# items (INSERT only through the named columns of `JOB_COLUMN_GRANTS`), moves the status
+# and closes an item; nothing on the account, no DELETE. Required only where
+# `job["billing"]`.
 JOB_GRANTS_T452: dict[str, tuple[str, ...]] = {
-    "public.billing_subscriptions": ("INSERT", "SELECT"),
-    "public.billing_subscription_items": ("INSERT", "SELECT"),
+    "public.billing_subscriptions": ("SELECT",),
+    "public.billing_subscription_items": ("SELECT",),
 }
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
@@ -630,8 +631,28 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     # T452: the status moves (and the cancel time is stamped); an item is closed. The
     # cycle, the anchor, the catalog version and a trial's end never move.
-    "public.billing_subscriptions": {"UPDATE": ("canceled_at", "status", "updated_at")},
-    "public.billing_subscription_items": {"UPDATE": ("active_to", "updated_at")},
+    # Its INSERT names the columns too: a job cannot set an id or a timestamp.
+    "public.billing_subscriptions": {
+        "INSERT": (
+            "anchor_date",
+            "business_id",
+            "catalog_version",
+            "cycle",
+            "status",
+            "trial_ends_at",
+        ),
+        "UPDATE": ("canceled_at", "status", "updated_at"),
+    },
+    "public.billing_subscription_items": {
+        "INSERT": (
+            "active_from",
+            "business_id",
+            "price_id",
+            "quantity",
+            "subscription_id",
+        ),
+        "UPDATE": ("active_to", "updated_at"),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -649,7 +670,9 @@ T303_COLUMN_KEYS = frozenset(
 # The same for T452's (required only where `job["billing"]`).
 T452_COLUMN_KEYS = frozenset(
     {
+        ("public.billing_subscriptions", "INSERT"),
         ("public.billing_subscriptions", "UPDATE"),
+        ("public.billing_subscription_items", "INSERT"),
         ("public.billing_subscription_items", "UPDATE"),
     }
 )
@@ -703,6 +726,19 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             f"({_JOB} AND (status = 'superseded'::text) AND {_FROM} AND "
             "(decided_by IS NULL))"
         ),
+    ),
+    # T452 (security review): a job starts a subscription only as `trialing` and
+    # touches only one that is not `canceled` (final in the database as well as in code;
+    # a trigger is not allowed on a tenant table, T6).
+    ("public.billing_subscriptions", "billing_subscriptions_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = 'trialing'::text))",
+    ),
+    ("public.billing_subscriptions", "billing_subscriptions_update_job"): (
+        "w",
+        f"({_JOB} AND (status <> 'canceled'::text))",
+        _JOB,
     ),
 }
 # This run's throwaway role names carry a token, so a run that overlaps another one

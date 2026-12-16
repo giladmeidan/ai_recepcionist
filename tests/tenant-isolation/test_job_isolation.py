@@ -1574,6 +1574,39 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         # subscription by the unique key (the seed is live); a canceled one is not live.
         assert job(new_subscription, business=b) == ([], "42501")
         assert job(new_subscription, business=a) == ([], "23505")
+        # T452 fix pass: a job inserts only a `trialing` subscription, and only through
+        # the six named columns (no id, no timestamp), items through five.
+        for status in ("active", "past_due", "suspended"):
+            started = new_subscription.replace("'trialing'", f"'{status}'")
+            assert job(started, business=a) == ([], "42501"), status
+        canceled = (
+            new_subscription.replace("'trialing'", "'canceled'")
+            .replace("trial_ends_at)", "trial_ends_at, canceled_at)")
+            .replace("00:00+00')", "00:00+00', now())")
+        )
+        assert job(canceled, business=a) == ([], "42501")
+        for extra, value in (
+            ("id", "gen_random_uuid()"),
+            ("created_at", "now()"),
+            ("updated_at", "now()"),
+            ("canceled_at", "null"),
+        ):
+            sql = new_subscription.replace(
+                "trial_ends_at)", f"trial_ends_at, {extra})"
+            ).replace("00:00+00')", f"00:00+00', {value})")
+            assert job(sql, business=a) == ([], "42501"), extra
+        for extra, value in (
+            ("id", "gen_random_uuid()"),
+            ("created_at", "now()"),
+            ("active_to", "null"),
+        ):
+            assert job(
+                "insert into public.billing_subscription_items (business_id, "
+                f"subscription_id, price_id, active_from, {extra}) values "
+                "(%(business)s, %(business)s, "
+                f"'addon.placeholder-booking.monthly.ils.v1', '2027-01-01', {value})",
+                business=a,
+            ) == ([], "42501"), extra
         assert job(
             "insert into public.billing_subscription_items (business_id, "
             "subscription_id, price_id, active_from) values (%(business)s, "
@@ -1594,3 +1627,39 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         )
         for table in all_tables
     ] == before
+
+
+def test_the_job_role_cannot_reopen_or_change_a_canceled_subscription(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """`canceled` is final in the database too, not only in the edge table: the job's
+    UPDATE policy sees no canceled row (T452 security review; no trigger, T6)."""
+    if target.sql("select to_regclass('public.billing_subscriptions') is not null") != [
+        "t"
+    ]:
+        pytest.skip(f"T452's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    (a,) = seed(target, Seed(auth_users[0].id, "A"))
+    target.sql(SEED_BILLING.format(b=a))
+    target.sql(
+        "update public.billing_subscriptions set status = 'canceled', "
+        f"canceled_at = now() where business_id = '{a}'"
+    )
+    before = target.sql("select md5(t::text) from public.billing_subscriptions t")
+    with login_connection(target.database, job_principal) as connection:
+
+        def job(sql: str) -> tuple[list[tuple[Any, ...]], str | None]:
+            return run_as_job(connection, job_principal, a, sql, {})
+
+        for status in ("active", "trialing", "past_due"):
+            assert job(
+                f"update public.billing_subscriptions set status = '{status}', "
+                f"canceled_at = null where business_id = '{a}' returning id"
+            ) == ([], None), status
+        # Still readable, and a live one still moves (the other branch).
+        assert job("select status from public.billing_subscriptions") == (
+            [("canceled",)],
+            None,
+        )
+    assert (
+        target.sql("select md5(t::text) from public.billing_subscriptions t") == before
+    )

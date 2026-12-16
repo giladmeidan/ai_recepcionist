@@ -6,11 +6,12 @@ ONLY (the T315 database with the job role). The tables' grants are the tenant-is
 suite's.
 """
 
+import calendar
 import importlib.util
 import json
 import sys
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -85,11 +86,17 @@ class Billing:
         )
         return [(r.split("|", 1)[0], json.loads(r.split("|", 1)[1])) for r in rows]
 
-    async def start(self, prices: list[str] | None = None) -> Any:
+    async def start(self, prices: list[str] | None = None, today: date = TODAY) -> Any:
         async with self.scope(self.business) as session:
             return await start_trial(
-                session, self.business, [PLAN] if prices is None else prices, TODAY
+                session, self.business, [PLAN] if prices is None else prices, today
             )
+
+    def local_today(self) -> date:
+        """The database's local date in the business's zone: the day the route's period
+        holds (the route reads the database clock, never the test's)."""
+        (day,) = self.target.sql("select (now() at time zone 'Asia/Jerusalem')::date")
+        return date.fromisoformat(day)
 
     def status(self) -> list[str]:
         return self.target.sql(
@@ -269,6 +276,18 @@ async def api(billing: Billing, throwaway: Target) -> AsyncIterator[Api]:
         await made.client.aclose()
 
 
+def month_start(anchor: date, today: date) -> tuple[date, date]:
+    """The monthly period that holds `today` and the one after it, by hand: the anchor's
+    day of the month (clamped to a short month) in each month from the anchor's."""
+    starts: list[date] = []
+    year, month = anchor.year, anchor.month
+    while not starts or starts[-1] <= today:
+        last = calendar.monthrange(year, month)[1]
+        starts.append(date(year, month, min(anchor.day, last)))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return starts[-2], starts[-1]
+
+
 async def test_the_screen_reads_nothing_then_the_trial_with_its_period_and_prices(
     billing: Billing, api: Api
 ) -> None:
@@ -279,14 +298,49 @@ async def test_the_screen_reads_nothing_then_the_trial_with_its_period_and_price
         "can_edit_account": True,
         "placeholder_prices": True,
     }
-    await billing.start([PLAN, ADDON])
+    # Started 45 days ago (the trial is over its 14 days, the first period is over too):
+    # the period shown is the one that holds today's date, whenever the test runs.
+    anchor = billing.local_today() - timedelta(days=45)
+    await billing.start([PLAN, ADDON], today=anchor)
     seen = (await api.get()).json()["subscription"]
     assert seen["status"] == "trialing" and seen["cycle"] == "monthly"
-    assert seen["anchor_date"] == "2027-03-01"
-    assert seen["period"]["first_day"] == "2027-03-01"
-    assert seen["period"]["end_day"] == "2027-04-01"
+    assert seen["anchor_date"] == anchor.isoformat()
+    first, end = month_start(anchor, billing.local_today())
+    assert first > anchor  # a later period than the first, not the fallback
+    assert seen["period"]["first_day"] == first.isoformat()
+    assert seen["period"]["end_day"] == end.isoformat()
     prices = {i["price_id"]: i["price"]["amount_minor"] for i in seen["items"]}
     assert set(prices) == {PLAN, ADDON} and all(v > 0 for v in prices.values())
+
+
+async def test_a_subscription_that_starts_in_the_future_shows_its_first_period(
+    billing: Billing, api: Api
+) -> None:
+    anchor = billing.local_today() + timedelta(days=10)
+    await billing.start(today=anchor)
+    period = (await api.get()).json()["subscription"]["period"]
+    assert period["first_day"] == anchor.isoformat()
+    assert period["end_day"] == month_start(anchor, anchor)[1].isoformat()
+
+
+@pytest.mark.parametrize("role", ["administrator"])
+async def test_an_administrator_reads_and_saves_the_details(
+    billing: Billing, throwaway: Target, role: str
+) -> None:
+    member = billing.users[1]
+    throwaway.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{billing.business}', '{member.id}', '{role}')"
+    )
+    other = Api(billing, throwaway, member)
+    try:
+        assert (await other.get()).json()["can_edit_account"] is True
+        assert (await other.get("/account")).status_code == 200
+        saved = await other.put({"legal_name": "Dana Ltd", "tax_number": "123456789"})
+        assert saved.status_code == 200
+        assert saved.json()["legal_name"] == "Dana Ltd"
+    finally:
+        await other.client.aclose()
 
 
 async def test_the_billing_details_save_replace_and_audit_only_a_count(
@@ -329,6 +383,17 @@ async def test_the_billing_details_save_replace_and_audit_only_a_count(
         {"billing_email": "not an email"},
         {"legal_name": "x" * 201},
         {"currency": "USD"},
+        # Control or invisible characters (Cc, Cf, Zl, Zp): refused before the trim.
+        {"legal_name": "Dana\u0000Ltd"},
+        {"legal_name": "Dana\u202eLtd"},
+        {"legal_name": "Dana Ltd\n"},
+        {"legal_name": "Dana\u2028Ltd"},
+        {"address": "Herzl 1\u200b"},
+        {"address": "Herzl 1\r\nTel Aviv"},
+        {"billing_email": "a@b.co\u202e"},
+        {"billing_email": "a\u200b@b.co"},
+        {"tax_number": "123456789\u0000"},
+        {"tax_number": "123\n456789"},
     ],
 )
 async def test_bad_billing_details_are_a_422_and_save_nothing(
