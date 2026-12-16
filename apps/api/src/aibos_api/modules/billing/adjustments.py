@@ -40,6 +40,7 @@ __all__ = [
     "Pending",
     "add_adjustment",
     "carry_forward",
+    "clean_reason",
     "pending_adjustments",
 ]
 
@@ -69,7 +70,8 @@ class Pending:
     source: str
 
 
-def _reason(value: str) -> str:
+def clean_reason(value: str) -> str:
+    """The reason as it will be stored (trimmed), or `AdjustmentRefused`."""
     if any(unicodedata.category(char) in _REFUSED for char in value):
         raise AdjustmentRefused(
             "bad_reason", "a reason has no control or invisible characters"
@@ -132,7 +134,7 @@ async def add_adjustment(
     Raises `AdjustmentRefused`; nothing is written then."""
     if (credit_minor is None) == (percent_bp is None):
         raise AdjustmentRefused("bad_kind", "give a credit or a percent, not both")
-    reason = _reason(reason)
+    reason = clean_reason(reason)
     live = await read_live(session, business_id)
     if live is None:
         raise AdjustmentRefused("no_subscription", "the business has no subscription")

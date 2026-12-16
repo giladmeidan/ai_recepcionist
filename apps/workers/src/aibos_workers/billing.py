@@ -40,6 +40,7 @@ __all__ = [
     "TickResult",
     "enqueue_due",
     "handle_billing_close",
+    "period_sources",
 ]
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ BILLING_CLOSE = JobDefinition(
 )
 
 
-async def _sources(
+async def period_sources(
     session: Any, business_id: UUID, start: datetime, end: datetime
 ) -> PeriodSources:
     """What the period's writers hold, for the reconciliation."""
@@ -73,7 +74,7 @@ async def _sources(
 
 async def handle_billing_close(context: JobContext, payload: ClosePayload) -> None:
     result = await close_period_now(
-        context.session, context.business_id, sources=_sources
+        context.session, context.business_id, sources=period_sources
     )
     logger.info(
         "billing close ran",

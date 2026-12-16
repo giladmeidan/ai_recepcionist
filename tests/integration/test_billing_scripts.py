@@ -1,0 +1,269 @@
+"""`make billing-adjust` and `make billing-close` (T455) end to end on a throwaway
+database, as `main` runs them: the safety checks, the sign-in (an in-memory Auth), the
+demo salon made by `demo_salon`, the aging through psql (here on the throwaway database,
+by the `run_sql` seam), the close as the job principal and the printing. The close's own
+rules are `test_billing_close.py`'s; the refusals that need no database are
+`apps/api/tests/test_billing_scripts.py`."""
+
+import asyncio
+import importlib
+import json
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from tests.integration.test_businesses import AuthUsers, Target, throwaway
+from tests.integration.test_demo_salon import (
+    FakeAuth,
+    FakeVerifier,
+    app_env_is_given,
+    demo_salon,
+)
+from tests.support.throwaway_db import MIGRATIONS, container, throwaway_database
+
+__all__ = ["app_env_is_given", "throwaway"]
+
+pytestmark = pytest.mark.anyio
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+
+
+def load(name: str) -> Any:
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    return importlib.import_module(name)
+
+
+adjust: Any = load("billing_adjust")
+closer: Any = load("billing_close")
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
+    with throwaway_database(
+        "t455s_", MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
+def psql_with(database: str) -> Any:
+    """The `run_sql` seam: `docker exec psql` on the throwaway database, as the script
+    runs it on the local one, variables as `-v` arguments."""
+
+    def run(sql: str, variables: Mapping[str, str]) -> list[str]:
+        args = ["docker", "exec", "-i", container()]
+        args += ["psql", "-U", "postgres", "-d", database, "-X", "-q", "-At"]
+        args += ["-v", "ON_ERROR_STOP=1"]
+        for name, value in variables.items():
+            args += ["-v", f"{name}={value}"]
+        done = subprocess.run(
+            args + ["-f", "-"], input=sql, capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout.splitlines()
+
+    return run
+
+
+async def make_salon(
+    target: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> str:
+    """The demo salon as `make demo-salon` makes it, with its billing anchored on the
+    latest 10th that is not in the future (a day every month has, so a month back is
+    always the same day) and the trial in step with it."""
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")
+    monkeypatch.setattr(
+        demo_salon, "create_token_verifier", lambda _: FakeVerifier(auth_users[0].id)
+    )
+    code = await asyncio.to_thread(
+        demo_salon.main,
+        ["salon"],
+        settings=target.settings,
+        transport=httpx.MockTransport(FakeAuth(exists=False)),
+    )
+    assert code == 0, capsys.readouterr().out
+    capsys.readouterr()
+    (business,) = target.sql("select id from public.businesses")
+    today = date.fromisoformat(
+        target.sql("select (now() at time zone 'Asia/Jerusalem')::date")[0]
+    )
+    anchor = today.replace(day=10) if today.day >= 10 else _month_before(today)
+    target.sql(
+        "set timezone = 'Asia/Jerusalem'; "
+        "update public.billing_subscriptions set "
+        f"anchor_date = '{anchor}', trial_ends_at = '{anchor} 00:00'::timestamp "
+        f"+ interval '14 days' where business_id = '{business}'; "
+        f"update public.billing_subscription_items set active_from = '{anchor}' "
+        f"where business_id = '{business}'"
+    )
+    return business
+
+
+def _month_before(today: date) -> date:
+    year, month = (
+        (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+    )
+    return date(year, month, 10)
+
+
+async def run_script(
+    module: Any,
+    argv: list[str],
+    target: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    **seams: Any,
+) -> tuple[int, str]:
+    # the script holds the `demo_salon` module it imported, which another test file may
+    # have replaced in `sys.modules` since: patch the one the script uses
+    monkeypatch.setattr(
+        module.demo_salon,
+        "create_token_verifier",
+        lambda _: FakeVerifier(auth_users[0].id),
+    )
+    code = await asyncio.to_thread(
+        module.main,
+        argv,
+        settings=target.settings,
+        transport=httpx.MockTransport(FakeAuth(exists=True)),
+        **seams,
+    )
+    return int(code), capsys.readouterr().out
+
+
+def statements(target: Target) -> list[str]:
+    return target.sql(
+        "select period_number from public.billing_statements order by period_number"
+    )
+
+
+async def test_billing_close_ages_closes_and_prints_two_consecutive_statements(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    seams: dict[str, Any] = {
+        "docker_check": lambda: None,
+        "run_sql": psql_with(throwaway.database),
+    }
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 0, out
+    assert (
+        "STATEMENT 0:" in out and "total " in out and "Missing from the ledger" in out
+    )
+    assert statements(throwaway) == ["0"]
+    # the second run is the period after the first, and the first is still period 0
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 0 and "STATEMENT 1:" in out, out
+    assert statements(throwaway) == ["0", "1"]
+    firsts = throwaway.sql(
+        "select period_first_day from public.billing_statements order by period_number"
+    )
+    assert firsts[0] < firsts[1]
+    # --no-age: nothing is due now, so nothing is written
+    code, out = await run_script(
+        closer, ["--no-age"], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 0 and "no period to close" in out
+    assert statements(throwaway) == ["0", "1"]
+    assert throwaway.sql(
+        "select count(*) from public.audit_events "
+        "where action = 'billing_period.closed'"
+    ) == ["2"]
+
+
+async def test_billing_close_refuses_a_day_after_the_28th_and_a_non_local_docker(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    seams: dict[str, Any] = {
+        "docker_check": lambda: None,
+        "run_sql": psql_with(throwaway.database),
+    }
+    throwaway.sql(
+        "update public.billing_subscriptions set anchor_date = anchor_date + 20"
+    )
+    anchor = throwaway.sql("select anchor_date from public.billing_subscriptions")
+    throwaway.sql("update public.billing_subscriptions set anchor_date = '2026-11-30'")
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 1 and "day 30" in out and "Nothing was changed" in out
+    assert throwaway.sql("select anchor_date from public.billing_subscriptions") == [
+        "2026-11-30"
+    ]
+    assert anchor != ["2026-11-30"]
+    # a Docker that is not this computer's: refused before anything is read or moved
+    throwaway.sql("update public.billing_subscriptions set anchor_date = '2026-11-10'")
+    seams["docker_check"] = lambda: "DOCKER_HOST names a Docker that is not local."
+    code, out = await run_script(
+        closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
+    )
+    assert code == 2 and "Nothing was changed" in out
+    assert throwaway.sql("select anchor_date from public.billing_subscriptions") == [
+        "2026-11-10"
+    ]
+
+
+async def test_billing_adjust_adds_a_pending_credit_with_one_audit_event(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    code, out = await run_script(
+        adjust,
+        ["--credit-minor", "5000", "--reason", "goodwill"],
+        throwaway,
+        auth_users,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0 and "credit of 50.00 ILS" in out, out
+    assert throwaway.sql(
+        "select kind, amount_minor, currency, source from public.billing_adjustments"
+    ) == ["credit|5000|ILS|operator"]
+    (payload,) = throwaway.sql(
+        "select payload::text from public.audit_events "
+        "where action = 'billing_adjustment.added'"
+    )
+    assert json.loads(payload) == {
+        "kind": "credit",
+        "source": "operator",
+        "currency": "ILS",
+        "amount_minor": 5000,
+        "basis_points": None,
+    }
+    # another currency is refused and writes nothing
+    code, out = await run_script(
+        adjust,
+        ["--credit-minor", "5000", "--reason", "goodwill", "--currency", "USD"],
+        throwaway,
+        auth_users,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 1 and "currency" in out and "Nothing was written" in out
+    assert throwaway.sql("select count(*) from public.billing_adjustments") == ["1"]

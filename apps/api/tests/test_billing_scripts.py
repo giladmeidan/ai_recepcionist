@@ -1,0 +1,97 @@
+"""`make billing-adjust` and `make billing-close` (T455): the refusals that need no
+database. Both stop before anything is read or sent unless the stack, and for the close
+Docker, are this computer's; a reason with a control character is refused before the
+settings are even read; the aging script reaches psql only through `-v` variables. The
+whole run on a database is `tests/integration/test_billing_scripts.py`."""
+
+import importlib
+import re
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+from aibos_api.core.settings import Settings
+from pydantic import SecretStr
+
+from tests.support.whatsapp_sim_script import load_sim
+
+load_sim()  # puts the scripts folder on the path, as the other script tests do
+adjust: Any = importlib.import_module("billing_adjust")
+closer: Any = importlib.import_module("billing_close")
+
+LOCAL = Settings(
+    app_env="local",
+    database_url=SecretStr("postgresql://u:pw@127.0.0.1:54322/postgres"),
+    supabase_url="http://127.0.0.1:54321",
+)
+REMOTE = Settings(
+    app_env="local",
+    database_url=SecretStr("postgresql://u:pw@db.example.com:5432/postgres"),
+    supabase_url="http://127.0.0.1:54321",
+)
+
+
+def test_adjust_refuses_a_stack_that_is_not_local_before_sending_anything(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = adjust.main(
+        ["--credit-minor", "100", "--reason", "x"], settings=REMOTE, transport=None
+    )
+    assert code == 2
+    assert "Nothing was done" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reason", ["a\x00b", "a\nb", "a\u202eb", "a\u200bb", " ", ""])
+def test_adjust_refuses_a_reason_with_control_or_invisible_characters_first(
+    reason: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_settings() -> Settings:
+        raise AssertionError("the settings were read before the reason was checked")
+
+    monkeypatch.setattr(adjust, "load_settings", no_settings)
+    code = adjust.main(["--credit-minor", "100", "--reason", reason])
+    assert code == 1
+    assert "1 to 200 characters" in capsys.readouterr().out
+
+
+def test_adjust_takes_exactly_one_of_credit_or_percent() -> None:
+    for argv in (
+        ["--reason", "x"],
+        ["--credit-minor", "1", "--percent-bp", "1", "--reason", "x"],
+    ):
+        with pytest.raises(SystemExit) as exit_:
+            adjust.main(argv)
+        assert exit_.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("settings", "docker"),
+    [
+        (REMOTE, None),
+        (LOCAL, "DOCKER_HOST names a Docker that is not a local socket."),
+    ],
+)
+def test_close_refuses_a_stack_or_docker_that_is_not_local_and_changes_nothing(
+    settings: Settings,
+    docker: str | None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[Any] = []
+
+    def run_sql(sql: str, variables: Mapping[str, str]) -> list[str]:
+        calls.append(sql)
+        return []
+
+    code = closer.main(
+        [], settings=settings, docker_check=lambda: docker, run_sql=run_sql
+    )
+    assert code == 2 and calls == []
+    assert "Nothing was changed" in capsys.readouterr().out
+
+
+def test_the_aging_script_has_no_interpolated_value() -> None:
+    names = set(re.findall(r":'(\w+)'", closer.AGE_SQL))
+    assert names == {"business", "zone", "months"}
+    assert "{" not in closer.AGE_SQL and "%" not in closer.AGE_SQL
