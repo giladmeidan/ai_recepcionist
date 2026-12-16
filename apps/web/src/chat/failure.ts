@@ -25,6 +25,8 @@ export const FAILURE_WORDS = {
   contact_parts: "budget",
   contact_cap: "budget",
   duplicate: "refused",
+  // T309: a WhatsApp chat paused by a handoff takes her messages as silent records; the words say a person has it.
+  paused: "paused",
   model_error: "error",
   turn_timeout: "slow",
   too_many_steps: "tooManySteps",

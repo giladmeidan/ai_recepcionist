@@ -41,6 +41,7 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION
 from aibos_api.modules.receptionist.turn import finish_turn, run_turn
+from aibos_api.modules.tools import record_code_handoff
 
 __all__ = [
     "PROMPT_VERSION",
@@ -66,6 +67,7 @@ __all__ = [
     "normalize_phone",
     "read_events",
     "read_simulation_chat",
+    "record_code_handoff",
     "resolve_contact",
     "run_turn",
     "sanitize_customer_text",

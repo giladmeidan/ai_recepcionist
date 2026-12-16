@@ -6418,6 +6418,7 @@
                   "contact_parts",
                   "contact_cap",
                   "duplicate",
+                  "paused",
                   "model_error",
                   "turn_timeout",
                   "too_many_steps",

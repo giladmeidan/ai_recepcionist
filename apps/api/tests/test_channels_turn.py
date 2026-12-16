@@ -33,8 +33,9 @@ from aibos_api.modules.channels.render import (
     tap_id,
     utf16_length,
 )
-from aibos_api.modules.channels.turn import chat_reusable, window_open
+from aibos_api.modules.channels.turn import _outgoing, chat_reusable, window_open
 from aibos_api.modules.receptionist import ContactChat, Inbound
+from aibos_api.modules.receptionist.conversations import EventRow
 from aibos_api.modules.receptionist.models import (
     ChoiceOption,
     ChoicesPart,
@@ -308,6 +309,36 @@ def test_a_chat_goes_on_unless_it_is_idle_over_a_day_or_full() -> None:
     assert chat_reusable(chat(39, 24 * 3600))
     assert not chat_reusable(chat(40, 60))
     assert not chat_reusable(chat(3, 24 * 3600 + 1))
+
+
+def test_a_paused_chat_goes_on_past_forty_turns_and_a_resumed_one_never_does() -> None:
+    """T309 (Q3): a paused chat ends only by the 24-hour rule; a resumed chat is over,
+    so the customer's next message starts a new one."""
+    import uuid
+
+    def chat(turns: int, idle: float) -> ContactChat:
+        return ContactChat(uuid.uuid4(), turns, idle)
+
+    assert chat_reusable(chat(300, 60), paused=True)
+    assert not chat_reusable(chat(300, 60))  # the same chat, not paused: full
+    assert not chat_reusable(chat(3, 24 * 3600 + 1), paused=True)  # Q3
+    assert not chat_reusable(chat(3, 60), resumed=True)
+    assert not chat_reusable(chat(3, 60), paused=True, resumed=True)
+
+
+def test_a_paused_turn_sends_nothing_not_even_the_apology() -> None:
+    """T309: `paused` is handled before `_outgoing`'s default branch, which apologises
+    for a code it does not know."""
+    ending = EventRow(2, 1, "turn_failed", {"code": "paused"}, None, 5.0)
+    sent, refused = _outgoing(
+        ending, 1, MessagingCapabilities(), ["שלום"], 4, cap_told=False
+    )
+    assert sent == [] and refused is None
+    unknown = EventRow(2, 1, "turn_failed", {"code": "from_the_future"}, None, 5.0)
+    again, _ = _outgoing(
+        unknown, 1, MessagingCapabilities(), ["שלום"], 4, cap_told=False
+    )
+    assert again  # the default branch still apologises: the test would notice a swap
 
 
 def test_the_fixed_lines_follow_the_customers_letters() -> None:

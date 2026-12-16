@@ -56,6 +56,7 @@ from aibos_api.modules.tools.service import (
     REGISTRY,
     describe_tools,
     execute,
+    record_code_handoff,
 )
 from aibos_api.modules.tools.usage_reads import confirmed_booking_keys
 from aibos_api.modules.tools.validation import (
@@ -111,6 +112,7 @@ __all__ = [
     "phone_in_texts",
     "phone_written",
     "read_back",
+    "record_code_handoff",
     "strip_invisible",
     "upcoming_bookings",
 ]

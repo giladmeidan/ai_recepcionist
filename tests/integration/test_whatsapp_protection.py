@@ -32,6 +32,7 @@ from aibos_api.modules.receptionist import whatsapp_texts as texts
 from tests.integration.test_businesses import AuthUsers, Target
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_whatsapp_pause import resume
 from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     LIMITS,
     PRIVATE_TEXT,
@@ -552,12 +553,15 @@ async def test_the_replies_limit_tells_once_and_lifts_when_the_oldest_is_a_day_o
     chat.inbound("ועוד אחת")
     await chat.run(limits=three)
     assert len(chat.port.sent) == sent and chat.asked() == 3  # nothing
-    # The oldest reply is now a little over a day old: two are left, she is answered.
-    age_all(chat, 24 * 3600 - 3600 + 60)
+    # T309 (Q4): the stop asked for a person, so her chat is paused and stays so while
+    # she writes within a day. A day after her last message the chat is over, the roll
+    # has lifted, and she is answered in a new one.
+    age_all(chat, 24 * 3600 + 60)
     chat.inbound("שאלה אחרי יום")
     chat.model.queue.append(said("בוקר טוב"))
     await chat.run(limits=three)
     assert chat.asked() == 4 and chat.bodies()[-1] == "בוקר טוב"
+    assert len(chat.chats()) == 2
     taken_once(chat)
 
 
@@ -582,6 +586,9 @@ async def test_the_contact_line_is_not_counted_as_a_reply(chat: Chat) -> None:
     await chat.run(limits=two)  # two replies in the hour: a stop, and her line
     assert stopped(chat) == ["contact_cap:true"] and chat.bodies()[-1] == LINE
     age_all(chat, 1600)  # the first reply is 3,700 s old: out; the second is in
+    (stopped_chat,) = chat.chats()
+    # T309 (Q4): the stop paused her; the owner gives the chat back.
+    resume(chat, stopped_chat)
     chat.inbound("רביעית")
     chat.model.queue.append(said("רביעית נענית"))
     await chat.run(limits=two)
@@ -706,6 +713,8 @@ async def test_voice_notes_after_a_stop_get_nothing_and_at_the_cap_the_cap_line(
     chat.inbound(None, kind="audio", handled="fixed_reply")
     await chat.run()
     assert len(chat.port.sent) == sent  # nothing after a stop
+    # T309 (Q4): the stop paused her; the owner gives the chat back.
+    resume(chat, conversation)
     # The business at its cap: a voice note gets the cap line, once for the chat.
     spend(chat, conversation, "1.00")
     chat.inbound(None, kind="audio", handled="fixed_reply")
@@ -895,6 +904,9 @@ async def test_the_window_the_roll_and_the_repeat_are_the_settings_values(
     await chat.run(limits=mine)
     assert stopped(chat) == ["contact_cap:true"] and chat.bodies()[-1] == LINE
     age_all(chat, 3601)  # past the roll of one hour: she is answered again
+    (stopped_chat,) = chat.chats()
+    # T309 (Q4): the stop paused her; the owner gives the chat back.
+    resume(chat, stopped_chat)
     chat.inbound("רביעית")
     chat.model.queue.append(said("רביעית נענתה"))
     await chat.run(limits=mine)

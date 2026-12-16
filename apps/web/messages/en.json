@@ -882,7 +882,8 @@
       "error": "Something went wrong and no answer came. You can try again.",
       "tooManySteps": "The receptionist tried too many actions and didn't finish. You can try again.",
       "unconfirmedAction": "The receptionist said she did something that wasn't recorded, so her answer wasn't shown. You can try again.",
-      "interrupted": "The answer was cut off before it finished. You can try again."
+      "interrupted": "The answer was cut off before it finished. You can try again.",
+      "paused": "The chat is with the team, so the receptionist did not answer this message."
     },
     "notice": {
       "lost": "The connection broke for a moment. Checking whether the answer was saved…",
@@ -1200,7 +1201,8 @@
       "error": "Something went wrong and no answer came. You can try again.",
       "tooManySteps": "The setup agent didn't finish. You can try again.",
       "unconfirmedAction": "The answer wasn't shown. You can try again.",
-      "interrupted": "The answer was cut off before it finished. You can try again."
+      "interrupted": "The answer was cut off before it finished. You can try again.",
+      "paused": "The chat is paused, so there is no answer. Your message was kept."
     },
     "refusal": {
       "gone": "This business wasn't found. Reload the page.",

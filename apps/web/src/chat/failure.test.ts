@@ -65,6 +65,8 @@ describe("what each code means to the owner", () => {
       contact_cap: "budget",
       // T320: the same text again, not answered on purpose.
       duplicate: "refused",
+      // T309: a paused WhatsApp chat's silent record.
+      paused: "paused",
       model_error: "error",
       turn_timeout: "slow",
       too_many_steps: "tooManySteps",
