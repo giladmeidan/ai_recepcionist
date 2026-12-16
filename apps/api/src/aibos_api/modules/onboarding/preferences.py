@@ -976,7 +976,7 @@ RETRY_AFTER_SECONDS = "5"
 class SuggestGate:
     """One suggestion in flight per business: a second press gets 429
     `preferences_suggest_busy` at once, before anything is read or asked. Each press is
-    a paid call on the process's one budget, so N presses at once must not be N calls.
+    a paid call that counts against the caps, so N presses at once must not be N calls.
     The set lives in the process (as the upload's gate: BEFORE_PILOT T080 holds the
     per-business spend policy)."""
 

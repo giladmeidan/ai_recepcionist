@@ -97,7 +97,11 @@ def gate_over(
 ) -> PlatformSpendGate:
     """A process's gate on the API's own login: what `build_platform_gate` makes."""
     return PlatformSpendGate(
-        DatabasePlatformSpend(engine), cap_usd=Decimal(cap), window_seconds=window
+        DatabasePlatformSpend(
+            engine, per_business_ceiling_usd=Decimal(100), deadline_seconds=3.0
+        ),
+        cap_usd=Decimal(cap),
+        window_seconds=window,
     )
 
 

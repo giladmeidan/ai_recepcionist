@@ -92,6 +92,8 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "simulation_daily_cap_usd",
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",
+        "llm_platform_per_business_ceiling_usd",
+        "llm_spend_read_deadline_seconds",
         "setup_daily_cap_usd",
         "playground_daily_cap_usd",
         "sources_daily_cap_usd",
@@ -204,7 +206,7 @@ def test_the_three_new_per_business_caps_are_bounded_settings(
 def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
     make_settings: Callable[..., Settings],
 ) -> None:
-    """T323 (ADR-039): the platform's cap is 0 to 1000 and the window one hour to a
+    """T323 (ADR-039): the platform's cap is 0 to 100 and the window one hour to a
     week; a non-default value is honoured, a value past an edge does not load."""
     assert make_settings().llm_spend_window_seconds == 86400
     for good in (3600, 604800, 7200):
@@ -215,15 +217,53 @@ def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
     for bad in (3599, 604801, 0, -1):
         with pytest.raises(ValidationError, match="llm_spend_window_seconds"):
             make_settings(llm_spend_window_seconds=bad)
-    for cap in (0, 1000, 18.5):
+    for cap in (0, 100, 18.5):
         made = make_settings(llm_platform_daily_cap_usd=cap)
         assert made.platform_cap_usd() == Decimal(str(float(cap)))
-    for too_much in (-0.01, 1000.01):
+    for too_much in (-0.01, 100.01):
         with pytest.raises(ValidationError, match="llm_platform_daily_cap_usd"):
             make_settings(llm_platform_daily_cap_usd=too_much)
     example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
-    for name in ("LLM_PLATFORM_DAILY_CAP_USD", "LLM_SPEND_WINDOW_SECONDS"):
+    for name in (
+        "LLM_PLATFORM_DAILY_CAP_USD",
+        "LLM_SPEND_WINDOW_SECONDS",
+        "LLM_PLATFORM_PER_BUSINESS_CEILING_USD",
+        "LLM_SPEND_READ_DEADLINE_SECONDS",
+    ):
         assert f"# {name}=" in example, name
+
+
+def test_the_per_business_ceiling_and_the_read_deadline_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 review S1, R2: no number of these lives in code; a ceiling above the
+    platform cap is refused at start, naming it."""
+    assert make_settings().llm_platform_per_business_ceiling_usd == 5.0
+    assert make_settings().llm_spend_read_deadline_seconds == 3.0
+    for good in (0, 100, 1.25):
+        made = make_settings(llm_platform_per_business_ceiling_usd=good)
+        assert made.llm_platform_per_business_ceiling_usd == good
+    for bad in (-0.01, 100.01):
+        with pytest.raises(ValidationError, match="per_business_ceiling"):
+            make_settings(llm_platform_per_business_ceiling_usd=bad)
+    for good in (0.5, 30):
+        made = make_settings(llm_spend_read_deadline_seconds=good)
+        assert made.llm_spend_read_deadline_seconds == good
+    for bad in (0, -1, 30.01):
+        with pytest.raises(ValidationError, match="read_deadline"):
+            make_settings(llm_spend_read_deadline_seconds=bad)
+    ok = make_settings(
+        llm_platform_daily_cap_usd=4, llm_platform_per_business_ceiling_usd=4
+    )
+    assert ok.platform_per_business_ceiling_usd() == Decimal("4.0")
+    above = make_settings(
+        llm_platform_daily_cap_usd=3, llm_platform_per_business_ceiling_usd=3.01
+    )
+    with pytest.raises(ValueError, match="LLM_PLATFORM_PER_BUSINESS_CEILING_USD"):
+        above.platform_per_business_ceiling_usd()
+    # the local default cap (5.00) holds the default ceiling (5.00)
+    local = make_settings(app_env="local")
+    assert local.platform_per_business_ceiling_usd() == Decimal("5.0")
 
 
 def test_the_platform_cap_has_a_default_only_under_an_explicit_local_env(
@@ -287,7 +327,7 @@ def test_settings_create_app_reads_the_root_env_file_by_default(
     # builds `Settings()` itself instead of calling `load_settings()`.
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\nLLM_PLATFORM_DAILY_CAP_USD=1\n"
+        "LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\nLLM_PLATFORM_DAILY_CAP_USD=5\n"
         + DB_LINE
     )
     monkeypatch.setattr(settings_module, "ENV_FILE", env_file)
@@ -307,7 +347,7 @@ def test_settings_log_level_env_var_reaches_the_access_log_filter(
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
-    monkeypatch.setenv("LLM_PLATFORM_DAILY_CAP_USD", "1")
+    monkeypatch.setenv("LLM_PLATFORM_DAILY_CAP_USD", "5")
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     quiet = create_app()
     quiet.dependency_overrides[check_database] = _database_is_fine

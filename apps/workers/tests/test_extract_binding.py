@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from aibos_api.core.settings import Settings
 from aibos_api.modules.llm import (
+    DatabasePlatformSpend,
     LLMConfigurationError,
     LLMSettings,
     ScriptedLLM,
@@ -67,7 +68,11 @@ def test_the_workers_port_is_bounded_by_the_platform_cap_and_holds_no_budget(
     settings, never on a lifetime budget."""
     monkeypatch.setattr(extract, "_port", [])
     monkeypatch.setattr(extract, "_gate", [])
-    extract.configure_llm(settings_with(llm_platform_daily_cap_usd=3))
+    extract.configure_llm(
+        settings_with(
+            llm_platform_daily_cap_usd=3, llm_platform_per_business_ceiling_usd=2
+        )
+    )
     monkeypatch.setattr(
         "aibos_api.modules.llm._claude.load_llm_settings",
         lambda: LLMSettings(anthropic_api_key=SecretStr("sk-ant-test-not-real")),
@@ -140,6 +145,8 @@ def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     extract.configure_llm(
         settings_with(
             llm_platform_daily_cap_usd=3,
+            llm_platform_per_business_ceiling_usd=2,
+            llm_spend_read_deadline_seconds=1.5,
             sources_daily_cap_usd=0.3,
             llm_spend_window_seconds=7200,
         )
@@ -153,6 +160,12 @@ def test_the_worker_builds_the_sources_cap_and_the_platform_window_from_its_sett
     assert extract.process_cap() == SpendCap(Decimal("0.3"), 7200)
     gate = extract.process_gate()
     assert gate is not None and (gate.cap, gate.window_seconds) == (Decimal(3), 7200)
+    reader = gate.reader  # the ceiling and the read deadline are the settings' (S1, R2)
+    assert isinstance(reader, DatabasePlatformSpend)
+    assert (reader.per_business_ceiling_usd, reader.deadline_seconds) == (
+        Decimal(2),
+        1.5,
+    )
 
 
 async def test_the_extraction_handler_hands_the_job_the_sources_cap_and_the_model(

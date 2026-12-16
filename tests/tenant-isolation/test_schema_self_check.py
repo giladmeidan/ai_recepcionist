@@ -469,7 +469,7 @@ DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
 # T323 (ADR-039): the platform's model spend as one number, executable by `aibos_api`
 # only.
 # Expected where `job["spend"]` (the migration is applied); allowed nowhere else.
-PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer)"
+PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer, numeric)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -819,7 +819,8 @@ select jsonb_build_object(
     'applied', to_regprocedure('private.job_business_id()') is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
-    'spend', to_regprocedure('private.platform_llm_spend(integer)') is not null,
+    'spend', to_regprocedure(
+      'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
     'simulation', to_regclass('public.simulation_runs') is not null,
     'billing', to_regclass('public.billing_subscriptions') is not null,
@@ -940,6 +941,8 @@ select jsonb_build_object(
       'sig', n.nspname || '.' || p.proname
         || '(' || oidvectortypes(p.proargtypes) || ')',
       'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
+      'owner_bypasses_rls', coalesce(
+        (select r.rolbypassrls from pg_roles r where r.oid = p.proowner), false),
       'volatility', p.provolatile::text,
       'config', coalesce(to_jsonb(p.proconfig), '[]'::jsonb),
       'acl', {acl_sql("p.proacl", char_sql("f"), "p.proowner")}
@@ -1587,6 +1590,14 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
+        if sig == PLATFORM_SPEND_SIG and not function["owner_bypasses_rls"]:
+            # the one number crosses every business only because its owner bypasses
+            # row security; an owner that does not would make it read 0 and the cap
+            # silently never trip (T323 review S5)
+            found.append(
+                f"{sig}: the owner does not bypass row security, so the sum would "
+                "read 0 and the platform cap never trip [F2]"
+            )
         grantee = job["role"] if wanted[sig] == "job" else wanted[sig]
         expected = {(OWNER, "EXECUTE"), (grantee, "EXECUTE")}
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
@@ -2221,19 +2232,33 @@ PLANTS: dict[str, tuple[str, str]] = {
         ),
     ),
     "platform spend definer made invoker": (
-        "alter function private.platform_llm_spend(int) security invoker;",
+        "alter function private.platform_llm_spend(int, numeric) security invoker;",
         (
-            "private.platform_llm_spend(integer): the expected SECURITY DEFINER "
-            "function is missing [F1]"
+            "private.platform_llm_spend(integer, numeric): the expected "
+            "SECURITY DEFINER function is missing [F1]"
         ),
     ),
+    "platform spend owner without bypassrls": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.platform_llm_spend(int, numeric) owner to {owner};"
+        ),
+        "the owner does not bypass row security, so the sum would read 0",
+    ),
     "platform spend executable by authenticated": (
-        "grant execute on function private.platform_llm_spend(int) to authenticated;",
-        "private.platform_llm_spend(integer): ACL is",
+        (
+            "grant execute on function private.platform_llm_spend(int, numeric) "
+            "to authenticated;"
+        ),
+        "private.platform_llm_spend(integer, numeric): ACL is",
     ),
     "platform spend with a search_path": (
-        "alter function private.platform_llm_spend(int) set search_path = public;",
-        "private.platform_llm_spend(integer): search_path is",
+        (
+            "alter function private.platform_llm_spend(int, numeric) "
+            "set search_path = public;"
+        ),
+        "private.platform_llm_spend(integer, numeric): search_path is",
     ),
     "usage on private to anon": (
         "grant usage on schema private to anon;",

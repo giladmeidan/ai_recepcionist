@@ -99,10 +99,11 @@ def create_app(
     google_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
-    # (one client, one budget); an app given settings gets the `llm` it is handed, or
-    # none (T105 decision 11). A missing key is none too: routes answer 503. The same
-    # holds for Storage and the job queue (T206): an app given settings gets what it is
-    # handed, or none, and the upload answers 503 `unavailable`.
+    # (one client, bounded by the platform cap read from the database); an app given
+    # settings gets the `llm` it is handed, or none (T105 decision 11). A missing key
+    # is none too: routes answer 503. The same holds for Storage and the job queue
+    # (T206): an app given settings gets what it is handed, or none, and the upload
+    # answers 503 `unavailable`.
     real_process = settings is None
     settings = settings or load_settings()
     configure_logging(settings.log_level)

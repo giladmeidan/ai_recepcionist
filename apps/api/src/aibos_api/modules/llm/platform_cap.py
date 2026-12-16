@@ -50,11 +50,10 @@ from aibos_api.modules.llm.errors import PlatformCapReached, SpendCheckFailed
 
 logger = logging.getLogger("aibos_api.modules.llm")
 
-# One indexed range sum (`llm_calls_created_at_idx`); the same bound as the webhook's
-# one lookup (`channels/door.py`), well inside a turn's own deadline.
-READ_DEADLINE_SECONDS = 3.0
-
-_SPEND = text("select private.platform_llm_spend(cast(:window as integer))")
+_SPEND = text(
+    "select private.platform_llm_spend("
+    "cast(:window as integer), cast(:ceiling as numeric))"
+)
 
 
 class PlatformSpendReader(Protocol):
@@ -67,18 +66,39 @@ class PlatformSpendReader(Protocol):
 class DatabasePlatformSpend:
     """The reader on the API's own login: a short session, no role switch, the one
     definer function (`20261216120002_platform_llm_spend.sql`). It owns the engine it is
-    given and opens a connection only when it reads."""
+    given and opens a connection only when it reads. Each business adds at most
+    `per_business_ceiling_usd` to the sum (review S1); the read ends at
+    `deadline_seconds` (one indexed range sum: well inside a turn's own deadline), pool
+    wait included. Both come from the settings, passed in."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        per_business_ceiling_usd: Decimal,
+        deadline_seconds: float,
+    ) -> None:
         self._factory = create_session_factory(engine)
+        self._ceiling = per_business_ceiling_usd
+        self._deadline = deadline_seconds
+
+    @property
+    def per_business_ceiling_usd(self) -> Decimal:
+        return self._ceiling
+
+    @property
+    def deadline_seconds(self) -> float:
+        return self._deadline
 
     async def spent(self, window_seconds: int) -> Decimal:
         async with (
-            transaction_deadline(READ_DEADLINE_SECONDS),
+            transaction_deadline(self._deadline),
             database_session(self._factory) as session,
         ):
             value = (
-                await session.execute(_SPEND, {"window": window_seconds})
+                await session.execute(
+                    _SPEND, {"window": window_seconds, "ceiling": self._ceiling}
+                )
             ).scalar_one()
         return Decimal(value)
 
@@ -105,6 +125,10 @@ class PlatformSpendGate:
         # missed.
         self._released = Decimal(0)
         self._lock = threading.Lock()
+
+    @property
+    def reader(self) -> PlatformSpendReader:
+        return self._reader
 
     @property
     def cap(self) -> Decimal:
@@ -172,10 +196,16 @@ class PlatformSpendGate:
 def build_platform_gate(settings: Settings) -> PlatformSpendGate:
     """The real process's gate, from its settings, on an engine of its own. Raises
     `ValueError` (naming `LLM_PLATFORM_DAILY_CAP_USD`) when the cap is not set outside
-    an explicit `APP_ENV=local`: the API and the worker call this at start."""
+    an explicit `APP_ENV=local`, or (naming the ceiling's variable) when the ceiling is
+    above it: the API and the worker call this at start."""
     cap = settings.platform_cap_usd()
+    ceiling = settings.platform_per_business_ceiling_usd()
     return PlatformSpendGate(
-        DatabasePlatformSpend(create_engine(settings)),
+        DatabasePlatformSpend(
+            create_engine(settings),
+            per_business_ceiling_usd=ceiling,
+            deadline_seconds=settings.llm_spend_read_deadline_seconds,
+        ),
         cap_usd=cap,
         window_seconds=settings.llm_spend_window_seconds,
     )

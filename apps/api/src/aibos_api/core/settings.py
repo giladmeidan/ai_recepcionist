@@ -68,8 +68,15 @@ _REDIRECT_URI_INVALID = (
 _PLATFORM_CAP_REQUIRED = (
     "LLM_PLATFORM_DAILY_CAP_USD is required: it is the most the whole platform may "
     "spend on model calls in the spend window, and without it no model call is "
-    "allowed. Set it in .env (US dollars, 0 to 1000); only an explicit "
+    "allowed. Set it in .env (US dollars, 0 to 100); only an explicit "
     "APP_ENV=local has a default."
+)
+_CEILING_ABOVE_CAP = (
+    "LLM_PLATFORM_PER_BUSINESS_CEILING_USD must not be above "
+    "LLM_PLATFORM_DAILY_CAP_USD "
+    "(one business may add at most its ceiling to the platform's sum, so a ceiling "
+    "above the cap would let one business's rows stop everyone). Lower the ceiling or "
+    "raise the cap."
 )
 # The platform cap's default, for a local stack that says so (T323, ADR-039): above
 # what one business can spend at all of its own caps.
@@ -163,8 +170,16 @@ class Settings(BaseSettings):
     # `APP_ENV=local` (`platform_cap_usd`): the API and the worker refuse to start
     # without it. `llm_spend_window_seconds` is the rolling window of this cap and of
     # every per-business cap read from `llm_calls`.
-    llm_platform_daily_cap_usd: float | None = Field(default=None, ge=0, le=1000)
+    llm_platform_daily_cap_usd: float | None = Field(default=None, ge=0, le=100)
     llm_spend_window_seconds: int = Field(default=86400, ge=3600, le=604800)
+    # T323 review S1: the most ONE business adds to the platform's sum, however much
+    # its `llm_calls` rows say (a member may insert a row with any cost): one
+    # business's caps plus a margin. Not above the platform cap
+    # (`platform_per_business_ceiling_usd` refuses it at start). 0 counts no business.
+    llm_platform_per_business_ceiling_usd: float = Field(default=5.0, ge=0, le=100)
+    # T323 review R2: how long one read of the platform's sum may take before the call
+    # is refused (fail closed), the pool wait included.
+    llm_spend_read_deadline_seconds: float = Field(default=3.0, gt=0, le=30)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
     # (the spend window, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
@@ -266,6 +281,15 @@ class Settings(BaseSettings):
         if "app_env" in self.model_fields_set and self.app_env == "local":
             return LOCAL_PLATFORM_CAP_USD
         raise ValueError(_PLATFORM_CAP_REQUIRED)
+
+    def platform_per_business_ceiling_usd(self) -> Decimal:
+        """What one business adds to the platform's sum at most, in US dollars. Raises
+        `ValueError` (naming both variables) when it is above the platform cap: the real
+        processes call this at start, with `platform_cap_usd`."""
+        ceiling = Decimal(str(self.llm_platform_per_business_ceiling_usd))
+        if ceiling > self.platform_cap_usd():
+            raise ValueError(_CEILING_ABOVE_CAP)
+        return ceiling
 
     @field_validator("connection_credentials_key")
     @classmethod
