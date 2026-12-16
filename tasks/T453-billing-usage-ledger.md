@@ -67,6 +67,20 @@ Given 2026-12-16 (the plan, then "orchestrate").
 
 ## Build log — written by `builder`
 
+Built: `usage_events` (append-only, forced RLS, member select; the job principal inserts five named columns, no SELECT), `billing/usage.py` (`record_usage`, `record_chat_usage`, `usage_totals`), three writers in the same transaction as the event: part (`channels/outbox._record`, only status `sent`), turn (`receptionist/turn.finish_turn`, `reply` endings only), booking (`tools/booking._write_booking`, only when the row is new). `SubscriptionView.usage` on the route and a usage card on "חיוב" (used of included, no money). Import-linter contract `billing-usage` (26 contracts), overview §3, ADR-038 note, BEFORE_PILOT entry.
+Decisions: PK is the source key `(business_id, metric, source_kind, source_id)`, no id column; job insert has no RETURNING, so "newly recorded" is `rowcount == 1`; turn source id is `<conversation>:<turn>` (events have no id); `record_chat_usage` reads the conversation channel first and issues no insert for playground and simulation (owner role has no INSERT right, and Postgres checks it even for zero rows); allowance on the screen comes from the new pure `rating.included_units`, so rating and screen share one rule.
+Deviations (outside "Files likely touched"): `receptionist/conversations.py` (`also` hook on `append_ending`), `rating.py`, `test_import_boundaries.py`, `test_job_role.py`, `test_isolation_matrix.py`, `tests/e2e/billing.spec.ts`, `test_booking_tools.py` (one test books a WhatsApp chat as the owner; it stubs the ledger write), ADR-038, BEFORE_PILOT. A failing usage write fails its transaction on purpose (a turn ends `internal_error`). An `unknown` part later `delivered` is not counted (BEFORE_PILOT, decide with T322). B5's close needs its own SELECT grant for the job role.
+Environment: no Supabase stack here; DB work on native Postgres 16 (CI runs the real stack).
+Commands:
+- `make lint`, `make typecheck` (incl. `tsc -p tests/e2e`), `make imports` (26 kept, 0 broken), `make contract-check`: pass.
+- `pytest apps/api/tests/test_import_boundaries.py`: 121 passed; `test_billing_usage.py` + `test_billing_rating.py`: 62 passed.
+- Root `pytest` (python half of `make test`): 4444 passed, 1 failed (`test_llm_guards`, blocked host, environment only). `pnpm vitest run`: 4516 passed.
+- `tests/integration/test_billing_usage.py`: 13 passed; `test_booking_tools.py`: 50 passed; `test_billing_subscription.py`: 57 passed.
+- `tests/tenant-isolation` (native PG): 882 passed, 719 skipped, 2 failed + 14 errors, all environmental (no `supabase_migrations`, no Storage).
+- Full `tests/integration` (native PG, before the booking-tools fix): 2756 passed, 179 failed, 14 errors. The ones checked are environmental: PG16 ACL letter (`arwdDxt` vs `arwdDxtm`), `postgres` role membership, procrastinate function ACL, no GoTrue/Storage, real-model eval files (no key). One was mine (`test_booking_tools`, an owner session booking a WhatsApp chat), fixed; it now passes.
+Not done: `make verify`, `make e2e`, `/verify`, any run on the real stack; no concurrency test of two writers racing on one source (the primary key and `on conflict do nothing` decide it).
+Open: should `unknown` parts later confirmed `delivered` count (T322)?
+
 ---
 
 ## Review — one round
