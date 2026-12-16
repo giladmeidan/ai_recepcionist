@@ -128,7 +128,7 @@ Plan: [billing foundation](../docs/plan/billing-foundation-plan.md), from the [p
 | T451 (B1) | `make billing-catalog` prints the placeholder catalog and the next periods; money and the price lock (ADR-038) | fast | — | — | billing, domain-schemas | done (26b4c67) |
 | [T452](T452-billing-account-and-subscription.md) (B2) | "חיוב" shows the demo salon's trial and its period; billing details saved | full | schema security ui | T451 | migrations, billing, web, demo script | building |
 | T453 (B3) | Usage this period on "חיוב" after `make whatsapp-sim` | full | schema | T452 | migrations, billing, channels, receptionist, tools | todo |
-| [T454](T454-billing-rating-engine.md) (B4a) | The pure rating engine (statement lines from plan, usage and credits) | fast | — | T451 | billing/rating.py | done (merged; allowance proration waits on the owner) |
+| [T454](T454-billing-rating-engine.md) (B4a) | The pure rating engine (statement lines from plan, usage and credits) | fast | — | T451 | billing/rating.py | done (merged; allowances prorated, owner 2026-12-16) |
 | T455 (B4b+B5) | The statement preview, adjustments, period close and the cross-tenant tick (ADR-039) | full | schema security | T453, T454 | migrations, billing, worker | todo |
 | [T456](T456-billing-payment-port.md) (B6a) | `PaymentPort` and a fake that plays approve, decline and "charged then timed out" | fast | — | T451 | billing/payment_port.py | done (merged) |
 | T457 (B6b) | Charges on the fake, payment methods, dunning and limits in shadow | full | security | T455, T456 | migrations, billing, worker | todo |

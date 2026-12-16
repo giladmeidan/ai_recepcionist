@@ -135,7 +135,8 @@ part (T322) becomes a field once T322 stores it. Voice minutes join in Phase 5 a
 `rate()` is a pure function with no database and no clock of its own. It takes what was pinned (the subscription's
 items and the catalog version), the period, the usage totals per metric and the adjustments. It returns statement
 lines and totals. Rules: base price per cycle; proration by days in the business's time zone when an item starts or
-ends inside the period; overage as `ceil((used - included) / block) * block_price` when used exceeds the allowance;
+ends inside the period; allowances prorated the same way, in units, rounded half up once per item (the owner's
+decision, 2026-12-16: an add-on bought on the last day brings only that day's share); overage as `ceil((used - included) / block) * block_price` when used exceeds the allowance;
 adjustments last; VAT once on the taxable total. Tested with fixed cases (a month, a mid-month upgrade, zero usage,
 exact allowance, one over, a leap year, a time-zone change of the business) and property tests: the total is never
 negative without a credit, prorations of a split period add up to the whole to within one agora per split, and the

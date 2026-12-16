@@ -12,7 +12,9 @@ Rules, in the order the lines come out:
    it, none when not at all. An item is active over local dates
    [active_from, active_to).
 2. Allowances are summed per metric over the active items (an addon adds to the
-   plan's), each times its quantity; a part-period item counts in full. Past the
+   plan's), each times its quantity and prorated by its active days
+   (`round_half_up(included x quantity x days, period days)`, units, once per item;
+   the owner's decision of 2026-12-16). Past the
    sum, an `overage` line per metric: `ceil((used - included) / block) x price`,
    with the block and price of the item that sells it (a plan before an addon, then
    the one active longest in the period, then the later start, then the price id).
@@ -213,13 +215,15 @@ def _check_usage(catalog: Catalog, usage: Mapping[str, int]) -> None:
 
 
 def _overage_lines(
-    active: list[_Active], usage: Mapping[str, int], currency: str
+    active: list[_Active], usage: Mapping[str, int], currency: str, period_days: int
 ) -> tuple[list[Line], tuple[str, ...]]:
     included: dict[str, int] = defaultdict(int)
     sellers: dict[str, list[tuple[_Active, int, int]]] = defaultdict(list)
     for entry in active:
         for allowance in entry.price.allowances:
-            included[allowance.metric] += allowance.included * entry.item.quantity
+            included[allowance.metric] += round_half_up(
+                allowance.included * entry.item.quantity * entry.days, period_days
+            )
             if allowance.overage is not None:
                 sellers[allowance.metric].append(
                     (entry, allowance.overage.block, allowance.overage.price_minor)
@@ -309,7 +313,7 @@ def rate(
                     prorate(amount, entry.days, period.days),
                 )
             )
-    overage, limits = _overage_lines(active, usage, currency)
+    overage, limits = _overage_lines(active, usage, currency, period.days)
     lines += overage
 
     charged = sum((line.amount.minor for line in lines), 0)

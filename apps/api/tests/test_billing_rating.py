@@ -176,6 +176,26 @@ def test_an_addon_raises_the_allowance_of_the_plan() -> None:
     assert draft.lines[2].price_id == BASIC  # the addon sells no overage
 
 
+def test_a_part_period_item_brings_only_its_share_of_the_allowance() -> None:
+    """The owner's decision, 2026-12-16: allowances are prorated by days, like prices,
+    rounded half up once per item (T454 review finding 5)."""
+    last_day = item(MORE_TURNS, active_from=date(2027, 1, 31))  # 1 of 31 days
+    # 200 x 1/31 = 6.45 -> 6 more turns: 300 + 6 = 306 included
+    assert run([item(), last_day], {TURN: 306}).net.minor == 19900 + 97
+    draft = run([item(), last_day], {TURN: 500})  # 194 over: 2 blocks
+    assert amounts(draft) == [("base", 19900), ("proration", 97), ("overage", 5800)]
+
+
+def test_a_switch_of_plan_gives_each_plans_share_of_its_allowance() -> None:
+    items = [
+        item(BASIC, active_to=date(2027, 1, 16)),  # 15/31 of 300 = 145.16 -> 145
+        item(PRO, active_from=date(2027, 1, 16)),  # 16/31 of 1000 = 516.13 -> 516
+    ]
+    assert run(items, {TURN: 661}).net.minor == 30223
+    draft = run(items, {TURN: 662})  # one over, sold by PRO (held longer)
+    assert amounts(draft)[-1] == ("overage", 2500)
+
+
 def test_use_past_an_allowance_nobody_sells_overage_for_is_a_limit() -> None:
     draft = run([item(), item(BOOKING)], {"booking.confirmed": 201})
     assert amounts(draft) == [("base", 19900), ("base", 4900)]
