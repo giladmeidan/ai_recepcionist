@@ -7,7 +7,7 @@ paths:
 
 - One package per module under `apps/api/src/aibos_api/modules/<name>`: identity, brain,
   proposals, sources, onboarding, snapshots, receptionist, tools, integrations, simulation,
-  audit, llm, channels (T315: `MessagingPort`, its fake, the webhook; `receptionist` never imports it). A module exposes a service interface; other modules call that, never its
+  audit, llm, channels (T315: `MessagingPort`, its fake, the webhook; `receptionist` never imports it), billing (B1, ADR-038: money in whole minor units, never a float). A module exposes a service interface; other modules call that, never its
   tables or internals.
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.

@@ -1,6 +1,6 @@
 # Billing foundation: plan
 
-**Status: draft for the owner, 2026-12-16. Nothing is built and nothing is on the board.** Billing is a non-goal in
+**Status: approved by the owner, 2026-12-16 ("start working on this plan"; O1–O6 as recommended). B1 built (ADR-038).** Billing is a non-goal in
 the product plan (`docs/product/product_plan.md`, sections 1 and 2.1). This plan proposes the foundation the owner can
 move into scope (hard rule 2). It needs no money, no account and no provider, and runs on a laptop under `make verify`.
 
