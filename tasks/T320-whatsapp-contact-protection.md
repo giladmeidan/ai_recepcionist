@@ -245,6 +245,18 @@ Verdict: **ready from the AI-behaviour side.** 0 blockers. 1 major (E1), which i
 
 ---
 
+### Fix pass — checked by the orchestrator against each finding
+
+- Fixed in `ab30cfa5`: S1 (parts of an unsent reply reserved under the lock), E1 (orchestrator's ruling: a repeat is
+  answered once more, the third identical in a row is silenced; `WHATSAPP_DUPLICATE_REPEATS`), QA 1, QA 2, R3, R4, the
+  QA minors (ceiling boundary, failed part, stop notice, criterion 14's apology), R5 (the flood now stops on the share).
+- Fixed in `3e168078`: N2. Fixed in `d7086884`: E3, R1 (Build log corrected), eval case `wa-repeats-her-question` 3/3.
+- Criterion 18: accepted as variance by the orchestrator (prompt unchanged, no `limited` finding in 207 attempts).
+- R2 (criterion 19): the verifier's run, then the owner's try. To `BEFORE_PILOT.md`: E2, E4, E5, N1, N3, the claim
+  detectors' false positives; `wa-repeats-a-request-for-a-person` left out (7/9, detector flicker).
+
+---
+
 ## Verification — written by `verifier`
 
 ---
