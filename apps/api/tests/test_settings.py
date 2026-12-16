@@ -646,7 +646,7 @@ def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
 def test_settings_payments_demo_needs_an_explicit_local_app_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """T457: the demo payment gateway is for a local stack that says so, as CALENDAR_DEMO."""
+    """T457: the demo payment gateway needs an explicit local stack (CALENDAR_DEMO)."""
     base = (
         "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
         "SUPABASE_URL=http://127.0.0.1:54321\n"

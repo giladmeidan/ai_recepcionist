@@ -1,4 +1,13 @@
-"""The job `billing.close_period` and the tick that queues it (T455, ADR-040).
+"""The jobs `billing.close_period` and `billing.collect` and the ticks that queue them
+(T455, ADR-040; T457, ADR-041).
+
+`billing.collect` charges the business's closed statements, looks up charges whose
+answer was lost, and moves the subscription's status (`charges.collect`). Its tick is
+the close's: `private.billing_collect_due` gives the ids, one job per business with the
+queueing lock `billing-collect`. The payment gateway and the credentials key are the
+process's (`configure_payments`); with none configured the tick does not run and a job
+that is somehow queued does nothing and says so. A statement is only ever charged by
+this job.
 
 THE TICK finds businesses with a billing period to close; it does not close anything. A
 serving worker (never a draining one) asks `private.billing_due_businesses` for their
@@ -27,7 +36,10 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.jobs.port import JobContext, JobDefinition
+from aibos_api.modules.billing.charges import collect, db_clock
+from aibos_api.modules.billing.payment_port import PaymentPort
 from aibos_api.modules.billing.statements import PeriodSources, close_period_now
 from aibos_api.modules.channels import sent_part_ids
 from aibos_api.modules.tools import confirmed_booking_keys
@@ -36,16 +48,23 @@ from pydantic import BaseModel, ConfigDict
 __all__ = [
     "BILLING_CLOSE",
     "BILLING_CLOSE_LOCK",
+    "BILLING_COLLECT",
+    "BILLING_COLLECT_LOCK",
     "ClosePayload",
+    "CollectPayload",
     "TickResult",
+    "configure_payments",
     "enqueue_due",
     "handle_billing_close",
+    "handle_billing_collect",
+    "payments_configured",
     "period_sources",
 ]
 
 logger = logging.getLogger(__name__)
 
 BILLING_CLOSE_LOCK = "billing-close"
+BILLING_COLLECT_LOCK = "billing-collect"
 
 
 class ClosePayload(BaseModel):
@@ -60,6 +79,69 @@ BILLING_CLOSE = JobDefinition(
     max_attempts=3,
     retry_wait_seconds=60,
 )
+
+
+class CollectPayload(BaseModel):
+    """A collection needs nothing from its payload: it reads what is due."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+BILLING_COLLECT = JobDefinition(
+    name="billing.collect",
+    payload_model=CollectPayload,
+    max_attempts=3,
+    retry_wait_seconds=60,
+)
+
+# The process's payment gateway and credentials key, set once at start (like the
+# WhatsApp configuration); a one-item list so a test can swap it.
+_payments: list[tuple[PaymentPort, CredentialKeyring]] = []
+
+
+def configure_payments(port: PaymentPort | None, keyring: CredentialKeyring) -> None:
+    """Keep (or, with `None`, forget) the gateway and key this process charges with."""
+    _payments.clear()
+    if port is not None:
+        _payments.append((port, keyring))
+
+
+def payments_configured() -> bool:
+    return bool(_payments)
+
+
+async def handle_billing_collect(context: JobContext, payload: CollectPayload) -> None:
+    if not _payments:
+        logger.warning(
+            "billing collection skipped: no payment gateway is configured",
+            extra={"fields": {"business_id": str(context.business_id)}},
+        )
+        return
+    port, keyring = _payments[0]
+    # Only the job's side transactions are used: the attempt's own stays idle, so no
+    # lock is held while the provider is called.
+    result = await collect(
+        context.business_id,
+        side=context.side_transaction,
+        port=port,
+        keyring=keyring,
+        clock=db_clock,
+    )
+    logger.info(
+        "billing collection ran",
+        extra={
+            "fields": {
+                "business_id": str(context.business_id),
+                "attempted": result.attempted,
+                "paid": result.paid,
+                "failed": result.failed,
+                "unknown": result.unknown,
+                "looked_up": result.looked_up,
+                "errors": result.errors,
+                "skipped": result.skipped,
+            }
+        },
+    )
 
 
 async def period_sources(

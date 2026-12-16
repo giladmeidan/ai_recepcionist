@@ -606,7 +606,8 @@ SEED_STATEMENT = (
 )
 
 
-# T457: the card on file and the charges. An owner or an administrator reads them; no user
+# T457: the card on file and the charges. An owner or an administrator reads them; no
+# user
 # writes them (the job principal does).
 METHOD_INSERT = (
     "insert into public.billing_payment_methods (business_id, provider, key_id, nonce, "
@@ -1349,8 +1350,10 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),
-    # T457 (ADR-041): the card on file and the charges on a closed statement. An owner or an
-    # administrator reads them (pinned in the self-check); no user writes them, the job principal
+    # T457 (ADR-041): the card on file and the charges on a closed statement. An owner
+    # or an
+    # administrator reads them (pinned in the self-check); no user writes them, the job
+    # principal
     # does. Absent from `real` until the merge window.
     IsolationEntry(
         "public.billing_payment_methods",

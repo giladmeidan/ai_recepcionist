@@ -513,7 +513,8 @@ PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer, numeric)"
 # login) only. Expected where `job["statements"]` (the migration is applied); allowed
 # nowhere else.
 DUE_SIG = "private.billing_due_businesses(integer)"
-# T457 (ADR-041): the collection's lookup, the same shape. Expected where `job["payments"]`.
+# T457 (ADR-041): the collection's lookup, the same shape. Expected where
+# `job["payments"]`.
 COLLECT_SIG = "private.billing_collect_due(integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
@@ -603,7 +604,8 @@ JOB_GRANTS_T455: dict[str, tuple[str, ...]] = {
     "public.billing_statements": ("SELECT",),
     "public.billing_statement_lines": ("SELECT",),
 }
-# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's details, the
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the
 # card and the charges and writes the card and the charges (named columns, in
 # `JOB_COLUMN_GRANTS`); `next_collect_at` is a column grant too. Required only where
 # `job["payments"]`.
@@ -789,7 +791,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     # T457: the card (sealed token; a replaced card is marked, never revived) and the
-    # charges (a row is written `pending` or `failed`; a pending or unknown one is settled).
+    # charges (a row is written `pending` or `failed`; a pending or unknown one is
+    # settled).
     "public.billing_payment_methods": {
         "INSERT": (
             "business_id",
@@ -945,7 +948,8 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         _JOB,
     ),
     # T457 (ADR-041): a card is added `active` and only an active one is replaced (never
-    # revived); a charge is written `pending` or `failed` and only a `pending` or `unknown`
+    # revived); a charge is written `pending` or `failed` and only a `pending` or
+    # `unknown`
     # one is settled: a settled charge is final in the database.
     ("public.billing_payment_methods", "billing_payment_methods_insert_job"): (
         "a",

@@ -116,8 +116,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.billing_adjustments": {"SELECT", "INSERT"},
     "public.billing_statements": {"SELECT", "INSERT"},
     "public.billing_statement_lines": {"SELECT", "INSERT"},
-    # T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's details
-    # (nothing else of them), keeps the card (sealed token) and the charges, and settles a
+    # T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+    # details
+    # (nothing else of them), keeps the card (sealed token) and the charges, and
+    # settles a
     # charge once.
     "public.billing_accounts": {"SELECT"},
     "public.billing_payment_methods": {"SELECT", "INSERT", "UPDATE"},
@@ -1957,7 +1959,8 @@ def test_the_job_roles_statement_writes_stay_inside_its_business(
     ] == before
 
 
-# --- T457: the job role, the card on file and the charges (the go of 2026-12-16) ---------
+# --- T457: the job role, the card on file and the charges (the go of 2026-12-16)
+# ---------
 
 PAYMENT_TABLES = ("public.billing_payment_methods", "public.billing_charges")
 SEED_PAYMENTS = (
@@ -1990,10 +1993,13 @@ NEW_CHARGE = (
 def test_the_job_roles_payment_writes_stay_inside_its_business(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
-    """The job for A reads A's card and charges, keeps A's card (one active, a replaced one
-    never revived) and A's charges (written `pending` or `failed`, a `pending` or `unknown`
+    """The job for A reads A's card and charges, keeps A's card (one active, a replaced
+    one
+    never revived) and A's charges (written `pending` or `failed`, a `pending` or
+    `unknown`
     one settled, a settled one never changed), through named columns, and nothing more:
-    B's rows are not seen, a row naming B is refused by `with check`, the key of a charge
+    B's rows are not seen, a row naming B is refused by `with check`, the key of a
+    charge
     can only be the statement and the attempt, nothing is deleted."""
     if not payments_applied(target):
         pytest.skip(f"T457's tables are not on the {target.name} ({DECLARED_ABSENT})")
@@ -2028,7 +2034,8 @@ def test_the_job_roles_payment_writes_stay_inside_its_business(
             "expiry_year) values", "expiry_year, status) values"
         ).replace("2031)", "2031, 'replaced')")
         assert job(replaced_insert, business=a)[1] == "42501"
-        # Replace it: the active one of A becomes `replaced`, B's is not seen, and it never
+        # Replace it: the active one of A becomes `replaced`, B's is not seen, and it
+        # never
         # goes back (the policy's check), nor changes in any other column.
         replace = (
             "update public.billing_payment_methods set status = 'replaced', "
@@ -2039,14 +2046,17 @@ def test_the_job_roles_payment_writes_stay_inside_its_business(
         ) == ([(a,)], None)
         assert job(replace, business=b) == ([], None)
         for sql in (
-            "update public.billing_payment_methods set status = 'active', "
-            "replaced_at = null",
+            (
+                "update public.billing_payment_methods set status = 'active', "
+                "replaced_at = null"
+            ),
             "update public.billing_payment_methods set ciphertext = ciphertext",
             "update public.billing_payment_methods set last_four = '0000'",
             "update public.billing_payment_methods set business_id = business_id",
         ):
             assert job(sql)[1] == "42501", sql
-        # An id may be named (the sealing binds to it: the privilege passes, the one active
+        # An id may be named (the sealing binds to it: the privilege passes, the one
+        # active
         # card is what refuses), a timestamp may not.
         named_id = NEW_METHOD.replace("(business_id,", "(id, business_id,").replace(
             "values (%(business)s", "values (gen_random_uuid(), %(business)s"
@@ -2090,7 +2100,8 @@ def test_the_job_roles_payment_writes_stay_inside_its_business(
             named = named[: named.rindex(")")] + f", {value})"
             assert job(named, business=a)[1] == "42501", extra
         # Settling. A's pending attempt 2 is settled once: the answer, the document, the
-        # time. B's is not seen. The settled one never changes again, and the columns that
+        # time. B's is not seen. The settled one never changes again, and the columns
+        # that
         # bound the charge never move.
         settle = (
             "update public.billing_charges set status = 'succeeded', "
