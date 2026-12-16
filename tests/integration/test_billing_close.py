@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.jobs.port import JobId, execute_job
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.billing import statements as statements_module
 from aibos_api.modules.billing.adjustments import (
     AdjustmentRefused,
@@ -33,8 +35,9 @@ from aibos_api.modules.billing.statements import (
     list_statements,
     preview,
 )
-from aibos_api.modules.billing.subscriptions import Status, transition
+from aibos_api.modules.billing.subscriptions import Status, start_trial, transition
 from aibos_workers import worker
+from aibos_workers.billing import BILLING_CLOSE
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +49,7 @@ from tests.integration.test_billing_subscription import (
     billing,
     engine,
 )
-from tests.integration.test_businesses import Target
+from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
 from tests.integration.test_channel_tables import built, throwaway
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
@@ -129,7 +132,7 @@ def expected(
     )
 
 
-# --- the close ---------------------------------------------------------------------
+# --- the close -------------------------------------------------------------------
 
 
 async def test_a_close_writes_one_statement_equal_to_rate_and_a_repeat_writes_nothing(
@@ -251,12 +254,28 @@ async def test_a_period_that_cannot_be_rated_waits_an_hour_and_says_so_once(
     billing: Billing,
 ) -> None:
     await started(billing)
+    async with billing.scope(billing.business) as session:
+        await add_adjustment(
+            session,
+            billing.business,
+            reason="goodwill",
+            credit_minor=500,
+            currency="ILS",
+        )
     billing.target.sql(
         "update public.billing_subscription_items set price_id = "
         f"'plan.gone.monthly.ils.v1' where business_id = '{billing.business}'"
     )
     assert (await close(billing, AFTER_0)).outcome == "failed"
     assert statements(billing) == []
+    # the credit is still pending and unconsumed, and nothing was carried
+    async with billing.scope(billing.business) as session:
+        assert [
+            p.source for p in await pending_adjustments(session, billing.business)
+        ] == ["operator"]
+    assert billing.target.sql("select count(*) from public.billing_adjustments") == [
+        "1"
+    ]
     assert next_close(billing) == stamp(AFTER_0 + timedelta(hours=1))
     failed = [(a, p) for a, p in billing.audit() if a == "billing_period.close_failed"]
     assert failed == [
@@ -350,7 +369,7 @@ async def test_a_percent_and_a_credit_come_out_as_lines_with_their_reasons(
     assert "launch" not in json.dumps(audit)
 
 
-# --- the trial -----------------------------------------------------------------------
+# --- the trial -------------------------------------------------------------------
 
 
 def trial_catalog(threshold: int | None) -> Catalog:
@@ -403,7 +422,7 @@ async def test_a_trial_threshold_bills_only_the_use_above_it_at_the_block_price(
     assert row[5] == want.fingerprint
 
 
-# --- reconciliation -------------------------------------------------------------
+# --- reconciliation --------------------------------------------------------------
 
 
 def reader(bookings: list[str], parts: list[str]) -> Any:
@@ -461,7 +480,7 @@ async def test_a_clean_period_has_no_misses_and_a_failing_reader_keeps_the_close
     assert len(statements(billing)) == 2
 
 
-# --- the adjustments ------------------------------------------------------------------
+# --- the adjustments -------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -473,6 +492,8 @@ async def test_a_clean_period_has_no_misses_and_a_failing_reader_keeps_the_close
         ),
         ({"reason": "ok", "credit_minor": 5000}, "currency_mismatch"),
         ({"reason": "ok", "credit_minor": 0, "currency": "ILS"}, "bad_amount"),
+        ({"reason": "ok", "credit_minor": 10**12 + 1, "currency": "ILS"}, "bad_amount"),
+        ({"reason": "ok", "credit_minor": True, "currency": "ILS"}, "bad_amount"),
         ({"reason": "ok", "percent_bp": 10001}, "bad_amount"),
         ({"reason": "ok"}, "bad_kind"),
         (
@@ -512,7 +533,7 @@ async def test_an_adjustment_needs_a_live_subscription(billing: Billing) -> None
     assert refused.value.code == "no_subscription"
 
 
-# --- the preview and the lists --------------------------------------------------------
+# --- the preview and the lists ---------------------------------------------------
 
 
 async def test_the_preview_is_the_close_before_it_happens_and_writes_nothing(
@@ -576,6 +597,14 @@ async def test_the_due_businesses_are_found_by_the_lookup_then_not(
 
     assert str(billing.business) in ids()  # never closed: next_close_at is null
     await close(billing, END_0 - timedelta(days=3))
+    # The close set it to the period's end (a date in 2027, which the clock reaches);
+    # to test the lookup on the database's own clock, put the due time well ahead of it.
+    assert next_close(billing) == stamp(END_0)
+    billing.target.sql(
+        "update public.billing_subscriptions "
+        "set next_close_at = now() + interval '30 days'"
+        f" where business_id = '{billing.business}'"
+    )
     assert str(billing.business) not in ids()  # its period is still running
     billing.target.sql(
         "update public.billing_subscriptions "
@@ -584,6 +613,40 @@ async def test_the_due_businesses_are_found_by_the_lookup_then_not(
     )
     assert str(billing.business) in ids()
     # `due_businesses` is the same call from the API's connection
+
+
+async def test_the_lookup_gives_the_oldest_due_first_at_most_max_and_not_a_future_one(
+    billing: Billing, auth_users: AuthUsers
+) -> None:
+    """Three businesses: A due longest ago, B due since, C not due. `max` cuts the
+    list after the oldest; a business with a future due time is never in it."""
+    second, third = (
+        seed(billing.target, Seed(auth_users[0].id, name)) for name in ("B", "C")
+    )
+    await started(billing)
+    for other in (second[0], third[0]):
+        async with billing.scope(other) as session:
+            await start_trial(session, other, [PLAN], ANCHOR)
+    for business, due in (
+        (billing.business, "now() - interval '200 years'"),
+        (second[0], "now() - interval '190 years'"),
+        (third[0], "now() + interval '1 day'"),
+    ):
+        billing.target.sql(
+            f"update public.billing_subscriptions set next_close_at = {due} "
+            f"where business_id = '{business}'"
+        )
+
+    def lookup(limit: int) -> list[str]:
+        mine = {str(billing.business), str(second[0]), str(third[0])}
+        found = billing.target.sql(
+            f"select business_id from private.billing_due_businesses({limit})"
+        )
+        return [b for b in found if b in mine] if limit > 2 else found
+
+    assert lookup(1) == [str(billing.business)]
+    assert lookup(2)[:2] == [str(billing.business), str(second[0])]
+    assert lookup(1000) == [str(billing.business), str(second[0])]
 
 
 class WaitingQueue:
@@ -608,7 +671,8 @@ class WaitingQueue:
 async def test_a_tick_queues_one_close_for_a_due_business_and_none_when_it_waits(
     billing: Billing, engine: Any
 ) -> None:
-    await started(billing)
+    # A period that began today: it ends in a month, whatever day the suite runs on.
+    await billing.start(today=billing.local_today())
     queue = WaitingQueue()
     factory = create_session_factory(engine)
     first = await worker.billing_tick(factory, queue, billing.scope)  # type: ignore[arg-type]
@@ -618,13 +682,60 @@ async def test_a_tick_queues_one_close_for_a_due_business_and_none_when_it_waits
     # the job runs (the handler's own call), the business is no longer due
     async with billing.scope(billing.business) as session:
         outcome = await close_period_now(session, billing.business)
-    assert outcome.outcome == "not_ended"  # the database's clock is before 2027
+    assert outcome.outcome == "not_ended"
     assert str(billing.business) not in billing.target.sql(
         "select business_id from private.billing_due_businesses(1000)"
     )
 
 
-# --- the routes -----------------------------------------------------------------------
+async def test_the_tick_queues_a_real_job_the_worker_runs_and_one_statement_is_written(
+    billing: Billing, engine: Any, throwaway: Target
+) -> None:
+    """The production path, each step real: the lookup, `enqueue_once` on the real
+    queue (its lock, the empty payload, the job role's right to enqueue), the stored job
+    run through `execute_job` with the worker's own binding (what `run_worker` does for
+    each job), `close_period_now` at the database's clock with the worker's own
+    reconciliation readers. A period that began 40 days ago has ended (a month is at
+    most 31 days) and the next has not."""
+    anchor = billing.local_today() - timedelta(days=40)
+    await billing.start(today=anchor)
+    queue = ProcrastinateJobQueue(throwaway.settings, [BILLING_CLOSE])
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    factory = create_session_factory(engine)
+    try:
+        first = await worker.billing_tick(factory, queue, billing.scope)
+        again = await worker.billing_tick(factory, queue, billing.scope)
+        assert first.queued >= 1 and first.failed == 0
+        assert again.queued == 0  # the queueing lock: one waits, none more
+        (row,) = throwaway.sql(
+            "select id || '|' || args::text from procrastinate.procrastinate_jobs "
+            f"where task_name = 'billing.close_period' and args ->> 'business_id' = "
+            f"'{billing.business}'"
+        )
+        job_id, args = row.split("|", 1)
+        (binding,) = [b for b in worker.HANDLERS if b.definition == BILLING_CLOSE]
+        await execute_job(
+            binding,
+            billing.scope,
+            json.loads(args),
+            job_id=JobId(int(job_id)),
+            attempt=1,
+        )
+    finally:
+        await queue.close()
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    (statement,) = statements(billing)
+    assert statement[0] == "0"
+    closed = next(p for a, p in billing.audit() if a == "billing_period.closed")
+    assert closed["period"] == 0 and closed["reconciled"] is True
+    assert closed["missing_bookings"] == 0 and closed["missing_parts"] == 0
+    # the next period is queued by a later tick only when it is due: not yet
+    assert str(billing.business) not in billing.target.sql(
+        "select business_id from private.billing_due_businesses(1000)"
+    )
+
+
+# --- the routes ------------------------------------------------------------------
 
 
 async def test_the_preview_route_equals_rate_on_the_same_inputs_and_writes_nothing(
@@ -737,7 +848,7 @@ async def test_the_statements_route_lists_closed_periods_newest_first_with_lines
     assert first["period"]["first_day"] == "2027-01-10"
 
 
-# --- the lookup (ADR-040 decision 4) ----------------------------------------------
+# --- the lookup (ADR-040 decision 4) ---------------------------------------------
 
 
 async def test_the_lookup_returns_business_ids_only_and_refuses_a_bad_bound(
@@ -818,3 +929,249 @@ async def test_only_the_api_login_may_execute_the_lookup(
         "'private.billing_due_businesses(int4)'::regprocedure))"
     )
     assert set(owners[0].split(",")) == {"postgres", principal.login}
+
+
+# --- the pending adjustments -----------------------------------------------------
+
+
+async def pending_percents(b: Billing) -> list[int]:
+    async with b.scope(b.business) as session:
+        return [
+            p.adjustment.basis_points or 0
+            for p in await pending_adjustments(session, b.business)
+        ]
+
+
+async def test_percents_over_one_hundred_are_refused_and_exactly_one_hundred_is_not(
+    billing: Billing,
+) -> None:
+    """T455 review R1: the sum of the pending percents is what `rate()` accepts, so a
+    pile above it never reaches a statement."""
+    await started(billing)
+    for bp in (6000, 4000):
+        async with billing.scope(billing.business) as session:
+            await add_adjustment(session, billing.business, reason="a", percent_bp=bp)
+    with pytest.raises(AdjustmentRefused) as refused:
+        async with billing.scope(billing.business) as session:
+            await add_adjustment(session, billing.business, reason="b", percent_bp=1)
+    assert refused.value.code == "percent_over_100"
+    assert await pending_percents(billing) == [6000, 4000]
+    # 100% is a valid statement: nothing to pay, the preview still rates
+    async with billing.scope(billing.business) as session:
+        assert (
+            await preview(session, billing.business, AFTER_0 - timedelta(days=1))
+        ) is not None
+    assert (await close(billing, AFTER_0)).outcome == "closed"
+    (zero,) = statements(billing)
+    assert zero[1] == "0"
+    # the close consumed them: the sum starts again
+    async with billing.scope(billing.business) as session:
+        await add_adjustment(session, billing.business, reason="c", percent_bp=7000)
+    assert await pending_percents(billing) == [7000]
+
+
+async def test_two_percents_added_at_once_cannot_both_pass_one_hundred(
+    billing: Billing,
+) -> None:
+    await started(billing)
+
+    async def add(reason: str) -> str:
+        try:
+            async with billing.scope(billing.business) as session:
+                await add_adjustment(
+                    session, billing.business, reason=reason, percent_bp=6000
+                )
+        except AdjustmentRefused as refused:
+            return refused.code
+        return "added"
+
+    results = sorted(await asyncio.gather(add("a"), add("b")))
+    assert results == ["added", "percent_over_100"]
+    assert await pending_percents(billing) == [6000]
+
+
+async def test_a_pending_credit_in_another_currency_fails_the_close_and_stays_pending(
+    billing: Billing,
+) -> None:
+    await started(billing)
+    billing.target.sql(
+        "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+        f"currency, reason, source) values ('{billing.business}', 'credit', 500, "
+        "'USD', 'planted', 'operator')"
+    )
+    assert (await close(billing, AFTER_0)).outcome == "failed"
+    assert statements(billing) == []
+    assert len(await pending_percents(billing)) == 1  # still pending, not consumed
+    failed = [p for a, p in billing.audit() if a == "billing_period.close_failed"]
+    assert [p["reason"] for p in failed] == ["not_rateable"]
+
+
+async def test_an_adjustment_added_during_a_close_is_listed_by_exactly_one_statement(
+    billing: Billing,
+) -> None:
+    await started(billing)
+
+    async def add() -> None:
+        async with billing.scope(billing.business) as session:
+            await add_adjustment(
+                session,
+                billing.business,
+                reason="late",
+                credit_minor=700,
+                currency="ILS",
+            )
+
+    await asyncio.gather(close(billing, AFTER_0), add())
+    await close(billing, AFTER_1)
+    listed = billing.target.sql(
+        "select count(*) from public.billing_adjustments a where a.business_id = "
+        f"'{billing.business}' and a.source = 'operator' and "
+        "(select count(*) from public.billing_statements s "
+        "where s.business_id = a.business_id and a.id = any(s.adjustment_ids)) = 1"
+    )
+    assert listed == ["1"]  # now or next, never twice and never lost
+
+
+# --- a failure of the close itself -----------------------------------------------
+
+
+async def test_any_error_of_the_close_is_one_event_and_an_hour_and_nothing_half_written(
+    billing: Billing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T455 review (security): a database error of the store (here a row the table
+    refuses) is rolled back to a savepoint, said once, and waited out like an unratable
+    period; the credit stays pending and no statement is left."""
+    await started(billing)
+    async with billing.scope(billing.business) as session:
+        await add_adjustment(
+            session,
+            billing.business,
+            reason="goodwill",
+            credit_minor=500,
+            currency="ILS",
+        )
+    real_store = statements_module._store
+
+    async def broken(session: AsyncSession, computed: Any) -> Any:
+        await real_store(session, computed)  # the statement is written, then...
+        await session.execute(
+            text("insert into public.billing_statements (business_id) values (null)")
+        )
+
+    monkeypatch.setattr(statements_module, "_store", broken)
+    assert (await close(billing, AFTER_0)).outcome == "failed"
+    assert statements(billing) == []  # the half statement was rolled back too
+    assert next_close(billing) == stamp(AFTER_0 + timedelta(hours=1))
+    failed = [p for a, p in billing.audit() if a == "billing_period.close_failed"]
+    assert failed == [{"period": 0, "reason": "error"}]
+    assert len(await pending_percents(billing)) == 1
+    # inside the hour nothing runs again; after it, with the fault gone, it closes
+    assert (await close(billing, AFTER_0 + timedelta(minutes=30))).outcome == "waiting"
+    monkeypatch.setattr(statements_module, "_store", real_store)
+    assert (await close(billing, AFTER_0 + timedelta(hours=1))).outcome == "closed"
+    assert len(statements(billing)) == 1
+
+
+# --- the trial's edges -----------------------------------------------------------
+
+
+async def test_a_row_one_second_before_the_trial_ends_is_the_trials_and_at_it_is_billed(
+    billing: Billing,
+) -> None:
+    await started(billing)
+    put_usage(billing, TURNS, 3, TRIAL_END - timedelta(seconds=1), "last-of-trial")
+    put_usage(billing, TURNS, 5, TRIAL_END, "first-paid")
+    await close(billing, AFTER_0)
+    (row,) = billing.target.sql(
+        "select usage::text || '|' || trial_usage::text from public.billing_statements "
+        f"where business_id = '{billing.business}'"
+    )
+    paid, trial = row.split("|")
+    assert json.loads(paid) == {TURNS: 5} and json.loads(trial) == {TURNS: 3}
+
+
+async def test_a_trial_that_does_not_end_at_a_local_midnight_cannot_be_rated(
+    billing: Billing, api: Api
+) -> None:
+    """The e2e's first fault: a trial ending at UTC midnight is 02:00 or 03:00 in the
+    salon. The close says so once an hour and the preview is the stable 409, not a
+    500 and not an empty card."""
+    await billing.start(today=billing.local_today() - timedelta(days=3))
+    billing.target.sql(
+        "update public.billing_subscriptions set trial_ends_at = "
+        "date_trunc('day', trial_ends_at at time zone 'UTC') at time zone 'UTC' "
+        f"where business_id = '{billing.business}'"
+    )
+    refused = await api.get("/preview")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "billing_not_rateable"
+
+
+# --- the period's shape at the close ---------------------------------------------
+
+
+@pytest.mark.parametrize("anchor", [date(2027, 1, 31), date(2027, 3, 1)])
+async def test_consecutive_statements_meet_exactly_at_a_month_end_and_across_the_clocks(
+    billing: Billing, anchor: date
+) -> None:
+    """Anchored on the 31st (February is 28 days) and on 1 March (the clocks go forward
+    on 26 March, so the period is 743 hours): each statement starts where the one before
+    ended, `next_close_at` is the end of the next period, and the periods are the
+    arithmetic's own."""
+    zone = ZoneInfo("Asia/Jerusalem")
+    await billing.start(today=anchor)
+    late = datetime(2028, 1, 1, tzinfo=UTC)
+    await close(billing, late)
+    first_end = period_number(anchor, Cycle.MONTHLY, 1, zone).end
+    assert next_close(billing) == stamp(first_end.astimezone(UTC))
+    await close(billing, late)
+    await close(billing, late)
+    rows = billing.target.sql(
+        "select period_number || '|' || to_char(period_start at time zone 'UTC', "
+        "'YYYY-MM-DD\"T\"HH24:MI') || '|' || to_char(period_end at time zone 'UTC', "
+        "'YYYY-MM-DD\"T\"HH24:MI') from public.billing_statements "
+        f"where business_id = '{billing.business}' order by period_number"
+    )
+    spans = [r.split("|") for r in rows]
+    assert [r[0] for r in spans] == ["0", "1", "2"]
+    for n, (_, start, end) in enumerate(spans):
+        want = period_number(anchor, Cycle.MONTHLY, n, zone)
+        assert (start, end) == (
+            stamp(want.start.astimezone(UTC)),
+            stamp(want.end.astimezone(UTC)),
+        )
+    assert (
+        spans[0][2] == spans[1][1] and spans[1][2] == spans[2][1]
+    )  # no gap, no overlap
+
+
+# --- the routes, once more -------------------------------------------------------
+
+
+async def test_an_administrator_reads_both_money_routes(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: Any,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    admin = Billing(throwaway, auth_users, engine, built[1].role, role="administrator")
+    await admin.start(today=ANCHOR)
+    await close(admin, AFTER_0)
+    reader = Api(admin, throwaway, auth_users[0])
+    try:
+        assert (await reader.get("/preview")).status_code == 200
+        body = (await reader.get("/statements")).json()
+        assert [x["period_number"] for x in body["statements"]] == [0]
+    finally:
+        await reader.client.aclose()
+
+
+async def test_the_statements_route_shows_the_24_newest_and_no_more(
+    billing: Billing, api: Api
+) -> None:
+    await started(billing)
+    late = END_1 + timedelta(days=365 * 3)
+    for _ in range(26):
+        await close(billing, late)
+    body = (await api.get("/statements")).json()["statements"]
+    assert [x["period_number"] for x in body] == list(range(25, 1, -1))

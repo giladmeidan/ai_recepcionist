@@ -199,7 +199,9 @@ export function calendarNeedsReconnect(businessId: string): void {
 
 // A business's trial on the placeholder plan (T452), as `make demo` leaves one: the API's writer is the job role and
 // no route starts one, so a spec that needs the screen's subscription part writes the same two rows as the stack's
-// owner. Only for a business a test made.
+// owner. The trial ends at the business's own midnight, as `start_trial` writes it: the period close and the preview
+// refuse a trial that ends at any other hour (T455), so the screen would show its "could not be calculated" card.
+// Only for a business a test made.
 export function startTrial(businessId: string): void {
   if (!UUID.test(businessId)) throw new Error("not a business id");
   runAdminSql(
@@ -207,7 +209,8 @@ export function startTrial(businessId: string): void {
        insert into public.billing_subscriptions
          (business_id, status, cycle, anchor_date, catalog_version, trial_ends_at)
        values ('${businessId}', 'trialing', 'monthly', current_date - 3, 1,
-               (current_date + 11)::timestamp at time zone 'UTC')
+               (current_date + 11)::timestamp at time zone
+                 (select time_zone from public.businesses where id = '${businessId}'))
        returning id)
      insert into public.billing_subscription_items
        (business_id, subscription_id, price_id, quantity, active_from)

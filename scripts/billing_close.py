@@ -94,7 +94,10 @@ class CloseError(Exception):
 def local_psql(sql: str, variables: Mapping[str, str]) -> list[str]:
     """`psql -U postgres` in the local database container, as `/newchat` does."""
     sim: Any = importlib.import_module("whatsapp_sim")
-    lines: list[str] = sim.local_psql(sql, variables)
+    try:
+        lines: list[str] = sim.local_psql(sql, variables)
+    except sim.SimError as problem:  # Docker down: its own words, with the hint
+        raise CloseError(str(problem)) from None
     return lines
 
 

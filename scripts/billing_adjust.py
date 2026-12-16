@@ -44,6 +44,7 @@ REFUSED_TEXT = {
     "bad_reason": "The reason must be 1 to 200 characters, with no control or "
     "invisible characters.",
     "currency_mismatch": "That currency is not the one of the salon's subscription.",
+    "percent_over_100": "The pending percents would add up to more than 100%.",
     "no_subscription": "The demo salon has no subscription yet. Run:  make demo-salon",
 }
 

@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.billing.catalog import load_catalog
 from aibos_api.modules.billing.rating import Adjustment
-from aibos_api.modules.billing.subscriptions import read_live
+from aibos_api.modules.billing.subscriptions import lock_live, read_live
 
 __all__ = [
     "CARRY_FORWARD_REASON",
@@ -135,9 +135,13 @@ async def add_adjustment(
     if (credit_minor is None) == (percent_bp is None):
         raise AdjustmentRefused("bad_kind", "give a credit or a percent, not both")
     reason = clean_reason(reason)
-    live = await read_live(session, business_id)
-    if live is None:
+    # The subscription's row is locked until this transaction ends, so two writes (and a
+    # close, which takes the same lock) are one after the other: the sum of the pending
+    # percents below is the sum this one is added to.
+    if await lock_live(session, business_id) is None:
         raise AdjustmentRefused("no_subscription", "the business has no subscription")
+    live = await read_live(session, business_id)
+    assert live is not None
     if credit_minor is not None:
         if (
             isinstance(credit_minor, bool)
@@ -167,6 +171,19 @@ async def add_adjustment(
         ):
             raise AdjustmentRefused(
                 "bad_amount", "a percent is 1 to 10000 basis points"
+            )
+        # `rate()` refuses percents that add up to more than 100%, so such a pile would
+        # stop the business's billing for good (nothing is ever reversed): refuse it
+        # here, where the operator can still see why.
+        already = sum(
+            pending.adjustment.basis_points or 0
+            for pending in await pending_adjustments(session, business_id)
+            if pending.adjustment.kind == "percent"
+        )
+        if already + percent_bp > 10_000:
+            raise AdjustmentRefused(
+                "percent_over_100",
+                "the pending percents would add up to more than 100%",
             )
         kind, amount, basis, currency = "percent", None, percent_bp, None
     adjustment_id = await _insert(

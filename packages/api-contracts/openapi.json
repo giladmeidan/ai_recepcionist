@@ -6130,6 +6130,18 @@
             "title": "Status",
             "type": "string"
           },
+          "trial_end_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial End Day"
+          },
           "trial_ends_at": {
             "anyOf": [
               {
@@ -6141,6 +6153,13 @@
               }
             ],
             "title": "Trial Ends At"
+          },
+          "trial_usage": {
+            "items": {
+              "$ref": "#/components/schemas/TrialUseLine"
+            },
+            "title": "Trial Usage",
+            "type": "array"
           },
           "usage": {
             "items": {
@@ -6159,7 +6178,9 @@
           "trial_ends_at",
           "period",
           "items",
-          "usage"
+          "usage",
+          "trial_end_day",
+          "trial_usage"
         ],
         "title": "SubscriptionView",
         "type": "object"
@@ -8561,6 +8582,16 @@
               }
             },
             "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`billing_not_rateable`: the subscription cannot be priced."
           },
           "422": {
             "content": {

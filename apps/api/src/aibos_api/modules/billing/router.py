@@ -25,6 +25,7 @@ price the catalog lost), `included` is null and the used numbers still show.
 import re
 import unicodedata
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal
 
@@ -32,7 +33,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 from sqlalchemy import text
 
-from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.billing.accounts import (
     ADDRESS_MAX,
@@ -47,15 +48,22 @@ from aibos_api.modules.billing.accounts import (
 )
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.periods import Period
-from aibos_api.modules.billing.rating import PinnedItem, RatingError, included_units
+from aibos_api.modules.billing.rating import RatingError
 from aibos_api.modules.billing.statements import (
     Computed,
     StatementLine,
     StatementRow,
     list_statements,
+    period_windows,
+    pinned_items,
     preview,
 )
-from aibos_api.modules.billing.subscriptions import Item, current_period, read_live
+from aibos_api.modules.billing.subscriptions import (
+    Subscription,
+    current_period,
+    items_overlapping,
+    read_live,
+)
 from aibos_api.modules.billing.usage import usage_totals
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserSessionDep
@@ -109,6 +117,15 @@ class UsageLine(_Model):
     included: int | None
 
 
+class TrialUseLine(_Model):
+    """Units a metric recorded during the trial (not billed unless the catalog gives the
+    trial a threshold)."""
+
+    metric: str
+    unit: str
+    used: int
+
+
 class SubscriptionView(_Model):
     id: uuid.UUID
     status: Literal["trialing", "active", "past_due", "suspended", "canceled"]
@@ -119,6 +136,8 @@ class SubscriptionView(_Model):
     period: PeriodView
     items: list[ItemView]
     usage: list[UsageLine]
+    trial_end_day: date | None
+    trial_usage: list[TrialUseLine]
 
 
 class BillingView(_Model):
@@ -141,15 +160,6 @@ class LineView(_Model):
     amount_minor: int
     currency: str
     reason: str | None
-
-
-class TrialUseLine(_Model):
-    """Units a metric recorded during the trial (not billed unless the catalog gives the
-    trial a threshold)."""
-
-    metric: str
-    unit: str
-    used: int
 
 
 class PreviewView(_Model):
@@ -300,6 +310,7 @@ async def get_billing(business_id: uuid.UUID, session: UserSessionDep) -> Billin
     if live is not None:
         sub, items = live
         period = await current_period(session, sub, await _now(session))
+        usage = await _usage(session, catalog, sub, period)
         subscription = SubscriptionView(
             id=sub.id,
             status=sub.status.value,
@@ -313,7 +324,9 @@ async def get_billing(business_id: uuid.UUID, session: UserSessionDep) -> Billin
                 start=period.start,
                 end=period.end,
             ),
-            usage=await _usage(session, business_id, catalog, period, items),
+            usage=usage.lines,
+            trial_end_day=usage.trial_end_day,
+            trial_usage=usage.trial_lines,
             items=[
                 ItemView(
                     id=i.id,
@@ -333,36 +346,63 @@ async def get_billing(business_id: uuid.UUID, session: UserSessionDep) -> Billin
     )
 
 
+@dataclass(frozen=True, slots=True)
+class UsageCard:
+    lines: list[UsageLine]
+    trial_end_day: date | None
+    trial_lines: list[TrialUseLine]
+
+
 async def _usage(
     session: UserSessionDep,
-    business_id: uuid.UUID,
     catalog: Catalog,
+    subscription: Subscription,
     period: Period,
-    items: list[Item],
-) -> list[UsageLine]:
-    """This period's usage against its allowance, a line for every catalog metric."""
-    used = await usage_totals(session, business_id, period.start, period.end)
-    included: dict[str, int] | None
+) -> UsageCard:
+    """This period's usage as the engine counts it (`period_windows`, the same call the
+    preview and the close make): the paid window against the allowance over the billed
+    days, and the trial's own units apart. A line for every catalog metric. When it
+    cannot be rated (a price the catalog lost, a trial that does not end at midnight)
+    the whole period's units show with no allowance."""
+    items = await items_overlapping(session, subscription, period)
     try:
-        included = included_units(
-            catalog,
-            period,
-            [
-                PinnedItem(i.price_id, i.quantity, i.active_from, i.active_to)
-                for i in items
-            ],
+        windows = await period_windows(
+            session, subscription, period, pinned_items(items), catalog
         )
     except RatingError:
-        included = None
-    return [
-        UsageLine(
-            metric=metric.code,
-            unit=metric.unit,
-            used=used.get(metric.code, 0),
-            included=None if included is None else included.get(metric.code, 0),
+        used = await usage_totals(
+            session, subscription.business_id, period.start, period.end
         )
-        for metric in catalog.metrics
-    ]
+        return UsageCard(
+            [
+                UsageLine(
+                    metric=m.code, unit=m.unit, used=used.get(m.code, 0), included=None
+                )
+                for m in catalog.metrics
+            ],
+            None,
+            [],
+        )
+    return UsageCard(
+        [
+            UsageLine(
+                metric=m.code,
+                unit=m.unit,
+                used=windows.usage.get(m.code, 0),
+                included=windows.included.get(m.code, 0),
+            )
+            for m in catalog.metrics
+        ],
+        windows.trial_end_day,
+        [
+            TrialUseLine(
+                metric=m.code, unit=m.unit, used=windows.trial_usage.get(m.code, 0)
+            )
+            for m in catalog.metrics
+        ]
+        if windows.trial_end_day is not None
+        else [],
+    )
 
 
 async def _now(session: UserSessionDep) -> datetime:
@@ -468,7 +508,17 @@ def _preview_view(computed: Computed, catalog: Catalog, as_of: datetime) -> Prev
     )
 
 
-@router.get(f"{_BUSINESS}/preview", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+@router.get(
+    f"{_BUSINESS}/preview",
+    responses={
+        **BUSINESS_RESPONSES,
+        **ROLE_RESPONSES,
+        409: {
+            "model": ErrorEnvelope,
+            "description": "`billing_not_rateable`: the subscription cannot be priced.",
+        },
+    },
+)
 async def get_billing_preview(
     business_id: uuid.UUID, session: UserSessionDep
 ) -> PreviewResponse:

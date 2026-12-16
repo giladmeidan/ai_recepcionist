@@ -90,18 +90,23 @@ async def test_a_failing_lookup_is_one_line_and_queues_nothing(
 
 async def test_the_loop_ticks_at_once_then_every_interval_past_a_failing_tick() -> None:
     calls = 0
+    enough = asyncio.Event()
 
     async def tick() -> None:
         nonlocal calls
         calls += 1
+        if calls >= 4:
+            enough.set()
         if calls == 2:
             raise RuntimeError("one bad tick")
 
-    task = asyncio.ensure_future(worker.tick_forever(tick, 0.01))
-    await asyncio.sleep(0.15)
+    task = asyncio.ensure_future(worker.tick_forever(tick, 0.001))
+    # Waits for the fourth tick (no sleeping for a time): the failing second did not end
+    # the loop. A loop that ended would leave this to time out.
+    await asyncio.wait_for(enough.wait(), 10)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
-    assert calls >= 4  # the first at once, the failing second did not end the loop
+    assert calls >= 4
 
 
 def test_the_close_job_has_a_lock_and_a_few_retries() -> None:
@@ -147,11 +152,20 @@ async def _ticks(
 ) -> tuple[int, _Engine]:
     ticks: list[int] = []
     engine = _Engine()
+    enough = asyncio.Event()
 
     async def count(*args: Any) -> None:
         ticks.append(1)
+        if len(ticks) >= 3:
+            enough.set()
 
-    monkeypatch.setattr(worker, "ProcrastinateJobQueue", _Queue)
+    class ServingQueue(_Queue):
+        async def run_worker(self, handlers: Any, scope: Any, **kwargs: Any) -> None:
+            if kwargs["wait"]:
+                # A serving worker runs until the third tick has happened (a stop).
+                await asyncio.wait_for(enough.wait(), 10)
+
+    monkeypatch.setattr(worker, "ProcrastinateJobQueue", ServingQueue)
     monkeypatch.setattr(worker, "open_business_scope", _scope)
     monkeypatch.setattr(db, "create_engine", lambda settings: engine)
     monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
@@ -168,7 +182,7 @@ async def _ticks(
         shutdown_timeout=1,
         handlers=worker.HANDLERS,
         sweep_interval=100,
-        billing_interval=0.02,
+        billing_interval=0.001,
     )
     return len(ticks), engine
 
@@ -188,13 +202,92 @@ async def test_the_loop_stops_when_told_and_never_cuts_a_tick_in_flight() -> Non
     started, finished = asyncio.Event(), asyncio.Event()
     stop = asyncio.Event()
 
+    release = asyncio.Event()
+
     async def tick() -> None:
         started.set()
-        await asyncio.sleep(0.05)
+        await release.wait()
         finished.set()
 
     task = asyncio.ensure_future(worker.tick_forever(tick, 60, stop))
     await started.wait()
     stop.set()
-    await asyncio.wait_for(task, 1)
+    release.set()
+    await asyncio.wait_for(task, 10)
     assert finished.is_set()
+
+
+async def test_a_stop_waits_for_the_tick_in_flight_so_the_last_line_is_worker_stopped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A signal ends `run_worker` while a tick's lookup is still running; it finishes
+    (and logs) BEFORE "worker stopped", and the engine is closed after it. Ordered by
+    events, no sleeps."""
+    in_flight, released = asyncio.Event(), asyncio.Event()
+    engine = _Engine()
+    order: list[str] = []
+
+    class StoppedQueue(_Queue):
+        async def run_worker(self, handlers: Any, scope: Any, **kwargs: Any) -> None:
+            await in_flight.wait()  # the tick has started its lookup
+            asyncio.get_running_loop().call_soon(
+                released.set
+            )  # and ends after the stop
+
+    async def slow_tick(*args: Any) -> None:
+        in_flight.set()
+        await released.wait()
+        worker.logger.warning("the billing lookup failed (ProgrammingError)")
+        order.append("tick finished")
+
+    async def dispose() -> None:
+        order.append("engine closed")
+
+    monkeypatch.setattr(engine, "dispose", dispose)
+    monkeypatch.setattr(worker, "ProcrastinateJobQueue", StoppedQueue)
+    monkeypatch.setattr(worker, "open_business_scope", _scope)
+    monkeypatch.setattr(db, "create_engine", lambda settings: engine)
+    monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
+    monkeypatch.setattr(worker, "billing_tick", slow_tick)
+    with caplog.at_level(logging.INFO):
+        await worker._run(
+            Settings(
+                database_url=SecretStr("postgresql://u:p@127.0.0.1:1/none"),
+                supabase_url="http://127.0.0.1:54321",
+            ),
+            worker.Options(drain=False),
+            schema="s",
+            queue_role="q",
+            job_role="j",
+            shutdown_timeout=1,
+            handlers=worker.HANDLERS,
+            sweep_interval=100,
+            billing_interval=60,
+        )
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[-1] == "worker stopped"
+    assert "the billing lookup failed (ProgrammingError)" in messages
+    assert order == ["tick finished", "engine closed"]
+
+
+async def test_a_tick_that_never_ends_is_cancelled_after_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stop waits for a tick in flight only up to `TICK_STOP_SECONDS`."""
+    monkeypatch.setattr(worker, "TICK_STOP_SECONDS", 0.001)
+    cancelled = asyncio.Event()
+    started = asyncio.Event()
+    stop = asyncio.Event()
+
+    async def tick() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()  # never ends
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    task = asyncio.ensure_future(worker.tick_forever(tick, 60, stop))
+    await started.wait()
+    await worker.stop_ticks(task, stop)
+    assert cancelled.is_set() and task.done()

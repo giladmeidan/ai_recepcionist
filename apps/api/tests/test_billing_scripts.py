@@ -95,3 +95,24 @@ def test_the_aging_script_has_no_interpolated_value() -> None:
     names = set(re.findall(r":'(\w+)'", closer.AGE_SQL))
     assert names == {"business", "zone", "months"}
     assert "{" not in closer.AGE_SQL and "%" not in closer.AGE_SQL
+
+
+def test_close_says_docker_is_down_in_plain_words_not_the_class_name(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The simulator's psql raises its own error class when Docker is down; the owner
+    reads its hint, not "Something unexpected went wrong (SimError)"."""
+    sim: Any = importlib.import_module("whatsapp_sim")
+
+    def down(sql: str, variables: Mapping[str, str], **kwargs: Any) -> list[str]:
+        raise sim.SimError("Could not reach the local database. Is Docker running?")
+
+    monkeypatch.setattr(sim, "local_psql", down)
+
+    async def reach(*args: Any, **kwargs: Any) -> None:
+        closer.local_psql("select 1", {})
+
+    monkeypatch.setattr(closer, "command", reach)
+    code = closer.main([], settings=LOCAL, docker_check=lambda: None)
+    out = capsys.readouterr().out
+    assert code == 1 and "Is Docker running?" in out and "SimError" not in out

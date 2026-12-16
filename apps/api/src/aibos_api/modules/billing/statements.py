@@ -21,10 +21,11 @@ nothing
    statement, its lines, the carry-forward credit (a new pending adjustment, the credit
    that did not fit under the net), `next_close_at` (the end of the next period) and ONE
    audit event, all in this transaction, so a failure leaves no half statement.
-4. A `RatingError` is not a crash: one `billing_period.close_failed` event,
-`next_close_at`
-   an hour later, the job succeeds (a retry storm cannot help a catalog that lost a
-   price).
+4. A failure of the compute or the store (a `RatingError`, or a database error of the
+   insert) is not a crash: it is rolled back to a savepoint, one
+   `billing_period.close_failed` event (`reason` `not_rateable` or `error`), and
+   `next_close_at` an hour later; the job succeeds (a retry storm cannot help a catalog
+   that lost a price, nor a bound the data broke).
 
 ONE PERIOD PER RUN (decision D4): a business many periods behind is closed one period
 per tick, oldest first.
@@ -42,8 +43,10 @@ and a warning log. It never writes usage: a miss is for a person to look at.
 
 KNOWN RESIDUAL (ADR-040): a usage row whose transaction began before `period.end` but
 committed after the close read the ledger is not in the statement (its `recorded_at` is
-the transaction's start, which is before the end). The reconciliation counts such a row
-as missing when it is a booking or a part; a settle margin is a later decision.
+the transaction's start, which is before the end). It is never billed and never flagged:
+once committed it is "found" by the reconciliation (which looks at any time) and its
+`recorded_at` keeps it out of the next period's window too. A turn is not reconciled at
+all. A settle margin (close a while after the end) is a later decision (BEFORE_PILOT).
 """
 
 from __future__ import annotations
@@ -77,6 +80,7 @@ from aibos_api.modules.billing.rating import (
     rate,
 )
 from aibos_api.modules.billing.subscriptions import (
+    Item,
     Subscription,
     current_period,
     items_overlapping,
@@ -101,10 +105,13 @@ __all__ = [
     "PeriodSources",
     "StatementLine",
     "StatementRow",
+    "Windows",
     "close_period",
     "close_period_now",
     "due_businesses",
     "list_statements",
+    "period_windows",
+    "pinned_items",
     "preview",
 ]
 
@@ -147,19 +154,30 @@ class Computed:
     included: dict[str, int]  # the allowance per metric over the billed days
 
 
-async def _computed(
+@dataclass(frozen=True, slots=True)
+class Windows:
+    """The usage of one period split as it is billed: `usage` in the paid window, the
+    trial's apart (period 0 only), and the allowance over the billed days."""
+
+    usage: dict[str, int]
+    trial_usage: dict[str, int]
+    trial_end_day: date | None
+    trial: Trial | None
+    included: dict[str, int]
+
+
+async def period_windows(
     session: AsyncSession,
     subscription: Subscription,
     period: Period,
-    adjustments: Sequence[Pending],
+    pinned: Sequence[PinnedItem],
     catalog: Catalog,
-) -> Computed:
-    """Rate `period`. Raises `RatingError` for what cannot be rated."""
+) -> Windows:
+    """What the engine counts for `period`: the preview, the close AND the usage card
+    all read it, so the screen cannot say one thing and the bill another. Raises
+    `RatingError` for what cannot be rated (a trial that does not end at a local
+    midnight, a price the catalog lost)."""
     business_id = subscription.business_id
-    items = await items_overlapping(session, subscription, period)
-    pinned = [
-        PinnedItem(i.price_id, i.quantity, i.active_from, i.active_to) for i in items
-    ]
     trial: Trial | None = None
     trial_usage: dict[str, int] = {}
     trial_end_day: date | None = None
@@ -176,8 +194,38 @@ async def _computed(
     usage = await usage_totals(
         session, business_id, paid_from, max(paid_from, period.end)
     )
+    return Windows(
+        usage,
+        trial_usage,
+        trial_end_day,
+        trial,
+        included_units(catalog, period, pinned, trial_end_day),
+    )
+
+
+def pinned_items(items: Sequence[Item]) -> list[PinnedItem]:
+    return [
+        PinnedItem(i.price_id, i.quantity, i.active_from, i.active_to) for i in items
+    ]
+
+
+async def _computed(
+    session: AsyncSession,
+    subscription: Subscription,
+    period: Period,
+    adjustments: Sequence[Pending],
+    catalog: Catalog,
+) -> Computed:
+    """Rate `period`. Raises `RatingError` for what cannot be rated."""
+    pinned = pinned_items(await items_overlapping(session, subscription, period))
+    windows = await period_windows(session, subscription, period, pinned, catalog)
     draft = rate(
-        catalog, period, pinned, usage, [p.adjustment for p in adjustments], trial
+        catalog,
+        period,
+        pinned,
+        windows.usage,
+        [p.adjustment for p in adjustments],
+        windows.trial,
     )
     for pending in adjustments:
         if pending.currency is not None and pending.currency != draft.net.currency:
@@ -186,12 +234,12 @@ async def _computed(
         subscription,
         period,
         catalog.version,
-        usage,
-        trial_usage,
-        trial_end_day,
+        windows.usage,
+        windows.trial_usage,
+        windows.trial_end_day,
         tuple(adjustments),
         draft,
-        included_units(catalog, period, pinned, trial_end_day),
+        windows.included,
     )
 
 
@@ -385,12 +433,18 @@ async def close_period(
         return CloseResult("not_ended", period_number=number)
     pending = await pending_adjustments(session, business_id)
     try:
-        computed = await _computed(
-            session, subscription, period, pending, load_catalog()
-        )
-    except RatingError as error:
+        # A savepoint around everything that can fail: a database error of the store (a
+        # line over a bound, a document too large) rolls back to here and the
+        # transaction stays usable to say so and to wait.
+        async with session.begin_nested():
+            computed = await _computed(
+                session, subscription, period, pending, load_catalog()
+            )
+            statement_id, _ = await _store(session, computed)
+    except Exception as error:  # noqa: BLE001 - any failure is the same one-hour wait
+        reason = "not_rateable" if isinstance(error, RatingError) else "error"
         _log.warning(
-            "a billing period could not be rated",
+            "a billing period could not be closed",
             extra={
                 "fields": {
                     "business_id": str(business_id),
@@ -405,11 +459,10 @@ async def close_period(
             action=AuditAction.BILLING_PERIOD_CLOSE_FAILED,
             target_type=AuditTarget.BILLING_SUBSCRIPTION,
             target_id=subscription.id,
-            payload={"period": number, "reason": "not_rateable"},
+            payload={"period": number, "reason": reason},
         )
         await set_next_close(session, subscription, now + RETRY_AFTER)
         return CloseResult("failed", period_number=number)
-    statement_id, _ = await _store(session, computed)
     await set_next_close(
         session,
         subscription,

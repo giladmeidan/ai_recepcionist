@@ -201,10 +201,6 @@ async def test_billing_close_refuses_a_day_after_the_28th_and_a_non_local_docker
         "docker_check": lambda: None,
         "run_sql": psql_with(throwaway.database),
     }
-    throwaway.sql(
-        "update public.billing_subscriptions set anchor_date = anchor_date + 20"
-    )
-    anchor = throwaway.sql("select anchor_date from public.billing_subscriptions")
     throwaway.sql("update public.billing_subscriptions set anchor_date = '2026-11-30'")
     code, out = await run_script(
         closer, [], throwaway, auth_users, monkeypatch, capsys, **seams
@@ -213,7 +209,8 @@ async def test_billing_close_refuses_a_day_after_the_28th_and_a_non_local_docker
     assert throwaway.sql("select anchor_date from public.billing_subscriptions") == [
         "2026-11-30"
     ]
-    assert anchor != ["2026-11-30"]
+    # nothing was aged: no statement, and the trial still has its end
+    assert statements(throwaway) == []
     # a Docker that is not this computer's: refused before anything is read or moved
     throwaway.sql("update public.billing_subscriptions set anchor_date = '2026-11-10'")
     seams["docker_check"] = lambda: "DOCKER_HOST names a Docker that is not local."
@@ -266,4 +263,25 @@ async def test_billing_adjust_adds_a_pending_credit_with_one_audit_event(
         capsys,
     )
     assert code == 1 and "currency" in out and "Nothing was written" in out
+    assert throwaway.sql("select count(*) from public.billing_adjustments") == ["1"]
+
+
+async def test_billing_adjust_refuses_percents_that_pass_one_hundred_and_writes_nothing(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    for bp, expected in (("6000", 0), ("5000", 1)):
+        code, out = await run_script(
+            adjust,
+            ["--percent-bp", bp, "--reason", "offer"],
+            throwaway,
+            auth_users,
+            monkeypatch,
+            capsys,
+        )
+        assert code == expected, out
+    assert "more than 100%" in out and "Nothing was written" in out
     assert throwaway.sql("select count(*) from public.billing_adjustments") == ["1"]

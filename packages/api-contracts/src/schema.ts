@@ -3788,8 +3788,12 @@ export interface components {
              * @enum {string}
              */
             status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
+            /** Trial End Day */
+            trial_end_day: string | null;
             /** Trial Ends At */
             trial_ends_at: string | null;
+            /** Trial Usage */
+            trial_usage: components["schemas"]["TrialUseLine"][];
             /** Usage */
             usage: components["schemas"]["UsageLine"][];
         };
@@ -4800,6 +4804,15 @@ export interface operations {
             };
             /** @description Not there, or not the caller's (the same answer). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `billing_not_rateable`: the subscription cannot be priced. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

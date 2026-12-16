@@ -164,6 +164,18 @@ async def sweep_forever(queue: ProcrastinateJobQueue, interval: float) -> None:
 TICK_STOP_SECONDS = 5.0
 
 
+async def stop_ticks(biller: asyncio.Future[None], stop: asyncio.Event) -> None:
+    """Stop the billing loop and wait for it: a tick in flight finishes (a lookup and a
+    few enqueues, well under the bound), one that does not is cancelled. Safe to call
+    twice."""
+    stop.set()
+    try:
+        await asyncio.wait_for(asyncio.shield(biller), TICK_STOP_SECONDS)
+    except Exception:  # noqa: BLE001 - a timeout, or a tick that raised
+        biller.cancel()
+        await asyncio.gather(biller, return_exceptions=True)
+
+
 async def billing_tick(
     session_factory: db.SessionFactory,
     queue: ProcrastinateJobQueue,
@@ -462,19 +474,16 @@ async def _run(
                     "worker started", extra={"fields": started}
                 ),
             )
+            # The tick ends BEFORE the last line: a lookup still in flight would log
+            # after it (and its connection is closed only below).
+            if biller is not None:
+                await stop_ticks(biller, stop_ticking)
             logger.info("worker stopped")
         finally:
             if sweeper is not None:
                 sweeper.cancel()
                 await asyncio.gather(sweeper, return_exceptions=True)
             if biller is not None:
-                # Let a tick in flight finish (a lookup and a few enqueues, well under
-                # the bound); cancel only one that does not.
-                stop_ticking.set()
-                try:
-                    await asyncio.wait_for(asyncio.shield(biller), TICK_STOP_SECONDS)
-                except Exception:  # noqa: BLE001 - a timeout or a tick that raised
-                    biller.cancel()
-                    await asyncio.gather(biller, return_exceptions=True)
+                await stop_ticks(biller, stop_ticking)
             await lookup_engine.dispose()
             await queue.close()
