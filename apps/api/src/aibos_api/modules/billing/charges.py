@@ -316,12 +316,14 @@ def assess(
         return Assessment(PayState.READY, "attempt", attempt=last.attempt + 1)
     if last.reason in REFUSED_REASONS:
         return Assessment(PayState.REFUSED, "none", charge=last)
-    if sum(1 for c in rows if c.payment_failure) >= MAX_FAILURES:
+    # A card saved after the failure is tried at once, even when the retries are used
+    # up: the customer has done what the reminders asked.
+    replaced = (
+        active_method_id is not None and last.payment_method_id != active_method_id
+    )
+    if sum(1 for c in rows if c.payment_failure) >= MAX_FAILURES and not replaced:
         return Assessment(PayState.EXHAUSTED, "none", charge=last)
-    due = last.retry_at
-    # A card saved after the failure is tried at once.
-    if active_method_id is not None and last.payment_method_id != active_method_id:
-        due = now
+    due = now if replaced else last.retry_at
     if due is None or due <= now:
         return Assessment(
             PayState.RETRYING, "attempt", charge=last, attempt=last.attempt + 1
@@ -417,7 +419,7 @@ _UNPAID = (
     "and not exists (select 1 from public.billing_charges c "
     "where c.business_id = s.business_id and c.statement_id = s.id "
     "and c.status = 'succeeded') "
-    "group by s.id order by s.period_number"
+    "group by s.business_id, s.id order by s.period_number"
 )
 
 
