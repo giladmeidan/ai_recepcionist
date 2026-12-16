@@ -1226,6 +1226,56 @@ T455_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the card and the charges (table-wide SELECT), writes the card and the charges
+# through named columns, and moves the subscription's `next_collect_at`.
+T457_SELECT = ("billing_accounts", "billing_charges", "billing_payment_methods")
+T457_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_payment_methods", "INSERT"): [
+        "business_id",
+        "ciphertext",
+        "expiry_month",
+        "expiry_year",
+        "id",
+        "key_id",
+        "last_four",
+        "nonce",
+        "provider",
+    ],
+    ("billing_payment_methods", "UPDATE"): ["replaced_at", "status"],
+    ("billing_charges", "INSERT"): [
+        "amount_minor",
+        "attempt",
+        "business_id",
+        "currency",
+        "idempotency_key",
+        "payment_method_id",
+        "reason",
+        "retry_at",
+        "statement_id",
+        "status",
+    ],
+    ("billing_charges", "UPDATE"): [
+        "allocation_number",
+        "document_number",
+        "lookups",
+        "next_lookup_at",
+        "provider_reference",
+        "reason",
+        "retry_at",
+        "settled_at",
+        "status",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["next_collect_at"],
+}
+
+
+def t457_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_charges') is not null"
+    ) == ["t"]
+
+
 def t455_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('public.billing_statements') is not null"
@@ -1290,6 +1340,10 @@ def expected_job_acl(database: str) -> list[str]:
     close_relations = (
         [f"relation public.{table} SELECT" for table in T455_SELECT] if close else []
     )
+    payments = T457_COLUMNS if t457_applied(database) else {}
+    payment_relations = (
+        [f"relation public.{table} SELECT" for table in T457_SELECT] if payments else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1304,6 +1358,7 @@ def expected_job_acl(database: str) -> list[str]:
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + billing_relations
         + close_relations
+        + payment_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1317,6 +1372,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *billing.items(),
                 *usage.items(),
                 *close.items(),
+                *payments.items(),
             ]
             for column in columns
         ]
@@ -1458,6 +1514,7 @@ T206_SUFFIXES = (
     "_billing_job_policy.sql",  # T452's: the job role's subscription writes
     "_usage_events_job_policy.sql",  # T453's: the job role's usage insert
     "_billing_statements_job_policy.sql",  # T455's: the close's reads and writes
+    "_billing_payments_job_policy.sql",  # T457's: the collection's reads and writes
 )
 
 

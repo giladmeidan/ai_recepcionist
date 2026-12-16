@@ -38,6 +38,7 @@ from typing import Any
 from uuid import UUID
 
 from aibos_api.core import db
+from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
 from aibos_api.core.jobs.port import Binding, BusinessScope, JobDefinition, JobError
@@ -52,6 +53,8 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.billing.charges import collect_due_businesses
+from aibos_api.modules.billing.demo_payments import DemoPayments
 from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
 from pydantic import ValidationError
@@ -59,10 +62,16 @@ from pydantic import ValidationError
 from aibos_workers.billing import (
     BILLING_CLOSE,
     BILLING_CLOSE_LOCK,
+    BILLING_COLLECT,
+    BILLING_COLLECT_LOCK,
     ClosePayload,
+    CollectPayload,
     TickResult,
+    configure_payments,
     enqueue_due,
     handle_billing_close,
+    handle_billing_collect,
+    payments_configured,
 )
 from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
@@ -101,6 +110,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(WHATSAPP_TURN, handle_whatsapp_turn),
     Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
     Binding(BILLING_CLOSE, handle_billing_close),
+    Binding(BILLING_COLLECT, handle_billing_collect),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -202,6 +212,47 @@ async def billing_tick(
         return job is not None
 
     return await enqueue_due(due, enqueue_one)
+
+
+async def collect_tick(
+    session_factory: db.SessionFactory,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+) -> TickResult:
+    """One tick of the billing collection (T457, ADR-041): the close's shape, with
+    `private.billing_collect_due` for the lookup and the queueing lock
+    `billing-collect`."""
+
+    async def due() -> Sequence[UUID]:
+        async with db.session_scope(session_factory) as session:
+            return await collect_due_businesses(session)
+
+    async def enqueue_one(business_id: UUID) -> bool:
+        async with scope(business_id) as session:
+            job = await queue.enqueue_once(
+                session,
+                BILLING_COLLECT,
+                business_id=business_id,
+                payload=CollectPayload(),
+                queueing_lock=BILLING_COLLECT_LOCK,
+            )
+        return job is not None
+
+    return await enqueue_due(due, enqueue_one)
+
+
+async def billing_ticks(
+    session_factory: db.SessionFactory,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+    *,
+    collect: bool,
+) -> None:
+    """The close's tick, then (with a payment gateway configured) the collection's. A
+    tick never raises, so the second runs even when the first found nothing."""
+    await billing_tick(session_factory, queue, scope)
+    if collect:
+        await collect_tick(session_factory, queue, scope)
 
 
 async def tick_forever(
@@ -321,6 +372,12 @@ def run_process(
         # stack only); Meta's is T318.
         configure(settings, messaging=simulator_messaging(settings))
         configure_simulation(settings)  # T306: the day's cap of a run's cost
+        # T457: the payment gateway. Only the local demo's exists before a real adapter
+        # (a later task); with none, nothing is charged and the collection tick is off.
+        configure_payments(
+            DemoPayments() if settings.payments_demo else None,
+            CredentialKeyring.from_setting(settings.connection_credentials_key),
+        )
         asyncio.run(
             _serve(
                 settings,
@@ -448,7 +505,15 @@ async def _run(
                     factory = db.create_session_factory(lookup_engine)
                     biller = asyncio.ensure_future(
                         tick_forever(
-                            lambda: billing_tick(factory, queue, scope),
+                            lambda: billing_ticks(
+                                factory,
+                                queue,
+                                scope,
+                                collect=payments_configured()
+                                and any(
+                                    b.definition == BILLING_COLLECT for b in handlers
+                                ),
+                            ),
                             settings.billing_tick_seconds
                             if billing_interval is None
                             else billing_interval,

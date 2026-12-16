@@ -13,7 +13,7 @@ from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import CHANNEL_JOBS
 from aibos_api.modules.llm import LLMSettings, _claude
-from aibos_workers.billing import BILLING_CLOSE
+from aibos_workers.billing import BILLING_CLOSE, BILLING_COLLECT
 from aibos_workers.sample import PING
 from aibos_workers.worker import HANDLERS
 from pydantic import SecretStr
@@ -32,7 +32,11 @@ def test_the_api_queue_knows_what_the_worker_handles_but_the_jobs_only_it_queues
         _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
     )
     queue = create_app().state.job_queue
-    handled = {b.definition.name for b in HANDLERS} - {PING.name, BILLING_CLOSE.name}
+    handled = {b.definition.name for b in HANDLERS} - {
+        PING.name,
+        BILLING_CLOSE.name,
+        BILLING_COLLECT.name,
+    }
     # T315 step 3: the webhook queues `channels.whatsapp_turn`; the worker binds its
     # handler in step 4, which deletes this line and the import.
     handled |= {job.name for job in CHANNEL_JOBS}

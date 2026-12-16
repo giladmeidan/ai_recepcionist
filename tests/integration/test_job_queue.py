@@ -894,10 +894,11 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     assert scope.events == ["enter", "exit"]
     # T206 binds `sources.extract` beside the sample, T207 `sources.read_website`,
     # T315 `channels.whatsapp_turn`, T306 `simulation.scenario`, T455
-    # `billing.close_period`.
+    # `billing.close_period`, T457 `billing.collect`.
     assert {b.definition.name for b in HANDLERS} == {
         PING.name,
         "billing.close_period",
+        "billing.collect",
         "sources.extract",
         "sources.read_website",
         "channels.whatsapp_turn",

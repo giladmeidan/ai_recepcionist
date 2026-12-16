@@ -351,6 +351,15 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                 "public.billing_statement_lines",
                 {"select": ("r", ADMIN_MEMBERSHIP, None)},
             ),
+            # T457 (ADR-041): the card on file and the charges, the same.
+            (
+                "public.billing_payment_methods",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_charges",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
             (
@@ -415,6 +424,9 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.billing_adjustments": frozenset({"billing_adjustments_select"}),
     "public.billing_statements": frozenset({"billing_statements_select"}),
     "public.billing_statement_lines": frozenset({"billing_statement_lines_select"}),
+    # T457: the same.
+    "public.billing_payment_methods": frozenset({"billing_payment_methods_select"}),
+    "public.billing_charges": frozenset({"billing_charges_select"}),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
 CHANGING_POLICY_COMMANDS = ("w", "d", "*")
@@ -501,6 +513,9 @@ PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer, numeric)"
 # login) only. Expected where `job["statements"]` (the migration is applied); allowed
 # nowhere else.
 DUE_SIG = "private.billing_due_businesses(integer)"
+# T457 (ADR-041): the collection's lookup, the same shape. Expected where
+# `job["payments"]`.
+COLLECT_SIG = "private.billing_collect_due(integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -589,6 +604,16 @@ JOB_GRANTS_T455: dict[str, tuple[str, ...]] = {
     "public.billing_statements": ("SELECT",),
     "public.billing_statement_lines": ("SELECT",),
 }
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the
+# card and the charges and writes the card and the charges (named columns, in
+# `JOB_COLUMN_GRANTS`); `next_collect_at` is a column grant too. Required only where
+# `job["payments"]`.
+JOB_GRANTS_T457: dict[str, tuple[str, ...]] = {
+    "public.billing_accounts": ("SELECT",),
+    "public.billing_payment_methods": ("SELECT",),
+    "public.billing_charges": ("SELECT",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -596,6 +621,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T306,
     JOB_GRANTS_T452,
     JOB_GRANTS_T455,
+    JOB_GRANTS_T457,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -687,7 +713,13 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "status",
             "trial_ends_at",
         ),
-        "UPDATE": ("canceled_at", "next_close_at", "status", "updated_at"),
+        "UPDATE": (
+            "canceled_at",
+            "next_close_at",
+            "next_collect_at",
+            "status",
+            "updated_at",
+        ),
     },
     "public.billing_subscription_items": {
         "INSERT": (
@@ -758,6 +790,48 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "statement_id",
         ),
     },
+    # T457: the card (sealed token; a replaced card is marked, never revived) and the
+    # charges (a row is written `pending` or `failed`; a pending or unknown one is
+    # settled).
+    "public.billing_payment_methods": {
+        "INSERT": (
+            "business_id",
+            "ciphertext",
+            "expiry_month",
+            "expiry_year",
+            "id",
+            "key_id",
+            "last_four",
+            "nonce",
+            "provider",
+        ),
+        "UPDATE": ("replaced_at", "status"),
+    },
+    "public.billing_charges": {
+        "INSERT": (
+            "amount_minor",
+            "attempt",
+            "business_id",
+            "currency",
+            "idempotency_key",
+            "payment_method_id",
+            "reason",
+            "retry_at",
+            "statement_id",
+            "status",
+        ),
+        "UPDATE": (
+            "allocation_number",
+            "document_number",
+            "lookups",
+            "next_lookup_at",
+            "provider_reference",
+            "reason",
+            "retry_at",
+            "settled_at",
+            "status",
+        ),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -791,10 +865,23 @@ T455_COLUMN_KEYS = frozenset(
         ("public.billing_statement_lines", "INSERT"),
     }
 )
+# The same for T457's (required only where `job["payments"]`).
+T457_COLUMN_KEYS = frozenset(
+    {
+        ("public.billing_payment_methods", "INSERT"),
+        ("public.billing_payment_methods", "UPDATE"),
+        ("public.billing_charges", "INSERT"),
+        ("public.billing_charges", "UPDATE"),
+    }
+)
 # What T455's migration added to a list above: required only where `job["statements"]`,
 # allowed on every database.
 T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
     ("public.billing_subscriptions", "UPDATE"): ("next_close_at",),
+}
+# What T457's migration added to a list above: required only where `job["payments"]`.
+T457_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.billing_subscriptions", "UPDATE"): ("next_collect_at",),
 }
 # What T207's migration added to the list above: required only on a database that has
 # `knowledge_sources.address` (`job["websites"]`), allowed on every one.
@@ -858,6 +945,30 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("public.billing_subscriptions", "billing_subscriptions_update_job"): (
         "w",
         f"({_JOB} AND (status <> 'canceled'::text))",
+        _JOB,
+    ),
+    # T457 (ADR-041): a card is added `active` and only an active one is replaced (never
+    # revived); a charge is written `pending` or `failed` and only a `pending` or
+    # `unknown`
+    # one is settled: a settled charge is final in the database.
+    ("public.billing_payment_methods", "billing_payment_methods_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = 'active'::text))",
+    ),
+    ("public.billing_payment_methods", "billing_payment_methods_update_job"): (
+        "w",
+        f"({_JOB} AND (status = 'active'::text))",
+        f"({_JOB} AND (status = 'replaced'::text))",
+    ),
+    ("public.billing_charges", "billing_charges_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'failed'::text])))",
+    ),
+    ("public.billing_charges", "billing_charges_update_job"): (
+        "w",
+        f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'unknown'::text])))",
         _JOB,
     ),
 }
@@ -941,6 +1052,7 @@ select jsonb_build_object(
     'simulation', to_regclass('public.simulation_runs') is not null,
     'billing', to_regclass('public.billing_subscriptions') is not null,
     'statements', to_regclass('public.billing_statements') is not null,
+    'payments', to_regclass('public.billing_charges') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1154,6 +1266,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "simulation": False,
         "billing": False,
         "statements": False,
+        "payments": False,
     }
 
 
@@ -1164,6 +1277,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
         wanted[PLATFORM_SPEND_SIG] = "aibos_api"
     if job.get("statements"):
         wanted[DUE_SIG] = "aibos_api"
+    if job.get("payments"):
+        wanted[COLLECT_SIG] = "aibos_api"
     return wanted
 
 
@@ -1367,6 +1482,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T303_COLUMN_KEYS
                 | T452_COLUMN_KEYS
                 | T455_COLUMN_KEYS
+                | T457_COLUMN_KEYS
             ):
                 continue
             later = (
@@ -1385,6 +1501,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("integrations", T303_COLUMN_KEYS),
         ("billing", T452_COLUMN_KEYS),
         ("statements", T455_COLUMN_KEYS),
+        ("payments", T457_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -1397,6 +1514,10 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 ()
                 if job.get("statements")
                 else T455_JOB_COLUMNS.get((name, privilege), ())
+            ) + (
+                ()
+                if job.get("payments")
+                else T457_JOB_COLUMNS.get((name, privilege), ())
             )
             missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
@@ -1527,6 +1648,7 @@ def tenant_findings(
                 | set(JOB_GRANTS_T306.get(name, ()) if job.get("simulation") else ())
                 | set(JOB_GRANTS_T452.get(name, ()) if job.get("billing") else ())
                 | set(JOB_GRANTS_T455.get(name, ()) if job.get("statements") else ())
+                | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
             )
             if privilege not in held
         ]
@@ -2057,6 +2179,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(PLATFORM_SPEND_SIG)
     if facts["job"].get("statements"):
         expected.add(DUE_SIG)
+    if facts["job"].get("payments"):
+        expected.add(COLLECT_SIG)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 

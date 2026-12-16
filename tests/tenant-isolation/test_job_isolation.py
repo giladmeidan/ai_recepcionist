@@ -116,6 +116,20 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.billing_adjustments": {"SELECT", "INSERT"},
     "public.billing_statements": {"SELECT", "INSERT"},
     "public.billing_statement_lines": {"SELECT", "INSERT"},
+    # T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+    # details
+    # (nothing else of them), keeps the card (sealed token) and the charges, and
+    # settles a
+    # charge once.
+    "public.billing_accounts": {"SELECT"},
+    "public.billing_payment_methods": {"SELECT", "INSERT", "UPDATE"},
+    "public.billing_charges": {"SELECT", "INSERT", "UPDATE"},
+}
+# What T457's migration added, by table.
+T457_ADDS: dict[str, set[str]] = {
+    "public.billing_accounts": {"SELECT"},
+    "public.billing_payment_methods": {"SELECT", "INSERT", "UPDATE"},
+    "public.billing_charges": {"SELECT", "INSERT", "UPDATE"},
 }
 # What T455's migration added, by table: a database without it holds JOB_HOLDS minus
 # these.
@@ -176,6 +190,9 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.billing_adjustments": {"INSERT"},
     "public.billing_statements": {"INSERT"},
     "public.billing_statement_lines": {"INSERT"},
+    # T457: `test_the_job_roles_payment_writes_stay_inside_its_business`.
+    "public.billing_payment_methods": {"INSERT", "UPDATE"},
+    "public.billing_charges": {"INSERT", "UPDATE"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -471,6 +488,14 @@ def statements_applied(target: Target) -> bool:
     ) == ["t"]
 
 
+def payments_applied(target: Target) -> bool:
+    """T457's tables and grants are on this database (not yet on `real` before the merge
+    window)."""
+    return target.sql("select to_regclass('public.billing_charges') is not null") == [
+        "t"
+    ]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -486,6 +511,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
         expected = expected - T306_ADDS.get(entry.table, set())
     if not statements_applied(target):
         expected = expected - T455_ADDS.get(entry.table, set())
+    if not payments_applied(target):
+        expected = expected - T457_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -1567,8 +1594,14 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         for table in BILLING_TABLES:
             assert job(f"select business_id from {table}") == ([(a,)], None), table
             assert job(f"delete from {table}") == ([], "42501"), table
-        assert job("select business_id from public.billing_accounts")[1] == "42501"
+        # T457 lets the collection READ the buyer's details (the tax document); it still
+        # writes none of them.
+        assert job("select business_id from public.billing_accounts") == (
+            [(a,)] if payments_applied(target) else [],
+            None if payments_applied(target) else "42501",
+        )
         assert job("update public.billing_accounts set legal_name = 'x'")[1] == "42501"
+        assert job("delete from public.billing_accounts")[1] == "42501"
         # The granted branch: A's own status moves; B's row is not seen; the columns
         # that bound the price and the schedule never move.
         move = (
@@ -1588,6 +1621,11 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         )
         assert job(close_at, business=a) == ([(a,)], None)
         assert job(close_at, business=b) == ([], None)
+        # T457: `next_collect_at`, the same.
+        if payments_applied(target):
+            collect_at = close_at.replace("next_close_at", "next_collect_at")
+            assert job(collect_at, business=a) == ([(a,)], None)
+            assert job(collect_at, business=b) == ([], None)
         for column, value in (
             ("cycle", "'yearly'"),
             ("anchor_date", "'2028-01-01'"),
@@ -1918,4 +1956,198 @@ def test_the_job_roles_statement_writes_stay_inside_its_business(
             "order by 1"
         )
         for table in STATEMENT_TABLES
+    ] == before
+
+
+# --- T457: the job role, the card on file and the charges (the go of 2026-12-16)
+# ---------
+
+PAYMENT_TABLES = ("public.billing_payment_methods", "public.billing_charges")
+SEED_PAYMENTS = (
+    "insert into public.billing_payment_methods (id, business_id, provider, key_id, "
+    "nonce, ciphertext, last_four, expiry_month, expiry_year) values ('{b}', '{b}', "
+    "'fake', 'k1', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '4242', 12, 2030); "
+    # attempt 1 is settled (declined): final. Attempt 2 is pending: it can be settled.
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, payment_method_id, amount_minor, currency, status, reason, "
+    "settled_at) values ('{b}', '{b}', 1, '{b}:1', '{b}', 11800, 'ILS', 'failed', "
+    "'declined', now()); "
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, payment_method_id, amount_minor, currency, status) values "
+    "('{b}', '{b}', 2, '{b}:2', '{b}', 11800, 'ILS', 'pending')"
+)
+NEW_METHOD = (
+    "insert into public.billing_payment_methods (business_id, provider, key_id, nonce, "
+    "ciphertext, last_four, expiry_month, expiry_year) values (%(business)s, 'fake', "
+    "'k2', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '1111', 1, 2031)"
+)
+NEW_CHARGE = (
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, amount_minor, currency) values (%(business)s, %(business)s, 3, "
+    "concat(cast(%(business)s as text), chr(58), '3'), 11800, 'ILS')"
+)
+
+
+def test_the_job_roles_payment_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A reads A's card and charges, keeps A's card (one active, a replaced
+    one
+    never revived) and A's charges (written `pending` or `failed`, a `pending` or
+    `unknown`
+    one settled, a settled one never changed), through named columns, and nothing more:
+    B's rows are not seen, a row naming B is refused by `with check`, the key of a
+    charge
+    can only be the statement and the attempt, nothing is deleted."""
+    if not payments_applied(target):
+        pytest.skip(f"T457's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(SEED_BILLING.format(b=business))
+        target.sql(SEED_STATEMENT.format(b=business))
+        target.sql(SEED_PAYMENTS.format(b=business))
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in PAYMENT_TABLES
+    ]
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table in PAYMENT_TABLES:
+            rows = job(f"select business_id from {table}")
+            assert rows[1] is None and {r[0] for r in rows[0]} == {a}, table
+            assert job(f"delete from {table}")[1] == "42501", table
+            assert job(f"truncate {table}")[1] == "42501", table
+        # The card. A second ACTIVE card is the unique key's refusal; B's business is
+        # refused by `with check`; a `replaced` card cannot be inserted.
+        assert job(NEW_METHOD, business=a) == ([], "23505")
+        assert job(NEW_METHOD, business=b) == ([], "42501")
+        replaced_insert = NEW_METHOD.replace(
+            "expiry_year) values", "expiry_year, status) values"
+        ).replace("2031)", "2031, 'replaced')")
+        assert job(replaced_insert, business=a)[1] == "42501"
+        # Replace it: the active one of A becomes `replaced`, B's is not seen, and it
+        # never
+        # goes back (the policy's check), nor changes in any other column.
+        replace = (
+            "update public.billing_payment_methods set status = 'replaced', "
+            "replaced_at = now() where business_id = %(business)s returning id"
+        )
+        assert job(
+            replace.replace("= now()", "= now() - interval '1 second'"), business=a
+        ) == ([(a,)], None)
+        assert job(replace, business=b) == ([], None)
+        for sql in (
+            (
+                "update public.billing_payment_methods set status = 'active', "
+                "replaced_at = null"
+            ),
+            "update public.billing_payment_methods set ciphertext = ciphertext",
+            "update public.billing_payment_methods set last_four = '0000'",
+            "update public.billing_payment_methods set business_id = business_id",
+        ):
+            assert job(sql)[1] == "42501", sql
+        # An id may be named (the sealing binds to it: the privilege passes, the one
+        # active
+        # card is what refuses), a timestamp may not.
+        named_id = NEW_METHOD.replace("(business_id,", "(id, business_id,").replace(
+            "values (%(business)s", "values (gen_random_uuid(), %(business)s"
+        )
+        assert job(named_id, business=a) == ([], "23505")
+        stamped = NEW_METHOD.replace(
+            "expiry_year) values", "expiry_year, created_at) values"
+        ).replace("2031)", "2031, now())")
+        assert job(stamped, business=a)[1] == "42501"
+        # The charges. A pending row is written for A's statement; B's business is
+        # refused; a settled one cannot be inserted; the key is the statement and the
+        # attempt and nothing else (a check, whoever writes).
+        assert job(NEW_CHARGE, business=a) == ([], None)
+        assert job(NEW_CHARGE, business=b) == ([], "42501")
+        assert job(
+            NEW_CHARGE.replace(", 3,", ", 2,").replace("'3'", "'2'"), business=a
+        ) == ([], "23505")  # the attempt is taken
+        for status in ("succeeded", "unknown"):
+            settled = (
+                NEW_CHARGE.replace("currency) values", "currency, status) values")
+                .replace("'ILS')", f"'ILS', '{status}')")
+                .replace(", 3,", ", 4,")
+            )
+            assert job(settled, business=a)[1] == "42501", status
+        wrong_key = NEW_CHARGE.replace(", 3,", ", 4,")  # attempt 4 with the key of 3
+        assert job(wrong_key, business=a) == ([], "23514")
+        failed = (
+            "insert into public.billing_charges (business_id, statement_id, attempt, "
+            "idempotency_key, amount_minor, currency, status, reason) values "
+            "(%(business)s, %(business)s, 5, concat(cast(%(business)s as text), "
+            "chr(58), '5'), 11800, 'ILS', 'failed', 'no_payment_method')"
+        )
+        assert job(failed, business=a) == ([], None)
+        assert (
+            job(failed.replace(", 5,", ", 11,").replace("'5'", "'11'"), business=a)[1]
+            == "23514"
+        )
+        # An id and a timestamp are not the job's to name.
+        for extra, value in (("id", "gen_random_uuid()"), ("created_at", "now()")):
+            named = NEW_CHARGE.replace(") values", f", {extra}) values", 1)
+            named = named[: named.rindex(")")] + f", {value})"
+            assert job(named, business=a)[1] == "42501", extra
+        # Settling. A's pending attempt 2 is settled once: the answer, the document, the
+        # time. B's is not seen. The settled one never changes again, and the columns
+        # that
+        # bound the charge never move.
+        settle = (
+            "update public.billing_charges set status = 'succeeded', "
+            "provider_reference = 'p', document_number = 'd', settled_at = now() "
+            "where business_id = %(business)s and attempt = 2 returning attempt"
+        )
+        assert job(settle, business=b) == ([], None)
+        assert job(settle, business=a) == ([(2,)], None)
+        assert job(
+            "update public.billing_charges set status = 'succeeded' "
+            "where business_id = %(business)s and attempt = 1",
+            business=a,
+        ) == ([], None)  # declined is final too
+        for column, value in (
+            ("amount_minor", "1"),
+            ("attempt", "9"),
+            ("statement_id", "gen_random_uuid()"),
+            ("idempotency_key", "'x'"),
+            ("payment_method_id", "null"),
+            ("currency", "'USD'"),
+            ("business_id", "business_id"),
+        ):
+            sql = f"update public.billing_charges set {column} = {value}"
+            assert job(sql)[1] == "42501", column
+        # A pending row's lookups: the columns the job may move.
+        assert job(
+            "update public.billing_charges set status = 'unknown', lookups = 1, "
+            "next_lookup_at = now() where business_id = %(business)s and attempt = 2 "
+            "returning attempt",
+            business=a,
+        ) == ([(2,)], None)
+        # The shape of a status, whoever writes: a paid row with no document.
+        assert (
+            job(
+                "update public.billing_charges set status = 'succeeded', "
+                "provider_reference = 'p', settled_at = now() "
+                "where business_id = %(business)s and attempt = 2",
+                business=a,
+            )[1]
+            == "23514"
+        )
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in PAYMENT_TABLES
     ] == before

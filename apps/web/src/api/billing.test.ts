@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readBilling,
   readBillingAccount,
+  readBillingCard,
   readBillingPreview,
   readBillingStatements,
   saveBillingAccount,
@@ -243,7 +244,21 @@ describe("the preview (T455)", () => {
 });
 
 describe("the closed statements (T455)", () => {
-  const STATEMENT = { id: ID, period_number: 0, created_at: "2027-02-10T00:00:00Z", ...TOTALS };
+  const PAYMENT = {
+    state: "waiting",
+    reason: null,
+    next_try_at: null,
+    paid_at: null,
+    document_number: null,
+    attempts: 0,
+  };
+  const STATEMENT = {
+    id: ID,
+    period_number: 0,
+    created_at: "2027-02-10T00:00:00Z",
+    payment: PAYMENT,
+    ...TOTALS,
+  };
 
   it("reads them", async () => {
     const view = { statements: [STATEMENT], placeholder_prices: true };
@@ -262,11 +277,64 @@ describe("the closed statements (T455)", () => {
       { statements: [{ ...STATEMENT, id: undefined }], placeholder_prices: true },
     ],
     [
+      "a payment that is not a known state",
+      {
+        statements: [{ ...STATEMENT, payment: { ...PAYMENT, state: "maybe" } }],
+        placeholder_prices: true,
+      },
+    ],
+    [
+      "a statement with no payment",
+      { statements: [{ ...STATEMENT, payment: undefined }], placeholder_prices: true },
+    ],
+    [
       "a total that is not a number",
       { statements: [{ ...STATEMENT, net_minor: "1" }], placeholder_prices: true },
     ],
   ])("is an error for %s", async (_name, body) => {
     expect(await readBillingStatements(TOKEN, ID, options(answering(200, body)))).toEqual({
+      status: "error",
+    });
+  });
+});
+
+describe("the card on file (T457)", () => {
+  const CARD = {
+    provider: "demo",
+    last_four: "4242",
+    expiry_month: 3,
+    expiry_year: 2030,
+    added_at: "2027-02-01T00:00:00Z",
+  };
+
+  it("reads it, or none", async () => {
+    const fetcher = answering(200, { card: CARD });
+    expect(await readBillingCard(TOKEN, ID, options(fetcher))).toEqual({
+      status: "ok",
+      card: CARD,
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/card`);
+    expect(await readBillingCard(TOKEN, ID, options(answering(200, { card: null })))).toEqual({
+      status: "ok",
+      card: null,
+    });
+  });
+
+  it.each([
+    ["no card key", {}],
+    ["a card with no last four", { card: { ...CARD, last_four: undefined } }],
+    ["an expiry that is not a number", { card: { ...CARD, expiry_year: "2030" } }],
+  ])("is an error for %s", async (_name, body) => {
+    expect(await readBillingCard(TOKEN, ID, options(answering(200, body)))).toEqual({
+      status: "error",
+    });
+  });
+
+  it("is an error for a refused role and for an id that is not one", async () => {
+    expect(await readBillingCard(TOKEN, ID, options(answering(403)))).toEqual({
+      status: "error",
+    });
+    expect(await readBillingCard(TOKEN, "../x", options(answering(200)))).toEqual({
       status: "error",
     });
   });

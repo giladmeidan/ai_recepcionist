@@ -96,6 +96,17 @@ class AuditAction(StrEnum):
     BILLING_ADJUSTMENT_ADDED = "billing_adjustment.added"
     BILLING_PERIOD_CLOSED = "billing_period.closed"
     BILLING_PERIOD_CLOSE_FAILED = "billing_period.close_failed"
+    # T457 (ADR-041): a card put on file (the provider and whether it replaced one:
+    # never a token, a number or a date), a statement held for review and released,
+    # and the charges: paid, declined, refused before any provider call, or still not
+    # known after a day of looking (codes, ids and amounts only).
+    BILLING_PAYMENT_METHOD_SAVED = "billing_payment_method.saved"
+    BILLING_STATEMENT_HELD = "billing_statement.held"
+    BILLING_STATEMENT_RELEASED = "billing_statement.released"
+    BILLING_CHARGE_SUCCEEDED = "billing_charge.succeeded"
+    BILLING_CHARGE_FAILED = "billing_charge.failed"
+    BILLING_CHARGE_REFUSED = "billing_charge.refused"
+    BILLING_CHARGE_UNRESOLVED = "billing_charge.unresolved"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -136,6 +147,8 @@ class AuditTarget(StrEnum):
     BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
     BILLING_ADJUSTMENT = "billing_adjustment"  # a row of `billing_adjustments`
     BILLING_STATEMENT = "billing_statement"  # a row of `billing_statements`
+    BILLING_PAYMENT_METHOD = "billing_payment_method"  # `billing_payment_methods`
+    BILLING_CHARGE = "billing_charge"  # a row of `billing_charges`
 
 
 AuditValue = str | int | bool | None

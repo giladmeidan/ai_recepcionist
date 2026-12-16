@@ -69,6 +69,7 @@ from aibos_api.modules.billing.adjustments import (
     pending_adjustments,
 )
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
+from aibos_api.modules.billing.charges import held_by_amounts
 from aibos_api.modules.billing.periods import Period, period_number
 from aibos_api.modules.billing.rating import (
     LineKind,
@@ -81,12 +82,15 @@ from aibos_api.modules.billing.rating import (
 )
 from aibos_api.modules.billing.subscriptions import (
     Item,
+    Status,
     Subscription,
+    TransitionRefused,
     current_period,
     items_overlapping,
     lock_live,
     read_live,
     set_next_close,
+    transition,
     zone_of,
 )
 from aibos_api.modules.billing.usage import (
@@ -398,6 +402,58 @@ async def _store(
     return statement_id, carried
 
 
+async def _after_close(
+    session: AsyncSession,
+    subscription: Subscription,
+    computed: Computed,
+    statement_id: uuid.UUID,
+    number: int,
+    now: datetime,
+) -> None:
+    """What the close does beside the statement for the charge (T457, ADR-041): the end
+    of period 0 ends the trial (`trialing` to `active`), a statement with an amount
+    makes the business due for collection (no later than now), and an unusual bill (the
+    usage charges above the plan's own, `held_by_amounts`) is held: one event, nothing
+    due, until an operator releases it."""
+    business_id = subscription.business_id
+    if number == 0 and subscription.status is Status.TRIALING:
+        try:
+            await transition(session, subscription, Status.ACTIVE, "trial_ended")
+        except TransitionRefused:
+            pass  # canceled in between: nothing to end
+    draft = computed.draft
+    if draft.gross.minor <= 0:
+        return
+    over = sum(
+        line.amount.minor
+        for line in draft.lines
+        if line.kind in (LineKind.OVERAGE, LineKind.TRIAL_OVERAGE)
+    )
+    base = sum(
+        line.amount.minor
+        for line in draft.lines
+        if line.kind in (LineKind.BASE, LineKind.PRORATION)
+    )
+    if held_by_amounts(over, base):
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.BILLING_STATEMENT_HELD,
+            target_type=AuditTarget.BILLING_STATEMENT,
+            target_id=statement_id,
+            payload={"period": number, "overage_minor": over, "base_minor": base},
+        )
+        return
+    await session.execute(
+        text(
+            "update public.billing_subscriptions set next_collect_at = :now "
+            "where business_id = :b and id = :id "
+            "and (next_collect_at is null or next_collect_at > :now)"
+        ),
+        {"now": now, "b": business_id, "id": subscription.id},
+    )
+
+
 async def close_period(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -470,6 +526,7 @@ async def close_period(
             subscription.anchor_date, subscription.cycle, number + 1, zone
         ).end,
     )
+    await _after_close(session, subscription, computed, statement_id, number, now)
     missing_bookings = missing_parts = 0
     reconciled = False
     if sources is not None:

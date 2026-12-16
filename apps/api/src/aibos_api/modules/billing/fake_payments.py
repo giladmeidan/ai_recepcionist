@@ -132,6 +132,18 @@ class FakePayments:
         """The next `times` calls of `find_charge` cannot tell: `UNKNOWN`."""
         self._failed_lookups += times
 
+    def hold_charge(
+        self,
+        idempotency_key: str,
+        token: CardToken,
+        amount: Money,
+        result: ChargeResult,
+    ) -> None:
+        """The provider already holds `idempotency_key` for this token and amount (the
+        caller's charge, with another token or amount, is a conflict; a lookup finds
+        it)."""
+        self.charges[idempotency_key] = _Charge((token, amount), result, amount)
+
     def decline_next_refund(self, reason: PaymentCode = PaymentCode.DECLINED) -> None:
         if reason not in _PROVIDER_REASONS:
             raise ValueError("a decline reason is one a provider gives")

@@ -6,6 +6,8 @@
 - `GET .../billing/account` and `PUT .../billing/account` (owner, administrator): the
   buyer's details for a tax invoice. `PUT` replaces the four details; an empty one is
   cleared. The database enforces the same roles.
+- `GET .../billing/card` (owner, administrator, T457): the card on file, never its
+  token. Each statement carries `payment`, its charge's state (paid, checking, ...).
 - `GET .../billing/preview` and `GET .../billing/statements` (owner, administrator,
   T455):
   what the current period would cost now (computed by `rate()` from the same inputs the
@@ -25,7 +27,7 @@ price the catalog lost), `included` is null and the used numbers still show.
 import re
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal
 
@@ -47,8 +49,10 @@ from aibos_api.modules.billing.accounts import (
     save_account,
 )
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
+from aibos_api.modules.billing.charges import held_by_amounts, payment_summaries
+from aibos_api.modules.billing.payment_methods import read_card_summary
 from aibos_api.modules.billing.periods import Period
-from aibos_api.modules.billing.rating import RatingError
+from aibos_api.modules.billing.rating import LineKind, RatingError
 from aibos_api.modules.billing.statements import (
     Computed,
     StatementLine,
@@ -191,8 +195,51 @@ class PreviewResponse(_Model):
     preview: PreviewView | None
 
 
+class PaymentView(_Model):
+    """Where a statement's payment stands (T457), from its charges: `paid` (with its
+    date and tax document number), `checking` (the provider has not answered yet),
+    `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
+    `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
+    for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
+    amount)."""
+
+    state: Literal[
+        "paid",
+        "checking",
+        "retrying",
+        "exhausted",
+        "refused",
+        "held",
+        "ready",
+        "waiting",
+        "nothing_to_charge",
+    ]
+    reason: str | None
+    next_try_at: datetime | None
+    paid_at: datetime | None
+    document_number: str | None
+    attempts: int
+
+
+class CardView(_Model):
+    """The card on file. Never the token."""
+
+    provider: str
+    last_four: str
+    expiry_month: int
+    expiry_year: int
+    added_at: datetime
+
+
+class CardResponse(_Model):
+    """`card` is null until one is saved."""
+
+    card: CardView | None
+
+
 class StatementView(_Model):
-    """One closed period: immutable, written once by the close."""
+    """One closed period: immutable, written once by the close. `payment` is its
+    charge's state, read from the charges (the statement itself never changes)."""
 
     id: uuid.UUID
     period_number: int
@@ -207,6 +254,7 @@ class StatementView(_Model):
     limits_exceeded: list[str]
     trial_end_day: date | None
     created_at: datetime
+    payment: PaymentView
 
 
 class StatementsView(_Model):
@@ -540,7 +588,7 @@ async def get_billing_preview(
     return PreviewResponse(preview=_preview_view(computed, load_catalog(), now))
 
 
-def _statement_view(row: StatementRow) -> StatementView:
+def _statement_view(row: StatementRow, payment: PaymentView) -> StatementView:
     return StatementView(
         id=row.id,
         period_number=row.period_number,
@@ -560,6 +608,42 @@ def _statement_view(row: StatementRow) -> StatementView:
         limits_exceeded=row.limits_exceeded,
         trial_end_day=row.trial_end_day,
         created_at=row.created_at,
+        payment=payment,
+    )
+
+
+def _held_rule(row: StatementRow) -> bool:
+    over = sum(
+        line.amount_minor
+        for line in row.lines
+        if line.kind in (LineKind.OVERAGE, LineKind.TRIAL_OVERAGE)
+    )
+    base = sum(
+        line.amount_minor
+        for line in row.lines
+        if line.kind in (LineKind.BASE, LineKind.PRORATION)
+    )
+    return held_by_amounts(over, base)
+
+
+@router.get(f"{_BUSINESS}/card", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+async def get_billing_card(
+    business_id: uuid.UUID, session: UserSessionDep
+) -> CardResponse:
+    """The card on file (provider, last four, expiry, when it was added), or null. Never
+    the token. Owner, administrator."""
+    await require_role(session, business_id, ACCOUNT_ROLES)
+    card = await read_card_summary(session, business_id)
+    if card is None:
+        return CardResponse(card=None)
+    return CardResponse(
+        card=CardView(
+            provider=card.provider,
+            last_four=card.last_four,
+            expiry_month=card.expiry_month,
+            expiry_year=card.expiry_year,
+            added_at=card.created_at,
+        )
     )
 
 
@@ -572,9 +656,19 @@ async def get_billing_statements(
     """The closed statements, newest first, at most 24, with their lines. Owner,
     administrator."""
     await require_role(session, business_id, ACCOUNT_ROLES)
+    rows = await list_statements(session, business_id)
+    card = await read_card_summary(session, business_id)
+    payments = await payment_summaries(
+        session,
+        business_id,
+        [(r.id, r.gross_minor, _held_rule(r)) for r in rows],
+        await _now(session),
+        None if card is None else card.id,
+    )
     return StatementsView(
         statements=[
-            _statement_view(row) for row in await list_statements(session, business_id)
+            _statement_view(row, PaymentView(**asdict(payments[row.id])))
+            for row in rows
         ],
         placeholder_prices=load_catalog().placeholder,
     )

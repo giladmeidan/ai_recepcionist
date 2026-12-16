@@ -1,17 +1,21 @@
-# Billing: the preview, an adjustment, the close (T455)
+# Billing: the preview, an adjustment, the close (T455), the card and the charge (T457)
 
-What the owner can try on the laptop, and what runs by itself. Design: ADR-038 and ADR-040.
+What the owner can try on the laptop, and what runs by itself. Design: ADR-038, ADR-040 and ADR-041.
 
 ## What the owner sees
 
-"חיוב" (`/businesses/<id>/billing`, owner and administrator only) shows two cards under the plan:
+"חיוב" (`/businesses/<id>/billing`, owner and administrator only) shows these cards under the plan:
 
 - **The period so far** (the preview): the same computation the close runs, on the usage so far, with the pending
   adjustments. It changes as usage arrives and writes nothing. A period that cannot be rated shows a short message
   (409 `billing_not_rateable`); the close waits an hour and tries again. The usage list shown with it is the count the
   bill uses: the allowance is the part after the trial, in proportion, and the trial's own units are listed apart.
+- **Card for charging** (T457): the card on file, its last four digits and expiry, or that none is saved. Adding a card
+  is not on the screen yet (it waits for a public address, T401); locally the script below does it.
 - **Closed statements**: one per closed period, with its lines, the VAT once, the total and any carried credit.
-  A closed statement never changes, even if the catalog does.
+  A closed statement never changes, even if the catalog does. Each says where its payment stands: paid (with the tax
+  document number), being checked with the provider, failed with the next try, no tries left, held for review, or not
+  charged yet.
 
 A trial is free: usage up to the trial's end is not billed. If the catalog's allowance sets `trial_included`, usage over
 it in the trial shows as a "fair use" line.
@@ -30,6 +34,35 @@ Needs `make up`, `make demo-salon` and `make start` (the worker runs the tick ev
 
 Both scripts are local only: they refuse unless `APP_ENV=local` was given and the stack and Docker are loopback. There
 is no operator screen yet (BEFORE_PILOT).
+
+## Try the charge (T457)
+
+Needs the steps above, `make start` (the worker then has the demo gateway, `PAYMENTS_DEMO=1`, and ticks every 5
+seconds) and a statement (`make billing-close`).
+
+1. Give the salon its billing details on "חיוב" (the legal name, tax number and email): without them the charge fails with
+   "invoice details are missing".
+2. `make billing-card ARGS='--card approve'` saves a demo card. The card decides what the demo gateway does with the next
+   charge: `approve`, `decline`, `insufficient`, `timeout-after` (charged, the answer lost), `timeout-before` (no answer,
+   nothing charged), `late` (charged, visible at the second look). It needs the machine's `CONNECTION_CREDENTIALS_KEY`
+   (`make up` makes it).
+3. `make billing-collect` waits for the worker's tick and prints each charge and the subscription's status. Reload "חיוב".
+4. Retries are 1, 3, 7 and 14 days after the first failure: `make billing-card ARGS='--card decline'`, then
+   `make billing-collect ARGS=--age` four times moves the charges 15 days back each time; the fifth failure suspends the
+   subscription (it is never canceled). A new card (`--card approve`) is tried at once and puts it back to active.
+5. A statement whose usage charges are above its plan's own is held, not charged: `make billing-collect ARGS=--release`.
+
+The charge is made only by the worker's job `billing.collect`. The demo gateway lives in the worker's memory; restart the
+worker and an unknown result stays unknown (nothing is charged twice).
+
+## How the charge works
+
+The tick calls `private.billing_collect_due` (ids only) and queues one `billing.collect` per business. The job reads the
+unpaid statements and decides for each: look up an unknown charge, make the next attempt, or wait. An attempt writes its
+row `pending` and commits it, calls the gateway with no transaction open, then writes the result. A lost answer is looked
+up under the same key (1 m, 5 m, 30 m, 2 h, 6 h, then daily); after a day with no answer one `billing_charge.unresolved`
+audit event says a person must look. Never a second charge. The log has one "billing collection ran" line per run, with
+counts only.
 
 ## How the close works
 

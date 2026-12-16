@@ -317,10 +317,35 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       limits_exceeded: [],
       trial_end_day: "2027-01-24",
       created_at: "2027-02-10T00:05:00Z",
+      payment: {
+        state: "paid",
+        reason: null,
+        next_try_at: null,
+        paid_at: "2027-02-10T00:06:00Z",
+        document_number: "INV-1",
+        attempts: 1,
+      },
     };
+    const CARD = {
+      provider: "demo",
+      last_four: "4242",
+      expiry_month: 3,
+      expiry_year: 2030,
+      added_at: "2027-02-01T00:00:00Z",
+    };
+    const PAYMENT = (over: Partial<StatementView["payment"]>): StatementView["payment"] => ({
+      state: "retrying",
+      reason: "declined",
+      next_try_at: "2027-02-11T03:00:00Z",
+      paid_at: null,
+      document_number: null,
+      attempts: 1,
+      ...over,
+    });
     const money = (over: Partial<Money> = {}): Money => ({
       preview: { status: "ok", preview: PREVIEW },
       statements: { status: "ok", statements: [STATEMENT] },
+      card: { status: "ok", card: CARD },
       ...over,
     });
     const shown = (preview: PreviewView): Money["preview"] => ({ status: "ok", preview });
@@ -476,6 +501,164 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       expect(out).toMatch(/data-closed-on[^>]*>[^<]*(10|١٠)/);
       expect(out.match(/data-gross="12877"/g)).toHaveLength(1);
       expect(out).not.toContain('data-slot="badge"><bdi');
+    });
+
+    it("the card on file shows its last four and expiry, never a token, and has its own states", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      expect(out).toContain('data-card-last-four="4242"');
+      expect(out).toContain(esc(m.money.card.title));
+      expect(out).not.toContain("demo");
+      const none = draw({}, ACCOUNT, "owner", money({ card: { status: "ok", card: null } }));
+      expect(none).toContain("data-card-none");
+      expect(none).toContain(esc(m.money.card.none));
+      const failed = draw({}, ACCOUNT, "owner", money({ card: { status: "error" } }));
+      expect(failed).toContain("data-card-error");
+      expect(failed).toContain(esc(m.money.card.errorTitle));
+      expect(failed).toContain('data-statement="0"');
+      expect(failed).toContain('data-preview="shown"');
+    });
+
+    it.each([
+      ["paid", {}],
+      ["retrying", {}],
+      ["retrying", { next_try_at: null }],
+      ["exhausted", { next_try_at: null }],
+      ["checking", {}],
+      ["refused", { reason: "invalid_amount" }],
+      ["held", {}],
+      ["waiting", {}],
+      ["ready", {}],
+      ["nothing_to_charge", {}],
+    ] as const)("a statement says where its payment stands: %s", (state, over) => {
+      const statement = {
+        ...STATEMENT,
+        payment: { ...(state === "paid" ? STATEMENT.payment : PAYMENT({})), ...over, state },
+      };
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ statements: { status: "ok", statements: [statement] } }),
+      );
+      expect(out).toContain(`data-payment="${state}"`);
+      expect(out).toContain(esc(m.money.payment.state[state]));
+      // money keeps its sign and never wraps, the document number is shown as written
+      if (state === "paid") expect(out).toContain("INV-1");
+      if (state === "retrying") expect(out).toContain(esc(m.money.payment.reasons.declined));
+    });
+
+    const withPayment = (payment: StatementView["payment"], over: Partial<Money> = {}) =>
+      draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ statements: { status: "ok", statements: [{ ...STATEMENT, payment }] }, ...over }),
+      );
+
+    it("a paid statement with no paid date shows no 1970 and no empty document, and the document is read left to right", () => {
+      const out = withPayment({ ...STATEMENT.payment, paid_at: null, document_number: null });
+      expect(out).toContain(esc(m.money.payment.paidNoDate));
+      expect(out).not.toMatch(/1970|1\.1\.70/);
+      expect(out).not.toContain(esc(m.money.payment.document));
+      const withDoc = withPayment({ ...STATEMENT.payment, paid_at: null });
+      expect(withDoc).toContain(`<bdi dir="ltr">INV-1</bdi>`);
+      expect(withDoc).toContain(esc(m.money.statements.documentNote));
+    });
+
+    it("the paid date is the day it is in the business's zone, not in UTC", () => {
+      // 22:30 UTC on 10 February is already 11 February in Asia/Jerusalem.
+      const out = withPayment({ ...STATEMENT.payment, paid_at: "2027-02-10T22:30:00Z" });
+      const eleventh = new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeZone: "Asia/Jerusalem",
+      }).format(new Date("2027-02-10T22:30:00Z"));
+      const tenth = new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      }).format(new Date("2027-02-10T22:30:00Z"));
+      expect(out).toContain(eleventh);
+      expect(eleventh).not.toBe(tenth);
+      expect(out).not.toContain(`>${tenth}`);
+    });
+
+    it("the paid badge has the check mark that tells it from the brand colour", () => {
+      expect(withPayment(STATEMENT.payment)).toMatch(/data-payment="paid"[^]*?<svg/);
+    });
+
+    it("a failed payment is an alert at the top with its cause, the next try in the business's zone and a next step, before the subscription card", () => {
+      // 22:30 UTC is the next calendar day in Asia/Jerusalem.
+      const out = withPayment(PAYMENT({ next_try_at: "2027-02-10T22:30:00Z" }));
+      const retry = new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeZone: "Asia/Jerusalem",
+      }).format(new Date("2027-02-10T22:30:00Z"));
+      expect(out).toContain('data-payment-alert="retrying"');
+      expect(out.indexOf("data-payment-alert")).toBeLessThan(out.indexOf("data-subscription="));
+      expect(out).toContain(esc(m.money.payment.alert.title.retrying));
+      expect(out).toContain(esc(m.money.payment.reasons.declined));
+      expect(out).toContain(retry);
+      expect(out).toContain(esc(m.money.payment.alert.nextCard));
+      // no promise of a screen that does not exist
+      expect(out).toContain(esc(m.money.card.addNote));
+    });
+
+    it("missing invoice details point to the form on this page, not to a new card", () => {
+      const out = withPayment(PAYMENT({ reason: "billing_details_missing" }));
+      expect(out).toContain('data-payment-alert="retrying"');
+      expect(out).toContain('href="#billing-account"');
+      expect(out).toContain('id="billing-account"');
+      expect(out).not.toContain(esc(m.money.payment.alert.nextCard));
+      expect(out).toContain(esc(m.money.payment.reasons.billing_details_missing));
+    });
+
+    it("no card saved is the cause, with the way to get one, and a waiting statement says why it was not charged", () => {
+      const failed = withPayment(PAYMENT({ reason: "no_payment_method" }), {
+        card: { status: "ok", card: null },
+      });
+      expect(failed).toContain(esc(m.money.payment.reasons.no_payment_method));
+      expect(failed).toContain(esc(m.money.payment.alert.nextCard));
+      const waiting = withPayment(PAYMENT({ state: "waiting", reason: null, next_try_at: null }), {
+        card: { status: "ok", card: null },
+      });
+      expect(waiting).toContain(esc(m.money.payment.waitingNoCard));
+      expect(waiting).not.toContain("data-payment-alert");
+    });
+
+    it("a statement out of tries does not say the subscription is suspended, and the alert is the worst of several", () => {
+      const exhausted = {
+        ...STATEMENT,
+        id: "9b9b9b9b-9b9b-4b9b-8b9b-9b9b9b9b9b9b",
+        payment: PAYMENT({ state: "exhausted", next_try_at: null }),
+      };
+      const retrying = { ...STATEMENT, payment: PAYMENT({}) };
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ statements: { status: "ok", statements: [retrying, exhausted] } }),
+      );
+      expect(out).toContain('data-payment-alert="exhausted"');
+      expect(out).toContain("data-payment-more");
+      // the history line says what happened to that charge, nothing of the subscription
+      expect(esc(m.money.payment.exhausted)).not.toMatch(/suspend|מושעה/);
+    });
+
+    it("nothing needs the owner when every statement is paid, ready or waiting", () => {
+      for (const state of ["ready", "waiting", "nothing_to_charge", "checking"] as const) {
+        expect(withPayment(PAYMENT({ state, reason: null, next_try_at: null }))).not.toContain(
+          "data-payment-alert",
+        );
+      }
+      expect(withPayment(STATEMENT.payment)).not.toContain("data-payment-alert");
+    });
+
+    it("a held or refused charge says there is nothing for the owner to do", () => {
+      const held = withPayment(PAYMENT({ state: "held", reason: null, next_try_at: null }));
+      expect(held).toContain('data-payment-alert="held"');
+      expect(held).not.toContain("data-payment-next");
+      const refused = withPayment(PAYMENT({ state: "refused", reason: "invalid_amount" }));
+      expect(refused).toContain('data-payment-alert="refused"');
+      expect(refused).not.toContain("data-payment-next");
     });
 
     it("no closed statement yet is an empty state that says when the first appears", () => {

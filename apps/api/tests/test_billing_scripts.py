@@ -17,6 +17,8 @@ from tests.support.whatsapp_sim_script import load_sim
 
 load_sim()  # puts the scripts folder on the path, as the other script tests do
 adjust: Any = importlib.import_module("billing_adjust")
+card: Any = importlib.import_module("billing_card")
+collector: Any = importlib.import_module("billing_collect")
 closer: Any = importlib.import_module("billing_close")
 
 LOCAL = Settings(
@@ -116,3 +118,45 @@ def test_close_says_docker_is_down_in_plain_words_not_the_class_name(
     code = closer.main([], settings=LOCAL, docker_check=lambda: None)
     out = capsys.readouterr().out
     assert code == 1 and "Is Docker running?" in out and "SimError" not in out
+
+
+def test_card_and_collect_refuse_a_stack_that_is_not_local_and_change_nothing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T457: both stop before anything is read, sent or written."""
+    assert card.main(["--card", "approve"], settings=REMOTE) == 2
+    assert collector.main([], settings=REMOTE) == 2
+    assert capsys.readouterr().out.count("Nothing was") == 2
+
+
+def test_collect_ages_only_with_docker_and_runs_no_sql_when_refused() -> None:
+    calls: list[str] = []
+
+    def run_sql(sql: str, variables: Mapping[str, str]) -> list[str]:
+        calls.append(sql)
+        return []
+
+    code = collector.main(
+        ["--age"],
+        settings=LOCAL,
+        docker_check=lambda: "Docker is not running",
+        run_sql=run_sql,
+    )
+    assert code == 2 and calls == []
+
+
+def test_the_collect_aging_script_has_no_interpolated_value() -> None:
+    assert set(re.findall(r":'(\w+)'", collector.AGE_SQL)) == {"business", "days"}
+    assert "{" not in collector.AGE_SQL and "%" not in collector.AGE_SQL
+
+
+def test_the_card_script_needs_the_credentials_key_and_a_known_outcome(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        card.main(["--card", "approve"], settings=LOCAL) == 1
+    )  # no key on this machine
+    assert "CONNECTION_CREDENTIALS_KEY" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as refused:
+        card.main(["--card", "nope"], settings=LOCAL)
+    assert refused.value.code == 2
