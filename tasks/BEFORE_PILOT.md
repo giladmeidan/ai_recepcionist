@@ -535,10 +535,21 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   after the close read is never billed and never flagged (the reconciliation does not see it either): add a settle margin. A part `unknown` that
   later turns `delivered` shows as a false reconciliation miss; a canceled subscription's last partial period is never
   billed. Adjustments cannot be reversed (append a correcting row by hand); the only operator path is the local script
-  `make billing-adjust`; a trial does not yet become `active` by itself. No index on `billing_subscriptions.next_close_at`
+  `make billing-adjust`; a trial becomes `active` at the close of period 0 (T457). No index on `billing_subscriptions.next_close_at`
   (the lookup scans) and the owner's preview reads pending adjustments with a plain query: both fine below about a
   thousand businesses. The T453 note about reconciling the ledger with bookings and parts is done as a count in the close's
   audit event; the usage cap and abuse exclusion stay with T457.
+
+- **T457** `billing` · *the first real payment adapter, the owner's card route (T401), the first real operator*
+
+  The charge (ADR-041) is built on the fake; left for later on purpose. Refunds are not built: they need an idempotency
+  key and a `find_refund` before the first caller. An unknown charge of a subscription canceled meanwhile is never looked up
+  (the lookup excludes canceled subscriptions); the demo gateway forgets its charges at a worker restart. The tax
+  document's wording is a placeholder (price ids and "overage:<metric>", no Hebrew): the real adapter writes it. The hold's
+  rule (overage above base and proration) is an invented threshold: set it with the owner, and give the operator a screen
+  to release (today `make billing-collect ARGS=--release`). A card is saved only by a local script until the provider's
+  hosted page has a public return address. No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
+  matters more now that a statement is charged.
 
 ## Polish and tooling, when someone is in the area anyway
 

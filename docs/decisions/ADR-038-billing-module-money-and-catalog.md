@@ -92,3 +92,9 @@ nothing` with no conflict target: a target needs SELECT.
 A trial is free by default: usage in `[period 0 start, trial_ends_at)` is not billed. A catalog allowance may set
 `trial_included` (it needs `overage`): usage over it in the trial becomes a `trial_overage` line. The field is left out of a
 price's fingerprint when unset, so the committed lock is unchanged. The close, its statements and adjustments are ADR-040.
+
+## Note, 2026-12-16 (T457: charging)
+
+The subscription's `past_due` and `suspended` states are now reached by the charge job (ADR-041): a payment failure moves
+an active subscription to `past_due`, the fifth failure to `suspended`, and a paid statement back to `active`; the end of
+period 0 moves `trialing` to `active`. Nothing here cancels a subscription.

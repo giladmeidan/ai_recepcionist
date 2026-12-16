@@ -57,3 +57,9 @@ A pending adjustment cannot be reversed. The lookup scans subscriptions without 
 
 A real operator path exists (the operator script is local only), subscriptions pass about a thousand (index, paging), or
 T043 lands (the job role's write grants then rest on the database).
+
+## Note, 2026-12-16 (T457: after the close)
+
+The close now also ends the trial at the end of period 0 (`trialing` to `active`, reason `trial_ended`), makes the business
+due for collection (`next_collect_at`) when the statement has an amount, and writes `billing_statement.held` for an unusual
+bill (ADR-041). A statement is still never changed; its payment state is read from `billing_charges`.

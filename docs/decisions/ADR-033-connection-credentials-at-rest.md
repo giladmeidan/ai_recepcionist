@@ -77,3 +77,11 @@ Bad:
 
 Phase 4 hosting (the key moves to a secret manager or KMS, envelope encryption per business); the first real rotation
 (build the re-seal command); a secret that is not a connection's; or T043 changes who can reach the job role's rows.
+
+## Note, 2026-12-16 (T457: the card token)
+
+The same sealing keeps the payment provider's card token (ADR-041): purpose `billing.card_token`, bound to the business and
+the card row's id, in `billing_payment_methods` (`key_id`, `nonce`, `ciphertext`). The token is opened only by the charge
+job, in memory, for the one provider call. A machine with no key cannot save a card and does not try to charge (the attempt
+is skipped, not counted against the customer); a key or row that does not open is recorded as a failed attempt
+(`payment_method_unreadable`).
