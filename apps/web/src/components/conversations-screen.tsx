@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { Alert, Card, EmptyState, PageHeader } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
+import { CHAT_PARAM } from "../conversations/params";
 import { controlsOf } from "../conversations/view";
+import { stillOnItsWay, watchDelivery } from "../conversations/watch";
 import { revealOnPhone } from "../simulation/reveal";
 import { ChatBar } from "./chat-parts";
 import {
@@ -134,6 +137,25 @@ function Detail({
 export function ConversationsScreen(props: ConversationsScreenProps) {
   const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem } = props;
   const t = useTranslations("Conversations");
+  const router = useRouter();
+
+  // A reply that is still on its way moves forward in front of the owner: the page is drawn again until it is not.
+  const waiting = detail !== null && stillOnItsWay(detail.staff_replies);
+  useEffect(() => {
+    if (!waiting) return;
+    return watchDelivery(() => router.refresh());
+  }, [waiting, router]);
+
+  // The chat opened by default (the first row) is written into the address, so it stays the one on the screen when the list
+  // moves under it: giving a paused chat back takes it out of the top of the list, and the owner must still see that chat
+  // say "returned", not another one. Through the router, as the calendar card does (a `history.replaceState` alone is undone
+  // by the next refresh); no new history entry.
+  useEffect(() => {
+    if (props.explicit || chosen === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set(CHAT_PARAM, chosen);
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }, [props.explicit, chosen, router]);
 
   // Choosing a row on a phone brings its chat into view (the chat is under the whole list there), as the simulation does.
   const panelRef = useRef<HTMLElement>(null);

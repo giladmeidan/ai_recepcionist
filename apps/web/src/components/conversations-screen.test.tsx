@@ -10,6 +10,10 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useActionState: (action: unknown) => [form.state, action, false],
 }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("../conversations/actions", () => ({
   replyAction: "REPLY",
   resumeAction: "RESUME",

@@ -110,6 +110,7 @@ from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
 from aibos_api.core.storage import FakeStorage
+from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm.budget import Budget
@@ -646,7 +647,9 @@ def build_app() -> FastAPI:
         calendar=calendar,
         llm=_Model(),
         storage=FakeStorage(),
-        jobs=ProcrastinateJobQueue(settings, (*SOURCE_JOBS, *SIMULATION_JOBS)),
+        jobs=ProcrastinateJobQueue(
+            settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS)
+        ),
     )
     # T303: a business with a Google connection (the fake Google, playwright.config.ts)
     # is answered by it first, as in `make start`; every other business keeps the one

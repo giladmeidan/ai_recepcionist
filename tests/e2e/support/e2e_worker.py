@@ -28,6 +28,14 @@ network. The process is started with `APP_ENV=local WEBSITE_DEMO_SITES=1`
 (`playwright.config.ts`); without them it would use the guarded fetcher, and `make e2e`
 would try the internet.
 
+T309: the worker also binds `channels.whatsapp_turn`, the real job, with a FAKE
+messaging port (the one the integration tests use): a customer's message the spec posts
+to the API's webhook is answered here by the scripted receptionist below (a customer
+who asks for a "נציג" is handed to a person, which pauses her on that chat), and a
+reply the owner writes in "שיחות" is sent to the fake port, so its delivery goes
+`pending` to `sent`. Nothing is sent to anyone: Meta's own statuses (`delivered`,
+`read`) never come.
+
 T306: the worker also plays the simulation's scenarios (`simulation.scenario`, the real
 job and chain) with a scripted receptionist, `_Receptionist`: it answers each of the
 generated customer lines the way the scenario wants, except that the FIRST time the
@@ -46,6 +54,7 @@ from decimal import Decimal
 from typing import Any
 
 from aibos_api.core.jobs.port import Binding, JobContext
+from aibos_api.modules.channels.fake import FakeMessaging
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ModelRefused
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
@@ -60,8 +69,10 @@ from aibos_api.modules.sources.jobs import (
 )
 from aibos_api.modules.sources.website_job import read_website_source
 from aibos_workers import extract as worker_extract
+from aibos_workers import worker as worker_module
 from aibos_workers.simulation import SIMULATION_SCENARIO, handle_simulation_scenario
 from aibos_workers.website import fetcher_factory
+from aibos_workers.whatsapp import WHATSAPP_TURN, handle_whatsapp_turn
 from aibos_workers.worker import Options, run_process
 
 # `tests/e2e/support` is this script's own folder, so the API's scripted model is
@@ -245,6 +256,14 @@ if __name__ == "__main__":
             budget=Budget(Decimal("1.00")),
         )
     ]
+    # T309: `run_process` configures the WhatsApp turn with the simulator's adapter,
+    # which posts to the window of `make whatsapp-sim`; there is none here, so the same
+    # configuration is made with the fake port.
+    _configure = worker_module.configure
+    _fake = FakeMessaging()
+    worker_module.configure = lambda settings, *, messaging=None: _configure(
+        settings, messaging=_fake
+    )
     sys.exit(
         run_process(
             Options(),
@@ -252,6 +271,7 @@ if __name__ == "__main__":
                 Binding(EXTRACT, _handle),
                 Binding(READ_WEBSITE, _read_website),
                 Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
+                Binding(WHATSAPP_TURN, handle_whatsapp_turn),
             ),
         )
     )
