@@ -70,32 +70,72 @@ Given 2026-12-16 ("start working on this plan", then "orchestrate").
 
 ## Build log — written by `builder`
 
-Built (B2): migrations `20261216120000` (3 tables, forced RLS, `billing_accounts` owner/administrator-only, partial unique
-index = one live subscription per business) and `20261216120001` (job-principal policies and column grants);
+Built (B2): migrations `20261216120000` (3 tables, forced RLS, `billing_accounts` owner/administrator-only, one live
+subscription per business by a partial unique index) and `20261216120001` (job-principal policies and column grants);
 `billing/subscriptions.py` (`EDGES` literal table, `start_trial`, `transition`, `read_live`, `current_period`),
-`billing/accounts.py`, `billing/router.py` (GET billing, GET/PUT billing/account); `scripts/demo_salon.py` `ensure_trial`
-(`make demo` twice = one trial, kept on the second run); the screen "חיוב" (he/en drafts, sidebar entry, dashboard link).
+`billing/accounts.py`, `billing/router.py`; `scripts/demo_salon.py` `ensure_trial` (`make demo` twice = one trial); the
+screen "חיוב" (he/en drafts, sidebar entry, dashboard link), an e2e spec. Fix pass after four reviews: see Review.
 Decisions and deviations:
-- Writers of subscriptions and items: only the job principal (`aibos_job`, column grants, ADR-020 d.6 with the brief's go of
-  2026-12-16). No `authenticated` write and no SECURITY DEFINER function; `start_trial`/`transition` run in a job-scoped
-  session (the demo script uses `business_scope`). The brief said "a service function"; this is the narrowest grant.
-- `tax_id` is `tax_number` everywhere: the tenant-isolation route walk flags any request field that looks like an id.
-- Outside "Files likely touched": `audit/service.py` + `tests/test_audit.py` (3 actions, 2 targets), `tests/integration/test_job_role.py`
-  (pinned job ACL), `billing/zone.py` (a copy of the integrations zone loader: `billing` may not import `integrations`),
-  `app.py` (router), `dashboard` message `links.billing`, `app-sidebar.test.tsx` (order and count), overview §3 billing row.
-- A trial ends at local midnight of day 14; `current_period` clamps to period 0 before the first period.
-Evidence (NOT the real stack: image hosts are blocked here and the owner declined to allow them, so `make up` never ran;
-DB checks ran on a native Postgres 16 with Supabase roles, the real `aibos_job` migration and a fake GoTrue, in /tmp):
-- tests/tenant-isolation (matrix, self-check, job isolation, `-k "not real"`): 816 passed, 1 failed (env: no `supabase_migrations` schema).
-- tests/integration/test_billing_subscription.py: 45 passed. test_job_role `-k "not real"`: 43 passed, 1 failed (env: role membership of the native cluster).
-- apps/api/tests: 4002 passed, 1 failed (`test_llm_guards`, blocked host), 2 skipped. test_demo_salon, test_audit_events: pass but one PG16-vs-17 ACL letter.
-- web `vitest run`: 156 files, 4435 passed. `make lint`, `make typecheck`, `make imports` (25 kept, 0 broken), `make contract-check`: pass.
-Not run: `make integration`, `make tenant-isolation` and `make e2e` as real stages, the `real`-target cases, `make demo` on a live stack; CI must.
-Open: the placeholder prices are shown with a note that they are examples; Hebrew strings are drafts for the owner's review.
+- Only the job principal writes subscriptions and items (`aibos_job`, ADR-020 d.6, the brief's go of 2026-12-16): INSERT of named
+  columns, only `trialing`; UPDATE of `status`, `canceled_at`, `updated_at`, never of a canceled row (policies, no trigger: T6).
+  No SECURITY DEFINER function; the brief said "a service function". The residual until T043 is in ADR-038 (note of 2026-12-16).
+- The fix pass edits migration `...120001` in place: it is not on `main` (PR #156 is a draft). Fix forward if that changes.
+- `tax_id` is `tax_number` everywhere: the route walk flags any request field that looks like an id.
+- Outside "Files likely touched": `audit/service.py`, `test_audit.py`, `test_job_role.py` (pinned ACL), `identity/businesses.py` and
+  `integrations/zones.py` (`business_zone` moved beside `known_time_zones`), `app.py`, dashboard message, `app-sidebar.test.tsx`,
+  overview §3 row, ADR-038 note, `tests/e2e/support/admin-sql.ts` (`startTrial`), `test_demo_salon.py`, BEFORE_PILOT.md (one entry).
+Evidence (NOT the real stack: image hosts are blocked here and the owner declined to allow them, so `make up` never ran; DB checks
+ran on a native Postgres 16 with Supabase roles, the real `aibos_job` migration and a fake GoTrue, in /tmp):
+- tenant-isolation + test_job_role + test_billing_subscription (57) + test_demo_salon + test_audit_events, `-k "not real"`: 988 passed,
+  3 failed, 14 errors; all environment: no `supabase_migrations` schema, a role membership of the native cluster, a PG16 ACL letter,
+  the storage tests (no Supabase Storage).
+- apps/api/tests: 4008 passed, 2 skipped, 1 failed (`test_llm_guards`, blocked host `example.invalid`). Web `vitest run`: see report.
+- `make lint`, `make typecheck` (with `tsc -p tests/e2e`), `make imports` (25 kept, 0 broken), `make contract-check`: pass.
+Not run: `make integration`, `make tenant-isolation`, `make e2e` as real stages, the `real` cases, `make demo` on a live stack; CI must.
+Draft Hebrew strings for the owner: `Billing.*` and `Sidebar.billing`, `Dashboard.links.billing` in `apps/web/messages/he.json`.
 
 ---
 
 ## Review — one round
+
+Four reviews (code, security, QA, UX), no blocker. Findings only; "fixed in" is the commit of the fix pass (below).
+
+**Code**
+
+| # | Finding | Status |
+|---|---|---|
+| C1 | Billing details accept control and invisible characters (`\u0000` was a 500, `\u202e` was stored) | fixed in the fix pass: Cc, Cs, Cf, Zl, Zp refused before the trim, 422 cases added |
+| C2 | `billing/zone.py` copies the integrations loader | fixed: `business_zone` and `UnknownZone` live in `identity/businesses.py`, `integrations/zones.py` re-exports, the copy is deleted |
+| C3 | `except IntegrityError` in `start_trial` catches any violation | fixed: only 23505 on `billing_subscriptions_one_live` is `SubscriptionExists` |
+| C4 | (found while fixing) `transition` of a canceled row answered `NoSubscription` once the job policy hid it | fixed: a plain read first, `TransitionRefused` for a canceled row |
+
+**Security**
+
+| # | Finding | Status |
+|---|---|---|
+| S1 | The job's INSERT is table-wide; a canceled subscription can be reopened by the job | fixed: INSERT of named columns only, insert policy `status = 'trialing'`, update policy `using status <> 'canceled'` (no trigger: T6), pinned in `JOB_COLUMN_GRANTS` and `JOB_NARROWED`, tests as `aibos_job` |
+| S2 | The job-write residual is not written down | fixed: dated note in ADR-038, migration comment and `subscriptions.py` say owner actions go `require_role` then enqueue (or a definer function) |
+| S3 | `ACCOUNT_ROLES` could be narrowed with no test failing | fixed: an administrator reads and saves the details (API test) |
+
+**QA**
+
+| # | Finding | Status |
+|---|---|---|
+| Q1 | The route test anchors the trial at 2027-03-01 and only exercises the before-anchor fallback; it breaks from 2027-04-01 | fixed: anchored 45 days before the database's local today, the period is computed by hand; one case keeps the before-anchor fallback |
+| Q2 | No test of the web save path | fixed: `billing-actions.test.ts` (saved, 422, 403, 404, 401, Auth down, bad id), form tests for invalid, saved, running, error states, a page test for who reads the details |
+| Q3 | No e2e spec | fixed: `tests/e2e/billing.spec.ts` (typechecks; not run here, no stack: CI runs it) |
+| Q4 | Nothing proves `make demo` and `make demo-salon` call `ensure_trial`; no clock-change trial case | fixed: both commands' tests check the trial line and the row; Jerusalem 2027-03-20 ends 21:00 UTC on 2 April |
+| Q5 | No concurrent start/transition test | before pilot (BEFORE_PILOT.md) |
+
+**UX**
+
+| # | Finding | Status |
+|---|---|---|
+| U1 | The trial shows the end instant, not its last included day; the price id is not shown | fixed |
+| U2 | The saved notice is plain text, stays after an edit, and shows what was typed, not what was stored | fixed: kit success alert, cleared on edit, the saved state returns the stored values |
+| U3 | No next step for no subscription, past_due, suspended, canceled | fixed: one line each (draft Hebrew) |
+| U4 | Wide gap inside dt/dd; no autocomplete; no tax-number format hint | fixed |
+| U5 | Only trialing is rendered in tests | fixed: all five statuses and the `price: null` branch |
 
 ---
 
