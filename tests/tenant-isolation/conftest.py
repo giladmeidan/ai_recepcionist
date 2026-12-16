@@ -606,6 +606,32 @@ SEED_STATEMENT = (
 )
 
 
+# T457: the card on file and the charges. An owner or an administrator reads them; no user
+# writes them (the job principal does).
+METHOD_INSERT = (
+    "insert into public.billing_payment_methods (business_id, provider, key_id, nonce, "
+    "ciphertext, last_four, expiry_month, expiry_year) values (:business, 'fake', "
+    "'k1', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '4242', 12, 2030)"
+)
+SEED_METHOD = (
+    "insert into public.billing_payment_methods (id, business_id, provider, key_id, "
+    "nonce, ciphertext, last_four, expiry_month, expiry_year) values ('{business}', "
+    "'{business}', 'fake', 'k1', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '4242', 12, 2030); "
+)
+CHARGE_INSERT = (
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, amount_minor, currency) values (:business, :business, 2, "
+    "concat(cast(:business as text), chr(58), '2'), 100, 'ILS')"
+)
+SEED_CHARGE = (
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, amount_minor, currency) values ('{business}', '{business}', 1, "
+    "'{business}:1', 11800, 'ILS'); "
+)
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -1320,6 +1346,27 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "('{business}', '{business}', 1, 'base', "
             "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS'); "
         ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T457 (ADR-041): the card on file and the charges on a closed statement. An owner or an
+    # administrator reads them (pinned in the self-check); no user writes them, the job principal
+    # does. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.billing_payment_methods",
+        "business_id",
+        forging(METHOD_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_METHOD),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_charges",
+        "business_id",
+        forging(CHARGE_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION + SEED_STATEMENT + SEED_CHARGE),
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),
