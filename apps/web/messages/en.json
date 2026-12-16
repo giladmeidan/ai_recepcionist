@@ -218,7 +218,8 @@
       "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person.",
       "integrations": "Connect Google Calendar, so the receptionist checks free times and books in the real calendar.",
       "simulation": "Run scenarios against the draft and see what the receptionist did, before publishing.",
-      "publish": "Publishing: what changes, the conditions, the history and the restore."
+      "publish": "Publishing: what changes, the conditions, the history and the restore.",
+      "billing": "The subscription and the details for a tax invoice."
     },
     "brainPercent": "The Business Brain is {percent}% complete"
   },
@@ -236,7 +237,8 @@
     "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}",
     "receptionist": "Receptionist settings",
     "integrations": "Connections",
-    "publish": "Publish"
+    "publish": "Publish",
+    "billing": "Billing"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -2281,6 +2283,74 @@
     },
     "chat": {
       "offered": "Ready answers offered to the customer"
+    }
+  },
+  "Billing": {
+    "pageTitle": "Billing – AI Business OS",
+    "title": "Billing",
+    "lead": "The business's subscription and the details for a tax invoice.",
+    "loadError": "We couldn't read the billing details. Try again in a moment.",
+    "placeholder": {
+      "title": "Prices are for illustration only",
+      "text": "The prices shown here are examples until the final prices are set. Nothing is really charged."
+    },
+    "subscription": {
+      "title": "Subscription",
+      "none": "The business has no subscription yet.",
+      "status": {
+        "trialing": "Trial",
+        "active": "Active",
+        "past_due": "Past due",
+        "suspended": "Suspended",
+        "canceled": "Canceled"
+      },
+      "cycle": "Billing cycle",
+      "cycles": {
+        "monthly": "Monthly",
+        "yearly": "Yearly"
+      },
+      "period": "Current period",
+      "periodRange": "{from} to {to}",
+      "items": "What is included",
+      "kinds": {
+        "plan": "Plan",
+        "addon": "Add-on"
+      },
+      "beforeVat": "Prices are before VAT.",
+      "trialIncludes": "Trial includes up to",
+      "next": {
+        "none": "Nothing to do right now.",
+        "trialing": "Nothing to do right now.",
+        "active": "Nothing to do right now.",
+        "past_due": "The last payment did not go through. Please contact us.",
+        "suspended": "The subscription is suspended. Contact us to bring it back.",
+        "canceled": "The subscription was canceled. You can contact us to start again."
+      }
+    },
+    "account": {
+      "title": "Details for a tax invoice",
+      "lead": "The business's details as they will appear on the invoice.",
+      "ownersOnly": "The invoice details are visible to owners and administrators only.",
+      "fields": {
+        "legal_name": "Legal name",
+        "tax_number": "Tax number (company or dealer)",
+        "address": "Address",
+        "billing_email": "Email to send invoices to"
+      },
+      "problems": {
+        "legal_name": "Use at most 200 characters.",
+        "tax_number": "A tax number is 8 or 9 digits.",
+        "address": "Use at most 300 characters.",
+        "billing_email": "The email address is not valid.",
+        "forbidden": "Only owners and administrators can edit the details.",
+        "gone": "The business was not found.",
+        "unavailable": "We couldn't save right now. What you typed is kept; try again.",
+        "error": "Something went wrong and nothing was saved. Try again."
+      },
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "The details were saved.",
+      "taxNumberHint": "8 or 9 digits; spaces or dashes are fine."
     }
   }
 }

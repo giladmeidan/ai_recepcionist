@@ -303,9 +303,9 @@ def parity_problems(overview: str, pyproject: str, package: Path) -> list[str]:
 
 def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
-    assert len(table) == 13, sorted(table)
+    assert len(table) == 14, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 24
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 25
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -324,11 +324,11 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
         "| identity, audit |",
         "module-proposals: aibos_api.modules.brain should be forbidden but is not",
     ),
-    "13th package": (
+    "15th package": (
         "file",
-        "modules/billing/__init__.py",
+        "modules/reports/__init__.py",
         "",
-        "package modules/billing is not in the overview section 3 table",
+        "package modules/reports is not in the overview section 3 table",
     ),
     # Review fixes
     "as_packages on a module contract": (
@@ -391,9 +391,9 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
     ),
     "module dir without __init__.py": (
         "file",
-        "modules/billing/x.py",
+        "modules/reports/x.py",
         "",
-        "modules/billing has no __init__.py, so it is not analysed",
+        "modules/reports has no __init__.py, so it is not analysed",
     ),
     "cycle in the table": (
         "overview",
@@ -636,7 +636,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (24, 0), result.output
+    assert (result.kept, result.broken) == (25, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -1116,7 +1116,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (24, 0), result.output
+    assert (result.kept, result.broken) == (25, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -1187,7 +1187,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (24, 0), result.output
+    assert (result.kept, result.broken) == (25, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

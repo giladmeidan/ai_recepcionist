@@ -84,6 +84,12 @@ class AuditAction(StrEnum):
     # T306 (ADR-036): an owner or administrator started a simulation of the draft. Ids,
     # the mode and counts only.
     SIMULATION_RUN_STARTED = "simulation.run_started"
+    # T452 (ADR-038): a business's billing details saved by an owner or administrator
+    # (the count of fields only), and a subscription started or moved along its state
+    # machine (codes and ids only: never a name, a tax id or an address).
+    BILLING_ACCOUNT_UPDATED = "billing_account.updated"
+    BILLING_SUBSCRIPTION_STARTED = "billing_subscription.started"
+    BILLING_SUBSCRIPTION_MOVED = "billing_subscription.moved"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -120,6 +126,8 @@ class AuditTarget(StrEnum):
     KNOWLEDGE_SOURCE = "knowledge_source"
     INTEGRATION = "integration"  # a row of `integrations`
     SIMULATION_RUN = "simulation_run"  # a row of `simulation_runs`
+    BILLING_ACCOUNT = "billing_account"  # a business's row of `billing_accounts`
+    BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
 
 
 AuditValue = str | int | bool | None

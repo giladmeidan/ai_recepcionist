@@ -178,6 +178,13 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "created_at", "lease_ends_at", "outcome", "settled_at"),
         ("lease_ends_at", "outcome", "settled_at"),
     ),
+    # T452: the buyer's details name four columns and the business; the currency and the
+    # timestamps are the server's. A user updates the four details and `updated_at`.
+    "public.billing_accounts": ColumnGrant(
+        ("address", "billing_email", "business_id", "legal_name", "tax_number"),
+        ("created_at", "currency", "updated_at"),
+        ("address", "billing_email", "legal_name", "tax_number", "updated_at"),
+    ),
 }
 # T101: tables whose rows never change. `authenticated` holds no UPDATE and no DELETE on
 # them and no policy for either exists (T4a, T5a). A table joins this set on purpose.
@@ -311,6 +318,18 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                 "public.simulation_runs",
                 {"insert": ("a", None, ADMIN_STARTED_BY)},
             ),
+            # T452 (ADR-038): the buyer's details are an owner's or an administrator's
+            # alone, to read and to write; no DELETE. The subscription and its items
+            # have only the membership-shape select (every member reads); the job
+            # writes them.
+            (
+                "public.billing_accounts",
+                {
+                    "select": ("r", ADMIN_MEMBERSHIP, None),
+                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
+                },
+            ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
             (
@@ -355,6 +374,19 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     # The claims: select, insert and update, no DELETE.
     "public.booking_claims": frozenset(
         {"booking_claims_select", "booking_claims_insert", "booking_claims_update"}
+    ),
+    # T452: the account's select, insert and update (no DELETE); a member's select only
+    # on the subscription and its items (nobody writes them as a user).
+    "public.billing_accounts": frozenset(
+        {
+            "billing_accounts_select",
+            "billing_accounts_insert",
+            "billing_accounts_update",
+        }
+    ),
+    "public.billing_subscriptions": frozenset({"billing_subscriptions_select"}),
+    "public.billing_subscription_items": frozenset(
+        {"billing_subscription_items_select"}
     ),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
@@ -503,7 +535,22 @@ JOB_GRANTS_T306: dict[str, tuple[str, ...]] = {
     "public.simulation_runs": ("SELECT",),
     "public.simulation_results": ("SELECT", "INSERT"),
 }
-_JOB_GRANT_SETS = (JOB_GRANTS_T206, JOB_GRANTS_T315, JOB_GRANTS_T303, JOB_GRANTS_T306)
+# T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and
+# moves the status as the job principal. It reads and inserts the subscription and its
+# items (INSERT only through the named columns of `JOB_COLUMN_GRANTS`), moves the status
+# and closes an item; nothing on the account, no DELETE. Required only where
+# `job["billing"]`.
+JOB_GRANTS_T452: dict[str, tuple[str, ...]] = {
+    "public.billing_subscriptions": ("SELECT",),
+    "public.billing_subscription_items": ("SELECT",),
+}
+_JOB_GRANT_SETS = (
+    JOB_GRANTS_T206,
+    JOB_GRANTS_T315,
+    JOB_GRANTS_T303,
+    JOB_GRANTS_T306,
+    JOB_GRANTS_T452,
+)
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
         sorted(set().union(*(grants.get(table, ()) for grants in _JOB_GRANT_SETS)))
@@ -582,6 +629,30 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
         "INSERT": ("booking_key", "business_id", "ends_at", "starts_at"),
         "UPDATE": ("lease_ends_at", "outcome", "settled_at"),
     },
+    # T452: the status moves (and the cancel time is stamped); an item is closed. The
+    # cycle, the anchor, the catalog version and a trial's end never move.
+    # Its INSERT names the columns too: a job cannot set an id or a timestamp.
+    "public.billing_subscriptions": {
+        "INSERT": (
+            "anchor_date",
+            "business_id",
+            "catalog_version",
+            "cycle",
+            "status",
+            "trial_ends_at",
+        ),
+        "UPDATE": ("canceled_at", "status", "updated_at"),
+    },
+    "public.billing_subscription_items": {
+        "INSERT": (
+            "active_from",
+            "business_id",
+            "price_id",
+            "quantity",
+            "subscription_id",
+        ),
+        "UPDATE": ("active_to", "updated_at"),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -594,6 +665,15 @@ T303_COLUMN_KEYS = frozenset(
         ("public.integrations", "UPDATE"),
         ("public.booking_claims", "INSERT"),
         ("public.booking_claims", "UPDATE"),
+    }
+)
+# The same for T452's (required only where `job["billing"]`).
+T452_COLUMN_KEYS = frozenset(
+    {
+        ("public.billing_subscriptions", "INSERT"),
+        ("public.billing_subscriptions", "UPDATE"),
+        ("public.billing_subscription_items", "INSERT"),
+        ("public.billing_subscription_items", "UPDATE"),
     }
 )
 # What T207's migration added to the list above: required only on a database that has
@@ -646,6 +726,19 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             f"({_JOB} AND (status = 'superseded'::text) AND {_FROM} AND "
             "(decided_by IS NULL))"
         ),
+    ),
+    # T452 (security review): a job starts a subscription only as `trialing` and
+    # touches only one that is not `canceled` (final in the database as well as in code;
+    # a trigger is not allowed on a tenant table, T6).
+    ("public.billing_subscriptions", "billing_subscriptions_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = 'trialing'::text))",
+    ),
+    ("public.billing_subscriptions", "billing_subscriptions_update_job"): (
+        "w",
+        f"({_JOB} AND (status <> 'canceled'::text))",
+        _JOB,
     ),
 }
 # This run's throwaway role names carry a token, so a run that overlaps another one
@@ -724,6 +817,7 @@ select jsonb_build_object(
     'channels', to_regclass('public.channel_connections') is not null,
     'integrations', to_regclass('public.integrations') is not null,
     'simulation', to_regclass('public.simulation_runs') is not null,
+    'billing', to_regclass('public.billing_subscriptions') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -932,6 +1026,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "channels": False,
         "integrations": False,
         "simulation": False,
+        "billing": False,
     }
 
 
@@ -1130,7 +1225,10 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
             )
     if job["applied"] and job.get("sources"):
         for privilege, wanted in sorted(allowed.items()):
-            if (name, privilege) in T315_COLUMN_KEYS | T303_COLUMN_KEYS:
+            if (
+                name,
+                privilege,
+            ) in T315_COLUMN_KEYS | T303_COLUMN_KEYS | T452_COLUMN_KEYS:
                 continue
             later = (
                 ()
@@ -1146,6 +1244,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
     for flag, keys in (
         ("channels", T315_COLUMN_KEYS),
         ("integrations", T303_COLUMN_KEYS),
+        ("billing", T452_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -1279,6 +1378,7 @@ def tenant_findings(
                 | set(JOB_GRANTS_T315.get(name, ()) if job.get("channels") else ())
                 | set(JOB_GRANTS_T303.get(name, ()) if job.get("integrations") else ())
                 | set(JOB_GRANTS_T306.get(name, ()) if job.get("simulation") else ())
+                | set(JOB_GRANTS_T452.get(name, ()) if job.get("billing") else ())
             )
             if privilege not in held
         ]

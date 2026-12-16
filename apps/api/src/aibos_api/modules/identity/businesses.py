@@ -13,6 +13,7 @@ from enum import StrEnum
 from functools import cache
 from importlib.resources import files
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from pydantic import (
     AfterValidator,
@@ -62,6 +63,41 @@ def known_time_zones() -> frozenset[str]:
     """
     text = files("tzdata").joinpath("zones").read_text(encoding="utf-8")
     return frozenset(line for line in text.splitlines() if line)
+
+
+class UnknownZone(ValueError):
+    """The name is not in the `tzdata` package. The message carries no input."""
+
+    def __init__(self) -> None:
+        super().__init__("not a time zone of the tzdata package")
+
+
+def business_zone(name: str) -> ZoneInfo:
+    """The zone `name`, its rules from `tzdata` and never from the machine (T061).
+
+    `ZoneInfo(name)` looks in the machine's zone directories first, so a laptop, a CI
+    runner and a container could hold different daylight-saving rules for one name.
+    Raises `UnknownZone` for a name that is not in the package's own list (case counts).
+    Scheduling and billing code gets a zone only through here.
+    """
+    if name not in known_time_zones():
+        raise UnknownZone
+    return _load(name)
+
+
+@cache
+def _load(name: str) -> ZoneInfo:
+    # The package is the name's folders ("America/Argentina/Buenos_Aires" is the file
+    # `Buenos_Aires` of `tzdata.zoneinfo.America.Argentina`), as the standard library
+    # reads it.
+    folders, _, resource = name.rpartition("/")
+    package = ".".join(
+        ["tzdata", "zoneinfo", *folders.split("/")]
+        if folders
+        else ["tzdata", "zoneinfo"]
+    )
+    with files(package).joinpath(resource).open("rb") as handle:
+        return ZoneInfo.from_file(handle, key=name)
 
 
 # Unicode categories a name must not contain: `Cc` (control characters, newline and tab

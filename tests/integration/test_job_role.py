@@ -1129,6 +1129,37 @@ T306_SELECT = ("simulation_results", "simulation_runs")
 T306_WRITTEN = ("simulation_results",)
 
 
+# T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and moves
+# its status. Table-wide SELECT on the subscription and its items; the INSERTs and the
+# updates are column grants.
+T452_TABLES = ("billing_subscription_items", "billing_subscriptions")
+T452_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_subscriptions", "INSERT"): [
+        "anchor_date",
+        "business_id",
+        "catalog_version",
+        "cycle",
+        "status",
+        "trial_ends_at",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["canceled_at", "status", "updated_at"],
+    ("billing_subscription_items", "INSERT"): [
+        "active_from",
+        "business_id",
+        "price_id",
+        "quantity",
+        "subscription_id",
+    ],
+    ("billing_subscription_items", "UPDATE"): ["active_to", "updated_at"],
+}
+
+
+def t452_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_subscriptions') is not null"
+    ) == ["t"]
+
+
 def t306_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('public.simulation_runs') is not null"
@@ -1169,9 +1200,20 @@ def expected_job_acl(database: str) -> list[str]:
         if t306_applied(database)
         else []
     )
+    billing = T452_COLUMNS if t452_applied(database) else {}
+    billing_relations = (
+        [
+            f"relation public.{table} {privilege}"
+            for table in T452_TABLES
+            for privilege in ("SELECT",)
+        ]
+        if billing
+        else []
+    )
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
+        + billing_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1182,6 +1224,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *later.items(),
                 *chat.items(),
                 *calendar.items(),
+                *billing.items(),
             ]
             for column in columns
         ]
@@ -1320,6 +1363,7 @@ T206_SUFFIXES = (
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
     "_simulation_job_policy.sql",  # T306's: the job role's simulation runs and results
     "_bookings_contact.sql",  # T324's: a booking's contact, which needs T315's contacts
+    "_billing_job_policy.sql",  # T452's: the job role's subscription writes
 )
 
 

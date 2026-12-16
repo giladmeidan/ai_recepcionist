@@ -88,7 +88,9 @@ from aibos_api.core.db import (
     session_scope,
 )
 from aibos_api.core.errors import AppError
+from aibos_api.core.jobs.business import JOB_ROLE, business_scope
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
+from aibos_api.modules.billing.subscriptions import read_live, start_trial
 from aibos_api.modules.brain.models import (
     Brain,
     ConfigurationData,
@@ -108,6 +110,7 @@ from aibos_api.modules.identity.businesses import (
     BusinessView,
     CreateBusinessRequest,
     Role,
+    business_zone,
     create_business,
     list_businesses,
 )
@@ -139,6 +142,7 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_FILE = REPO_ROOT / "packages/domain-schemas/demo-salon.he.json"
@@ -150,6 +154,9 @@ SUGGESTIONS_FILE = REPO_ROOT / "packages/domain-schemas/demo-suggestions.he.json
 DEMO_EMAIL = "demo-salon@example.com"
 DEMO_PASSWORD = "demo-salon-local-only"
 WEB_ADDRESS = "http://127.0.0.1:3000"
+# T452: the plan of the salon's trial: the placeholder catalog's monthly plan (invented
+# numbers, ADR-038).
+DEMO_PLAN = "plan.placeholder.monthly.ils.v1"
 
 # The tables these commands need (`brain`, `snapshots` and `proposals` migrations).
 NEEDED_TABLES = (
@@ -729,6 +736,34 @@ async def seed_salon(
     return SalonOutcome(business, made, counts, created, live, repaired)
 
 
+async def ensure_trial(
+    engine: AsyncEngine,
+    business: BusinessView,
+    *,
+    job_role: str = JOB_ROLE,
+    now: datetime.datetime | None = None,
+) -> str:
+    """The salon has a billing trial on the placeholder plan (T452). `started`, `kept`
+    (a live subscription is there, whatever its plan or state: nothing is changed) or
+    `missing` (this database has no billing tables yet; the demo goes on without). It is
+    the job principal's write, as the billing service makes it: no member writes a
+    subscription."""
+    async with session_scope(create_session_factory(engine)) as session:
+        present = await session.execute(
+            text("select to_regclass('public.billing_subscriptions') is not null")
+        )
+        if not present.scalar_one():
+            return "missing"
+    zone = business_zone(business.time_zone)
+    today = (now or datetime.datetime.now(datetime.UTC)).astimezone(zone).date()
+    scope = business_scope(engine, job_role=job_role)
+    async with scope(business.id) as session:
+        if await read_live(session, business.id) is not None:
+            return "kept"
+        await start_trial(session, business.id, [DEMO_PLAN], today)
+    return "started"
+
+
 # --- the logic: versions -------------------------------------------------------------
 
 
@@ -1074,6 +1109,15 @@ def show_signin(term: Terminal) -> None:
 # --- the commands --------------------------------------------------------------------
 
 
+TRIAL_LINES = {
+    "started": "Billing: a trial on the placeholder plan was started (the screen is "
+    "'חיוב').",
+    "kept": "Billing: the salon already has its subscription. Nothing was changed.",
+    "missing": "Billing: this database has no billing tables yet, so no trial was "
+    "made.",
+}
+
+
 async def command_salon(
     settings: Settings, transport: httpx.AsyncBaseTransport | None, term: Terminal
 ) -> None:
@@ -1086,9 +1130,12 @@ async def command_salon(
         term.say("Signing in as the demo account ...")
         user = await demo_user(settings, transport, may_sign_up=True)
         outcome = await seed_salon(factory, user, demo, term.say)
+        term.say("Checking the billing trial ...")
+        trial = await ensure_trial(engine, outcome.business)
     finally:
         await engine.dispose()
     term.say()
+    term.say(TRIAL_LINES[trial])
     if (
         outcome.business_created
         or outcome.counts.created
@@ -1207,9 +1254,12 @@ async def command_demo(
         term.say("Signing in as the demo account ...")
         user = await demo_user(settings, transport, may_sign_up=True)
         outcome = await run_demo(factory, user, demo, term.say)
+        term.say("Checking the billing trial ...")
+        trial = await ensure_trial(engine, outcome.business)
     finally:
         await engine.dispose()
     term.say()
+    term.say(TRIAL_LINES[trial])
     version = outcome.live.version
     if outcome.seeded is not None:
         term.say(f"Done. The salon is live as version {version}.")

@@ -659,6 +659,11 @@ async def test_make_demo_salon_prints_the_sign_in_the_live_version_and_the_salon
     assert "Refunds: not in the salon; the receptionist says it does not know." in out
     assert re.search(r"תספורת אישה +price ₪120,", out)
     assert state(throwaway)["snapshots"] == 1
+    # The salon has its billing trial, and the command says so (T452).
+    assert demo_salon.TRIAL_LINES["started"] in out
+    assert throwaway.sql("select status from public.billing_subscriptions") == [
+        "trialing"
+    ]
 
     # A second run: the account is there, nothing changes, the same version is live.
     before = state(throwaway)
@@ -670,6 +675,10 @@ async def test_make_demo_salon_prints_the_sign_in_the_live_version_and_the_salon
     assert "Everything was already in place. Nothing was changed." in out
     assert "The live version is 1." in out
     assert state(throwaway) == before
+    assert demo_salon.TRIAL_LINES["kept"] in out
+    assert throwaway.sql("select status from public.billing_subscriptions") == [
+        "trialing"
+    ]
 
 
 async def test_make_demo_versions_prints_each_step_and_never_signs_up(
@@ -844,6 +853,7 @@ async def test_make_demo_prints_the_sign_in_the_next_step_and_the_playground(
     assert "docs/runbooks/demo-phase-1.md" in out
     assert "ANTHROPIC_API_KEY is NOT set" in out  # and it says where to put it
     assert state(throwaway)["snapshots"] == 1
+    assert demo_salon.TRIAL_LINES["started"] in out  # `make demo` makes the trial too
 
     # A second run, now with a key: nothing is written, the key is never printed.
     before = state(throwaway)
@@ -854,6 +864,8 @@ async def test_make_demo_prints_the_sign_in_the_next_step_and_the_playground(
     assert code == 0 and state(throwaway) == before
     assert "ANTHROPIC_API_KEY is set" in out and "sentinel-key-value" not in out
     assert "already live" in out and "unpublished" not in out.lower()
+    assert demo_salon.TRIAL_LINES["kept"] in out
+    assert len(throwaway.sql("select id from public.billing_subscriptions")) == 1
 
     # An edit that is not published: kept, and said first.
     await edit_service(

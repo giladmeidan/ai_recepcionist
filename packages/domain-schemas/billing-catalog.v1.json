@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "placeholder": true,
+  "note": "Invented prices and allowances for the engine's tests and the demo (B1, ADR-038). Not a pricing decision.",
+  "metrics": [
+    { "code": "whatsapp.outbound_part", "unit": "message" },
+    { "code": "receptionist.turn", "unit": "turn" },
+    { "code": "booking.confirmed", "unit": "booking" }
+  ],
+  "features": ["receptionist.whatsapp", "receptionist.booking"],
+  "prices": [
+    {
+      "id": "plan.placeholder.monthly.ils.v1",
+      "kind": "plan",
+      "cycle": "monthly",
+      "currency": "ILS",
+      "amount_minor": 19900,
+      "features": ["receptionist.whatsapp"],
+      "allowances": [
+        {
+          "metric": "receptionist.turn",
+          "included": 300,
+          "overage": { "block": 100, "price_minor": 2900 }
+        },
+        {
+          "metric": "whatsapp.outbound_part",
+          "included": 1000,
+          "overage": { "block": 100, "price_minor": 1500 }
+        }
+      ]
+    },
+    {
+      "id": "plan.placeholder.yearly.ils.v1",
+      "kind": "plan",
+      "cycle": "yearly",
+      "currency": "ILS",
+      "amount_minor": 199000,
+      "features": ["receptionist.whatsapp"],
+      "allowances": [
+        {
+          "metric": "receptionist.turn",
+          "included": 3600,
+          "overage": { "block": 100, "price_minor": 2900 }
+        },
+        {
+          "metric": "whatsapp.outbound_part",
+          "included": 12000,
+          "overage": { "block": 100, "price_minor": 1500 }
+        }
+      ]
+    },
+    {
+      "id": "addon.placeholder-booking.monthly.ils.v1",
+      "kind": "addon",
+      "cycle": "monthly",
+      "currency": "ILS",
+      "amount_minor": 4900,
+      "features": ["receptionist.booking"],
+      "allowances": [{ "metric": "booking.confirmed", "included": 200, "overage": null }]
+    }
+  ],
+  "vat_rates": [
+    { "country": "IL", "basis_points": 1700, "effective_from": "2015-10-01" },
+    { "country": "IL", "basis_points": 1800, "effective_from": "2025-01-01" }
+  ]
+}
