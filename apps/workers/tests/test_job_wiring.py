@@ -23,6 +23,7 @@ def test_the_api_queue_knows_exactly_what_the_worker_handles_but_the_sample_job(
     settings = Settings(
         database_url=SecretStr("postgresql://u:p@127.0.0.1:1/none"),
         supabase_url="http://127.0.0.1:54321",
+        llm_platform_daily_cap_usd=1,
     )
     monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(

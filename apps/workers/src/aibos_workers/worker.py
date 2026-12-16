@@ -54,7 +54,7 @@ from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.channels import simulator_messaging
 from pydantic import ValidationError
 
-from aibos_workers.extract import EXTRACT, handle_extract
+from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.simulation import (
     SIMULATION_SCENARIO,
@@ -230,6 +230,13 @@ def run_process(
         # T207: the invented demo sites, for a local stack that says so; the worker
         # does not start with them on anywhere else.
         enable_demo_sites(settings)
+        # T323: no model call without the platform's spend cap (ADR-038): the worker
+        # does not start without `LLM_PLATFORM_DAILY_CAP_USD` outside an explicit local
+        # stack.
+        try:
+            configure_llm(settings)
+        except ValueError as refused:
+            raise StartupRefused(str(refused)) from None
         # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
         # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
         # stack only); Meta's is T318.

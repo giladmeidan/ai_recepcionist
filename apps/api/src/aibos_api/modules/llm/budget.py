@@ -18,6 +18,7 @@ what is spent never passes it.
 import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Protocol
 
 from aibos_api.modules.llm.bounds import input_token_bound
 from aibos_api.modules.llm.errors import BudgetExceeded, UnknownModelPrice
@@ -155,8 +156,23 @@ class Reservation:
     settled: bool = field(default=False)
 
 
+class SpendGate(Protocol):
+    """What `CallRunner` asks before a call and tells after it: the one place a spend
+    cap lives. `acquire` may refuse (`BudgetExceeded`, or `SpendCheckFailed`) and may
+    await, but only BEFORE it hands a reservation over: once it returns, the runner
+    awaits nothing until the provider call. `release` is told once, after the call's
+    `llm_calls` row was written (or its write failed), with what the call cost."""
+
+    async def acquire(self, amount: Decimal) -> Reservation: ...
+
+    def release(self, reservation: Reservation, actual: Decimal) -> None: ...
+
+
 class Budget:
-    """The money one run may spend. Safe to share between concurrent calls."""
+    """The money one SCRIPT RUN may spend (a recording, `make eval`, a test): a lifetime
+    total held in memory. The API's and the worker's real processes do not use it; they
+    use the platform cap, read from `llm_calls` (`platform_cap.PlatformSpendGate`).
+    Safe to share between concurrent calls."""
 
     def __init__(self, limit_usd: Decimal) -> None:
         if not limit_usd.is_finite() or limit_usd <= 0:
@@ -197,3 +213,10 @@ class Budget:
             reservation.settled = True
             self._reserved -= reservation.amount
             self._spent += actual
+
+    async def acquire(self, amount: Decimal) -> Reservation:
+        """`reserve`, as a `SpendGate`. It awaits nothing, so it never yields."""
+        return self.reserve(amount)
+
+    def release(self, reservation: Reservation, actual: Decimal) -> None:
+        self.settle(reservation, actual)

@@ -90,6 +90,14 @@ written, Q1–Q4 as recommended, the migration, and no eval-set run.
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Steps 1-2 of 5 (a later builder fills steps 3-5 below the line).**
+- Step 1 (`959ec89f`): migration `20261216120000_platform_llm_spend.sql`: `private.platform_llm_spend(int4)` (definer, `search_path=''`, `aibos_api` only, window 3600..604800 else 22023) and `llm_calls_created_at_idx`. Self-check: new `spend` fact, `PLATFORM_SPEND_SIG`, `wanted_definers()`, 3 mutation cases; `test_platform_spend.py` (10: sum over businesses and window, one number no id, bounds, pg_temp plant, ACL, index).
+- Step 2: `llm/platform_cap.py` (`PlatformSpendGate`, `DatabasePlatformSpend`, `build_platform_gate`); `CallRunner(budget=|platform=)`, exactly one; `Budget` is script-only (gets `acquire`/`release`). Reservation released in `_deliver`, after the row write (or its failure). Refusal = `PlatformCapReached(BudgetExceeded)` + ERROR line (reason, business_id, purpose); unreadable sum = `SpendCheckFailed` (new outcome `spend_check_failed`, not a `BudgetExceeded`: paths end it as any model failure). Settings `LLM_PLATFORM_DAILY_CAP_USD` (0..1000, none = default only under explicit local, 5.00) and `LLM_SPEND_WINDOW_SECONDS` (3600..604800), `.env.example`. API (`create_app()` -> `process_llm(settings)`) and worker (`run_process` -> `extract.configure_llm`, `StartupRefused`) refuse to start without the cap.
+- Decisions: a read that overlaps a call's end adds back what was released during the read (errs to refuse; mutation-checked). A cancel during the read spends and records nothing. `CallRunner.budget` raises `LookupError` on a platform port. The read has a 3 s deadline constant (as the webhook's lookup). `platform_cap.py` is in `SESSION_OWNERS` (test_user_routes). Worker `load_settings` is forbidden in handlers, so `worker.py` passes settings in.
+- Brief vs code: the worktree had no `.venv`/`.env` (ran `uv sync`, `pnpm install`, `make up`; stack already up). An unmerged migration is not applied to the shared DB (db-migration skill, step 6): proved on the throwaway DB only.
+- Ran: `pytest tests/tenant-isolation` 1494 passed; `pytest apps` 4257 passed (+3 fixed); `make typecheck`, `ruff check/format`, `make imports` (24 kept) clean; `make llm-replay` 35 passed.
+- Open: none for the owner so far.
+
 ---
 
 ## Review — one round

@@ -11,7 +11,7 @@ from aibos_api.modules.llm._db_sink import (
     SessionScope,
     persisting_sinks,
 )
-from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
+from aibos_api.modules.llm.budget import PRICES, Budget, SpendGate, cost_usd
 from aibos_api.modules.llm.calls import (
     CallSink,
     CollectingSink,
@@ -27,6 +27,7 @@ from aibos_api.modules.llm.errors import (
     ModelRefused,
     Outcome,
     OutputTruncated,
+    PlatformCapReached,
     ProviderOverloaded,
     ProviderTimeout,
     ProviderUnavailable,
@@ -34,10 +35,17 @@ from aibos_api.modules.llm.errors import (
     RecordingMissing,
     RequestRejected,
     ScriptExhausted,
+    SpendCheckFailed,
     SpendLimitReached,
     UnknownModelPrice,
 )
 from aibos_api.modules.llm.fake import Broken, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.platform_cap import (
+    DatabasePlatformSpend,
+    PlatformSpendGate,
+    PlatformSpendReader,
+    build_platform_gate,
+)
 from aibos_api.modules.llm.port import (
     Capabilities,
     LLMPort,
@@ -68,6 +76,7 @@ __all__ = [
     "Capabilities",
     "CollectingSink",
     "DatabaseCallSink",
+    "DatabasePlatformSpend",
     "InvalidOutput",
     "LLMCallRecord",
     "LLMConfigurationError",
@@ -82,6 +91,9 @@ __all__ = [
     "Outcome",
     "OutputTruncated",
     "PersistingCallSink",
+    "PlatformCapReached",
+    "PlatformSpendGate",
+    "PlatformSpendReader",
     "ProviderBlock",
     "ProviderOverloaded",
     "ProviderTimeout",
@@ -94,6 +106,8 @@ __all__ = [
     "ScriptedLLM",
     "SessionScope",
     "SinkBinder",
+    "SpendCheckFailed",
+    "SpendGate",
     "SpendLimitReached",
     "SystemBlock",
     "TextBlock",
@@ -105,6 +119,7 @@ __all__ = [
     "UnknownModelPrice",
     "Usage",
     "build_claude_port",
+    "build_platform_gate",
     "cost_usd",
     "load_llm_settings",
     "persisting_sinks",

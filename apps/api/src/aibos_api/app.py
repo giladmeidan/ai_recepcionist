@@ -119,7 +119,7 @@ def create_app(
     app.state.settings = settings
     app.state.turn_runner = TurnRunner()
     app.state.llm = (
-        llm if llm is not None else (process_llm() if real_process else None)
+        llm if llm is not None else (process_llm(settings) if real_process else None)
     )
     # The adapters open nothing until used: Storage per request, the queue only to
     # enqueue (on the caller's own transaction), so the app starts with either down.

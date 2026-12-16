@@ -1,9 +1,13 @@
 """The worker binds `sources.extract` (T206): the table has it, and the model port is
 built once per process, or is None when the root `.env` holds no key."""
 
+from decimal import Decimal
+
 import pytest
-from aibos_api.modules.llm import LLMConfigurationError, ScriptedLLM
+from aibos_api.core.settings import Settings
+from aibos_api.modules.llm import LLMConfigurationError, LLMSettings, ScriptedLLM
 from aibos_workers import extract, website, worker
+from pydantic import SecretStr
 
 
 def test_the_worker_runs_the_extraction_beside_the_sample() -> None:
@@ -30,6 +34,7 @@ def test_the_port_is_built_once_and_a_missing_key_is_no_port(
         raise LLMConfigurationError("no key")
 
     monkeypatch.setattr(extract, "_port", [])
+    monkeypatch.setattr(extract, "_gate", ["gate"])
     monkeypatch.setattr(extract, "build_claude_port", no_key)
     assert extract.process_llm() is None and extract.process_llm() is None
     assert built == [1]  # asked once; a process with no key is told once
@@ -38,6 +43,53 @@ def test_the_port_is_built_once_and_a_missing_key_is_no_port(
     monkeypatch.setattr(extract, "_port", [])
     monkeypatch.setattr(extract, "build_claude_port", lambda *a, **k: fake)
     assert extract.process_llm() is fake and extract.process_llm() is fake
+
+
+def settings_with(**values: object) -> Settings:
+    return Settings(
+        database_url=SecretStr("postgresql://u:p@127.0.0.1:1/x"),
+        supabase_url="http://127.0.0.1:54321",
+        **values,  # type: ignore[arg-type]
+    )
+
+
+def test_the_workers_port_is_bounded_by_the_platform_cap_and_holds_no_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T323 (criterion 4): the process port is built on the platform gate of the
+    settings, never on a lifetime budget."""
+    monkeypatch.setattr(extract, "_port", [])
+    monkeypatch.setattr(extract, "_gate", [])
+    extract.configure_llm(settings_with(llm_platform_daily_cap_usd=3))
+    monkeypatch.setattr(
+        "aibos_api.modules.llm._claude.load_llm_settings",
+        lambda: LLMSettings(anthropic_api_key=SecretStr("sk-ant-test-not-real")),
+    )
+    port = extract.process_llm()
+    assert port is not None
+    platform = getattr(port, "platform", None)
+    assert platform is not None and platform.cap == Decimal(3)
+    with pytest.raises(LookupError):
+        _ = port.budget  # type: ignore[attr-defined]
+
+
+def test_a_worker_nobody_configured_has_no_model_and_one_without_a_cap_cannot_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(extract, "_port", [])
+    monkeypatch.setattr(extract, "_gate", [])
+    assert extract.process_llm() is None  # no cap configured: no model
+    with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+        extract.configure_llm(settings_with(app_env="production"))
+    assert extract._gate == []
+
+
+def test_run_process_refuses_to_start_without_the_platform_cap(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(worker, "load_settings", lambda: settings_with(app_env="prod"))
+    assert worker.run_process(worker.Options()) == worker.EXIT_FAILED
+    assert "LLM_PLATFORM_DAILY_CAP_USD" in caplog.text
 
 
 def test_the_worker_runs_the_website_reading_with_the_guarded_adapter() -> None:

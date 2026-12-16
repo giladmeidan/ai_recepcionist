@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from aibos_api.modules.llm.budget import (
     Budget,
     Reservation,
+    SpendGate,
     cost_usd,
     price_for,
     request_reservation_usd,
@@ -32,6 +33,8 @@ from aibos_api.modules.llm.errors import (
     ModelRefused,
     Outcome,
     OutputTruncated,
+    PlatformCapReached,
+    SpendCheckFailed,
 )
 from aibos_api.modules.llm.port import (
     Capabilities,
@@ -164,12 +167,17 @@ class CallRunner:
     """The `LLMPort` of this package.
 
     Cancellation: the only `await` between the reservation and the answer is the
-    backend call, so a cancellation always lands while a request may be in flight (a
-    cancel before the reservation cannot happen: nothing awaits there). Its usage is
-    unknown, so the reservation is settled as spent in full (the safe upper bound), one
-    record with outcome `cancelled` carries that amount, and the cancellation is
-    re-raised. A request cut at its deadline or by a client disconnect is the normal way
-    this happens, so it must count against the cap and be logged.
+    backend call, so a cancellation after the reservation always lands while a request
+    may be in flight. Its usage is unknown, so the reservation is settled as spent in
+    full (the safe upper bound), one record with outcome `cancelled` carries that
+    amount, and the cancellation is re-raised. A request cut at its deadline or by a
+    client disconnect is the normal way this happens, so it must count against the cap
+    and be logged. The platform cap's gate awaits one database read BEFORE it hands the
+    reservation over (T323): a cancel there means nothing was reserved and nothing was
+    sent, so nothing is spent and no record is written; the cancellation is re-raised.
+
+    The reservation is released only once the call's `llm_calls` row is written, or its
+    write failed (`_deliver`), so a call that finished is never counted nowhere.
 
     A streamed call is settled the same way whenever it fails after the provider began
     to answer (`StreamSink.begun`): an error event in the stream, a broken connection,
@@ -182,12 +190,21 @@ class CallRunner:
         backend: Backend,
         *,
         default_model: str,
-        budget: Budget,
+        budget: Budget | None = None,
+        platform: SpendGate | None = None,
         sinks: Sequence[CallSink] | None = None,
     ) -> None:
+        """Exactly one of `budget` (a script run: a lifetime total in memory) and
+        `platform` (a real process: the platform cap, read from the database)."""
+        if (budget is None) == (platform is None):
+            raise ValueError("a port needs exactly one of a budget and a platform cap")
         self._backend = backend
         self._default_model = default_model
         self._budget = budget
+        self._gate: SpendGate = (
+            budget if budget is not None else cast(SpendGate, platform)
+        )
+        self._platform = platform
         self._sinks: tuple[CallSink, ...] = (
             tuple(sinks) if sinks is not None else (LogCallSink(),)
         )
@@ -195,17 +212,26 @@ class CallRunner:
 
     @property
     def budget(self) -> Budget:
+        """The script run's budget. A port of a real process holds none (its cap is the
+        platform's, in `platform`)."""
+        if self._budget is None:
+            raise LookupError("this port is bounded by the platform cap, not a budget")
         return self._budget
 
+    @property
+    def platform(self) -> SpendGate | None:
+        return self._platform
+
     def with_sinks(self, sinks: Sequence[CallSink]) -> "CallRunner":
-        """The same backend and the same budget, with other sinks: one port and one
-        budget per process, one sink per turn (T105). The sinks carry the caller's
-        session scope, which only the caller has, so they cannot be set at start-up.
-        Spending through the copy counts against this runner's budget."""
+        """The same backend and the same cap, with other sinks: one port and one cap
+        per process, one sink per turn (T105). The sinks carry the caller's session
+        scope, which only the caller has, so they cannot be set at start-up. Spending
+        through the copy counts against this runner's budget or platform gate."""
         return CallRunner(
             self._backend,
             default_model=self._default_model,
             budget=self._budget,
+            platform=self._platform,
             sinks=sinks,
         )
 
@@ -250,6 +276,8 @@ class CallRunner:
             await self._finish(request, model, attempt, started, error.outcome, error)
             raise
         except asyncio.CancelledError:
+            if attempt.reservation is None:
+                raise  # nothing reserved, nothing sent: nothing spent, nothing recorded
             # Usage unknown: the reservation is spent. Sinks must not hide the cancel.
             attempt.cost = (
                 attempt.reservation.amount if attempt.reservation else Decimal(0)
@@ -288,9 +316,25 @@ class CallRunner:
         call: _Call,
     ) -> LLMResponse:
         price_for(model)  # unknown model: refused before anything else happens
-        attempt.reservation = self._budget.reserve(
-            request_reservation_usd(model, request)
-        )
+        try:
+            attempt.reservation = await self._gate.acquire(
+                request_reservation_usd(model, request)
+            )
+        except (PlatformCapReached, SpendCheckFailed) as refused:
+            # Ids only: never a message, a phone number or a name.
+            logger.error(
+                "the platform cap refused a model call",
+                extra={
+                    "fields": {
+                        "reason": type(refused).__name__,
+                        "business_id": str(request.business_id)
+                        if request.business_id
+                        else None,
+                        "purpose": request.purpose,
+                    }
+                },
+            )
+            raise
         reply = await call(request, model, attempt)
         attempt.reply = reply
         attempt.cost = cost_usd(model, reply.usage)
@@ -306,9 +350,9 @@ class CallRunner:
         problem.cost_usd = attempt.cost
         raise problem
 
-    def _settle(self, attempt: _Attempt) -> None:
+    def _release(self, attempt: _Attempt) -> None:
         if attempt.reservation is not None:
-            self._budget.settle(attempt.reservation, attempt.cost)
+            self._gate.release(attempt.reservation, attempt.cost)
 
     async def _finish(
         self,
@@ -320,7 +364,6 @@ class CallRunner:
         error: LLMError | None,
         response: LLMResponse | None = None,
     ) -> None:
-        self._settle(attempt)
         reply = attempt.reply
         usage = (
             reply.usage if reply is not None else Usage(input_tokens=0, output_tokens=0)
@@ -353,15 +396,17 @@ class CallRunner:
                 128,
             ),
         )
-        await self._write(record, already_cancelled=outcome == "cancelled")
+        await self._write(record, attempt, already_cancelled=outcome == "cancelled")
 
-    async def _write(self, record: LLMCallRecord, *, already_cancelled: bool) -> None:
+    async def _write(
+        self, record: LLMCallRecord, attempt: _Attempt, *, already_cancelled: bool
+    ) -> None:
         """Give the record to every sink in a task of its own, shielded: a cancel that
         lands during the write (a shutdown, the turn's deadline) does not lose the row.
         The write is waited for, then the cancel goes on. A call that was cancelled
         already, whose cancel is being re-raised, does not wait again: a second cancel
         ends the wait and the write finishes in the background."""
-        writing = asyncio.ensure_future(self._deliver(record))
+        writing = asyncio.ensure_future(self._deliver(record, attempt))
         _WRITES.add(writing)
         writing.add_done_callback(_WRITES.discard)
         try:
@@ -374,23 +419,28 @@ class CallRunner:
                     pass  # a second cancel: stop waiting, the write goes on
             raise
 
-    async def _deliver(self, record: LLMCallRecord) -> None:
-        for sink in self._sinks:
-            try:
-                await sink.record(record)
-            except Exception as sink_error:  # noqa: BLE001
-                # A sink must never hide the call, and a failing sink must not starve
-                # the ones after it.
-                logger.error(
-                    "llm call sink failed",
-                    extra={
-                        "fields": {
-                            **record.log_fields(),
-                            "sink": type(sink).__name__,
-                            "sink_error": type(sink_error).__name__,
-                        }
-                    },
-                )
+    async def _deliver(self, record: LLMCallRecord, attempt: _Attempt) -> None:
+        """Every sink gets the record; then, written or failed, the reservation is
+        released (T323: a call that finished is never counted nowhere)."""
+        try:
+            for sink in self._sinks:
+                try:
+                    await sink.record(record)
+                except Exception as sink_error:  # noqa: BLE001
+                    # A sink must never hide the call, and a failing sink must not
+                    # starve the ones after it.
+                    logger.error(
+                        "llm call sink failed",
+                        extra={
+                            "fields": {
+                                **record.log_fields(),
+                                "sink": type(sink).__name__,
+                                "sink_error": type(sink_error).__name__,
+                            }
+                        },
+                    )
+        finally:
+            self._release(attempt)
 
 
 def _elapsed_ms(started: float) -> int:

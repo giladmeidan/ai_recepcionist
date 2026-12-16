@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+from decimal import Decimal
 from pathlib import Path
 from types import EllipsisType
 from typing import Literal, Self
@@ -64,6 +65,15 @@ _REDIRECT_URI_INVALID = (
     "GOOGLE_CALENDAR_REDIRECT_URI must be a plain http:// or https:// address such as "
     "http://127.0.0.1:3000/auth/google-calendar: no user name, query or fragment."
 )
+_PLATFORM_CAP_REQUIRED = (
+    "LLM_PLATFORM_DAILY_CAP_USD is required: it is the most the whole platform may "
+    "spend on model calls in the spend window, and without it no model call is "
+    "allowed. Set it in .env (US dollars, 0 to 1000); only an explicit "
+    "APP_ENV=local has a default."
+)
+# The platform cap's default, for a local stack that says so (T323, ADR-038): above
+# what one business can spend at all of its own caps.
+LOCAL_PLATFORM_CAP_USD = Decimal("5.00")
 # The two committed test values (`.env.example`, `make start`, the simulator window):
 # they sign a webhook for the local stack and nothing else.
 LOCAL_TEST_APP_SECRET = "local-test-app-secret"
@@ -145,6 +155,15 @@ class Settings(BaseSettings):
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    # T323 (ADR-038, owner 2026-12-16): the most the WHOLE platform may spend on model
+    # calls in the spend window, summed from every business's `llm_calls`; at the cap no
+    # paid path runs (a circuit breaker, so one business cannot cost the platform more
+    # than this). 0 refuses every call. No default except under an explicit
+    # `APP_ENV=local` (`platform_cap_usd`): the API and the worker refuse to start
+    # without it. `llm_spend_window_seconds` is the rolling window of this cap and of
+    # every per-business cap read from `llm_calls`.
+    llm_platform_daily_cap_usd: float | None = Field(default=None, ge=0, le=1000)
+    llm_spend_window_seconds: int = Field(default=86400, ge=3600, le=604800)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
     # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
@@ -227,6 +246,16 @@ class Settings(BaseSettings):
         ):
             raise ValueError(_GOOGLE_FAKE_REFUSED)
         return self
+
+    def platform_cap_usd(self) -> Decimal:
+        """The platform's spend cap in US dollars. Raises `ValueError` (naming the
+        variable) when it is not set outside an explicit `APP_ENV=local`: the real API
+        and worker processes call this at start and do not run without it."""
+        if self.llm_platform_daily_cap_usd is not None:
+            return Decimal(str(self.llm_platform_daily_cap_usd))
+        if "app_env" in self.model_fields_set and self.app_env == "local":
+            return LOCAL_PLATFORM_CAP_USD
+        raise ValueError(_PLATFORM_CAP_REQUIRED)
 
     @field_validator("connection_credentials_key")
     @classmethod

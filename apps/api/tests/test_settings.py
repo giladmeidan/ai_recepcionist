@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,8 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_duplicate_min_chars",
         "whatsapp_duplicate_repeats",
         "simulation_daily_cap_usd",
+        "llm_platform_daily_cap_usd",
+        "llm_spend_window_seconds",
         "setup_daily_cap_usd",
         "setup_agent_v2",
         "connection_credentials_key",
@@ -174,6 +177,48 @@ def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
             make_settings(setup_daily_cap_usd=bad)
 
 
+def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 (ADR-038): the platform's cap is 0 to 1000 and the window one hour to a
+    week; a non-default value is honoured, a value past an edge does not load."""
+    assert make_settings().llm_spend_window_seconds == 86400
+    for good in (3600, 604800, 7200):
+        assert (
+            make_settings(llm_spend_window_seconds=good).llm_spend_window_seconds
+            == good
+        )
+    for bad in (3599, 604801, 0, -1):
+        with pytest.raises(ValidationError, match="llm_spend_window_seconds"):
+            make_settings(llm_spend_window_seconds=bad)
+    for cap in (0, 1000, 18.5):
+        made = make_settings(llm_platform_daily_cap_usd=cap)
+        assert made.platform_cap_usd() == Decimal(str(float(cap)))
+    for too_much in (-0.01, 1000.01):
+        with pytest.raises(ValidationError, match="llm_platform_daily_cap_usd"):
+            make_settings(llm_platform_daily_cap_usd=too_much)
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name in ("LLM_PLATFORM_DAILY_CAP_USD", "LLM_SPEND_WINDOW_SECONDS"):
+        assert f"# {name}=" in example, name
+
+
+def test_the_platform_cap_has_a_default_only_under_an_explicit_local_env(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Q1: the real API and worker refuse to start (`platform_cap_usd` raises, naming
+    the variable) outside an explicit `APP_ENV=local` with no cap."""
+    assert make_settings(app_env="local").platform_cap_usd() == Decimal("5.00")
+    for env in ("staging", "production"):
+        with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+            make_settings(app_env=env).platform_cap_usd()
+    # `app_env` is "local" by default, but nobody said so: not enough.
+    with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+        make_settings().platform_cap_usd()
+    assert make_settings(
+        app_env="production", llm_platform_daily_cap_usd=25
+    ).platform_cap_usd() == Decimal("25.0")
+
+
 def test_settings_setup_agent_v2_is_off_by_default_and_read_from_the_environment(
     make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,7 +262,10 @@ def test_settings_create_app_reads_the_root_env_file_by_default(
     # Fails if `load_settings()` stops defaulting to ENV_FILE, or if `create_app()`
     # builds `Settings()` itself instead of calling `load_settings()`.
     env_file = tmp_path / ".env"
-    env_file.write_text("LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\n" + DB_LINE)
+    env_file.write_text(
+        "LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\nLLM_PLATFORM_DAILY_CAP_USD=1\n"
+        + DB_LINE
+    )
     monkeypatch.setattr(settings_module, "ENV_FILE", env_file)
     app = create_app()
     assert app.state.settings.app_env == "from-root-file"
@@ -235,6 +283,7 @@ def test_settings_log_level_env_var_reaches_the_access_log_filter(
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+    monkeypatch.setenv("LLM_PLATFORM_DAILY_CAP_USD", "1")
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     quiet = create_app()
     quiet.dependency_overrides[check_database] = _database_is_fine

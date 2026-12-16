@@ -3,7 +3,8 @@ into suggestions. This file only binds it: everything that decides is
 `aibos_api.modules.sources.extract`, which the fake queue and a throwaway database test
 without a process.
 
-ONE CLIENT AND ONE BUDGET PER PROCESS, like the API's (`LLM_RUN_BUDGET_USD`, T105): the
+ONE CLIENT PER PROCESS, bounded by the platform cap like the API's (T323, ADR-038): no
+budget in memory, the platform's spend is read from `llm_calls` before each call. The
 Claude port is built at the first job, from the root `.env`; a process with no key has
 none, and the job then fails its source with `model_unavailable`, once, with nothing
 spent. Each call's `llm_calls` row is written in a side transaction of the job
@@ -11,20 +12,38 @@ spent. Each call's `llm_calls` row is written in a side transaction of the job
 """
 
 from aibos_api.core.jobs.port import JobContext
-from aibos_api.modules.llm import LLMConfigurationError, SinkBinder, build_claude_port
+from aibos_api.core.settings import Settings
+from aibos_api.modules.llm import (
+    LLMConfigurationError,
+    PlatformSpendGate,
+    SinkBinder,
+    build_claude_port,
+    build_platform_gate,
+)
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 
-__all__ = ["EXTRACT", "handle_extract"]
+__all__ = ["EXTRACT", "configure_llm", "handle_extract"]
 
 _port: list[SinkBinder | None] = []
+_gate: list[PlatformSpendGate] = []
+
+
+def configure_llm(settings: Settings) -> None:
+    """The process's platform cap, from its settings (`worker.run_process`, once, before
+    the first job). Raises `ValueError` naming `LLM_PLATFORM_DAILY_CAP_USD` when the cap
+    is not set outside an explicit `APP_ENV=local`: the worker does not start."""
+    _gate[:] = [build_platform_gate(settings)]
 
 
 def process_llm() -> SinkBinder | None:
-    """The process's port, built once; None when the root `.env` holds no key."""
+    """The process's port, built once; None when the root `.env` holds no key, or when
+    nothing configured the platform cap (no cap, no model: fail closed)."""
     if not _port:
         try:
-            _port.append(build_claude_port())
+            if not _gate:
+                raise LLMConfigurationError("the platform cap is not configured")
+            _port.append(build_claude_port(platform=_gate[0]))
         except LLMConfigurationError:
             _port.append(None)
     return _port[0]
