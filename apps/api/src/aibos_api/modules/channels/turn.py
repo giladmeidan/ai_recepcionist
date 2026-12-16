@@ -66,13 +66,14 @@ stored reply is sent late only while it is still the last word: when the custome
 written since, the new answer replaces it. Nothing here logs a message's text, a name or
 a number."""
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Final
+from typing import Final, Literal
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +81,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.jobs.port import SideScope
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.billing.entitlements import record_would_limit, would_limit
 from aibos_api.modules.channels.inbox import (
     PreviousOptions,
     fold,
@@ -192,6 +194,11 @@ class TurnDeps:
     max_quiet_seconds: float = 20.0
     turn_deadline_seconds: float = 90.0
     poll_seconds: float = 3.0
+    # T458: `off` (the default, and what every existing caller gets) does nothing;
+    # `shadow` records, AFTER the reply is delivered, what the plan would have limited
+    # (`_shadow`). `enforce` does not exist: the setting refuses it.
+    billing_enforcement: Literal["off", "shadow"] = "off"
+    shadow_timeout_seconds: float = 2.0
 
 
 @dataclass
@@ -245,8 +252,16 @@ async def run_whatsapp_turn(
             await _ask(deps, claim)
         else:
             report.closed_turns += 1
+        window_skips = report.skipped
         if not claim.silent:
             _add(report.sent, await deliver_turn(deps, claim.destination, report))
+        if (
+            claim.begun is not None
+            and deps.billing_enforcement == "shadow"
+            and report.skipped
+            == window_skips  # a reply the window kept back is no turn
+        ):
+            await _shadow(deps, claim.destination)
     # Rounds used up: whatever is left is the next job's, so others get the worker.
     report.deferred_seconds = 0.0
     await deps.defer(0.0)
@@ -834,6 +849,77 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         as_job=True,
         extra_text=claim.extra_text,
     )
+
+
+# --- the plan's limits, in shadow (T458) -------------------------------------------
+
+# The database stops the check's statements first; the task's own bound is the second
+# line (a read that hangs for another reason).
+_SHADOW_STATEMENT_MS: Final = 1500
+
+
+async def _shadow(deps: TurnDeps, destination: Destination) -> None:
+    """After a model turn's reply was delivered, record what the plan would have
+    limited (`billing.entitlements`, T458): one for the turn when it ended in a reply,
+    one for each booking it made. Everything the customer gets has already gone out, so
+    nothing here can change it, and nothing here may slow the next round: it is bounded
+    in time, and ANY fault (a lost price, a database error, a refused payload, a hang
+    past the bound) ends in one warning line (the error's class and the business id: no
+    chat, no contact, no text) and no record. Only a cancellation of the job itself goes
+    on."""
+    try:
+        async with asyncio.timeout(deps.shadow_timeout_seconds):
+            await _shadow_check(deps, destination)
+    except Exception as error:  # noqa: BLE001 - the customer's turn must not feel it
+        _log.warning(
+            "the billing shadow check failed",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(destination.business_id),
+                }
+            },
+        )
+
+
+async def _shadow_check(deps: TurnDeps, destination: Destination) -> None:
+    business_id = destination.business_id
+    conversation = destination.conversation_id
+    async with deps.side() as session:
+        await session.execute(
+            text(f"set local statement_timeout = {_SHADOW_STATEMENT_MS}")
+        )
+        rows = await read_events(session, business_id, conversation)
+        view = next((v for v in turn_views(rows) if v.turn == destination.turn), None)
+        if view is None or view.reply is None:
+            return  # a turn that failed or was closed is not one the plan counts
+        now = deps.clock()
+        verdict = await would_limit(
+            session, business_id, conversation, event="turn", now=now
+        )
+        if verdict is not None:
+            await record_would_limit(
+                session,
+                business_id,
+                verdict,
+                event="turn",
+                conversation_id=conversation,
+            )
+        for action in view.actions:
+            if action.result != "booked" or action.repeat:
+                continue
+            verdict = await would_limit(
+                session, business_id, conversation, event="booking", now=now
+            )
+            if verdict is not None:
+                await record_would_limit(
+                    session,
+                    business_id,
+                    verdict,
+                    event="booking",
+                    conversation_id=conversation,
+                    booking_id=action.result_id,
+                )
 
 
 # --- delivery ----------------------------------------------------------------------

@@ -177,6 +177,13 @@ class Settings(BaseSettings):
     # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
     # is charged.
     payments_demo: bool = False
+    # T458 (ADR-038 note, plan 3.8): what the worker does with the plan's limits on a
+    # customer's WhatsApp turn. `off` (the default): nothing. `shadow`: after the reply
+    # is delivered, one audit record when the plan would have limited it; the customer
+    # gets exactly what `off` gives. Nothing else is accepted (no `enforce`: that is its
+    # own row and the owner's yes), so a typo or a premature value stops the settings
+    # from loading. Read by the worker only.
+    billing_enforcement: Literal["off", "shadow"] = "off"
     # T323 (ADR-039, owner 2026-12-16): the most the WHOLE platform may spend on model
     # calls in the spend window, summed from every business's `llm_calls`; at the cap no
     # paid path runs (a circuit breaker, so one business cannot cost the platform more

@@ -107,6 +107,10 @@ class AuditAction(StrEnum):
     BILLING_CHARGE_FAILED = "billing_charge.failed"
     BILLING_CHARGE_REFUSED = "billing_charge.refused"
     BILLING_CHARGE_UNRESOLVED = "billing_charge.unresolved"
+    # T458 (ADR-038 note, plan 3.8): in shadow, a customer's turn or booking the plan
+    # would have limited (a reason, a metric, counts and the chat's id; never a phone,
+    # a contact id, a name or text). The job principal writes it, with no actor.
+    BILLING_ENTITLEMENT_WOULD_LIMIT = "billing_entitlement.would_limit"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"

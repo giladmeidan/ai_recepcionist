@@ -19,6 +19,9 @@ settings it loaded; a handler never reads settings itself):
   (each read takes in the `bookings` rows, `FollowingCalendar`). Google is reached
   through one HTTP client for the process (the fake Google with
   `GOOGLE_CALENDAR_FAKE=1`, local only);
+- `BILLING_ENFORCEMENT` (T458): `off`, or `shadow`, which records after each model
+  turn's reply what the plan would have limited (`channels.turn._shadow`); a change
+  takes effect at the next start;
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because the worker is one process for every business;
@@ -38,6 +41,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import Literal
 
 import httpx
 from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
@@ -99,6 +103,9 @@ class WhatsappConfig:
     messaging: MessagingPort | None
     clock: Callable[[], datetime] = _utc_now
     queue: JobQueuePort | None = None
+    # T458: `off`, or `shadow` (after the reply, record what the plan would have
+    # limited); the settings refuse anything else.
+    billing_enforcement: Literal["off", "shadow"] = "off"
 
 
 _config: list[WhatsappConfig] = []
@@ -121,6 +128,7 @@ def configure(
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
         calendars=demo_directory(settings, _utc_now, google=google),
         messaging=messaging,
+        billing_enforcement=settings.billing_enforcement,
     )
     _config[:] = [made]
     return made
@@ -170,5 +178,6 @@ async def handle_whatsapp_turn(
         quiet_gap_seconds=config.quiet_gap_seconds,
         limits=config.limits,
         platform_reached=gate.reached if (gate := process_gate()) else None,
+        billing_enforcement=config.billing_enforcement,
     )
     await run_whatsapp_turn(deps, business_id, payload)

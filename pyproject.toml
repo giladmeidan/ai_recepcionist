@@ -466,12 +466,14 @@ broken_contract_guidance = "Use proposals.reads; the rest of proposals is the ow
 # T453 (ADR-038): of `billing`, `channels`, `receptionist` and `tools` reach `usage.py` (record
 # a usage event, in the transaction of the event) and nothing else: the subscription, the
 # rating and the payment port are the engine's own. An ALLOWLIST: a file added to `billing`
-# later is closed to them until a contract says otherwise (`entitlements.py` will be the
-# second, B6). The table's cells for the three say `billing (usage)`, so the `module-*`
-# contracts do not forbid `billing` and this one does, but for the one file.
+# later is closed to them until a contract says otherwise. T458: `channels` (and only it)
+# also reaches `entitlements.py`, to ask what the plan would limit after a reply is sent;
+# `receptionist` and `tools` do not (the core stays free of the plan, invariant 15).
+# The table's cells for the three say `billing (usage)`, so the `module-*` contracts do
+# not forbid `billing` and this one does, but for those files.
 [[tool.importlinter.contracts]]
 id = "billing-usage"
-name = "channels, receptionist and tools reach billing only through usage.py"
+name = "channels, receptionist and tools reach billing only through usage.py (channels also entitlements.py)"
 type = "forbidden"
 source_modules = [
   "aibos_api.modules.channels",
@@ -481,11 +483,12 @@ source_modules = [
 forbidden_modules = ["aibos_api.modules.billing"]
 ignore_imports = [
   "aibos_api.modules.channels.** -> aibos_api.modules.billing.usage",
+  "aibos_api.modules.channels.** -> aibos_api.modules.billing.entitlements",
   "aibos_api.modules.receptionist.** -> aibos_api.modules.billing.usage",
   "aibos_api.modules.tools.** -> aibos_api.modules.billing.usage",
 ]
 allow_indirect_imports = true
-broken_contract_guidance = "Use billing.usage.record_usage or record_chat_usage; the rest of billing is the engine's own (ADR-038, T453)."
+broken_contract_guidance = "Use billing.usage.record_usage or record_chat_usage (and, from channels only, billing.entitlements); the rest of billing is the engine's own (ADR-038, T453, T458)."
 
 # A module's `router.py` is wired in one place: `aibos_api.app`. No module or job imports
 # another's routes, so a route cannot be reached as a function from code that is not a request.
