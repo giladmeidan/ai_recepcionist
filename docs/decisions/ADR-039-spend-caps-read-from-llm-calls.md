@@ -27,10 +27,14 @@ before a phone but the owner's reaches the receptionist.
    extraction; never from model output). The later calls of a turn that began pass the gate, and still
    reserve and write their row, so a turn is never cut after its tool ran (a booking made, then "not
    available"). Owner's ruling, 16 December 2026, on the review's M1.
-2. **One definer, one number.** `private.platform_llm_spend(window_seconds)` returns the sum of every
-   business's `cost_usd` in the window and nothing else; `SECURITY DEFINER`, `search_path = ''`,
-   executable by `aibos_api` only, the shape of the webhook's lookup (ADR-032 decision 7). The
-   comparison with the cap is code, not SQL. An index on `llm_calls (created_at)` serves it.
+2. **One definer, one number.** `private.platform_llm_spend(window_seconds, per_business_ceiling)`
+   returns the sum of every business's `cost_usd` in the window, each business adding at most the
+   ceiling (`LLM_PLATFORM_PER_BUSINESS_CEILING_USD`, default 5.00, not above the platform cap: the
+   API and the worker refuse to start otherwise), and nothing else; `SECURITY DEFINER`,
+   `search_path = ''`, executable by `aibos_api` only, the shape of the webhook's lookup (ADR-032
+   decision 7). The comparison with the cap is code, not SQL. An index on `llm_calls (created_at)`
+   serves it. The sum crosses tenants only because the function's owner bypasses row security: the
+   schema self-check pins that. The read has its own deadline, `LLM_SPEND_READ_DEADLINE_SECONDS`.
 3. **Per-business caps on the paths that had none**, summed from that path's own rows in the caller's
    RLS session and checked when the path starts: playground (`receptionist_turn` of playground chats),
    reading sources (`document_extract`: documents and websites together), preferences suggestion.
@@ -65,8 +69,9 @@ Bad:
   Anthropic Console's monthly limit cover them (a pilot step).
 - One account can make many businesses and gets every cap for each: it can still reach the platform
   cap and stop everyone (a cap on businesses per user, T051, is blocking before public sign-up). Any
-  member can insert an `llm_calls` row (the grant); while the Data API is off that is unreachable, but
-  a forged row would now count against everyone.
+  member can insert an `llm_calls` row (the grant); while the Data API is off that is unreachable, and
+  a forged row adds at most the per-business ceiling to the platform's sum, so no one business can stop
+  the others (only the ceiling's worth, and N businesses N times it: T051).
 
 ## Alternatives considered
 
