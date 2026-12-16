@@ -1,0 +1,129 @@
+# T309 — "שיחות": every WhatsApp conversation, and taking over after a handoff
+
+| | |
+|---|---|
+| Phase | 3 — Receptionist that books, on WhatsApp (MVP) |
+| Track | `full` |
+| Tags | `schema` `security` `ai` `ui` |
+| Depends on | T315 (done); built on T320, T323, T324 (merged) |
+| Branch | `task/T309-conversations-inbox` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+On "שיחות" the owner sees every customer's WhatsApp conversations, grouped by customer, each with its outcome, messages taken, handoffs, bookings, leads, unanswered questions, failures and model cost (AN-1, AN-2). A handoff on WhatsApp pauses her on that chat; the owner answers the customer from the inbox, inside the 24-hour window, then gives the chat back (WF-3; phase plan Q5). This serves exit criterion 4 (a handoff that doesn't pause her, or a message nobody can read, is not a safe ending) and closes BEFORE_PILOT T320's "אעביר אותן לצוות" promise.
+
+### Questions for the owner (work can start on every recommendation; Q1, Q4 and Q5 change a policy or one criterion)
+- **Q1 Who may reply, resume (and take over).** **Rec:** owner and administrator only, checked by the service AND by the insert policies (as T303's credentials; T321's block is the same). Alternative: operators too.
+- **Q2 What she knows after a resume.** **Rec:** the customer's next message starts a NEW chat on the version live then, so she never sees your replies or what was written during the pause (no prompt change, no re-recorded cassette). Rejected for now: the same chat with your replies in her history (a prompt version, re-recordings, eval work; a later row if you want it).
+- **Q3 If you never resume.** **Rec:** the pause lasts until you resume OR until the chat ends by today's rule (24 h with no message from her); a customer who comes back after that is answered, and the old handoff stays on the list. By then WhatsApp lets no one reply anyway. Alternative: paused until you resume, however long.
+- **Q4 The contact-limit line (T320, O2).** **Rec:** that line also writes a handoff (`contact_limit`) and pauses her like any handoff, so you can answer; she answers again only when you resume or the chat goes quiet for 24 h. This changes O2's "silence until the 24 h roll". Alternative: a handoff you only see, no pause.
+- **Q5 "השתלטות".** The row says "take over"; WF-3 only pauses after a handoff. **Rec:** yes: one button pauses her on any WhatsApp chat whose window is open (a `handoffs` row, reason `owner_took_over`, same rules as a handoff). Criterion 11 is built only on a yes.
+- **Q6 Your own test chats (שיחת ניסיון) in "שיחות"?** **Rec:** no; WhatsApp only. They stay on the playground.
+- **Not blocking:** BEFORE_PILOT "Who may read chats": the inbox keeps today's rule (any member, a viewer included) until you decide, before real customers. BEFORE_PILOT T301 `ui` (the lead's "הצוות יחזור אליך אם יתפנה תור"): T309 changes no prompt; you word it later. The Hebrew drafts (Build log).
+
+### In scope
+- **Pause** (one rule, server-side, in the WhatsApp turn job `channels/turn.py` `_claim`, under the contact's lock): a WhatsApp chat is paused when it has a `handoffs` row and no resume. Placed after the open-turn wait, the quiet gap and the chat choice, and before the window skip, `protect` (T320), the non-text line and `begin_turn_as_job`: the batch is taken as ONE silent closed turn, new code `paused` (in `FailureCode`, `NOT_ANSWERED`, the silent lists of `_COUNTS`; `_outgoing` and `recover` send nothing for it; web `failure.ts` maps it). No model call, no fixed line, no cap or contact line, no apology. The handoff turn's own reply still goes out: that is the one time she tells the customer. A paused chat is never left for a new one because of its 40 turns (silent records do not end it); it ends only by Q3's rule.
+- **Contact-limit handoff (Q4):** a contact stop with `notify` also writes a `handoffs` row (reason `contact_limit`, a fixed summary from code, never model text) and `handoff.requested` in the same transaction; none if the chat is already paused.
+- **Owner reply (WF-3, phase plan Q5):** `POST` a text (1–4,096 characters, the provider's limit from `MessagingCapabilities`, no control characters except line breaks, a client key for idempotency) to a paused chat while the contact's newest inbound message is under 24 h old by the database's clock. Stored as a `staff_replies` row with an audit event (ids only) and the contact's `channels.whatsapp_turn` job queued in the same user transaction (`enqueue_from_user_transaction`; no new job kind). The worker, under the contact's lock and before its claim, sends each unsent staff reply as one text through `MessagingPort`, oldest first, at most once (outbound `channel_messages` row first, ADR-031 decision 4; `unknown` never resent), re-checks the window (past it: not sent, `channel.message_skipped` `window_closed_at_send`), and records the part in `usage_events` as every sent part is (Meta bills it). Staff replies do not count toward the contact's T320 limits. Delivery statuses move the row forward as today.
+- **Resume:** `POST` by owner/administrator writes a `conversation_resumes` row and `conversation.resumed`; a second resume changes nothing. Reply, resume and take-over take the contact's advisory lock, so every customer message is either taken silently before the resume or answered by her after it, never lost or taken twice.
+- **Reads** (any member, as today: "Not blocking" above): `GET /v1/businesses/{id}/conversations` (the route the product plan names), one row per CONTACT (BEFORE_PILOT T320): her label (phone masked as the canvas does, or "no number"), newest chat's time and a preview of her last message, outcome (priority: paused, handed off, booked, message taken, lead, unanswered, failed, answered), counts of each, and the model cost of her listed chats (sum of `llm_calls.cost_usd`, in USD); paused contacts first, then newest; filters "ממתינות לך" and "שאלה ללא מענה"; cursor pages of `INBOX_PAGE_SIZE` (a bounded setting, default 25, 10–100). A detail read: the chat's turns (her texts, replies, actions, failure codes, the silent `paused` records marked), the staff replies with their delivery status, the handoff (reason, summary), the chat's messages taken and leads, the contact's non-simulated bookings (T324 plan §6; from the rows, no calendar call), the pinned version, the chat's model cost, the contact's other chats.
+- **No simulated row anywhere** (BEFORE_PILOT T306): no list, count, cost or summary includes a `simulated` chat, booking, handoff or their `llm_calls`; playground chats are not listed (Q6).
+- **One migration:** `staff_replies` (business_id, id, conversation_id, author default `auth.uid()`, body, client key unique per chat, created_at) and `conversation_resumes` (one per chat, resumed_by, created_at): append-only by missing privilege, RLS forced, member SELECT, INSERT policy for owner/administrator (Q1), keys and foreign keys carrying `business_id`; `aibos_job` gets SELECT on both, **no new write grant** (its INSERT on `channel_messages` and `handoffs` already covers it). `channel_messages.staff_reply_id` (FK with `business_id`, unique when set): an outbound row is either a turn's part (turn, part) or a staff reply (neither); the shape check says so. Every reader of outbound rows is checked for null `turn` (`_COUNTS`, `_LAST_REPLIES`, `_CAP_TOLD`, outbox, `store.apply_status`, `usage_reads`, billing reconciliation).
+- **Screen** `/businesses/<id>/conversations` ("שיחות" in the sidebar's "תפעול יומי"), Calls canvas layout: list, transcript, outcome card; paused banner, reply box with delivery states, "החזרת השיחה למזכירה", and "השתלטות" (Q5) for owner/administrator only; a window-closed notice in place of the box; empty and error states; `he` and `en`.
+- **Docs:** ADR-042 (pause from `handoffs`, staff replies sent by the worker, resume is a new chat); overview §3 (owners of the new tables, routes, contracts in `pyproject.toml`) and §5 (f); design README "שיחות as built"; runbook steps in `docs/runbooks/whatsapp-simulator.md`.
+
+### Out of scope
+Call recordings, transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations, ₪ cost (canvas parts left out); blocking (T321); WhatsApp's own cost and Meta pricing (T322); owner notifications (T407); templates or any message outside the window; pausing in the playground or a simulation; any prompt, tool text, RULES or eval-set change (the latter would take in BEFORE_PILOT T320 "next change to the WhatsApp eval set"); cancel or move a booking; who may read chats (not blocking, above); a merge of contacts.
+
+### Steps (each leaves its checks green)
+1. Migration, its schema and isolation tests, ADR-042. 2. Pause, `paused`, the contact-limit handoff, resume-as-new-chat in the job. 3. Routes (reads, reply, resume, take-over), `make contracts`. 4. Staff-reply delivery in the worker. 5. Screen, sidebar, strings, e2e. 6. Docs and the owner's try.
+
+### Acceptance criteria (U unit · I integration on the stack, scripted model, fake port · T tenant isolation · R route · W web test · E e2e · S simulator, by the owner)
+1. I: a customer asks for a person, the model calls `handoff_to_human`: its reply is sent once; three later batches make no model call, no `llm_calls` row and no outbound row; each message is in exactly one silent `paused` turn's `sources`.
+2. I: while paused, a voice note, a repeated text, a message past the window and a flood past every T320 limit send nothing (no fixed, cap, contact or apology line), also through `recover` and a job retry; 60 batches stay in the paused chat.
+3. I: after a resume, her next message starts a new chat on the live version and is answered; nothing written during the pause is ever answered by her.
+4. I: a paused chat idle 24 h: the next message starts a new chat and is answered (Q3); the old handoff is still listed.
+5. I: a contact stop with `notify`: one contact line, one `contact_limit` handoff with its audit event, the chat paused (Q4).
+6. I: a handoff in the playground or a simulation pauses nothing (regression); the three cassette replays pass with no new recording.
+7. R+I: an owner's reply to a paused chat: one `staff_replies` row, one audit event, one text on the fake port to the contact's id, its row `pending` → `sent` → `delivered`; the same client key again returns the same reply and sends nothing; a job retry after the send sends nothing; replies go in the order written, never between an automatic reply's parts.
+8. R: reply refused 409 `not_paused` (active or resumed chat), 409 `window_closed` (newest inbound over 24 h), 422 (empty, over 4,096, control characters); 403 for operator and viewer (Q1); 404 for another business's chat, a playground or simulation chat, or a non-member. I: a window that closes between the write and the send: nothing sent, audited.
+9. I: staff replies are not counted by T320's counts and are recorded once each in `usage_events`.
+10. R: resume by owner/administrator writes one row and one audit event; again: no change; not paused 409; operator/viewer 403; another business 404. I: a message racing a resume is taken once, before or after.
+11. R+I (only on Q5 yes): "השתלטות" writes a `owner_took_over` handoff and audit; the next batch is silent; a turn already running finishes and is sent.
+12. R: the list has one row per contact, paused first, the counts and cost right for a seeded mix (booked, message, lead, unknown, refused tool, failed turn); filters and cursor pages work; a page size outside its bounds fails at load.
+13. R: the detail returns everything listed under Reads, with the contact's other chats.
+14. I: a simulated chat, booking, handoff and their `llm_calls` change no list, count, cost or detail; a playground chat is not listed.
+15. T: the two tables in `REGISTRY` and the job matrix (SELECT only); B's member reads none of A's rows and cannot reply, resume or take over in A (404); a contact of B with A's BSUID never appears in A's list.
+16. I: the self-check lists both tables as `APPEND_ONLY`; no UPDATE, DELETE or grant to `anon`, `service_role`; the insert policies refuse an operator and a viewer at the database.
+17. I: captured logs and every new audit payload hold no customer or owner text, phone or BSUID.
+18. W: the screen in `he` (RTL) and `en`, at 375 px and 1440 px; no hard-coded string; a viewer sees no reply box, resume or take-over.
+19. E: on a seeded paused chat: "שיחות" lists it first and marked; open it; send a reply and see its status; resume and see the banner go; a viewer sees no controls.
+20. S: `make start`, `make whatsapp-sim`, "אני רוצה לדבר עם בן אדם", then two more messages (silence); reply from "שיחות" (it shows in the sim window); resume; the next message is answered. Evidence in `tasks/evidence/T309/`.
+21. `make contract-check` and `make verify` green; `make e2e` green.
+
+### Files likely touched
+- `supabase/migrations/<new, after 20261216170001>_conversations_inbox.sql`
+- `apps/api/src/aibos_api/modules/channels/{turn.py,outbox.py,protect.py,jobs.py,router.py,__init__.py}` and new `channels/{staff.py,inbox.py or inbox_routes.py}`; `apps/api/src/aibos_api/modules/receptionist/{conversations.py,models.py,__init__.py}` and a new read module; `apps/api/src/aibos_api/modules/tools/{service.py,__init__.py}` (code-made handoff); `apps/api/src/aibos_api/modules/audit/service.py`; `apps/api/src/aibos_api/core/settings.py`; `.env.example`; `pyproject.toml` (contracts); `apps/workers/src/aibos_workers/whatsapp.py`
+- `packages/api-contracts/*` (generated)
+- `apps/web/src/app/[locale]/businesses/[id]/conversations/page.tsx` (new), `apps/web/src/components/{sidebar-items.tsx,conversations-*.tsx (new)}`, `apps/web/src/chat/failure.ts`, `apps/web/messages/{he,en}.json`
+- `tests/integration/{test_whatsapp_pause.py,test_conversations_inbox.py}` (new), `tests/integration/{test_channel_tables.py,test_whatsapp_turn.py}`, `tests/tenant-isolation/{conftest.py,test_isolation_matrix.py,test_job_isolation.py,test_schema_self_check.py}`, `apps/api/tests/test_channels_turn.py`, `tests/e2e/conversations.spec.ts` (new), `tests/e2e/support/*`
+- `docs/decisions/ADR-042-*.md` (new), `docs/architecture/overview.md`, `docs/design/README.md`, `docs/runbooks/whatsapp-simulator.md`
+
+### Tests
+- Unit: the outcome priority, the list's grouping and cursor, the page-size bounds, `_outgoing` silent for `paused`, the reply's validation.
+- Integration (stack, scripted model, fake port, rows aged as `test_whatsapp_turn.py` does): 1–11, 14, 16, 17. Tenant isolation: 15. Routes: 8, 10–13. Web (vitest): 18. E2E: 19 (seed through the job path, `tests/e2e/support`). No eval run: no prompt or model behaviour changes; the replays (6) prove it.
+
+### Review panel
+- `reviewer`: brief met, scope, simplicity, the pause's place in the claim, the module map and contracts.
+- `security-reviewer`: tagged `security`; a person's words now reach a customer, RLS role policies, tenant isolation on new routes and tables, the window, at-most-once send, no PII in logs or audit.
+- `qa-reviewer`: tagged `schema`, `security`, `ai`; every criterion and unhappy path (lost or double message, race with resume) has a test that would fail.
+- `ux-reviewer`: tagged `ui`; the new screen against the canvas and the design system, RTL, states, 375 px, accessibility.
+- `eval-engineer`: tagged `ai`; no model call while paused, no prompt or tool text change, the code-made handoff's summary, cassettes untouched.
+
+### Risks, invariants and what to read first
+- A gap in the gate sends an automatic line to a paused customer: `_outgoing`'s default branch sends the apology for an unknown code, so `paused` must be handled before it (criterion 2).
+- A new turn code breaks every read of its chat until it is in `FailureCode` (T320's lesson). Outbound rows with a null `turn` break any reader that assumes one.
+- Residual, proposed for BEFORE_PILOT: a paused flood reaches the database's bound of 1,000 turns after about 5 hours (T321's block ends it); any member can insert a `handoffs` row at the database (existing grant; Data API off).
+- Invariants 1–3 (two new tables, role policies, no service role), 8 (an owner reply is "sent" only after the port's answer), 12 (no new model call), 13 (audit), 14 (strings), 15 (`receptionist` imports no channel code: the routes that queue the job live in `channels`), 16 (a retried job never resends).
+- Read first: `docs/plan/phase-3-plan.md` (Q5, row T309, §5 T309); `docs/plan/whatsapp-protection-plan.md` §3 and O2; `docs/plan/customer-context-plan.md` §6; product plan WF-3, AN-1, AN-2; ADR-019, 020, 023 (decisions 1, 4, 12), 031 (4, 5), 032 (3, 6), 037, 039; the docstrings of `channels/turn.py`, `inbox.py`, `outbox.py`; `.claude/rules/database.md`; `docs/process/gotchas.md` (migrations, a worker on older code); `docs/design/README.md` and `docs/design/screens/Calls.dc.html`; `docs/design-system.md`.
+
+### Owner approval
+Needed: tagged `schema` and `security`, and Q4 and Q5 change scope or an approved decision · Given on: 2026-12-17, all six recommendations (owner: "Approve all six"): Q1 owner and administrator only; Q2 resume starts a new chat; Q3 the pause ends with the chat after 24 h; Q4 the contact-limit line writes a handoff and pauses her (changes O2); Q5 "השתלטות" is built (criterion 11); Q6 WhatsApp chats only
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:

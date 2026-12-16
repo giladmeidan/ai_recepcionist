@@ -110,7 +110,7 @@ builds on it.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T309 | "שיחות": every conversation with its outcome, messages taken, handoffs, bookings, unanswered questions and cost; a WhatsApp handoff pauses her, you answer from the inbox and resume her (was T309, T319) | full | `schema` `security` `ai` `ui` | T315 | `supabase/migrations`, `apps/api` (receptionist, channels), `apps/workers`, `apps/web`, `packages/api-contracts`, `tests` | todo |
+| T309 | "שיחות": every conversation with its outcome, messages taken, handoffs, bookings, unanswered questions and cost; a WhatsApp handoff pauses her, you answer from the inbox and resume her (was T309, T319) | full | `schema` `security` `ai` `ui` | T315 | `supabase/migrations`, `apps/api` (receptionist, channels), `apps/workers`, `apps/web`, `packages/api-contracts`, `tests` | building |
 | T318 | Connect the WhatsApp test number and chat from your own phone through a tunnel; the booking lands in Google Calendar | full | `security` `ui` `owner` | T315, T303, the owner's Meta app | `apps/api` (channels), `apps/web`, `packages/api-contracts`, `docs/runbooks`, `scripts`, `Makefile`, `tests` | todo |
 | T313 | Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313) | full | `ai` `security` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence` | todo |
 
