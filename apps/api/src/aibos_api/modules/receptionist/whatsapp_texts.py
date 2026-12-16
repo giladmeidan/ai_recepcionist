@@ -38,6 +38,17 @@ CAP_REACHED: Final = {
     "he": "מצטערת, אני לא זמינה כרגע. אפשר לנסות שוב מאוחר יותר.",
     "en": "Sorry, I am not available right now. Please try again later.",
 }
+# One customer used her day's share (spend, messages or replies; T320, owner's Q3): said
+# once per roll, then silence. It does not say she is limited. It promises the team will
+# read her messages, which is true (they are stored; T309 shows them). "אליך" reads for
+# anyone, a man or a woman.
+CONTACT_LIMIT: Final = {
+    "he": "קיבלתי את ההודעות שלך ואעביר אותן לצוות. נחזור אליך בהקדם.",
+    "en": (
+        "I have received your messages and will pass them on to the team. "
+        "We will get back to you soon."
+    ),
+}
 # The button of a list (at most 20 characters).
 LIST_BUTTON: Final = {"he": "בחירה", "en": "Choose"}
 # Above a numbered list of choices, when they do not fit buttons or a list.

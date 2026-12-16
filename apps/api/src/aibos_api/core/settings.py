@@ -118,6 +118,28 @@ class Settings(BaseSettings):
     # burst of messages is one turn. Read by the worker.
     whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
+    # T320 (owner, 2026-12-16): what ONE customer (contact) of a business may use, so
+    # one cannot silence the salon for the others. Every limit is a setting, none a
+    # constant in the code: each can change as the pilot measures. They are read by the
+    # worker when it starts (a change takes effect at its next start; per business is
+    # not built). The contact's spend share is a part of `whatsapp_daily_cap_usd`;
+    # parts are the outbound messages Meta bills; a reply at most `reply_max_parts`
+    # parts (more is not sent: the apology goes); the short window slows (never stops);
+    # a repeat of a typed text of at least `duplicate_min_chars` characters within
+    # `duplicate_window_seconds` of a sent reply is not answered once each of the last
+    # `duplicate_repeats` sent replies answered that same text (the first repeat is
+    # answered); `day_seconds` is the roll of the per-day counts. See
+    # `docs/plan/whatsapp-protection-plan.md` section 3.
+    whatsapp_contact_spend_share: float = Field(default=0.25, gt=0, le=1)
+    whatsapp_contact_parts_per_day: int = Field(default=60, ge=1, le=1000)
+    whatsapp_contact_replies_per_day: int = Field(default=40, ge=1, le=1000)
+    whatsapp_contact_turns_per_window: int = Field(default=12, ge=1, le=100)
+    whatsapp_contact_window_seconds: float = Field(default=600.0, ge=10, le=3600)
+    whatsapp_contact_day_seconds: float = Field(default=86400.0, ge=3600, le=604800)
+    whatsapp_reply_max_parts: int = Field(default=4, ge=1, le=20)
+    whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
+    whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
+    whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
     # T306 (D9, ADR-036): what one business's simulations may cost in a day (a rolling
     # 24 hours, summed from `simulation_results`). At the cap a new run is refused (429
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
@@ -168,6 +190,17 @@ class Settings(BaseSettings):
         local = "app_env" in self.model_fields_set and self.app_env == "local"
         if self.whatsapp_webhook_enabled and test_value and not local:
             raise ValueError(_WHATSAPP_TEST_VALUES_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_contact_parts_hold_one_reply(self) -> Self:
+        # T320: a turn starts only when one more reply of the largest size still fits
+        # under the parts limit, so a limit below that size would refuse every turn.
+        if self.whatsapp_contact_parts_per_day < self.whatsapp_reply_max_parts:
+            raise ValueError(
+                "WHATSAPP_CONTACT_PARTS_PER_DAY is below WHATSAPP_REPLY_MAX_PARTS, "
+                "so no turn could ever start: raise it or lower the reply ceiling."
+            )
         return self
 
     @model_validator(mode="after")

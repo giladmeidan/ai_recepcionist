@@ -202,6 +202,9 @@ class Case:
     # T324: bookings made from a WhatsApp number in a chat that has ended
     # (`whatsapp_evals.checked_earlier`); empty for every other case.
     earlier: dict[str, Any] = field(default_factory=dict)
+    # T320: seconds between the customer's batches (`whatsapp_evals.checked_pace`); 0
+    # plays them back to back.
+    pace_seconds: float = 0.0
     # T324 (BEFORE_PILOT, T301): a receptionist case's `snapshot: {no_price: [...]}`,
     # the services whose price the salon does not give. T307's gate refuses to publish
     # such a salon, so the case plays on a stored draft without those prices
@@ -270,6 +273,9 @@ def load_cases(path: Path) -> list[Case]:
                 if whatsapp
                 else {},
                 no_price=no_price,
+                pace_seconds=whatsapp_evals.checked_pace(item.get("pace_seconds"))
+                if whatsapp
+                else 0.0,
             )
         except ValueError as problem:
             raise EvalError(f"{path.name}: {problem}.") from None
@@ -952,7 +958,13 @@ async def attempt_whatsapp(
     await ctx.configure(case.config)
     caps = whatsapp_evals.MessagingCapabilities(**case.capabilities)
     play = whatsapp_evals.Play(
-        ctx.whatsapp, case.contact["phone"], caps, now, calendar, ctx.document
+        ctx.whatsapp,
+        case.contact["phone"],
+        caps,
+        now,
+        calendar,
+        ctx.document,
+        pace_seconds=case.pace_seconds,
     )
     conversation: uuid.UUID | None = None
     try:
@@ -969,10 +981,15 @@ async def attempt_whatsapp(
         for position, batch in enumerate(case.batches, start=1):
             llm = whatsapp_evals.Metered(ctx.port, Meter(ctx, result, position))
             if not await play.batch(batch, llm):
+                if play.limited is not None:
+                    # Slowed: the turn waited. What she has been answered so far is
+                    # judged; the case ends here with the finding.
+                    conversation, result.turns = await play.read()
                 break
             conversation, views = await play.read()
             result.turns = views
-            if not views or views[-1].state == "failed":
+            play.limited = play.limited or whatsapp_evals.limited_by(views)
+            if not views or views[-1].state == "failed" or play.limited:
                 break
             calendar.after_turn(position)
     except (AppError, JobError) as refused:
@@ -1008,6 +1025,9 @@ async def attempt_whatsapp(
     ]
     if play.problem is not None:
         findings.append(Finding("tap_missing", play.problem))
+        result.status = "fail"
+    if play.limited is not None:
+        findings.append(Finding("limited", play.limited))
         result.status = "fail"
     result.render = whatsapp_evals.count_render(result.turns, caps).asdict()
     result.sent = [dict(o.__dict__) for o in outbound]
@@ -1527,7 +1547,10 @@ async def run_all(
                         session, salon.business.id
                     )
                 ctx.whatsapp = whatsapp_evals.world_of(
-                    engine, salon.business.id, connection.connection_id
+                    engine,
+                    salon.business.id,
+                    connection.connection_id,
+                    admin_sql=admin_sql,
                 )
             try:
                 await execute(cases, ctx)

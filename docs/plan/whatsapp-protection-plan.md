@@ -92,7 +92,7 @@ with a code. Stops are checked before the wait. Order:
 | 4 | Contact's outbound parts, 24 h | 60 parts | Stops when the parts already sent plus the largest reply could pass 60 (below); the contact line once, then silent | `contact_parts` |
 | 5 | Contact's replies, 24 h | 40 replies (model and fixed) | The contact line once, then silent until the roll | `contact_cap` |
 | 6 | Contact's turns, short window | 12 turns / 10 min | **Wait**, never a stop: the job comes back when the window frees and answers everything waiting as one turn | `contact_throttled` |
-| 7 | Same text as the previous turn, after a reply that was sent, within 10 min | — | No model call, no reply; the messages taken | `duplicate` |
+| 7 | Same typed text (20+ characters) as each of the last two turns whose replies were sent, within 10 min (the first repeat is answered; owner's ruling, T320: `WHATSAPP_DUPLICATE_REPEATS`) | — | No model call, no reply; the messages taken | `duplicate` |
 | 8 | Not text (exists) | — | The fixed line, now **after** checks 1–7, so it counts and is capped | — |
 
 ### Outbound parts (check 4)

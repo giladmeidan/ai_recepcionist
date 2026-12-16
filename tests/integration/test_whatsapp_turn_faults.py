@@ -10,6 +10,7 @@ to wait says how long (`deferred_seconds`) and the test lets that time pass."""
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -23,6 +24,7 @@ from aibos_api.modules.receptionist.models import MAX_TURNS
 
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
+    LIMITS,
     Chat,
     chat,
     engine,
@@ -417,7 +419,16 @@ async def test_a_chat_of_forty_turns_continues_in_a_new_one(chat: Chat) -> None:
         )
     chat.inbound("עוד שאלה")
     chat.model.queue.append(said("הנה"))
-    await chat.run()
+    # Forty replies seeded "just now", with no outbound rows, are not what this test is
+    # about: T320's short window, replies a day and the parts an unsent reply reserves
+    # are all out of its way.
+    roomy = replace(
+        LIMITS,
+        turns_per_window=MAX_TURNS + 1,
+        replies_per_day=MAX_TURNS + 1,
+        parts_per_day=(MAX_TURNS + 1) * LIMITS.reply_max_parts,
+    )
+    await chat.run(limits=roomy)
     chats = chat.chats()
     assert len(chats) == 2 and chats[0] == old
     assert chat.bodies() == ["הנה"]

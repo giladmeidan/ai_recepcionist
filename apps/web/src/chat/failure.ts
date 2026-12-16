@@ -19,6 +19,12 @@ export const FAILURE_WORDS = {
   model_invalid_output: "invalidOutput",
   model_unavailable: "unavailable",
   budget_exhausted: "budget",
+  // T320: one WhatsApp customer's own limits (spend, parts, replies) read as the usage cap; the same text sent
+  // again is not answered on purpose, which is the existing "refused" words. Only a WhatsApp chat has them.
+  contact_budget: "budget",
+  contact_parts: "budget",
+  contact_cap: "budget",
+  duplicate: "refused",
   model_error: "error",
   turn_timeout: "slow",
   too_many_steps: "tooManySteps",

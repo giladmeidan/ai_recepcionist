@@ -58,6 +58,12 @@ FailureCode = Literal[
     "model_invalid_output",
     "model_unavailable",
     "budget_exhausted",
+    # T320: a WhatsApp customer's own limits (the model spend, the outbound parts, the
+    # replies in a day) and the same text sent again; never in a web chat.
+    "contact_budget",
+    "contact_parts",
+    "contact_cap",
+    "duplicate",
     "model_error",
     "turn_timeout",
     "too_many_steps",
