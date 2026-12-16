@@ -328,6 +328,9 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "integration.disconnected",
         "integration.needs_reconnect",
         "simulation.run_started",
+        "billing_account.updated",
+        "billing_subscription.started",
+        "billing_subscription.moved",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -345,6 +348,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "knowledge_source",
         "integration",
         "simulation_run",
+        "billing_account",
+        "billing_subscription",
     }
 
 
