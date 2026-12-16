@@ -97,8 +97,11 @@ web_pid=$!
 # playground (each read takes in the `bookings` rows, so the two refuse each other's slots).
 # T315 step 5: the worker answers WhatsApp through the simulator's adapter (`WHATSAPP_SIM=1`, which like the
 # demo calendar needs an explicit `APP_ENV=local`): her replies go to the window of `make whatsapp-sim`.
+# T457: the worker charges on the demo payment gateway (`PAYMENTS_DEMO=1`, which like the demo calendar needs an
+# explicit `APP_ENV=local`; a fake whose outcome is the demo card's, `make billing-card`), and its billing tick runs every
+# 5 seconds, not 5 minutes, so `make billing-collect` shows a charge in a moment.
 # shellcheck disable=SC2086
-env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 $WHATSAPP_ENV \
+env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 $WHATSAPP_ENV \
   uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 

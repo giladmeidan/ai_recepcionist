@@ -207,6 +207,10 @@ async def command(
     )
     term.say()
     term.say("It is on the owner's screen 'חיוב'. Run it again for the next period.")
+    term.say(
+        "To charge it (T457): put a demo card on the salon with  make billing-card "
+        "ARGS='--card approve'  while  make start  runs, then  make billing-collect."
+    )
 
 
 def parser() -> argparse.ArgumentParser:
