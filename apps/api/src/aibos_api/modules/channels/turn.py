@@ -35,11 +35,20 @@ THE GUARDS, in the order they apply, each leaving a record:
   finds it (or, when nothing else is waiting, of a closed record), with one audit event
   with a code; and nothing is SENT when a turn finishes past the window: an audit
   event, no message;
-- the daily spend cap (Q2): the business's WhatsApp turns of the last 24 hours have cost
-  `daily_cap_usd`: no model call; the turn is written closed (`budget_exhausted`) and
-  the fixed "not available" line goes out once per chat per day;
+- the PROTECTION DECISION (T320, `protect.py`, plan section 3), from counts read under
+  the contact's lock by the database's clock: the business's daily spend cap (Q2: no
+  model call; the turn is written closed `budget_exhausted` and the fixed "not
+  available" line goes out once per chat per day), this contact's own spend, outbound
+  parts and replies in the roll (a closed turn `contact_budget`, `contact_parts` or
+  `contact_cap`: no model call, and ONE polite line per roll, then silence), the same
+  typed text again soon after a reply (a silent closed turn `duplicate`), and too many
+  turns in the short window (a WAIT: the job schedules itself for when the oldest turn
+  leaves it, nothing is lost). Every limit is a setting (`TurnDeps.limits`), none a
+  number here. Each stop and wait writes `channel.message_skipped` with its code and the
+  counts, never the text;
 - a message that is not text: no model call, one fixed line, written as a closed turn so
-  the log says it happened; mixed with text, the line is added after her answer.
+  the log says it happened; mixed with text, the line is added after her answer. It
+  comes AFTER the decision, so a voice-note flood is counted and capped like the rest.
 
 NEW CHAT: the contact's last chat is idle over 24 hours or has 40 turns: a new one on
 the version live now (ADR-005). With no live version the messages stay stored and
@@ -77,10 +86,21 @@ from aibos_api.modules.channels.inbox import (
     options_of,
     read_unanswered,
     taken_ids,
+    typed_by_hand,
 )
 from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS, WhatsappTurnPayload
 from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
 from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
+from aibos_api.modules.channels.protect import (
+    CONTACT_CODES,
+    NOT_ANSWERED,
+    ContactCounts,
+    Duplicate,
+    ProtectionLimits,
+    Stop,
+    Wait,
+    protect,
+)
 from aibos_api.modules.channels.render import (
     Outgoing,
     choice_style,
@@ -122,6 +142,7 @@ __all__ = [
     "burst_ages",
     "cap_reached",
     "chat_reusable",
+    "read_contact_counts",
     "run_whatsapp_turn",
     "window_open",
 ]
@@ -157,9 +178,11 @@ class TurnDeps:
     calendar: Callable[[], Awaitable[CalendarPort | None]]
     clock: Clock
     defer: Defer
+    # Every protection limit, from the settings (T320): no default, so no number lives
+    # in the turn.
+    limits: ProtectionLimits
     quiet_gap_seconds: float = 3.0
     max_quiet_seconds: float = 20.0
-    daily_cap_usd: Decimal = Decimal("1.00")
     turn_deadline_seconds: float = 90.0
     poll_seconds: float = 3.0
 
@@ -248,6 +271,73 @@ _SPENT = text(
     "where l.business_id = :b and v.channel = 'whatsapp' "
     "and l.created_at > now() - interval '24 hours'"
 )
+# The counts of `protect` for one contact, by the database's clock (T320). :day and
+# :window are the settings' roll and short window in seconds; every statement is
+# filtered by the business AND the contact. A stop turn's codes are in :stopped (a
+# stop notice is not a reply), and :uncounted (a stop, a duplicate, a record) is every
+# turn that did not answer, which the short window does not count.
+_OUTBOUND = (
+    "m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
+    "and m.delivery_status <> 'failed' "
+    "and m.received_at > now() - make_interval(secs => :day)"
+)
+_COUNTS = text(
+    "select "
+    f"(select count(*) from public.channel_messages m where {_OUTBOUND}) as parts, "
+    "(select count(*) from (select distinct m.conversation_id, m.turn "
+    f"from public.channel_messages m where {_OUTBOUND} "
+    "and not exists (select 1 from public.conversation_events x "
+    "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
+    "and x.turn = m.turn and x.kind = 'turn_failed' "
+    "and x.payload ->> 'code' = any(:stopped))) r) as replies, "
+    "(select coalesce(sum(l.cost_usd), 0) from public.llm_calls l "
+    "join public.conversations v on v.business_id = l.business_id "
+    "and v.id = l.conversation_id where l.business_id = :b and v.contact_id = :c "
+    "and l.created_at > now() - make_interval(secs => :day)) as spent, "
+    "(select count(*) from public.conversation_events e "
+    "join public.conversations v on v.business_id = e.business_id "
+    "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
+    "and e.kind = 'customer_message' "
+    "and e.created_at > now() - make_interval(secs => :window) "
+    "and exists (select 1 from public.conversation_events x "
+    "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
+    "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
+    "and not (x.payload ->> 'code' = any(:uncounted)))))) as turns, "
+    "(select max(extract(epoch from (now() - e.created_at)))::float8 "
+    "from public.conversation_events e "
+    "join public.conversations v on v.business_id = e.business_id "
+    "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
+    "and e.kind = 'customer_message' "
+    "and e.created_at > now() - make_interval(secs => :window) "
+    "and exists (select 1 from public.conversation_events x "
+    "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
+    "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
+    "and not (x.payload ->> 'code' = any(:uncounted)))))) as oldest, "
+    "exists (select 1 from public.conversation_events e "
+    "join public.conversations v on v.business_id = e.business_id "
+    "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
+    "and e.kind = 'turn_failed' and e.payload ->> 'code' = any(:stopped) "
+    "and e.payload ->> 'notify' = 'true' "
+    "and e.created_at > now() - make_interval(secs => :day)) as told"
+)
+# The customer's words of the contact's latest turn whose reply was sent, within the
+# repeated-text window, and how long ago it went out.
+_LAST_REPLY = text(
+    "select e.payload ->> 'text' as said, "
+    "extract(epoch from (now() - m.received_at))::float8 as age "
+    "from public.channel_messages m "
+    "join public.conversation_events e on e.business_id = m.business_id "
+    "and e.conversation_id = m.conversation_id and e.turn = m.turn "
+    "and e.kind = 'customer_message' "
+    "where m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
+    "and m.delivery_status in ('sent', 'delivered', 'read') "
+    "and m.received_at > now() - make_interval(secs => :dup) "
+    "and not exists (select 1 from public.conversation_events x "
+    "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
+    "and x.turn = m.turn and x.kind = 'turn_failed' "
+    "and x.payload ->> 'code' = any(:stopped)) "
+    "order by m.received_at desc limit 1"
+)
 _CAP_TOLD = text(
     "select exists (select 1 from public.conversation_events e "
     "where e.business_id = :b and e.conversation_id = :c and e.kind = 'turn_failed' "
@@ -334,6 +424,106 @@ def _chat_texts(rows: list[EventRow]) -> list[str]:
     ]
 
 
+async def read_contact_counts(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    limits: ProtectionLimits,
+    *,
+    typed_text: str | None,
+) -> ContactCounts:
+    """Everything `protect` needs, for ONE contact of ONE business, by the database's
+    clock, in the roll and the short window of `limits` (call it under the contact's
+    lock). `conversation_id` is the chat the turn goes in (whether it was told the
+    business is at its cap today); `typed_text` is what the customer typed, if she typed
+    it (`inbox.typed_by_hand`)."""
+    spent = Decimal((await session.execute(_SPENT, {"b": business_id})).scalar_one())
+    told = False
+    if spent >= limits.business_cap_usd:
+        told = bool(
+            (
+                await session.execute(
+                    _CAP_TOLD, {"b": business_id, "c": conversation_id}
+                )
+            ).scalar_one()
+        )
+    row = (
+        await session.execute(
+            _COUNTS,
+            {
+                "b": business_id,
+                "c": contact_id,
+                "day": limits.day_seconds,
+                "window": limits.window_seconds,
+                "stopped": list(CONTACT_CODES),
+                "uncounted": list(NOT_ANSWERED),
+            },
+        )
+    ).one()
+    last_text: str | None = None
+    last_age: float | None = None
+    if typed_text is not None and limits.duplicate_window_seconds > 0:
+        last = (
+            await session.execute(
+                _LAST_REPLY,
+                {
+                    "b": business_id,
+                    "c": contact_id,
+                    "dup": limits.duplicate_window_seconds,
+                    "stopped": list(CONTACT_CODES),
+                },
+            )
+        ).first()
+        if last is not None:
+            last_text, last_age = last.said, last.age
+    return ContactCounts(
+        business_spent_usd=spent,
+        cap_told=told,
+        contact_spent_usd=Decimal(row.spent),
+        parts=row.parts,
+        replies=row.replies,
+        turns_in_window=row.turns,
+        oldest_turn_age_seconds=row.oldest,
+        contact_line_told=bool(row.told),
+        typed_text=typed_text,
+        last_reply_text=last_text,
+        last_reply_age_seconds=last_age,
+    )
+
+
+async def _audit_limit(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    code: str,
+    counts: ContactCounts,
+) -> None:
+    """One `channel.message_skipped` per stop and per wait: the code, the counts and
+    the contact's id. Never the text, the phone or the business-scoped user id."""
+    payload: dict[str, str | int | bool | None] = {
+        "channel": CHANNEL,
+        "reason": code,
+        "contact_id": str(contact_id),
+        "parts": counts.parts,
+        "replies": counts.replies,
+        "turns_in_window": counts.turns_in_window,
+        "contact_spent_usd": str(counts.contact_spent_usd),
+    }
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.CHANNEL_MESSAGE_SKIPPED,
+        target_type=AuditTarget.BUSINESS,
+        target_id=business_id,
+        payload=payload,
+    )
+    _log.info(
+        "whatsapp contact limited",
+        extra={"fields": {"code": code, "parts": counts.parts}},
+    )
+
+
 async def _claim(
     deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
 ) -> _Claim | _Wait | None:
@@ -393,8 +583,6 @@ async def _claim(
             if started is None:  # no live version: stored, not answered
                 return None
             conversation = started.conversation_id
-        if late:
-            await _skip(session, business_id, "window_closed")
 
         folded = fold(batch, _previous_options(rows, caps))
         sources = (*late, *folded.sources)
@@ -437,10 +625,57 @@ async def _claim(
 
         if not batch:
             # Only messages past the window: a record that they were taken, no answer.
+            if late:
+                await _skip(session, business_id, "window_closed")
             return await closed(
                 texts.WINDOW_CLOSED_MARKER,
                 "turn_failed",
                 {"code": "interrupted", "skipped": "window_closed"},
+                silent=True,
+            )
+        # The protection decision (T320). A repeat can only be of typed words.
+        typed = (
+            folded.text
+            if folded.text
+            and not folded.non_text
+            and all(typed_by_hand(m) for m in batch)
+            else None
+        )
+        counts = await read_contact_counts(
+            session,
+            business_id,
+            payload.contact_id,
+            conversation,
+            deps.limits,
+            typed_text=typed,
+        )
+        decision = protect(counts, deps.limits)
+        if isinstance(decision, Wait):
+            # Nothing is taken: the job comes back when the window frees.
+            await _audit_limit(
+                session, business_id, payload.contact_id, decision.code, counts
+            )
+            return _Wait(decision.seconds)
+        if late:
+            await _skip(session, business_id, "window_closed")
+        if isinstance(decision, Stop):
+            await _audit_limit(
+                session, business_id, payload.contact_id, decision.code, counts
+            )
+            return await closed(
+                folded.text or texts.NON_TEXT_MARKER,
+                "turn_failed",
+                {"code": decision.code, "notify": decision.notify},
+                silent=not decision.notify,
+            )
+        if isinstance(decision, Duplicate):
+            await _audit_limit(
+                session, business_id, payload.contact_id, decision.code, counts
+            )
+            return await closed(
+                folded.text,
+                "turn_failed",
+                {"code": decision.code},
                 silent=True,
             )
         if not folded.text:
@@ -451,23 +686,6 @@ async def _claim(
             )
             return await closed(
                 texts.NON_TEXT_MARKER, "reply", reply.model_dump(mode="json")
-            )
-
-        spent = Decimal(
-            (await session.execute(_SPENT, {"b": business_id})).scalar_one()
-        )
-        if cap_reached(spent, deps.daily_cap_usd):
-            told = bool(
-                (
-                    await session.execute(
-                        _CAP_TOLD, {"b": business_id, "c": conversation}
-                    )
-                ).scalar_one()
-            )
-            return await closed(
-                folded.text,
-                "turn_failed",
-                {"code": "budget_exhausted", "notify": not told},
             )
 
         inbound = Inbound(
@@ -593,6 +811,15 @@ def _outgoing(
             return []
         return render_reply(
             [TextPart(text=texts.CAP_REACHED[language])], turn, caps, language
+        )
+    if code == "duplicate":
+        return []  # the same words again: no answer, on purpose
+    if code in CONTACT_CODES:
+        # One polite line per roll (`notify`), then silence.
+        if not ending.payload.get("notify", False):
+            return []
+        return render_reply(
+            [TextPart(text=texts.CONTACT_LIMIT[language])], turn, caps, language
         )
     return render_reply([TextPart(text=texts.FAILURE[language])], turn, caps, language)
 

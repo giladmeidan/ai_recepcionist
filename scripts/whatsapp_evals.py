@@ -38,12 +38,13 @@ The fake port and the scripted clock make it deterministic except for the model.
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Final
 
 from aibos_api.core.jobs.business import JOB_ROLE, JobScope, business_scope
+from aibos_api.core.settings import load_settings
 from aibos_api.modules.channels.fake import FakeMessaging, Sent
 from aibos_api.modules.channels.jobs import WhatsappTurnPayload
 from aibos_api.modules.channels.port import (
@@ -52,6 +53,7 @@ from aibos_api.modules.channels.port import (
     MessagingCapabilities,
     TextMessage,
 )
+from aibos_api.modules.channels.protect import limits_from_settings
 from aibos_api.modules.channels.render import choice_style, utf16_length
 from aibos_api.modules.channels.store import store_message
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
@@ -983,8 +985,11 @@ class Play:
             calendar=calendar,
             clock=lambda: self.now,
             defer=never_waits,
+            # The settings' limits, with the eval's own budget as the business cap.
+            limits=replace(
+                limits_from_settings(load_settings()), business_cap_usd=Decimal(1000)
+            ),
             quiet_gap_seconds=0.0,  # the burst is already one batch: no waiting here
-            daily_cap_usd=Decimal(1000),  # the eval's own budget is the cap
         )
         await run_whatsapp_turn(
             deps,

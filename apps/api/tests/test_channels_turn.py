@@ -15,6 +15,7 @@ from aibos_api.modules.channels.inbox import (
     PreviousOptions,
     fold,
     options_of,
+    typed_by_hand,
 )
 from aibos_api.modules.channels.port import (
     ButtonsMessage,
@@ -43,6 +44,7 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.receptionist.whatsapp_texts import (
     CAP_REACHED,
+    CONTACT_LIMIT,
     FAILURE,
     LIST_BUTTON,
     NON_TEXT,
@@ -323,11 +325,48 @@ def test_the_fixed_lines_follow_the_customers_letters() -> None:
     assert language_of(["hello", "שלום"]) == "he"
     assert language_of(["12345", "🙂"]) == "he"  # no letters: Hebrew
     assert language_of(["привет"]) == "he"  # a script we have no line for
-    for table in (NON_TEXT, FAILURE, CAP_REACHED, LIST_BUTTON, NUMBERED_INTRO):
+    for table in (
+        NON_TEXT,
+        FAILURE,
+        CAP_REACHED,
+        CONTACT_LIMIT,
+        LIST_BUTTON,
+        NUMBERED_INTRO,
+    ):
         assert set(table) == {"he", "en"}
     assert (
         utf16_length(LIST_BUTTON["he"]) <= 20 and utf16_length(LIST_BUTTON["en"]) <= 20
     )
+
+
+def test_the_contact_line_is_the_owners_hebrew_and_has_an_english_one() -> None:
+    """T320 Q3: no gender in the address, no word about a limit."""
+    assert (
+        CONTACT_LIMIT["he"]
+        == "קיבלתי את ההודעות שלך ואעביר אותן לצוות. נחזור אליך בהקדם."
+    )
+    assert language_of(["hello"]) == "en" and "team" in CONTACT_LIMIT["en"]
+
+
+def test_only_words_typed_by_hand_can_be_a_repeat() -> None:
+    def pending(**changes: object) -> Pending:
+        values: dict[str, object] = {
+            "provider_message_id": "m",
+            "kind": "text",
+            "handled_as": "turn",
+            "body": "מה השעות שלכם ביום שישי",
+            "reply_id": None,
+            "at": NOW,
+            "age_seconds": 5.0,
+        }
+        return Pending(**{**values, **changes})  # type: ignore[arg-type]
+
+    assert typed_by_hand(pending())
+    assert not typed_by_hand(pending(reply_id="2:c1"))  # a tap
+    assert not typed_by_hand(pending(body="2"))  # a number may answer numbered text
+    assert not typed_by_hand(pending(body=" 3. "))
+    assert typed_by_hand(pending(body="12 ילדים"))
+    assert not typed_by_hand(pending(kind="audio", handled_as="fixed_reply", body=None))
 
 
 # --- customer text: one rule for invisible characters (BEFORE_PILOT) ---

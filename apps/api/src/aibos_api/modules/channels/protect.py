@@ -35,6 +35,8 @@ from typing import Final
 from aibos_api.core.settings import Settings
 
 __all__ = [
+    "CONTACT_CODES",
+    "NOT_ANSWERED",
     "Allow",
     "ContactCounts",
     "Decision",
@@ -53,6 +55,10 @@ CONTACT_PARTS: Final = "contact_parts"
 CONTACT_CAP: Final = "contact_cap"
 CONTACT_THROTTLED: Final = "contact_throttled"
 DUPLICATE: Final = "duplicate"
+# The stops that carry the contact line, and every ending that is not an answer (the
+# short window and the replies' count look at turns that answered).
+CONTACT_CODES: Final = (CONTACT_BUDGET, CONTACT_PARTS, CONTACT_CAP)
+NOT_ANSWERED: Final = ("interrupted", DUPLICATE, BUDGET_EXHAUSTED, *CONTACT_CODES)
 # A wait is never shorter than this: the job comes back after it, so zero would spin.
 # (An implementation detail of the wait, not a protection limit.)
 _MIN_WAIT_SECONDS: Final = 1.0

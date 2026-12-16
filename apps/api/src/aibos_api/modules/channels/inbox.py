@@ -43,6 +43,7 @@ __all__ = [
     "fold",
     "read_unanswered",
     "taken_ids",
+    "typed_by_hand",
 ]
 
 # Messages older than this are not looked at (Meta retries for 7 days; nothing older can
@@ -162,6 +163,18 @@ class Folded:
 def _bare_number(value: str) -> int | None:
     found = _BARE_NUMBER.match(value)
     return None if found is None else int(found.group(1))
+
+
+def typed_by_hand(message: Pending) -> bool:
+    """Did the customer type these words? Not a tap, not a bare number (it may answer
+    numbered text), not a voice note or a picture. Only typed text can be a repeat
+    (T320, owner's Q2): a second "כן" or a second tap is a new answer."""
+    return (
+        message.handled_as == "turn"
+        and message.kind == "text"
+        and message.reply_id is None
+        and _bare_number(message.body or "") is None
+    )
 
 
 def _words_of(message: Pending, previous: PreviousOptions) -> str:

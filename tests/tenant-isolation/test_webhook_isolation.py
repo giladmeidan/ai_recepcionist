@@ -22,8 +22,18 @@ from aibos_api.core.jobs.port import JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.channels import CHANNEL_JOBS, WHATSAPP_TURN, WhatsappTurnPayload
 from aibos_api.modules.channels.fake import FakeMessaging
+from aibos_api.modules.channels.protect import (
+    Allow,
+    Stop,
+    limits_from_settings,
+    protect,
+)
 from aibos_api.modules.channels.store import apply_status, store_message
-from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
+from aibos_api.modules.channels.turn import (
+    TurnDeps,
+    read_contact_counts,
+    run_whatsapp_turn,
+)
 from aibos_api.modules.channels.updates import (
     HANDLED_TURN,
     InboundMessage,
@@ -242,6 +252,7 @@ async def test_a_turn_of_a_named_with_bs_contact_and_connection_changes_nothing(
         calendar=no_calendar,
         clock=lambda: datetime.now(UTC),
         defer=no_defer,
+        limits=limits_from_settings(world.target.settings),
         quiet_gap_seconds=0.0,
     )
     payload = WhatsappTurnPayload(
@@ -254,3 +265,56 @@ async def test_a_turn_of_a_named_with_bs_contact_and_connection_changes_nothing(
         pass  # refusing is as good as finding nothing
     assert port.sent == []
     assert everything() == before
+
+
+async def test_a_contacts_counts_are_her_businesss_only_and_a_forged_id_reads_nothing(
+    world: World, engine: AsyncEngine, built: tuple[str, JobPrincipal]
+) -> None:
+    """T320: the protection counts are filtered by business AND contact. Business A's
+    contact is at every limit; B's contact (a different row, in practice often the same
+    customer, the same business-scoped id) has none of A's parts, replies or spend, and
+    A's job asking for B's contact, or for B, reads nothing."""
+    world.target.sql(
+        "update public.conversations set channel = 'whatsapp', "
+        f"contact_id = '{world.contact_a}' where id = '{world.conv_a}'"
+    )
+    world.target.sql(
+        "insert into public.channel_messages (business_id, connection_id, contact_id, "
+        "conversation_id, direction, kind, turn, part, delivery_status) select "
+        f"'{world.a}', '{world.connection_a}', '{world.contact_a}', '{world.conv_a}', "
+        "'outbound', 'text', t, p, 'sent' "
+        "from generate_series(1, 20) t, generate_series(1, 3) p"
+    )
+    world.target.sql(
+        "insert into public.llm_calls (business_id, conversation_id, provider, "
+        "requested_model, prompt_version, purpose, input_tokens, output_tokens, "
+        "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, outcome) "
+        f"values ('{world.a}', '{world.conv_a}', 'scripted', 'claude-haiku-5-5', 'v', "
+        "'receptionist', 1, 1, 0, 0, 0.5, 1, 'ok')"
+    )
+    limits = limits_from_settings(world.target.settings)
+    scope = business_scope(engine, job_role=built[1].role)
+
+    async with scope(world.a) as session:
+        mine = await read_contact_counts(
+            session, world.a, world.contact_a, world.conv_a, limits, typed_text=None
+        )
+        forged = await read_contact_counts(
+            session, world.a, world.contact_b, world.conv_a, limits, typed_text=None
+        )
+    async with scope(world.b) as session:
+        theirs = await read_contact_counts(
+            session, world.b, world.contact_b, world.conv_b, limits, typed_text=None
+        )
+        reaching = await read_contact_counts(
+            session, world.a, world.contact_a, world.conv_a, limits, typed_text=None
+        )
+    assert (mine.parts, mine.replies) == (60, 20)
+    assert mine.contact_spent_usd == 0.5
+    assert isinstance(protect(mine, limits), Stop)
+    for none in (forged, theirs, reaching):  # another contact, another business
+        assert (none.parts, none.replies, none.turns_in_window) == (0, 0, 0)
+        assert none.contact_spent_usd == 0
+        assert protect(none, limits) == Allow()
+    # B's own business spend is none of A's; A's business spend is A's, whoever asks.
+    assert theirs.business_spent_usd == 0 and reaching.business_spent_usd == 0
