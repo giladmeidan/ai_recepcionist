@@ -1,0 +1,377 @@
+"""The rating engine: what a subscription owes for one period (B4, ADR-038).
+
+`rate()` is pure. It reads no database and no clock and does no I/O: it takes what the
+subscription pinned (items, each a catalog price id), the period, the usage totals per
+metric and the adjustments, and returns a `StatementDraft`. The owner's preview and the
+period close (B5) call this same function; the close's inputs are the period's end.
+
+Rules, in the order the lines come out:
+
+1. Per item, a `base` line when it is active for the whole period, a `proration`
+   line (`prorate(price x quantity, overlap days, period days)`) when for part of
+   it, none when not at all. An item is active over local dates
+   [active_from, active_to).
+2. Allowances are summed per metric over the active items (an addon adds to the
+   plan's), each times its quantity; a part-period item counts in full. Past the
+   sum, an `overage` line per metric: `ceil((used - included) / block) x price`,
+   with the block and price of the item that sells it (a plan before an addon, then
+   the one active longest in the period, then the later start, then the price id).
+   If no active item sells overage for a metric, there is no line and the metric is
+   listed in `limits_exceeded`.
+3. `percent` adjustments apply, each, to the sum of the lines above (so they add up
+   and together cannot pass 100%). `credit` adjustments come last, in the order
+   given, each only as far as the net still allows; what is left over is
+   `carry_forward`. So the net is never negative and always equals the sum of the
+   lines.
+4. VAT once on the net, at the rate in force on the period's first day.
+   Gross = net + VAT.
+
+All prices of a draft share one currency. Anything that cannot be rated raises
+`RatingError`; nothing is guessed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+from typing import Literal
+
+from aibos_api.modules.billing.catalog import Catalog, Price
+from aibos_api.modules.billing.money import (
+    BASIS_POINTS,
+    Money,
+    prorate,
+    round_half_up,
+    vat_on,
+)
+from aibos_api.modules.billing.periods import Period, overlap_days
+
+__all__ = [
+    "Adjustment",
+    "Line",
+    "LineKind",
+    "PinnedItem",
+    "RatingError",
+    "StatementDraft",
+    "rate",
+]
+
+
+class RatingError(ValueError):
+    """The inputs cannot be rated."""
+
+
+class LineKind(StrEnum):
+    BASE = "base"
+    PRORATION = "proration"
+    OVERAGE = "overage"
+    ADJUSTMENT = "adjustment"
+
+
+def _whole(value: object, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RatingError(f"{what} must be a whole number, not {value!r}")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedItem:
+    """A catalog price the subscription holds, `quantity` times, over local dates
+    [active_from, active_to); `active_to` None is open-ended."""
+
+    price_id: str
+    quantity: int
+    active_from: date
+    active_to: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Adjustment:
+    """A discount: a `credit` of `amount_minor`, or a `percent` of `basis_points`."""
+
+    kind: Literal["credit", "percent"]
+    reason: str
+    amount_minor: int | None = None
+    basis_points: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise RatingError("an adjustment needs a reason")
+        if self.kind == "credit":
+            if (
+                self.basis_points is not None
+                or _whole(self.amount_minor, "a credit") <= 0
+            ):
+                raise RatingError("a credit is a positive amount in minor units")
+        elif self.kind == "percent":
+            if self.amount_minor is not None:
+                raise RatingError(
+                    "a percent adjustment has basis points, not an amount"
+                )
+            if not 0 < _whole(self.basis_points, "a percent") <= BASIS_POINTS:
+                raise RatingError("a percent is between 1 and 10000 basis points")
+        else:
+            raise RatingError(f"unknown adjustment kind {self.kind!r}")
+
+    @classmethod
+    def credit(cls, amount_minor: int, reason: str) -> Adjustment:
+        return cls("credit", reason, amount_minor=amount_minor)
+
+    @classmethod
+    def percent(cls, basis_points: int, reason: str) -> Adjustment:
+        return cls("percent", reason, basis_points=basis_points)
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    kind: LineKind
+    price_id: str | None  # an adjustment has none
+    metric: str | None  # only an overage has one
+    quantity: int  # items, blocks of overage, or 1 for an adjustment
+    amount: Money  # negative for an adjustment
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StatementDraft:
+    lines: tuple[Line, ...]
+    net: Money
+    vat: Money
+    gross: Money
+    vat_basis_points: int
+    carry_forward: Money  # credit that did not fit under the net, for the next period
+    limits_exceeded: tuple[
+        str, ...
+    ]  # metrics used past an allowance no one sells overage for
+    fingerprint: str  # sha256 of the canonical lines and totals
+
+
+@dataclass(frozen=True, slots=True)
+class _Active:
+    item: PinnedItem
+    price: Price
+    days: int  # local days of the period the item is active
+
+
+def _active_items(
+    catalog: Catalog, period: Period, items: Sequence[PinnedItem]
+) -> tuple[str, list[_Active]]:
+    if not items:
+        raise RatingError("the subscription has no items")
+    prices: list[Price] = []
+    for item in items:
+        try:
+            prices.append(catalog.price(item.price_id))
+        except KeyError:
+            raise RatingError(f"price {item.price_id} is not in the catalog") from None
+        if _whole(item.quantity, "quantity") < 1:
+            raise RatingError(f"{item.price_id}: quantity must be at least 1")
+        if item.active_to is not None and item.active_to <= item.active_from:
+            raise RatingError(f"{item.price_id}: the active range is empty")
+    currencies = {p.currency for p in prices}
+    if len(currencies) > 1:
+        raise RatingError(f"items in more than one currency: {sorted(currencies)}")
+    active = [
+        _Active(item, price, overlap_days(period, item.active_from, item.active_to))
+        for item, price in zip(items, prices, strict=True)
+    ]
+    months = (period.end_day.year - period.first_day.year) * 12 + (
+        period.end_day.month - period.first_day.month
+    )
+    rated = [a for a in active if a.days > 0]
+    for entry in rated:
+        if entry.price.cycle.months != months:
+            raise RatingError(
+                f"{entry.price.id}: its cycle is {entry.price.cycle.value}, "
+                f"the period is {months} month(s)"
+            )
+    # the same subscription gives the same lines, whatever order the caller read it in
+    rated.sort(
+        key=lambda a: (
+            a.price.kind != "plan",
+            a.price.id,
+            a.item.active_from,
+            a.item.active_to or date.max,
+            a.item.quantity,
+        )
+    )
+    return prices[0].currency, rated
+
+
+def _check_usage(catalog: Catalog, usage: Mapping[str, int]) -> None:
+    known = {m.code for m in catalog.metrics}
+    for metric, used in usage.items():
+        if metric not in known:
+            raise RatingError(f"{metric} is not a metric of the catalog")
+        if _whole(used, f"usage of {metric}") < 0:
+            raise RatingError(f"usage of {metric} is negative")
+
+
+def _overage_lines(
+    active: list[_Active], usage: Mapping[str, int], currency: str
+) -> tuple[list[Line], tuple[str, ...]]:
+    included: dict[str, int] = defaultdict(int)
+    sellers: dict[str, list[tuple[_Active, int, int]]] = defaultdict(list)
+    for entry in active:
+        for allowance in entry.price.allowances:
+            included[allowance.metric] += allowance.included * entry.item.quantity
+            if allowance.overage is not None:
+                sellers[allowance.metric].append(
+                    (entry, allowance.overage.block, allowance.overage.price_minor)
+                )
+    lines: list[Line] = []
+    limits: list[str] = []
+    for metric in sorted(usage):
+        extra = usage[metric] - included.get(metric, 0)
+        if extra <= 0:
+            continue
+        if not sellers[metric]:
+            limits.append(metric)
+            continue
+        entry, block, price_minor = max(
+            sellers[metric],
+            key=lambda s: (
+                s[0].price.kind == "plan",
+                s[0].days,
+                s[0].item.active_from,
+                s[0].price.id,
+            ),
+        )
+        blocks = -(-extra // block)
+        lines.append(
+            Line(
+                LineKind.OVERAGE,
+                entry.price.id,
+                metric,
+                blocks,
+                Money(price_minor, currency).times(blocks),
+            )
+        )
+    return lines, tuple(limits)
+
+
+def _fingerprint(draft: StatementDraft) -> str:
+    canonical = {
+        "lines": [
+            [
+                line.kind.value,
+                line.price_id,
+                line.metric,
+                line.quantity,
+                line.amount.minor,
+                line.amount.currency,
+                line.reason,
+            ]
+            for line in draft.lines
+        ],
+        "net": draft.net.minor,
+        "vat": draft.vat.minor,
+        "gross": draft.gross.minor,
+        "currency": draft.net.currency,
+        "vat_basis_points": draft.vat_basis_points,
+        "carry_forward": draft.carry_forward.minor,
+        "limits_exceeded": list(draft.limits_exceeded),
+    }
+    text = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def rate(
+    catalog: Catalog,
+    period: Period,
+    items: Sequence[PinnedItem],
+    usage: Mapping[str, int],
+    adjustments: Sequence[Adjustment] = (),
+) -> StatementDraft:
+    """The statement draft for `period`. Pure: the same inputs give the same draft."""
+    currency, active = _active_items(catalog, period, items)
+    _check_usage(catalog, usage)
+
+    lines: list[Line] = []
+    for entry in active:
+        amount = entry.price.amount.times(entry.item.quantity)
+        if entry.days == period.days:
+            lines.append(
+                Line(LineKind.BASE, entry.price.id, None, entry.item.quantity, amount)
+            )
+        else:
+            lines.append(
+                Line(
+                    LineKind.PRORATION,
+                    entry.price.id,
+                    None,
+                    entry.item.quantity,
+                    prorate(amount, entry.days, period.days),
+                )
+            )
+    overage, limits = _overage_lines(active, usage, currency)
+    lines += overage
+
+    charged = sum((line.amount.minor for line in lines), 0)
+    percents = [a for a in adjustments if a.kind == "percent"]
+    if sum(a.basis_points or 0 for a in percents) > BASIS_POINTS:
+        raise RatingError("percent adjustments together pass 100%")
+    # Rounded once on the sum, then split over the lines: the shares are floors and
+    # the last line takes the rest, so they add up to the total, which is at most
+    # `charged` (the basis points add up to at most 100%): the net cannot go below 0.
+    total_bp = sum(a.basis_points or 0 for a in percents)
+    off_total = round_half_up(charged * total_bp, BASIS_POINTS)
+    shares = (
+        [off_total * (a.basis_points or 0) // total_bp for a in percents]
+        if percents
+        else []
+    )
+    if shares:
+        shares[-1] += off_total - sum(shares)
+    for adjustment, off in zip(percents, shares, strict=True):
+        if off:
+            lines.append(
+                Line(
+                    LineKind.ADJUSTMENT,
+                    None,
+                    None,
+                    1,
+                    Money(-off, currency),
+                    adjustment.reason,
+                )
+            )
+    remaining = max(0, charged - off_total)
+    carry = 0
+    for adjustment in (a for a in adjustments if a.kind == "credit"):
+        asked = adjustment.amount_minor or 0
+        applied = min(asked, remaining)
+        carry += asked - applied
+        remaining -= applied
+        if applied:
+            lines.append(
+                Line(
+                    LineKind.ADJUSTMENT,
+                    None,
+                    None,
+                    1,
+                    Money(-applied, currency),
+                    adjustment.reason,
+                )
+            )
+
+    net = Money(remaining, currency)
+    vat_bp = catalog.vat_basis_points(period.first_day)
+    vat = vat_on(net, vat_bp)
+    unsigned = StatementDraft(
+        tuple(lines), net, vat, net + vat, vat_bp, Money(carry, currency), limits, ""
+    )
+    return StatementDraft(
+        unsigned.lines,
+        net,
+        vat,
+        unsigned.gross,
+        vat_bp,
+        unsigned.carry_forward,
+        limits,
+        _fingerprint(unsigned),
+    )
