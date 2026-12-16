@@ -89,6 +89,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_duplicate_window_seconds",
         "whatsapp_duplicate_min_chars",
         "whatsapp_duplicate_repeats",
+        "inbox_page_size",
         "simulation_daily_cap_usd",
         "billing_tick_seconds",
         "payments_demo",

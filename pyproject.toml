@@ -498,6 +498,7 @@ name = "router.py files are imported only by aibos_api.app"
 type = "protected"
 protected_modules = [
   "aibos_api.modules.brain.router",
+  "aibos_api.modules.channels.inbox_routes",
   "aibos_api.modules.identity.router",
   "aibos_api.modules.onboarding.router",
   "aibos_api.modules.proposals.router",

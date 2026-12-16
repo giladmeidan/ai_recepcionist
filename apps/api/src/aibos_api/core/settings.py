@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
     whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
     whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
+    # T309 (ADR-042): how many customers one page of "שיחות" lists (one row per
+    # customer;
+    # the next page is a cursor). 10 to 100; read by the API at each request.
+    inbox_page_size: int = Field(default=25, ge=10, le=100)
     # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
     # (`llm_spend_window_seconds`, 24 hours by default), summed from
     # `simulation_results`. At the cap a new run is refused (429

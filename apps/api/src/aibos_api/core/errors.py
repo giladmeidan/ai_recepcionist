@@ -97,6 +97,16 @@ class ErrorCode(StrEnum):
     # T455 (ADR-040): the period's preview cannot be computed (a price the catalog lost,
     # items that do not fit the cycle; 409, nothing written). The detail names no value.
     BILLING_NOT_RATEABLE = "billing_not_rateable"
+    # T309 (ADR-042): "שיחות". All 409, nothing was written. `not_paused`: the chat
+    # is not
+    # paused (never handed off, given back, or gone quiet for a day); `window_closed`:
+    # the customer's last message is over 24 hours old, so nobody may write to her;
+    # `already_paused`: a take-over of a chat that is paused already; `chat_over`: a
+    # take-over of a chat that is not her live one (given back, or newer chat exists).
+    NOT_PAUSED = "not_paused"
+    WINDOW_CLOSED = "window_closed"
+    ALREADY_PAUSED = "already_paused"
+    CHAT_OVER = "chat_over"
 
 
 class ErrorDetail(BaseModel):

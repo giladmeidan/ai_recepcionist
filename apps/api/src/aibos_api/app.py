@@ -29,6 +29,7 @@ from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
+from aibos_api.modules.channels.inbox_routes import router as inbox_router
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.channels.router import router as channels_router
 from aibos_api.modules.identity.router import router as identity_router
@@ -196,6 +197,7 @@ def create_app(
     app.include_router(onboarding_router)
     app.include_router(sources_router)
     app.include_router(channels_router)
+    app.include_router(inbox_router)
     app.include_router(integrations_router)
     app.include_router(billing_router)
     install_event_streams(app)

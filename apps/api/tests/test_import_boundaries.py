@@ -199,18 +199,22 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
         },
         "routers": {
             "type": "protected",
-            "protected_modules": [
-                f"{MODULES}.{name}.router"
-                for name in (
-                    "brain",
-                    "identity",
-                    "onboarding",
-                    "proposals",
-                    "receptionist",
-                    "snapshots",
-                    "sources",
-                )
-            ],
+            "protected_modules": sorted(
+                [
+                    f"{MODULES}.{name}.router"
+                    for name in (
+                        "brain",
+                        "identity",
+                        "onboarding",
+                        "proposals",
+                        "receptionist",
+                        "snapshots",
+                        "sources",
+                    )
+                ]
+                # T309: the channel's inbox routes are in a file of their own.
+                + [f"{MODULES}.channels.inbox_routes"]
+            ),
             "allowed_importers": ["aibos_api.app"],
         },
     }

@@ -110,6 +110,11 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   simulation_cap_reached: "unavailable",
   // T455: the billing preview's own code; a send in the playground never meets it.
   billing_not_rateable: "unavailable",
+  // T309: "שיחות" owns these four (the screen's own words, step 5); a send in the playground never meets them.
+  not_paused: "unavailable",
+  window_closed: "unavailable",
+  already_paused: "unavailable",
+  chat_over: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",
