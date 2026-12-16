@@ -12,6 +12,7 @@ catalog no longer holds is shown without its price, never an error.
 """
 
 import re
+import unicodedata
 import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
@@ -104,9 +105,19 @@ class AccountView(_Model):
     currency: str
 
 
+# Unicode categories a detail must not contain, as a business name must not
+# (`identity/businesses.py`): `Cc` (control characters, a newline included), `Cs`
+# (a lone surrogate), `Cf` (format characters: bidi overrides, zero-width), `Zl`, `Zp`.
+_REFUSED = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
+
+
 def _blank_to_none(value: str | None) -> str | None:
     if value is None:
         return None
+    # Refused before trimming: a newline at the end is a control character too, not
+    # something to strip quietly (and a NUL would be a 500 at the database).
+    if any(unicodedata.category(char) in _REFUSED for char in value):
+        raise ValueError("must not contain control or invisible characters")
     value = value.strip()
     return value or None
 

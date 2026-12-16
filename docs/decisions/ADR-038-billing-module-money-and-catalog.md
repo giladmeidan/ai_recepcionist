@@ -53,3 +53,16 @@ Bad:
 ## Revisit when
 
 Prices change more than once a month, or an operator who is not a developer must change them.
+
+## Note, 2026-12-16 (T452: the subscription's writer)
+
+B2 gives the business's subscription and its items **one writer: the job principal** (`aibos_job`), with column
+grants (INSERT of named columns, a policy that only a `trialing` row is inserted and that a `canceled` row is
+never updated; ADR-020 decision 6, the owner's go of 2026-12-16). No `authenticated` privilege writes either table.
+The residual is ADR-020's until T043: code on an `aibos_api` connection can switch to the job role and write a
+subscription for any business, and the end check does not catch a handler that tampers and restores.
+
+So a later action of an **owner** on a subscription (cancel, change the plan, B3 onward) does not open a job scope
+in the request. It checks `require_role` first and then enqueues a job (`JobQueuePort`), or goes through a
+`SECURITY DEFINER` function that checks the user's own role. The job's handler is the only code that writes. Until
+T043 this is a rule for reviewers, not something the database enforces.

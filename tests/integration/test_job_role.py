@@ -1130,11 +1130,26 @@ T306_WRITTEN = ("simulation_results",)
 
 
 # T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and moves
-# its status. Table-wide SELECT and INSERT on the subscription and its items; the
+# its status. Table-wide SELECT on the subscription and its items; the INSERTs and the
 # updates are column grants.
 T452_TABLES = ("billing_subscription_items", "billing_subscriptions")
 T452_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_subscriptions", "INSERT"): [
+        "anchor_date",
+        "business_id",
+        "catalog_version",
+        "cycle",
+        "status",
+        "trial_ends_at",
+    ],
     ("billing_subscriptions", "UPDATE"): ["canceled_at", "status", "updated_at"],
+    ("billing_subscription_items", "INSERT"): [
+        "active_from",
+        "business_id",
+        "price_id",
+        "quantity",
+        "subscription_id",
+    ],
     ("billing_subscription_items", "UPDATE"): ["active_to", "updated_at"],
 }
 
@@ -1190,7 +1205,7 @@ def expected_job_acl(database: str) -> list[str]:
         [
             f"relation public.{table} {privilege}"
             for table in T452_TABLES
-            for privilege in ("SELECT", "INSERT")
+            for privilege in ("SELECT",)
         ]
         if billing
         else []

@@ -91,7 +91,6 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import JOB_ROLE, business_scope
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.billing.subscriptions import read_live, start_trial
-from aibos_api.modules.billing.zone import business_zone
 from aibos_api.modules.brain.models import (
     Brain,
     ConfigurationData,
@@ -111,6 +110,7 @@ from aibos_api.modules.identity.businesses import (
     BusinessView,
     CreateBusinessRequest,
     Role,
+    business_zone,
     create_business,
     list_businesses,
 )

@@ -8,7 +8,11 @@ WHO CALLS THIS. The functions here write, so they run in a session that may: the
 principal's (`core.jobs.business.business_scope`) or a test's. No `authenticated`
 privilege writes a subscription or an item (the migration pins it), so a route that
 reaches these with a user's session fails with a permission error, which is the point:
-a later row's owner action enqueues a job, it does not write as the member.
+a later row's owner action checks `require_role` and then enqueues a job (or calls a
+definer function that checks the user's role); it never opens a job scope in the
+request.
+RESIDUAL until T043 (ADR-038, note of 2026-12-16): code on an `aibos_api` connection can
+switch to the job role, so that rule is the reviewer's, not the database's.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.billing.catalog import Catalog, Price, load_catalog
 from aibos_api.modules.billing.periods import Cycle, Period, period_at, period_number
-from aibos_api.modules.billing.zone import business_zone
+from aibos_api.modules.identity.businesses import business_zone
 
 __all__ = [
     "EDGES",
@@ -162,6 +166,19 @@ async def _zone(session: AsyncSession, business_id: uuid.UUID) -> ZoneInfo:
     return business_zone(name)
 
 
+_ONE_LIVE = "billing_subscriptions_one_live"
+
+
+def _lost_the_race(error: IntegrityError) -> bool:
+    """A unique violation (23505) of the one-live index and nothing else."""
+    driver = error.orig
+    diag = getattr(driver, "diag", None)
+    return (
+        getattr(driver, "sqlstate", None) == "23505"
+        and getattr(diag, "constraint_name", None) == _ONE_LIVE
+    )
+
+
 async def start_trial(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -224,8 +241,11 @@ async def start_trial(
                         "from": today,
                     },
                 )
-    except IntegrityError:
-        # The unique index of one live row, lost to a concurrent start.
+    except IntegrityError as error:
+        # Only the unique index of one live row, lost to a concurrent start, is a second
+        # subscription; any other violation is a fault and goes on as it is.
+        if not _lost_the_race(error):
+            raise
         raise SubscriptionExists(
             "the business already has a live subscription"
         ) from None
@@ -255,17 +275,35 @@ async def transition(
     `billing_subscription.moved` with the two statuses and `reason`, a short code
     (`payment_succeeded`, `owner_request`, ...). `canceled` stamps `canceled_at`.
     Refuses with `TransitionRefused`; writes nothing then."""
+    # `canceled` is final, and the database hides a canceled row from the job's
+    # UPDATE (its policy), so a lock on it finds nothing: read it plainly first.
+    where = {"b": subscription.business_id, "id": subscription.id}
+    seen = (
+        await session.execute(
+            text(
+                "select status from public.billing_subscriptions "
+                "where business_id = :b and id = :id"
+            ),
+            where,
+        )
+    ).scalar_one_or_none()
+    if seen is None:
+        raise NoSubscription("no such subscription")
+    if Status(seen) is Status.CANCELED:
+        raise TransitionRefused(Status.CANCELED, to)
+    # Then the row is locked, so two moves cannot both read the same status. A row
+    # that was canceled in between is no longer there to lock.
     current = (
         await session.execute(
             text(
                 "select status from public.billing_subscriptions "
                 "where business_id = :b and id = :id for update"
             ),
-            {"b": subscription.business_id, "id": subscription.id},
+            where,
         )
     ).scalar_one_or_none()
     if current is None:
-        raise NoSubscription("no such subscription")
+        raise TransitionRefused(Status.CANCELED, to)
     current_status = Status(current)
     if to not in EDGES[current_status]:
         raise TransitionRefused(current_status, to)

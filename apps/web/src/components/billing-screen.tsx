@@ -54,28 +54,39 @@ export function BillingScreen({
           )}
         </div>
         {subscription === null ? (
-          <p className="text-sm text-muted-foreground">{t("subscription.none")}</p>
+          <>
+            <p className="text-sm text-muted-foreground">{t("subscription.none")}</p>
+            <p className="text-sm" data-next-step>
+              {t("subscription.next.none")}
+            </p>
+          </>
         ) : (
           <>
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[max-content_1fr]">
-              <dt className="text-muted-foreground">{t("subscription.cycle")}</dt>
-              <dd>{t(`subscription.cycles.${subscription.cycle}`)}</dd>
+            <dl className="flex flex-col gap-3 text-sm">
+              <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
+                <dt className="text-muted-foreground">{t("subscription.cycle")}</dt>
+                <dd>{t(`subscription.cycles.${subscription.cycle}`)}</dd>
+              </div>
               {subscription.status === "trialing" && subscription.trial_ends_at !== null && (
-                <>
-                  <dt className="text-muted-foreground">{t("subscription.trialEnds")}</dt>
-                  <dd data-trial-ends>
-                    {date(new Date(subscription.trial_ends_at), business.time_zone)}
+                <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
+                  <dt className="text-muted-foreground">{t("subscription.trialIncludes")}</dt>
+                  {/* The instant is the start of the next local day: the last day the trial includes is the
+                      one before it, so the instant minus a millisecond is written in the business's zone. */}
+                  <dd data-trial-last-day>
+                    {date(new Date(Date.parse(subscription.trial_ends_at) - 1), business.time_zone)}
                   </dd>
-                </>
+                </div>
               )}
-              <dt className="text-muted-foreground">{t("subscription.period")}</dt>
-              <dd data-period>
-                {t("subscription.periodRange", {
-                  from: date(day(subscription.period.first_day), "UTC"),
-                  // The period is half open: its last day is the one before `end_day`.
-                  to: date(new Date(day(subscription.period.end_day).getTime() - DAY), "UTC"),
-                })}
-              </dd>
+              <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
+                <dt className="text-muted-foreground">{t("subscription.period")}</dt>
+                <dd data-period>
+                  {t("subscription.periodRange", {
+                    from: date(day(subscription.period.first_day), "UTC"),
+                    // The period is half open: its last day is the one before `end_day`.
+                    to: date(new Date(day(subscription.period.end_day).getTime() - DAY), "UTC"),
+                  })}
+                </dd>
+              </div>
             </dl>
             <div className="flex flex-col gap-2">
               <h3 className="text-base font-semibold">{t("subscription.items")}</h3>
@@ -84,9 +95,16 @@ export function BillingScreen({
                   .filter((item) => item.active_to === null)
                   .map((item) => (
                     <li key={item.id} className="flex items-baseline justify-between gap-3">
-                      <span>
-                        {item.price ? t(`subscription.kinds.${item.price.kind}`) : item.price_id}
-                        {item.quantity > 1 && ` × ${item.quantity}`}
+                      <span className="flex flex-col">
+                        <span>
+                          {item.price ? t(`subscription.kinds.${item.price.kind}`) : item.price_id}
+                          {item.quantity > 1 && ` × ${item.quantity}`}
+                        </span>
+                        {item.price && (
+                          <span dir="ltr" className="text-xs text-muted-foreground">
+                            {item.price_id}
+                          </span>
+                        )}
                       </span>
                       {item.price && (
                         <span dir="ltr" className="text-muted-foreground">
@@ -103,6 +121,9 @@ export function BillingScreen({
                 <p className="text-xs text-muted-foreground">{t("subscription.beforeVat")}</p>
               )}
             </div>
+            <p className="text-sm" data-next-step>
+              {t(`subscription.next.${subscription.status}`)}
+            </p>
           </>
         )}
       </Card>
