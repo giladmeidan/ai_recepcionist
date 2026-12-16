@@ -150,8 +150,9 @@ class Settings(BaseSettings):
     whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
     whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
     whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
-    # T306 (D9, ADR-036): what one business's simulations may cost in a day (a rolling
-    # 24 hours, summed from `simulation_results`). At the cap a new run is refused (429
+    # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
+    # (`llm_spend_window_seconds`, 24 hours by default), summed from
+    # `simulation_results`. At the cap a new run is refused (429
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
@@ -165,7 +166,7 @@ class Settings(BaseSettings):
     llm_platform_daily_cap_usd: float | None = Field(default=None, ge=0, le=1000)
     llm_spend_window_seconds: int = Field(default=86400, ge=3600, le=604800)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
-    # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
+    # (the spend window, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
     # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
     setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)

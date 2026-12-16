@@ -747,7 +747,10 @@ def verdict(cases: Sequence[Case], attempts: Sequence[RunResult]) -> Verdict:
 
 
 class TrackedBudget(Budget):
-    """A `Budget` that remembers what the last settled call had reserved."""
+    """A `Budget` that remembers what the last call reserved, and can count a call that
+    may have been billed although the port booked it at $0 (the `Meter`). T323: the port
+    releases a reservation only after its sinks ran, so the amount is kept at reserve
+    time and the assumed spend is added beside the still-held reservation."""
 
     last_reserved = Decimal(0)
     # Set once a reservation was refused: the cap is reached, no later set may start.
@@ -755,14 +758,18 @@ class TrackedBudget(Budget):
 
     def reserve(self, amount: Decimal) -> Any:
         try:
-            return super().reserve(amount)
+            held = super().reserve(amount)
         except BudgetExceeded:
             self.exhausted = True
             raise
+        self.last_reserved = held.amount
+        return held
 
-    def settle(self, reservation: Any, actual: Decimal) -> None:
-        super().settle(reservation, actual)
-        self.last_reserved = reservation.amount
+    def assume(self, amount: Decimal) -> None:
+        """Count `amount` as spent. The call's own reservation (the same amount) is
+        released a moment later at $0, so the total is the amount once."""
+        with self._lock:
+            self._spent += amount
 
 
 @dataclass
@@ -821,9 +828,8 @@ class Meter:
         report.real += record.cost_usd
         self.result.calls.append({**record.log_fields(), "turn": self.position})
         if record.outcome in UNKNOWN_COST and record.cost_usd == 0:
-            held = budget.reserve(budget.last_reserved)
-            budget.settle(held, held.amount)
-            report.assumed += held.amount
+            budget.assume(budget.last_reserved)
+            report.assumed += budget.last_reserved
 
 
 async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:

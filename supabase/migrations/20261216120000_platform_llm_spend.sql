@@ -15,6 +15,11 @@
 --    the sum would read the whole table on every model call. Not unique, so the tenant
 --    rule on unique indexes does not apply.
 --
+-- `aibos_job` gets no execute right: the worker's gate reads the same number on the API's login
+-- (`build_platform_gate`), never as its own principal (and `tests/integration/test_job_role.py`
+-- builds its planted databases from the files that do not name `aibos_job`, so a file
+-- that reads `llm_calls` must say so to stay out of that build).
+--
 -- The refused calls the cap writes have cost 0 and count as nothing. No new table, no new
 -- column, no data touched.
 

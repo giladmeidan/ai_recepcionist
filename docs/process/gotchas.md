@@ -82,7 +82,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - A Procrastinate upgrade must re-check that the fetch orders by `priority, id` (job-queue runbook §2 step 7).
 - `create_app()` with no arguments is the real process and builds the Claude port from the root `.env`; an app given settings
   never does (it gets the `llm` it is handed, or 503 `model_unavailable`). A test that needs a model passes a fake.
-- `LLMPort` refuses any model but Haiku 5.5, has a $1 budget per process (`LLM_RUN_BUDGET_USD`), and its first caller is
+- `LLMPort` refuses any model but Haiku 5.5, has no budget in a process: the API and the worker read the platform's spend from `llm_calls` before each call and refuse past `LLM_PLATFORM_DAILY_CAP_USD` (T323, ADR-038; they do not start without it except under an explicit `APP_ENV=local`); `LLM_RUN_BUDGET_USD` is only for script runs (recordings, `make eval`, tests). Its first caller is
   the receptionist turn (T105). Re-recording cassettes needs the owner's go.
 - Streaming (T105): an `error` event inside a stream arrives with HTTP status 200 (the SDK raises `APIStatusError` with
   `status_code` 200; map it by `body["error"]["type"]`), a streamed message has no `_request_id` (read the `request-id`

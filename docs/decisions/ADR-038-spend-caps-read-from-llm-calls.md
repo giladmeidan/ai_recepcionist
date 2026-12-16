@@ -1,0 +1,74 @@
+# ADR-038: Spend caps are read from `llm_calls`, per business and once for the platform
+
+## Status
+
+Accepted, 16 December 2026 (approved with the T323 brief; gate G1 of the product plan).
+
+## Context
+
+Until T323 the API and the worker each held a lifetime `Budget(LLM_RUN_BUDGET_USD)` in memory: a
+restart forgot it, the two processes never saw each other, and one tenant could use up the whole
+budget so every other business's paid path failed. Four paths (playground, documents and websites,
+the preferences suggestion) had no per-business cap at all. `llm_calls` is tenant data under
+Row-Level Security: no role may sum it across businesses, which a platform-wide cap must do. Gate G1
+(plan section 6) wants one salon at every one of its caps to leave every other salon's paths running
+before a phone but the owner's reaches the receptionist.
+
+## Decision
+
+1. **No budget lives in a process.** The API's and the worker's ports hold a `PlatformSpendGate`
+   (`llm/platform_cap.py`). Before each call it reads the platform's spend in the rolling window and
+   refuses (`PlatformCapReached`, a `BudgetExceeded`) when spend + this process's reservations in
+   flight + this call's reservation would pass `LLM_PLATFORM_DAILY_CAP_USD`. A reservation lives until
+   its `llm_calls` row is written. A sum that cannot be read refuses the call (`SpendCheckFailed`, fail
+   closed). `Budget` stays for script runs only (recordings, `make eval`, tests).
+2. **One definer, one number.** `private.platform_llm_spend(window_seconds)` returns the sum of every
+   business's `cost_usd` in the window and nothing else; `SECURITY DEFINER`, `search_path = ''`,
+   executable by `aibos_api` only, the shape of the webhook's lookup (ADR-032 decision 7). The
+   comparison with the cap is code, not SQL. An index on `llm_calls (created_at)` serves it.
+3. **Per-business caps on the paths that had none**, summed from that path's own rows in the caller's
+   RLS session and checked when the path starts: playground (`receptionist_turn` of playground chats),
+   reading sources (`document_extract`: documents and websites together), preferences suggestion.
+   Each ends in the path's existing code (`budget_exhausted`, `model_budget`).
+4. **Every limit is a bounded setting**: `LLM_PLATFORM_DAILY_CAP_USD` (no default except under an
+   explicit `APP_ENV=local`; the API and the worker refuse to start without it), `PLAYGROUND_`,
+   `SOURCES_`, `PREFERENCES_DAILY_CAP_USD`, and `LLM_SPEND_WINDOW_SECONDS` (3600 to 604800), the
+   window of all of them, setup's and simulation's included.
+5. **At the platform cap WhatsApp** ends the turn `budget_exhausted` and the "not available" line goes
+   once per chat per roll; a message with no text asks the gate at the claim to follow the same rule.
+   The refusal is a row (cost 0, `budget_exceeded`) and one ERROR line with ids only; no audit event
+   (`llm` imports no module and the cap is not a business's action).
+
+## Consequences
+
+Good:
+
+- A restart forgets nothing; the API and the worker see each other; one business cannot use up
+  another's paid paths (only the platform cap, set above the pilot salons' caps, can stop everyone).
+
+Bad:
+
+- One more indexed sum per model call, on the API's login. It is one query on a time range; if it
+  shows up in latency, cache it for a second and accept the overshoot.
+- The cap bounds, it does not meter. Two processes each hold reservations the other cannot see, so
+  the total can pass the cap by what the other had in flight. SDK retries after a dropped connection
+  and a sink write that failed are spent and not counted; the margin over the pilot's caps and the
+  Anthropic Console's monthly limit cover them (a pilot step).
+- One account can make many businesses and gets every cap for each: it can still reach the platform
+  cap and stop everyone (a cap on businesses per user, T051, is blocking before public sign-up). Any
+  member can insert an `llm_calls` row (the grant); while the Data API is off that is unreachable, but
+  a forged row would now count against everyone.
+
+## Alternatives considered
+
+- **A rolling window in each process's memory.** A restart forgets it, and the API and the worker
+  have two: rejected.
+- **The Anthropic Console's limit alone.** Monthly, stops every business at once, no record per business.
+- **A role that may read `llm_calls` across businesses.** Breaks the rule that no role reads across
+  tenants; a function that returns one number leaks nothing else.
+- **A separate spend table.** A second source of truth for what `llm_calls` already says.
+
+## Revisit when
+
+A pilot salon is stopped by the platform cap while another is well under its own, or the sum's latency
+shows in a turn's p95, or per-account caps (T051) are built.

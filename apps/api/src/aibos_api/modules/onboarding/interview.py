@@ -42,7 +42,7 @@ A pick outside the candidates is refused too (`off_list`): the turn falls back t
 first candidate (decision 4), never shows the model's words under another id.
 
 THE DAILY CAP (T230). A business whose interview spend (`llm_calls` rows of
-`interview_extract` and `interview_ask`, last 24 hours, whatever their outcome, read
+`interview_extract` and `interview_ask`, the spend window, whatever their outcome, read
 through `llm.spent_since` in the owner's own session) has reached `SETUP_DAILY_CAP_USD`
 (default 0.50) has its next turn refused before any model call: `SetupCapReached`, code
 `budget_exhausted`, the turn ends `turn_failed` the ordinary way (the owner's message
@@ -185,7 +185,7 @@ class TurnClosed(Exception):
 
 
 class SetupCapReached(Exception):
-    """The business's interview spend of the last 24 hours has reached its cap: the
+    """The business's interview spend of the spend window has reached its cap: the
     turn is refused before any model call (`failure_code`: `budget_exhausted`)."""
 
 
@@ -353,7 +353,7 @@ async def _context(
 ) -> tuple[Brain, list[SaidNone], str | None]:
     """The Brain, the nones and the question the owner answers (as `prompt_line`
     words it), in one short transaction. Raises `TurnClosed` when the turn is not
-    open and `SetupCapReached` when the business's interview spend of the last 24 hours
+    open and `SetupCapReached` when the business's interview spend of the spend window
     has reached the cap: then no model is asked."""
     async with scope() as session:
         rows = await messages.read_rows(session, turn.business_id)

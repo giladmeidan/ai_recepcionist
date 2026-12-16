@@ -132,18 +132,18 @@ A second setup agent, behind a flag, that remembers the last turns and answers y
 
 ## The daily spend cap (T230)
 
-Each business's setup interview may spend `SETUP_DAILY_CAP_USD` (default 0.50 USD) in any rolling 24 hours: the model calls of the
+Each business's setup interview may spend `SETUP_DAILY_CAP_USD` (default 0.50 USD) in any rolling spend window (`LLM_SPEND_WINDOW_SECONDS`, 24 hours by default; T323): the model calls of the
 interview itself (`interview_extract` and `interview_ask` rows of `llm_calls`; documents, websites, the preferences suggestion, the
 playground and WhatsApp are not counted). At the start of a turn the API adds them up; at or over the cap the turn makes no model
 call and ends the usual way, failed, and the chat shows "הגענו למכסת השימוש היומית של סוכן ההקמה. ההודעה שלכם נשמרה, ואפשר לשלוח
 אותה שוב מאוחר יותר." under your kept message. Failed and cut turns count too, and sending the same message again changes nothing.
 
 - **Change it:** set `SETUP_DAILY_CAP_USD` in the API's `.env` (0 to 100; 0 refuses every turn, which is how to see the screen) and
-  restart `make start`. The window is rolling: spend older than 24 hours stops counting by itself.
+  restart `make start`. The window is rolling: spend older than the window stops counting by itself.
 - **The bound:** the check is made once per turn, and turns of a business run one at a time, so a business can pass the cap by at most
   one turn's two calls at their worst case: about 0.026 USD (empty Brain) to 0.04 USD (Brain of 50 KB) at today's token limits and Haiku's prices (a larger model's price row makes it larger; with `SETUP_AGENT_V2` on, a turn is still one extract and one reply call and the figures are 0.029 and 0.042, see "The v2 agent" below). The
   real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
-- It is separate from `WHATSAPP_DAILY_CAP_USD`, the process budget `LLM_RUN_BUDGET_USD` and the account's own limit.
+- It is separate from `WHATSAPP_DAILY_CAP_USD`, the other paths' caps (`PLAYGROUND_`, `SOURCES_`, `PREFERENCES_DAILY_CAP_USD`), the platform cap `LLM_PLATFORM_DAILY_CAP_USD` that stops every path when the whole platform has spent too much (T323, ADR-038), and the account's own limit.
 
 ## What to judge
 

@@ -246,7 +246,7 @@ async def _read(
     scope: SessionScope, catalog: Catalog, turn: BegunTurn, cap: SpendCap | None
 ) -> _Read:
     """Raises `TurnClosed` when the turn is not open and `SetupCapReached` when the
-    business's interview spend of the last 24 hours has reached the cap: then no model
+    business's interview spend of the spend window has reached the cap: then no model
     is asked (the cap is checked before any call, as in v1)."""
     async with scope() as session:
         rows = await messages.read_rows(session, turn.business_id)
