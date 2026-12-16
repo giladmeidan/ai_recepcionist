@@ -301,7 +301,7 @@ demo: ## Make the demo salon (or leave yours alone), print the sign-in and the p
 billing-catalog: ## Print the billing catalog and the next periods (B1; no stack). ARGS=--write-lock adds new price ids to the lock
 	$(UV_RUN) python scripts/billing_catalog.py $(ARGS)
 
-# T455 (ADR-039): an operator's credit or percent on the demo salon's next statement, and the period close shown on
+# T455 (ADR-040): an operator's credit or percent on the demo salon's next statement, and the period close shown on
 # the demo salon (moves its billing one cycle back in the local database, then closes and prints the statement).
 # Local only, like demo-salon. Needs make up, make setup and make demo-salon. Guide: docs/runbooks/billing.md
 # example  make billing-adjust ARGS='--credit-minor 5000 --reason "goodwill"'   make billing-close ARGS=--no-age

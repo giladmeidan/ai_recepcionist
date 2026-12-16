@@ -35,6 +35,11 @@ def _cap(request: Request) -> Decimal:
     return Decimal(str(settings.simulation_daily_cap_usd))
 
 
+def _window(request: Request) -> int:
+    settings: Settings = request.app.state.settings
+    return settings.llm_spend_window_seconds
+
+
 def _now(request: Request) -> datetime:
     clock: Callable[[], datetime] = request.app.state.clock
     return clock()
@@ -49,7 +54,11 @@ async def get_simulation(
     latest run at all, and what the day's simulations have cost against the cap. Any
     member."""
     return await service.get_overview(
-        session, business_id, clock=_now(request), daily_cap=_cap(request)
+        session,
+        business_id,
+        clock=_now(request),
+        daily_cap=_cap(request),
+        window_seconds=_window(request),
     )
 
 
@@ -89,6 +98,7 @@ async def start_simulation_run(
         model_available=getattr(request.app.state, "llm", None) is not None,
         clock=_now(request),
         daily_cap=_cap(request),
+        window_seconds=_window(request),
     )
 
 

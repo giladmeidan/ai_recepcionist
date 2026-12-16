@@ -1,4 +1,4 @@
--- T455 (billing rows B4b and B5, ADR-038 and ADR-039): adjustments, closed statements and the
+-- T455 (billing rows B4b and B5, ADR-038 and ADR-040): adjustments, closed statements and the
 -- lookup the period close is found by. Three tables, one column and one function. The job
 -- role's policies and grants are in the next file (`..._billing_statements_job_policy.sql`),
 -- so a database built without the job role's files can still apply this one.
@@ -43,7 +43,7 @@
 --    live (not canceled) subscription whose `next_close_at` is null or has passed, the oldest
 --    first, at most `max` of them (1 to 1000, anything else is refused with 22023). It returns
 --    BUSINESS IDS AND NOTHING ELSE, no status, no amount, no date. It is a SECURITY DEFINER
---    function because the worker has no business when it asks (ADR-032's shape, ADR-039), and
+--    function because the worker has no business when it asks (ADR-032's shape, ADR-040), and
 --    EXECUTE is granted to `aibos_api` only (the worker's login, as the webhook's lookup).
 --    It follows `.claude/rules/database.md`: `search_path = ''`, every name qualified.
 --
@@ -264,10 +264,10 @@ revoke all on function private.billing_due_businesses(pg_catalog.int4) from publ
 grant execute on function private.billing_due_businesses(pg_catalog.int4) to aibos_api;
 
 comment on table public.billing_adjustments is
-  'What an operator gives a business, or a credit a close carried forward (T455, ADR-039): a credit or a percent, a reason, a source. Append-only; pending until a statement lists it. Owner and administrator read; only the job principal writes.';
+  'What an operator gives a business, or a credit a close carried forward (T455, ADR-040): a credit or a percent, a reason, a source. Append-only; pending until a statement lists it. Owner and administrator read; only the job principal writes.';
 comment on table public.billing_statements is
   'One closed billing period of a subscription (T455): its inputs, totals and fingerprint, immutable, one per period. Owner and administrator read; only the job principal writes.';
 comment on table public.billing_statement_lines is
   'The lines of a closed statement (T455): kind, price, metric, quantity, amount with its currency. Owner and administrator read; only the job principal writes.';
 comment on function private.billing_due_businesses(pg_catalog.int4) is
-  'The period close''s one lookup (T455, ADR-039): the ids of businesses whose oldest unclosed period has ended, at most max (1 to 1000). Ids only. Executable by aibos_api only.';
+  'The period close''s one lookup (T455, ADR-040): the ids of businesses whose oldest unclosed period has ended, at most max (1 to 1000). Ids only. Executable by aibos_api only.';

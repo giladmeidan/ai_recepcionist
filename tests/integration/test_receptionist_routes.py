@@ -1316,3 +1316,120 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
     assert greeting == NEW_GREETING
     assert "<reply_language>Hebrew</reply_language>" in shown
     assert "<reply_language>English</reply_language>" not in shown
+
+
+# --- T323: the business's cap on its playground turns -------------------------------
+
+
+_CALL_ROW = (
+    "insert into public.llm_calls (business_id, conversation_id, provider, "
+    "requested_model, prompt_version, purpose, input_tokens, output_tokens, "
+    "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, outcome, "
+    "created_at) values ('{business}', {conversation}, 'scripted', 'claude-haiku-5-5', "
+    "'v', '{purpose}', 0, 0, 0, 0, {cost}, 1, 'ok', now() - interval '{age}')"
+)
+
+
+def spend_row(
+    rig: Rig,
+    business: uuid.UUID,
+    conversation: uuid.UUID | None,
+    cost: str,
+    *,
+    purpose: str = "receptionist_turn",
+    age: str = "1 minute",
+) -> None:
+    """One `llm_calls` row, written as the database owner (the table is append-only
+    for the application)."""
+    rig.sql(
+        _CALL_ROW.format(
+            business=business,
+            conversation="null" if conversation is None else f"'{conversation}'",
+            purpose=purpose,
+            cost=cost,
+            age=age,
+        )
+    )
+
+
+def other_chat(rig: Rig, business: uuid.UUID, channel: str) -> uuid.UUID:
+    """A simulation or WhatsApp chat of the business, on its published version."""
+    made = uuid.uuid4()
+    rig.sql(
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"select '{made}', business_id, id, '{channel}' from public.snapshots "
+        f"where business_id = '{business}' and version = 1"
+    )
+    return made
+
+
+def with_playground_cap(rig: Rig, cap: float, **more: Any) -> None:
+    rig.app.state.settings = rig.app.state.settings.model_copy(
+        update={"playground_daily_cap_usd": cap, **more}
+    )
+
+
+async def test_a_business_at_its_playground_cap_is_refused_with_no_call(
+    rig: Rig,
+) -> None:
+    """Criterion 2 (playground): `budget_exhausted`, the model asked nothing, the
+    customer's message kept, and the boundary is `>=`; just under the cap it runs."""
+    with_playground_cap(rig, 0.05)
+    conversation = await rig.start()
+    spend_row(rig, rig.a, conversation, "0.0499")
+    ran = await rig.send(conversation)
+    found, _ = parse(ran.text)
+    assert names(found)[-1] == "done"  # just under the cap: a normal turn
+    asked = len(rig.model.requests)
+    assert asked >= 1
+    spend_row(rig, rig.a, conversation, "0.0001")  # now exactly at the cap
+    refused = await rig.send(conversation, "ועוד שאלה")
+    found, _ = parse(refused.text)
+    assert names(found) == ["failed"]
+    assert found[0][1]["turn"]["failure_code"] == "budget_exhausted"
+    assert len(rig.model.requests) == asked  # nothing was asked
+    events = rig.events(conversation)
+    assert events[-2:] == ["2:customer_message:", "2:turn_failed:budget_exhausted"]
+    # The same key again gives the stored failed turn, and still asks nothing.
+    view = (
+        await rig.client.get(
+            f"{rig.base()}/conversations/{conversation}", headers=bearer(rig.user_a)
+        )
+    ).json()
+    assert [t["state"] for t in view["turns"]] == ["replied", "failed"]
+    # A cap of 0 refuses every turn.
+    with_playground_cap(rig, 0)
+    fresh = await rig.start()
+    found, _ = parse((await rig.send(fresh)).text)
+    assert names(found) == ["failed"]
+    assert len(rig.model.requests) == asked
+
+
+async def test_the_playground_cap_counts_only_its_own_path_business_and_window(
+    rig: Rig,
+) -> None:
+    """Criterion 3: simulation and WhatsApp chats' `receptionist_turn` rows, other
+    purposes, another business's rows and rows past the window do not count."""
+    with_playground_cap(rig, 0.05)
+    conversation = await rig.start()
+    simulation = other_chat(rig, rig.a, "simulation")
+    whatsapp = other_chat(rig, rig.a, "whatsapp")
+    spend_row(rig, rig.a, simulation, "1.00")
+    spend_row(rig, rig.a, whatsapp, "1.00")
+    spend_row(rig, rig.a, conversation, "1.00", purpose="interview_ask")
+    spend_row(rig, rig.a, None, "1.00")  # a call with no chat
+    spend_row(rig, rig.b, await rig_chat_of_b(rig), "1.00")
+    spend_row(rig, rig.a, conversation, "1.00", age="25 hours")
+    found, _ = parse((await rig.send(conversation)).text)
+    assert names(found)[-1] == "done"
+    # Inside the window it counts, and a shorter window (the setting) forgets it.
+    spend_row(rig, rig.a, conversation, "0.06", age="2 hours")
+    found, _ = parse((await rig.send(conversation, "עוד")).text)
+    assert names(found) == ["failed"]
+    with_playground_cap(rig, 0.05, llm_spend_window_seconds=3600)
+    found, _ = parse((await rig.send(conversation, "ועוד")).text)
+    assert names(found)[-1] == "done"
+
+
+async def rig_chat_of_b(rig: Rig) -> uuid.UUID:
+    return other_chat(rig, rig.b, "playground")

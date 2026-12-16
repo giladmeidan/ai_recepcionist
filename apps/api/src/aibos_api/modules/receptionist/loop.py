@@ -548,6 +548,9 @@ async def converse(
             prompt_version=PROMPT_VERSION,
             business_id=turn.business_id,
             conversation_id=turn.conversation_id,
+            # Only the first call of a turn meets the platform cap (T323): a turn that
+            # began is finished, so a booking made is never followed by a refusal.
+            opens_turn=number == 1,
         )
         response = await (
             port.complete(request)

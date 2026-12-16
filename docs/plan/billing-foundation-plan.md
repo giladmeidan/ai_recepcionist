@@ -159,7 +159,7 @@ loop, the stalled-job sweep (`sweep_forever`). The billing tick is a second loop
    enqueues `billing.charge`, all in one transaction. A second run for the same period finds the unique statement
    and does nothing.
 
-This is a platform change, so it gets **ADR-039** in its row.
+This is a platform change, so it gets **ADR-040** in its row.
 
 ### 3.7 `PaymentPort` and its fake
 
@@ -201,7 +201,7 @@ owner puts billing in scope; then the board gives them T numbers.
 | **B2** Account and subscription | `make demo` gives the demo salon a trial subscription; "חיוב" shows the plan, the period and the billing details form | Migration (`billing_accounts`, `billing_subscriptions`, `_items`), state machine, audit, tenant-isolation cases, the read-only screen | full (`schema`, `security`, `ui`) | B1 |
 | **B3** Usage ledger | `make whatsapp-sim`, book once, and "חיוב" shows parts, turns and bookings this period | `usage_events`, `record_usage` in the three places of §3.4, the import contract, a retried job counts once | full (`schema`) | B2 |
 | **B4** Rating and the preview | "חיוב" shows the statement as it stands now: base, usage against the allowance, overage, VAT, total | `rating.py` with fixed and property tests; `billing_adjustments`; preview route | full (money) | B3 |
-| **B5** Period close | `make billing-close` ages the demo salon's period locally; a closed statement appears, and running it again changes nothing | The worker's tick, `private.billing_due_businesses`, `billing.close_period`, `billing_statements` and `_lines`; **ADR-039** (cross-tenant trigger) | full (`schema`, `security`) | B4 |
+| **B5** Period close | `make billing-close` ages the demo salon's period locally; a closed statement appears, and running it again changes nothing | The worker's tick, `private.billing_due_businesses`, `billing.close_period`, `billing_statements` and `_lines`; **ADR-040** (cross-tenant trigger) | full (`schema`, `security`) | B4 |
 | **B6** Charges on the fake, limits in shadow | The fake "card" pays the closed statement; a scripted timeout shows "checking with the provider" and is resolved by lookup, never charged twice; a declined card moves the salon to `past_due` and audits what would have been limited | `PaymentPort`, `FakePayments`, `payment_methods`, `charges`, `billing.charge` and `billing.resolve_charge`, the dunning list, entitlements in `shadow` | full (`security`, money) | B5 |
 
 After B6 the engine is complete and provider-free. **Not in this plan**, each needs the owner's yes and most need

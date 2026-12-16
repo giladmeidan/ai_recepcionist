@@ -1,4 +1,4 @@
-"""The job `billing.close_period` and the tick that queues it (T455, ADR-039).
+"""The job `billing.close_period` and the tick that queues it (T455, ADR-040).
 
 THE TICK finds businesses with a billing period to close; it does not close anything. A
 serving worker (never a draining one) asks `private.billing_due_businesses` for their

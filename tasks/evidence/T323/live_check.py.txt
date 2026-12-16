@@ -1,0 +1,64 @@
+"""T323 criterion 12 live check (verifier's one-off; real Haiku, throwaway DB)."""
+import uuid
+from decimal import Decimal
+
+import pytest
+from aibos_api.modules.llm import build_claude_port
+from aibos_api.modules.llm.platform_cap import build_platform_gate
+from tests.integration.test_receptionist_routes import model, rig  # noqa: F401
+from tests.integration.test_receptionist_turn import engine, throwaway_db  # noqa: F401
+from tests.integration.test_businesses import throwaway  # noqa: F401
+from tests.integration.test_receptionist_routes import (
+    Rig, bearer, names, parse, spend_row,
+)
+from tests.integration.test_businesses import Target  # noqa: F401
+
+pytestmark = pytest.mark.anyio
+
+
+def port(rig, cap, ceiling):
+    s = rig.app.state.settings.model_copy(update={
+        "llm_platform_daily_cap_usd": cap,
+        "llm_platform_per_business_ceiling_usd": ceiling})
+    return build_claude_port(None, platform=build_platform_gate(s))
+
+
+async def ask_b(rig):
+    made = await rig.client.post(f"{rig.base(rig.b)}/conversations", json={},
+                                 headers=bearer(rig.user_b))
+    assert made.status_code == 201, made.text
+    conv = made.json()["conversation_id"]
+    r = await rig.client.post(
+        f"{rig.base(rig.b)}/conversations/{conv}/messages",
+        json={"message_key": str(uuid.uuid4()), "text": "כמה עולה תספורת אישה?"},
+        headers=bearer(rig.user_b))
+    return parse(r.text)[0]
+
+
+async def test_live(rig: Rig) -> None:
+    rig.app.state.llm = port(rig, 5.0, 5.0)
+    conv_a = await rig.start()
+    spend_row(rig, rig.a, conv_a, "0.60")  # A past its playground cap 0.50
+    # A refused
+    r = await rig.send(conv_a)
+    fa = parse(r.text)[0]
+    print("LIVE A events", names(fa), fa[-1][1].get("turn", {}).get("failure_code"))
+    # B answers, real Haiku
+    fb = await ask_b(rig)
+    print("LIVE B events", names(fb))
+    text = "".join(d.get("text", "") for n, d in fb if n == "delta")[:120]
+    print("LIVE B text", text)
+    print("LIVE rows", rig.sql("select business_id=('%s') as is_a, purpose, outcome, cost_usd::text, requested_model from public.llm_calls order by created_at" % rig.a))
+    total = rig.sql("select coalesce(sum(cost_usd),0)::text from public.llm_calls where outcome='ok' and provider='anthropic'")
+    print("LIVE real cost USD", total)
+    today = Decimal(rig.sql("select sum(least(s,5)) from (select sum(cost_usd) s from public.llm_calls group by business_id) x")[0])
+    # platform cap just above today's sum
+    rig.app.state.llm = port(rig, float(today) + 0.0005, float(today) + 0.0005)
+    before = rig.sql("select count(*) from public.llm_calls where cost_usd>0 and created_at > now() - interval '5 seconds'")
+    fb2 = await ask_b(rig)
+    print("LIVE capped B events", names(fb2), fb2[-1][1].get("turn", {}).get("failure_code"))
+    r2 = await rig.send(conv_a, "שלום")
+    fa2 = parse(r2.text)[0]
+    print("LIVE capped A events", names(fa2), fa2[-1][1].get("turn", {}).get("failure_code"))
+    print("LIVE rows after", rig.sql("select outcome, cost_usd::text, purpose from public.llm_calls order by created_at"))
+    print("LIVE max cost of budget_exceeded rows", rig.sql("select coalesce(max(cost_usd),0)::text from public.llm_calls where outcome='budget_exceeded'"))

@@ -117,9 +117,11 @@ from aibos_api.modules.llm import (
     ProviderTimeout,
     RateLimited,
     SinkBinder,
+    SpendCap,
     SpendLimitReached,
     SystemBlock,
     persisting_sinks,
+    spent_since,
 )
 from aibos_api.modules.llm.port import Message
 from aibos_api.modules.onboarding.inferred import suggest_inferred
@@ -974,7 +976,7 @@ RETRY_AFTER_SECONDS = "5"
 class SuggestGate:
     """One suggestion in flight per business: a second press gets 429
     `preferences_suggest_busy` at once, before anything is read or asked. Each press is
-    a paid call on the process's one budget, so N presses at once must not be N calls.
+    a paid call that counts against the caps, so N presses at once must not be N calls.
     The set lives in the process (as the upload's gate: BEFORE_PILOT T080 holds the
     per-business spend policy)."""
 
@@ -1048,11 +1050,18 @@ async def prepare(
     llm: SinkBinder | None,
     business_id: uuid.UUID,
     description: str | None = None,
+    *,
+    cap: SpendCap | None,
 ) -> Prepared:
     """The long phase, with no transaction held while the model works. Raises the
     role's refusals (404, 403), a 503 when a call is needed and no model is wired, and
     a 502 `model_failed` (the detail's type is the code) when the call fails; nothing
     is written then, and the call's row is in `llm_calls`.
+
+    THE BUSINESS'S CAP (T323, ADR-039): when a model is needed and the business's
+    `preferences_suggest` spend in the cap's window has reached it, the answer is the
+    same 502 with type `budget_exhausted` and nothing is asked. A press that asks no
+    model (no interview, all set) is free and never refused. `cap` None is no cap.
 
     With `description` (already trimmed and bounded by `PreferencesAsk`) the model reads
     that alone and a held field may be proposed (see the module docstring); without it
@@ -1083,6 +1092,11 @@ async def prepare(
     )
     port = llm.with_sinks(persisting_sinks(scope))
     try:
+        if cap is not None:
+            async with scope() as session:
+                spent = await spent_since(session, business_id, (PURPOSE,), cap.window)
+            if cap.reached(spent):
+                raise BudgetExceeded("the business's suggestion cap is reached")
         async with asyncio.timeout(CALL_SECONDS):
             response = await port.complete(request)
         out = response.parsed

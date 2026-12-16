@@ -1079,6 +1079,7 @@ class Play:
             calendar=calendar,
             clock=lambda: self.now,
             defer=waits,
+            platform_reached=None,  # a script run: no platform cap (T323)
             # The settings' limits, with the eval's own budget as the business cap.
             limits=replace(
                 limits_from_settings(load_settings()), business_cap_usd=Decimal(1000)

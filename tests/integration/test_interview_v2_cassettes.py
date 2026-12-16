@@ -184,6 +184,7 @@ class Salon:
                     text,
                     sink=heard,
                     after_turn=turns[-1].turn if turns else None,
+                    cap=None,
                 )
             )
             async with self.scope() as session:

@@ -1,4 +1,4 @@
-"""`make billing-adjust` (T455, ADR-039): give the demo salon a credit or a percent off
+"""`make billing-adjust` (T455, ADR-040): give the demo salon a credit or a percent off
 its next statement, as an operator would. LOCAL ONLY.
 
     make billing-adjust ARGS='--credit-minor 5000 --reason "goodwill"'

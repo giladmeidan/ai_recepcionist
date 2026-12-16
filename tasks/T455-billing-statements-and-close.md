@@ -14,7 +14,7 @@
 ### Goal
 On "חיוב" the owner sees what the current period would cost now (a preview: computed, never stored, nothing charged) and,
 after a period ends, its closed statement: immutable, written once by the job principal, found by a worker tick that
-crosses businesses only through one narrow lookup (ADR-039). Completes plan rows B4 and B5, so T457 has a statement.
+crosses businesses only through one narrow lookup (ADR-040). Completes plan rows B4 and B5, so T457 has a statement.
 **Out of scope:** charges, payment methods, dunning, status moves, enforcement, the inflation cap (all T457); money moved;
 an operator UI; reversing an adjustment; any screen for the trial threshold beyond the preview's lines.
 
@@ -52,7 +52,7 @@ an operator UI; reversing an adjustment; any screen for the trial threshold beyo
 5. **Worker.** Job `billing.close_period` (`aibos_workers/billing.py`, in `HANDLERS`); a tick beside the stalled-job sweep,
    serve mode only, every `BILLING_TICK_SECONDS` (300): one lookup on the login, then per id a job-principal transaction
    that `enqueue_once`s the close (lock `billing-close`). A failure is one log line, never the end or a skip of others.
-6. **ADR-039** (`new-adr`): the lookup's contract and grant; the loop as the only cross-business reader, holding only that
+6. **ADR-040** (`new-adr`): the lookup's contract and grant; the loop as the only cross-business reader, holding only that
    call; writes only as one business's job principal; residual until T043 (`aibos_api` code learns which are due); grants
    (ADR-020 note); rejected: Procrastinate `periodic` (ADR-018), a per-business chain (a lost one stops billing). Overview.
    BEFORE_PILOT: T453 trigger → T457; add adjustment reversal, a real operator path, trial→active, `next_close_at` index.
@@ -85,13 +85,13 @@ an operator UI; reversing an adjustment; any screen for the trial threshold beyo
 12. The job role: its own business only; no UPDATE or DELETE on the three tables; on subscriptions, T452's columns and
     `next_close_at` only; an insert for another business is refused.
 13. `make billing-close` twice: two consecutive statements; `--no-age` then writes nothing; refused off a local stack.
-    "חיוב" shows the preview and a closed statement in `he` (RTL) and `en` (e2e). ADR-039 is in the pull request.
+    "חיוב" shows the preview and a closed statement in `he` (RTL) and `en` (e2e). ADR-040 is in the pull request.
 
 ### Files likely touched
 Two migrations; `modules/billing/{catalog,rating,statements,adjustments,router,subscriptions}.py`, `audit/service.py`, a
 read function in `tools/`, `channels/`; `core/settings.py`; `aibos_workers/{billing,worker}.py`; `scripts/billing_*.py`,
 `Makefile`, `CLAUDE.md`; `tests/{tenant-isolation,integration,e2e}/**`, `apps/api/tests/test_billing_*`; web billing files,
-`messages/*.json`; `packages/api-contracts`; ADR-039, -020, -038, overview, runbook, `tasks/BEFORE_PILOT.md`.
+`messages/*.json`; `packages/api-contracts`; ADR-040, -020, -038, overview, runbook, `tasks/BEFORE_PILOT.md`.
 
 ### Tests
 Unit: inputs builder, `rate()` trial lines, the fingerprint rule (8), script refusals. Integration (real Postgres, RLS):
@@ -107,13 +107,13 @@ Invariant 1 (RLS, no service role), "closed is closed" (plan §2.5), integer mon
 `db-migration`. One worker process: keep the close short. Split (steps 1–3, 7 as T455a): possible, not recommended.
 
 ### Owner approval
-Given 2026-12-16: Q1 (D5), Q2 (cap in T457), Q3 (grants, lookup, residual in ADR-039), the `ui` tag and the panel.
+Given 2026-12-16: Q1 (D5), Q2 (cap in T457), Q3 (grants, lookup, residual in ADR-040), the `ui` tag and the panel.
 
 ---
 
 ## Build log — written by `builder`
 
-**Built.** Migrations `20261216140000/140001`: `next_close_at`, `billing_adjustments`, `billing_statements`, `billing_statement_lines` (RLS, owner/admin read, no user write), the definer `private.billing_due_businesses` (ids only, 1..1000, `aibos_api` only), job grants (column-level INSERT, UPDATE of `next_close_at`). `billing/`: `statements.py` (one computation for `preview` and `close_period`), `adjustments.py`, trial rating (`Allowance.trial_included`, `trial_overage`; the fingerprint omits it when unset, lock unchanged), two routes (`/billing/preview`, `/billing/statements`, owner and administrator). Worker: `billing.close_period` and `billing_tick` (lookup on the login, one job per business, `queueing_lock`), `BILLING_TICK_SECONDS`. Reconciliation counts misses through two readers (`tools`, `channels`) handed in by the worker. Web: preview and closed-statement cards (he, en). `make billing-adjust`, `make billing-close`, `docs/runbooks/billing.md`, ADR-039 (+ notes in ADR-020, 038, overview, BEFORE_PILOT).
+**Built.** Migrations `20261216150000/150001` (renumbered after T323 took 140000): `next_close_at`, `billing_adjustments`, `billing_statements`, `billing_statement_lines` (RLS, owner/admin read, no user write), the definer `private.billing_due_businesses` (ids only, 1..1000, `aibos_api` only), job grants (column-level INSERT, UPDATE of `next_close_at`). `billing/`: `statements.py` (one computation for `preview` and `close_period`), `adjustments.py`, trial rating (`Allowance.trial_included`, `trial_overage`; the fingerprint omits it when unset, lock unchanged), two routes (`/billing/preview`, `/billing/statements`, owner and administrator). Worker: `billing.close_period` and `billing_tick` (lookup on the login, one job per business, `queueing_lock`), `BILLING_TICK_SECONDS`. Reconciliation counts misses through two readers (`tools`, `channels`) handed in by the worker. Web: preview and closed-statement cards (he, en). `make billing-adjust`, `make billing-close`, `docs/runbooks/billing.md`, ADR-040 (+ notes in ADR-020, 038, overview, BEFORE_PILOT).
 **Decisions.** The close takes `now` as a parameter (the handler passes the database's `now()`); a failed rating writes one `close_failed` audit event and waits an hour; reconciliation runs in a savepoint so a fault never undoes a close; the tick stops by an event, not by cancel (a cancelled lookup made psycopg log after "worker stopped": found by `test_worker_process`, flaky until fixed). The reason of an adjustment is checked for Cc/Cs/Cf/Zl/Zp before trimming (`clean_reason`).
 **Deviations.** Files outside "Files likely touched", each forced by the schema or the contract: the T452/T453 test files and `test_job_role.py`, `test_job_queue.py`, `test_worker_process.py` (new table, grants, job name), `chat/failure.ts` (+ `ErrorCode.BILLING_NOT_RATEABLE`), `included_units(floor=)`, `period_sources` and `clean_reason` made public. No decision of the brief changed.
 **Commands (native PostgreSQL 16, no stack).** `make lint` clean; `make typecheck` Success (357 files, web, e2e tsc); `make imports` 26 kept, 0 broken; `make contract-check` in sync; `apps` + `packages` pytest 4477 passed, 2 failed (`test_settings` list: mine, fixed; `test_llm_guards` blocked host: environment); `apps/workers` 221 passed; web vitest 4543 passed; integration `test_billing_close` 42, `test_billing_scripts` 3 (+11 unit), `test_billing_subscription/usage`, `test_job_role` (ACL test passes with T455 entries) all passed.

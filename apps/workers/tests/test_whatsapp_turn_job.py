@@ -130,6 +130,29 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
     assert deps.messaging is port and deps.llm is model
 
 
+async def test_the_turn_is_handed_the_process_gate_to_ask_at_the_claim(
+    turns: list[tuple[Any, uuid.UUID, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T323 (review R1/Q3): delete `platform_reached=` from the handler and a voice note
+    at the platform cap gets the wrong fixed line; nothing else would notice."""
+
+    class Gate:
+        async def reached(self) -> bool:
+            return True
+
+    gate = Gate()
+    monkeypatch.setattr(whatsapp, "process_llm", lambda: None)
+    monkeypatch.setattr(whatsapp, "process_gate", lambda: gate)
+    whatsapp.configure(settings(), messaging=FakeMessaging())
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns[0][0].platform_reached == gate.reached
+    turns.clear()
+    monkeypatch.setattr(whatsapp, "process_gate", lambda: None)  # no gate: not asked
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns[0][0].platform_reached is None
+
+
 async def test_a_turn_that_must_wait_schedules_itself_once_with_the_contacts_lock(
     turns: list[tuple[Any, uuid.UUID, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

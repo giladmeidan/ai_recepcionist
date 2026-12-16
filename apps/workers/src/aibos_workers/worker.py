@@ -64,7 +64,7 @@ from aibos_workers.billing import (
     enqueue_due,
     handle_billing_close,
 )
-from aibos_workers.extract import EXTRACT, handle_extract
+from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.simulation import (
     SIMULATION_SCENARIO,
@@ -169,7 +169,7 @@ async def billing_tick(
     queue: ProcrastinateJobQueue,
     scope: BusinessScope,
 ) -> TickResult:
-    """One tick of the billing close (T455, ADR-039). The lookup runs on the worker's
+    """One tick of the billing close (T455, ADR-040). The lookup runs on the worker's
     login, in a transaction of its own, and returns business ids only; each close is
     then queued in that business's own job-principal transaction (`scope`), once while
     one waits (the queueing lock)."""
@@ -297,6 +297,13 @@ def run_process(
         # T207: the invented demo sites, for a local stack that says so; the worker
         # does not start with them on anywhere else.
         enable_demo_sites(settings)
+        # T323: no model call without the platform's spend cap (ADR-039): the worker
+        # does not start without `LLM_PLATFORM_DAILY_CAP_USD` outside an explicit local
+        # stack.
+        try:
+            configure_llm(settings)
+        except ValueError as refused:
+            raise StartupRefused(str(refused)) from None
         # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
         # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
         # stack only); Meta's is T318.

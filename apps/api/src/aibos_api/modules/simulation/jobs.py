@@ -113,13 +113,15 @@ class ScenarioDeps:
     llm: SinkBinder | None
     enqueue_next: EnqueueNext
     daily_cap_usd: Decimal
+    window_seconds: int
     final_attempt: bool = True
     turn_deadline_seconds: float = 90.0
 
 
 _SPENT = text(
     "select coalesce(sum(cost_usd), 0) from public.simulation_results "
-    "where business_id = :b and created_at > now() - interval '24 hours'"
+    "where business_id = :b "
+    "and created_at > now() - make_interval(secs => :window)"
 )
 # What a scenario that raised after asking the model cost: its chat (if it got as far as
 # one) and the sum of that chat's `llm_calls` (the day's cap counts what was spent).
@@ -144,10 +146,17 @@ _WRITE = text(
 )
 
 
-async def spent_today(session: AsyncSession, business_id: uuid.UUID) -> Decimal:
-    """What the business's simulation results cost in the last 24 hours (the database's
-    clock), the number the daily cap is taken against."""
-    return Decimal((await session.execute(_SPENT, {"b": business_id})).scalar_one())
+async def spent_today(
+    session: AsyncSession, business_id: uuid.UUID, window_seconds: int
+) -> Decimal:
+    """What the business's simulation results cost in the last `window_seconds` (the
+    database's clock; the settings' `LLM_SPEND_WINDOW_SECONDS`, T323), the number the
+    daily cap is taken against."""
+    return Decimal(
+        (
+            await session.execute(_SPENT, {"b": business_id, "window": window_seconds})
+        ).scalar_one()
+    )
 
 
 async def _what_it_cost(
@@ -207,7 +216,7 @@ async def run_scenario(
     checks: list[Check]
     try:
         async with deps.side() as session:
-            spent = await spent_today(session, business_id)
+            spent = await spent_today(session, business_id, deps.window_seconds)
         if deps.llm is None:
             checks = [check("model_unavailable", False)]
         elif spent >= deps.daily_cap_usd:

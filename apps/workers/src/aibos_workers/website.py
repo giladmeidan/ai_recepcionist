@@ -26,7 +26,7 @@ from aibos_workers.demo_sites import (
     check_demo_setting,
     load_demo_sites,
 )
-from aibos_workers.extract import process_llm
+from aibos_workers.extract import process_cap, process_llm
 
 __all__ = [
     "READ_WEBSITE",
@@ -57,5 +57,9 @@ def fetcher_factory() -> Callable[[], FetchPort]:
 
 async def handle_read_website(context: JobContext, payload: ReadWebsitePayload) -> None:
     await read_website_source(
-        context, payload, llm=process_llm(), fetcher=fetcher_factory()
+        context,
+        payload,
+        llm=process_llm(),
+        fetcher=fetcher_factory(),
+        cap=process_cap(),
     )

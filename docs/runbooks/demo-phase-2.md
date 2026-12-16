@@ -263,7 +263,7 @@ Every answer in the chat and every reading uses the real model (Haiku). **Measur
 - The interview: well under a cent per answer, so about 3 to 6 cents for three or four answers and the "הצעה מתוך הראיון".
 - The website: one call per chunk of pages, under a cent. The price list: one call, under a cent.
 - The playground: a conversation of a few lines costs between 0.02 and 0.16 cents (T105's measurements).
-- Expected total, one run: about half a US cent measured (the estimate was 5 to 15 cents). The app itself stops at `LLM_RUN_BUDGET_USD` (default 1.00) per process.
+- Expected total, one run: about half a US cent measured (the estimate was 5 to 15 cents). The app itself stops when the whole platform's spend in 24 hours reaches `LLM_PLATFORM_DAILY_CAP_USD` (5.00 on a local stack that says `APP_ENV=local`), and each business at its own caps.
 - The whole eval run behind exit criterion 7 is not yours to pay for: the orchestrator runs it, Haiku only, capped at 1.00 USD for
   the whole task (about 0.20 expected).
 

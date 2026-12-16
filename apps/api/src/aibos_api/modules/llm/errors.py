@@ -21,6 +21,7 @@ Outcome = Literal[
     "auth_error",
     "rate_limited",
     "spend_limit",
+    "spend_check_failed",
     "overloaded",
     "unavailable",
     "timeout",
@@ -62,6 +63,20 @@ class BudgetExceeded(LLMError):
     """The run's budget would be passed; no request was sent."""
 
     outcome: ClassVar[Outcome] = "budget_exceeded"
+
+
+class PlatformCapReached(BudgetExceeded):
+    """The platform's spend in the window, this process's calls in flight and this call
+    would pass `LLM_PLATFORM_DAILY_CAP_USD`; no request was sent (T323, ADR-039). A
+    `BudgetExceeded`, so every path that ends a refused call `budget_exhausted` ends
+    this one the same way."""
+
+
+class SpendCheckFailed(LLMError):
+    """The platform's spend could not be read, so the cap cannot be checked: the call is
+    refused (fail closed) and no request was sent. The message never holds the cause."""
+
+    outcome: ClassVar[Outcome] = "spend_check_failed"
 
 
 class UnknownModelPrice(LLMError):

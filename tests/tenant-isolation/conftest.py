@@ -1282,7 +1282,7 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),
-    # T455 (ADR-039): what an operator gives a business, its closed statements and their
+    # T455 (ADR-040): what an operator gives a business, its closed statements and their
     # lines. An owner or an administrator reads them (pinned in the self-check); no user
     # writes them, the job principal appends. Absent from `real` until the merge window.
     IsolationEntry(

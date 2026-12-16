@@ -19,7 +19,8 @@ from aibos_api.modules.sources.prompts import Extraction
 CONCURRENCY = 3
 # A reading may ask the model at most this many times more than it has chunks, however
 # its answers are cut off (T207 review S6): a tree of halves costs about 31 calls for
-# one 6,000-character chunk, and the spend comes from one budget the worker shares.
+# one 6,000-character chunk, and the spend counts against the platform cap and the
+# business's sources cap (T323).
 EXTRA_CALLS = 10
 
 

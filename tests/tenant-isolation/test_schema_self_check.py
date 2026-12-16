@@ -337,7 +337,7 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                     "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
                 },
             ),
-            # T455 (ADR-039): money is read by an owner or an administrator only, and
+            # T455 (ADR-040): money is read by an owner or an administrator only, and
             # no user writes an adjustment, a statement or a line.
             *(
                 (table, {"select": ("r", ADMIN_MEMBERSHIP, None)})
@@ -488,28 +488,15 @@ LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # T315 fix pass (ADR-032 decision 6): the delayed, deduplicated enqueue, executable by
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
-# T455 (ADR-039): the period close's lookup, executable by `aibos_api` (the worker's
+DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
+# T323 (ADR-039): the platform's model spend as one number, executable by `aibos_api`
+# only.
+# Expected where `job["spend"]` (the migration is applied); allowed nowhere else.
+PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer, numeric)"
+# T455 (ADR-040): the period close's lookup, executable by `aibos_api` (the worker's
 # login) only. Expected where `job["statements"]` (the migration is applied); allowed
 # nowhere else.
 DUE_SIG = "private.billing_due_businesses(integer)"
-DEFINERS = {
-    **DEFINERS_BASE,
-    LOOKUP_SIG: "aibos_api",
-    ENQUEUE_ONCE_SIG: "job",
-    DUE_SIG: "aibos_api",
-}
-
-
-def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
-    """The definer functions this database must hold, by what is applied on it."""
-    wanted = dict(DEFINERS_BASE)
-    if job.get("channels"):
-        wanted |= {LOOKUP_SIG: DEFINERS[LOOKUP_SIG], ENQUEUE_ONCE_SIG: "job"}
-    if job.get("statements"):
-        wanted[DUE_SIG] = DEFINERS[DUE_SIG]
-    return wanted
-
-
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -588,7 +575,7 @@ JOB_GRANTS_T452: dict[str, tuple[str, ...]] = {
     "public.billing_subscriptions": ("SELECT",),
     "public.billing_subscription_items": ("SELECT",),
 }
-# T455 (the owner's go of 2026-12-16; ADR-039): the period close reads the usage ledger
+# T455 (the owner's go of 2026-12-16; ADR-040): the period close reads the usage ledger
 # and the adjustments and writes the adjustments, the statements and their lines (INSERT
 # of named columns, never UPDATE or DELETE); `next_close_at` is a column grant of
 # `JOB_COLUMN_GRANTS`. Required only where `job["statements"]`.
@@ -944,6 +931,8 @@ select jsonb_build_object(
     'applied', to_regprocedure('private.job_business_id()') is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
+    'spend', to_regprocedure(
+      'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
     'simulation', to_regclass('public.simulation_runs') is not null,
     'billing', to_regclass('public.billing_subscriptions') is not null,
@@ -1065,6 +1054,8 @@ select jsonb_build_object(
       'sig', n.nspname || '.' || p.proname
         || '(' || oidvectortypes(p.proargtypes) || ')',
       'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
+      'owner_bypasses_rls', coalesce(
+        (select r.rolbypassrls from pg_roles r where r.oid = p.proowner), false),
       'volatility', p.provolatile::text,
       'config', coalesce(to_jsonb(p.proconfig), '[]'::jsonb),
       'acl', {acl_sql("p.proacl", char_sql("f"), "p.proowner")}
@@ -1154,11 +1145,22 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "sources": False,
         "websites": False,
         "channels": False,
+        "spend": False,
         "integrations": False,
         "simulation": False,
         "billing": False,
         "statements": False,
     }
+
+
+def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
+    """The SECURITY DEFINER functions this database must hold, by migration applied."""
+    wanted = dict(DEFINERS if job.get("channels") else DEFINERS_BASE)
+    if job.get("spend"):
+        wanted[PLATFORM_SPEND_SIG] = "aibos_api"
+    if job.get("statements"):
+        wanted[DUE_SIG] = "aibos_api"
+    return wanted
 
 
 @dataclass(frozen=True)
@@ -1715,6 +1717,14 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
+        if sig == PLATFORM_SPEND_SIG and not function["owner_bypasses_rls"]:
+            # the one number crosses every business only because its owner bypasses
+            # row security; an owner that does not would make it read 0 and the cap
+            # silently never trip (T323 review S5)
+            found.append(
+                f"{sig}: the owner does not bypass row security, so the sum would "
+                "read 0 and the platform cap never trip [F2]"
+            )
         grantee = job["role"] if wanted[sig] == "job" else wanted[sig]
         expected = {(OWNER, "EXECUTE"), (grantee, "EXECUTE")}
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
@@ -2039,6 +2049,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(HELPER_SIG)
     if facts["job"].get("channels"):
         expected.add(LOOKUP_SIG)
+    if facts["job"].get("spend"):
+        expected.add(PLATFORM_SPEND_SIG)
     if facts["job"].get("statements"):
         expected.add(DUE_SIG)
     assert {sig for s, sig in found if s == "private"} == expected
@@ -2347,6 +2359,35 @@ PLANTS: dict[str, tuple[str, str]] = {
             "private.is_business_member(uuid): the expected SECURITY DEFINER "
             "function is missing [F1]"
         ),
+    ),
+    "platform spend definer made invoker": (
+        "alter function private.platform_llm_spend(int, numeric) security invoker;",
+        (
+            "private.platform_llm_spend(integer, numeric): the expected "
+            "SECURITY DEFINER function is missing [F1]"
+        ),
+    ),
+    "platform spend owner without bypassrls": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.platform_llm_spend(int, numeric) owner to {owner};"
+        ),
+        "the owner does not bypass row security, so the sum would read 0",
+    ),
+    "platform spend executable by authenticated": (
+        (
+            "grant execute on function private.platform_llm_spend(int, numeric) "
+            "to authenticated;"
+        ),
+        "private.platform_llm_spend(integer, numeric): ACL is",
+    ),
+    "platform spend with a search_path": (
+        (
+            "alter function private.platform_llm_spend(int, numeric) "
+            "set search_path = public;"
+        ),
+        "private.platform_llm_spend(integer, numeric): search_path is",
     ),
     "usage on private to anon": (
         "grant usage on schema private to anon;",

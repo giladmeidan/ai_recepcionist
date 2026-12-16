@@ -1,5 +1,5 @@
 """Adjustments: what an operator gives a business, and what a close carries forward
-(T455, ADR-039).
+(T455, ADR-040).
 
 An adjustment is a `credit` (an amount and its currency) or a `percent` (basis points),
 with a reason and a source (`operator`, `carry_forward`). The table is append-only: a

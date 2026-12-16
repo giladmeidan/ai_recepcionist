@@ -33,6 +33,7 @@ from aibos_api.modules.llm import (
     ProviderUnavailable,
     ScriptedLLM,
     SinkBinder,
+    SpendCap,
     Usage,
     scripted_reply,
 )
@@ -251,7 +252,11 @@ class Salon:
         return source
 
     async def arun(
-        self, source: uuid.UUID, llm: SinkBinder | None, time_zone: str = "UTC"
+        self,
+        source: uuid.UUID,
+        llm: SinkBinder | None,
+        time_zone: str = "UTC",
+        cap: SpendCap | None = None,
     ) -> Any:
         queue = InMemoryJobQueue([EXTRACT])
         async with AsyncSession() as detached:
@@ -263,7 +268,7 @@ class Salon:
             )
 
         async def handler(context: JobContext, payload: ExtractPayload) -> None:
-            await extract_source(context, payload, llm=llm)
+            await extract_source(context, payload, llm=llm, cap=cap)
 
         await queue.run_pending([Binding(EXTRACT, handler)], self.scope)
         (record,) = queue.jobs
@@ -804,3 +809,75 @@ async def test_what_a_person_rejected_is_not_suggested_again_from_a_file(
     assert (
         salon.one("select count(*) from public.proposals where business_id = :b") == "1"
     )
+
+
+# --- T323: the business's cap on reading sources -------------------------------
+
+CAP = SpendCap(Decimal("0.05"), 86400)
+
+
+def spend_row(
+    salon: Salon, cost: str, *, purpose: str = "document_extract", age: str = "1 minute"
+) -> None:
+    """One `llm_calls` row of the business, written as the database owner."""
+    salon.target.sql(
+        "insert into public.llm_calls (business_id, provider, requested_model, "
+        "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+        "cache_creation_tokens, cost_usd, latency_ms, outcome, created_at) values "
+        f"('{salon.business}', 'scripted', 'claude-haiku-5-5', 'v', '{purpose}', 0, 0, "
+        f"0, 0, {cost}, 1, 'ok', now() - interval '{age}')"
+    )
+
+
+async def test_a_business_at_its_sources_cap_fails_its_document_model_budget_once(
+    salon: Salon,
+) -> None:
+    """Criterion 2 (documents): at the cap the source fails `model_budget` for good (one
+    attempt, no call, no suggestion); just under it the reading runs; 0 refuses all."""
+    source = salon.add_source()
+    spend_row(salon, "0.05")
+    llm = scripted(reply(*PRICE_LIST))
+    job = await salon.arun(source, llm, cap=CAP)
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
+    assert llm.requests == []
+    assert salon.source(source).startswith("failed|model_budget|")
+    assert salon.rows("select 1 from public.proposals where business_id = :b") == []
+    # Just under the cap: another business's document is read.
+    other = salon.add_source(name="עוד.pdf")
+    under = SpendCap(Decimal("0.0500001"), 86400)
+    job = await salon.arun(other, llm, cap=under)
+    assert job.status == JobStatus.SUCCEEDED and len(llm.requests) >= 1
+    # A cap of 0 refuses every document.
+    third = salon.add_source(name="שלישי.pdf")
+    quiet = scripted(reply(*PRICE_LIST))
+    await salon.arun(third, quiet, cap=SpendCap(Decimal(0), 86400))
+    assert quiet.requests == []
+    assert salon.source(third).startswith("failed|model_budget|")
+
+
+async def test_the_sources_cap_counts_only_its_own_purpose_business_and_window(
+    salon: Salon, throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Criterion 3: interview rows, another business's rows and rows past the window do
+    not count; a shorter window (the setting) forgets what a longer one counts."""
+    (sibling,) = seed(throwaway, Seed(auth_users[0].id, "אחר"))
+    for purpose in ("interview_extract", "receptionist_turn", "preferences_suggest"):
+        spend_row(salon, "1.00", purpose=purpose)
+    spend_row(salon, "1.00", age="25 hours")
+    throwaway.sql(
+        "insert into public.llm_calls (business_id, provider, requested_model, "
+        "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+        "cache_creation_tokens, cost_usd, latency_ms, outcome) values "
+        f"('{sibling}', 'scripted', 'claude-haiku-5-5', 'v', 'document_extract', 0, 0, "
+        "0, 0, 1.00, 1, 'ok')"
+    )
+    llm = scripted(reply(*PRICE_LIST), reply(*PRICE_LIST))
+    job = await salon.arun(salon.add_source(), llm, cap=CAP)
+    assert job.status == JobStatus.SUCCEEDED and llm.requests
+    spend_row(salon, "0.06", age="2 hours")
+    refused = salon.add_source(name="נדחה.pdf")
+    await salon.arun(refused, llm, cap=CAP)
+    assert salon.source(refused).startswith("failed|model_budget|")
+    shorter = SpendCap(Decimal("0.05"), 3600)
+    again = salon.add_source(name="שוב.pdf")
+    assert (await salon.arun(again, llm, cap=shorter)).status == JobStatus.SUCCEEDED

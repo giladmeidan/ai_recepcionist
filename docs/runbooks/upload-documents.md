@@ -45,7 +45,10 @@ job's payload).
 
 ## Money
 
-The worker has one Claude port and one budget per process (`LLM_RUN_BUDGET_USD`, default 1.00), like the API. A
+The worker has one Claude port, like the API, and no budget of its own (T323, ADR-039): before each call it reads what the
+platform spent in the spend window (`LLM_SPEND_WINDOW_SECONDS`) from `llm_calls` and refuses past `LLM_PLATFORM_DAILY_CAP_USD`, and
+each business may spend `SOURCES_DAILY_CAP_USD` (0.50; documents and websites together) in that window: at the cap the source
+fails `model_budget`. The worker does not start without the platform cap, except under `APP_ENV=local`. A
 process with no key fails each source with `model_unavailable` and spends nothing. Evals and recordings are Haiku only
 and capped: `make record-documents` (0.25) and `make eval EVAL_ARGS="--set documents"` (`EVAL_BUDGET_USD`, at most 1.00).
 

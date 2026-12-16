@@ -2,7 +2,8 @@
 
 `create_app(settings)` has no model unless one is handed in; a route that needs one
 answers 503 `model_unavailable` before anything is stored; the real process (no
-arguments) builds one client and one budget, and builds nothing when there is no key.
+arguments) builds one client bounded by the platform cap, and builds nothing when
+there is no key.
 No test here reads the root `.env` or a key: the loaders are replaced.
 """
 
@@ -17,7 +18,13 @@ from aibos_api.app import create_app
 from aibos_api.core import turns as runner_module
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.settings import Settings
-from aibos_api.modules.llm import LLMSettings, ScriptedLLM, _claude
+from aibos_api.modules.llm import (
+    DatabasePlatformSpend,
+    LLMSettings,
+    PlatformSpendGate,
+    ScriptedLLM,
+    _claude,
+)
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist.deps import LLMDep, process_llm
 from fastapi import FastAPI
@@ -36,10 +43,22 @@ def test_an_app_given_settings_has_no_model_unless_it_is_handed_one(
     assert create_app(make_settings(), llm=fake).state.llm is fake
 
 
-def test_the_real_process_builds_one_port_with_the_configured_budget(
+def capped(make_settings: Callable[..., Settings]) -> Callable[[], Settings]:
+    # a window that is not the default (86400): the gate must honour the setting
+    return lambda: make_settings(
+        llm_platform_daily_cap_usd=7.5,
+        llm_spend_window_seconds=7200,
+        llm_platform_per_business_ceiling_usd=2.5,
+        llm_spend_read_deadline_seconds=1.5,
+    )
+
+
+def test_the_real_process_builds_one_port_bounded_by_the_platform_cap_and_no_budget(
     monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
 ) -> None:
-    monkeypatch.setattr(app_module, "load_settings", make_settings)
+    """T323 (criterion 4): the API's real port holds no lifetime budget; its cap is the
+    platform's, from the settings, read from the database before each call."""
+    monkeypatch.setattr(app_module, "load_settings", capped(make_settings))
     monkeypatch.setattr(
         _claude,
         "load_llm_settings",
@@ -49,18 +68,52 @@ def test_the_real_process_builds_one_port_with_the_configured_budget(
     )
     built = create_app().state.llm
     assert isinstance(built, CallRunner)
-    assert built.budget.limit == Decimal("0.25")
+    assert isinstance(built.platform, PlatformSpendGate)
+    assert built.platform.cap == Decimal("7.5")
+    assert built.platform.window_seconds == 7200
+    reader = built.platform.reader
+    assert isinstance(reader, DatabasePlatformSpend)
+    assert (reader.per_business_ceiling_usd, reader.deadline_seconds) == (
+        Decimal("2.5"),
+        1.5,
+    )
+    with pytest.raises(LookupError):
+        _ = built.budget
+
+
+def test_the_real_process_does_not_start_without_a_platform_cap_outside_local(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    """Q1: key or no key, the process refuses, naming the variable."""
+    monkeypatch.setattr(
+        app_module, "load_settings", lambda: make_settings(app_env="production")
+    )
+    monkeypatch.setattr(
+        _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
+    )
+    with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+        create_app()
+    monkeypatch.setattr(
+        app_module, "load_settings", lambda: make_settings(app_env="local")
+    )
+    assert create_app().state.llm is None  # an explicit local stack has its default
 
 
 def test_the_real_process_without_a_key_has_no_model(
     monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
 ) -> None:
-    monkeypatch.setattr(app_module, "load_settings", make_settings)
+    monkeypatch.setattr(app_module, "load_settings", capped(make_settings))
     monkeypatch.setattr(
         _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
     )
     assert create_app().state.llm is None
-    assert process_llm(LLMSettings(anthropic_api_key=SecretStr("  "))) is None
+    assert (
+        process_llm(
+            make_settings(llm_platform_daily_cap_usd=5),
+            LLMSettings(anthropic_api_key=SecretStr("  ")),
+        )
+        is None
+    )
 
 
 def test_the_real_process_can_queue_both_source_jobs(
@@ -68,7 +121,7 @@ def test_the_real_process_can_queue_both_source_jobs(
 ) -> None:
     """T207: the queue the API enqueues with must know `sources.read_website`, or the
     route answers 500 for every address (a queue refuses a job it does not know)."""
-    monkeypatch.setattr(app_module, "load_settings", make_settings)
+    monkeypatch.setattr(app_module, "load_settings", capped(make_settings))
     monkeypatch.setattr(
         _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
     )
