@@ -787,7 +787,13 @@ async def deliver_turn(
                 report.skipped += 1
             return SendReport()
         language_texts = _chat_texts(rows)
-    outgoing = _outgoing(ending, destination.turn, caps, language_texts)
+    outgoing, refused = _outgoing(
+        ending, destination.turn, caps, language_texts, deps.limits.reply_max_parts
+    )
+    if refused is not None and min_age_seconds == 0.0:
+        # A recovery renders the same and finds the same: one record is enough.
+        async with deps.side() as session:
+            await _skip(session, destination.business_id, refused)
     if not outgoing:
         return SendReport()
     return await send_outgoing(deps.side, deps.messaging, destination, outgoing)
@@ -798,29 +804,37 @@ def _outgoing(
     turn: int,
     caps: MessagingCapabilities,
     language_texts: list[str],
-) -> list[Outgoing]:
+    max_parts: int,
+) -> tuple[list[Outgoing], str | None]:
+    """What to send for a turn's ending, and the audit code when a reply was refused
+    for being longer than `max_parts` messages (the one-part apology goes instead)."""
     language = texts.language_of(language_texts)
     if ending.kind == "reply":
         reply = StoredReply.model_validate(ending.payload)
-        return render_reply(reply.parts, turn, caps, language)
+        rendered = render_reply(reply.parts, turn, caps, language)
+        if len(rendered) > max_parts:
+            return _apology(turn, caps, language), "reply_too_many_parts"
+        return rendered, None
     code = ending.payload.get("code")
     if code == "interrupted":
-        return []  # another turn answers, or nobody does: never a guess
+        return [], None  # another turn answers, or nobody does: never a guess
     if code == "budget_exhausted":
         if not ending.payload.get("notify", True):
-            return []
-        return render_reply(
-            [TextPart(text=texts.CAP_REACHED[language])], turn, caps, language
-        )
+            return [], None
+        line = texts.CAP_REACHED[language]
+        return render_reply([TextPart(text=line)], turn, caps, language), None
     if code == "duplicate":
-        return []  # the same words again: no answer, on purpose
+        return [], None  # the same words again: no answer, on purpose
     if code in CONTACT_CODES:
         # One polite line per roll (`notify`), then silence.
         if not ending.payload.get("notify", False):
-            return []
-        return render_reply(
-            [TextPart(text=texts.CONTACT_LIMIT[language])], turn, caps, language
-        )
+            return [], None
+        line = texts.CONTACT_LIMIT[language]
+        return render_reply([TextPart(text=line)], turn, caps, language), None
+    return _apology(turn, caps, language), None
+
+
+def _apology(turn: int, caps: MessagingCapabilities, language: str) -> list[Outgoing]:
     return render_reply([TextPart(text=texts.FAILURE[language])], turn, caps, language)
 
 

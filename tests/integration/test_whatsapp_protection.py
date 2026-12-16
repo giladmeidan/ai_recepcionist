@@ -417,6 +417,38 @@ async def test_replies_of_three_parts_stop_the_contact_on_parts_before_replies(
     assert lines_sent(chat, LINE) == 1  # silence
 
 
+async def test_a_reply_over_the_ceiling_sends_one_apology_and_a_retry_sends_the_same(
+    chat: Chat,
+) -> None:
+    long = ("שלום " * 300).strip()  # 1,499 characters: a text, then the choices
+    narrow = replace(LIMITS, reply_max_parts=1)
+    chat.inbound("שאלה")
+    chat.model.queue.append(with_choices(long, "א", "ב"))
+    await chat.run(limits=narrow)
+    assert chat.bodies() == [texts.FAILURE["he"]]  # the apology, one part
+    assert long not in " ".join(chat.bodies())
+    assert chat.audited() == ["reply_too_many_parts"]
+    assert non_failed_parts(chat) == 1
+    # A recovery renders the same: nothing more is sent, nothing more is recorded.
+    age_all(chat, 600)
+    await chat.run(limits=narrow)
+    assert chat.bodies() == [texts.FAILURE["he"]]
+    assert chat.audited() == ["reply_too_many_parts"]
+    assert non_failed_parts(chat) == 1
+
+
+async def test_the_same_reply_goes_whole_when_the_ceiling_allows_its_parts(
+    chat: Chat,
+) -> None:
+    long = ("שלום " * 300).strip()
+    chat.inbound("שאלה")
+    chat.model.queue.append(with_choices(long, "א", "ב"))
+    await chat.run()  # the default ceiling, 4
+    assert texts.FAILURE["he"] not in chat.bodies()
+    assert 2 <= non_failed_parts(chat) <= 3
+    assert chat.audited() == []
+
+
 # --- criterion 8: replies in a day --------------------------------------------------
 
 
