@@ -30,6 +30,13 @@ WHAT YOU TYPE
   /newchat             your last chat ends: it is aged 25 hours in the LOCAL database,
                        so your next message starts a new chat (T324); bookings, the
                        calendar and the clock are untouched
+  /flood [MINUTES]     a NEW customer floods the salon in the background (T320): a
+                       distinct line every 2 seconds and 20 voice notes, until her
+                       contact line arrives and 2 minutes more (at most 45 minutes),
+                       or for MINUTES minutes; you go on chatting as yourself
+  /fast                another NEW customer plays a 12-turn booking, answering 5 to
+                       10 seconds after each reply and tapping her first offered
+                       time; each reply's delay is shown
   /wait SECONDS        wait (script mode)
   /help, /quit
 
@@ -45,6 +52,15 @@ service on the owner's own session (RLS applies, an audit event is written): no
 service-role key, no SQL of its own. LOCAL ONLY: it refuses, before anything is sent,
 unless the stack is on this computer (`demo_salon.refusal`), and the signing secret
 below is a test value, never Meta's.
+
+`/flood` and `/fast` (T320) are other customers of the same salon, each with her own
+WhatsApp id, signed and posted through the same webhook, answered through the same
+listener (her replies are routed by the recipient id). Every number of the flood and of
+the fast customer is a named constant of `FloodPlan` and `FastPlan` below, set by a
+command-line option; the protection limits themselves are the worker's settings
+(`WHATSAPP_CONTACT_*`). At the end of a flood the window prints its summary; the
+flooder's turns, replies, parts and model spend are read (read only) from the local
+database the way `/newchat` reaches it.
 
 `/newchat` (T324, ADR-037) is the one thing that writes to the database directly: a chat
 ends when it has been idle 24 hours by the DATABASE's clock (`latest_contact_chat`), so
@@ -63,6 +79,7 @@ import contextlib
 import html
 import importlib
 import json
+import random
 import secrets
 import subprocess
 import sys
@@ -94,6 +111,7 @@ from aibos_api.modules.channels import (
 from aibos_api.modules.channels.builder import Delivery, Update
 from aibos_api.modules.channels.simulator import SIM_HOST, SIM_PORT
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.receptionist import whatsapp_texts as texts
 from pydantic import ValidationError
 from sqlalchemy import text
 
@@ -135,6 +153,9 @@ HELP = """  anything             a text message
   /late [text]         a message sent 25 hours ago: no reply (it is recorded)
   /newchat             your last chat ends (aged 25 hours in the local database);
                        bookings, the calendar and the clock are untouched
+  /flood [MINUTES]     a new customer floods the salon in the background (until her
+                       contact line arrives and 2 minutes more, or MINUTES minutes)
+  /fast                a new customer plays a fast 12-turn booking, delays shown
   /wait SECONDS        wait
   /quit                stop"""
 
@@ -254,6 +275,7 @@ class Reply:
     body: str
     options: tuple[Option, ...] = ()
     list_button: str = ""
+    to: str = ""  # the user id she was sent to (routes the reply to its customer)
 
     @property
     def tappable(self) -> bool:
@@ -264,8 +286,9 @@ def parse_send_body(body: dict[str, Any], reply_id: str) -> Reply:
     """A Graph API send body (text, reply buttons, list) as a `Reply`. Raises
     `ValueError` for anything else."""
     kind = body.get("type")
+    to = str(body.get("recipient") or "")
     if kind == "text":
-        return Reply(reply_id, "text", str(body["text"]["body"]))
+        return Reply(reply_id, "text", str(body["text"]["body"]), to=to)
     if kind != "interactive":
         raise ValueError("unsupported message type")
     interactive = body["interactive"]
@@ -275,7 +298,7 @@ def parse_send_body(body: dict[str, Any], reply_id: str) -> Reply:
             Option(number, str(b["reply"]["id"]), str(b["reply"]["title"]), "button")
             for number, b in enumerate(interactive["action"]["buttons"], 1)
         )
-        return Reply(reply_id, "buttons", text_, options)
+        return Reply(reply_id, "buttons", text_, options, to=to)
     if interactive["type"] == "list":
         rows = [r for s in interactive["action"]["sections"] for r in s["rows"]]
         options = tuple(
@@ -283,7 +306,12 @@ def parse_send_body(body: dict[str, Any], reply_id: str) -> Reply:
             for number, r in enumerate(rows, 1)
         )
         return Reply(
-            reply_id, "list", text_, options, str(interactive["action"]["button"])
+            reply_id,
+            "list",
+            text_,
+            options,
+            str(interactive["action"]["button"]),
+            to,
         )
     raise ValueError("unsupported interactive type")
 
@@ -500,6 +528,7 @@ class Chatter:
         self._t = transcript
         self._timing = timing
         self.replies: list[Reply] = []
+        self.arrivals: list[float] = []  # loop time of each reply, for the delays
         # `/newchat` (T324): ages the customer's newest chat, returns how many it aged.
         self.new_chat: Callable[[], int] | None = None
         self._arrived = asyncio.Event()
@@ -510,6 +539,7 @@ class Chatter:
 
     def receive(self, reply: Reply) -> None:
         self.replies.append(reply)
+        self.arrivals.append(asyncio.get_running_loop().time())
         self._t.her(reply)
         self._arrived.set()
         self._spawn(self._statuses(reply.id))
@@ -630,12 +660,18 @@ class Chatter:
             if len(self.replies) == before:
                 self._t.note("no reply, as expected")
             return
-        if not await self._until_new(before, self._timing.reply_timeout):
+        if not await self.await_reply(before):
             self._t.note(NO_REPLY)
-            return
+
+    async def await_reply(self, before: int) -> bool:
+        """Wait for a reply after the `before` already seen, then for the rest of its
+        parts (`settle` of quiet). False when none came within `reply_timeout`."""
+        if not await self._until_new(before, self._timing.reply_timeout):
+            return False
         seen = len(self.replies)
         while await self._until_new(seen, self._timing.settle):
             seen = len(self.replies)
+        return True
 
     async def _until_new(self, count: int, seconds: float) -> bool:
         loop = asyncio.get_running_loop()
@@ -649,9 +685,381 @@ class Chatter:
                 await asyncio.wait_for(self._arrived.wait(), left)
         return True
 
+    async def drain(self, seconds: float) -> None:
+        """Wait until no reply has come for `seconds`."""
+        while await self._until_new(len(self.replies), seconds):
+            pass
+
 
 class SimError(Exception):
     """Something the owner can act on; the message says what."""
+
+
+# --- the crowd: /flood and /fast (T320) -----------------------------------------------
+#
+# Other customers of the same salon, played in the background while you chat. Every
+# number is a named constant here and an option of the command line (`--flood-*`,
+# `--fast-*`); the limits that stop a flood are the worker's settings, not ours.
+
+FLOOD_LINE_SECONDS = 2.0  # a distinct text line this often (--flood-line-seconds)
+FLOOD_VOICE_NOTES = 20  # voice notes spread over the run (--flood-voice-notes)
+FLOOD_SPREAD_MINUTES = 30.0  # the length they are spread over when no MINUTES is given
+FLOOD_MAX_MINUTES = (
+    45.0  # the longest a /flood without MINUTES runs (--flood-max-minutes)
+)
+FLOOD_TAIL_MINUTES = (
+    2.0  # how long it goes on after her contact line (--flood-tail-minutes)
+)
+MINUTE_SECONDS = 60.0  # the length of a minute of /flood; a test shortens it
+FAST_TURNS = 12  # the customer's messages (--fast-turns)
+FAST_DELAY_MIN = 5.0  # she answers this long after a reply at the earliest
+FAST_DELAY_MAX = 10.0  # ... and at the latest (--fast-delay-min, --fast-delay-max)
+FAST_LIMIT_SECONDS = 30.0  # a reply later than this is flagged in the summary
+FLOOD_DRAIN_SECONDS = 25.0  # quiet time after the last line before the summary
+FLOOD_SHOWN_CHARS = 40  # how much of each reply to the flooder is shown
+
+# `/fast`: what she writes, in order. None is "tap the first thing she offered" (a text
+# "yes" when she offered nothing).
+FAST_STEPS: tuple[str | None, ...] = (
+    "שלום",
+    "אני רוצה לקבוע תור לתספורת אישה",
+    "מתי יש פנוי ביום שלישי?",
+    None,
+    "כן, מאשרת",
+    "תודה! מה הכתובת של הסלון?",
+    "ומה שעות הפתיחה?",
+    "כמה עולה תספורת אישה?",
+    "אפשר לשנות את התור אם אצטרך?",
+    "מעולה, תודה רבה",
+    "יש חניה בסביבה?",
+    "יום טוב",
+)
+FAST_YES = "כן, בבקשה"
+FLOOD_QUESTIONS = (
+    "מה המחיר של תספורת",
+    "יש לכם תור פנוי מחר",
+    "איפה הסלון נמצא",
+    "עד איזו שעה פתוח",
+    "אפשר לקבוע צבע לשיער",
+    "כמה זמן לוקחת החלקה",
+)
+
+
+@dataclass(frozen=True)
+class FloodPlan:
+    line_seconds: float = FLOOD_LINE_SECONDS
+    voice_notes: int = FLOOD_VOICE_NOTES
+    spread_minutes: float = FLOOD_SPREAD_MINUTES
+    max_minutes: float = FLOOD_MAX_MINUTES
+    tail_minutes: float = FLOOD_TAIL_MINUTES
+    minute_seconds: float = MINUTE_SECONDS
+    drain_seconds: float = FLOOD_DRAIN_SECONDS
+
+    def voice_every(self, minutes: float | None) -> float:
+        """Seconds between voice notes: spread over MINUTES, else over the usual
+        length."""
+        span = (minutes if minutes is not None else self.spread_minutes) * (
+            self.minute_seconds
+        )
+        return span / max(1, self.voice_notes)
+
+    def done(
+        self, elapsed: float, line_at: float | None, minutes: float | None
+    ) -> bool:
+        """Whether to stop sending, `elapsed` seconds into the run. With MINUTES: at
+        that length, whatever happens. Without: `tail_minutes` after her contact line
+        arrived (`line_at`, seconds into the run), and at `max_minutes` at the
+        latest."""
+        if minutes is not None:
+            return elapsed >= minutes * self.minute_seconds
+        if elapsed >= self.max_minutes * self.minute_seconds:
+            return True
+        return (
+            line_at is not None
+            and elapsed - line_at >= self.tail_minutes * self.minute_seconds
+        )
+
+
+@dataclass(frozen=True)
+class FastPlan:
+    turns: int = FAST_TURNS
+    delay_min: float = FAST_DELAY_MIN
+    delay_max: float = FAST_DELAY_MAX
+    limit_seconds: float = FAST_LIMIT_SECONDS
+
+
+def flood_line(number: int, rng: random.Random) -> str:
+    """A text line no other line equals (the protection ignores a repeated text)."""
+    return f"{rng.choice(FLOOD_QUESTIONS)}? (שאלה {number})"
+
+
+@dataclass
+class CrowdTranscript(Transcript):
+    """What a background customer shows: one short line per reply, and nothing kept for
+    the page."""
+
+    label: str = ""
+    on_reply: Callable[[Reply], None] | None = None
+
+    def me(self, label: str, *, show: bool = True, page: str | None = None) -> None:
+        return
+
+    def note(self, line: str) -> None:
+        self.out(f"  [{self.label}] {line}")
+
+    def her(self, reply: Reply) -> None:
+        if self.on_reply is not None:
+            self.on_reply(reply)
+        first = (reply.body.splitlines() or [""])[0]
+        shown = first[:FLOOD_SHOWN_CHARS] + (
+            "..." if len(first) > FLOOD_SHOWN_CHARS else ""
+        )
+        self.out(f"  [{self.label}] her> {shown}")
+
+
+CROWD_SQL = """\
+with who as (
+  select i.contact_id from public.contact_identities i
+  where i.business_id = :'business' and i.channel = 'whatsapp'
+    and i.provider_user_id = :'user_id'
+)
+select
+  (select count(*) from public.conversation_events e
+     join public.conversations c
+       on c.business_id = e.business_id and c.id = e.conversation_id
+    where c.business_id = :'business' and c.contact_id in (select contact_id from who)
+      and e.kind = 'customer_message'),
+  (select count(*) from (select distinct m.conversation_id, m.turn
+     from public.channel_messages m
+    where m.business_id = :'business' and m.direction = 'outbound'
+      and m.delivery_status <> 'failed'
+      and m.contact_id in (select contact_id from who)) r),
+  (select count(*) from public.channel_messages m
+    where m.business_id = :'business' and m.direction = 'outbound'
+      and m.delivery_status <> 'failed'
+      and m.contact_id in (select contact_id from who)),
+  (select coalesce(sum(l.cost_usd), 0) from public.llm_calls l
+     join public.conversations c
+       on c.business_id = l.business_id and c.id = l.conversation_id
+    where c.business_id = :'business' and c.contact_id in (select contact_id from who));
+"""
+
+
+@dataclass(frozen=True)
+class CrowdStats:
+    """What the flood cost, read (only read) from the local database the way `/newchat`
+    reaches it: the same guards. (turns, replies, parts, model spend in USD)."""
+
+    settings: Settings
+    business_id: str
+    run_sql: Callable[[str, Mapping[str, str]], list[str]] = local_psql
+    docker_check: Callable[[], str | None] = _docker_refusal
+    refusal: Callable[[Settings], str | None] = lambda s: demo_salon.refusal(s)
+
+    def __call__(self, user_id: str) -> tuple[int, int, int, str]:
+        reason = self.refusal(self.settings) or self.docker_check()
+        if reason is not None:
+            raise SimError(
+                f"The counts are read only on this computer's stack. {reason}"
+            )
+        printed = self.run_sql(
+            CROWD_SQL, {"business": self.business_id, "user_id": user_id}
+        )
+        turns, replies, parts, spend = printed[-1].split("|")
+        return int(turns), int(replies), int(parts), spend
+
+
+def new_customer(rng: random.Random) -> Customer:
+    """A customer nobody has seen: her own WhatsApp user id and phone."""
+    number = "".join(rng.choice("0123456789") for _ in range(20))
+    phone = "9725" + "".join(rng.choice("0123456789") for _ in range(8))
+    return Customer(f"IL.{number}", phone)
+
+
+@dataclass
+class _FloodState:
+    line_at: float | None = None  # seconds into the run when her contact line came
+    contact_lines: int = 0
+
+
+class Crowd:
+    """The other customers: starts them, routes her replies to the right one, waits for
+    them or stops them, and prints each one's summary."""
+
+    def __init__(
+        self,
+        *,
+        main: Chatter,
+        make_chatter: Callable[[Customer, CrowdTranscript], Chatter],
+        out: Callable[[str], None],
+        flood: FloodPlan,
+        fast: FastPlan,
+        stats: Callable[[str], tuple[int, int, int, str]] | None,
+        rng: random.Random | None = None,
+    ) -> None:
+        self._main = main
+        self._make = make_chatter
+        self._out = out
+        self._flood = flood
+        self._fast = fast
+        self._stats = stats
+        self._rng = rng or random.Random()
+        self._routes: dict[str, Chatter] = {}
+        self._chatters: list[Chatter] = []
+        self._tasks: list[asyncio.Task[None]] = []
+
+    def route(self, reply: Reply) -> None:
+        self._routes.get(reply.to, self._main).receive(reply)
+
+    def _customer(
+        self, label: str, on_reply: Callable[[Reply], None] | None = None
+    ) -> tuple[Customer, Chatter]:
+        who = new_customer(self._rng)
+        transcript = CrowdTranscript(out=self._out, label=label, on_reply=on_reply)
+        chatter = self._make(who, transcript)
+        self._routes[who.user_id] = chatter
+        self._chatters.append(chatter)
+        return who, chatter
+
+    # /flood
+
+    def start_flood(self, minutes: float | None) -> None:
+        told = (
+            f"until her contact line arrives and {self._flood.tail_minutes:g} more "
+            "minutes"
+            if minutes is None
+            else f"for {minutes:g} min"
+        )
+        self._out(
+            f"  [flood] a new customer floods the salon {told}; you can keep chatting."
+        )
+        self._spawn(self._run_flood(minutes))
+
+    async def _run_flood(self, minutes: float | None) -> None:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        state = _FloodState()
+
+        def seen(reply: Reply) -> None:
+            if reply.body == texts.CONTACT_LIMIT["he"]:
+                state.contact_lines += 1
+                if state.line_at is None:
+                    state.line_at = loop.time() - started
+
+        who, chatter = self._customer("flood", seen)
+        plan = self._flood
+        lines = voices = 0
+        cancelled = False
+        try:
+            while not plan.done(loop.time() - started, state.line_at, minutes):
+                due = int((loop.time() - started) // plan.voice_every(minutes))
+                if voices < min(plan.voice_notes, due):
+                    voices += 1
+                    await chatter.voice()
+                lines += 1
+                await chatter.text(flood_line(lines, self._rng))
+                await asyncio.sleep(plan.line_seconds)
+        except asyncio.CancelledError:
+            cancelled = True
+        except (SimError, httpx.HTTPError) as problem:
+            self._out(f"  [flood] stopped: {problem}")
+        # Her last replies: the worker is still answering what she sent.
+        if not cancelled:
+            await chatter.drain(plan.drain_seconds)
+        seconds = loop.time() - started
+        self._out(
+            f"  [flood] done after {seconds:.0f} s: {lines} lines and {voices} voice "
+            f"notes sent; {len(chatter.replies)} messages came back, "
+            f"{state.contact_lines} of them her contact line."
+        )
+        await self._summary(who.user_id)
+
+    async def _summary(self, user_id: str) -> None:
+        if self._stats is None:
+            return
+        try:
+            turns, replies, parts, spend = await asyncio.to_thread(self._stats, user_id)
+        except SimError as problem:
+            self._out(f"  [flood] {problem}")
+            return
+        self._out(
+            f"  [flood] the salon recorded {turns} turns for her, sent {replies} "
+            f"replies in {parts} parts; her model spend was {spend} USD."
+        )
+
+    # /fast
+
+    def start_fast(self) -> None:
+        plan = self._fast
+        self._out(
+            f"  [fast] a new customer plays a {plan.turns}-turn booking, answering "
+            f"{plan.delay_min:g} to {plan.delay_max:g} s after each reply."
+        )
+        self._spawn(self._run_fast())
+
+    async def _run_fast(self) -> None:
+        loop = asyncio.get_running_loop()
+        plan = self._fast
+        _, chatter = self._customer("fast")
+        delays: list[float] = []
+        mark = 0  # her replies before this index are older than her last message
+        try:
+            for turn in range(1, plan.turns + 1):
+                step = FAST_STEPS[min(turn, len(FAST_STEPS)) - 1]
+                before, sent_at = len(chatter.replies), loop.time()
+                offered = any(r.tappable for r in chatter.replies[mark:])
+                mark = len(chatter.replies)
+                if step is None and offered:
+                    await chatter.tap(1)
+                else:
+                    await chatter.text(FAST_YES if step is None else step)
+                if not await chatter.await_reply(before):
+                    self._out(f"  [fast] turn {turn}: no reply within the timeout.")
+                    continue
+                delay = chatter.arrivals[before] - sent_at
+                delays.append(delay)
+                flag = (
+                    ""
+                    if delay <= plan.limit_seconds
+                    else f"  <-- over {plan.limit_seconds:g} s"
+                )
+                self._out(f"  [fast] turn {turn}: reply in {delay:.1f} s{flag}")
+                since_last = loop.time() - chatter.arrivals[-1]
+                await asyncio.sleep(
+                    max(
+                        0.0,
+                        self._rng.uniform(plan.delay_min, plan.delay_max) - since_last,
+                    )
+                )
+        except asyncio.CancelledError:
+            pass
+        except (SimError, httpx.HTTPError) as problem:
+            self._out(f"  [fast] stopped: {problem}")
+        if delays:
+            worst = max(delays)
+            verdict = "within" if worst <= plan.limit_seconds else "OVER"
+            self._out(
+                f"  [fast] done: {len(delays)} replies, the slowest {worst:.1f} s "
+                f"({verdict} {plan.limit_seconds:g} s). Look in the demo calendar for "
+                "her booking."
+            )
+
+    # lifetime
+
+    def _spawn(self, work: Any) -> None:
+        task = asyncio.ensure_future(work)
+        self._tasks.append(task)
+
+    async def wait(self) -> None:
+        """Script mode: the script is over; wait for the others to finish."""
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def stop(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        for chatter in self._chatters:
+            await chatter.close()
 
 
 # --- one line of input --------------------------------------------------
@@ -666,8 +1074,26 @@ def split_parts(rest: str, at_least: int) -> list[str]:
     return parts
 
 
+def flood_minutes(rest: str) -> float | None:
+    """`/flood [MINUTES]`: None when no length is given."""
+    if not rest:
+        return None
+    try:
+        minutes = float(rest)
+    except ValueError:
+        minutes = 0.0
+    if minutes <= 0:
+        raise SimError("/flood takes a number of minutes, for example  /flood 5")
+    return minutes
+
+
 async def run_line(
-    customer: Chatter, line: str, out: Transcript, *, wait: bool
+    customer: Chatter,
+    line: str,
+    out: Transcript,
+    *,
+    wait: bool,
+    crowd: Crowd | None = None,
 ) -> bool:
     """Do one line. Returns False to stop."""
     line = line.strip()
@@ -707,6 +1133,14 @@ async def run_line(
     elif command == "/newchat":
         await customer.end_chat()
         return True
+    elif command in ("/flood", "/fast"):
+        if crowd is None:
+            raise SimError(f"{command} is not available here.")
+        if command == "/flood":
+            crowd.start_flood(flood_minutes(rest))
+        else:
+            crowd.start_fast()
+        return True
     elif command == "/burst":
         expect = await customer.burst(split_parts(rest, 2))
     elif command == "/swap":
@@ -734,10 +1168,14 @@ class Options:
     app_secret: str = LOCAL_APP_SECRET
     verify_token: str = LOCAL_VERIFY_TOKEN
     timing: Timing = Timing()
+    flood: FloodPlan = FloodPlan()
+    fast: FastPlan = FastPlan()
     # Tests only: the clock the customer's messages are stamped with, and a call with
     # the window's port once it listens (`port=0` takes any free one).
     clock: Callable[[], datetime] | None = None
     on_listening: Callable[[int], None] | None = None
+    # Tests only: how `/flood` reads the flooder's counts (a throwaway database).
+    crowd_stats: Callable[[str], tuple[int, int, int, str]] | None = None
 
 
 async def tables_exist(factory: SessionFactory) -> bool:
@@ -807,7 +1245,30 @@ async def play(
             api, builder, out, options.timing, echo=options.script is not None
         )
         customer.new_chat = ChatAger(settings, str(business.id), options.user_id)
-        window = Window(connection.account_id, run, customer.receive, port=options.port)
+        made = 0
+
+        def make_chatter(who: Customer, transcript: CrowdTranscript) -> Chatter:
+            nonlocal made
+            made += 1
+            other = PayloadBuilder(
+                options.app_secret,
+                connection.account_id,
+                customer=who,
+                id_prefix=f"wamid.sim.{run}.c{made}",
+                clock=options.clock,
+            )
+            return Chatter(api, other, transcript, options.timing, echo=False)
+
+        crowd = Crowd(
+            main=customer,
+            make_chatter=make_chatter,
+            out=out.say,
+            flood=options.flood,
+            fast=options.fast,
+            stats=options.crowd_stats
+            or CrowdStats(settings, str(business.id)).__call__,
+        )
+        window = Window(connection.account_id, run, crowd.route, port=options.port)
         try:
             await window.start()
         except OSError:
@@ -817,8 +1278,9 @@ async def play(
         if options.on_listening is not None:
             options.on_listening(window.port)
         try:
-            await converse(customer, out, options, read_line)
+            await converse(customer, out, options, read_line, crowd)
         finally:
+            await crowd.stop()
             await customer.close()
             await window.close()
 
@@ -828,16 +1290,19 @@ async def converse(
     out: Transcript,
     options: Options,
     read_line: Callable[[], Any] | None,
+    crowd: Crowd | None = None,
 ) -> None:
     if options.script is not None:
         lines = options.script.read_text(encoding="utf-8").splitlines()
         out.say(f"Script: {options.script.name} ({len(lines)} lines)")
         for line in lines:
             try:
-                if not await run_line(customer, line, out, wait=True):
+                if not await run_line(customer, line, out, wait=True, crowd=crowd):
                     break
             except SimError as problem:
                 out.note(str(problem))
+        if crowd is not None:
+            await crowd.wait()  # a flood or a fast customer started by the script
         return
     out.say(
         "You are a customer of the salon. Type in Hebrew; /help lists the commands."
@@ -848,7 +1313,7 @@ async def converse(
         except EOFError:
             return
         try:
-            if not await run_line(customer, line, out, wait=False):
+            if not await run_line(customer, line, out, wait=False, crowd=crowd):
                 return
         except SimError as problem:
             out.say(f"  ! {problem}")
@@ -923,6 +1388,45 @@ def main(
         "--user-id", default=DEFAULT_USER_ID, help="the customer's WhatsApp user id"
     )
     parser.add_argument("--business", help="the salon's name (default: the demo salon)")
+    crowd = parser.add_argument_group(
+        "/flood and /fast (T320)",
+        "every number of the two other customers; the defaults are the constants "
+        "FLOOD_* and FAST_* of this file",
+    )
+    for flag, kind, default, what in (
+        ("--flood-line-seconds", float, FLOOD_LINE_SECONDS, "seconds between lines"),
+        ("--flood-voice-notes", int, FLOOD_VOICE_NOTES, "voice notes in a run"),
+        (
+            "--flood-spread-minutes",
+            float,
+            FLOOD_SPREAD_MINUTES,
+            "the length the voice notes are spread over when /flood has no MINUTES",
+        ),
+        (
+            "--flood-max-minutes",
+            float,
+            FLOOD_MAX_MINUTES,
+            "the longest a /flood without MINUTES runs",
+        ),
+        (
+            "--flood-tail-minutes",
+            float,
+            FLOOD_TAIL_MINUTES,
+            "how long it goes on after her contact line arrives",
+        ),
+        ("--fast-turns", int, FAST_TURNS, "messages the fast customer writes"),
+        ("--fast-delay-min", float, FAST_DELAY_MIN, "seconds she waits after a reply"),
+        ("--fast-delay-max", float, FAST_DELAY_MAX, "at the most"),
+        (
+            "--fast-limit-seconds",
+            float,
+            FAST_LIMIT_SECONDS,
+            "a reply later than this is flagged",
+        ),
+    ):
+        crowd.add_argument(
+            flag, type=kind, default=default, help=f"{what} ({default:g})"
+        )
     args = parser.parse_args(argv)
     out = Transcript()
     try:
@@ -942,6 +1446,19 @@ def main(
         user_id=args.user_id,
         script=args.script,
         html=args.html or Path(tempfile.gettempdir()) / "whatsapp-sim-transcript.html",
+        flood=FloodPlan(
+            line_seconds=args.flood_line_seconds,
+            voice_notes=args.flood_voice_notes,
+            spread_minutes=args.flood_spread_minutes,
+            max_minutes=args.flood_max_minutes,
+            tail_minutes=args.flood_tail_minutes,
+        ),
+        fast=FastPlan(
+            turns=args.fast_turns,
+            delay_min=args.fast_delay_min,
+            delay_max=args.fast_delay_max,
+            limit_seconds=args.fast_limit_seconds,
+        ),
     )
     try:
         asyncio.run(command(settings, options, out, transport=transport))

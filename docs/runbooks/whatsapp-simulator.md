@@ -48,6 +48,8 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
 | `/image` | a picture | the same line |
 | `/late` | a message sent 25 hours ago | no reply (outside the 24-hour window; recorded as `window_closed`) |
 | `/newchat` | your last chat ends (T324) | a line saying so; no message is sent. Your next message starts a new chat |
+| `/flood [MINUTES]` | a NEW customer floods the salon in the background (T320): a different line every 2 seconds and 20 voice notes spread over the run | one short `[flood]` line per reply to her, a polite line to her once, then silence; you go on chatting and are answered as usual. Without MINUTES it runs until her contact line arrives and 2 minutes more (at most 45); with MINUTES, exactly that long. A summary at the end |
+| `/fast` | another NEW customer plays a 12-turn booking, answering 5 to 10 seconds after each reply and tapping the first time she is offered | `[fast] turn N: reply in X s` for each reply, then the slowest; none waits and every delay is at most 30 s |
 | `/help`, `/quit` | | |
 
 Her buttons and lists show as `[1] ...` and `(1) ...`; she offers up to 3 short choices as reply buttons, up to 10 as a
@@ -55,6 +57,30 @@ list, and anything longer or odder as numbered text, to which you answer with th
 (a bare number counts only after numbered text). A booking: ask for a haircut on a weekday, tap an hour in the list,
 confirm with "כן"; she says it is booked only after the demo calendar took it. The same slot in the playground is then
 taken, and the reverse.
+
+## A flood, and a fast customer (T320)
+
+`/flood` and `/fast` play customers other than you, each a NEW WhatsApp user with her own number, through the same
+webhook, worker and window (her replies are routed to her, not to you). They show what the per-contact protection does
+(`channels/protect.py`, `docs/plan/whatsapp-protection-plan.md`): the limits are the worker's settings
+(`WHATSAPP_CONTACT_*`, `WHATSAPP_REPLY_MAX_PARTS`, `WHATSAPP_DUPLICATE_*`; `.env.example`), read when the worker starts.
+
+1. `/flood`: at the default limits a line every 2 seconds gets about 12 turns per 10 minutes, so her batches are slowed
+   (nothing is lost: they wait and are answered together), her contact line comes at about minute 32 to 35 (the replies
+   or parts limit), and then nothing is sent to her; the run goes on 2 minutes more to show the silence. Meanwhile write
+   as yourself: you are answered every time. The summary prints her turns, replies, parts (at most 61 in a day) and her
+   model spend (at most a quarter of the day's cap). The counts are read, read only, from the local database the way
+   `/newchat` reaches it, and are skipped with a line saying why when the stack is not this computer's.
+2. `/fast`: she answers like a real customer, so nothing is slowed and nothing is limited.
+3. To see a limit sooner, start the worker with lower ones, for example
+   `WHATSAPP_CONTACT_TURNS_PER_WINDOW=3 WHATSAPP_CONTACT_WINDOW_SECONDS=60 make start`; `/flood 2` then shows the waits.
+4. Every number of the two is an option of the window, shown by `--help`: `--flood-line-seconds`, `--flood-voice-notes`,
+   `--flood-spread-minutes`, `--flood-max-minutes`, `--flood-tail-minutes`, `--fast-turns`, `--fast-delay-min`,
+   `--fast-delay-max`, `--fast-limit-seconds` (the defaults are the `FLOOD_*` and `FAST_*` constants of
+   `scripts/whatsapp_sim.py`).
+5. The limits of a day apply to your own customer too: after a long try, her counts stay for 24 hours. `--user-id` makes
+   a new one.
+6. A flood costs a little (about 0.05 USD of Haiku; her share of the day's cap stops it); `/fast` about 0.01 USD.
 
 ## A customer who comes back (T324)
 

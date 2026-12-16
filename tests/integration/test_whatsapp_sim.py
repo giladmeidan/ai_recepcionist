@@ -15,9 +15,11 @@ session. THROWAWAY ONLY (`t315_*`)."""
 import asyncio
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Self
@@ -52,6 +54,7 @@ from tests.integration.test_whatsapp_returning_customer import (
     told,
 )
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
+    LIMITS,
     USER_ID,
     Chat,
     booking,
@@ -112,8 +115,9 @@ class Worker:
 
     QUIET_GAP = 0.4
 
-    def __init__(self, chat: Chat) -> None:
+    def __init__(self, chat: Chat, **deps: Any) -> None:
         self.chat = chat
+        self.deps = deps  # what a test changes in the turn's dependencies
         self.port = 0
         self.adapter: SimulatorMessaging | None = None
         self.started = time.monotonic()
@@ -133,19 +137,34 @@ class Worker:
     async def _loop(self) -> None:
         await self._ready.wait()
         while not self._stop.is_set():
-            try:
-                await run_whatsapp_turn(
-                    self.chat.deps(
-                        messaging=self.adapter,
-                        clock=self.clock,
-                        quiet_gap_seconds=self.QUIET_GAP,
-                    ),
-                    self.chat.business,
-                    self.chat.payload(),
+            # Every contact of the business, as the queue has one job for each (a
+            # customer the window made up arrives with her first message).
+            contacts = [
+                uuid.UUID(c)
+                for c in self.chat.table(
+                    "select id from public.contacts "
+                    f"where business_id = '{self.chat.business}'"
                 )
-            except Exception as error:  # noqa: BLE001 - reported by the test
-                self.errors.append(error)
+            ]
+            await asyncio.gather(*(self._turn(c) for c in contacts))
             await asyncio.sleep(0.1)
+
+    async def _turn(self, contact: uuid.UUID) -> None:
+        try:
+            await run_whatsapp_turn(
+                self.chat.deps(
+                    **{
+                        "messaging": self.adapter,
+                        "clock": self.clock,
+                        "quiet_gap_seconds": self.QUIET_GAP,
+                        **self.deps,
+                    }
+                ),
+                self.chat.business,
+                self.chat.payload(contact),
+            )
+        except Exception as error:  # noqa: BLE001 - reported by the test
+            self.errors.append(error)
 
     async def __aenter__(self) -> Self:
         self._task = asyncio.create_task(self._loop())
@@ -417,3 +436,157 @@ async def test_newchat_ages_only_her_newest_chat_and_her_next_turn_opens_a_new_o
     await ask(chat, "מתי התור שלי?")
     assert chat.table(hers)[0] == first and len(chat.table(hers)) == 2
     assert "<earlier_bookings>" in told(chat)
+
+
+# --- /flood and /fast (T320) ----------------------------------------------------------
+
+
+async def play_crowd(
+    chat: Chat,
+    throwaway: Target,
+    built: tuple[str, JobPrincipal],
+    worker: Worker,
+    script: str,
+    tmp_path: Path,
+    **changes: Any,
+) -> str:
+    """Play `script` through the real webhook, worker and window (as the test above),
+    the flooder's counts read from the throwaway database. Returns what the window
+    showed."""
+    throwaway.sql(
+        f"update public.businesses set name = 'מספרת דנה' where id = '{chat.business}'"
+    )
+    app = create_app(
+        webhook_settings(throwaway.settings),
+        jobs=ProcrastinateJobQueue(throwaway.settings, CHANNEL_JOBS),
+        webhook_door=DatabaseDoor(chat.engine, job_role=built[1].role),
+    )
+    path = tmp_path / "crowd.txt"
+    path.write_text(script, encoding="utf-8")
+    stats = sim.CrowdStats(
+        throwaway.settings,
+        str(chat.business),
+        run_sql=lambda sql, v: sim.local_psql(sql, v, database=throwaway.database),
+        docker_check=lambda: None,
+        refusal=lambda settings: None,
+    )
+    shown: list[str] = []
+    options = sim.Options(
+        api="http://test",
+        user_id=USER_ID,
+        script=path,
+        html=tmp_path / "crowd.html",
+        port=0,
+        on_listening=worker.listening,
+        app_secret=SECRET,
+        verify_token=TOKEN,
+        clock=worker.clock,
+        crowd_stats=stats,
+        timing=sim.Timing(
+            status_gap=0.15,
+            reply_timeout=20,
+            settle=0.5,
+            silent_wait=1.0,
+            burst_gap=0.02,
+        ),
+        **changes,
+    )
+    await sim.command(
+        throwaway.settings,
+        options,
+        sim.Transcript(out=shown.append),
+        user=UserContext(user_id=chat.user),
+        api_transport=httpx.ASGITransport(app=app),
+    )
+    return "\n".join(shown)
+
+
+async def test_flood_slows_a_new_customer_tells_her_once_and_answers_you_meanwhile(
+    chat: Chat,
+    throwaway: Target,
+    built: tuple[str, JobPrincipal],
+    tmp_path: Path,
+) -> None:
+    """`/flood 1` on lowered limits (a minute is 6 s, a turn window 3 s with two turns
+    in it, three replies in the roll): the flooder's batches wait, her third reply is
+    her last, her contact line comes once, and the customer of the window, writing
+    meanwhile, is answered as always."""
+    tight = replace(
+        LIMITS,
+        turns_per_window=2,
+        window_seconds=3.0,
+        replies_per_day=3,
+        parts_per_day=12,
+    )
+    chat.model.queue += [said(f"תשובה {n}") for n in range(60)]
+    async with Worker(chat, limits=tight, max_quiet_seconds=1.0) as worker:
+        out = await play_crowd(
+            chat,
+            throwaway,
+            built,
+            worker,
+            "/flood 1\n# you, meanwhile\nשלום\n",
+            tmp_path,
+            flood=sim.FloodPlan(
+                line_seconds=0.15, voice_notes=3, minute_seconds=6.0, drain_seconds=4.0
+            ),
+        )
+    assert worker.errors == []
+    # Her contact line came once; she was slowed (a wait), then stopped (the replies).
+    shown = texts.CONTACT_LIMIT["he"][: sim.FLOOD_SHOWN_CHARS]
+    assert out.count(f"[flood] her> {shown}") == 1
+    assert "1 of them her contact line" in out
+    codes = chat.audited()
+    assert "contact_throttled" in codes and "contact_cap" in codes
+    # The summary reads her counts from the database: at most the parts limit and one.
+    counts = [line for line in out.splitlines() if "the salon recorded" in line]
+    (parts,) = re.findall(r"in (\d+) parts", counts[0])
+    assert 1 <= int(parts) <= tight.parts_per_day + 1
+    assert "model spend was" in counts[0]
+    # You were answered, with no wait note, while she flooded.
+    assert "No reply arrived" not in out
+    assert (
+        chat.number(
+            "select count(*) from public.conversation_events e "
+            "join public.conversations c on c.business_id = e.business_id "
+            "and c.id = e.conversation_id "
+            f"where c.contact_id = '{chat.contact}' and e.kind = 'reply'"
+        )
+        == 1
+    )
+    assert worker.errors == []
+
+
+async def test_fast_books_with_every_reply_inside_the_limit_and_taps_her_first_time(
+    chat: Chat,
+    throwaway: Target,
+    built: tuple[str, JobPrincipal],
+    tmp_path: Path,
+) -> None:
+    """`/fast` on the real limits: 12 turns, 0.1 to 0.3 s after each reply, the fourth
+    a tap on the first hour she offered; no reply waits and each delay is shown."""
+    chat.model.queue += [
+        said("שלום! במה אפשר לעזור?"),
+        said("בשמחה. איזה יום נוח לך?"),
+        offering("יש לי כמה שעות פנויות ביום שלישי:", HOURS),
+        said("לאשר תספורת אישה ביום שלישי בשעה 09:00?"),
+        *[said(f"תשובה {n}") for n in range(8)],
+    ]
+    async with Worker(chat) as worker:
+        out = await play_crowd(
+            chat,
+            throwaway,
+            built,
+            worker,
+            "/fast\n",
+            tmp_path,
+            fast=sim.FastPlan(turns=12, delay_min=0.1, delay_max=0.3),
+        )
+    assert worker.errors == []
+    assert chat.asked() == 12
+    assert "the slowest" in out and "(within 30 s)" in out
+    assert out.count("[fast] turn ") == 12 and "OVER" not in out
+    assert "no reply within" not in out
+    # Her fourth message was the tap on the first hour of the list.
+    assert HOURS[0] in str(chat.model.requests[3].messages[-1].content)
+    assert chat.audited() == []  # nothing waited, nothing stopped

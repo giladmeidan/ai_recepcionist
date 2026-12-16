@@ -5,6 +5,7 @@ The whole conversation, through the webhook and the worker's turn, is
 `tests/integration/test_whatsapp_sim.py`."""
 
 import json
+import random
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -609,3 +610,103 @@ def test_start_sh_gives_the_api_and_the_worker_the_windows_secrets() -> None:
     # The API's and the worker's start lines both carry it, with APP_ENV=local.
     starts = re.findall(r"^env (APP_ENV=local .*)$", script, re.MULTILINE)
     assert len(starts) == 2 and all("$WHATSAPP_ENV" in s for s in starts)
+
+
+# --- /flood and /fast (T320): the rules that need no database ---
+
+
+def test_a_reply_knows_whom_it_was_sent_to() -> None:
+    assert _reply_of(TextMessage("שלום")).to == "IL.1"
+    assert _reply_of(BUTTONS).to == "IL.1" and _reply_of(LIST).to == "IL.1"
+
+
+def test_a_flood_without_minutes_ends_after_her_contact_line_and_the_tail() -> None:
+    plan = sim.FloodPlan(minute_seconds=1.0, tail_minutes=2.0, max_minutes=45.0)
+    assert not plan.done(30.0, None, None)  # no line yet: it goes on
+    assert not plan.done(30.0, 29.0, None)  # the line came a second ago
+    assert plan.done(31.0, 29.0, None)  # two (tiny) minutes after it
+    assert plan.done(45.0, None, None)  # never past the longest
+    assert not plan.done(44.9, None, None)
+
+
+def test_a_flood_with_minutes_runs_exactly_that_long_whatever_happens() -> None:
+    plan = sim.FloodPlan(minute_seconds=60.0)
+    assert not plan.done(299.0, 10.0, 5.0)  # her line came, the length decides
+    assert plan.done(300.0, None, 5.0)
+    assert plan.done(300.0, 10.0, 5.0)
+
+
+def test_the_voice_notes_are_spread_over_the_run() -> None:
+    plan = sim.FloodPlan(voice_notes=20, spread_minutes=30.0, minute_seconds=60.0)
+    assert plan.voice_every(None) == 90.0  # 20 notes over the usual 30 minutes
+    assert plan.voice_every(10.0) == 30.0  # over the given 10
+    assert plan.voice_every(0.001) > 0  # never zero, never a division by it
+
+
+def test_every_number_of_the_crowd_is_an_option_with_the_constants_as_defaults() -> (
+    None
+):
+    plan, fast = sim.FloodPlan(), sim.FastPlan()
+    assert (plan.line_seconds, plan.voice_notes, plan.max_minutes) == (
+        sim.FLOOD_LINE_SECONDS,
+        sim.FLOOD_VOICE_NOTES,
+        sim.FLOOD_MAX_MINUTES,
+    )
+    assert (plan.tail_minutes, plan.spread_minutes) == (
+        sim.FLOOD_TAIL_MINUTES,
+        sim.FLOOD_SPREAD_MINUTES,
+    )
+    assert (fast.turns, fast.delay_min, fast.delay_max) == (
+        sim.FAST_TURNS,
+        sim.FAST_DELAY_MIN,
+        sim.FAST_DELAY_MAX,
+    )
+    source = (REPO / "scripts" / "whatsapp_sim.py").read_text(encoding="utf-8")
+    for flag in (
+        "--flood-line-seconds",
+        "--flood-voice-notes",
+        "--flood-spread-minutes",
+        "--flood-max-minutes",
+        "--flood-tail-minutes",
+        "--fast-turns",
+        "--fast-delay-min",
+        "--fast-delay-max",
+        "--fast-limit-seconds",
+    ):
+        assert flag in source
+
+
+def test_flood_lines_are_never_the_same_text_twice() -> None:
+    rng = random.Random(1)
+    lines = [sim.flood_line(n, rng) for n in range(1, 400)]
+    assert len(set(lines)) == len(lines)
+    assert all(len(line) >= 20 for line in lines)  # long enough for the repeat check
+
+
+def test_a_new_customer_is_a_user_nobody_has_seen() -> None:
+    rng = random.Random(2)
+    first, second = sim.new_customer(rng), sim.new_customer(rng)
+    assert first.user_id != second.user_id != sim.DEFAULT_USER_ID
+    assert re.fullmatch(r"IL\.\d{20}", first.user_id)
+
+
+@pytest.mark.parametrize("rest", ["0", "-2", "abc"])
+def test_flood_takes_a_positive_number_of_minutes(rest: str) -> None:
+    with pytest.raises(sim.SimError, match="minutes"):
+        sim.flood_minutes(rest)
+    assert sim.flood_minutes("") is None and sim.flood_minutes("1.5") == 1.5
+
+
+def test_the_flood_counts_are_refused_off_this_computer() -> None:
+    elsewhere = Settings(
+        database_url=SecretStr("postgresql://u:pw@127.0.0.1:1/db"),
+        supabase_url="http://127.0.0.1:54321",
+    )
+    stats = sim.CrowdStats(
+        elsewhere,
+        "b",
+        run_sql=lambda sql, values: pytest.fail("no sql"),
+        docker_check=lambda: None,
+    )
+    with pytest.raises(sim.SimError, match="this computer"):
+        stats("IL.1")  # APP_ENV was not given: the guard of every local command
