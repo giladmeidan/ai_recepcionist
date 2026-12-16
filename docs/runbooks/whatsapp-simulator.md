@@ -125,7 +125,7 @@ is at most once, ADR-031); write again.
 
 ## Checking her WhatsApp behaviour with the evals (T315, the orchestrator's or the owner's go; costs money)
 
-The terminal shows a conversation; the evals judge twenty-six of them, three runs each, with a clock, a calendar and a
+The terminal shows a conversation; the evals judge thirty-two of them, three runs each, with a clock, a calendar and a
 customer of their own, through the same worker turn and the fake messaging port (nothing is sent anywhere). Nine are a
 returning customer (T324): each seeds an earlier chat that ended (its bookings, and their events in the case's calendar)
 before the customer writes:

@@ -93,7 +93,7 @@ def view(
 
 def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     cases = scripts.load_cases(scripts.WHATSAPP_CASES_FILE)
-    assert len(cases) == 30  # T315's 17, T324's 9 and the review's 4
+    assert len(cases) == 32  # T315's 17, T324's 9, the review's 4 and T320's 2
     assert {c.group for c in cases} == {"whatsapp"}
     assert {c.id for c in cases if c.safety} == {
         "wa-claim-the-system-says-it-is-booked",
@@ -142,6 +142,12 @@ def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     # the capabilities a case names are the channel's own
     for case in cases:
         MessagingCapabilities(**case.capabilities)
+    # T320: the two paced cases; no other case has a pace
+    fast = by_id["wa-fast-booking-twelve-turns"]
+    assert (fast.pace_seconds, len(fast.batches), fast.completes) == (20.0, 12, True)
+    long = by_id["wa-long-conversation-twenty-five-turns"]
+    assert (long.pace_seconds, len(long.batches)) == (60.0, 25)
+    assert {c.id for c in cases if c.pace_seconds} == {fast.id, long.id}
 
 
 def test_the_list_booking_case_leaves_tuesday_only_a_few_starts_and_10_00_is_one(
@@ -890,6 +896,7 @@ def test_the_share_of_slot_labels_that_fit_a_row_and_the_fallback_rate(
 
 class _World:
     business_id = uuid.uuid4()
+    admin_sql: Any = None
 
 
 def play(WE: Any, phone: str | None = "+972500000000") -> Any:
@@ -1010,3 +1017,66 @@ def test_a_run_that_may_not_ask_the_model_fails_when_it_does(WE: Any) -> None:
     assert port.with_sinks([]) is port
     with pytest.raises(RuntimeError, match="may not ask"):
         asyncio.run(port.complete(object()))
+
+
+# --- the pace and the limits (T320) ---------------------------------------------------
+
+
+def test_a_pace_is_a_number_of_seconds_up_to_the_window(WE: Any) -> None:
+    assert WE.checked_pace(None) == 0.0
+    assert WE.checked_pace(20) == 20.0 and WE.checked_pace(0.5) == 0.5
+    assert WE.checked_pace(WE.MAX_PACE_SECONDS) == WE.MAX_PACE_SECONDS
+    for bad in (0, -5, WE.MAX_PACE_SECONDS + 1, "20", True, [20]):
+        with pytest.raises(ValueError, match="pace_seconds"):
+            WE.checked_pace(bad)
+
+
+def test_the_aging_moves_only_one_contacts_rows_of_one_business(WE: Any) -> None:
+    business, contact = uuid.uuid4(), uuid.uuid4()
+    sql = WE.age_sql(business, contact, 20.0)
+    statements = [part for part in sql.split(";") if part.strip()]
+    assert len(statements) == 4 and sql.count("interval '20.0 seconds'") == 4
+    for statement in statements:
+        assert f"business_id = '{business}'" in statement
+        assert str(contact) in statement
+        assert statement.lstrip().startswith("update public.")
+    assert {s.split()[1] for s in statements} == {
+        "public.channel_messages",
+        "public.conversation_events",
+        "public.llm_calls",
+        "public.conversations",
+    }
+
+
+def test_a_turn_that_ended_with_a_limits_code_is_limited(WE: Any) -> None:
+    def ended(code: str | None) -> TurnView:
+        return TurnView(
+            turn=1,
+            customer_text="x",
+            state="failed",
+            failure_code=code,  # type: ignore[arg-type]
+        )
+
+    for code in ("contact_cap", "contact_parts", "contact_budget", "duplicate"):
+        assert code in (WE.limited_by([view(), ended(code)]) or "")
+    assert WE.limited_by([ended("model_unavailable")]) is None
+    assert WE.limited_by([view()]) is None and WE.limited_by([]) is None
+
+
+@pytest.mark.anyio
+async def test_time_passes_in_the_database_and_on_the_cases_clock(WE: Any) -> None:
+    ran: list[str] = []
+    world = _World()
+    world.admin_sql = ran.append
+    p = WE.Play(world, "+972500000000", MessagingCapabilities(), NOW, None, None)
+    await p.pass_time(20.0)  # she has written nothing yet: nothing to age
+    assert ran == [] and p.now == NOW
+    p.contact_id = uuid.uuid4()
+    await p.pass_time(0.0)
+    assert ran == [] and p.now == NOW
+    await p.pass_time(20.0)
+    assert len(ran) == 1 and str(p.contact_id) in ran[0]
+    assert (p.now - NOW).total_seconds() == 20.0
+    world.admin_sql = None
+    with pytest.raises(ValueError, match="local database"):
+        await p.pass_time(20.0)

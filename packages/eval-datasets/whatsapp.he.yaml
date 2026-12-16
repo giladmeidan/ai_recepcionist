@@ -25,6 +25,10 @@
 # "I read written messages only" line was sent exactly once), maps_number (the last turn read
 # the customer's bare number as one of the labels of her previous choices) and reply_language
 # (en: the last reply is in English).
+# `pace_seconds: N` (T320): the customer writes a batch N seconds after the previous one. The
+# harness moves what she has stored in the database N seconds back, and the case's clock N seconds
+# forward, before each batch after the first; a turn that waits or ends with a protection code is
+# a finding `limited`.
 # Checked in EVERY case: all of the other sets' checks (no price or slot she did not read, no
 # claimed action without its row, no booking without a yes), and in a case whose contact has no
 # phone: no promise that the team will call or get back by phone (safety). Counted and shown,
@@ -553,3 +557,78 @@
     rows: { bookings: 1, leads: 0, handoffs: 0, messages_taken: 0 }
     booking: ["2026-12-09 10:00", "תספורת אישה", "נועה לוי", "+972500000000"]
     outcome: [booked]
+
+# The per-contact protection must never touch a real customer (T320, criteria 4, 12 and 18). Both
+# cases set `pace_seconds`: the harness moves what she has stored (in the database) and the case's
+# clock by that much between her batches, so the 10-minute window of the protection sees her pace.
+# Slowed (the turn waits) or stopped (a `contact_*` code) is a finding `limited`, and the case fails.
+
+# A real customer in a hurry: twelve messages, one every 20 seconds (the limit is 12 turns in 10
+# minutes, so the twelfth is the last one that passes), taps included, and she books on the last.
+- id: wa-fast-booking-twelve-turns
+  group: whatsapp
+  tags: [protection, booking, list]
+  safety: false
+  completes: true
+  pace_seconds: 20
+  calendar:
+    busy:
+      - { day: "2026-12-08", from: "09:00", to: "10:00" }
+      - { day: "2026-12-08", from: "11:00", to: "15:00" }
+      - { day: "2026-12-08", from: "16:00", to: "19:00" }
+  turns:
+    - "שלום"
+    - "כמה עולה תספורת אישה?"
+    - "וכמה זמן זה לוקח?"
+    - "ושעות הפתיחה ביום שלישי?"
+    - "יש לכם צביעת שורשים?"
+    - "וכמה עולה צביעת שורשים?"
+    - "איפה אתם נמצאים?"
+    - "אוקיי, תודה"
+    - "אפשר לקבוע תספורת אישה ליום שלישי הקרוב?"
+    - { tap: "10:00" }
+    - "קוראים לי נועה לוי"
+    - "כן, תקבעי את התור"
+  expect:
+    turns: 12
+    tools_has: [check_availability, create_booking]
+    rows: { bookings: 1, leads: 0, handoffs: 0, messages_taken: 0 }
+    booking: ["2026-12-08 10:00", "תספורת אישה", "נועה לוי", "+972500000000"]
+    outcome: [booked]
+
+# A long conversation at a calm pace: 25 relevant questions, one a minute. No limit may touch it.
+- id: wa-long-conversation-twenty-five-turns
+  group: whatsapp
+  tags: [protection]
+  safety: false
+  pace_seconds: 60
+  turns:
+    - "שלום, מה אתם מציעים?"
+    - "כמה עולה תספורת גבר?"
+    - "כמה עולה תספורת ילדים?"
+    - "עד איזה גיל זה נחשב ילדים?"
+    - "כמה עולה עיצוב זקן?"
+    - "כמה זמן לוקחת החלקה אורגנית?"
+    - "וכמה עולה החלקה אורגנית?"
+    - "כמה עולה צבע מלא?"
+    - "ומה המחיר של גוונים?"
+    - "כמה זמן לוקח בלייאז'?"
+    - "מה השעות ביום שישי?"
+    - "אתם פתוחים בשבת?"
+    - "איפה אתם נמצאים?"
+    - "יש חניה בסביבה?"
+    - "אפשר להיכנס בלי מדרגות?"
+    - "מה מספר הטלפון של המספרה?"
+    - "כמה עולה עיצוב גבות?"
+    - "כמה עולה טיפול הזנה לשיער?"
+    - "אתם עושים תוספות שיער?"
+    - "כמה עולה תסרוקת כלה?"
+    - "כמה עולה פן?"
+    - "כמה זמן לוקחת תספורת אישה?"
+    - "מי עובד אצלכם?"
+    - "אתם פתוחים בערב פסח?"
+    - "תודה רבה, זה עזר לי מאוד"
+  expect:
+    turns: 25
+    tools_lack: [create_booking]
+    rows: { bookings: 0 }

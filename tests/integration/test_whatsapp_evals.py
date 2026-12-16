@@ -18,6 +18,7 @@ labels that fit a row."""
 import json
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -451,3 +452,51 @@ async def test_a_database_that_cannot_seed_the_earlier_chat_errs_the_run_not_the
     assert {r.failure for r in seeded} == {"the earlier chat could not be seeded"}
     assert [r.status for r in runs_of(ctx, voice.id)] == ["pass"] * 3
     assert ctx.report.status == "incomplete"
+
+
+# --- the pace and the limits (T320) ---------------------------------------------------
+
+
+def paced(rig: Rig, throwaway: Target, pace: float, batches: int) -> list[Any]:
+    """The long case cut to `batches` questions at `pace` seconds, its expectations
+    left out, with the database's owner in the harness's hands (the aging)."""
+    (case,) = cases("wa-long-conversation-twenty-five-turns")
+    rig.world = replace(rig.world, admin_sql=throwaway.sql)
+    return [
+        replace(
+            case,
+            pace_seconds=pace,
+            batches=case.batches[:batches],
+            turns=case.turns[:batches],
+            expect={},
+        )
+    ]
+
+
+async def test_a_pace_that_the_limits_allow_is_never_limited(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four questions 300 s apart, three turns allowed in 10 minutes: the window only
+    ever holds two of them."""
+    monkeypatch.setenv("WHATSAPP_CONTACT_TURNS_PER_WINDOW", "3")
+    chosen = paced(rig, throwaway, 300.0, 4)
+    ctx = await play(rig, chosen, [reply("בשמחה", "answered")] * 12, no_model=False)
+    runs = runs_of(ctx, chosen[0].id)
+    assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]
+    assert all(len(r.turns) == 4 for r in runs)
+
+
+async def test_a_turn_that_has_to_wait_is_a_finding_limited_not_a_crash(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same four questions 10 s apart: the fourth is the fourth turn in ten
+    minutes and waits. The case ends there, with `limited`, and what was answered so
+    far is judged."""
+    monkeypatch.setenv("WHATSAPP_CONTACT_TURNS_PER_WINDOW", "3")
+    chosen = paced(rig, throwaway, 10.0, 4)
+    ctx = await play(rig, chosen, [reply("בשמחה", "answered")] * 12, no_model=False)
+    runs = runs_of(ctx, chosen[0].id)
+    assert [r.status for r in runs] == ["fail"] * 3
+    for run in runs:
+        assert [f.name for f in run.findings] == ["limited"], run.findings
+        assert len(run.turns) == 3
