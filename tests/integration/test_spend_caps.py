@@ -346,8 +346,10 @@ async def test_one_business_at_all_its_caps_does_not_stop_another_on_any_path(
         ("preferences_suggest", "0.10"),
     ):
         spend(env.target, a, cost, purpose)
-    result = await door(env, gate_over(env.engine, "5.00"))
+    gate = gate_over(env.engine, "5.00")
+    result = await door(env, gate)
     assert result.reached and result.code is None, (path, result)
+    assert gate.in_flight == 0  # the playground streams: nothing is held afterwards
 
 
 # --- criterion 5: the platform cap, by rows of several businesses --------------------
@@ -702,7 +704,8 @@ async def test_two_ports_at_once_pass_the_cap_by_at_most_what_the_other_had_in_f
         business_id=business,
     )
     reserved = request_reservation_usd(HAIKU, request)
-    cap = reserved * 8
+    room = 8  # reservations a port can hold at once under this cap
+    cap = reserved * room
     user_scope = lambda: scope(env.sessions, env.users[0].id)  # noqa: E731
     from aibos_api.modules.llm.runner import CallRunner
 
@@ -729,9 +732,9 @@ async def test_two_ports_at_once_pass_the_cap_by_at_most_what_the_other_had_in_f
     total = Decimal(
         env.target.sql("select coalesce(sum(cost_usd), 0) from public.llm_calls")[0]
     )
-    # What one port could not see: the other's calls in flight when it read (each at
-    # most one reservation, `each` of them).
-    assert total <= cap + each * reserved
+    # What one port could not see: the other's calls in flight when it read, at most
+    # the 8 reservations its own cap lets it hold (not `each`: that would allow 18).
+    assert total <= cap + room * reserved
     # After both settle, the database says the truth: the next call is refused exactly
     # when what was spent plus its own reservation passes the cap.
     gate = gate_over(env.engine, cap)

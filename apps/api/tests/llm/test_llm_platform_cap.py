@@ -31,7 +31,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.budget import request_reservation_usd
 from aibos_api.modules.llm.port import Capabilities
-from aibos_api.modules.llm.runner import CallRunner
+from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.llm.settings import LLMSettings
 from pydantic import SecretStr
 
@@ -317,8 +317,9 @@ async def test_forty_concurrent_calls_of_ten_businesses_never_pass_the_cap() -> 
         asyncio.create_task(port.complete(make_request(business_id=businesses[n % 10])))
         for n in range(40)
     ]
-    while backend.sent < room or sum(t.done() for t in tasks) < 40 - room:
-        await asyncio.sleep(0)
+    async with asyncio.timeout(5):  # a regression fails here, not at the job's limit
+        while backend.sent < room or sum(t.done() for t in tasks) < 40 - room:
+            await asyncio.sleep(0)
     assert gate.in_flight == reservation() * room and gate.in_flight <= gate.cap
     backend.gate.set()
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -460,3 +461,74 @@ def test_a_port_needs_exactly_one_of_a_budget_and_a_platform_cap() -> None:
         )
     with pytest.raises(ValueError):
         gate_for(Ledger(), Decimal(-1))
+
+
+class Streams:
+    """A streaming backend with one scripted way to end."""
+
+    provider = "streams"
+    capabilities = Capabilities(
+        structured_output=True, tools=True, cache_hints=True, streaming=True
+    )
+
+    def __init__(self, ending: str) -> None:
+        self.ending = ending
+
+    async def send(self, request: LLMRequest, model: str) -> Reply:
+        if self.ending == "crash":
+            raise RuntimeError("a bug of ours")
+        return scripted_reply(text="ok")
+
+    async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
+        if self.ending == "crash":
+            raise RuntimeError("a bug of ours")
+        if self.ending == "before":
+            raise ProviderUnavailable("down before the answer began")
+        sink.begun()
+        await sink.text("hej")
+        if self.ending == "broken":
+            raise ProviderUnavailable("the connection broke mid-answer")
+        return scripted_reply(text="hej")
+
+
+@pytest.mark.parametrize(
+    ("ending", "raises"),
+    [
+        ("whole", None),
+        ("before", ProviderUnavailable),
+        ("broken", ProviderUnavailable),
+        ("crash", RuntimeError),
+        ("on_text", ValueError),
+    ],
+)
+async def test_no_ending_of_a_streamed_call_leaves_a_reservation_held(
+    ending: str, raises: type[Exception] | None
+) -> None:
+    """T323 review Q5: a leaked reservation shrinks the platform cap for every business
+    until a restart, so every way a call can end gives its reservation back, after its
+    row is written."""
+    ledger = Ledger()
+    gate = gate_for(ledger, Decimal("1.00"))
+    sink = CollectingSink()
+    port = CallRunner(
+        Streams(ending), default_model=HAIKU, platform=gate, sinks=[ledger, sink]
+    )
+
+    async def on_text(piece: str) -> None:
+        if ending == "on_text":
+            raise ValueError("the caller's callback failed")
+
+    if raises is None:
+        assert (await port.stream(make_request(), on_text)).text == "hej"
+    else:
+        with pytest.raises(raises):
+            await port.stream(make_request(), on_text)
+    assert gate.in_flight == 0 and len(sink.records) == 1  # one row, nothing held
+    # a call that failed AFTER the provider began is spent in full; before it, nothing
+    full = reservation()
+    if ending in ("broken", "on_text"):
+        assert ledger.total() == full
+    elif ending == "whole":
+        assert 0 < ledger.total() < full
+    else:
+        assert ledger.total() == 0
