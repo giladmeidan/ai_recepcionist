@@ -1154,6 +1154,26 @@ T452_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T453 (the same go; ADR-038): the usage ledger. The job appends a row through five
+# named columns and holds no table-wide privilege on it (no SELECT: the writer counts
+# rows).
+T453_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("usage_events", "INSERT"): [
+        "business_id",
+        "metric",
+        "quantity",
+        "source_id",
+        "source_kind",
+    ],
+}
+
+
+def t453_applied(database: str) -> bool:
+    return psql(database, "select to_regclass('public.usage_events') is not null") == [
+        "t"
+    ]
+
+
 def t452_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('public.billing_subscriptions') is not null"
@@ -1201,6 +1221,7 @@ def expected_job_acl(database: str) -> list[str]:
         else []
     )
     billing = T452_COLUMNS if t452_applied(database) else {}
+    usage = T453_COLUMNS if t453_applied(database) else {}
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1225,6 +1246,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *chat.items(),
                 *calendar.items(),
                 *billing.items(),
+                *usage.items(),
             ]
             for column in columns
         ]
@@ -1364,6 +1386,7 @@ T206_SUFFIXES = (
     "_simulation_job_policy.sql",  # T306's: the job role's simulation runs and results
     "_bookings_contact.sql",  # T324's: a booking's contact, which needs T315's contacts
     "_billing_job_policy.sql",  # T452's: the job role's subscription writes
+    "_usage_events_job_policy.sql",  # T453's: the job role's usage insert
 )
 
 

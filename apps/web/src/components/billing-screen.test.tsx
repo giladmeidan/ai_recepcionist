@@ -37,6 +37,11 @@ const TRIAL: NonNullable<BillingView["subscription"]> = {
     start: "2026-12-15T22:00:00Z",
     end: "2027-01-15T22:00:00Z",
   },
+  usage: [
+    { metric: "whatsapp.outbound_part", unit: "message", used: 42, included: 1000 },
+    { metric: "receptionist.turn", unit: "turn", used: 21, included: 300 },
+    { metric: "booking.confirmed", unit: "booking", used: 1, included: 0 },
+  ],
   items: [
     {
       id: "6e6e6e6e-6e6e-4e6e-8e6e-6e6e6e6e6e6e",
@@ -103,6 +108,47 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     expect(out).not.toMatch(/data-trial-last-day[^>]*>[^<]*(30|٣٠)/);
     expect(out).toMatch(/data-period[^>]*>[^<]*16[^<]*15/);
     expect(out).toContain("data-placeholder-prices");
+  });
+
+  it("shows this period's usage against what is included, and a metric the plan does not include", () => {
+    const out = draw();
+    expect(out).toContain("data-usage");
+    for (const text of [
+      m.usage.title,
+      m.usage.metrics.whatsappPart,
+      m.usage.metrics.turn,
+      m.usage.metrics.booking,
+      m.usage.notIncluded,
+      m.usage.notCounted,
+    ]) {
+      expect(out).toContain(esc(text));
+    }
+    const counted = (metric: string) =>
+      new RegExp(`data-metric="${metric}"[\\s\\S]*?data-used="\\d+"[^>]*>([^<]*)<`).exec(out)![1]!;
+    // "{used} of {included}", the numbers in the locale's own digits.
+    const digits = (text: string) => text.replace(/[^\d٠-٩]/g, "").length;
+    expect(digits(counted("whatsapp\\.outbound_part"))).toBe(6); // 42 and 1000
+    expect(digits(counted("receptionist\\.turn"))).toBe(5); // 21 and 300
+    expect(counted("booking\\.confirmed")).toMatch(/^(1|١)$/); // used only
+    expect(out).not.toContain("data-allowance-unknown");
+  });
+
+  it("a subscription whose allowance could not be worked out says so, and still shows what was used", () => {
+    const usage = TRIAL.usage.map((line) => ({ ...line, included: null }));
+    const out = draw({ subscription: { ...TRIAL, usage } });
+    expect(out).toContain("data-allowance-unknown");
+    expect(out).toContain(esc(m.usage.unknownAllowance));
+    expect(out).not.toContain(esc(m.usage.notIncluded));
+    expect(out).toMatch(/data-used="42"[^>]*>(42|٤٢)</);
+  });
+
+  it("an unknown metric is shown by its code, never hidden", () => {
+    const usage = [{ metric: "voice.minute", unit: "minute", used: 5, included: 60 }];
+    expect(draw({ subscription: { ...TRIAL, usage } })).toContain("voice.minute");
+  });
+
+  it("shows no usage without a subscription", () => {
+    expect(draw({ subscription: null })).not.toContain("data-usage");
   });
 
   it("shows no subscription as such", () => {

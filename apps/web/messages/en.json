@@ -2327,6 +2327,19 @@
         "canceled": "The subscription was canceled. You can contact us to start again."
       }
     },
+    "usage": {
+      "title": "Usage this period",
+      "lead": "How much has been used so far, against what the subscription includes. Usage is counted by the time an event was recorded.",
+      "metrics": {
+        "whatsappPart": "WhatsApp messages sent",
+        "turn": "Receptionist replies",
+        "booking": "Bookings made"
+      },
+      "usedOf": "{used} of {included}",
+      "notIncluded": "Not included in the subscription",
+      "unknownAllowance": "We could not work out what is included. The count is right.",
+      "notCounted": "Trial chats and simulations are not counted."
+    },
     "account": {
       "title": "Details for a tax invoice",
       "lead": "The business's details as they will appear on the invoice.",

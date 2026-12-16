@@ -179,6 +179,22 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             ],
             "allow_indirect_imports": True,
         },
+        # T453, ADR-038: of `billing`, three modules reach `usage.py` and no other file.
+        "billing-usage": {
+            "type": "forbidden",
+            "source_modules": [
+                f"{MODULES}.channels",
+                f"{MODULES}.receptionist",
+                f"{MODULES}.tools",
+            ],
+            "forbidden_modules": [f"{MODULES}.billing"],
+            "ignore_imports": [
+                f"{MODULES}.channels.** -> {MODULES}.billing.usage",
+                f"{MODULES}.receptionist.** -> {MODULES}.billing.usage",
+                f"{MODULES}.tools.** -> {MODULES}.billing.usage",
+            ],
+            "allow_indirect_imports": True,
+        },
         "routers": {
             "type": "protected",
             "protected_modules": [
@@ -305,7 +321,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 14, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 25
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 26
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -394,6 +410,20 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
         "modules/reports/x.py",
         "",
         "modules/reports has no __init__.py, so it is not analysed",
+    ),
+    # T453: the cell of a module that may reach `usage.py` says so, or its contract
+    # forbids billing; and the allowlist contract exists.
+    "billing (usage) removed from tools' cell": (
+        "overview",
+        "| identity, audit, snapshots (read), integrations, billing (usage) |",
+        "| identity, audit, snapshots (read), integrations |",
+        "module-tools: aibos_api.modules.billing should be forbidden but is not",
+    ),
+    "billing-usage removed": (
+        "pyproject",
+        'id = "billing-usage"',
+        'id = "billing-usage-renamed"',
+        "contract 'billing-usage' is missing",
     ),
     "cycle in the table": (
         "overview",
@@ -636,7 +666,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (25, 0), result.output
+    assert (result.kept, result.broken) == (26, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -951,6 +981,8 @@ def test_the_owners_path_and_the_brains_write_file_are_out_of_reach(
     assert_only_broken(tree.run(), *broken)
 
 
+BILLING_USAGE = "import aibos_api.modules.billing.usage\n"
+BILLING_PACKAGE = "import aibos_api.modules.billing\n"
 ENTRIES = "import aibos_api.modules.proposals.entries\n"
 RULES = "import aibos_api.modules.proposals.rules\n"
 SCHEMAS = "import aibos_api.modules.proposals.schemas\n"
@@ -1075,6 +1107,65 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
         ],
         ("owner-path",),
     ),
+    # T453 (ADR-038): of `billing`, `channels`, `receptionist` and `tools` reach
+    # `usage.py` and no other file, an allowlist like `sources-proposals`: a file added
+    # to billing later is closed to them until a contract says otherwise.
+    "tools imports billing.subscriptions": (
+        [
+            (
+                "aibos_api",
+                "modules/tools/probe.py",
+                "import aibos_api.modules.billing.subscriptions\n",
+            )
+        ],
+        ("billing-usage",),
+    ),
+    "receptionist imports the billing package": (
+        [("aibos_api", "modules/receptionist/probe.py", BILLING_PACKAGE)],
+        ("billing-usage",),
+    ),
+    "channels imports billing.rating": (
+        [
+            (
+                "aibos_api",
+                "modules/channels/probe.py",
+                "from aibos_api.modules.billing import rating\n",
+            )
+        ],
+        ("billing-usage",),
+    ),
+    "channels imports a new file of billing": (
+        [
+            ("aibos_api", "modules/billing/extra.py", ""),
+            (
+                "aibos_api",
+                "modules/channels/probe.py",
+                "import aibos_api.modules.billing.extra\n",
+            ),
+        ],
+        ("billing-usage",),
+    ),
+    "tools imports billing.usage": (  # the one allowed file, for each of the three
+        [("aibos_api", "modules/tools/probe.py", BILLING_USAGE)],
+        (),
+    ),
+    "receptionist imports billing.usage": (
+        [("aibos_api", "modules/receptionist/probe.py", BILLING_USAGE)],
+        (),
+    ),
+    "channels imports billing.usage": (
+        [("aibos_api", "modules/channels/probe.py", BILLING_USAGE)],
+        (),
+    ),
+    # The others are not given billing at all: the table's cell has no `billing`.
+    "brain imports billing.usage": (
+        [("aibos_api", "modules/brain/probe.py", BILLING_USAGE)],
+        ("module-brain",),
+    ),
+    "billing imports tools": (  # billing imports only identity and audit
+        [("aibos_api", "modules/billing/probe.py", "import aibos_api.modules.tools\n")],
+        ("module-billing",),
+    ),
     "app imports a router": (  # the one importer that may
         [("aibos_api", "app.py", "import aibos_api.modules.sources.router\n")],
         (),
@@ -1116,7 +1207,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (25, 0), result.output
+    assert (result.kept, result.broken) == (26, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -1187,7 +1278,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (25, 0), result.output
+    assert (result.kept, result.broken) == (26, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

@@ -5822,6 +5822,13 @@
               }
             ],
             "title": "Trial Ends At"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLine"
+            },
+            "title": "Usage",
+            "type": "array"
           }
         },
         "required": [
@@ -5832,7 +5839,8 @@
           "catalog_version",
           "trial_ends_at",
           "period",
-          "items"
+          "items",
+          "usage"
         ],
         "title": "SubscriptionView",
         "type": "object"
@@ -5966,6 +5974,43 @@
           "duplicate"
         ],
         "title": "UploadedSource",
+        "type": "object"
+      },
+      "UsageLine": {
+        "additionalProperties": false,
+        "description": "One catalog metric in the current period: units used (the ledger) and units\nincluded (the items' allowances, prorated), null when the items cannot be rated.",
+        "properties": {
+          "included": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric",
+          "unit",
+          "used",
+          "included"
+        ],
+        "title": "UsageLine",
         "type": "object"
       },
       "WaitingCount": {

@@ -65,7 +65,7 @@ class PlatformSpendReader(Protocol):
 
 class DatabasePlatformSpend:
     """The reader on the API's own login: a short session, no role switch, the one
-    definer function (`20261216120002_platform_llm_spend.sql`). It owns the engine it is
+    definer function (`20261216140000_platform_llm_spend.sql`). It owns the engine it is
     given and opens a connection only when it reads. Each business adds at most
     `per_business_ceiling_usd` to the sum (review S1); the read ends at
     `deadline_seconds` (one indexed range sum: well inside a turn's own deadline), pool

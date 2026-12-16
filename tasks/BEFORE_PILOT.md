@@ -504,6 +504,18 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `transition` locks the row (`for update`), but neither was run against two real connections. Add a two-session test
   when a second caller exists. Also left as is: the job's `updated_at` column grant (a job could write any time there).
 
+- **T453** `billing` · *B5 (the period close) and T322 (Meta's billable flag)*
+
+  The ledger counts a part when it is recorded `sent`. A part that ended `unknown` (it may have reached the customer) is
+  never counted, even if Meta's status later says `delivered`: `store.apply_status` does not write usage. Decide with T322
+  whether a later `delivered` on an `unknown` part is billable. The job principal has no SELECT on `usage_events` (the
+  writer counts rows); B5's close job needs its own grant. A usage write that fails in a customer's turn fails that
+  transaction, so the turn ends as `internal_error` (an apology), by design: watch it in the pilot. For a booking the
+  calendar made and a part the provider accepted the write is in a savepoint: a fault is only logged ("a usage row was
+  not recorded"), so B5's close should compare the ledger with the bookings and sent parts and report a miss. Cap usage
+  inflation before overage is charged (B4/B5): rotating numbers get past the per-contact limits (T320), and each turn
+  and part is a billable unit, so a per-business cap or an abuse exclusion is needed.
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T233** `tests` · *when someone is in the setup agent's code anyway*

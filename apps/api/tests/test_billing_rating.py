@@ -15,6 +15,7 @@ from aibos_api.modules.billing.rating import (
     PinnedItem,
     RatingError,
     StatementDraft,
+    included_units,
     rate,
 )
 
@@ -194,6 +195,30 @@ def test_a_switch_of_plan_gives_each_plans_share_of_its_allowance() -> None:
     assert run(items, {TURN: 661}).net.minor == 30223
     draft = run(items, {TURN: 662})  # one over, sold by PRO (held longer)
     assert amounts(draft)[-1] == ("overage", 2500)
+
+
+def test_included_units_are_the_allowance_rate_uses_and_nothing_else() -> None:
+    """T453: the billing screen shows this allowance; `rate` charges overage past it, so
+    one more unit than `included_units` says is the first overage block."""
+    items = [item(), item(MORE_TURNS, active_from=date(2027, 1, 31))]  # + 6 of 31 days
+    included = included_units(CATALOG, JAN, items)
+    assert included == {TURN: 306, PARTS: 1000}
+    assert run(items, {TURN: included[TURN]}).net.minor == 19900 + 97
+    assert run(items, {TURN: included[TURN] + 1}).net.minor == 19900 + 97 + 2900
+    # A metric no active item includes is absent, not zero; an addon adds to the plan's.
+    assert "booking.confirmed" not in included
+    assert (
+        included_units(CATALOG, JAN, [item(), item(BOOKING)])["booking.confirmed"]
+        == 200
+    )
+    assert included_units(CATALOG, JAN, [item(quantity=2)]) == {TURN: 600, PARTS: 2000}
+
+
+def test_included_units_refuse_what_rate_refuses() -> None:
+    with pytest.raises(RatingError):
+        included_units(CATALOG, JAN, [])
+    with pytest.raises(RatingError):
+        included_units(CATALOG, JAN, [item("plan.nope.monthly.ils.v1")])
 
 
 def test_use_past_an_allowance_nobody_sells_overage_for_is_a_limit() -> None:
