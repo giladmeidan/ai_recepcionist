@@ -103,8 +103,8 @@ web_pid=$!
 # T458: `BILLING_ENFORCEMENT=shadow make start` makes the worker record, after each reply, what the plan would have
 # limited (`make billing-shadow` prints it). Off by default; `enforce` is refused by the worker's settings.
 # shellcheck disable=SC2086
-env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 \
-  BILLING_ENFORCEMENT="${BILLING_ENFORCEMENT:-off}" $WHATSAPP_ENV \
+env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 $WHATSAPP_ENV \
+  BILLING_ENFORCEMENT="${BILLING_ENFORCEMENT:-off}" \
   uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 
