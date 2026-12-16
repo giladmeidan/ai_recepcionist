@@ -20,6 +20,7 @@ THROWAWAY ONLY: `t315_*` (the fixtures of `test_channel_tables.py`)."""
 import asyncio
 import dataclasses
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -37,12 +38,14 @@ from aibos_api.modules.llm import (
     PlatformCapReached,
     PlatformSpendGate,
     ScriptedLLM,
+    SpendCheckFailed,
     persisting_sinks,
     scripted_reply,
 )
 from aibos_api.modules.llm.budget import request_reservation_usd
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.simulation import ScenarioPayload, run_scenario
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration import test_extraction as docs
@@ -70,7 +73,7 @@ from tests.integration.test_receptionist_turn import answer as chat_answer
 from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_simulation_runs import Salon as SimulationSalon
 from tests.integration.test_whatsapp_turn import Chat, booking, read_back_and_yes, said
-from tests.support.throwaway_db import JobPrincipal
+from tests.support.throwaway_db import JobPrincipal, run_psql
 
 __all__ = ["built", "http", "sessions", "throwaway"]
 
@@ -375,6 +378,137 @@ async def test_the_platform_cap_refuses_every_path_and_lifts_when_the_rows_leave
     ran = await door(env, gate_over(env.engine, "1.20", window=3600))
     assert ran.reached and ran.code is None, (path, ran)
     assert errors(caplog) == []
+
+
+# --- criterion 8: a sum that cannot be read, on every path ---------------------------
+
+
+class Unreadable:
+    """A platform sum that cannot be read: the database is down."""
+
+    async def spent(self, window_seconds: int) -> Decimal:
+        raise ConnectionError("db down: postgresql://user:secret@host/db")
+
+
+FAILS_CLOSED: dict[str, str] = {
+    # path: the code it ends with when the platform's sum cannot be read: the path's
+    # generic model failure (retryable for a source), never a success and never the
+    # "limit reached" words (nothing says the cap was reached)
+    "whatsapp": "model_error",
+    "playground": "model_error",
+    "preferences": "model_error",
+    "setup_v1": "model_error",
+    "setup_v2": "model_error",
+    "document": "model_failed",
+    "website": "model_failed",
+    "simulation": "not_passed",
+}
+
+
+@pytest.mark.parametrize("path", list(PATHS))
+async def test_a_platform_sum_that_cannot_be_read_ends_every_path_closed(
+    env: Env, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    door, _ = PATHS[path]
+    gate = PlatformSpendGate(Unreadable(), cap_usd=Decimal(5), window_seconds=WINDOW)
+    caplog.set_level(logging.ERROR, logger="aibos_api.modules.llm")
+    result = await asyncio.wait_for(door(env, gate), timeout=60)  # never a hang
+    assert not result.reached and result.code == FAILS_CLOSED[path], (path, result)
+    assert gate.in_flight == 0
+    rows = env.target.sql(
+        "select outcome, cost_usd::text from public.llm_calls where business_id = "
+        f"'{result.business}' and outcome <> 'ok'"
+    )
+    assert rows and {r.split("|")[0] for r in rows} == {"spend_check_failed"}, rows
+    assert "secret" not in caplog.text
+
+
+def real_gate(
+    engine: AsyncEngine, *, deadline: float = 3.0, cap: str = "5.00"
+) -> PlatformSpendGate:
+    return PlatformSpendGate(
+        DatabasePlatformSpend(
+            engine, per_business_ceiling_usd=Decimal(5), deadline_seconds=deadline
+        ),
+        cap_usd=Decimal(cap),
+        window_seconds=WINDOW,
+    )
+
+
+async def refused_before_the_provider(gate: PlatformSpendGate) -> None:
+    model = ScriptedLLM([scripted_reply()], platform=gate)
+    with pytest.raises(SpendCheckFailed):
+        await model.complete(
+            LLMRequest(
+                max_tokens=100,
+                messages=(Message(role="user", content="שלום"),),
+                purpose="test",
+                prompt_version="v",
+            )
+        )
+    assert model.requests == [] and gate.in_flight == 0
+
+
+async def test_the_real_reader_on_a_database_that_cannot_be_reached_fails_closed(
+    env: Env,
+) -> None:
+    dead = env.target.settings.model_copy(
+        update={"database_url": SecretStr("postgresql://u:p@127.0.0.1:1/x")}
+    )
+    engine = create_engine(dead)
+    try:
+        await asyncio.wait_for(refused_before_the_provider(real_gate(engine)), 30)
+    finally:
+        await engine.dispose()
+
+
+async def test_the_real_reader_when_the_definer_is_gone_fails_closed(env: Env) -> None:
+    signature = "private.platform_llm_spend(int, numeric)"
+    env.target.sql(f"alter function {signature} rename to platform_llm_spend_away")
+    try:
+        await refused_before_the_provider(real_gate(env.engine))
+    finally:
+        env.target.sql(
+            "alter function private.platform_llm_spend_away(int, numeric) "
+            "rename to platform_llm_spend"
+        )
+    gate = real_gate(env.engine)  # back: the same reader reads again
+    assert await gate.reached() is False
+
+
+async def test_a_read_that_never_answers_ends_at_the_deadline_setting_not_never(
+    env: Env,
+) -> None:
+    """The table is locked, so the definer's sum waits. With the read deadline removed
+    this hangs (the outer 20 s fails it); with it, the call is refused at the deadline
+    given in the setting."""
+    locked = asyncio.create_task(
+        asyncio.to_thread(
+            run_psql,
+            env.target.database,
+            "begin; lock table public.llm_calls in access exclusive mode; "
+            "select pg_sleep(8); commit;",
+        )
+    )
+    try:
+        for _ in range(100):  # until the lock is held
+            held = env.target.sql(
+                "select count(*) from pg_locks l join pg_class c on c.oid = l.relation "
+                "where c.relname = 'llm_calls' and l.mode = 'AccessExclusiveLock' "
+                "and l.granted"
+            )
+            if held == ["1"]:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise AssertionError("the lock was never taken")
+        started = time.perf_counter()
+        await asyncio.wait_for(
+            refused_before_the_provider(real_gate(env.engine, deadline=0.5)), 20
+        )
+        assert time.perf_counter() - started < 6
+    finally:
+        await locked
 
 
 # --- criterion 4: no budget lives in a process ---------------------------------------

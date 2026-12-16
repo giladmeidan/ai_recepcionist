@@ -145,11 +145,11 @@ NO_SITE = {
 
 def with_cap(kw: dict[str, Any]) -> dict[str, Any]:
     """A test's `daily_cap_usd=` as the turn's cap (`SpendCap`) over the default window:
-    the turn takes the settings' cap and window, never a default of its own (T323)."""
-    if "daily_cap_usd" not in kw:
-        return kw
+    the turn takes the settings' cap and window, never a default of its own (T323); a
+    test that gives none runs with no cap, said out loud."""
     made = dict(kw)
-    made["cap"] = SpendCap(made.pop("daily_cap_usd"), 86400)
+    cost = made.pop("daily_cap_usd", None)
+    made["cap"] = made.get("cap", None if cost is None else SpendCap(cost, 86400))
     return made
 
 
