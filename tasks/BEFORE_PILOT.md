@@ -549,7 +549,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   rule (overage above base and proration) is an invented threshold: set it with the owner, and give the operator a screen
   to release (today `make billing-collect ARGS=--release`). A card is saved only by a local script until the provider's
   hosted page has a public return address. No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
-  matters more now that a statement is charged.
+  matters more now that a statement is charged. Whoever adds a cancel path must first settle or flag the open charges (a
+  `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a
+  statement still owed.
 
 ## Polish and tooling, when someone is in the area anyway
 
