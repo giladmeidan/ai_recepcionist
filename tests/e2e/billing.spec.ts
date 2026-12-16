@@ -64,6 +64,7 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(page.locator('[data-preview="shown"]')).toBeVisible();
   await expect(page.locator("[data-not-a-bill]")).not.toBeEmpty();
   await expect(page.locator("[data-statements-empty]")).toContainText(b("money.statements.empty"));
+  await expect(page.locator("[data-card-none]")).toContainText(b("money.card.none"));
   await shot(page, "billing-trial-he-1280");
 
   // A tax number of the wrong length: refused at its field, and everything that was typed is still there.
