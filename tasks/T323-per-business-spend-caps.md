@@ -318,6 +318,14 @@ Unverified: 12 for five of six paths. No code fixed. The `.env` of the worktree 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #158, merged 2026-12-16. Gate G1 is met: no AI budget lives in a process; every call checks the
+  platform's rolling spend from `llm_calls` (one definer, each business at most a ceiling of it), failing closed; the
+  playground, sources and preferences got per-business caps; WhatsApp tells the cap line once per chat per roll; every
+  cap and window a bounded setting; production refuses to start without the platform cap. ADR-039, migration
+  `20261216140000_platform_llm_spend.sql` (renumbered twice for billing's #156 and #157).
+- Criteria 1–11 verified; 12 live on the playground only (0.0008 USD); the other paths' live check waits for the owner
+  after the merge (the migration reaches the local database then). Review: 0 blockers; M1 ruled (only a turn's first
+  call meets the platform cap) and fixed with the other majors. CI caught 3 worker tests that leaned on a local `.env`.
+- Added to `BEFORE_PILOT.md`: T323 `ai` `security`; T051 blocking before public sign-up; `llm_calls` inserts under
+  the Data API line; T080 marked done.
+- Docs, rules or skills changed: ADR-039; overview, gotchas and five runbooks no longer say "per process".
