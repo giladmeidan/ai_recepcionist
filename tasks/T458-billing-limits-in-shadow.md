@@ -139,6 +139,46 @@ removed, UTC day instead of local day in the script.
 
 ## Review — one round
 
+### QA (qa-reviewer; read the tests and code, ran the new unit tests: 47 selected pass; the stack was not run)
+
+Counts: 0 blocker, 2 major, 5 minor. `changes needed` (the two majors).
+
+**Sound, checked.** AC1 (`test_settings`: unset/off/shadow, `enforce`/`on`/`SHADOW`/`Shadow`/empty refused, variable named). AC2 (spy on `would_limit`, with a booking turn;
+the always-on mutation goes red). AC3 reasons and their order (suspended beats feature and allowance; feature beats allowance; ended item; 2 of 2 allowed, 3 limited; the
+three statuses; overage and trial billed not limited; `counted`). AC4 (half-period item, 103 left 98, against `preview`). AC5 is a real comparison, not a vacuous one: a
+second business, `off`, same script, `stored()` covers events, outbound ids, bodies, usage rows, model calls and the other audit rows, and the events list is pinned.
+AC6 (feature_not_included once, repeat adds none, 3rd booking of 2 with used 3 / included 2, no_subscription). AC7 each skip has a `control()` turn proving the check
+runs at all. AC8 four faults (real `RatingError` from a swapped price row, real `1/0` in the session, refused payload, hang with a 0.05 s bound: no sleep), exactly
+two warnings with keys `{error, business_id}`; cancellation is not swallowed. AC11 (cross-business read and an RLS-refused write, 42501). AC12 DST edges
+(25th 23:59:59+02 out, 26th 00:00+02 in, 26th 23:59+03 in, 27th 00:00+03 next day), refusals (`--days`, non-local, nothing read), no phone printed. AC13 planted cases.
+The production path goes through the real `handle_whatsapp_turn` and `configure(settings)`. No sleeps; usage rows are frozen at the test clock by a trigger. All new
+files are inside the collected trees (`tests/integration`, `tests/tenant-isolation` "rest" leg, `apps/*/tests`).
+
+**major** `tests/integration/test_billing_shadow.py:82` (`subscribe` sets `trial_ends_at = null`; every integration subscription is `active` or `suspended`): the
+trial path of the REAL read is never run. `read_facts`'s `in_trial` (`period.number == 0 and now < trial_ends_at`), the choice of `trial_usage` over `usage`, and
+`left`'s trial threshold are covered only by hand-built `Facts` in the unit file. The demo salon is a `trialing` subscription (AC14). Mutate `now <` to `now >`, or
+drop `period.number == 0`, and everything stays green. Missing: a `trialing` subscription with `trial_ends_at` after the clock, on the real turn: no turn row; a booking
+on a trial without the add-on gives `feature_not_included`; trial-window use is what `used` reports; and an `allowance_left` in the trial against `preview`.
+
+**major** `tests/integration/test_billing_shadow.py:297`: only one booking per turn is tried. The check runs after both bookings are in the ledger and calls
+`would_limit(counted=True)` for each, so with an allowance of 2, one earlier booking and two made in the same turn (a mother booking for herself and her daughter), BOTH
+get `allowance_used, used 3, included 2`, though only the second went over. Neither the current behaviour nor the intended one (one row, for the booking past the
+allowance) is pinned. Missing: two `booked` non-repeat actions in one turn against an allowance of 2 with one prior booking; assert the rows and their targets.
+
+**minor** `test_billing_shadow.py` (booking paths): no test that an action whose result is not `booked` (slot taken, refused) writes nothing. Drop `action.result != "booked"`
+in `_shadow_check` on a plan without the add-on and nothing fails; the signal gains a row per refused booking.
+**minor** `test_billing_shadow.py:615` and the unit file: the build log says a seeded-random test pins `left`'s trial threshold to `rate`; there is none (only 100 vs 101 by
+hand, one item). `_trial_threshold`'s skips (item starting at or after the trial's end, `active_to` before the period, `quantity` 2, two items summing) are unpinned.
+The unit "property" is also only `BOOKING`, no trial, no `active_to`, quantity 1; it is close to a restatement of `decide`, which calls `rate` itself.
+**minor** `test_billing_shadow.py:493`: nothing pins "after the reply is delivered" (assert `chat.port.sent` already holds the reply when the check runs, or that a hang does not
+delay it) and nothing exercises `set local statement_timeout` (delete it and all stays green; the hang test overrides the 2 s bound and replaces `read_facts`).
+**minor** local day for `today` (`read_facts`, `_active_today`): no case where the UTC date and the Jerusalem date differ (clock 22:30 UTC the 24th, add-on `active_from` the
+25th). `now.date()` instead of the zone's date stays green. The script has the same gap: its clock is 09:00 UTC, so `clock().date()` for `clock().astimezone(zone).date()` passes,
+and the exclusive end (an event at 00:00 local of the day after `today`) is not in the edge data.
+**minor** `test_billing_shadow.py:230`/`stored()`: the off-vs-shadow comparison is run for a turn only; a booking turn that writes a row (the second side transaction) is not
+compared with `off` (events, parts, usage). And nothing asserts `stored(...)["usage"]` is non-empty, so that part could be comparing two empty lists. A `canceled`
+subscription (the `decide` branch and `read_live`'s filter) has no case either.
+
 ---
 
 ## Verification — written by `verifier`
