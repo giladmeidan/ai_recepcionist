@@ -29,7 +29,7 @@ details is a failed attempt; refunds are out.
    UPDATE reaches `pending` and `unknown` rows only). "Paid" is a `succeeded` row, from the provider's `SUCCEEDED` alone.
 3. **An answer that is not an answer is looked up.** `UNKNOWN`, an exception from the port, `IdempotencyConflict`, a row
    left `pending` by a crash: the row becomes `unknown` and `find_charge` is called under the SAME key at 1 minute, then
-   5 minutes, 30 minutes, 2 hours, 6 hours after the previous look, then daily. The sixth inconclusive look (32 h 36 m after the call) writes
+   5 minutes, 30 minutes, 2 hours, 6 hours after the previous look, then daily: the looks fall 1 m, 6 m, 36 m, 2 h 36 m, 8 h 36 m and 32 h 36 m after the call. The sixth inconclusive look (32 h 36 m after the call, the first past a day) writes
    one `billing_charge.unresolved` event for a person. A new key is never used for a statement with an open row.
 4. **The collection is one job per business.** `billing.collect`, queued by the worker's tick (the close's loop, the same
    stop event) from `private.billing_collect_due(max)`: business ids only, 1 to 1000 else 22023, `search_path = ''`,

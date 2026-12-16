@@ -93,20 +93,28 @@ def test_a_late_tick_never_sets_the_next_try_less_than_a_day_away() -> None:
     assert retry_at_after(2, T0, late) == late + day(1)
 
 
-def test_the_lookup_waits_are_1_5_30_minutes_2_6_hours_then_daily() -> None:
+def test_the_looks_fall_1_6_36_minutes_2h36_8h36_and_32h36_after_the_call() -> None:
+    """The times the code really sets: the first look is `_LOOKUP_FIRST` after the
+    call, and after look k the row waits the delay of look k + 1."""
     assert [lookup_delay(k) for k in range(1, 9)] == [
         *LOOKUP_DELAYS,
         day(1),
         day(1),
     ]
-    waited = sum(
-        (lookup_delay(k) for k in range(1, UNRESOLVED_AFTER_LOOKUPS + 1)), timedelta()
-    )
-    assert waited == timedelta(hours=32, minutes=36)
-    assert waited >= timedelta(hours=24)  # the sixth look is the first at a day
-    assert sum(
-        (lookup_delay(k) for k in range(1, UNRESOLVED_AFTER_LOOKUPS)), timedelta()
-    ) < day(1)
+    at = timedelta(minutes=1)  # set when the row becomes `unknown`
+    falls = [at]
+    for looks in range(1, UNRESOLVED_AFTER_LOOKUPS):
+        at += lookup_delay(looks + 1)  # what `_look` writes after look `looks`
+        falls.append(at)
+    assert falls == [
+        timedelta(minutes=1),
+        timedelta(minutes=6),
+        timedelta(minutes=36),
+        timedelta(hours=2, minutes=36),
+        timedelta(hours=8, minutes=36),
+        timedelta(hours=32, minutes=36),
+    ]
+    assert falls[UNRESOLVED_AFTER_LOOKUPS - 2] < day(1) <= falls[-1]  # none before a day
 
 
 # --- the hold --------------------------------------------------------------------

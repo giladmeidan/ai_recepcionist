@@ -18,7 +18,8 @@ THE CHARGE RULES (ADR-030, ADR-031, written once here):
 2. A result that is not an answer (`UNKNOWN`, an exception from the port, a key the
    provider says it holds for another amount) is never a failure and never a second
    charge. The row becomes `unknown` and is looked up under the SAME key: 1 minute, 5
-   minutes, 30 minutes, 2 hours, 6 hours after the previous look, then daily. The sixth
+   minutes, 30 minutes, 2 hours, 6 hours after the previous look, then daily: the looks
+   fall 1 m, 6 m, 36 m, 2 h 36 m, 8 h 36 m and 32 h 36 m after the call. The sixth
    look that still has no answer (32 h 36 m after the call) writes one
    `billing_charge.unresolved` event for a person; the lookups go on daily. A row left
    `pending` (the worker died between the commit and the call) is looked up the same
@@ -145,8 +146,9 @@ LOOKUP_DELAYS: Final = (
     timedelta(hours=6),
     timedelta(days=1),
 )
-# The look at which the result has been unknown for at least a day: 1 m + 5 m + 30 m +
-# 2 h + 6 h + 24 h = 32 h 36 m after the call.
+# The look at which the result has been unknown for more than a day: the first look is
+# 1 m after the call and each next one waits the next delay, so the sixth is at 1 m + 5 m
+# + 30 m + 2 h + 6 h + 24 h = 32 h 36 m (the fifth, at 8 h 36 m, is still inside a day).
 UNRESOLVED_AFTER_LOOKUPS: Final = 6
 
 # Reasons a provider gives for a decline.
@@ -812,7 +814,7 @@ async def _look(
             ),
             {
                 "n": looks,
-                "at": now + lookup_delay(looks),
+                "at": now + lookup_delay(looks + 1),  # the wait before the NEXT look
                 "b": business_id,
                 "id": charge.id,
             },
