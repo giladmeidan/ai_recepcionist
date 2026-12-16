@@ -252,16 +252,14 @@ async def run_whatsapp_turn(
             await _ask(deps, claim)
         else:
             report.closed_turns += 1
-        window_skips = report.skipped
+        skipped_before = report.skipped
         if not claim.silent:
             _add(report.sent, await deliver_turn(deps, claim.destination, report))
-        if (
-            claim.begun is not None
-            and deps.billing_enforcement == "shadow"
-            and report.skipped
-            == window_skips  # a reply the window kept back is no turn
-        ):
-            await _shadow(deps, claim.destination)
+        # A reply the window kept back was never sent: it is no turn the customer had.
+        kept_back = report.skipped > skipped_before
+        if claim.begun is not None and deps.billing_enforcement == "shadow":
+            if not kept_back:
+                await _shadow(deps, claim.destination)
     # Rounds used up: whatever is left is the next job's, so others get the worker.
     report.deferred_seconds = 0.0
     await deps.defer(0.0)
