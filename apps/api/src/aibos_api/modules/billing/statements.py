@@ -100,6 +100,7 @@ __all__ = [
     "StatementLine",
     "StatementRow",
     "close_period",
+    "close_period_now",
     "due_businesses",
     "list_statements",
     "preview",
@@ -484,6 +485,18 @@ async def close_period(
         missing_parts,
         reconciled,
     )
+
+
+async def close_period_now(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    sources: SourcesReader | None = None,
+) -> CloseResult:
+    """`close_period` at the database's clock (the job handler's call: the instant is
+    read in the close's own transaction, never from the worker machine)."""
+    now: datetime = (await session.execute(text("select now()"))).scalar_one()
+    return await close_period(session, business_id, now, sources=sources)
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,6 +14,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
+from aibos_api.core.db import create_session_factory
 from aibos_api.modules.billing import statements as statements_module
 from aibos_api.modules.billing.adjustments import (
     AdjustmentRefused,
@@ -27,10 +28,12 @@ from aibos_api.modules.billing.statements import (
     CloseResult,
     PeriodSources,
     close_period,
+    close_period_now,
     list_statements,
     preview,
 )
 from aibos_api.modules.billing.subscriptions import Status, transition
+from aibos_workers import worker
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_billing_subscription import Billing, billing, engine
@@ -567,3 +570,41 @@ async def test_the_due_businesses_are_found_by_the_lookup_then_not(
     )
     assert str(billing.business) in ids()
     # `due_businesses` is the same call from the API's connection
+
+
+class WaitingQueue:
+    """The queue's `enqueue_once` as the real one answers it: None while a job holding
+    the lock waits. (The real adapter's lock is `test_job_queue`'s.)"""
+
+    def __init__(self) -> None:
+        self.waiting: set[tuple[UUID, str]] = set()
+        self.queued: list[UUID] = []
+
+    async def enqueue_once(
+        self, session: AsyncSession, job: Any, *, business_id: UUID, **kwargs: Any
+    ) -> int | None:
+        key = (business_id, kwargs["queueing_lock"])
+        if key in self.waiting:
+            return None
+        self.waiting.add(key)
+        self.queued.append(business_id)
+        return len(self.queued)
+
+
+async def test_a_tick_queues_one_close_for_a_due_business_and_none_when_it_waits(
+    billing: Billing, engine: Any
+) -> None:
+    await started(billing)
+    queue = WaitingQueue()
+    factory = create_session_factory(engine)
+    first = await worker.billing_tick(factory, queue, billing.scope)  # type: ignore[arg-type]
+    again = await worker.billing_tick(factory, queue, billing.scope)  # type: ignore[arg-type]
+    assert first.queued == 1 and first.failed == 0 and again.queued == 0
+    assert queue.queued.count(billing.business) == 1
+    # the job runs (the handler's own call), the business is no longer due
+    async with billing.scope(billing.business) as session:
+        outcome = await close_period_now(session, billing.business)
+    assert outcome.outcome == "not_ended"  # the database's clock is before 2027
+    assert str(billing.business) not in billing.target.sql(
+        "select business_id from private.billing_due_businesses(1000)"
+    )

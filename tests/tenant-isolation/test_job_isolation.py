@@ -465,9 +465,9 @@ def simulation_applied(target: Target) -> bool:
 def statements_applied(target: Target) -> bool:
     """T455's tables and grants are on this database (not yet on `real` before the merge
     window)."""
-    return target.sql("select to_regclass('public.billing_statements') is not null") == [
-        "t"
-    ]
+    return target.sql(
+        "select to_regclass('public.billing_statements') is not null"
+    ) == ["t"]
 
 
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
@@ -1866,9 +1866,12 @@ def test_the_job_roles_statement_writes_stay_inside_its_business(
         assert job(NEW_LINE, business=a) == ([], None)
         assert job(NEW_LINE, business=b) == ([], "42501")
         # The key of a period: the seeded one again is refused (a second run of a close).
-        assert job(NEW_STATEMENT.replace("1, '2027-02-01'", "0, '2027-02-01'"), business=a)[
-            1
-        ] == "23505"
+        assert (
+            job(
+                NEW_STATEMENT.replace("1, '2027-02-01'", "0, '2027-02-01'"), business=a
+            )[1]
+            == "23505"
+        )
         # An id and a timestamp are not the job's to name.
         for insert in (NEW_ADJUSTMENT, NEW_STATEMENT):
             for extra, value in (("id", "gen_random_uuid()"), ("created_at", "now()")):
@@ -1894,9 +1897,10 @@ def test_the_job_roles_statement_writes_stay_inside_its_business(
             [],
             "23514",
         )
-        assert job(NEW_STATEMENT.replace("0, 0, 0, 1800", "0, 5, 0, 1800"), business=a)[
-            1
-        ] == "23514"
+        assert (
+            job(NEW_STATEMENT.replace("0, 0, 0, 1800", "0, 5, 0, 1800"), business=a)[1]
+            == "23514"
+        )
         assert job(NEW_LINE.replace("'base'", "'adjustment'"), business=a) == (
             [],
             "23514",

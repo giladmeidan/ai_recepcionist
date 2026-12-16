@@ -32,11 +32,12 @@ job `doing` (docs/runbooks/job-queue.md section 4).
 import argparse
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from aibos_api.core import db
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
 from aibos_api.core.jobs.port import Binding, BusinessScope, JobDefinition, JobError
@@ -51,9 +52,18 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
 from pydantic import ValidationError
 
+from aibos_workers.billing import (
+    BILLING_CLOSE,
+    BILLING_CLOSE_LOCK,
+    ClosePayload,
+    TickResult,
+    enqueue_due,
+    handle_billing_close,
+)
 from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.simulation import (
@@ -90,6 +100,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(READ_WEBSITE, handle_read_website),
     Binding(WHATSAPP_TURN, handle_whatsapp_turn),
     Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
+    Binding(BILLING_CLOSE, handle_billing_close),
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -149,6 +160,45 @@ async def sweep_forever(queue: ProcrastinateJobQueue, interval: float) -> None:
         await sweep_stalled(queue)
 
 
+async def billing_tick(
+    session_factory: db.SessionFactory,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+) -> TickResult:
+    """One tick of the billing close (T455, ADR-039). The lookup runs on the worker's
+    login, in a transaction of its own, and returns business ids only; each close is
+    then queued in that business's own job-principal transaction (`scope`), once while
+    one waits (the queueing lock)."""
+
+    async def due() -> Sequence[UUID]:
+        async with db.session_scope(session_factory) as session:
+            return await due_businesses(session)
+
+    async def enqueue_one(business_id: UUID) -> bool:
+        async with scope(business_id) as session:
+            job = await queue.enqueue_once(
+                session,
+                BILLING_CLOSE,
+                business_id=business_id,
+                payload=ClosePayload(),
+                queueing_lock=BILLING_CLOSE_LOCK,
+            )
+        return job is not None
+
+    return await enqueue_due(due, enqueue_one)
+
+
+async def tick_forever(tick: Callable[[], Awaitable[object]], interval: float) -> None:
+    """`tick` now and then every `interval` seconds, until cancelled. A tick that raises
+    (`billing_tick` does not) is one log line, never the end of the loop."""
+    while True:
+        try:
+            await tick()
+        except Exception as error:  # noqa: BLE001 - only the class goes in the log
+            logger.warning(f"the billing tick failed ({type(error).__name__})")
+        await asyncio.sleep(interval)
+
+
 async def run(
     queue: ProcrastinateJobQueue,
     *,
@@ -201,6 +251,7 @@ def run_process(
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     handlers: Sequence[Binding[Any]] = HANDLERS,
     sweep_interval: float = STALLED_SWEEP_SECONDS,
+    billing_interval: float | None = None,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
@@ -245,6 +296,7 @@ def run_process(
                 shutdown_timeout=shutdown_timeout,
                 handlers=handlers,
                 sweep_interval=sweep_interval,
+                billing_interval=billing_interval,
             )
         )
     except KeyboardInterrupt:
@@ -285,6 +337,7 @@ async def _serve(
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]] = HANDLERS,
     sweep_interval: float = STALLED_SWEEP_SECONDS,
+    billing_interval: float | None = None,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close.
 
@@ -304,6 +357,7 @@ async def _serve(
             shutdown_timeout=shutdown_timeout,
             handlers=handlers,
             sweep_interval=sweep_interval,
+            billing_interval=billing_interval,
         )
     except Exception:
         task = asyncio.current_task()
@@ -322,6 +376,7 @@ async def _run(
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]],
     sweep_interval: float,
+    billing_interval: float | None = None,
 ) -> None:
     definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
@@ -330,8 +385,13 @@ async def _run(
     await queue.preflight()
     use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
     use_simulation_queue(queue)  # T306: a scenario queues the next one
+    # T455: the billing tick's lookup is the one call that runs on the login itself (no
+    # job role): its own engine, which refuses a login that can bypass RLS like the
+    # scope's, built here because only this file builds one.
+    lookup_engine = db.create_engine(settings)
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
+        biller: asyncio.Future[None] | None = None
         try:
             if options.enqueue_sample:
                 async with scope(DEV_SAMPLE_BUSINESS_ID) as session:
@@ -348,6 +408,16 @@ async def _run(
             await sweep_stalled(queue)
             if not options.drain:
                 sweeper = asyncio.ensure_future(sweep_forever(queue, sweep_interval))
+                if any(b.definition == BILLING_CLOSE for b in handlers):
+                    factory = db.create_session_factory(lookup_engine)
+                    biller = asyncio.ensure_future(
+                        tick_forever(
+                            lambda: billing_tick(factory, queue, scope),
+                            settings.billing_tick_seconds
+                            if billing_interval is None
+                            else billing_interval,
+                        )
+                    )
             started = {
                 "schema": schema,
                 "jobs": sorted(d.name for d in definitions),
@@ -369,7 +439,9 @@ async def _run(
             )
             logger.info("worker stopped")
         finally:
-            if sweeper is not None:
-                sweeper.cancel()
-                await asyncio.gather(sweeper, return_exceptions=True)
+            for task in (sweeper, biller):
+                if task is not None:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            await lookup_engine.dispose()
             await queue.close()

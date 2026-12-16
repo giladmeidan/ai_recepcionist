@@ -145,6 +145,10 @@ class Settings(BaseSettings):
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    # T455 (ADR-039): how often a serving worker asks which businesses have a billing
+    # period to close (seconds). The close itself is a job per business; this only finds
+    # them. Read by the worker; a draining worker never ticks.
+    billing_tick_seconds: float = Field(default=300, ge=1, le=86400)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
     # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`

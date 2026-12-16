@@ -508,6 +508,7 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
         wanted[DUE_SIG] = DEFINERS[DUE_SIG]
     return wanted
 
+
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
