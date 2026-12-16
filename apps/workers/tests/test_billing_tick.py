@@ -17,6 +17,7 @@ from aibos_api.core.jobs.procrastinate_adapter import StalledSweep
 from aibos_api.core.settings import Settings
 from aibos_workers import worker
 from aibos_workers.billing import BILLING_CLOSE, BILLING_CLOSE_LOCK, enqueue_due
+from pydantic import SecretStr
 
 pytestmark = pytest.mark.anyio
 
@@ -156,7 +157,10 @@ async def _ticks(
     monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
     monkeypatch.setattr(worker, "billing_tick", count)
     await worker._run(
-        Settings(),
+        Settings(
+            database_url=SecretStr("postgresql://u:p@127.0.0.1:1/none"),
+            supabase_url="http://127.0.0.1:54321",
+        ),
         worker.Options(drain=drain),
         schema="s",
         queue_role="q",
