@@ -140,3 +140,9 @@ Four reviews (code, security, QA, UX), no blocker. Findings only; "fixed in" is 
 ---
 
 ## Outcome — written by the orchestrator
+
+- Merged into `claude/beautiful-archimedes-r9cpcu` (draft PR #156) after one fix pass on four reviews (code, security,
+  QA, UX: no blocker). CI green on `3d403e2` (run 49813595785): all ten legs on the real Supabase stack, e2e included.
+- CI's first e2e run caught a server crash the unit tests could not: `billing-actions.ts` (a "use server" module)
+  exported the field list. Fixed by the orchestrator (`billing-fields.ts`) with a guard test over every "use server" file.
+- Before pilot: concurrent start and transition tests (`BEFORE_PILOT.md`). Owner: the draft Hebrew of `Billing.*`.
