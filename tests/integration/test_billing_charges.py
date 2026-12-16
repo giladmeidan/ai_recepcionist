@@ -693,3 +693,53 @@ async def test_the_card_and_the_payment_are_for_the_owner_and_administrator_only
         assert (await other.get("/statements")).status_code == want
     finally:
         await other.client.aclose()
+
+
+# --- two real sessions on one subscription (BEFORE_PILOT, T452) ------------------
+
+
+async def test_two_sessions_moving_one_subscription_at_once_move_it_once(
+    billing: Billing,
+) -> None:
+    """The collection is the first job that moves a subscription beside the close: two
+    real connections ask for the same move and the row lock lets exactly one through."""
+    from aibos_api.modules.billing.subscriptions import (
+        Status,
+        TransitionRefused,
+        read_live,
+        transition,
+    )
+
+    await ready(billing, card=False)
+    async with billing.scope(billing.business) as session:
+        live = await read_live(session, billing.business)
+    assert live is not None
+
+    async def move() -> str:
+        try:
+            async with billing.scope(billing.business) as session:
+                await transition(session, live[0], Status.PAST_DUE, "payment_failed")
+            return "moved"
+        except TransitionRefused:
+            return "refused"
+
+    assert sorted(await asyncio.gather(move(), move())) == ["moved", "refused"]
+    assert billing.status() == ["past_due"]
+    moves = [p for a, p in billing.audit() if a == "billing_subscription.moved"]
+    assert [m["to"] for m in moves].count("past_due") == 1
+
+
+async def test_two_trials_started_at_once_leave_one_live_subscription(
+    billing: Billing,
+) -> None:
+    from aibos_api.modules.billing.subscriptions import SubscriptionExists
+
+    async def start() -> str:
+        try:
+            await billing.start()
+            return "started"
+        except SubscriptionExists:
+            return "exists"
+
+    assert sorted(await asyncio.gather(start(), start())) == ["exists", "started"]
+    assert billing.status() == ["trialing"]
