@@ -31,6 +31,7 @@ import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine
 from aibos_api.core.jobs.business import business_scope
+from aibos_api.modules.channels.turn import cap_line_told
 from aibos_api.modules.llm import (
     DatabasePlatformSpend,
     LLMRequest,
@@ -590,6 +591,63 @@ async def test_at_the_platform_cap_a_chat_is_told_once_per_roll_then_nothing(
     chat.inbound("שוב")
     await chat.run(**run)
     assert chat.bodies() == [line, line]
+
+
+async def test_the_line_counts_as_told_by_one_rule_for_the_claim_and_the_send(
+    env: Env,
+) -> None:
+    """Review M2: `cap_line_told` is the one definition both the claim (a voice note,
+    the business's cap) and the send (a typed message) ask. An ending held back
+    (`notify: false`) or whose line failed to send does not count as told; one that was
+    sent does."""
+    platform_spend(env, 3, "1.20")
+    gate = gate_over(env.engine, "1.20")
+    chat = Chat(env.target, env.users, env.engine, env.job_role)
+    chat.inbound("שלום")
+    await chat.run(llm=backed(chat.model, gate), platform_reached=gate.reached)
+    assert chat.bodies() == [texts.CAP_REACHED["he"]]
+
+    async def told(turn: int | None = None) -> bool:
+        (conversation,) = chat.table(
+            f"select id from public.conversations where business_id = '{chat.business}'"
+        )
+        async with chat.deps().side() as session:
+            return await cap_line_told(
+                session, chat.business, uuid.UUID(conversation), 86400, turn
+            )
+
+    assert await told() is True  # sent, not held back
+    assert await told(turn=1) is False  # (turn 1 itself is not an earlier turn)
+    assert await told(turn=2) is True
+    ending = "payload ->> 'code' = 'budget_exhausted'"
+    chat.table(
+        "update public.conversation_events set payload = payload || "
+        f"'{{\"notify\": false}}' where {ending}"
+    )
+    assert await told() is False and await told(turn=2) is False  # held back
+    chat.table(
+        "update public.conversation_events set payload = payload || "
+        f"'{{\"notify\": true}}' where {ending}"
+    )
+    chat.table(
+        "update public.channel_messages set delivery_status = 'failed', "
+        "delivery_error_code = 'x' where direction = 'outbound'"
+    )
+    assert await told() is False and await told(turn=2) is False  # never reached her
+    chat.table(
+        "update public.channel_messages set delivery_status = 'unknown' "
+        "where direction = 'outbound'"
+    )
+    assert await told() is True and await told(turn=2) is True  # maybe reached her
+    # the same state seen by both consumers: a voice note and a typed message agree
+    chat.table(
+        "update public.channel_messages set delivery_status = 'failed', "
+        "delivery_error_code = 'x' where direction = 'outbound'"
+    )
+    sent = len(chat.bodies())
+    chat.inbound(None, kind="audio")
+    await chat.run(llm=backed(chat.model, gate), platform_reached=gate.reached)
+    assert len(chat.bodies()) == sent + 1  # her first line failed: she is told again
 
 
 async def test_a_voice_note_is_the_first_thing_told_the_line_at_the_platform_cap(

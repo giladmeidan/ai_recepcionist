@@ -359,12 +359,50 @@ _LAST_REPLIES = text(
     "group by m.conversation_id, m.turn, e.payload ->> 'text' "
     "order by max(m.received_at) desc limit :n"
 )
+# The ONE definition of "the cap line was already told in this chat in this roll"
+# (T323 review M2), used at the claim (the business's cap, a message with no text at the
+# platform's cap) and at the send (the platform's refusal): an earlier turn of the chat
+# (`:turn` null at the claim, where every ending is an earlier one) ended
+# `budget_exhausted` inside the roll with its line not held back (`notify` is not
+# false), unless its line was tried and every try failed (it never reached her; a line
+# never tried, or pending or unknown, counts as told).
 _CAP_TOLD = text(
     "select exists (select 1 from public.conversation_events e "
     "where e.business_id = :b and e.conversation_id = :c and e.kind = 'turn_failed' "
     "and e.payload ->> 'code' = 'budget_exhausted' "
-    "and e.created_at > now() - make_interval(secs => :day))"
+    "and coalesce(e.payload ->> 'notify', 'true') <> 'false' "
+    "and (cast(:turn as integer) is null or e.turn < :turn) "
+    "and e.created_at > now() - make_interval(secs => :day) "
+    "and not (exists (select 1 from public.channel_messages m "
+    "where m.business_id = e.business_id and m.conversation_id = e.conversation_id "
+    "and m.turn = e.turn and m.direction = 'outbound') "
+    "and not exists (select 1 from public.channel_messages m "
+    "where m.business_id = e.business_id and m.conversation_id = e.conversation_id "
+    "and m.turn = e.turn and m.direction = 'outbound' "
+    "and m.delivery_status <> 'failed')))"
 )
+
+
+async def cap_line_told(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    day_seconds: float,
+    turn: int | None = None,
+) -> bool:
+    return bool(
+        (
+            await session.execute(
+                _CAP_TOLD,
+                {
+                    "b": business_id,
+                    "c": conversation_id,
+                    "day": day_seconds,
+                    "turn": turn,
+                },
+            )
+        ).scalar_one()
+    )
 
 
 def window_open(now: datetime, sent_at: datetime) -> bool:
@@ -462,13 +500,8 @@ async def read_contact_counts(
     )
     told = False
     if spent >= limits.business_cap_usd:
-        told = bool(
-            (
-                await session.execute(
-                    _CAP_TOLD,
-                    {"b": business_id, "c": conversation_id, "day": limits.day_seconds},
-                )
-            ).scalar_one()
+        told = await cap_line_told(
+            session, business_id, conversation_id, limits.day_seconds
         )
     row = (
         await session.execute(
@@ -707,17 +740,8 @@ async def _claim(
         if not folded.text and await _platform_capped(deps):
             # The platform's cap is reached (T323): a voice note or a picture is told
             # the "not available" line once per chat per roll, like a typed message.
-            told = bool(
-                (
-                    await session.execute(
-                        _CAP_TOLD,
-                        {
-                            "b": business_id,
-                            "c": conversation,
-                            "day": deps.limits.day_seconds,
-                        },
-                    )
-                ).scalar_one()
+            told = await cap_line_told(
+                session, business_id, conversation, deps.limits.day_seconds
             )
             return await closed(
                 texts.NON_TEXT_MARKER,
@@ -847,7 +871,13 @@ async def deliver_turn(
                 report.skipped += 1
             return SendReport()
         language_texts = _chat_texts(rows)
-        cap_told = _cap_told_before(rows, destination.turn, deps.limits.day_seconds)
+        cap_told = await cap_line_told(
+            session,
+            destination.business_id,
+            destination.conversation_id,
+            deps.limits.day_seconds,
+            destination.turn,
+        )
     outgoing, refused = _outgoing(
         ending,
         destination.turn,
@@ -863,22 +893,6 @@ async def deliver_turn(
     if not outgoing:
         return SendReport()
     return await send_outgoing(deps.side, deps.messaging, destination, outgoing)
-
-
-def _cap_told_before(rows: list[EventRow], turn: int, day_seconds: float) -> bool:
-    """Whether an EARLIER turn of this chat, within the roll, ended `budget_exhausted`
-    with its line not held back (T323): the business's cap says so in its ending
-    (`notify`); the platform's refusal, which the model port makes inside the turn,
-    writes no `notify`, so the line is sent at most once per chat per roll by this
-    rule."""
-    return any(
-        r.kind == "turn_failed"
-        and r.turn < turn
-        and r.payload.get("code") == BUDGET_EXHAUSTED
-        and r.payload.get("notify", True)
-        and r.age_seconds < day_seconds
-        for r in rows
-    )
 
 
 def _outgoing(
