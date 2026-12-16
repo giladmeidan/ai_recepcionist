@@ -12,13 +12,14 @@ import os
 from datetime import datetime, timedelta
 from typing import Any
 
+import psycopg
 import pytest
 from aibos_api.core.credentials import (
     CredentialBinding,
     CredentialKeyring,
     CredentialUnreadable,
 )
-from aibos_api.core.db import create_session_factory
+from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.billing.charges import CollectResult, collect, release_statement
@@ -40,13 +41,17 @@ from aibos_api.modules.billing.payment_port import (
     PaymentError,
     TaxDocumentRequest,
 )
+from aibos_api.modules.billing.subscriptions import start_trial
 from aibos_workers import worker
 from aibos_workers.billing import BILLING_COLLECT, configure_payments
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_billing_close import (
     AFTER_0,
+    ANCHOR,
     PARTS,
+    PLAN,
     TRIAL_END,
     WaitingQueue,
     api,
@@ -59,7 +64,8 @@ from tests.integration.test_billing_close import (
     throwaway,
 )
 from tests.integration.test_billing_subscription import Api, Billing
-from tests.integration.test_businesses import Target
+from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.support.throwaway_db import JobPrincipal, login_connection
 
 __all__ = ["api", "billing", "built", "engine", "throwaway"]
 
@@ -587,7 +593,7 @@ def lookup(target: Target, limit: int = 1000) -> list[str]:
 async def test_the_lookup_gives_the_businesses_due_and_never_a_canceled_one(
     billing: Billing, throwaway: Target
 ) -> None:
-    pay = await ready(billing)
+    await ready(billing)
     where = f"where business_id = '{billing.business}'"
     for value, expected_in in (
         ("now() - interval '1 minute'", True),
@@ -603,8 +609,7 @@ async def test_the_lookup_gives_the_businesses_due_and_never_a_canceled_one(
         "set next_collect_at = now() - interval '1 minute' "
         f"{where}"
     )
-    assert lookup(throwaway, 1) in ([str(billing.business)], lookup(throwaway, 1))
-    for bad in (0, 1001):
+    for bad in ("0", "-1", "1001", "null"):
         assert throwaway.sqlstates(
             {"bad": f"select * from private.billing_collect_due({bad})"}
         ) == {"bad": "22023"}
@@ -614,6 +619,81 @@ async def test_the_lookup_gives_the_businesses_due_and_never_a_canceled_one(
         f"{where}"
     )
     assert str(billing.business) not in lookup(throwaway)
+
+
+async def test_the_lookup_gives_the_oldest_due_first_and_at_most_max(
+    billing: Billing, auth_users: AuthUsers, throwaway: Target
+) -> None:
+    """Three businesses: A due longest ago, B due since, C not due."""
+    second, third = (
+        seed(throwaway, Seed(auth_users[0].id, name)) for name in ("B", "C")
+    )
+    await started(billing)
+    for other in (second[0], third[0]):
+        async with billing.scope(other) as session:
+            await start_trial(session, other, [PLAN], ANCHOR)
+    for business, due in (
+        (billing.business, "now() - interval '200 years'"),
+        (second[0], "now() - interval '190 years'"),
+        (third[0], "now() + interval '1 day'"),
+    ):
+        throwaway.sql(
+            f"update public.billing_subscriptions set next_collect_at = {due} "
+            f"where business_id = '{business}'"
+        )
+    mine = {str(billing.business), str(second[0]), str(third[0])}
+    assert lookup(throwaway, 1) == [str(billing.business)]
+    assert lookup(throwaway, 2)[:2] == [str(billing.business), str(second[0])]
+    assert [b for b in lookup(throwaway) if b in mine] == [
+        str(billing.business),
+        str(second[0]),
+    ]
+
+
+async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
+    billing: Billing, throwaway: Target
+) -> None:
+    await ready(billing)
+    throwaway.sql(
+        "update public.billing_subscriptions "
+        "set next_collect_at = now() - interval '1 minute' "
+        f"where business_id = '{billing.business}'"
+    )
+    engine = create_engine(throwaway.settings)
+    try:
+        async with AsyncSession(engine) as session:
+            await session.execute(text("create type pg_temp.int4 as enum ('x')"))
+            await session.execute(text("create type pg_temp.uuid as enum ('x')"))
+            await session.execute(
+                text("create temp table billing_subscriptions (status int)")
+            )
+            rows = await session.execute(
+                text("select business_id from private.billing_collect_due(1000)")
+            )
+            assert billing.business in [row[0] for row in rows]
+    finally:
+        await engine.dispose()
+
+
+async def test_only_the_api_login_may_execute_the_collection_lookup(
+    billing: Billing, built: tuple[str, JobPrincipal]
+) -> None:
+    database, principal = built
+
+    def can_execute(role: str) -> bool:
+        with login_connection(database, principal) as connection:
+            try:
+                connection.execute(f"set local role {role}")
+                connection.execute("select * from private.billing_collect_due(1)")
+                return True
+            except psycopg.errors.InsufficientPrivilege:
+                return False
+            finally:
+                connection.rollback()
+
+    assert can_execute(principal.login)
+    assert not can_execute("authenticated")
+    assert not can_execute(principal.role)  # the job principal sees no other business
 
 
 async def test_a_tick_queues_one_collection_per_due_business_and_none_while_it_waits(

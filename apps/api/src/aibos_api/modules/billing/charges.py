@@ -883,24 +883,28 @@ async def _finish(
     *,
     side: Side,
     clock: Clock,
-    wait_for_key: bool = False,
+    key_missing: bool = False,
 ) -> None:
     """Under the subscription's row lock (the close takes the same one, so a statement
     it stores cannot be missed): read fresh, bring the status in line, write when the
-    business is next due."""
+    business is next due. With no credentials key an attempt cannot be made, so it
+    waits an hour (`_NO_KEY_WAIT`); a lookup needs no key and keeps its own time, and a
+    business with nothing owed is not due at all."""
     async with side() as session:
         now = await clock(session)
         locked = await lock_live(session, business_id)
         if locked is None:
             return
         snapshot = await _snapshot(session, locked[0])
-        if wait_for_key:
-            due: datetime | None = now + _NO_KEY_WAIT
-        else:
-            await _reconcile(session, snapshot, now)
-            due = _earliest(
-                [snapshot.assess(s, now).due_at(now) for s in snapshot.statements]
-            )
+        await _reconcile(session, snapshot, now)
+        waits: list[datetime | None] = []
+        for statement in snapshot.statements:
+            decision = snapshot.assess(statement, now)
+            if key_missing and decision.action == "attempt":
+                waits.append(now + _NO_KEY_WAIT)
+            else:
+                waits.append(decision.due_at(now))
+        due = _earliest(waits)
         await session.execute(
             text(
                 "update public.billing_subscriptions set next_collect_at = :at "
@@ -921,14 +925,6 @@ async def collect(
     """One collection for one business (module docstring). `side` opens the business's
     short job-principal transactions; `clock` reads the database's clock in one."""
     out = CollectResult()
-    if not keyring.configured:
-        _log.warning(
-            "billing collection skipped: no credentials key on this machine",
-            extra={"fields": {"business_id": str(business_id)}},
-        )
-        out.skipped = "no_key"
-        await _finish(business_id, side=side, clock=clock, wait_for_key=True)
-        return out
     async with side() as session:
         now = await clock(session)
         locked = await lock_live(session, business_id)
@@ -949,6 +945,13 @@ async def collect(
                     clock=clock,
                     out=out,
                 )
+            elif decision.action == "attempt" and not keyring.configured:
+                if out.skipped is None:
+                    _log.warning(
+                        "a billing attempt waits: no credentials key on this machine",
+                        extra={"fields": {"business_id": str(business_id)}},
+                    )
+                out.skipped = "no_key"
             elif decision.action == "attempt":
                 await _attempt(
                     business_id,
@@ -971,7 +974,9 @@ async def collect(
                     }
                 },
             )
-    await _finish(business_id, side=side, clock=clock)
+    await _finish(
+        business_id, side=side, clock=clock, key_missing=not keyring.configured
+    )
     return out
 
 

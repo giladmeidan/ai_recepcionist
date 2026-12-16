@@ -139,7 +139,7 @@ create table public.billing_charges (
     references public.billing_statements (business_id, id) on delete cascade,
   constraint billing_charges_method_fkey
     foreign key (business_id, payment_method_id)
-    references public.billing_payment_methods (business_id, id) on delete cascade,
+    references public.billing_payment_methods (business_id, id) on delete restrict,
   -- The shape of each status. A paid row has what the provider gave and when; a failed one says
   -- why; one that is not settled holds no provider answer yet.
   constraint billing_charges_shape_check check (
