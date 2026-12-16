@@ -42,6 +42,14 @@ not end it, up to the log's own bound); it ends only when she has written nothin
 message starts a new chat on the live version. Nothing written during the pause is ever
 read by her.
 
+THE OWNER'S REPLIES (T309, ADR-042 decision 4): before each claim the job sends the
+contact's staff replies that have no outbound row yet (`_staff_round`), oldest first,
+each as one text, at most once (`outbox.send_staff_replies`). They are not hers: no
+protection count, no turn, no model. Nothing goes ahead of a reply in flight, so the
+job waits (like for a running turn) while the chat's last turn is still being answered
+and its parts are not all out (a reply goes between no two parts of hers), while an
+earlier staff reply may still be sending, and while the last turn runs.
+
 THE GUARDS, in the order they apply, each leaving a record:
 - the 24-hour window: a message older than the window (a 7-day retry) is not answered
   and no model is asked: it is TAKEN ONCE, listed in the `sources` of the turn that
@@ -109,7 +117,14 @@ from aibos_api.modules.channels.inbox import (
     typed_by_hand,
 )
 from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS, WhatsappTurnPayload
-from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
+from aibos_api.modules.channels.outbox import (
+    Destination,
+    SendReport,
+    send_outgoing,
+    send_staff_replies,
+    settle_staff_rows,
+    unsent_staff_replies,
+)
 from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
 from aibos_api.modules.channels.protect import (
     BUDGET_EXHAUSTED,
@@ -282,6 +297,11 @@ async def _rounds(
     checked: list[Destination],
 ) -> None:
     for _ in range(MAX_ROUNDS):
+        waited = await _staff_round(deps, business_id, payload, report)
+        if waited is not None:
+            report.deferred_seconds = waited.seconds
+            await deps.defer(waited.seconds)
+            return
         claim = await _claim(deps, business_id, payload)
         if claim is None:
             return
@@ -310,6 +330,125 @@ def _add(total: SendReport, more: SendReport) -> None:
     total.failed += more.failed
     total.unknown += more.unknown
     total.skipped += more.skipped
+
+
+# --- the owner's replies (T309) ----------------------------------------------------
+
+_PARTS_OUT = text(
+    "select m.delivery_status from public.channel_messages m "
+    "where m.business_id = :b and m.conversation_id = :c and m.turn = :turn "
+    "and m.direction = 'outbound'"
+)
+
+
+async def _reply_in_flight(
+    deps: TurnDeps,
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    rows: list[EventRow],
+) -> bool:
+    """Whether the chat's last turn ended a moment ago with parts still to go out (or
+    one being sent): another process of this contact is between its parts, and an
+    owner's text must not land between them. Older than `RECOVER_AFTER_SECONDS` it is
+    `recover`'s (already tried at the start of the job), and a part that failed or may
+    have gone out ends the reply: nothing more of it is sent."""
+    turn = rows[-1].turn
+    ending = ending_of(rows, turn)
+    if ending is None or ending.age_seconds >= RECOVER_AFTER_SECONDS:
+        return False
+    outgoing, _ = _outgoing(
+        ending,
+        turn,
+        deps.messaging.capabilities,
+        _chat_texts(rows),
+        deps.limits.reply_max_parts,
+        cap_told=await cap_line_told(
+            session, business_id, conversation_id, deps.limits.day_seconds, turn
+        ),
+    )
+    states = [
+        r.delivery_status
+        for r in await session.execute(
+            _PARTS_OUT, {"b": business_id, "c": conversation_id, "turn": turn}
+        )
+    ]
+    if any(s in ("failed", "unknown") for s in states):
+        return False
+    return len(states) < len(outgoing) or "pending" in states
+
+
+async def _staff_round(
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    report: TurnReport,
+) -> _Wait | None:
+    """Send the contact's unsent staff replies (nothing, when there are none). A `_Wait`
+    when one must go after something still in flight; the job schedules itself again."""
+    async with deps.side() as session:
+        await session.execute(
+            text(
+                "select pg_advisory_xact_lock(hashtext('channels.contact'), "
+                "hashtext(:c))"
+            ),
+            {"c": str(payload.contact_id)},
+        )
+        unsent = await unsent_staff_replies(session, business_id, payload.contact_id)
+        in_flight = await settle_staff_rows(
+            session, business_id, payload.contact_id, RECOVER_AFTER_SECONDS
+        )
+        if not unsent:
+            return None
+        row = (
+            await session.execute(
+                _LOAD,
+                {
+                    "b": business_id,
+                    "contact": payload.contact_id,
+                    "connection": payload.connection_id,
+                },
+            )
+        ).first()
+        if row is None or row.status != "active":
+            return None
+        chat = await latest_contact_chat(
+            session, business_id, payload.contact_id, CHANNEL
+        )
+        if in_flight or (
+            chat is not None
+            and (
+                await settle_open_turn(session, business_id, chat.conversation_id)
+                or await _reply_in_flight(
+                    deps,
+                    session,
+                    business_id,
+                    chat.conversation_id,
+                    await read_events(session, business_id, chat.conversation_id),
+                )
+            )
+        ):
+            return _Wait(deps.poll_seconds)
+    destination = Destination(
+        business_id=business_id,
+        connection_id=payload.connection_id,
+        contact_id=payload.contact_id,
+        conversation_id=unsent[0].conversation_id,
+        turn=0,
+        account_id=row.provider_account_id,
+        to=row.provider_user_id,
+    )
+    _add(
+        report.sent,
+        await send_staff_replies(
+            deps.side,
+            deps.messaging,
+            destination,
+            unsent,
+            window_hours=deps.messaging.capabilities.window_hours,
+        ),
+    )
+    return None
 
 
 # --- the claim ---------------------------------------------------------------------

@@ -48,6 +48,7 @@ from tests.integration.test_booking_tools import publish
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_whatsapp_pause import staff_reply_row
 from tests.integration.test_whatsapp_returning_customer import (
     ask,
     book_in_chat_a,
@@ -508,6 +509,28 @@ def test_the_flood_counts_are_read_in_a_read_only_transaction() -> None:
     assert not any(
         word in sim.CROWD_SQL.lower() for word in ("insert ", "update ", "delete ")
     )
+
+
+async def test_the_flood_summary_counts_no_owner_reply_as_one_of_hers(
+    chat: Chat, throwaway: Target
+) -> None:
+    """T309: an owner's reply (an outbound row with no turn) is no turn and no part of
+    the customer's flood: the counts are the same with it there."""
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום"))
+    await chat.run()
+    (conversation,) = chat.chats()
+    stats = sim.CrowdStats(
+        throwaway.settings,
+        str(chat.business),
+        run_sql=lambda sql, v: sim.local_psql(sql, v, database=throwaway.database),
+        docker_check=lambda: None,
+        refusal=lambda settings: None,
+    )
+    before = stats(USER_ID)
+    staff_reply_row(chat, conversation, "wamid.staff.1")
+    assert stats(USER_ID) == before
+    assert before[:3] == (1, 1, 1)
 
 
 async def test_flood_slows_a_new_customer_tells_her_once_and_answers_you_meanwhile(

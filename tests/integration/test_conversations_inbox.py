@@ -14,7 +14,8 @@ queued, the same client key the same reply), 8 the refusals (409 `not_paused`,
 with its reason and audit, the next batch silent), 12 the list (one row per customer,
 paused first, counts and cost for a seeded mix, filters, cursor pages), 13 the detail,
 14 simulated and playground rows change nothing, 17 no text, phone or id of the customer
-in a log or an audit payload. The worker's delivery of a reply is step 4's."""
+in a log or an audit payload. The worker's delivery of a reply is
+`test_whatsapp_staff_delivery.py`."""
 
 import json
 import re
@@ -190,7 +191,7 @@ async def test_a_reply_is_stored_once_audited_by_id_and_wakes_the_contacts_job(
         "contact_id": str(api.world.contact),
         "connection_id": str(api.world.connection),
     }
-    # The route sends nothing: the worker does, in step 4.
+    # The route sends nothing: the worker does (`test_whatsapp_staff_delivery.py`).
     assert len(api.world.port.sent) == 1  # her one handoff reply, as before
     assert api.world.outbound() == ["1.1:sent:wamid.fake.1"]
 
@@ -926,8 +927,9 @@ async def test_the_detail_holds_everything_the_owner_reads(api: Api) -> None:
     # The silent record is marked by its code, and shows what she did not answer.
     assert (turns[1]["failure_code"], turns[1]["reply"]) == ("paused", None)
     assert turns[1]["customer_text"] == "עוד הודעה בזמן ההשהיה"
+    # The job that took her message in silence sent the owner's reply first (step 4).
     assert [(r["text"], r["delivery_status"]) for r in seen["staff_replies"]] == [
-        (OWNER_TEXT, "queued")
+        (OWNER_TEXT, "sent")
     ]
     (handoff,) = seen["handoffs"]
     assert handoff["reason"] == "customer_requested" and handoff["summary"]
@@ -936,7 +938,6 @@ async def test_the_detail_holds_everything_the_owner_reads(api: Api) -> None:
     assert [b["service_name"] for b in seen["bookings"]] == ["תספורת"]
     assert seen["cost_usd"] >= 0.125
     assert [c["current"] for c in seen["other_chats"]] == [True]
-    # Delivery moves forward as the provider's statuses arrive (step 4 writes the row).
     assert spent_rows(world) >= 1
 
 

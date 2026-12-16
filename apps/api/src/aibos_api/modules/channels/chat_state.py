@@ -23,6 +23,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.modules.channels.inbox import newest_answerable_sql
 from aibos_api.modules.channels.port import MessagingCapabilities
 from aibos_api.modules.channels.turn import IDLE_SECONDS
 
@@ -55,11 +56,8 @@ _STATE = text(
     "coalesce(now() - l.sent_at <= make_interval(hours => :hours), false) "
     "as window_open "
     "from public.conversations c "
-    "left join lateral (select m.provider_timestamp as sent_at, m.connection_id "
-    "from public.channel_messages m where m.business_id = c.business_id "
-    "and m.contact_id = c.contact_id and m.direction = 'inbound' "
-    "and m.handled_as in ('turn', 'fixed_reply') "
-    "order by m.provider_timestamp desc, m.received_at desc limit 1) l on true "
+    f"left join lateral {newest_answerable_sql('c.business_id', 'c.contact_id')} "
+    "l on true "
     "where c.business_id = :b and c.id = :c and c.channel = 'whatsapp' "
     "and c.contact_id is not null"
 )

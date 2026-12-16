@@ -41,6 +41,7 @@ __all__ = [
     "Pending",
     "PreviousOptions",
     "fold",
+    "newest_answerable_sql",
     "read_unanswered",
     "taken_ids",
     "typed_by_hand",
@@ -51,6 +52,23 @@ __all__ = [
 LOOK_BACK_DAYS: Final = 30
 _BARE_NUMBER: Final = re.compile(r"^\s*([1-9][0-9]?)\s*[.)]?\s*$")
 HANDLED_FIXED_REPLY: Final = "fixed_reply"
+
+
+def newest_answerable_sql(business: str, contact: str) -> str:
+    """The subquery that finds the contact's newest message a turn answers (typed text,
+    a tap, a voice note or a picture: `handled_as` `turn` or `fixed_reply`; a reaction
+    opens nothing): `(sent_at, connection_id)`, for `left join lateral ... on true`.
+    THE ONE definition of "the customer-service window is open" (T309): the routes
+    (`chat_state`) and the worker's delivery of an owner's reply (`outbox`) both say it
+    here, each by the database's clock. `business` and `contact` are SQL expressions (a
+    column or a bind name)."""
+    return (
+        "(select m.provider_timestamp as sent_at, m.connection_id "
+        "from public.channel_messages m "
+        f"where m.business_id = {business} and m.contact_id = {contact} "
+        "and m.direction = 'inbound' and m.handled_as in ('turn', 'fixed_reply') "
+        "order by m.provider_timestamp desc, m.received_at desc limit 1)"
+    )
 
 
 @dataclass(frozen=True)

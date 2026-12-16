@@ -16,21 +16,35 @@ row that is not ours (a crash between the write and the call) is marked `unknown
 a part that did not go through, the later parts are not sent: half a reply followed by
 the rest reads worse than a short one. Delivery statuses from the provider move a row
 forward later (`store.apply_status`). The row holds no text: her words are in the
-conversation's log."""
+conversation's log.
+
+A STAFF REPLY (T309, ADR-042 decision 4) is a person's text, written in "שיחות" to a
+paused chat. It goes through the same three steps, with a row of its own: no turn, no
+part, the `staff_reply_id` that names it, which is unique, so it is sent at most once
+whatever retries. The row is written under the contact's lock, after the window is
+read AGAIN by the database's clock: a window that closed between the owner's write and
+this send leaves a `failed` row with the code `window_closed_at_send` and an audit
+event, and sends nothing (the screen shows it). A row left `pending` by a process that
+died is settled `unknown` after `RECOVER_AFTER_SECONDS` and never sent again. The
+caller (`turn._staff_round`) decides WHEN: never while the same contact's automatic
+reply is between two parts, and one reply at a time, oldest first."""
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.jobs.port import SideScope
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.billing.usage import (
     SOURCE_CHANNEL_MESSAGE,
     WHATSAPP_OUTBOUND_PART,
     record_chat_usage_kept,
 )
+from aibos_api.modules.channels.inbox import newest_answerable_sql
 from aibos_api.modules.channels.port import (
     ButtonsMessage,
     ListMessage,
@@ -41,10 +55,21 @@ from aibos_api.modules.channels.port import (
 )
 from aibos_api.modules.channels.render import Outgoing
 
-__all__ = ["Destination", "SendReport", "send_outgoing"]
+__all__ = [
+    "STAFF_WINDOW_CLOSED",
+    "Destination",
+    "SendReport",
+    "StaffReply",
+    "send_outgoing",
+    "send_staff_replies",
+    "settle_staff_rows",
+    "unsent_staff_replies",
+]
 
 _log = logging.getLogger("aibos_api.modules.channels")
 _GOOD: Final = frozenset({"sent", "delivered", "read"})
+# The error code of a staff reply the window kept back (its row is `failed`).
+STAFF_WINDOW_CLOSED: Final = "window_closed_at_send"
 
 
 @dataclass(frozen=True)
@@ -231,3 +256,180 @@ async def _record(
                 SOURCE_CHANNEL_MESSAGE,
                 str(row),
             )
+
+
+# --- an owner's reply (T309) -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaffReply:
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    body: str
+
+
+_UNSENT = text(
+    "select r.id, r.conversation_id, r.body from public.staff_replies r "
+    "join public.conversations c on c.business_id = r.business_id "
+    "and c.id = r.conversation_id where r.business_id = :b and c.contact_id = :contact "
+    "and c.channel = 'whatsapp' "
+    "and not exists (select 1 from public.channel_messages m "
+    "where m.business_id = r.business_id and m.staff_reply_id = r.id) "
+    "order by r.created_at, r.id"
+)
+# A row `pending` for longer than a send may take is the trace of a process that died
+# between the row and the call: it may have reached the customer, so it is `unknown`.
+_STALE = text(
+    "update public.channel_messages set delivery_status = 'unknown', "
+    "delivery_status_at = now(), delivery_error_code = 'interrupted' "
+    "where business_id = :b and contact_id = :contact and direction = 'outbound' "
+    "and staff_reply_id is not null and delivery_status = 'pending' "
+    "and received_at < now() - make_interval(secs => :stale)"
+)
+_IN_FLIGHT = text(
+    "select count(*) from public.channel_messages where business_id = :b "
+    "and contact_id = :contact and direction = 'outbound' "
+    "and staff_reply_id is not null and delivery_status = 'pending'"
+)
+_LOCK = text(
+    "select pg_advisory_xact_lock(hashtext('channels.contact'), hashtext(:contact))"
+)
+_WINDOW = text(
+    "select coalesce(now() - l.sent_at <= make_interval(hours => :hours), false) "
+    "from (select 1) one left join lateral "
+    f"{newest_answerable_sql(':b', ':contact')} l on true"
+)
+_STAFF_ROW = text(
+    "insert into public.channel_messages (business_id, connection_id, contact_id, "
+    "conversation_id, direction, kind, staff_reply_id, delivery_status, "
+    "delivery_status_at, delivery_error_code) values (:b, :connection, :contact, "
+    ":conversation, 'outbound', 'text', :reply, cast(:status as text), "
+    "case when cast(:status as text) = 'pending' then null else now() end, "
+    "cast(:code as text)) "
+    "on conflict (business_id, staff_reply_id) where staff_reply_id is not null "
+    "do nothing returning id"
+)
+
+
+async def unsent_staff_replies(
+    session: AsyncSession, business_id: uuid.UUID, contact_id: uuid.UUID
+) -> list[StaffReply]:
+    """The contact's staff replies that have no outbound row yet, oldest first."""
+    rows = await session.execute(_UNSENT, {"b": business_id, "contact": contact_id})
+    return [StaffReply(r.id, r.conversation_id, r.body) for r in rows]
+
+
+async def settle_staff_rows(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    stale_seconds: float,
+) -> bool:
+    """Mark the contact's stale `pending` staff rows `unknown`; True when a younger one
+    is left (a send may be in flight: nothing goes ahead of it)."""
+    given = {"b": business_id, "contact": contact_id}
+    await session.execute(_STALE, {**given, "stale": stale_seconds})
+    return bool((await session.execute(_IN_FLIGHT, given)).scalar_one())
+
+
+async def send_staff_replies(
+    side: SideScope,
+    port: MessagingPort,
+    destination: Destination,
+    replies: list[StaffReply],
+    *,
+    window_hours: int,
+) -> SendReport:
+    """Send each reply as one text, in the order given, at most once. One that did not
+    go through does not hold back the next: each is its own message with its own row and
+    status (`destination.turn` is unused). `skipped` counts the replies the window
+    kept back."""
+    report = SendReport()
+    for reply in replies:
+        here = replace(destination, conversation_id=reply.conversation_id)
+        claimed = await _claim_staff(side, here, reply, window_hours)
+        if claimed is None:
+            report.skipped += 1  # it has a row already: not ours to send
+            continue
+        row, open_ = claimed
+        if not open_:
+            report.skipped += 1
+            continue
+        provider_id: str | None = None
+        status, code = "sent", None
+        try:
+            sent = await port.send_text(
+                destination.account_id, destination.to, TextMessage(reply.body)
+            )
+            provider_id = sent.provider_message_id
+        except MessagingError as error:
+            if error.code is MessagingCode.UNKNOWN:
+                status, code = "unknown", "unknown"
+            else:
+                status, code = "failed", error.code.value
+        except Exception as error:  # noqa: BLE001 - it may have been sent: never again
+            _log.warning(
+                "send raised",
+                extra={"fields": {"error": type(error).__name__}},
+            )
+            status, code = "unknown", "adapter_error"
+        await _record(side, here, row, status, code, provider_id)
+        if status == "sent":
+            report.sent += 1
+        elif status == "failed":
+            report.failed += 1
+        else:
+            report.unknown += 1
+    return report
+
+
+async def _claim_staff(
+    side: SideScope, destination: Destination, reply: StaffReply, window_hours: int
+) -> tuple[uuid.UUID, bool] | None:
+    """Under the contact's lock: re-read the window, then write the reply's row FIRST,
+    `pending` when the window is open, `failed` with `STAFF_WINDOW_CLOSED` (and an audit
+    event) when it is not. None when the reply has a row already."""
+    async with side() as session:
+        await session.execute(_LOCK, {"contact": str(destination.contact_id)})
+        window = bool(
+            (
+                await session.execute(
+                    _WINDOW,
+                    {
+                        "b": destination.business_id,
+                        "contact": destination.contact_id,
+                        "hours": window_hours,
+                    },
+                )
+            ).scalar_one()
+        )
+        made = (
+            await session.execute(
+                _STAFF_ROW,
+                {
+                    "b": destination.business_id,
+                    "connection": destination.connection_id,
+                    "contact": destination.contact_id,
+                    "conversation": destination.conversation_id,
+                    "reply": reply.id,
+                    "status": "pending" if window else "failed",
+                    "code": None if window else STAFF_WINDOW_CLOSED,
+                },
+            )
+        ).first()
+        if made is None:
+            return None
+        if not window:
+            await record(
+                session,
+                business_id=destination.business_id,
+                action=AuditAction.CHANNEL_MESSAGE_SKIPPED,
+                target_type=AuditTarget.STAFF_REPLY,
+                target_id=reply.id,
+                payload={
+                    "channel": "whatsapp",
+                    "reason": STAFF_WINDOW_CLOSED,
+                    "conversation_id": str(destination.conversation_id),
+                },
+            )
+        return uuid.UUID(str(made.id)), window
