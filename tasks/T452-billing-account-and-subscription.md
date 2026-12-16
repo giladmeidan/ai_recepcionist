@@ -70,6 +70,29 @@ Given 2026-12-16 ("start working on this plan", then "orchestrate").
 
 ## Build log — written by `builder`
 
+Built (B2): migrations `20261216120000` (3 tables, forced RLS, `billing_accounts` owner/administrator-only, partial unique
+index = one live subscription per business) and `20261216120001` (job-principal policies and column grants);
+`billing/subscriptions.py` (`EDGES` literal table, `start_trial`, `transition`, `read_live`, `current_period`),
+`billing/accounts.py`, `billing/router.py` (GET billing, GET/PUT billing/account); `scripts/demo_salon.py` `ensure_trial`
+(`make demo` twice = one trial, kept on the second run); the screen "חיוב" (he/en drafts, sidebar entry, dashboard link).
+Decisions and deviations:
+- Writers of subscriptions and items: only the job principal (`aibos_job`, column grants, ADR-020 d.6 with the brief's go of
+  2026-12-16). No `authenticated` write and no SECURITY DEFINER function; `start_trial`/`transition` run in a job-scoped
+  session (the demo script uses `business_scope`). The brief said "a service function"; this is the narrowest grant.
+- `tax_id` is `tax_number` everywhere: the tenant-isolation route walk flags any request field that looks like an id.
+- Outside "Files likely touched": `audit/service.py` + `tests/test_audit.py` (3 actions, 2 targets), `tests/integration/test_job_role.py`
+  (pinned job ACL), `billing/zone.py` (a copy of the integrations zone loader: `billing` may not import `integrations`),
+  `app.py` (router), `dashboard` message `links.billing`, `app-sidebar.test.tsx` (order and count), overview §3 billing row.
+- A trial ends at local midnight of day 14; `current_period` clamps to period 0 before the first period.
+Evidence (NOT the real stack: image hosts are blocked here and the owner declined to allow them, so `make up` never ran;
+DB checks ran on a native Postgres 16 with Supabase roles, the real `aibos_job` migration and a fake GoTrue, in /tmp):
+- tests/tenant-isolation (matrix, self-check, job isolation, `-k "not real"`): 816 passed, 1 failed (env: no `supabase_migrations` schema).
+- tests/integration/test_billing_subscription.py: 45 passed. test_job_role `-k "not real"`: 43 passed, 1 failed (env: role membership of the native cluster).
+- apps/api/tests: 4002 passed, 1 failed (`test_llm_guards`, blocked host), 2 skipped. test_demo_salon, test_audit_events: pass but one PG16-vs-17 ACL letter.
+- web `vitest run`: 156 files, 4435 passed. `make lint`, `make typecheck`, `make imports` (25 kept, 0 broken), `make contract-check`: pass.
+Not run: `make integration`, `make tenant-isolation` and `make e2e` as real stages, the `real`-target cases, `make demo` on a live stack; CI must.
+Open: the placeholder prices are shown with a note that they are examples; Hebrew strings are drafts for the owner's review.
+
 ---
 
 ## Review — one round

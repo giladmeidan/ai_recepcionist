@@ -19,6 +19,8 @@ export const SIDEBAR_ITEMS = [
   { path: "/simulation", group: "groupSetup", label: "simulation", Icon: ChecklistIcon },
   // Publishing (T307), last of its group as in the design: what changes, the conditions, the history.
   { path: "/publish", group: "groupSetup", label: "publish", Icon: PublishIcon },
+  // The subscription and the details of the tax invoice (T452): a card.
+  { path: "/billing", group: "groupSetup", label: "billing", Icon: BillingIcon },
 ] as const;
 
 // The overview: four tiles.
@@ -96,5 +98,15 @@ export function currentItem(pathname: string): SidebarItem {
   const subpath = `${businessSubpath(pathname)}/`;
   return SIDEBAR_ITEMS.filter((item) => subpath.startsWith(`${item.path}/`)).reduce((best, item) =>
     item.path.length > best.path.length ? item : best,
+  );
+}
+
+// Billing: a card with a stripe.
+function BillingIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+      <path d="M2 6.5h12M4.5 10h3" />
+    </StrokeIcon>
   );
 }
