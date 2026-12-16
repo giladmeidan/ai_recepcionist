@@ -434,6 +434,10 @@ LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
 DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
+# T323 (ADR-038): the platform's model spend as one number, executable by `aibos_api`
+# only.
+# Expected where `job["spend"]` (the migration is applied); allowed nowhere else.
+PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -722,6 +726,7 @@ select jsonb_build_object(
     'applied', to_regprocedure('private.job_business_id()') is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
+    'spend', to_regprocedure('private.platform_llm_spend(integer)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
     'simulation', to_regclass('public.simulation_runs') is not null,
     'websites', exists (
@@ -930,9 +935,18 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "sources": False,
         "websites": False,
         "channels": False,
+        "spend": False,
         "integrations": False,
         "simulation": False,
     }
+
+
+def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
+    """The SECURITY DEFINER functions this database must hold, by migration applied."""
+    wanted = dict(DEFINERS if job.get("channels") else DEFINERS_BASE)
+    if job.get("spend"):
+        wanted[PLATFORM_SPEND_SIG] = "aibos_api"
+    return wanted
 
 
 @dataclass(frozen=True)
@@ -1452,7 +1466,7 @@ def function_findings(facts: Facts) -> list[str]:
     functions = facts["functions"]
     job = job_of(facts)
     found: list[str] = []
-    wanted = DEFINERS if job.get("channels") else DEFINERS_BASE
+    wanted = wanted_definers(job)
     # F1: every definer we can see (our schemas, and any owned by postgres elsewhere).
     # The job helper is not one, and F3 reports it if it is.
     definers = {f["sig"] for f in functions if f["definer"]}
@@ -1494,7 +1508,7 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f"{sig}: public holds no function [F3]")
         elif schema == "private" and sig == HELPER_SIG:
             found += helper_findings(function, job)
-        elif schema == "private" and sig not in DEFINERS:
+        elif schema == "private" and sig not in (*DEFINERS, PLATFORM_SPEND_SIG):
             found.append(
                 f"{sig}: private holds only is_business_member and job_business_id [F3]"
             )
@@ -1780,7 +1794,7 @@ def test_the_definer_functions_are_exactly_the_expected(
 ) -> None:
     facts = take_inventory(target, job_role).facts
     definers = sorted(f["sig"] for f in facts["functions"] if f["definer"])
-    wanted = DEFINERS if facts["job"].get("channels") else DEFINERS_BASE
+    wanted = wanted_definers(facts["job"])
     assert definers == sorted(wanted)
     assert [f for f in function_findings(facts) if "[F1]" in f or "[F2]" in f] == []
 
@@ -1797,6 +1811,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(HELPER_SIG)
     if facts["job"].get("channels"):
         expected.add(LOOKUP_SIG)
+    if facts["job"].get("spend"):
+        expected.add(PLATFORM_SPEND_SIG)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -2103,6 +2119,21 @@ PLANTS: dict[str, tuple[str, str]] = {
             "private.is_business_member(uuid): the expected SECURITY DEFINER "
             "function is missing [F1]"
         ),
+    ),
+    "platform spend definer made invoker": (
+        "alter function private.platform_llm_spend(int) security invoker;",
+        (
+            "private.platform_llm_spend(integer): the expected SECURITY DEFINER "
+            "function is missing [F1]"
+        ),
+    ),
+    "platform spend executable by authenticated": (
+        "grant execute on function private.platform_llm_spend(int) to authenticated;",
+        "private.platform_llm_spend(integer): ACL is",
+    ),
+    "platform spend with a search_path": (
+        "alter function private.platform_llm_spend(int) set search_path = public;",
+        "private.platform_llm_spend(integer): search_path is",
     ),
     "usage on private to anon": (
         "grant usage on schema private to anon;",
