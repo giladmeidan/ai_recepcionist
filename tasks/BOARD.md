@@ -132,7 +132,7 @@ Plan: [billing foundation](../docs/plan/billing-foundation-plan.md), from the [p
 | [T455](T455-billing-statements-and-close.md) (B4b+B5) | The statement preview, adjustments, period close and the cross-tenant tick (ADR-040) | full | schema security ui | T453, T454 | migrations, billing, worker, web | done |
 | [T456](T456-billing-payment-port.md) (B6a) | `PaymentPort` and a fake that plays approve, decline and "charged then timed out" | fast | — | T451 | billing/payment_port.py | done (merged) |
 | [T457](T457-billing-charges-and-dunning.md) (B6b) | Charges on the fake: a card on file, a closed statement charged, dunning to suspended, an unusual bill held for review (ADR-041) | full | schema security ui | T455, T456 | migrations, billing, worker, web | done |
-| [T458](T458-billing-limits-in-shadow.md) (B6c) | Limits in shadow: with `BILLING_ENFORCEMENT=shadow` a customer's turn that would have been limited (suspended, no subscription, a feature not included, an allowance used with no overage price) is recorded as an audit event, never enforced; `make billing-shadow` prints it with new contacts a day | full | security | T457 | billing, channels, worker | building |
+| [T458](T458-billing-limits-in-shadow.md) (B6c) | Limits in shadow: with `BILLING_ENFORCEMENT=shadow` a customer's turn that would have been limited (suspended, no subscription, a feature not included, an allowance used with no overage price) is recorded as an audit event, never enforced; `make billing-shadow` prints it with new contacts a day | full | security | T457 | billing, channels, worker | done |
 
 ## Later phases
 
