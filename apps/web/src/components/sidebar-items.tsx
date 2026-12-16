@@ -5,6 +5,8 @@ import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
 // frame; the chat bubble and the flask are the kit's own, because the create-business page draws them too (T221).
 export const SIDEBAR_ITEMS = [
   { path: "", group: "groupDaily", label: "overview", Icon: GridIcon },
+  // The customers who wrote on WhatsApp and what the receptionist did (T309, the design's Calls): a bubble with lines.
+  { path: "/conversations", group: "groupDaily", label: "conversations", Icon: ConversationsIcon },
   // The setup agent (T203), first of its group as in the design: a chat bubble.
   { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
   { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
@@ -31,6 +33,15 @@ function GridIcon({ className }: { className?: string }) {
       <rect x="9" y="2" width="5" height="5" rx="1" />
       <rect x="2" y="9" width="5" height="5" rx="1" />
       <rect x="9" y="9" width="5" height="5" rx="1" />
+    </StrokeIcon>
+  );
+}
+
+// The conversations: a speech bubble with two lines of text.
+function ConversationsIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2zM5 6h6M5 8h3.5" />
     </StrokeIcon>
   );
 }
