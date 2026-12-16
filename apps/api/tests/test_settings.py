@@ -91,6 +91,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_duplicate_repeats",
         "simulation_daily_cap_usd",
         "billing_tick_seconds",
+        "payments_demo",
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",
         "llm_platform_per_business_ceiling_usd",
@@ -640,3 +641,34 @@ def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
     for bad in (0, 0.5, 86401):
         with pytest.raises(ValidationError, match="billing_tick_seconds"):
             make_settings(billing_tick_seconds=bad)
+
+
+def test_settings_payments_demo_needs_an_explicit_local_app_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T457: the demo payment gateway is for a local stack that says so, as CALENDAR_DEMO."""
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("APP_ENV", "PAYMENTS_DEMO", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("").payments_demo is False
+    assert load("PAYMENTS_DEMO=1\nAPP_ENV=local\n").payments_demo is True
+    for extra in (
+        "PAYMENTS_DEMO=1\n",  # APP_ENV left at its default: hosted stacks never set it
+        "PAYMENTS_DEMO=1\nAPP_ENV=staging\n",
+        "PAYMENTS_DEMO=1\nAPP_ENV=production\n",
+    ):
+        with pytest.raises(ValidationError) as caught:
+            load(extra)
+        assert "APP_ENV=local" in str(caught.value)
+    monkeypatch.setenv("PAYMENTS_DEMO", "1")
+    with pytest.raises(ValidationError):
+        load("")

@@ -38,6 +38,10 @@ _CALENDAR_DEMO_REFUSED = (
     "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
 )
+_PAYMENTS_DEMO_REFUSED = (
+    "PAYMENTS_DEMO is on, and the demo payment gateway is for a local stack that "
+    "says so: it needs APP_ENV=local set explicitly."
+)
 _WHATSAPP_REFUSED = (
     "WHATSAPP_WEBHOOK_ENABLED is on, and the webhook cannot check a request without "
     "WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN: set both (a local test value for "
@@ -167,6 +171,12 @@ class Settings(BaseSettings):
     # period to close (seconds). The close itself is a job per business; this only finds
     # them. Read by the worker; a draining worker never ticks.
     billing_tick_seconds: float = Field(default=300, ge=1, le=86400)
+    # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
+    # its outcome from the demo card (`make billing-card`). On with anything but an
+    # explicit `APP_ENV=local` and the settings do not load, so the worker does not
+    # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
+    # is charged.
+    payments_demo: bool = False
     # T323 (ADR-039, owner 2026-12-16): the most the WHOLE platform may spend on model
     # calls in the spend window, summed from every business's `llm_calls`; at the cap no
     # paid path runs (a circuit breaker, so one business cannot cost the platform more
@@ -266,6 +276,14 @@ class Settings(BaseSettings):
             "app_env" in self.model_fields_set and self.app_env == "local"
         ):
             raise ValueError(_CALENDAR_DEMO_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_payments_demo(self) -> Self:
+        if self.payments_demo and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_PAYMENTS_DEMO_REFUSED)
         return self
 
     @model_validator(mode="after")
