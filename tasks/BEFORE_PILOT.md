@@ -516,6 +516,17 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   inflation before overage is charged (B4/B5): rotating numbers get past the per-contact limits (T320), and each turn
   and part is a billable unit, so a per-business cap or an abuse exclusion is needed.
 
+- **T455** `billing` · *B6 onward, T457 (the usage cap), the first real operator*
+
+  The close (ADR-039) is built; left for later on purpose. A usage transaction that began before `period.end` and commits
+  after the close read is lost to the statement (reconciliation counts it): add a settle margin. A part `unknown` that
+  later turns `delivered` shows as a false reconciliation miss; a canceled subscription's last partial period is never
+  billed. Adjustments cannot be reversed (append a correcting row by hand); the only operator path is the local script
+  `make billing-adjust`; a trial does not yet become `active` by itself. No index on `billing_subscriptions.next_close_at`
+  (the lookup scans) and the owner's preview reads pending adjustments with a plain query: both fine below about a
+  thousand businesses. The T453 note about reconciling the ledger with bookings and parts is done as a count in the close's
+  audit event; the usage cap and abuse exclusion stay with T457.
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T233** `tests` · *when someone is in the setup agent's code anyway*
