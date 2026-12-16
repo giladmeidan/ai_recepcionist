@@ -78,7 +78,7 @@ from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.billing.usage import (
     BOOKING_CONFIRMED,
     SOURCE_BOOKING,
-    record_chat_usage,
+    record_chat_usage_kept,
 )
 from aibos_api.modules.integrations.availability import (
     MAX_RANGE_DAYS,
@@ -675,8 +675,10 @@ async def _write_booking(
     )
     # The usage ledger (T453): one confirmed booking, in this transaction, once per
     # key (a retry never gets here: `made` is None). A playground or simulated chat's
-    # booking is the owner's tool, not a customer's use, and records nothing.
-    await record_chat_usage(
+    # booking is the owner's tool, not a customer's use, and records nothing. In a
+    # savepoint: the calendar has the event, so a ledger fault must not lose this row
+    # (it is logged); a rollback of this transaction still takes the usage row.
+    await record_chat_usage_kept(
         session,
         context.business_id,
         context.conversation_id,

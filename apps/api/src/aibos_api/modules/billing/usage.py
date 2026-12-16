@@ -12,8 +12,12 @@ already unique:
 
 - `whatsapp.outbound_part`: `channels/outbox.py`, when a part is recorded as sent;
   source kind `channel_message`, the `channel_messages` id.
-- `receptionist.turn`: `receptionist/turn.py`, when a turn's reply is stored (any
-  channel); source kind `conversation_turn`, `<conversation id>:<turn>`.
+- `receptionist.turn`: `receptionist/turn.py`, when a turn the MODEL answered has its
+  reply stored (any channel); source kind `conversation_turn`,
+  `<conversation id>:<turn>`.
+  A fixed reply code writes without a model call (the line for a voice note or a
+  picture, a per-contact limit line, `channels/turn.py` `closed()`) is NOT a turn and
+  records nothing, nor does a turn that ended `turn_failed` or `interrupted`.
 - `booking.confirmed`: `tools/booking.py`, when the booking row is written after the
   calendar confirmed it; source kind `booking`, the booking's own key.
 
@@ -29,10 +33,23 @@ that is not in a conversation (there is none yet) uses `record_usage`.
 
 WHO WRITES. Only the job principal inserts (the migration's grant: five named columns,
 no SELECT, no UPDATE, no DELETE; `recorded_at` is the database's clock), so a caller's
-session is the job's. A write that fails is not swallowed: a ledger that silently misses
-an event is a revenue leak, and swallowing inside a transaction would take a savepoint
-over a failed statement. It fails the transaction it is in, which is what makes "a
-rolled-back turn or send leaves no usage row" true.
+session is the job's.
+
+A WRITE THAT FAILS has two shapes, by what already happened outside. Where nothing
+outside has happened (a turn's reply: the customer is not yet answered)
+`record_chat_usage` fails the transaction it is in, and the turn ends as
+`internal_error`: a ledger that silently misses an event is a revenue leak. Where the
+outside world already has the event (the calendar made the booking, the provider
+accepted the part) the row of what happened must not be lost for the ledger's sake:
+`record_chat_usage_kept` writes in a savepoint, so a fault rolls back only the usage
+row, is logged (error class and ids, no customer data) and the caller's transaction
+commits. The miss is then found by B5's period close against the bookings and parts,
+not here. Either way, a transaction that rolls back leaves no usage row: the row and
+the savepoint are inside it.
+
+THE JOB'S INSERT STAYS `on conflict do nothing` WITH NO CONFLICT TARGET: a target needs
+SELECT on the table, which the job role does not have (the insert would fail
+`permission denied` on every call).
 
 PERIODS. `usage_totals` sums the rows whose `recorded_at` falls in `[start, end)`: a row
 at the exact end belongs to the next period, and a late event is counted when it was
@@ -42,6 +59,7 @@ that must read the ledger (the period close, B5) is granted that in its own row.
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from datetime import datetime
@@ -64,6 +82,7 @@ __all__ = [
     "UnknownMetric",
     "UsageRefused",
     "record_chat_usage",
+    "record_chat_usage_kept",
     "record_usage",
     "usage_totals",
 ]
@@ -93,6 +112,10 @@ class UnknownMetric(UsageRefused):
     """A metric the catalog does not list."""
 
 
+_log = logging.getLogger(__name__)
+
+# No `on conflict (...)` target here, ever: a conflict target needs SELECT, which the
+# job role lacks. The bare form needs no read and still makes a repeat a no-op.
 _INSERT = text(
     "insert into public.usage_events (business_id, metric, quantity, source_kind, "
     "source_id) values (:b, :metric, :quantity, :kind, :source) on conflict do nothing"
@@ -171,6 +194,47 @@ async def record_chat_usage(
     return await record_usage(
         session, business_id, metric, quantity, source_kind, source_id
     )
+
+
+async def record_chat_usage_kept(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    metric: str,
+    quantity: int,
+    source_kind: str,
+    source_id: str,
+) -> bool:
+    """`record_chat_usage` for a caller whose event already happened outside (a booking
+    the calendar made, a part the provider accepted): in a savepoint, so a fault rolls
+    back only the usage row and the caller's transaction (its row, its audit event)
+    still commits. A fault is logged and the result is False; it never raises. If the
+    caller's transaction rolls back, the usage row goes with it."""
+    try:
+        async with session.begin_nested():
+            return await record_chat_usage(
+                session,
+                business_id,
+                conversation_id,
+                metric,
+                quantity,
+                source_kind,
+                source_id,
+            )
+    except Exception as error:  # noqa: BLE001 - the event stands; the miss is logged
+        _log.error(
+            "a usage row was not recorded",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(business_id),
+                    "metric": metric,
+                    "source_kind": source_kind,
+                    "source_id": source_id,
+                }
+            },
+        )
+        return False
 
 
 async def usage_totals(

@@ -4,6 +4,8 @@ rows, the transactions and the three call sites are
 `tests/integration/test_billing_usage.py`."""
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +24,7 @@ from aibos_api.modules.billing.usage import (
     UnknownMetric,
     UsageRefused,
     record_chat_usage,
+    record_chat_usage_kept,
     record_usage,
     usage_totals,
 )
@@ -144,3 +147,67 @@ async def test_a_period_is_two_aware_instants() -> None:
     for start, end in ((naive, aware), (aware, naive)):
         with pytest.raises(UsageRefused):
             await usage_totals(_Session(None), BUSINESS, start, end)  # type: ignore[arg-type]
+
+
+class _Savepointed(_Session):
+    """A session that keeps count of the savepoints it opened and rolled back."""
+
+    def __init__(self, channel: str | None, fail: bool = False) -> None:
+        super().__init__(channel)
+        self.fail, self.opened, self.rolled_back = fail, 0, 0
+
+    @asynccontextmanager
+    async def begin_nested(self) -> AsyncIterator[None]:
+        self.opened += 1
+        try:
+            yield
+        except BaseException:
+            self.rolled_back += 1
+            raise
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        if self.fail and "usage_events" in str(statement):
+            raise RuntimeError("permission denied for table usage_events")
+        return await super().execute(statement, params)
+
+
+@pytest.mark.anyio
+async def test_a_kept_write_is_in_a_savepoint_and_a_fault_is_logged_not_raised(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ok = _Savepointed("whatsapp")
+    assert await record_chat_usage_kept(
+        ok,  # type: ignore[arg-type]
+        BUSINESS,
+        CHAT,
+        BOOKING_CONFIRMED,
+        1,
+        SOURCE_BOOKING,
+        "k",
+    )
+    assert (ok.opened, ok.rolled_back, len(ok.inserts)) == (1, 0, 1)
+    broken = _Savepointed("whatsapp", fail=True)
+    with caplog.at_level("ERROR"):
+        written = await record_chat_usage_kept(
+            broken,  # type: ignore[arg-type]
+            BUSINESS,
+            CHAT,
+            BOOKING_CONFIRMED,
+            1,
+            SOURCE_BOOKING,
+            "k",
+        )
+    assert written is False and (broken.opened, broken.rolled_back) == (1, 1)
+    (record,) = caplog.records
+    fields = record.fields  # type: ignore[attr-defined]
+    assert fields["error"] == "RuntimeError" and fields["business_id"] == str(BUSINESS)
+    # An argument the ledger would refuse is a fault too, never an exception here.
+    assert not await record_chat_usage_kept(
+        _Savepointed("whatsapp"),  # type: ignore[arg-type]
+        BUSINESS,
+        CHAT,
+        "not.a.metric",
+        1,
+        SOURCE_BOOKING,
+        "k",
+    )

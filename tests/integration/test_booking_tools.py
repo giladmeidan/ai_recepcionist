@@ -854,7 +854,7 @@ async def test_a_booking_carries_its_chats_own_contact_and_no_other(
     async def no_usage(*_: Any, **__: Any) -> bool:
         return False
 
-    monkeypatch.setattr(booking_module, "record_chat_usage", no_usage)
+    monkeypatch.setattr(booking_module, "record_chat_usage_kept", no_usage)
     (snapshot,) = world.target.sql(
         "select snapshot_id from public.active_snapshots "
         f"where business_id = '{world.business}'"

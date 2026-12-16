@@ -13,11 +13,15 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_session_factory
+from aibos_api.modules.billing.catalog import load_catalog
+from aibos_api.modules.billing.periods import Cycle, period_at, period_number
+from aibos_api.modules.billing.rating import PinnedItem, included_units
 from aibos_api.modules.billing.subscriptions import start_trial
 from aibos_api.modules.billing.usage import (
     BOOKING_CONFIRMED,
@@ -27,20 +31,29 @@ from aibos_api.modules.billing.usage import (
     SOURCE_CONVERSATION_TURN,
     WHATSAPP_OUTBOUND_PART,
     record_chat_usage,
+    record_chat_usage_kept,
     record_usage,
     usage_totals,
 )
 from aibos_api.modules.channels.port import MessagingCode
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
-from aibos_api.modules.receptionist import Inbound, run_turn, start_conversation
+from aibos_api.modules.llm import ProviderTimeout
+from aibos_api.modules.receptionist import (
+    Inbound,
+    run_turn,
+    start_conversation,
+)
+from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.conversations import (
+    BegunTurn,
+    append_ending,
     begin_turn_as_job,
     start_simulation_chat,
 )
 from aibos_api.modules.receptionist.turn import finish_turn
 
-from tests.integration.test_businesses import AuthUsers, bearer
+from tests.integration.test_businesses import AuthUsers, Seed, bearer, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
@@ -292,44 +305,63 @@ class Boom(Exception):
     pass
 
 
-def fail_after_writing(monkeypatch: pytest.MonkeyPatch, module: str) -> None:
-    """Make `module`'s `record_chat_usage` write its row and then raise: what is left
-    of the event's transaction shows whether the row went with it."""
+def fail_after_writing(
+    monkeypatch: pytest.MonkeyPatch, target: str, *, times: int | None = None
+) -> None:
+    """Make the writer at `aibos_api.modules.<target>` write its row and then raise, for
+    `times` calls (every call when None): what is left of the event shows whether the
+    row went with it. The real writer is the one this file imports."""
+    real = {
+        "record_chat_usage": record_chat_usage,
+        "record_chat_usage_kept": record_chat_usage_kept,
+    }[target.rpartition(".")[2]]
+    calls = 0
 
     async def record(*args: Any, **kwargs: Any) -> bool:
-        await record_chat_usage(*args, **kwargs)
-        raise Boom
+        nonlocal calls
+        calls += 1
+        written = await real(*args, **kwargs)
+        if times is None or calls <= times:
+            raise Boom
+        return written
 
-    monkeypatch.setattr(f"aibos_api.modules.{module}.record_chat_usage", record)
+    monkeypatch.setattr(f"aibos_api.modules.{target}", record)
 
 
-async def test_a_turn_whose_transaction_fails_leaves_no_reply_and_no_usage(
+def usage_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fault of the ledger itself (a missing grant, a bad metric) that repeats: the
+    row is written inside the savepoint of `record_chat_usage_kept`, then it fails."""
+    fail_after_writing(monkeypatch, "billing.usage.record_chat_usage")
+
+
+async def test_a_turn_whose_ledger_write_fails_ends_as_internal_error_with_no_usage(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fail_after_writing(monkeypatch, "receptionist.turn")
+    fail_after_writing(monkeypatch, "receptionist.turn.record_chat_usage")
     chat.inbound("שלום, כמה עולה תספורת?")
     chat.model.queue.append(said("תספורת עולה 120."))
     await chat.run()
-    # The reply was not stored with the row: the turn ends as a failure, with a code.
+    # Nothing outside has happened yet, so the whole ending rolls back: the reply is not
+    # stored, the turn fails with its code and no turn is counted.
     assert chat.table(
-        "select kind from public.conversation_events where kind in "
-        f"('reply', 'turn_failed') and business_id = '{chat.business}'"
-    ) == ["turn_failed"]
-    # Her apology went out as a part (a sent message is billed whatever it says), and
-    # no turn was counted.
+        "select kind || ':' || coalesce(payload ->> 'code', '') from "
+        "public.conversation_events where kind in ('reply', 'turn_failed') "
+        f"and business_id = '{chat.business}'"
+    ) == ["turn_failed:internal_error"]
+    # Her apology went out as a part (a sent message is billed whatever it says).
     assert RECEPTIONIST_TURN not in ledger(chat)
 
 
-async def test_a_part_whose_transaction_fails_is_not_counted_either(
+async def test_a_send_whose_transaction_rolls_back_is_not_counted_either(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fail_after_writing(monkeypatch, "channels.outbox")
+    fail_after_writing(monkeypatch, "channels.outbox.record_chat_usage_kept")
     chat.inbound("שלום, כמה עולה תספורת?")
     chat.model.queue.append(said("תספורת עולה 120."))
     with pytest.raises(Boom):
         await chat.run()
     # The row says `pending`, as a crash after the send leaves it, and the ledger has
-    # no part: the retry never sends it again (T315) and nothing is billed twice.
+    # no part: a rolled-back transaction leaves no usage row.
     assert chat.table(
         "select delivery_status from public.channel_messages where direction = "
         f"'outbound' and business_id = '{chat.business}'"
@@ -337,15 +369,143 @@ async def test_a_part_whose_transaction_fails_is_not_counted_either(
     assert WHATSAPP_OUTBOUND_PART not in ledger(chat)
 
 
-async def test_a_booking_whose_transaction_fails_leaves_no_usage(
+async def test_a_ledger_fault_never_undoes_a_part_the_provider_accepted(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    usage_fault(monkeypatch)
+    chat.inbound("שלום, כמה עולה תספורת?")
+    chat.model.queue.append(said("תספורת עולה 120."))
+    with caplog.at_level("ERROR"):
+        await chat.run()
+    # The part is `sent` with the provider's id (Meta's statuses can find it), nothing
+    # is retried or stopped, the savepoint took the usage row with it, the fault is
+    # logged and the customer's number is nowhere in it.
+    sent = chat.outbound()
+    assert len(sent) == len(chat.port.sent) >= 1
+    assert all(":sent:" in o and not o.endswith(":") for o in sent), sent
+    assert WHATSAPP_OUTBOUND_PART not in ledger(chat)
+    assert rows(chat) == 1 and ledger(chat) == {RECEPTIONIST_TURN: 1}
+    missed = [
+        r for r in caplog.records if r.getMessage() == "a usage row was not recorded"
+    ]
+    assert len(missed) == len(sent)
+    assert "Boom" in str(missed[0].fields)  # type: ignore[attr-defined]
+
+
+async def test_a_booking_whose_transaction_keeps_failing_leaves_no_usage(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await read_back_and_yes(chat)
-    fail_after_writing(monkeypatch, "tools.booking")
+    fail_after_writing(monkeypatch, "tools.booking.record_chat_usage_kept")
     chat.model.queue += [asking(booking()), said("לא הצלחתי לקבוע.")]
     await chat.run()
+    # The transaction and the kept-row transaction both roll back: no row, and no
+    # usage row either (the calendar event of this case is the booking tests' business).
     assert chat.number("select count(*) from public.bookings") == 0
     assert BOOKING_CONFIRMED not in ledger(chat)
+
+
+async def test_a_one_shot_failure_after_the_ledger_write_keeps_the_booking_once(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await read_back_and_yes(chat)
+    fail_after_writing(monkeypatch, "tools.booking.record_chat_usage_kept", times=1)
+    chat.model.queue += [asking(booking()), said("לא הצלחתי לקבוע.")]
+    await chat.run()
+    # The first transaction rolled back with its usage row; the kept-row transaction
+    # made the booking and recorded it: one booking, one usage row, one calendar event.
+    assert chat.number("select count(*) from public.bookings") == 1
+    assert ledger(chat)[BOOKING_CONFIRMED] == 1
+    assert isinstance(chat.calendar, FakeCalendar) and len(chat.calendar.events) == 1
+    # The same key asked again answers as a repeat and records nothing more.
+    chat.inbound("כן, תקבעי לי את זה")
+    chat.model.queue += [asking(booking()), said("כבר קבוע.", outcome="booked")]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+    assert ledger(chat)[BOOKING_CONFIRMED] == 1
+    assert len(chat.calendar.events) == 1
+
+
+async def test_a_ledger_fault_never_loses_a_booking_the_calendar_confirmed(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await read_back_and_yes(chat)
+    usage_fault(monkeypatch)
+    chat.model.queue += [
+        asking(booking()),
+        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
+    ]
+    await chat.run()
+    # Only the usage row rolled back (its savepoint): the calendar event, the booking
+    # row and its audit event stand; she is told it is booked.
+    assert isinstance(chat.calendar, FakeCalendar) and len(chat.calendar.events) == 1
+    assert chat.number("select count(*) from public.bookings") == 1
+    assert (
+        chat.number(
+            "select count(*) from public.audit_events where action = 'booking.created' "
+            f"and business_id = '{chat.business}'"
+        )
+        == 1
+    )
+    assert BOOKING_CONFIRMED not in ledger(chat)
+    assert chat.events()[-1] == "2:reply"
+
+
+# --- what is not a turn --------------------------------------------------------------
+
+
+async def test_a_turn_the_model_failed_on_is_not_counted_and_only_the_apology_is(
+    chat: Chat,
+) -> None:
+    chat.inbound("שלום")
+    chat.model.queue.append(ProviderTimeout("slow"))
+    await chat.run()
+    assert chat.events() == ["1:customer_message", "1:turn_failed"]
+    assert chat.bodies() == [texts.FAILURE["he"]]
+    assert ledger(chat) == {WHATSAPP_OUTBOUND_PART: 1}  # a turn she got no answer to
+    # A writer that comes late for that turn stores nothing and is not billed: `also`
+    # never runs, as for a turn that was `interrupted` meanwhile.
+    ran: list[int] = []
+
+    async def also(session: Any) -> None:
+        ran.append(1)
+        await record_usage(
+            session, chat.business, RECEPTIONIST_TURN, 1, "conversation_turn", "late"
+        )
+
+    (conversation,) = chat.chats()
+    (snapshot,) = chat.table(
+        "select snapshot_id from public.conversations "
+        f"where id = '{conversation}' and business_id = '{chat.business}'"
+    )
+    late = BegunTurn(
+        business_id=chat.business,
+        conversation_id=uuid.UUID(conversation),
+        turn=1,
+        snapshot_id=uuid.UUID(snapshot),
+        channel="whatsapp",
+        text="שלום",
+        contact_phone=None,
+        contact_name=None,
+    )
+    seen = await append_ending(
+        lambda: chat.scope.side(chat.business),
+        late,
+        "reply",
+        {"text": "late"},
+        also=also,
+    )
+    assert ran == [] and seen.state == "failed"
+    assert chat.events() == ["1:customer_message", "1:turn_failed"]
+    assert ledger(chat) == {WHATSAPP_OUTBOUND_PART: 1}
+
+
+async def test_a_fixed_line_is_not_a_turn_only_its_part_is_counted(chat: Chat) -> None:
+    chat.inbound(None, kind="audio", handled="fixed_reply")
+    await chat.run()
+    assert chat.asked() == 0 and chat.bodies() == [texts.NON_TEXT["he"]]
+    assert chat.events() == ["1:customer_message", "1:reply"]
+    assert ledger(chat) == {WHATSAPP_OUTBOUND_PART: 1}  # no model call, no turn
 
 
 # --- the period's edges --------------------------------------------------------------
@@ -421,15 +581,13 @@ async def screen(
         await made.client.aclose()
 
 
-async def start_in_this_period(chat: Chat, plan: list[str]) -> None:
+async def start_in_this_period(chat: Chat, plan: list[str]) -> date:
+    """A trial that began three days ago; its anchor."""
     (today,) = chat.table("select (now() at time zone 'Asia/Jerusalem')::date")
+    anchor = date.fromisoformat(today) - timedelta(days=3)
     async with chat.scope(chat.business) as session:
-        await start_trial(
-            session,
-            chat.business,
-            plan,
-            date.fromisoformat(today) - timedelta(days=3),
-        )
+        await start_trial(session, chat.business, plan, anchor)
+    return anchor
 
 
 async def test_after_one_booking_on_whatsapp_the_screen_shows_this_periods_usage(
@@ -452,6 +610,46 @@ async def test_after_one_booking_on_whatsapp_the_screen_shows_this_periods_usage
     }
 
 
+async def test_an_addon_from_mid_period_is_prorated_and_the_period_before_is_not_shown(
+    chat: Chat, screen: Screen
+) -> None:
+    anchor = await start_in_this_period(chat, [PLAN, ADDON])
+    mid = anchor + timedelta(days=14)
+    chat.target.sql(
+        "update public.billing_subscription_items set active_from = "
+        f"'{mid.isoformat()}' where business_id = '{chat.business}' "
+        f"and price_id = '{ADDON}'"
+    )
+    sent = await screen.client.get(screen.url, headers=screen.headers)
+    period = sent.json()["subscription"]["period"]
+    start = datetime.fromisoformat(period["start"])
+    # One row a second before the period started and one on its first instant: only the
+    # second is this period's.
+    for source, when in (("before", start - timedelta(seconds=1)), ("first", start)):
+        chat.target.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id, recorded_at) values "
+            f"('{chat.business}', '{RECEPTIONIST_TURN}', 5, 'conversation_turn', "
+            f"'{source}', '{when.isoformat()}')"
+        )
+    seen = await screen.usage()
+    assert seen[RECEPTIONIST_TURN]["used"] == 5
+    zone = ZoneInfo("Asia/Jerusalem")
+    now = datetime.fromisoformat(chat.table("select now()")[0])
+    expected = included_units(
+        load_catalog(),
+        period_at(anchor, Cycle.MONTHLY, now, zone),
+        [PinnedItem(PLAN, 1, anchor, None), PinnedItem(ADDON, 1, mid, None)],
+    )
+    # The add-on's 200 bookings count for the days it is active, not the whole period.
+    assert 0 < seen[BOOKING_CONFIRMED]["included"] < 200
+    assert {k: v["included"] for k, v in seen.items()} == {
+        WHATSAPP_OUTBOUND_PART: expected[WHATSAPP_OUTBOUND_PART],
+        RECEPTIONIST_TURN: expected[RECEPTIONIST_TURN],
+        BOOKING_CONFIRMED: expected[BOOKING_CONFIRMED],
+    }
+
+
 async def test_a_price_the_catalog_lost_still_shows_what_was_used(
     chat: Chat, screen: Screen
 ) -> None:
@@ -464,3 +662,40 @@ async def test_a_price_the_catalog_lost_still_shows_what_was_used(
     seen = await screen.usage()
     assert seen[RECEPTIONIST_TURN]["used"] == 2
     assert {v["included"] for v in seen.values()} == {None}
+
+
+async def test_a_period_across_the_clocks_change_and_another_business_are_ignored(
+    chat: Chat,
+) -> None:
+    """The salon's March 2027 runs from Mar 1 00:00 (UTC+2) to Apr 1 00:00 (UTC+3: the
+    clocks went forward on 26 March), 743 hours long. The user is a member of a second
+    business too, so Row-Level Security shows both: only the explicit filter keeps the
+    other one out."""
+    period = period_number(
+        date(2027, 3, 1), Cycle.MONTHLY, 0, ZoneInfo("Asia/Jerusalem")
+    )
+    assert (period.start, period.end) == (
+        datetime(2027, 2, 28, 22, 0, tzinfo=UTC),
+        datetime(2027, 3, 31, 21, 0, tzinfo=UTC),
+    )
+    (other,) = seed(chat.target, Seed(chat.user, "B"))
+    for business, source, when, quantity in (
+        (chat.business, "a-before", period.start - timedelta(seconds=1), 100),
+        (chat.business, "a-first", period.start, 1),
+        (chat.business, "a-after-change", datetime(2027, 3, 26, 21, 30, tzinfo=UTC), 2),
+        (chat.business, "a-last", period.end - timedelta(seconds=1), 4),
+        (chat.business, "a-next", period.end, 100),
+        (other, "b-inside", datetime(2027, 3, 15, 9, 0, tzinfo=UTC), 1000),
+    ):
+        chat.target.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id, recorded_at) values "
+            f"('{business}', '{RECEPTIONIST_TURN}', {quantity}, 'conversation_turn', "
+            f"'{source}', '{when.isoformat()}')"
+        )
+    sessions = create_session_factory(chat.engine)
+    async with user_session_scope(sessions, UserContext(user_id=chat.user)) as session:
+        mine = await usage_totals(session, chat.business, period.start, period.end)
+        theirs = await usage_totals(session, other, period.start, period.end)
+    assert mine == {RECEPTIONIST_TURN: 7}
+    assert theirs == {RECEPTIONIST_TURN: 1000}
