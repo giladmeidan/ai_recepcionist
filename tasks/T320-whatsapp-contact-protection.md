@@ -289,6 +289,12 @@ Commit `c77ddc95`, local stack up. Two pytest runs (files only, no `make verify`
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #155, merged 2026-12-16. A flooding WhatsApp customer is slowed (a wait that loses nothing), then gets one
+  polite line and silence within 61 parts and 25 % of the cap a rolling day; others are answered; a fast booking is never
+  slowed. Criteria 1–17 verified; 18 accepted as variance (prompt unchanged, no `limited` finding in 207 attempts);
+  19 (the real `/flood` and `/fast`) waits for the owner on the board. Review: 0 blockers; 5 majors fixed in `ab30cfa5`.
+- Departures: duplicate before the wait; a repeat answered once more (E1, `WHATSAPP_DUPLICATE_REPEATS`); unsent replies'
+  parts reserved (S1). CI caught a mypy export error in a new test after the fix pass (fixed in `6a489cc9`).
+- Added to `BEFORE_PILOT.md`: T320 `ai` `security` (flood records, the line's promise, history after a stop), T320 `ai`
+  (claim-detector false positives, the eval's cap); T315 item (5) struck.
+- Docs, rules or skills changed: the owner's rule "every limit is a setting" in `docs/process/definition_of_done.md`.
