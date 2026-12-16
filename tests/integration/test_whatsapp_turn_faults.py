@@ -419,9 +419,16 @@ async def test_a_chat_of_forty_turns_continues_in_a_new_one(chat: Chat) -> None:
         )
     chat.inbound("עוד שאלה")
     chat.model.queue.append(said("הנה"))
-    # Forty turns seeded "just now" are not what this test is about: the short window
-    # (T320) is out of its way.
-    await chat.run(limits=replace(LIMITS, turns_per_window=MAX_TURNS + 1))
+    # Forty replies seeded "just now", with no outbound rows, are not what this test is
+    # about: T320's short window, replies a day and the parts an unsent reply reserves
+    # are all out of its way.
+    roomy = replace(
+        LIMITS,
+        turns_per_window=MAX_TURNS + 1,
+        replies_per_day=MAX_TURNS + 1,
+        parts_per_day=(MAX_TURNS + 1) * LIMITS.reply_max_parts,
+    )
+    await chat.run(limits=roomy)
     chats = chat.chats()
     assert len(chats) == 2 and chats[0] == old
     assert chat.bodies() == ["הנה"]
