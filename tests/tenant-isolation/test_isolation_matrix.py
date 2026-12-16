@@ -1103,8 +1103,84 @@ async def test_a_viewer_or_operator_cannot_read_or_write_the_billing_details(
     ] == before
 
 
+# T455 (criterion 3): the adjustments, the closed statements and their lines are read by
+# an owner and an administrator only; an operator or a viewer reads none of them, and
+# nobody writes them as a user, the owner included.
+STATEMENT_TABLES = (
+    "public.billing_adjustments",
+    "public.billing_statements",
+    "public.billing_statement_lines",
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statements(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.billing_statements') is not null") != [
+        "t"
+    ]:
+        if target.name == "real":
+            pytest.skip(f"T455's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T455's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+        f"anchor_date, catalog_version, trial_ends_at) values ('{business_a}', "
+        f"'{business_a}', 'trialing', 'monthly', '2027-01-01', 1, "
+        "'2027-01-15 00:00+00'); "
+        "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+        f"currency, reason, source) values ('{business_a}', 'credit', 500, 'ILS', "
+        "'seed', 'operator'); "
+        "insert into public.billing_statements (id, business_id, subscription_id, "
+        "period_number, period_first_day, period_end_day, period_days, period_start, "
+        "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+        f"vat_basis_points, carry_forward_minor, usage, fingerprint) values "
+        f"('{business_a}', '{business_a}', '{business_a}', 0, '2027-01-01', "
+        "'2027-02-01', 31, '2026-12-31 22:00+00', '2027-01-31 22:00+00', 1, 'ILS', "
+        "10000, 1800, 11800, 1800, 0, cast('{}' as jsonb), repeat('a', 64)); "
+        "insert into public.billing_statement_lines (business_id, statement_id, "
+        f"position, kind, price_id, quantity, amount_minor, currency) values "
+        f"('{business_a}', '{business_a}', 1, 'base', "
+        "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    one = "select business_id from {table} where business_id = :id"
+    for table in STATEMENT_TABLES:
+        # The owner reads all three; an administrator too; the others read nothing.
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+        seen = await read_ids(
+            factory, user_b.id, one.format(table=table), id=business_a
+        )
+        assert seen == ([business_a] if role == "administrator" else []), (table, role)
+    # Nobody writes them as a user, whatever the role.
+    for user in (user_a, user_b):
+        for table in STATEMENT_TABLES:
+            for statement in (
+                f"update {table} set business_id = business_id",
+                f"delete from {table}",
+            ):
+                assert (await trial(factory, user.id, statement)).sqlstate == "42501", (
+                    statement
+                )
+    assert (
+        await trial(
+            factory,
+            user_a.id,
+            "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+            "currency, reason, source) values (:id, 'credit', 1, 'ILS', 'x', 'operator')",
+            id=business_a,
+        )
+    ).sqlstate == "42501"
+
+
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
@@ -1416,6 +1492,22 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     f"PUT {BUSINESS}/billing/account": RouteCase(
         200, {"legal_name": "Dana Ltd"}, tables=("public.billing_accounts",)
+    ),
+    # T455: the preview of the current period and the closed statements (owner and
+    # administrator). A has no subscription: the answer is the empty one, never B's.
+    f"GET {BUSINESS}/billing/preview": RouteCase(
+        200,
+        None,
+        tables=(
+            "public.billing_subscriptions",
+            "public.usage_events",
+            "public.billing_adjustments",
+        ),
+    ),
+    f"GET {BUSINESS}/billing/statements": RouteCase(
+        200,
+        None,
+        tables=("public.billing_statements", "public.billing_statement_lines"),
     ),
 }
 

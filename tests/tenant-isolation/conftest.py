@@ -574,6 +574,37 @@ USAGE_INSERT = (
 )
 
 
+# T455: adjustments, closed statements and their lines. An owner or an administrator reads
+# them; no user writes them (the job principal does).
+ADJUSTMENT_INSERT = (
+    "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+    "currency, reason, source) values (:business, 'credit', 100, 'ILS', 'x', 'operator')"
+)
+STATEMENT_INSERT = (
+    "insert into public.billing_statements (business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values (:business, "
+    ":business, 1, '2027-02-01', '2027-03-01', 28, '2027-01-31 22:00+00', "
+    "'2027-02-28 22:00+00', 1, 'ILS', 0, 0, 0, 1800, 0, cast('{}' as jsonb), "
+    "repeat('b', 64))"
+)
+LINE_INSERT = (
+    "insert into public.billing_statement_lines (business_id, statement_id, "
+    "position, kind, price_id, quantity, amount_minor, currency) values (:business, "
+    ":business, 2, 'base', 'plan.placeholder.monthly.ils.v1', 1, 100, 'ILS')"
+)
+SEED_STATEMENT = (
+    "insert into public.billing_statements (id, business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values ('{business}', "
+    "'{business}', '{business}', 0, '2027-01-01', '2027-02-01', 31, "
+    "'2026-12-31 22:00+00', '2027-01-31 22:00+00', 1, 'ILS', 10000, 1800, 11800, 1800, "
+    "0, cast('{}' as jsonb), repeat('a', 64)); "
+)
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -1247,6 +1278,47 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "'conversation_turn', 'seed:1'); "
         ),
         touch="recorded_at",
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T455 (ADR-039): what an operator gives a business, its closed statements and their
+    # lines. An owner or an administrator reads them (pinned in the self-check); no user
+    # writes them, the job principal appends. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.billing_adjustments",
+        "business_id",
+        forging(ADJUSTMENT_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+            "currency, reason, source) values ('{business}', 'credit', 500, 'ILS', "
+            "'seed', 'operator')"
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_statements",
+        "business_id",
+        forging(STATEMENT_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION + SEED_STATEMENT),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_statement_lines",
+        "business_id",
+        forging(LINE_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_SUBSCRIPTION
+            + SEED_STATEMENT
+            + "insert into public.billing_statement_lines (business_id, statement_id, "
+            "position, kind, price_id, quantity, amount_minor, currency) values "
+            "('{business}', '{business}', 1, 'base', "
+            "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS'); "
+        ),
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),
