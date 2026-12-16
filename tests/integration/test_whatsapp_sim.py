@@ -501,6 +501,15 @@ async def play_crowd(
     return "\n".join(shown)
 
 
+def test_the_flood_counts_are_read_in_a_read_only_transaction() -> None:
+    """The guarantee is in the SQL, not only in its words: a write inside it fails."""
+    lines = [line.strip() for line in sim.CROWD_SQL.splitlines() if line.strip()]
+    assert lines[0] == "begin read only;" and lines[-1] == "commit;"
+    assert not any(
+        word in sim.CROWD_SQL.lower() for word in ("insert ", "update ", "delete ")
+    )
+
+
 async def test_flood_slows_a_new_customer_tells_her_once_and_answers_you_meanwhile(
     chat: Chat,
     throwaway: Target,

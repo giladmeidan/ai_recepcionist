@@ -818,6 +818,7 @@ class CrowdTranscript(Transcript):
 
 
 CROWD_SQL = """\
+begin read only;
 with who as (
   select i.contact_id from public.contact_identities i
   where i.business_id = :'business' and i.channel = 'whatsapp'
@@ -842,6 +843,7 @@ select
      join public.conversations c
        on c.business_id = l.business_id and c.id = l.conversation_id
     where c.business_id = :'business' and c.contact_id in (select contact_id from who));
+commit;
 """
 
 
