@@ -124,3 +124,6 @@ Verdict: changes needed (0 blocker, 2 major, 3 minor). Fix 1 and 2 in the port's
 ---
 
 ## Outcome — written by the orchestrator
+
+- Merged into `claude/beautiful-archimedes-r9cpcu` after the fix pass (a19caff); the orchestrator re-ran the billing and import tests: 238 passed; lint, format, mypy, imports (25 kept) and prettier clean.
+- For T457: refunds need an idempotency key and `find_refund` before a real caller; partial credit notes cannot always match the remainder.
