@@ -568,9 +568,12 @@ async def test_the_due_businesses_are_found_by_the_lookup_then_not(
     billing: Billing,
 ) -> None:
     await started(billing)
-    ids = lambda: billing.target.sql(  # noqa: E731
-        "select business_id from private.billing_due_businesses(1000)"
-    )
+
+    def ids() -> list[str]:
+        return billing.target.sql(
+            "select business_id from private.billing_due_businesses(1000)"
+        )
+
     assert str(billing.business) in ids()  # never closed: next_close_at is null
     await close(billing, END_0 - timedelta(days=3))
     assert str(billing.business) not in ids()  # its period is still running

@@ -339,13 +339,17 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             ),
             # T455 (ADR-040): money is read by an owner or an administrator only, and
             # no user writes an adjustment, a statement or a line.
-            *(
-                (table, {"select": ("r", ADMIN_MEMBERSHIP, None)})
-                for table in (
-                    "public.billing_adjustments",
-                    "public.billing_statements",
-                    "public.billing_statement_lines",
-                )
+            (
+                "public.billing_adjustments",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_statements",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_statement_lines",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
             ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
