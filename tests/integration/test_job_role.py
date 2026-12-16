@@ -1270,6 +1270,18 @@ T457_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T309 (ADR-042): the worker sends a person's reply and the turn reads whether a chat
+# was resumed: table-wide SELECT on both tables, no write (the INSERT on
+# `channel_messages` it already holds covers the reply's row).
+T309_SELECT = ("conversation_resumes", "staff_replies")
+
+
+def t309_applied(database: str) -> bool:
+    return psql(database, "select to_regclass('public.staff_replies') is not null") == [
+        "t"
+    ]
+
+
 def t457_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('public.billing_charges') is not null"
@@ -1344,6 +1356,11 @@ def expected_job_acl(database: str) -> list[str]:
     payment_relations = (
         [f"relation public.{table} SELECT" for table in T457_SELECT] if payments else []
     )
+    inbox_relations = (
+        [f"relation public.{table} SELECT" for table in T309_SELECT]
+        if t309_applied(database)
+        else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1359,6 +1376,7 @@ def expected_job_acl(database: str) -> list[str]:
         + billing_relations
         + close_relations
         + payment_relations
+        + inbox_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1475,7 +1493,7 @@ order by 1
 # suite's too).
 _OWN_TABLES = (
     "knowledge_sources|documents|channel_connections|channel_messages|contacts"
-    "|contact_identities"
+    "|contact_identities|staff_replies|conversation_resumes"  # T309's two, the same way
 )
 OWN_TABLE_RECORD = (
     rf"(policy ({_OWN_TABLES}) |acl public\.({_OWN_TABLES}) |column ({_OWN_TABLES})\.)"
@@ -1515,6 +1533,7 @@ T206_SUFFIXES = (
     "_usage_events_job_policy.sql",  # T453's: the job role's usage insert
     "_billing_statements_job_policy.sql",  # T455's: the close's reads and writes
     "_billing_payments_job_policy.sql",  # T457's: the collection's reads and writes
+    "_conversations_inbox.sql",  # T309's: it alters T315's channel_messages
 )
 
 

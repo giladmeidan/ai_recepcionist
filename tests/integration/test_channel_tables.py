@@ -80,6 +80,7 @@ class World:
         snap_a = make_snapshot(target, self.a, user_a.id)
         snap_b = make_snapshot(target, self.b, user_b.id)
         self.conv_a = make_conversation(target, self.a, snap_a)
+        self.conv_a2 = make_conversation(target, self.a, snap_a)
         self.conv_b = make_conversation(target, self.b, snap_b)
 
     def connection(self, business: uuid.UUID, account: str) -> uuid.UUID:
@@ -356,6 +357,186 @@ def test_a_conversations_started_by_default_needs_no_auth_schema(world: World) -
         "and a.attname = 'started_by'"
     )[0]
     assert "auth." not in default and "request.jwt.claim" in default
+
+
+# --- T309: staff replies, resumes, and the outbound row of a staff reply ---
+
+AUTHOR = (
+    uuid.uuid4()
+)  # `author_id` has no foreign key; as `postgres` there is no auth.uid()
+
+
+def staff_reply(business: uuid.UUID, conversation: uuid.UUID, **changes: str) -> str:
+    row = {
+        "business_id": f"'{business}'",
+        "conversation_id": f"'{conversation}'",
+        "author_id": f"'{AUTHOR}'",
+        "body": "'hello'",
+        "client_key": "'k1'",
+        **changes,
+    }
+    return (
+        f"insert into public.staff_replies ({', '.join(row)}) "
+        f"values ({', '.join(row.values())})"
+    )
+
+
+def test_a_staff_reply_is_a_bounded_text_once_per_client_key_in_its_own_chat(
+    world: World,
+) -> None:
+    a, chat, other_chat = world.a, world.conv_a, world.conv_a2
+    cases = {
+        "first": staff_reply(a, chat),
+        "same_key_again": staff_reply(a, chat),
+        "same_key_in_another_chat": staff_reply(a, other_chat),
+        "another_key": staff_reply(a, chat, client_key="'k2'"),
+        "line_break": staff_reply(a, chat, client_key="'k3'", body="E'a\\nb'"),
+        "longest": staff_reply(a, chat, client_key="'k4'", body=f"'{'x' * 4096}'"),
+        "too_long": staff_reply(a, chat, client_key="'k5'", body=f"'{'x' * 4097}'"),
+        "empty": staff_reply(a, chat, client_key="'k6'", body="''"),
+        "bell": staff_reply(a, chat, client_key="'k7'", body="E'a\\x07b'"),
+        "tab_is_a_control": staff_reply(a, chat, client_key="'k8'", body="E'a\\tb'"),
+        "key_empty": staff_reply(a, chat, client_key="''"),
+        "key_with_a_space": staff_reply(a, chat, client_key="'a b'"),
+        "key_too_long": staff_reply(a, chat, client_key=f"'{'k' * 65}'"),
+        "chat_of_another_business": staff_reply(a, world.conv_b, client_key="'k9'"),
+        "business_of_the_other_chat": staff_reply(world.b, chat, client_key="'k9'"),
+        "no_author": staff_reply(a, chat, client_key="'k10'", author_id="null"),
+    }
+    assert world.target.sqlstates(cases) == {
+        "first": None,
+        "same_key_again": UNIQUE,
+        "same_key_in_another_chat": None,
+        "another_key": None,
+        "line_break": None,
+        "longest": None,
+        "too_long": CHECK,
+        "empty": CHECK,
+        "bell": CHECK,
+        "tab_is_a_control": CHECK,
+        "key_empty": CHECK,
+        "key_with_a_space": CHECK,
+        "key_too_long": CHECK,
+        "chat_of_another_business": FOREIGN_KEY,
+        "business_of_the_other_chat": FOREIGN_KEY,
+        "no_author": NOT_NULL,
+    }
+
+
+def resume(business: uuid.UUID, conversation: uuid.UUID, **changes: str) -> str:
+    row = {
+        "business_id": f"'{business}'",
+        "conversation_id": f"'{conversation}'",
+        "resumed_by": f"'{AUTHOR}'",
+        **changes,
+    }
+    return (
+        f"insert into public.conversation_resumes ({', '.join(row)}) "
+        f"values ({', '.join(row.values())})"
+    )
+
+
+def test_a_chat_is_resumed_once_and_only_a_chat_of_its_own_business(
+    world: World,
+) -> None:
+    cases = {
+        "first": resume(world.a, world.conv_a),
+        "again": resume(world.a, world.conv_a),
+        "another_chat": resume(world.a, world.conv_a2),
+        "chat_of_another_business": resume(world.a, world.conv_b),
+        "no_one": resume(world.b, world.conv_b, resumed_by="null"),
+    }
+    assert world.target.sqlstates(cases) == {
+        "first": None,
+        "again": UNIQUE,
+        "another_chat": None,
+        "chat_of_another_business": FOREIGN_KEY,
+        "no_one": NOT_NULL,
+    }
+
+
+def test_an_outbound_row_is_a_turns_part_or_a_staff_reply_never_both_or_neither(
+    world: World,
+) -> None:
+    ids = {
+        name: world.target.sql(
+            staff_reply(business, conversation, client_key=f"'{name}'")
+            + " returning id"
+        )[0]
+        for name, business, conversation in (
+            ("one", world.a, world.conv_a),
+            ("two", world.a, world.conv_a),
+            ("three", world.a, world.conv_a),
+            ("of_b", world.b, world.conv_b),
+            ("in_a2", world.a, world.conv_a2),
+        )
+    }
+
+    def staff(name: str, **changes: str) -> str:
+        return world.outbound(
+            turn="null", part="null", staff_reply_id=f"'{ids[name]}'", **changes
+        )
+
+    cases = {
+        "staff_reply": staff("one"),
+        "same_reply_again": staff("one"),
+        "second_reply": staff("two"),
+        "turn_part_beside_it": world.outbound(),
+        "reply_and_a_turn_part": world.outbound(
+            part="2", staff_reply_id=f"'{ids['three']}'"
+        ),
+        "reply_and_a_turn": world.outbound(
+            turn="3", part="null", staff_reply_id=f"'{ids['three']}'"
+        ),
+        "neither": world.outbound(turn="null", part="null"),
+        "no_conversation": staff("three", conversation_id="null"),
+        "inbound_with_a_reply": world.message(
+            provider_message_id="'wamid.20'", staff_reply_id=f"'{ids['three']}'"
+        ),
+        "reply_of_another_business": staff("of_b"),
+        "reply_of_another_chat": staff("in_a2"),
+        "after_the_answer": staff(
+            "three",
+            provider_message_id="'wamid.21'",
+            delivery_status="'sent'",
+        ),
+    }
+    assert world.target.sqlstates(cases) == {
+        "staff_reply": None,
+        "same_reply_again": UNIQUE,
+        "second_reply": None,
+        "turn_part_beside_it": None,
+        "reply_and_a_turn_part": CHECK,
+        "reply_and_a_turn": CHECK,
+        "neither": CHECK,
+        "no_conversation": CHECK,
+        "inbound_with_a_reply": CHECK,
+        "reply_of_another_business": FOREIGN_KEY,
+        "reply_of_another_chat": FOREIGN_KEY,
+        "after_the_answer": None,
+    }
+
+
+def test_the_chat_lookups_the_inbox_and_the_pause_make_have_an_index(
+    world: World,
+) -> None:
+    """The pause runs in every WhatsApp turn: `handoffs` and the counts it reads are
+    found by conversation, not by a scan of the business's rows."""
+    indexes = world.target.sql(
+        "select string_agg(indexdef, ' | ') from pg_indexes "
+        "where schemaname = 'public' and tablename in "
+        "('handoffs', 'messages_taken', 'llm_calls', 'staff_replies')"
+    )[0]
+    for expected in (
+        "ON public.handoffs USING btree (business_id, conversation_id)",
+        "ON public.messages_taken USING btree (business_id, conversation_id)",
+        "ON public.llm_calls USING btree (business_id, conversation_id)",
+        (
+            "ON public.staff_replies USING btree "
+            "(business_id, conversation_id, created_at, id)"
+        ),
+    ):
+        assert expected in indexes, expected
 
 
 # --- the webhook's lookup ---

@@ -983,6 +983,112 @@ async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
     )
 
 
+# T309 (criterion 16; the owner's Q1, 2026-12-17): a person's reply to a customer, and
+# the resume that gives a chat back to the receptionist, are written by an owner or an
+# administrator only. The service checks it, and the insert policies check it again, so
+# an operator or a viewer who reaches the database by another way is refused by it.
+# Every member still reads both tables, and nobody names another user as the writer.
+INBOX_WRITES = {
+    "public.staff_replies": (
+        "insert into public.staff_replies (business_id, conversation_id, body, "
+        "client_key) values (:id, :conv, 'hello', 'k-' || gen_random_uuid())"
+    ),
+    "public.conversation_resumes": (
+        "insert into public.conversation_resumes (business_id, conversation_id) "
+        "values (:id, :conv)"
+    ),
+}
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.staff_replies') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T309's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T309's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.snapshots (id, business_id, schema_version, document, "
+        "content_hash, size_chars, published_by) values "
+        f"('{business_a}', '{business_a}', 1, '{{}}'::jsonb, repeat('a', 64), 2, "
+        f"'{user_a.id}'); "
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values ('{business_a}', '{business_a}', '{business_a}', 'playground'); "
+        "insert into public.staff_replies (business_id, conversation_id, author_id, "
+        f"body, client_key) values ('{business_a}', '{business_a}', '{user_a.id}', "
+        "'seed', 'seed'); "
+        "insert into public.conversation_resumes (business_id, conversation_id, "
+        f"resumed_by) values ('{business_a}', '{business_a}', '{user_a.id}'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in INBOX_WRITES
+    ]
+    other_chat = (
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values (gen_random_uuid(), '{business_a}', '{business_a}', 'playground') "
+        "returning id"
+    )
+    (chat,) = target.sql(other_chat)
+    for table, sql in INBOX_WRITES.items():
+        # The control, in a rolled-back trial: the owner writes one.
+        assert await trial(factory, user_a.id, sql, id=business_a, conv=chat) == (
+            None,
+            None,
+            1,
+        ), table
+        # Every member reads the rows.
+        assert await read_ids(
+            factory,
+            user_b.id,
+            f"select business_id from {table} where business_id = :id",
+            id=business_a,
+        ) == [business_a], table
+        written = await trial(factory, user_b.id, sql, id=business_a, conv=chat)
+        if role == "administrator":
+            assert written == (None, None, 1), table
+        else:
+            assert written.sqlstate == "42501", table
+            assert written.message is not None
+            assert "row-level security" in written.message, table
+    # Nobody, the owner included, writes as another user.
+    forged = {
+        "public.staff_replies": INBOX_WRITES["public.staff_replies"]
+        .replace("client_key)", "client_key, author_id)")
+        .replace("gen_random_uuid())", f"gen_random_uuid(), '{user_b.id}')"),
+        "public.conversation_resumes": INBOX_WRITES["public.conversation_resumes"]
+        .replace("conversation_id)", "conversation_id, resumed_by)")
+        .replace(":conv)", f":conv, '{user_b.id}')"),
+    }
+    for table, sql in forged.items():
+        refused = await trial(factory, user_a.id, sql, id=business_a, conv=chat)
+        assert refused.sqlstate == "42501", table
+        assert refused.message is not None
+        assert "row-level security" in refused.message, table
+    # No role changes or removes a row.
+    for table in INBOX_WRITES:
+        for sql in (
+            f"update {table} set business_id = business_id where business_id = :id",
+            f"delete from {table} where business_id = :id",
+        ):
+            assert (await trial(factory, user_a.id, sql, id=business_a)).sqlstate == (
+                "42501"
+            ), (table, sql)
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in INBOX_WRITES
+    ] == before
+
+
 # T452 (criteria 1 and 2): every member reads the subscription and its items, but the
 # billing details (a tax id, an address) are an owner's or an administrator's alone, and
 # nobody writes a subscription or an item as a user, the owner included: no member
@@ -1181,6 +1287,7 @@ async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statement
 
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume",
     "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",

@@ -457,6 +457,17 @@ HANDOFF_INSERT = (
     "insert into public.handoffs (business_id, conversation_id, reason, summary) "
     "values (:business, :conv, 'asked_for_person', 'wants to talk')"
 )
+# T309 (ADR-042): what a person writes from the inbox and the resume that gives a chat
+# back. An owner or an administrator inserts them, naming themselves (`auth.uid()` is
+# the default); every member reads.
+STAFF_REPLY_INSERT = (
+    "insert into public.staff_replies (business_id, conversation_id, body, client_key) "
+    "values (:business, :conv, 'hello', 'k1')"
+)
+RESUME_INSERT = (
+    "insert into public.conversation_resumes (business_id, conversation_id) "
+    "values (:business, :conv)"
+)
 
 
 BOOKING_INSERT = booking_sql("cast(:business as uuid)", "cast(:conv as uuid)")
@@ -1037,6 +1048,36 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.handoffs (business_id, id, conversation_id, reason, "
             "summary) values (:business, :id, :business, 'r{n}', 'x')"
         ),
+    ),
+    # T309 (ADR-042): staff replies and resumes. Append-only, an owner or an
+    # administrator inserts (pinned in the self-check); the job role only reads. Absent
+    # from `real` until the merge window.
+    IsolationEntry(
+        "public.staff_replies",
+        "business_id",
+        forging_conversation(STAFF_REPLY_INSERT),
+        own_conversation_rows(STAFF_REPLY_INSERT),
+        seed_row=conversation_child(
+            "insert into public.staff_replies (business_id, conversation_id, "
+            "author_id, body, client_key) values (:business, :conv, "
+            "gen_random_uuid(), 'seed', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.staff_replies (business_id, id, conversation_id, "
+            "body, client_key) values (:business, :id, :business, 'x', 'k{n}')"
+        ),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.conversation_resumes",
+        "business_id",
+        forging_conversation(RESUME_INSERT),
+        own_conversation_rows(RESUME_INSERT),
+        seed_row=conversation_child(
+            "insert into public.conversation_resumes (business_id, conversation_id, "
+            "resumed_by) values (:business, :conv, gen_random_uuid())"
+        ),
+        absent_on=frozenset({"real"}),
     ),
     # T301: what the booking and lead tools write. Append-only, like the tool tables.
     IsolationEntry(

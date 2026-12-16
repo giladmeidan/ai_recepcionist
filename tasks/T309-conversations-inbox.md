@@ -99,6 +99,20 @@ Needed: tagged `schema` and `security`, and Q4 and Q5 change scope or an approve
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+### Step 1 — migration, schema and isolation tests, ADR-042 (Opus 5.5)
+
+**Built.** `supabase/migrations/20261217120000_conversations_inbox.sql`: `staff_replies` (key `(business_id, id)`, `author_id` default `auth.uid()`, body 1-4,096 with no control character but `\n`, client key unique per chat, composite FK to `conversations`) and `conversation_resumes` (key `(business_id, conversation_id)`, `resumed_by`); both append-only by missing privilege, RLS forced, member SELECT, INSERT policy for owner/administrator naming themselves (pinned in the self-check); `aibos_job` SELECT only, no new write grant; `channel_messages.staff_reply_id` with its FK, a partial unique index and the new shape check (an outbound row is a turn's part XOR a staff reply, inbound never); indexes by conversation on `handoffs`, `messages_taken`, `llm_calls`, `staff_replies`. ADR-042 and its README row. No `handoffs` change: its reason is a code shape, so `contact_limit` and `owner_took_over` already fit.
+
+**Deviations.** (1) The FK from `channel_messages` is `(business_id, conversation_id, staff_reply_id)`, not `(business_id, staff_reply_id)`: it also stops a row naming another chat's reply (needs `unique (business_id, conversation_id, id)` on `staff_replies`). (2) The three extra indexes (decision 8) are not in the brief; the pause reads `handoffs` in every turn, the inbox sums the other two. (3) A tab and a carriage return are refused by the body check (the brief says "no control characters except line breaks"); step 3's service must fold `\r\n` into `\n` before it writes. (4) `created_at` is not column-restricted (table-level INSERT, as `simulation_runs`): a writer can order their own replies; noted in ADR-042.
+
+**Tests (written first, red on 42P01, then green).** `tests/integration/test_channel_tables.py` (bounds, once per client key, FK to another business or chat, the outbound shape both ways, the unique reply, the indexes); `tests/tenant-isolation`: REGISTRY entries, `JOB_HOLDS` SELECT only, self-check (`APPEND_ONLY`, `PINNED_POLICIES`, `PINNED_POLICY_SETS`, `JOB_GRANTS_T309`, facts flag `inbox`), and `test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume` (operator and viewer refused by the database with the RLS message, administrator allowed, nobody writes as another user, no UPDATE or DELETE). `tests/integration/test_job_role.py`: the new file is in `T206_SUFFIXES`, its two tables in `_OWN_TABLES`, `expected_job_acl` knows `T309_SELECT`.
+
+**Shared stack.** The migration was never applied to the shared database (still at `20261216170001`); every test builds a throwaway database. The registry entries carry `absent_on={"real"}`: remove it in the merge window's change.
+
+**Commands.** `uv run pytest tests/integration/test_channel_tables.py -q`: 18 passed. `uv run pytest tests/integration/test_job_role.py -q`: 51 passed. `make tenant-isolation`: 1837 passed, 33 skipped (all the new tables on `real`). `uv run mypy tests/integration tests/tenant-isolation`: no issues. `make lint`: pass.
+
+**For step 2.** Readers of outbound rows must now accept a null `turn` (`_COUNTS`, `_LAST_REPLIES`, `_CAP_TOLD`, outbox, `store.apply_status`, `usage_reads`, billing reconciliation). The job's `staff_replies` and `conversation_resumes` reads work without a new grant; the job cannot insert either.
+
 ---
 
 ## Review — one round
