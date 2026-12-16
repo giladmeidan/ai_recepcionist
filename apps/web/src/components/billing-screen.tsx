@@ -3,8 +3,9 @@ import { Alert, Badge, Card, PageHeader, type BadgeTone } from "@aibos/ui";
 import type { AccountView, BillingView, SubscriptionView } from "../api/billing";
 import type { BusinessView } from "../api/businesses";
 import { BillingAccountForm } from "./billing-account-form";
-import { METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
+import { day, lastDayBefore } from "./billing-labels";
 import { BillingMoney, type Money } from "./billing-money";
+import { BillingUsage } from "./billing-usage";
 
 // "חיוב" (T452): the subscription (its state, the end of the trial, the current period, what it holds) and the
 // buyer's details for a tax invoice. Anyone in the business reads the subscription; the owner and an administrator
@@ -35,6 +36,8 @@ export function BillingScreen({
   const t = useTranslations("Billing");
   const format = useFormatter();
   const subscription = view.subscription;
+  const previewShown =
+    money !== null && money.preview.status === "ok" && money.preview.preview !== null;
   const date = (value: Date, timeZone: string) =>
     format.dateTime(value, { dateStyle: "medium", timeZone });
   return (
@@ -128,47 +131,14 @@ export function BillingScreen({
           </>
         )}
       </Card>
-      {subscription !== null && (
-        <Card className="flex flex-col gap-3 p-5" data-usage>
-          <div className="flex flex-col gap-1">
-            <h2 className="text-lg font-semibold">{t("usage.title")}</h2>
-            <p className="text-sm text-muted-foreground">{t("usage.lead")}</p>
-          </div>
-          <ul className="flex flex-col gap-2 text-sm">
-            {subscription.usage.map((line) => {
-              const label = METRIC_LABELS[line.metric];
-              return (
-                <li
-                  key={line.metric}
-                  className="flex items-baseline justify-between gap-3"
-                  data-metric={line.metric}
-                >
-                  <span>{label ? t(`usage.metrics.${label}`) : line.metric}</span>
-                  <span className="flex flex-col items-end">
-                    <span data-used={line.used}>
-                      {line.included !== null && line.included > 0
-                        ? t("usage.usedOf", {
-                            used: format.number(line.used),
-                            included: format.number(line.included),
-                          })
-                        : format.number(line.used)}
-                    </span>
-                    {line.included === 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {t("usage.notIncluded")}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          {subscription.usage.some((line) => line.included === null) && (
-            <p className="text-xs text-muted-foreground" data-allowance-unknown>
-              {t("usage.unknownAllowance")}
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">{t("usage.notCounted")}</p>
+      {/* The usage is part of the preview card when the preview is shown, so the two are never read apart. */}
+      {subscription !== null && !previewShown && (
+        <Card className="flex flex-col gap-3 p-5">
+          <BillingUsage
+            usage={subscription.usage}
+            trialUsage={subscription.trial_usage}
+            trialEndDay={subscription.trial_end_day}
+          />
         </Card>
       )}
       {money !== null && <BillingMoney money={money} timeZone={business.time_zone} />}

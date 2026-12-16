@@ -32,6 +32,8 @@ const TRIAL: NonNullable<BillingView["subscription"]> = {
   anchor_date: "2026-12-16",
   catalog_version: 1,
   trial_ends_at: "2026-12-29T22:00:00Z",
+  trial_end_day: "2026-12-30",
+  trial_usage: [{ metric: "receptionist.turn", unit: "turn", used: 9 }],
   period: {
     first_day: "2026-12-16",
     end_day: "2027-01-16",
@@ -317,11 +319,11 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       created_at: "2027-02-10T00:05:00Z",
     };
     const money = (over: Partial<Money> = {}): Money => ({
-      preview: PREVIEW,
-      rateable: true,
-      statements: [STATEMENT],
+      preview: { status: "ok", preview: PREVIEW },
+      statements: { status: "ok", statements: [STATEMENT] },
       ...over,
     });
+    const shown = (preview: PreviewView): Money["preview"] => ({ status: "ok", preview });
 
     it("the preview says it is not a bill, and has a label per line kind, the totals and the trial", () => {
       const out = draw({}, ACCOUNT, "owner", money());
@@ -333,7 +335,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         m.money.totals.net,
         m.money.totals.gross,
         m.money.totals.carry,
-        m.money.preview.trialUsage,
+        m.usage.trial,
       ]) {
         expect(out).toContain(esc(text));
       }
@@ -341,23 +343,126 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         expect(out).toContain(`data-line="${kind}"`);
       }
       expect(out).toContain(esc(m.usage.metrics.whatsappPart));
-      // an operator's reason is shown as text, never as markup
-      expect(out).toContain("&lt;b&gt;launch&lt;/b&gt;");
+      // an operator's reason is shown as text, never as markup, and isolated from the figures around it
+      expect(out).toContain("<bdi>&lt;b&gt;launch&lt;/b&gt;</bdi>");
       expect(out).not.toContain("<b>launch</b>");
-      // the trial's last day is the one before the first billed day (23 January)
-      expect(out).toMatch(/data-trial-note[^>]*>[^<]*(23|٢٣)/);
       expect(out).toMatch(/data-gross="18423"/);
       expect(out).toContain("data-limits");
+      // the pending VAT note belongs to the subscription's prices, not to the estimate: it is said once
+      expect(out.split(esc(m.subscription.beforeVat))).toHaveLength(2);
+    });
+
+    it("the trial note is in the present while the trial runs and in the past after it, by the business's day", () => {
+      // 23 January is the trial's last day (the first billed day is the 24th).
+      const over = draw({}, ACCOUNT, "owner", money());
+      expect(over).toMatch(/data-trial-note="over"[^>]*>[^<]*(23|٢٣)/);
+      // 22:30 UTC on the 23rd is already the 24th in Jerusalem: the trial is over there.
+      const at = (as_of: string) =>
+        draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, as_of }) }));
+      expect(at("2027-01-23T22:30:00Z")).toContain('data-trial-note="over"');
+      expect(at("2027-01-23T21:30:00Z")).toContain('data-trial-note="running"');
+    });
+
+    it("the usage is one list: in the preview card, against the allowance the bill uses, and not twice", () => {
+      const usage = [
+        { metric: "whatsapp.outbound_part", unit: "message", used: 80, included: 700 },
+        { metric: "booking.confirmed", unit: "booking", used: 3, included: 0 },
+      ];
+      const out = draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, usage }) }));
+      expect(out.match(/data-usage/g)).toHaveLength(1);
+      expect(out).toMatch(
+        /data-metric="whatsapp\.outbound_part"[\s\S]*?data-used="80"[^>]*>[^<]*(700|٧٠٠)/,
+      );
+      expect(out).toContain(esc(m.usage.notIncluded));
+      // the trial's own units are listed apart, with no allowance
+      expect(out).toMatch(/data-trial-metric="receptionist\.turn"/);
+      expect(out).not.toMatch(/data-metric="receptionist\.turn"/);
+    });
+
+    it("without a preview the subscription's own usage card stays, trial units apart", () => {
+      for (const preview of [
+        { status: "ok", preview: null },
+        { status: "unavailable" },
+        { status: "error" },
+      ] as const) {
+        const out = draw({}, ACCOUNT, "owner", money({ preview }));
+        expect(out.match(/data-usage/g)).toHaveLength(1);
+        expect(out).toMatch(/data-metric="receptionist\.turn"/);
+        expect(out).toContain("data-trial-usage");
+      }
+      expect(draw()).toContain("data-trial-metric");
+    });
+
+    it("the lines are a table with a caption and headers, and a figure never wraps", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      expect(out).toMatch(/<table[^>]*>\s*<caption class="sr-only">/);
+      expect(out).toContain(`<th scope="col">${esc(m.money.lines.item)}</th>`);
+      expect(out).toContain(`<th scope="col">${esc(m.money.lines.amount)}</th>`);
+      const amounts = out.match(/<bdi dir="ltr" class="[^"]*">/g) ?? [];
+      expect(amounts.length).toBeGreaterThan(8);
+      for (const tag of amounts) expect(tag).toContain("whitespace-nowrap");
+      // a credit shows its sign and a charge on an adjustment line shows its own
+      expect(out).toMatch(
+        /data-line="adjustment"[\s\S]*?<bdi[^>]*>[^<]*[-\u2212\u200e\u200f]+[^<]*5/,
+      );
+    });
+
+    it("a plan line shows its price id, and an adjustment with no reason is called an adjustment", () => {
+      const lines = [
+        PLAN_LINE,
+        { ...PLAN_LINE, kind: "base", price_id: "addon.placeholder.extra.ils.v1" },
+        { ...PLAN_LINE, kind: "adjustment", price_id: null, reason: null, amount_minor: 300 },
+      ] as PreviewView["lines"];
+      const out = draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, lines }) }));
+      expect(out).toContain("plan.placeholder.monthly.ils.v1");
+      expect(out).toContain("addon.placeholder.extra.ils.v1");
+      expect(out).toContain(esc(m.subscription.kinds.addon));
+      expect(out).toContain(esc(m.money.lines.adjustment));
+    });
+
+    it("an empty period says so instead of showing all-zero totals", () => {
+      const empty = { ...PREVIEW, lines: [], net_minor: 0, vat_minor: 0, gross_minor: 0 };
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ preview: shown({ ...empty, carry_forward_minor: 0 }) }),
+      );
+      expect(out).toContain("data-preview-empty");
+      expect(out).toContain(esc(m.money.preview.empty));
+      expect(out).not.toContain(`data-gross="0"`);
     });
 
     it("a preview with no subscription, and one that cannot be priced, say so and show no numbers", () => {
-      const none = draw({}, ACCOUNT, "owner", money({ preview: null }));
+      const none = draw({}, ACCOUNT, "owner", money({ preview: { status: "ok", preview: null } }));
       expect(none).toContain('data-preview="none"');
       expect(none).toContain(esc(m.money.preview.none));
-      const lost = draw({}, ACCOUNT, "owner", money({ preview: null, rateable: false }));
+      const lost = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ preview: { status: "unavailable" }, statements: { status: "ok", statements: [] } }),
+      );
       expect(lost).toContain("data-preview-unavailable");
+      // a short title, and what to do next
+      expect(lost).toContain(esc(m.money.preview.unavailableTitle));
       expect(lost).toContain(esc(m.money.preview.unavailable));
       expect(lost).toContain(esc(m.money.preview.notABill));
+      expect(lost).not.toContain("data-gross");
+    });
+
+    it("a preview or statements read that failed is that card's error, and the rest of the page stays", () => {
+      const preview = draw({}, ACCOUNT, "owner", money({ preview: { status: "error" } }));
+      expect(preview).toContain("data-preview-error");
+      expect(preview).toContain(esc(m.money.preview.errorTitle));
+      expect(preview).toContain('data-statement="0"');
+      expect(preview).toContain('name="tax_number"');
+      const statements = draw({}, ACCOUNT, "owner", money({ statements: { status: "error" } }));
+      expect(statements).toContain("data-statements-error");
+      expect(statements).toContain(esc(m.money.statements.errorTitle));
+      expect(statements).not.toContain("data-statements-empty");
+      expect(statements).toContain('data-preview="shown"');
+      expect(statements).toContain('name="tax_number"');
     });
 
     it("closed statements are listed with their lines and totals, and nothing is said of an invoice", () => {
@@ -367,10 +472,19 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       expect(out).toContain(esc(m.money.statements.lead));
       expect(out).not.toContain("data-statements-empty");
       expect(out).toMatch(/₪|ILS/);
+      // when it closed (3 minutes past midnight in Jerusalem on the 10th), and the gross only in the totals
+      expect(out).toMatch(/data-closed-on[^>]*>[^<]*(10|١٠)/);
+      expect(out.match(/data-gross="12877"/g)).toHaveLength(1);
+      expect(out).not.toContain('data-slot="badge"><bdi');
     });
 
     it("no closed statement yet is an empty state that says when the first appears", () => {
-      const out = draw({}, ACCOUNT, "owner", money({ statements: [] }));
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ statements: { status: "ok", statements: [] } }),
+      );
       expect(out).toContain("data-statements-empty");
       expect(out).toContain(esc(m.money.statements.empty));
     });
@@ -380,7 +494,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         {},
         ACCOUNT,
         "owner",
-        money({ preview: { ...PREVIEW, trial_end_day: null, trial_usage: [] } }),
+        money({ preview: shown({ ...PREVIEW, trial_end_day: null, trial_usage: [] }) }),
       );
       expect(out).not.toContain("data-trial-note");
       expect(out).not.toContain("data-trial-usage");

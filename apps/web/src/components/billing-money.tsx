@@ -1,17 +1,31 @@
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Badge, Card } from "@aibos/ui";
+import { Alert, Card } from "@aibos/ui";
 import type { LineView, PreviewView, StatementView } from "../api/billing";
 import { CARRY_FORWARD_REASON, METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
+import { BillingUsage } from "./billing-usage";
 
 // The money of "חיוב" (T455), for the owner and an administrator: what the current period would cost now (a
 // preview: computed, never stored, nothing charged) and the closed statements (written once, never changed).
 // Neither is an invoice, and the screen says so. The prices are invented until the real ones are set.
+//
+// Each card has its own state, so that one read failing never takes the page (or the details form) down:
+//   preview     ok with null: no subscription yet; ok with a value; `unavailable`: the API's `billing_not_rateable`
+//               (a price the catalog lost: the card says what to do); `error`: the read failed.
+//   statements  ok (maybe empty) or `error`.
 export type Money = {
-  // null before a subscription starts, or when the subscription cannot be priced (`rateable: false`).
-  preview: PreviewView | null;
-  rateable: boolean;
-  statements: StatementView[];
+  preview:
+    { status: "ok"; preview: PreviewView | null } | { status: "unavailable" } | { status: "error" };
+  statements: { status: "ok"; statements: StatementView[] } | { status: "error" };
 };
+
+// The local calendar day ("2026-12-16") an instant falls on in a time zone, to compare with the API's local dates.
+const localDay = (instant: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(instant);
 
 export function BillingMoney({ money, timeZone }: { money: Money; timeZone: string }) {
   const t = useTranslations("Billing.money");
@@ -19,10 +33,16 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
   const format = useFormatter();
   const date = (value: Date, zone: string) =>
     format.dateTime(value, { dateStyle: "medium", timeZone: zone });
-  const amount = (minor: number, currency: string) => (
-    <span dir="ltr" className="tabular-nums">
-      {format.number(minor / 100, { style: "currency", currency })}
-    </span>
+  // A figure never wraps, and keeps its own direction inside Hebrew text. A credit (a minus) always shows its sign;
+  // `signed` also shows a plus on a charge, for a line that can be either.
+  const amount = (minor: number, currency: string, signed = false) => (
+    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+      {format.number(minor / 100, {
+        style: "currency",
+        currency,
+        signDisplay: signed ? "exceptZero" : "negative",
+      })}
+    </bdi>
   );
   const range = (first: string, endDay: string) =>
     labels("subscription.periodRange", {
@@ -33,9 +53,22 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
     const label = METRIC_LABELS[code];
     return label ? labels(`usage.metrics.${label}`) : code;
   };
+  const metricList = (codes: string[]) => format.list(codes.map(metric), { type: "conjunction" });
+  const limits = (codes: string[]) =>
+    codes.length > 0 && (
+      <p className="text-xs text-muted-foreground" data-limits>
+        {t("preview.limits", { metrics: metricList(codes) })}
+      </p>
+    );
   const lineLabel = (line: LineView) => {
     if (line.kind === "adjustment") {
-      return line.reason === CARRY_FORWARD_REASON ? t("lines.carryForward") : (line.reason ?? "");
+      if (line.reason === CARRY_FORWARD_REASON) return t("lines.carryForward");
+      // The owner's own words, in whatever script: isolated so they never reorder the figures around them.
+      return line.reason === null || line.reason === "" ? (
+        t("lines.adjustment")
+      ) : (
+        <bdi>{line.reason}</bdi>
+      );
     }
     if (line.kind === "overage" || line.kind === "trial_overage") {
       return t(line.kind === "overage" ? "lines.overage" : "lines.trialOverage", {
@@ -50,15 +83,35 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
           (line.quantity > 1 ? ` × ${line.quantity}` : "");
     return t(line.kind === "proration" ? "lines.proration" : "lines.base", { what });
   };
-  const lines = (list: LineView[], currency: string) => (
-    <ul className="flex flex-col gap-1 text-sm">
-      {list.map((line, index) => (
-        <li key={index} className="flex items-baseline justify-between gap-3" data-line={line.kind}>
-          <span>{lineLabel(line)}</span>
-          {amount(line.amount_minor, currency)}
-        </li>
-      ))}
-    </ul>
+  // The lines of a bill are a table: what, and how much.
+  const lines = (list: LineView[], currency: string, caption: string) => (
+    <table className="w-full text-sm">
+      <caption className="sr-only">{caption}</caption>
+      <thead className="sr-only">
+        <tr>
+          <th scope="col">{t("lines.item")}</th>
+          <th scope="col">{t("lines.amount")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((line, index) => (
+          <tr key={index} data-line={line.kind}>
+            <td className="py-0.5 pe-3 text-start align-baseline">
+              <span>{lineLabel(line)}</span>
+              {/* The price's own id tells a plan from an add-on, as it does on the subscription card. */}
+              {(line.kind === "base" || line.kind === "proration") && line.price_id !== null && (
+                <span dir="ltr" className="block text-start text-xs text-muted-foreground">
+                  {line.price_id}
+                </span>
+              )}
+            </td>
+            <td className="py-0.5 text-end align-baseline">
+              {amount(line.amount_minor, currency, line.kind === "adjustment")}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
   const totals = (
     value: Pick<
@@ -95,104 +148,135 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       )}
     </dl>
   );
-  const preview = money.preview;
+  const previewBody = () => {
+    const state = money.preview;
+    if (state.status === "unavailable") {
+      return (
+        <Alert tone="warning" title={t("preview.unavailableTitle")} data-preview-unavailable>
+          <p>{t("preview.unavailable")}</p>
+        </Alert>
+      );
+    }
+    if (state.status === "error") {
+      return (
+        <Alert tone="danger" title={t("preview.errorTitle")} data-preview-error>
+          <p>{t("preview.error")}</p>
+        </Alert>
+      );
+    }
+    const preview = state.preview;
+    if (preview === null) {
+      return <p className="text-sm text-muted-foreground">{t("preview.none")}</p>;
+    }
+    const asOf = new Date(preview.as_of);
+    // The trial is still running while today, in the business's own zone, is before the day after its last day.
+    const trialRunning =
+      preview.trial_end_day !== null && localDay(asOf, timeZone) < preview.trial_end_day;
+    const empty = preview.lines.length === 0 && preview.carry_forward_minor === 0;
+    return (
+      <>
+        <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+          <p>{range(preview.period.first_day, preview.period.end_day)}</p>
+          <p className="whitespace-nowrap">{t("preview.asOf", { date: date(asOf, timeZone) })}</p>
+        </div>
+        {preview.trial_end_day !== null && (
+          <p className="text-sm" data-trial-note={trialRunning ? "running" : "over"}>
+            {t(trialRunning ? "preview.trialNote" : "preview.trialOver", {
+              date: date(lastDayBefore(preview.trial_end_day as string), "UTC"),
+            })}
+          </p>
+        )}
+        {empty ? (
+          <p className="text-sm text-muted-foreground" data-preview-empty>
+            {t("preview.empty")}
+          </p>
+        ) : (
+          <>
+            {preview.lines.length > 0 && lines(preview.lines, preview.currency, t("preview.title"))}
+            {totals(preview, preview.currency)}
+          </>
+        )}
+        {limits(preview.limits_exceeded)}
+        <BillingUsage
+          nested
+          usage={preview.usage}
+          trialUsage={preview.trial_usage}
+          trialEndDay={preview.trial_end_day}
+        />
+      </>
+    );
+  };
+  const statementsBody = () => {
+    const state = money.statements;
+    if (state.status === "error") {
+      return (
+        <Alert tone="danger" title={t("statements.errorTitle")} data-statements-error>
+          <p>{t("statements.error")}</p>
+        </Alert>
+      );
+    }
+    if (state.statements.length === 0) {
+      return (
+        <p className="text-sm" data-statements-empty>
+          {t("statements.empty")}
+        </p>
+      );
+    }
+    return (
+      <ul className="flex flex-col gap-4">
+        {state.statements.map((statement) => {
+          const periodRange = range(statement.period.first_day, statement.period.end_day);
+          const forPeriod = t("statements.forPeriod", { range: periodRange });
+          return (
+            <li
+              key={statement.id}
+              className="flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0"
+              data-statement={statement.period_number}
+            >
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-base font-semibold">{forPeriod}</h3>
+                <p className="whitespace-nowrap text-xs text-muted-foreground" data-closed-on>
+                  {t("statements.closedOn", {
+                    date: date(new Date(statement.created_at), timeZone),
+                  })}
+                </p>
+              </div>
+              {statement.lines.length > 0 &&
+                lines(
+                  statement.lines,
+                  statement.currency,
+                  t("statements.linesCaption", { range: periodRange }),
+                )}
+              {totals(statement, statement.currency)}
+              {limits(statement.limits_exceeded)}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
   return (
     <>
-      <Card className="flex flex-col gap-3 p-5" data-preview={preview === null ? "none" : "shown"}>
+      <Card
+        className="flex flex-col gap-3 p-5"
+        data-preview={
+          money.preview.status === "ok" && money.preview.preview !== null ? "shown" : "none"
+        }
+      >
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold">{t("preview.title")}</h2>
           <p className="text-sm text-muted-foreground" data-not-a-bill>
             {t("preview.notABill")}
           </p>
         </div>
-        {!money.rateable ? (
-          <Alert tone="warning" title={t("preview.unavailable")} data-preview-unavailable />
-        ) : preview === null ? (
-          <p className="text-sm text-muted-foreground">{t("preview.none")}</p>
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {range(preview.period.first_day, preview.period.end_day)}
-              {" · "}
-              {t("preview.asOf", { date: date(new Date(preview.as_of), timeZone) })}
-            </p>
-            {preview.trial_end_day !== null && (
-              <p className="text-sm" data-trial-note>
-                {t("preview.trialNote", {
-                  date: date(lastDayBefore(preview.trial_end_day), "UTC"),
-                })}
-              </p>
-            )}
-            {preview.lines.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("preview.empty")}</p>
-            ) : (
-              lines(preview.lines, preview.currency)
-            )}
-            {totals(preview, preview.currency)}
-            {preview.limits_exceeded.length > 0 && (
-              <p className="text-xs text-muted-foreground" data-limits>
-                {t("preview.limits", {
-                  metrics: preview.limits_exceeded.map(metric).join(", "),
-                })}
-              </p>
-            )}
-            {preview.trial_end_day !== null && (
-              <div className="flex flex-col gap-1" data-trial-usage>
-                <h3 className="text-sm font-semibold">{t("preview.trialUsage")}</h3>
-                <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  {preview.trial_usage.map((line) => (
-                    <li key={line.metric} className="flex justify-between gap-3">
-                      <span>{metric(line.metric)}</span>
-                      <span>{format.number(line.used)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {preview.placeholder_prices && (
-              <p className="text-xs text-muted-foreground">{labels("subscription.beforeVat")}</p>
-            )}
-          </>
-        )}
+        {previewBody()}
       </Card>
       <Card className="flex flex-col gap-3 p-5" data-statements>
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold">{t("statements.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("statements.lead")}</p>
         </div>
-        {money.statements.length === 0 ? (
-          <p className="text-sm" data-statements-empty>
-            {t("statements.empty")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {money.statements.map((statement) => (
-              <li
-                key={statement.id}
-                className="flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0"
-                data-statement={statement.period_number}
-              >
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="text-base font-semibold">
-                    {t("statements.forPeriod", {
-                      range: range(statement.period.first_day, statement.period.end_day),
-                    })}
-                  </h3>
-                  <Badge tone="neutral">{amount(statement.gross_minor, statement.currency)}</Badge>
-                </div>
-                {statement.lines.length > 0 && lines(statement.lines, statement.currency)}
-                {totals(statement, statement.currency)}
-                {statement.limits_exceeded.length > 0 && (
-                  <p className="text-xs text-muted-foreground" data-limits>
-                    {t("preview.limits", {
-                      metrics: statement.limits_exceeded.map(metric).join(", "),
-                    })}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        {statementsBody()}
       </Card>
     </>
   );

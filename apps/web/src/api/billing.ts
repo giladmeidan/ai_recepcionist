@@ -33,7 +33,10 @@ function toView(body: unknown): BillingView | null {
   if (subscription !== null) {
     if (!isRecord(subscription) || !STATUSES.includes(subscription.status as string)) return null;
     if (!Array.isArray(subscription.items) || !isRecord(subscription.period)) return null;
-    if (!Array.isArray(subscription.usage)) return null;
+    if (!Array.isArray(subscription.usage) || !Array.isArray(subscription.trial_usage)) return null;
+    if (subscription.trial_end_day !== null && typeof subscription.trial_end_day !== "string") {
+      return null;
+    }
   }
   return {
     can_edit_account: body.can_edit_account,

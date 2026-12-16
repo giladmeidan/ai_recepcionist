@@ -97,16 +97,42 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(out).not.toContain('name="tax_number"');
   });
 
-  it.each([
-    "getBusiness",
-    "readBilling",
-    "readBillingAccount",
-    "readBillingPreview",
-    "readBillingStatements",
-  ] as const)("%s failing is the page's error state, not a half screen", async (read) => {
-    api[read].mockResolvedValue({ status: "error" });
+  it.each(["getBusiness", "readBilling", "readBillingAccount"] as const)(
+    "%s failing is the page's error state, not a half screen",
+    async (read) => {
+      api[read].mockResolvedValue({ status: "error" });
+      const out = await draw(locale);
+      expect(out).toContain(esc(m.loadError));
+      expect(out).not.toContain('name="tax_number"');
+    },
+  );
+
+  it("the preview failing is that card's error, and the details form and the statements stay", async () => {
+    api.readBillingPreview.mockResolvedValue({ status: "error" });
     const out = await draw(locale);
-    expect(out).toContain(esc(m.loadError));
-    expect(out).not.toContain('name="tax_number"');
+    expect(out).not.toContain(esc(m.loadError));
+    expect(out).toContain("data-preview-error");
+    expect(out).toContain(esc(m.money.preview.errorTitle));
+    expect(out).toContain("data-statements-empty");
+    expect(out).toContain('name="tax_number"');
+  });
+
+  it("the statements failing is that card's error, and the details form and the preview stay", async () => {
+    api.readBillingStatements.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).not.toContain(esc(m.loadError));
+    expect(out).toContain("data-statements-error");
+    expect(out).toContain(esc(m.money.statements.errorTitle));
+    expect(out).toContain('data-preview="none"');
+    expect(out).toContain('name="tax_number"');
+  });
+
+  it("a subscription the API cannot price is the preview's own warning, with a next step", async () => {
+    api.readBillingPreview.mockResolvedValue({ status: "ok", preview: null, rateable: false });
+    const out = await draw(locale);
+    expect(out).toContain("data-preview-unavailable");
+    expect(out).toContain(esc(m.money.preview.unavailableTitle));
+    expect(out).toContain(esc(m.money.preview.unavailable));
+    expect(out).toContain('name="tax_number"');
   });
 });

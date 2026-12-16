@@ -25,7 +25,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 // "חיוב" (T452): the subscription and the billing details. The layout above has decided 404, sign-in and the state
 // where the business itself cannot be read. The details, the preview and the closed statements (T455) are read only
-// for a member who may edit the details, the owner and an administrator (the API answers 403 to anyone else). There is no `loading.tsx` here or above (`route-boundaries.test.ts`).
+// for a member who may edit the details, the owner and an administrator (the API answers 403 to anyone else). The
+// preview and the statements each fail on their own card; only the subscription or the details failing is a page
+// error, so a failed estimate never hides the details form. There is no `loading.tsx` here or above
+// (`route-boundaries.test.ts`).
 export default async function BillingPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const [business, billing] = await Promise.all([
@@ -43,9 +46,7 @@ export default async function BillingPage({ params }: Props) {
   if (
     business.status === "error" ||
     billing.status === "error" ||
-    (account !== null && account.status === "error") ||
-    (preview !== null && preview.status === "error") ||
-    (statements !== null && statements.status === "error")
+    (account !== null && account.status === "error")
   ) {
     const t = await getTranslations({ locale, namespace: "Billing" });
     return (
@@ -66,9 +67,16 @@ export default async function BillingPage({ params }: Props) {
         preview === null || statements === null
           ? null
           : {
-              preview: preview.preview,
-              rateable: preview.rateable,
-              statements: statements.view.statements,
+              preview:
+                preview.status === "error"
+                  ? { status: "error" }
+                  : preview.rateable
+                    ? { status: "ok", preview: preview.preview }
+                    : { status: "unavailable" },
+              statements:
+                statements.status === "error"
+                  ? { status: "error" }
+                  : { status: "ok", statements: statements.view.statements },
             }
       }
     />
