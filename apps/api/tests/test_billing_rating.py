@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from aibos_api.modules.billing.catalog import CATALOG_PATH, Catalog
-from aibos_api.modules.billing.money import Money
+from aibos_api.modules.billing.money import Money, vat_on
 from aibos_api.modules.billing.periods import Cycle, Period, period_number
 from aibos_api.modules.billing.rating import (
     Adjustment,
@@ -347,6 +347,48 @@ def test_an_adjustment_must_say_what_it_is(
         Adjustment(kind, reason, minor, basis_points)
 
 
+def test_percents_round_once_on_their_sum_and_never_take_more_than_charged() -> None:
+    started = [item(active_from=date(2027, 1, 9))]  # 23 of 31 days: 14765
+    halves = [Adjustment.percent(5000, "a"), Adjustment.percent(5000, "b")]
+    draft = run(started, adjustments=halves)
+    assert amounts(draft) == [
+        ("proration", 14765),
+        ("adjustment", -7382),
+        ("adjustment", -7383),
+    ]
+    assert draft.net.minor == 0 and draft.gross.minor == 0
+    with_credit = run(started, adjustments=[*halves, Adjustment.credit(500, "c")])
+    assert all(
+        line.amount.minor < 0
+        for line in with_credit.lines
+        if line.kind is LineKind.ADJUSTMENT
+    )
+    assert with_credit.net.minor == 0
+    assert with_credit.carry_forward.minor == 500  # nothing of the credit was used
+
+
+def test_a_price_of_another_cycle_than_the_period_is_refused() -> None:
+    with pytest.raises(RatingError, match="cycle"):
+        run([item(YEARLY)])  # a yearly price on a monthly period
+    year = period_number(date(2027, 1, 1), Cycle.YEARLY, 0, JERUSALEM)
+    with pytest.raises(RatingError, match="cycle"):
+        run([item(BASIC)], period=year)
+    # an item that is not active in the period is not rated, so its cycle is not checked
+    assert run([item(), item(YEARLY, active_to=date(2026, 6, 1))]).net.minor == 19900
+
+
+def test_the_order_the_items_are_given_in_does_not_change_the_draft() -> None:
+    one = run([item(BASIC), item(MORE_TURNS), item(PRO, active_from=date(2027, 1, 9))])
+    two = run([item(PRO, active_from=date(2027, 1, 9)), item(MORE_TURNS), item(BASIC)])
+    assert one == two and one.fingerprint == two.fingerprint
+    # credits keep the order they were given: the first is used first
+    credits = [Adjustment.credit(19000, "a"), Adjustment.credit(5000, "b")]
+    assert (
+        run([item()], adjustments=credits).fingerprint
+        != run([item()], adjustments=credits[::-1]).fingerprint
+    )
+
+
 # ---- properties, with a seeded generator (no hypothesis) ---------------------------
 
 
@@ -356,7 +398,7 @@ def _random_case(
     cycle = rng.choice([Cycle.MONTHLY, Cycle.YEARLY])
     anchor = date(2024, 1, 1) + timedelta(days=rng.randrange(0, 1500))
     period = period_number(anchor, cycle, rng.randrange(0, 30), JERUSALEM)
-    ids = [BASIC, YEARLY, BOOKING, PRO, MORE_TURNS]
+    ids = [YEARLY] if cycle is Cycle.YEARLY else [BASIC, BOOKING, PRO, MORE_TURNS]
     items = []
     for _ in range(rng.randrange(1, 5)):
         start = period.first_day + timedelta(days=rng.randrange(-40, period.days + 20))
@@ -393,6 +435,7 @@ def test_properties_over_random_cases() -> None:
         assert draft == again and draft.fingerprint == again.fingerprint
         assert sum(line.amount.minor for line in draft.lines) == draft.net.minor
         assert draft.gross.minor == draft.net.minor + draft.vat.minor
+        assert draft.vat == vat_on(draft.net, draft.vat_basis_points)
         assert draft.net.minor >= 0 and draft.carry_forward.minor >= 0
         assert draft.vat.minor >= 0
         credited = sum(-ln.amount.minor for ln in draft.lines if ln.amount.minor < 0)
@@ -407,7 +450,8 @@ def test_splitting_an_item_at_any_day_keeps_the_total_within_one_agora() -> None
         cycle = rng.choice([Cycle.MONTHLY, Cycle.YEARLY])
         anchor = date(2024, 1, 1) + timedelta(days=rng.randrange(0, 1500))
         period = period_number(anchor, cycle, rng.randrange(0, 20), JERUSALEM)
-        price_id, quantity = rng.choice([BASIC, PRO, YEARLY]), rng.randrange(1, 5)
+        ids = [YEARLY] if cycle is Cycle.YEARLY else [BASIC, PRO]
+        price_id, quantity = rng.choice(ids), rng.randrange(1, 5)
         whole = rate(CATALOG, period, [item(price_id, quantity)], {}, [])
         assert whole.lines[0].kind is LineKind.BASE
         cut = period.first_day + timedelta(days=rng.randrange(1, period.days))

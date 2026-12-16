@@ -180,7 +180,27 @@ def _active_items(
         _Active(item, price, overlap_days(period, item.active_from, item.active_to))
         for item, price in zip(items, prices, strict=True)
     ]
-    return prices[0].currency, [a for a in active if a.days > 0]
+    months = (period.end_day.year - period.first_day.year) * 12 + (
+        period.end_day.month - period.first_day.month
+    )
+    rated = [a for a in active if a.days > 0]
+    for entry in rated:
+        if entry.price.cycle.months != months:
+            raise RatingError(
+                f"{entry.price.id}: its cycle is {entry.price.cycle.value}, "
+                f"the period is {months} month(s)"
+            )
+    # the same subscription gives the same lines, whatever order the caller read it in
+    rated.sort(
+        key=lambda a: (
+            a.price.kind != "plan",
+            a.price.id,
+            a.item.active_from,
+            a.item.active_to or date.max,
+            a.item.quantity,
+        )
+    )
+    return prices[0].currency, rated
 
 
 def _check_usage(catalog: Catalog, usage: Mapping[str, int]) -> None:
@@ -296,8 +316,19 @@ def rate(
     percents = [a for a in adjustments if a.kind == "percent"]
     if sum(a.basis_points or 0 for a in percents) > BASIS_POINTS:
         raise RatingError("percent adjustments together pass 100%")
-    for adjustment in percents:
-        off = round_half_up(charged * (adjustment.basis_points or 0), BASIS_POINTS)
+    # Rounded once on the sum, then split over the lines: the shares are floors and
+    # the last line takes the rest, so they add up to the total, which is at most
+    # `charged` (the basis points add up to at most 100%): the net cannot go below 0.
+    total_bp = sum(a.basis_points or 0 for a in percents)
+    off_total = round_half_up(charged * total_bp, BASIS_POINTS)
+    shares = (
+        [off_total * (a.basis_points or 0) // total_bp for a in percents]
+        if percents
+        else []
+    )
+    if shares:
+        shares[-1] += off_total - sum(shares)
+    for adjustment, off in zip(percents, shares, strict=True):
         if off:
             lines.append(
                 Line(
@@ -309,9 +340,7 @@ def rate(
                     adjustment.reason,
                 )
             )
-    remaining = charged - sum(
-        (-line.amount.minor for line in lines if line.amount.minor < 0), 0
-    )
+    remaining = max(0, charged - off_total)
     carry = 0
     for adjustment in (a for a in adjustments if a.kind == "credit"):
         asked = adjustment.amount_minor or 0
