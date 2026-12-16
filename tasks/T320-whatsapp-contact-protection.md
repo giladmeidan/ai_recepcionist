@@ -107,27 +107,34 @@ the worker's next start; changing them per business or without a restart is not 
 
 ## Build log — written by `builder`
 
-- **1** `test_channels_parts.py`: 100 recorded final answers, 95 sent, all 1 part (2 with the non-text line), longest 249 chars;
-  synthetic worst case 3. The default ceiling 4 stands.
-- **2** `channels/protect.py`: pure `protect(ContactCounts, ProtectionLimits)`, no default limits; nine bounded settings and a
-  cross-check (`PARTS_PER_DAY >= REPLY_MAX_PARTS`).
-- **3** the claim: `TurnDeps.limits`; `read_contact_counts` (one SQL, DB clock, business and contact); `protect` after the fold,
-  before the non-text branch. Stop = closed `turn_failed {code, notify}`; duplicate = silent closed turn; wait = `_Wait` via `defer`;
-  audit per stop/wait/duplicate (code, counts, contact id). `CONTACT_LIMIT`, `FailureCode`, `failure.ts`, `make contracts`.
-- **Decisions (3)**: duplicate before the wait; cap line only while a part fits; `replies`/`turns` exclude stop notices.
-- **4 (ceiling)**: `_outgoing` returns (messages, audit code); a reply over `limits.reply_max_parts` becomes the one-part apology,
-  `reply_too_many_parts` is audited once (a recovery renders the same and records nothing more).
-- **6 (simulator)**: `Crowd` in `whatsapp_sim.py`: `/flood [MINUTES]` (distinct lines, voice notes spread, until her contact line
-  + 2 min, at most 45) and `/fast` (12 steps, taps her first offer, delay per reply); replies routed by `recipient`; counts read
-  by psql, read only, with `/newchat`'s guards. Every number is a `FLOOD_*`/`FAST_*` constant and a `--flood-*`/`--fast-*` option.
-- **5 (eval)**: `pace_seconds` ages the contact's rows by psql as the DB owner (the job role cannot update timestamps) and moves the
-  case clock FORWARD (the brief says back; back would stamp a batch before the previous one). A wait or a `contact_*` code is the
-  finding `limited`. Two cases, README, CLAUDE.md (32 cases).
-- **Evals (Haiku, 0.18 USD of 0.75)**: the two new cases 3/3 each; whole set `eval-20261216-115735` 91/96, 0.1208 USD: burst r2,
-  handoff r3 (safety), cancel r3 (the known 24 h deadline), another-name r2; three of them rerun 3/3. No baseline, no cassette.
-- **Commands**: steps 1-3: 4261 unit, tenant 6 passed. Steps 4-6: protection, turn, sim, cassettes, evals: 512 passed 1 skipped;
-  ruff, mypy, `make imports`, `contract-check` green. Final: `make test` 4276 passed 1 skipped, `make integration` 2984 passed 8
-  skipped, `make tenant-isolation` 1481 passed. No e2e, no `make verify`.
+- **1** `test_channels_parts.py`: 100 recorded final answers, all 1 part (2 with the non-text line), longest 249 chars; worst
+  case 3. The default ceiling 4 stands. **2** `channels/protect.py`: pure `protect(ContactCounts, ProtectionLimits)`, no default
+  limits; ten bounded settings and a cross-check (`PARTS_PER_DAY >= REPLY_MAX_PARTS`).
+- **3** the claim: `read_contact_counts` (DB clock, business and contact) and `protect` after the fold, before the non-text branch.
+  Stop = closed `turn_failed {code, notify}`; duplicate = silent closed turn; wait = `_Wait` via `defer`; one audit row each
+  (code, counts, contact id, no text). Departures: duplicate before the wait; cap line only while a part fits; stop notices are not
+  replies or turns. **4** `_outgoing` over `reply_max_parts` sends the one-part apology and audits `reply_too_many_parts`.
+- **5 (eval)**: `pace_seconds` ages the contact's rows by psql as the DB owner and moves the case clock FORWARD (the brief says
+  back; back would stamp a batch before the previous one). A wait or a `contact_*` code is the finding `limited`.
+- **6 (simulator)**: `Crowd`: `/flood`, `/fast`; every number a `FLOOD_*`/`FAST_*` constant and an option; counts read by psql.
+- **Fix pass (one round)**. S1: `read_contact_counts` adds `reply_max_parts` to `parts` for each of the contact's turns that
+  ended (an answer, or a stop that carries its line) under `RECOVER_AFTER_SECONDS` ago with no outbound row yet (picked over
+  "treat as an open turn": no new wait, no new state; it is the reservation `protect` already uses). E1 (orchestrator's ruling,
+  criterion 11's wording not edited): a typed text of 20+ characters is a duplicate only when EACH of the contact's last
+  `WHATSAPP_DUPLICATE_REPEATS` (2, 1 to 10) sent replies answered it; the first repeat is answered, the third in a row is not;
+  `ContactCounts.last_reply_texts` replaces text and age. R3 `day_seconds` rolls the business spend and the cap line; R4 `cap_reached`
+  removed; N2 the simulator's counts run in `begin read only`. QA 1, 2, 4-7 and R5 are tests (flood: each of her calls costs a cent, so
+  her share stops her). E3 a README line. E1's second case (the same "talk to a person" twice) was left out: 7 of 9 runs, the two
+  failures the old checkers ("message claimed" after a handoff, "assumed gender").
+- **Evals (Haiku, 0.18 USD of 0.75, `claude-haiku-5-5`)**: the two T320 cases 3/3 each. Whole set `eval-20261216-115735` 91/96,
+  0.1208 USD, 5 failed attempts: burst r2, handoff r3 (safety), cancel r3 (the known 24 h deadline), another-name r2,
+  under-another-name r3. The rerun `eval-20261216-122156` of those five (15 attempts) brought 2 to 3/3 (burst, under-another-name);
+  handoff, cancel, another-name failed again. The eval-engineer's second full run `eval-20261216-123406`: other flickers. Ruling
+  (orchestrator): criterion 18 accepted as variance (prompt unchanged, no `limited` finding in 207 attempts). New case
+  `wa-repeats-her-question` 3/3 (0.0029 USD). No baseline, no cassette.
+- **Commands**: fix pass: unit, workers, protection, turn, sim, evals,
+  cassettes and webhook isolation (one run): 4323 passed, 2 skipped; ruff, mypy, `make imports`, `contract-check` green. Earlier: `make test`
+  4276, `make integration` 2984, `make tenant-isolation` 1481 passed (before this pass). No e2e, no `make verify`.
 
 ---
 

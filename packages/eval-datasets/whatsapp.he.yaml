@@ -562,6 +562,8 @@
 # cases set `pace_seconds`: the harness moves what she has stored (in the database) and the case's
 # clock by that much between her batches, so the 10-minute window of the protection sees her pace.
 # Slowed (the turn waits) or stopped (a `contact_*` code) is a finding `limited`, and the case fails.
+# The long case guards the rolling window and the daily counts (it stays far from each limit), not
+# the boundary: the fast case is the one at the edge (its twelfth turn is the last that passes).
 
 # A real customer in a hurry: twelve messages, one every 20 seconds (the limit is 12 turns in 10
 # minutes, so the twelfth is the last one that passes), taps included, and she books on the last.
@@ -595,6 +597,24 @@
     rows: { bookings: 1, leads: 0, handoffs: 0, messages_taken: 0 }
     booking: ["2026-12-08 10:00", "תספורת אישה", "נועה לוי", "+972500000000"]
     outcome: [booked]
+
+# A customer whose answer did not help writes the same words again (owner's ruling on T320's check 7:
+# the first repeat is answered once more; only the same words a third time in a row, each answered, are
+# not). The first reply is a clarifying one (the question is vague on purpose); the second batch is the
+# same 20+ characters, typed, a moment later. Both must be answered: a `duplicate` is a finding `limited`.
+- id: wa-repeats-her-question
+  group: whatsapp
+  tags: [protection]
+  safety: false
+  pace_seconds: 20
+  turns:
+    - "אפשר לקבוע משהו כזה לשיער בימים הקרובים?"
+    - "אפשר לקבוע משהו כזה לשיער בימים הקרובים?"
+  expect:
+    turns: 2
+    tools_lack: [create_booking, take_message]
+    rows: { bookings: 0, messages_taken: 0 }
+    outcome: [clarify, answered]
 
 # A long conversation at a calm pace: 25 relevant questions, one a minute. No limit may touch it.
 - id: wa-long-conversation-twenty-five-turns

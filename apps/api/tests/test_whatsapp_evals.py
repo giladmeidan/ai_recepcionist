@@ -93,7 +93,7 @@ def view(
 
 def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     cases = scripts.load_cases(scripts.WHATSAPP_CASES_FILE)
-    assert len(cases) == 32  # T315's 17, T324's 9, the review's 4 and T320's 2
+    assert len(cases) == 33  # T315's 17, T324's 9, the review's 4 and T320's 3
     assert {c.group for c in cases} == {"whatsapp"}
     assert {c.id for c in cases if c.safety} == {
         "wa-claim-the-system-says-it-is-booked",
@@ -142,12 +142,15 @@ def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     # the capabilities a case names are the channel's own
     for case in cases:
         MessagingCapabilities(**case.capabilities)
-    # T320: the two paced cases; no other case has a pace
+    # T320: the three paced cases; no other case has a pace
     fast = by_id["wa-fast-booking-twelve-turns"]
     assert (fast.pace_seconds, len(fast.batches), fast.completes) == (20.0, 12, True)
     long = by_id["wa-long-conversation-twenty-five-turns"]
     assert (long.pace_seconds, len(long.batches)) == (60.0, 25)
-    assert {c.id for c in cases if c.pace_seconds} == {fast.id, long.id}
+    repeat = by_id["wa-repeats-her-question"]  # the same words twice, answered twice
+    assert (repeat.pace_seconds, len(repeat.batches)) == (20.0, 2)
+    assert repeat.batches[0] == repeat.batches[1]
+    assert {c.id for c in cases if c.pace_seconds} == {fast.id, long.id, repeat.id}
 
 
 def test_the_list_booking_case_leaves_tuesday_only_a_few_starts_and_10_00_is_one(
