@@ -67,8 +67,9 @@ from tests.integration.test_preferences import interview as preferences_intervie
 from tests.integration.test_receptionist_routes import Rig as ChatRig
 from tests.integration.test_receptionist_routes import StreamingModel, names, parse
 from tests.integration.test_receptionist_turn import answer as chat_answer
+from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_simulation_runs import Salon as SimulationSalon
-from tests.integration.test_whatsapp_turn import Chat, said
+from tests.integration.test_whatsapp_turn import Chat, booking, read_back_and_yes, said
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["built", "http", "sessions", "throwaway"]
@@ -476,6 +477,55 @@ async def test_a_voice_note_is_the_first_thing_told_the_line_at_the_platform_cap
     chat.inbound(None, kind="audio")
     await chat.run(llm=backed(chat.model, under), platform_reached=fails)
     assert chat.bodies()[-1] == texts.NON_TEXT["he"]
+
+
+# --- M1: the platform cap refuses the call that opens a turn, never a later one ---
+
+
+class OpensUnderThenAtTheCap:
+    """The platform's sum as a reader: low for the first read, at the cap after it. A
+    turn that is checked twice would meet the cap on its second call."""
+
+    def __init__(self, cap: Decimal) -> None:
+        self.cap, self.reads = cap, 0
+
+    async def spent(self, window_seconds: int) -> Decimal:
+        self.reads += 1
+        return Decimal(0) if self.reads == 1 else self.cap
+
+
+async def test_a_turn_that_booked_is_not_cut_off_by_the_platform_cap_on_its_next_call(
+    env: Env,
+) -> None:
+    chat = Chat(env.target, env.users, env.engine, env.job_role)
+    await read_back_and_yes(chat)  # (a read-back turn under no cap)
+    reader = OpensUnderThenAtTheCap(Decimal("1.00"))
+    gate = PlatformSpendGate(reader, cap_usd=Decimal("1.00"), window_seconds=WINDOW)
+    chat.model.queue += [
+        asking(booking("050-9999999")),  # the first call: the booking tool runs
+        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),  # the second
+    ]
+    sent = len(chat.bodies())
+    await chat.run(llm=backed(chat.model, gate), platform_reached=gate.reached)
+    assert reader.reads == 1  # only the call that opened the turn was checked
+    assert chat.asked() >= 3  # the read-back, the booking call and the answer
+    assert chat.number("select count(*) from public.bookings") == 1
+    new = chat.bodies()[sent:]
+    assert len(new) == 1 and new[0].startswith("התור נקבע")
+    assert texts.CAP_REACHED["he"] not in chat.bodies()
+    assert gate.in_flight == 0
+
+
+@pytest.mark.parametrize("path", ["setup_v1", "setup_v2"])
+async def test_a_setup_turn_is_checked_once_on_its_extraction_not_on_its_reply(
+    env: Env, path: str
+) -> None:
+    """The reply comes after the answer is recorded: it is a later call of the turn."""
+    reader = OpensUnderThenAtTheCap(Decimal("1.00"))
+    gate = PlatformSpendGate(reader, cap_usd=Decimal("1.00"), window_seconds=WINDOW)
+    result = await PATHS[path][0](env, gate)
+    assert result.reached and result.code is None, (path, result)
+    assert reader.reads == 1 and gate.in_flight == 0
 
 
 # --- criterion 7: two ports at once -------------------------------------------------

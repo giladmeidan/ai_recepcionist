@@ -161,9 +161,14 @@ class SpendGate(Protocol):
     cap lives. `acquire` may refuse (`BudgetExceeded`, or `SpendCheckFailed`) and may
     await, but only BEFORE it hands a reservation over: once it returns, the runner
     awaits nothing until the provider call. `release` is told once, after the call's
-    `llm_calls` row was written (or its write failed), with what the call cost."""
+    `llm_calls` row was written (or its write failed), with what the call cost.
 
-    async def acquire(self, amount: Decimal) -> Reservation: ...
+    `opens_turn` False says the call is a later one of a turn already started: a gate
+    that stops the whole platform (T323, ADR-039) lets it pass, and still reserves."""
+
+    async def acquire(
+        self, amount: Decimal, *, opens_turn: bool = True
+    ) -> Reservation: ...
 
     def release(self, reservation: Reservation, actual: Decimal) -> None: ...
 
@@ -214,8 +219,9 @@ class Budget:
             self._reserved -= reservation.amount
             self._spent += actual
 
-    async def acquire(self, amount: Decimal) -> Reservation:
-        """`reserve`, as a `SpendGate`. It awaits nothing, so it never yields."""
+    async def acquire(self, amount: Decimal, *, opens_turn: bool = True) -> Reservation:
+        """`reserve`, as a `SpendGate`. It awaits nothing, so it never yields. A run
+        budget is one total, so a later call of a turn is checked like any other."""
         return self.reserve(amount)
 
     def release(self, reservation: Reservation, actual: Decimal) -> None:

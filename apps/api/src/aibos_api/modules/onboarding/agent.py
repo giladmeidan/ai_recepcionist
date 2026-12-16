@@ -546,7 +546,7 @@ async def _asking(
     if chapter_end:
         note = CHAPTER_END_NOTE if note is None else f"{note}; {CHAPTER_END_NOTE}"
 
-    def build(system_note: str | None) -> LLMRequest:
+    def build(system_note: str | None, *, retry: bool = False) -> LLMRequest:
         return reply_request(
             catalog,
             brain,
@@ -558,12 +558,14 @@ async def _asking(
             turn.text,
             system_note=system_note,
             business_id=turn.business_id,
+            # the first call of the turn only when no extraction came before it (T323)
+            opens_turn=got.skips_extract and not retry,
         )
 
     def again(why: str) -> LLMRequest:
         # a code of ours: a guard's name, never what the model wrote
         both = f"{RETRY_NOTE}: {why}"
-        return build(both if note is None else f"{note}; {both}")
+        return build(both if note is None else f"{note}; {both}", retry=True)
 
     request = build(note)
     ids = tuple(c.id for c in picks)

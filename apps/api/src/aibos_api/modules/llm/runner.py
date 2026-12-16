@@ -318,7 +318,8 @@ class CallRunner:
         price_for(model)  # unknown model: refused before anything else happens
         try:
             attempt.reservation = await self._gate.acquire(
-                request_reservation_usd(model, request)
+                request_reservation_usd(model, request),
+                opens_turn=request.opens_turn,
             )
         except (PlatformCapReached, SpendCheckFailed) as refused:
             # Ids only: never a message, a phone number or a name.

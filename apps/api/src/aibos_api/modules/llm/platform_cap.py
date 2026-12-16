@@ -9,12 +9,16 @@ would pass `LLM_PLATFORM_DAILY_CAP_USD`. So a restart forgets nothing, the API a
 worker see each other's spend, and one business at its own caps cannot stop another: the
 platform cap is the circuit breaker above all of them.
 
-What it can and cannot bound (ADR-039). Two processes, the API and the worker, each hold
-their own reservations in flight, which the other cannot see, so the total can pass the
-cap by at most what the other process had in flight when the cap was reached. A call the
-SDK retried inside one call (a dropped connection) and a row whose write failed are
-spent and not counted, which the cap's margin covers. The cap is a circuit breaker, not
-the provider's invoice.
+What it can and cannot bound (ADR-039). Each process (the API, the worker; and one more
+for every extra API or worker process) holds its own reservations in flight, which the
+others cannot see, so the total can pass the cap by at most what the other processes had
+in flight when the cap was reached, which assumes one API process and one worker. It
+refuses only the call that OPENS a turn (`LLMRequest.opens_turn`): the later calls of a
+turn that began pass (still reserved, still counted), so a turn is never cut after its
+tool ran. The total can then pass the cap by a turn's rounds times the turns in
+flight. A call the SDK retried inside one call (a dropped connection) and a row whose
+write failed are spent and not counted, which the cap's margin covers. The cap is a
+circuit breaker, not the provider's invoice.
 
 A reservation lives until its call's `llm_calls` row is written (the runner calls
 `release` then), so a call that finished is counted in the database or in flight, never
@@ -123,7 +127,14 @@ class PlatformSpendGate:
         with self._lock:
             return bool(spent + self._in_flight >= self._cap)
 
-    async def acquire(self, amount: Decimal) -> Reservation:
+    async def acquire(self, amount: Decimal, *, opens_turn: bool = True) -> Reservation:
+        if not opens_turn:
+            # A later call of a turn that began: it passes (a booking may already be
+            # made; the customer must get the answer to it), reads nothing and is still
+            # reserved, so other turns' openers see it in flight and its row counts.
+            with self._lock:
+                self._in_flight += amount
+                return Reservation(amount)
         before = self._released
         try:
             spent = await self._reader.spent(self._window)

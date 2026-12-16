@@ -150,6 +150,40 @@ async def test_a_call_that_would_pass_the_cap_is_refused_before_the_provider() -
     assert issubclass(PlatformCapReached, BudgetExceeded)
 
 
+async def test_a_later_call_of_a_turn_passes_the_cap_but_is_reserved_and_counted() -> (
+    None
+):
+    """M1: only the call that opens a turn is refused; a turn that began is finished."""
+    ledger = Ledger()
+    ledger.seed(Decimal("0.9999"))
+    port, gate, sink = port_for(
+        ledger, Decimal("1.00"), scripted_reply(text="late"), scripted_reply()
+    )
+    reads = len(ledger.reads)
+    assert (await port.complete(make_request(opens_turn=False))).text == "late"
+    assert len(ledger.reads) == reads  # no read for a later call
+    assert [r.outcome for r in sink.records] == ["ok"] and gate.in_flight == 0
+    with pytest.raises(PlatformCapReached):  # the next turn's opener meets the cap
+        await port.complete(make_request())
+    assert port.remaining == 1
+
+
+async def test_a_later_call_in_flight_counts_against_the_next_opener() -> None:
+    ledger = Ledger()
+    backend = Slow()
+    gate = gate_for(ledger, reservation() * 2 - Decimal("0.0000001"))
+    port = CallRunner(backend, default_model=HAIKU, platform=gate, sinks=[ledger])
+    later = asyncio.create_task(port.complete(make_request(opens_turn=False)))
+    while backend.sent < 1:
+        await asyncio.sleep(0)
+    assert gate.in_flight == reservation()
+    with pytest.raises(PlatformCapReached):
+        await port.complete(make_request())
+    backend.gate.set()
+    await later
+    assert gate.in_flight == 0
+
+
 async def test_the_refusal_logs_one_error_line_with_ids_only(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

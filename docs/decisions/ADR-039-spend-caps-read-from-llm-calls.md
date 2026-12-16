@@ -22,6 +22,11 @@ before a phone but the owner's reaches the receptionist.
    flight + this call's reservation would pass `LLM_PLATFORM_DAILY_CAP_USD`. A reservation lives until
    its `llm_calls` row is written. A sum that cannot be read refuses the call (`SpendCheckFailed`, fail
    closed). `Budget` stays for script runs only (recordings, `make eval`, tests).
+   The platform cap refuses only the call that OPENS a turn (`LLMRequest.opens_turn`, set by the code
+   that runs the turn's loop: the receptionist's `converse`, the setup turn's reply after its
+   extraction; never from model output). The later calls of a turn that began pass the gate, and still
+   reserve and write their row, so a turn is never cut after its tool ran (a booking made, then "not
+   available"). Owner's ruling, 16 December 2026, on the review's M1.
 2. **One definer, one number.** `private.platform_llm_spend(window_seconds)` returns the sum of every
    business's `cost_usd` in the window and nothing else; `SECURITY DEFINER`, `search_path = ''`,
    executable by `aibos_api` only, the shape of the webhook's lookup (ADR-032 decision 7). The
@@ -50,8 +55,12 @@ Bad:
 
 - One more indexed sum per model call, on the API's login. It is one query on a time range; if it
   shows up in latency, cache it for a second and accept the overshoot.
-- The cap bounds, it does not meter. Two processes each hold reservations the other cannot see, so
-  the total can pass the cap by what the other had in flight. SDK retries after a dropped connection
+- The cap bounds, it does not meter. Each process holds reservations the others cannot see, so the
+  total can pass the cap by what the other processes had in flight when the cap was reached (that
+  bound assumes one API process and one worker: `uvicorn --workers N` or a second worker adds N more
+  gates). A turn that began is finished, so the total can pass the cap by a turn's rounds times the
+  turns in flight (`MAX_MODEL_CALLS`, 4, rounds of the receptionist's loop; three at most for
+  setup's). SDK retries after a dropped connection
   and a sink write that failed are spent and not counted; the margin over the pilot's caps and the
   Anthropic Console's monthly limit cover them (a pilot step).
 - One account can make many businesses and gets every cap for each: it can still reach the platform

@@ -554,6 +554,7 @@ async def _asking(
         recorded,
         turn.text,
         business_id=turn.business_id,
+        opens_turn=False,  # the extraction call came first (T323)
     )
     return _Asking(request, tuple(c.id for c in picks))
 
