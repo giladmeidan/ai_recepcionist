@@ -135,6 +135,12 @@ class LLMRequest(_Frozen):
     prompt_version: str = Field(min_length=1, max_length=128)
     business_id: UUID | None = None
     conversation_id: UUID | None = None
+    # False on every model call of a turn after its first (T323, ADR-039): the
+    # platform cap refuses only the call that OPENS a turn, so a turn that began is
+    # never cut in the middle (a booking made, then the answer refused). Set by the
+    # code that runs the turn's loop, never read from model output. A single-call path
+    # leaves it True.
+    opens_turn: bool = True
 
 
 class Usage(_Frozen):

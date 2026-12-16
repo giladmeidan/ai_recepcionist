@@ -158,6 +158,9 @@ SESSION_OWNERS = {
     # T315: the webhook's two doors (the API login's one lookup, the job principal's
     # transaction), built on the app's engine; its router never names the engine.
     "aibos_api/modules/channels/door.py",
+    # T323: the platform cap's one read, `private.platform_llm_spend` on the API login,
+    # a short session on an engine of its own; no route reaches it.
+    "aibos_api/modules/llm/platform_cap.py",
 }
 _DIRECT_SESSION = re.compile(
     r"session_scope\(|session_factory|state\.engine|business_scope\("

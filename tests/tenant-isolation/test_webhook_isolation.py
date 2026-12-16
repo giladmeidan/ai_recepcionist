@@ -253,6 +253,7 @@ async def test_a_turn_of_a_named_with_bs_contact_and_connection_changes_nothing(
         clock=lambda: datetime.now(UTC),
         defer=no_defer,
         limits=limits_from_settings(world.target.settings),
+        platform_reached=None,
         quiet_gap_seconds=0.0,
     )
     payload = WhatsappTurnPayload(

@@ -21,7 +21,7 @@ from aibos_api.core.streams import EventChannel
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import DuplicateEntry, read_brain
-from aibos_api.modules.llm import ProviderOverloaded
+from aibos_api.modules.llm import ProviderOverloaded, SpendCap
 from aibos_api.modules.onboarding import agent, confirm, messages, router
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
@@ -681,6 +681,7 @@ async def test_two_yes_sends_at_once_approve_at_most_once(rig: V2Rig) -> None:
                 uuid.uuid4(),
                 "כן",
                 after_turn=first.turn,
+                cap=None,
             )
             for _ in range(2)
         ),
@@ -737,7 +738,13 @@ async def test_the_flag_off_between_an_offer_and_the_yes_approves_nothing(
         begun = await begin_turn(session, rig.salon.id, uuid.uuid4(), "כן")
     channel = EventChannel()
     await router._run(
-        rig.scope(), rig.model, begun, channel, Decimal(1), False, first.turn
+        rig.scope(),
+        rig.model,
+        begun,
+        channel,
+        SpendCap(Decimal(1), 86400),
+        False,
+        first.turn,
     )
     async with rig.scope()() as session:
         view = await messages.read_interview(session, rig.salon.id)
@@ -1029,6 +1036,7 @@ async def test_two_yes_sends_at_once_approve_exactly_once(rig: V2Rig) -> None:
                 uuid.uuid4(),
                 "כן",
                 after_turn=first.turn,
+                cap=None,
             )
             for _ in range(2)
         ),

@@ -38,6 +38,7 @@ from aibos_api.modules.llm import (
     ProviderOverloaded,
     Reply,
     ScriptedLLM,
+    SpendCap,
     scripted_reply,
 )
 from aibos_api.modules.onboarding import chapters
@@ -142,6 +143,16 @@ NO_SITE = {
 }
 
 
+def with_cap(kw: dict[str, Any]) -> dict[str, Any]:
+    """A test's `daily_cap_usd=` as the turn's cap (`SpendCap`) over the default window:
+    the turn takes the settings' cap and window, never a default of its own (T323); a
+    test that gives none runs with no cap, said out loud."""
+    made = dict(kw)
+    cost = made.pop("daily_cap_usd", None)
+    made["cap"] = made.get("cap", None if cost is None else SpendCap(cost, 86400))
+    return made
+
+
 class Rig:
     """One salon, its owner's scope, and the scripted model."""
 
@@ -186,7 +197,12 @@ class Rig:
             self.model.add(item)
         await self.begin()
         return await run_turn(
-            self.scope(), self.model, self.salon.id, key or uuid.uuid4(), text, **kw
+            self.scope(),
+            self.model,
+            self.salon.id,
+            key or uuid.uuid4(),
+            text,
+            **with_cap(kw),
         )
 
     def brain_rows(self) -> list[list[str]]:
@@ -1302,7 +1318,13 @@ async def test_the_deadline_never_cuts_the_write_so_the_turn_lists_what_it_wrote
     rig.model.add(extracted([PRICE_FACT]))
     rig.model.add(asked())
     turn = await run_turn(
-        scope_, rig.model, rig.salon.id, uuid.uuid4(), PRICE, deadline_seconds=0.5
+        scope_,
+        rig.model,
+        rig.salon.id,
+        uuid.uuid4(),
+        PRICE,
+        deadline_seconds=0.5,
+        cap=None,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1
