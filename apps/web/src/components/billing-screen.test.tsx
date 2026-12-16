@@ -2,7 +2,8 @@
 // note that the prices are invented. The app has no DOM test environment: `useActionState` is a stand-in.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, view } from "../test-support/businesses";
-import type { AccountView, BillingView } from "../api/billing";
+import type { AccountView, BillingView, PreviewView, StatementView } from "../api/billing";
+import type { Money } from "./billing-money";
 
 // The form's last answer, and whether it is running: set by a test, given back by `useActionState`.
 const form = vi.hoisted(() => ({ state: null as unknown, pending: false }));
@@ -78,6 +79,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     over: Partial<BillingView> = {},
     account: AccountView | null = ACCOUNT,
     role = "owner",
+    money: Money | null = null,
   ) =>
     html(
       locale,
@@ -85,6 +87,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         business={view({ role })}
         view={{ subscription: TRIAL, can_edit_account: true, placeholder_prices: true, ...over }}
         account={account}
+        money={money}
       />,
     );
 
@@ -225,6 +228,169 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     }
     expect(out).toContain(esc(m.account.taxNumberHint));
     expect(out).toMatch(/-tax_number"[^>]*aria-describedby="[^"]*-tax_number-hint"/);
+  });
+
+  describe("the money (T455)", () => {
+    const period = {
+      first_day: "2027-01-10",
+      end_day: "2027-02-10",
+      start: "2027-01-09T22:00:00Z",
+      end: "2027-02-09T22:00:00Z",
+    };
+    const PLAN_LINE = {
+      kind: "proration",
+      price_id: "plan.placeholder.monthly.ils.v1",
+      metric: null,
+      quantity: 1,
+      amount_minor: 10913,
+      currency: "ILS",
+      reason: null,
+    } as const;
+    const PREVIEW: PreviewView = {
+      as_of: "2027-01-30T10:00:00Z",
+      period,
+      status: "trialing",
+      trial_end_day: "2027-01-24",
+      currency: "ILS",
+      lines: [
+        PLAN_LINE,
+        {
+          kind: "overage",
+          price_id: "plan.placeholder.monthly.ils.v1",
+          metric: "whatsapp.outbound_part",
+          quantity: 2,
+          amount_minor: 3000,
+          currency: "ILS",
+          reason: null,
+        },
+        {
+          kind: "trial_overage",
+          price_id: "plan.placeholder.monthly.ils.v1",
+          metric: "receptionist.turn",
+          quantity: 1,
+          amount_minor: 2900,
+          currency: "ILS",
+          reason: null,
+        },
+        {
+          kind: "adjustment",
+          price_id: null,
+          metric: null,
+          quantity: 1,
+          amount_minor: -500,
+          currency: "ILS",
+          reason: "carry_forward",
+        },
+        {
+          kind: "adjustment",
+          price_id: null,
+          metric: null,
+          quantity: 1,
+          amount_minor: -700,
+          currency: "ILS",
+          reason: "<b>launch</b>",
+        },
+      ],
+      net_minor: 15613,
+      vat_minor: 2810,
+      gross_minor: 18423,
+      vat_basis_points: 1800,
+      carry_forward_minor: 250,
+      limits_exceeded: ["booking.confirmed"],
+      usage: [],
+      trial_usage: [{ metric: "receptionist.turn", unit: "turn", used: 9 }],
+      placeholder_prices: true,
+    };
+    const STATEMENT: StatementView = {
+      id: "8a8a8a8a-8a8a-4a8a-8a8a-8a8a8a8a8a8a",
+      period_number: 0,
+      period,
+      currency: "ILS",
+      lines: [PLAN_LINE],
+      net_minor: 10913,
+      vat_minor: 1964,
+      gross_minor: 12877,
+      vat_basis_points: 1800,
+      carry_forward_minor: 0,
+      limits_exceeded: [],
+      trial_end_day: "2027-01-24",
+      created_at: "2027-02-10T00:05:00Z",
+    };
+    const money = (over: Partial<Money> = {}): Money => ({
+      preview: PREVIEW,
+      rateable: true,
+      statements: [STATEMENT],
+      ...over,
+    });
+
+    it("the preview says it is not a bill, and has a label per line kind, the totals and the trial", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      expect(out).toContain('data-preview="shown"');
+      for (const text of [
+        m.money.preview.title,
+        m.money.preview.notABill,
+        m.money.lines.carryForward,
+        m.money.totals.net,
+        m.money.totals.gross,
+        m.money.totals.carry,
+        m.money.preview.trialUsage,
+      ]) {
+        expect(out).toContain(esc(text));
+      }
+      for (const kind of ["proration", "overage", "trial_overage", "adjustment"]) {
+        expect(out).toContain(`data-line="${kind}"`);
+      }
+      expect(out).toContain(esc(m.usage.metrics.whatsappPart));
+      // an operator's reason is shown as text, never as markup
+      expect(out).toContain("&lt;b&gt;launch&lt;/b&gt;");
+      expect(out).not.toContain("<b>launch</b>");
+      // the trial's last day is the one before the first billed day (23 January)
+      expect(out).toMatch(/data-trial-note[^>]*>[^<]*(23|٢٣)/);
+      expect(out).toMatch(/data-gross="18423"/);
+      expect(out).toContain("data-limits");
+    });
+
+    it("a preview with no subscription, and one that cannot be priced, say so and show no numbers", () => {
+      const none = draw({}, ACCOUNT, "owner", money({ preview: null }));
+      expect(none).toContain('data-preview="none"');
+      expect(none).toContain(esc(m.money.preview.none));
+      const lost = draw({}, ACCOUNT, "owner", money({ preview: null, rateable: false }));
+      expect(lost).toContain("data-preview-unavailable");
+      expect(lost).toContain(esc(m.money.preview.unavailable));
+      expect(lost).toContain(esc(m.money.preview.notABill));
+    });
+
+    it("closed statements are listed with their lines and totals, and nothing is said of an invoice", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      expect(out).toContain('data-statement="0"');
+      expect(out).toContain(esc(m.money.statements.title));
+      expect(out).toContain(esc(m.money.statements.lead));
+      expect(out).not.toContain("data-statements-empty");
+      expect(out).toMatch(/₪|ILS/);
+    });
+
+    it("no closed statement yet is an empty state that says when the first appears", () => {
+      const out = draw({}, ACCOUNT, "owner", money({ statements: [] }));
+      expect(out).toContain("data-statements-empty");
+      expect(out).toContain(esc(m.money.statements.empty));
+    });
+
+    it("a preview without a trial has no trial note and no trial usage", () => {
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ preview: { ...PREVIEW, trial_end_day: null, trial_usage: [] } }),
+      );
+      expect(out).not.toContain("data-trial-note");
+      expect(out).not.toContain("data-trial-usage");
+    });
+
+    it("anyone who reads no money sees neither card", () => {
+      const out = draw({ can_edit_account: false }, null, "viewer", null);
+      expect(out).not.toContain("data-preview");
+      expect(out).not.toContain("data-statements");
+    });
   });
 
   describe("the form's answers", () => {

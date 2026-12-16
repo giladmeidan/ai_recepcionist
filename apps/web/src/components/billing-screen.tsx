@@ -3,6 +3,8 @@ import { Alert, Badge, Card, PageHeader, type BadgeTone } from "@aibos/ui";
 import type { AccountView, BillingView, SubscriptionView } from "../api/billing";
 import type { BusinessView } from "../api/businesses";
 import { BillingAccountForm } from "./billing-account-form";
+import { METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
+import { BillingMoney, type Money } from "./billing-money";
 
 // "חיוב" (T452): the subscription (its state, the end of the trial, the current period, what it holds) and the
 // buyer's details for a tax invoice. Anyone in the business reads the subscription; the owner and an administrator
@@ -16,28 +18,19 @@ const TONES: Record<SubscriptionView["status"], BadgeTone> = {
   canceled: "neutral",
 };
 
-const DAY = 86_400_000;
-
-// The label of a catalog metric (T453). A code the screen does not know yet is shown as it is, never hidden: a
-// metric added to the catalog shows up here before anyone has named it.
-const METRIC_LABELS: Record<string, "whatsappPart" | "turn" | "booking"> = {
-  "whatsapp.outbound_part": "whatsappPart",
-  "receptionist.turn": "turn",
-  "booking.confirmed": "booking",
-};
-
-// A local date ("2026-12-16") is a calendar day, not an instant: it is written in UTC so no zone moves it.
-const day = (value: string) => new Date(`${value}T00:00:00Z`);
-
 export function BillingScreen({
   business,
   view,
   account,
+  money = null,
 }: {
   business: BusinessView;
   view: BillingView;
   // Read only for a member who may edit it; null for the rest.
   account: AccountView | null;
+  // The preview and the closed statements, read only for the owner and an administrator (T455); null for the
+  // rest, who see neither.
+  money?: Money | null;
 }) {
   const t = useTranslations("Billing");
   const format = useFormatter();
@@ -91,7 +84,7 @@ export function BillingScreen({
                   {t("subscription.periodRange", {
                     from: date(day(subscription.period.first_day), "UTC"),
                     // The period is half open: its last day is the one before `end_day`.
-                    to: date(new Date(day(subscription.period.end_day).getTime() - DAY), "UTC"),
+                    to: date(lastDayBefore(subscription.period.end_day), "UTC"),
                   })}
                 </dd>
               </div>
@@ -178,6 +171,7 @@ export function BillingScreen({
           <p className="text-xs text-muted-foreground">{t("usage.notCounted")}</p>
         </Card>
       )}
+      {money !== null && <BillingMoney money={money} timeZone={business.time_zone} />}
       {view.can_edit_account && account !== null ? (
         <BillingAccountForm businessId={business.id} account={account} />
       ) : (

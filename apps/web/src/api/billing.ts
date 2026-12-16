@@ -2,7 +2,7 @@ import "server-only";
 import type { components } from "@aibos/api-contracts";
 import { UUID_PATTERN } from "../business/id";
 import { isRecord, read, send, type ReadFailure, type WriteFailure } from "./call";
-import type { Options } from "./request";
+import { apiRequest, logFailure, type Options } from "./request";
 
 // "חיוב" (T452): the business's subscription and the buyer's details for a tax invoice. Types are the contract's;
 // the guards are shallow, the API checked every field.
@@ -12,6 +12,10 @@ export type BillingView = Schemas["BillingView"];
 export type SubscriptionView = Schemas["SubscriptionView"];
 export type AccountView = Schemas["AccountView"];
 export type AccountUpdate = Schemas["AccountUpdate"];
+export type PreviewView = Schemas["PreviewView"];
+export type StatementView = Schemas["StatementView"];
+export type StatementsView = Schemas["StatementsView"];
+export type LineView = Schemas["LineView"];
 
 const STATUSES: readonly string[] = [
   "trialing",
@@ -90,4 +94,91 @@ export async function saveBillingAccount(
   if (result.status !== "ok") return result;
   const account = toAccount(result.body);
   return account === null ? { status: "error" } : { status: "ok", account };
+}
+
+const isMoney = (value: unknown) => typeof value === "number" && Number.isInteger(value);
+
+function lineOk(line: unknown): boolean {
+  return (
+    isRecord(line) &&
+    typeof line.kind === "string" &&
+    isMoney(line.amount_minor) &&
+    typeof line.currency === "string"
+  );
+}
+
+function totalsOk(body: Record<string, unknown>): boolean {
+  return (
+    typeof body.currency === "string" &&
+    isMoney(body.net_minor) &&
+    isMoney(body.vat_minor) &&
+    isMoney(body.gross_minor) &&
+    isMoney(body.vat_basis_points) &&
+    isMoney(body.carry_forward_minor) &&
+    isRecord(body.period) &&
+    Array.isArray(body.lines) &&
+    body.lines.every(lineOk) &&
+    Array.isArray(body.limits_exceeded)
+  );
+}
+
+// `preview` is null before a subscription starts.
+function toPreview(body: unknown): PreviewView | null | undefined {
+  if (!isRecord(body) || !("preview" in body)) return undefined;
+  if (body.preview === null) return null;
+  const preview = body.preview;
+  if (!isRecord(preview) || !totalsOk(preview)) return undefined;
+  if (!Array.isArray(preview.usage) || !Array.isArray(preview.trial_usage)) return undefined;
+  if (typeof preview.as_of !== "string" || typeof preview.placeholder_prices !== "boolean") {
+    return undefined;
+  }
+  return preview as PreviewView;
+}
+
+function toStatements(body: unknown): StatementsView | null {
+  if (!isRecord(body) || !Array.isArray(body.statements)) return null;
+  if (typeof body.placeholder_prices !== "boolean") return null;
+  const ok = body.statements.every(
+    (statement) => isRecord(statement) && typeof statement.id === "string" && totalsOk(statement),
+  );
+  return ok ? (body as StatementsView) : null;
+}
+
+// What the current period would cost now (T455). Owner and administrator only. `rateable: false` is the API's
+// stable `billing_not_rateable` (a price the catalog lost): the page says so and stays up, it is not a failure of
+// the page.
+export async function readBillingPreview(
+  accessToken: string,
+  businessId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; preview: PreviewView | null; rateable: boolean } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const route = `${base(businessId)}/preview`;
+  const answer = await apiRequest("GET", route, accessToken, options);
+  if (answer.kind !== "answer") return { status: "error" };
+  if (answer.status === 401) return { status: "unauthenticated" };
+  if (answer.status === 404) return { status: "not_found" };
+  if (
+    answer.status === 409 &&
+    (answer.body as { error?: { code?: unknown } } | null)?.error?.code === "billing_not_rateable"
+  ) {
+    return { status: "ok", preview: null, rateable: false };
+  }
+  if (answer.status !== 200) {
+    logFailure("GET", route, answer);
+    return { status: "error" };
+  }
+  const preview = toPreview(answer.body);
+  return preview === undefined ? { status: "error" } : { status: "ok", preview, rateable: true };
+}
+
+// The closed statements, newest first, at most 24. Owner and administrator only.
+export async function readBillingStatements(
+  accessToken: string,
+  businessId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; view: StatementsView } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const result = await read(`${base(businessId)}/statements`, accessToken, options, toStatements);
+  return result.status === "ok" ? { status: "ok", view: result.value } : result;
 }

@@ -2340,6 +2340,39 @@
       "unknownAllowance": "We could not work out what is included. The count is right.",
       "notCounted": "Trial chats and simulations are not counted."
     },
+    "money": {
+      "preview": {
+        "title": "This period so far",
+        "notABill": "This is not a bill. It is an estimate of what this period would cost with the usage so far. Nothing is charged.",
+        "asOf": "As of {date}",
+        "none": "There is nothing to estimate until a subscription starts.",
+        "unavailable": "We can't work out the estimate right now. The subscription's prices need a look. Nothing was charged.",
+        "trialNote": "The trial runs until {date}. Its days and usage are not billed.",
+        "trialUsage": "Used during the trial",
+        "limits": "Used beyond what is included, with no price set: {metrics}",
+        "empty": "Nothing to pay so far this period."
+      },
+      "statements": {
+        "title": "Closed periods",
+        "lead": "A period is closed once, after it ends, and a closed statement never changes. A statement is not an invoice.",
+        "empty": "No period has closed yet. The first statement appears after the first period ends.",
+        "forPeriod": "Period {range}"
+      },
+      "lines": {
+        "base": "{what}",
+        "proration": "{what}, part of the period",
+        "overage": "{metric} beyond what is included ({blocks, plural, one {# block} other {# blocks}})",
+        "trialOverage": "{metric} beyond the trial allowance ({blocks, plural, one {# block} other {# blocks}})",
+        "carryForward": "Credit carried from the previous period",
+        "unknownPrice": "A price that is no longer in the catalog"
+      },
+      "totals": {
+        "net": "Total before VAT",
+        "vat": "VAT ({rate})",
+        "gross": "Total including VAT",
+        "carry": "Credit carried to the next period"
+      }
+    },
     "account": {
       "title": "Details for a tax invoice",
       "lead": "The business's details as they will appear on the invoice.",

@@ -5,6 +5,8 @@ import {
   businessParams,
   loadBilling,
   loadBillingAccount,
+  loadBillingPreview,
+  loadBillingStatements,
   loadBusiness,
 } from "../../../../../business/load";
 import { billingPath } from "../../../../../business/sections";
@@ -22,22 +24,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 // "חיוב" (T452): the subscription and the billing details. The layout above has decided 404, sign-in and the state
-// where the business itself cannot be read. The details are read only for a member who may edit them (the API
-// answers 403 to anyone else). There is no `loading.tsx` here or above (`route-boundaries.test.ts`).
+// where the business itself cannot be read. The details, the preview and the closed statements (T455) are read only
+// for a member who may edit the details, the owner and an administrator (the API answers 403 to anyone else). There is no `loading.tsx` here or above (`route-boundaries.test.ts`).
 export default async function BillingPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const [business, billing] = await Promise.all([
     loadBusiness(locale, id),
     loadBilling(locale, id),
   ]);
-  const account =
-    billing.status === "ok" && billing.view.can_edit_account
-      ? await loadBillingAccount(locale, id)
-      : null;
+  const money = billing.status === "ok" && billing.view.can_edit_account;
+  const [account, preview, statements] = money
+    ? await Promise.all([
+        loadBillingAccount(locale, id),
+        loadBillingPreview(locale, id),
+        loadBillingStatements(locale, id),
+      ])
+    : [null, null, null];
   if (
     business.status === "error" ||
     billing.status === "error" ||
-    (account !== null && account.status === "error")
+    (account !== null && account.status === "error") ||
+    (preview !== null && preview.status === "error") ||
+    (statements !== null && statements.status === "error")
   ) {
     const t = await getTranslations({ locale, namespace: "Billing" });
     return (
@@ -54,6 +62,15 @@ export default async function BillingPage({ params }: Props) {
       business={business.business}
       view={billing.view}
       account={account === null ? null : account.account}
+      money={
+        preview === null || statements === null
+          ? null
+          : {
+              preview: preview.preview,
+              rateable: preview.rateable,
+              statements: statements.view.statements,
+            }
+      }
     />
   );
 }
