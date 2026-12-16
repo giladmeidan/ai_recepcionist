@@ -66,3 +66,15 @@ So a later action of an **owner** on a subscription (cancel, change the plan, B3
 in the request. It checks `require_role` first and then enqueues a job (`JobQueuePort`), or goes through a
 `SECURITY DEFINER` function that checks the user's own role. The job's handler is the only code that writes. Until
 T043 this is a rule for reviewers, not something the database enforces.
+
+## Note, 2026-12-16 (T453: the usage ledger)
+
+B3 adds `usage_events`: one immutable row per billable event, **written in the transaction of the event and once per
+source** (the key `(business, metric, source kind, source id)`; `on conflict do nothing`). `billing/usage.py` is its one
+writer; `channels`, `receptionist` and `tools` may import that file and no other of `billing` (the contract `billing-usage`,
+an allowlist like `sources-proposals`; overview section 3). Who writes is again **the job principal only**, five named
+columns, no SELECT, no UPDATE, no DELETE for anyone (ADR-020 decision 6, the owner's go of 2026-12-16); `recorded_at` is the
+database's clock, so a period's usage is `[start, end)` by it and a late event never reopens a closed period. The residual
+of the T452 note applies unchanged: until T043, code on an `aibos_api` connection can switch to the job role and insert a
+usage row for any business (it can inflate a salon's count, never change or remove a row). The owner's own tools (the
+playground, a simulation) record nothing, by the conversation's channel. Usage is **units**, not money: rating is B4.

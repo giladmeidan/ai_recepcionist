@@ -504,6 +504,14 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `transition` locks the row (`for update`), but neither was run against two real connections. Add a two-session test
   when a second caller exists. Also left as is: the job's `updated_at` column grant (a job could write any time there).
 
+- **T453** `billing` · *B5 (the period close) and T322 (Meta's billable flag)*
+
+  The ledger counts a part when it is recorded `sent`. A part that ended `unknown` (it may have reached the customer) is
+  never counted, even if Meta's status later says `delivered`: `store.apply_status` does not write usage. Decide with T322
+  whether a later `delivered` on an `unknown` part is billable. The job principal has no SELECT on `usage_events` (the
+  writer counts rows); B5's close job needs its own grant. A usage write that fails fails its transaction, so a billing
+  fault in a customer's turn ends the turn as `internal_error` (an apology), by design: watch it in the pilot.
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T233** `tests` · *when someone is in the setup agent's code anyway*

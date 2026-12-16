@@ -53,6 +53,13 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(subscription.locator("[data-trial-last-day]")).not.toBeEmpty();
   await expect(subscription).toContainText(b("subscription.kinds.plan"));
   await expect(page.locator("[data-placeholder-prices]")).toContainText(b("placeholder.title"));
+  // T453: this period's usage, a line for each metric of the catalog; a new trial has used nothing yet, and the
+  // booking add-on is not on the plan, so its line says so. (The rows themselves are counted in the integration tests.)
+  const usage = page.locator("[data-usage]");
+  await expect(usage).toContainText(b("usage.title"));
+  await expect(usage.locator("[data-metric]")).toHaveCount(3);
+  await expect(usage.locator("[data-metric] [data-used='0']")).toHaveCount(3);
+  await expect(usage).toContainText(b("usage.notIncluded"));
   await shot(page, "billing-trial-he-1280");
 
   // A tax number of the wrong length: refused at its field, and everything that was typed is still there.
