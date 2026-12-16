@@ -72,11 +72,12 @@ class Allowance(_Frozen):
     overage: (
         Overage | None
     )  # None: no overage is sold, use past the allowance is a limit
-    # T455 (ADR-038 note, the owner's answer of 2026-12-16): units a TRIAL includes free over
-    # the whole trial (not prorated); use past it is billed as a `trial_overage` line at this
-    # metric's block price, with no plan fee. Unset (the default), a trial's usage is free and
-    # unlimited. It needs an `overage` (a price for the block). A fair-use foundation, not a
-    # pricing decision: the placeholder catalog leaves it unset.
+    # T455 (ADR-038 note, the owner's answer of 2026-12-16): units a TRIAL includes free
+    # over the whole trial (not prorated); use past it is billed as a `trial_overage`
+    # line at this metric's block price, with no plan fee. Unset (the default), a
+    # trial's usage is free and unlimited. It needs an `overage` (a price for the
+    # block). A fair-use foundation, not a pricing decision: the placeholder catalog
+    # leaves it unset.
     trial_included: Minor | None = None
 
     @model_validator(mode="after")
@@ -173,10 +174,10 @@ def load_catalog(path: Path = CATALOG_PATH) -> Catalog:
 
 
 def _canonical(price: Price) -> dict[str, Any]:
-    """The price as JSON for its fingerprint. `trial_included` (T455) is left out while it
-    is unset, so the fingerprint of every price locked before the field existed is the one
-    it always was (an unset `overage` is still `null` in it); setting it on a locked id
-    changes the fingerprint and the lock refuses, so it needs a new id."""
+    """The price as JSON for its fingerprint. `trial_included` (T455) is left out while
+    it is unset, so the fingerprint of every price locked before the field existed is
+    the one it always was (an unset `overage` is still `null` in it); setting it on a
+    locked id changes the fingerprint and the lock refuses, so it needs a new id."""
     data = price.model_dump(mode="json")
     for allowance in data["allowances"]:
         if allowance["trial_included"] is None:

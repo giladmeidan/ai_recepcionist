@@ -21,13 +21,13 @@ Rules, in the order the lines come out:
    If no active item sells overage for a metric, there is no line and the metric is
    listed in `limits_exceeded`.
 3. A TRIAL (T455, ADR-038 note; `Trial`): in the period that holds it, items and usage
-   start at the trial's last day's end, so the trial's days and units are not billed. The
-   units it recorded are free up to the sum of the items' `trial_included` (each times its
-   quantity, whole, not prorated); past it, a `trial_overage` line per metric,
-   `ceil((used - included) / block) x price` at that allowance's block price, with no plan
-   fee. A metric no item gives a `trial_included` has no line: an unset threshold means a
-   trial's use is free. A period wholly inside the trial has no base lines and, at most,
-   those lines.
+   start at the trial's last day's end, so the trial's days and units are not billed.
+   The units it recorded are free up to the sum of the items' `trial_included` (each
+   times its quantity, whole, not prorated); past it, a `trial_overage` line per metric,
+   `ceil((used - included) / block) x price` at that allowance's block price, with no
+   plan fee. A metric no item gives a `trial_included` has no line: an unset threshold
+   means a trial's use is free. A period wholly inside the trial has no base lines and,
+   at most, those lines.
 4. `percent` adjustments apply, each, to the sum of the lines above (so they add up
    and together cannot pass 100%). `credit` adjustments come last, in the order
    given, each only as far as the net still allows; what is left over is
@@ -105,9 +105,9 @@ class PinnedItem:
 
 @dataclass(frozen=True, slots=True)
 class Trial:
-    """The subscription's free trial inside the period being rated: `end_day` is the first
-    local day that is billed (the trial covers [period.first_day, end_day), so it is
-    after the first day and at most the period's end), and `usage` is what the ledger
+    """The subscription's free trial inside the period being rated: `end_day` is the
+    first local day that is billed (the trial covers [period.first_day, end_day), so it
+    is after the first day and at most the period's end), and `usage` is what the ledger
     recorded per metric in the trial's own window. The `usage` passed to `rate` is then
     only what was recorded from `end_day` on."""
 

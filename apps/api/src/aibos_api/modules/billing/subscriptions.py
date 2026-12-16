@@ -44,9 +44,13 @@ __all__ = [
     "TransitionRefused",
     "UnknownPrice",
     "current_period",
+    "items_overlapping",
+    "lock_live",
     "read_live",
+    "set_next_close",
     "start_trial",
     "transition",
+    "zone_of",
 ]
 
 # The length of a trial in local days. An invented number, like the placeholder catalog.
@@ -120,7 +124,7 @@ _COLUMNS = (
 )
 
 
-def _subscription(row: Row[Any]) -> Subscription:
+def _subscription(row: Row[Any] | tuple[Any, ...]) -> Subscription:
     (id_, business_id, status, cycle, anchor, version, trial_ends, canceled) = tuple(
         row
     )
@@ -165,6 +169,8 @@ async def _zone(session: AsyncSession, business_id: uuid.UUID) -> ZoneInfo:
         raise NoSubscription("no such business")
     return business_zone(name)
 
+
+zone_of = _zone  # the business's zone, for the statements' windows (T455)
 
 _ONE_LIVE = "billing_subscriptions_one_live"
 
@@ -358,6 +364,68 @@ async def read_live(
         )
     ).all()
     return subscription, [Item(*tuple(i)) for i in items]
+
+
+async def lock_live(
+    session: AsyncSession, business_id: uuid.UUID
+) -> tuple[Subscription, datetime | None] | None:
+    """The live subscription, row-locked until the transaction ends, with its
+    `next_close_at` (the period close, T455), or None. A job principal's session: the
+    lock needs UPDATE on the row."""
+    row = (
+        await session.execute(
+            text(
+                f"select {_COLUMNS}, next_close_at from public.billing_subscriptions "
+                "where business_id = :b and status <> 'canceled' for update"
+            ),
+            {"b": business_id},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    values = tuple(row)
+    return _subscription(values[:-1]), values[-1]
+
+
+async def set_next_close(
+    session: AsyncSession, subscription: Subscription, at: datetime
+) -> None:
+    """Set when the subscription is next due for a close (an aware instant)."""
+    if at.tzinfo is None:
+        raise ValueError("next_close_at is an aware instant")
+    await session.execute(
+        text(
+            "update public.billing_subscriptions set next_close_at = :at "
+            "where business_id = :b and id = :id"
+        ),
+        {"at": at, "b": subscription.business_id, "id": subscription.id},
+    )
+
+
+async def items_overlapping(
+    session: AsyncSession, subscription: Subscription, period: Period
+) -> list[Item]:
+    """Every item of the subscription active on some local day of `period`, closed or
+    open (a statement rates what was sold in its period, not only what is sold now)."""
+    rows = (
+        await session.execute(
+            text(
+                "select id, price_id, quantity, active_from, active_to "
+                "from public.billing_subscription_items "
+                "where business_id = :b and subscription_id = :s "
+                "and active_from < :end_day "
+                "and (active_to is null or active_to > :first_day) "
+                "order by price_id, active_from, id"
+            ),
+            {
+                "b": subscription.business_id,
+                "s": subscription.id,
+                "first_day": period.first_day,
+                "end_day": period.end_day,
+            },
+        )
+    ).all()
+    return [Item(*tuple(i)) for i in rows]
 
 
 async def current_period(

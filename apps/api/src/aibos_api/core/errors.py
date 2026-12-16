@@ -94,6 +94,9 @@ class ErrorCode(StrEnum):
     SIMULATION_RUNNING = "simulation_running"
     SIMULATION_NOT_READY = "simulation_not_ready"
     SIMULATION_CAP_REACHED = "simulation_cap_reached"
+    # T455 (ADR-039): the period's preview cannot be computed (a price the catalog lost,
+    # items that do not fit the cycle; 409, nothing written). The detail names no value.
+    BILLING_NOT_RATEABLE = "billing_not_rateable"
 
 
 class ErrorDetail(BaseModel):

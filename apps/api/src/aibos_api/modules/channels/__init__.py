@@ -50,6 +50,7 @@ from aibos_api.modules.channels.simulator import (
     SimulatorMessaging,
     simulator_messaging,
 )
+from aibos_api.modules.channels.usage_reads import sent_part_ids
 
 __all__ = [
     "CHANNEL_JOBS",
@@ -75,6 +76,7 @@ __all__ = [
     "WhatsappTurnPayload",
     "connection_for_webhook",
     "ensure_simulated_connection",
+    "sent_part_ids",
     "sign",
     "simulator_messaging",
     "verify_signature",

@@ -46,7 +46,9 @@ def raw() -> dict[str, Any]:
     return data
 
 
-def _price(price_id: str, amount: int, allowances: list[dict[str, Any]]) -> dict[str, Any]:
+def _price(
+    price_id: str, amount: int, allowances: list[dict[str, Any]]
+) -> dict[str, Any]:
     return {
         "id": price_id,
         "kind": price_id.split(".")[0],
@@ -121,7 +123,7 @@ def kinds(draft: StatementDraft) -> list[tuple[str, int]]:
 # --- the trial's days and units are not billed (the threshold unset) -----------------
 
 
-def test_a_trial_bills_the_days_after_it_and_not_its_units_when_no_threshold_is_set() -> None:
+def test_a_trial_bills_the_days_after_it_and_not_its_units_with_no_threshold() -> None:
     catalog = load_catalog()  # the placeholder catalog sets no threshold
     draft = run(
         catalog,
@@ -138,7 +140,9 @@ def test_a_trial_bills_the_days_after_it_and_not_its_units_when_no_threshold_is_
 def test_the_allowance_of_the_billed_days_is_prorated_by_those_days_only() -> None:
     catalog = load_catalog()
     # 300 turns x 17/31 = 164.5 -> 165 included in the 17 billed days.
-    assert kinds(run(catalog, [item(BASIC)], usage={TURN: 165})) == [("proration", 10913)]
+    assert kinds(run(catalog, [item(BASIC)], usage={TURN: 165})) == [
+        ("proration", 10913)
+    ]
     over = run(catalog, [item(BASIC)], usage={TURN: 166})
     assert [ln.kind for ln in over.lines] == [LineKind.PRORATION, LineKind.OVERAGE]
 
@@ -160,14 +164,18 @@ def test_a_period_wholly_in_the_trial_is_a_zero_statement() -> None:
 def test_units_past_the_threshold_are_a_trial_overage_at_the_block_price() -> None:
     catalog = with_threshold(100)
     at = run(catalog, [item(FAIR)], trial_usage={TURN: 100})
-    assert [ln.kind for ln in at.lines] == [LineKind.PRORATION]  # exactly at it: no line
+    assert [ln.kind for ln in at.lines] == [
+        LineKind.PRORATION
+    ]  # exactly at it: no line
     one_over = run(catalog, [item(FAIR)], trial_usage={TURN: 101})
     line = one_over.lines[-1]
     assert line.kind is LineKind.TRIAL_OVERAGE
     assert (line.price_id, line.metric, line.quantity) == (FAIR, TURN, 1)
     assert line.amount.minor == 2500
     two_blocks = run(catalog, [item(FAIR)], trial_usage={TURN: 201})
-    assert two_blocks.lines[-1].quantity == 2 and two_blocks.lines[-1].amount.minor == 5000
+    assert (
+        two_blocks.lines[-1].quantity == 2 and two_blocks.lines[-1].amount.minor == 5000
+    )
     # No plan fee for the trial's days: only the 17 billed days are on the base line.
     assert one_over.lines[0].kind is LineKind.PRORATION
     assert one_over.lines[0].amount.minor == 21881  # 39900 * 17 / 31 = 21880.6 -> 21881
@@ -182,14 +190,14 @@ def test_a_metric_with_no_threshold_has_no_line_whatever_it_used() -> None:
 
 def test_a_period_wholly_in_the_trial_has_only_the_trial_overage() -> None:
     catalog = with_threshold(100)
-    draft = run(
-        catalog, [item(FAIR)], trial_usage={TURN: 160}, end_day=MARCH.end_day
-    )
+    draft = run(catalog, [item(FAIR)], trial_usage={TURN: 160}, end_day=MARCH.end_day)
     assert kinds(draft) == [("trial_overage", 2500)]
     assert draft.net.minor == 2500 and draft.vat.minor == 450
 
 
-def test_thresholds_of_the_items_in_the_trial_add_up_and_the_plan_sets_the_price() -> None:
+def test_thresholds_of_the_items_in_the_trial_add_up_and_the_plan_sets_the_price() -> (
+    None
+):
     catalog = with_threshold(100, extra=40)
     both = [item(FAIR), item(EXTRA)]
     assert [ln.kind for ln in run(catalog, both, trial_usage={TURN: 140}).lines].count(
@@ -256,7 +264,9 @@ def test_the_same_trial_gives_the_same_draft_and_fingerprint() -> None:
 
 def test_a_threshold_needs_an_overage_to_price_the_units_past_it() -> None:
     data = raw()
-    data["prices"][2]["allowances"][0]["trial_included"] = 10  # the add-on: overage null
+    data["prices"][2]["allowances"][0]["trial_included"] = (
+        10  # the add-on: overage null
+    )
     with pytest.raises(ValidationError, match="needs an overage"):
         Catalog.model_validate(data)
 
