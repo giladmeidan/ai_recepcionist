@@ -1,0 +1,6 @@
+Run 2026-12-16 on the local stack, scripted model (no Haiku, no spend), commit c77ddc95:
+env -u LLM_RECORD uv run pytest tests/integration/test_whatsapp_sim.py -k "flood or fast" -v
+ test_flood_slows_a_new_customer_tells_her_once_and_answers_you_meanwhile  PASSED (10.4 s)
+ test_fast_books_with_every_reply_inside_the_limit_and_taps_her_first_time PASSED (12.9 s)
+ (+1 more matching test) PASSED          => 3 passed, 4 deselected in 27.73 s
+This is NOT criterion 19 (the real simulator with Haiku was not run: see the Verification section).
