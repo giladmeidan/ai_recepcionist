@@ -10,18 +10,27 @@ invoice: that is not an adapter swap and is not designed for here.
 THE IDEMPOTENCY KEY IS THE CHARGE'S IDENTITY. The caller builds it from the
 statement and the attempt (never from model text) and writes its own charge row
 first. A repeated key never charges twice: the provider answers with the first
-result.
+result (two requests in flight at once are not deduplicated by every gateway, so the
+caller's own row lock still comes first).
 
 AN UNKNOWN RESULT IS NEVER SUCCESS AND NEVER A REASON TO CHARGE AGAIN (ADR-031).
 `charge` returns `ChargeResult(status=UNKNOWN)` when the answer was lost; the
-caller then calls `find_charge` with the same key. `None` means the provider holds
-no charge for the key: nothing was taken. A customer or an owner is told "paid"
-only after a `SUCCEEDED`.
+caller then calls `find_charge` with the same key. `find_charge` answers with the
+charge, with `UNKNOWN` (the lookup itself failed: could not tell, look again later)
+or with `None`. `None` is not final: a request that timed out can still land. It
+allows only a retry of the LOOKUP under the SAME key after a delay, never a new
+attempt key. A customer or an owner is told "paid" only after a `SUCCEEDED`.
 
 A REFUSED REQUEST RAISES. A zero or negative amount, a currency the adapter does not
 list, a document that does not match the amount, a refund above what is left:
 nothing was sent to the provider, and `PaymentError` carries a code only (no name,
-no tax id). A provider's own "no" is a `FAILED` result with a stable reason code.
+no tax id). `check_payment_request` holds these rules once; every adapter calls it.
+A provider's own "no" is a `FAILED` result with a stable reason code.
+
+A KEY USED FOR ANOTHER REQUEST IS NOT A REFUSAL. `IdempotencyConflict` is a different
+exception on purpose: a charge MAY EXIST under the key. Resolve it with `find_charge`;
+never mark the attempt failed and never start a new key because of it. Only the token
+and the amount decide a conflict; an edit of the buyer's details does not.
 
 NO TOKEN VALUE IN A LOG. `CardToken` hides its value from `repr` and `str`;
 `reveal()` is the one way to read it, for the adapter's own request.
@@ -44,6 +53,7 @@ __all__ = [
     "ChargeResult",
     "DocumentKind",
     "DocumentLine",
+    "IdempotencyConflict",
     "PaymentCapabilities",
     "PaymentCode",
     "PaymentError",
@@ -52,6 +62,7 @@ __all__ = [
     "PaymentStatus",
     "RefundResult",
     "TaxDocumentRequest",
+    "check_payment_request",
 ]
 
 
@@ -66,9 +77,6 @@ class PaymentCode(StrEnum):
     UNSUPPORTED_CURRENCY = "unsupported_currency"
     DOCUMENT_MISMATCH = "document_mismatch"
     REFUND_EXCEEDS_CHARGE = "refund_exceeds_charge"
-    IDEMPOTENCY_CONFLICT = (
-        "idempotency_conflict"  # the key was used for another request
-    )
     NOT_FOUND = "not_found"
     BAD_REQUEST = "bad_request"
 
@@ -79,6 +87,14 @@ class PaymentError(Exception):
     def __init__(self, code: PaymentCode) -> None:
         super().__init__(code.value)
         self.code = code
+
+
+class IdempotencyConflict(Exception):
+    """The key was already used with another token or amount. NOT a refusal: a charge
+    may exist under this key. Call `find_charge`; never mark the attempt failed."""
+
+    def __init__(self) -> None:
+        super().__init__("idempotency_conflict")
 
 
 class PaymentStatus(StrEnum):
@@ -342,13 +358,19 @@ class PaymentPort(Protocol):
         before any provider call for: an amount that is zero or negative
         (`INVALID_AMOUNT`), a currency the adapter does not list
         (`UNSUPPORTED_CURRENCY`), a document that is not a tax invoice receipt for
-        exactly `amount` (`DOCUMENT_MISMATCH`), a key already used for another request
-        (`IDEMPOTENCY_CONFLICT`). A repeated key returns the first result. After an
-        `UNKNOWN` result, never call `charge` again: call `find_charge`."""
+        exactly `amount` (`DOCUMENT_MISMATCH`). Raises `IdempotencyConflict` (not a
+        `PaymentError`: a charge may exist) for a key used with another token or
+        amount. A repeated key returns the first result. After an `UNKNOWN` result,
+        never call `charge` again: call `find_charge`."""
         ...
 
     async def find_charge(self, idempotency_key: str) -> ChargeResult | None:
-        """What the provider holds under this key, or `None` when it holds nothing."""
+        """What the provider holds under this key. `ChargeResult.unknown()` means the
+        lookup itself could not tell: look again later, assume nothing. `None` means
+        the provider holds nothing right now: a charge can still land late, so the
+        only allowed next step is the same lookup after a delay, with the SAME key
+        and never a new attempt key. Only a `FAILED` or `SUCCEEDED` result settles
+        the attempt."""
         ...
 
     async def refund(
@@ -357,5 +379,23 @@ class PaymentPort(Protocol):
         """Refund part or all of a succeeded charge, with a credit document for exactly
         `amount`. Raises `PaymentError`: `NOT_FOUND`, `INVALID_AMOUNT`,
         `UNSUPPORTED_CURRENCY`, `DOCUMENT_MISMATCH`, `REFUND_EXCEEDS_CHARGE` (above what
-        is left after earlier refunds)."""
+        is left after earlier refunds). NOT safe to retry: it needs an idempotency key
+        and a lookup (`find_refund`) before its first real caller."""
         ...
+
+
+def check_payment_request(
+    capabilities: PaymentCapabilities,
+    amount: Money,
+    document: TaxDocumentRequest,
+    kind: DocumentKind,
+) -> None:
+    """The refusals every adapter makes before any provider call: a positive amount, a
+    currency the adapter lists, and a document of `kind` whose gross is exactly
+    `amount`. Raises `PaymentError`."""
+    if amount.minor <= 0:
+        raise PaymentError(PaymentCode.INVALID_AMOUNT)
+    if amount.currency not in capabilities.currencies:
+        raise PaymentError(PaymentCode.UNSUPPORTED_CURRENCY)
+    if document.kind is not kind or document.gross != amount:
+        raise PaymentError(PaymentCode.DOCUMENT_MISMATCH)

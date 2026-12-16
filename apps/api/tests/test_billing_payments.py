@@ -11,6 +11,7 @@ from aibos_api.modules.billing.payment_port import (
     ChargeResult,
     DocumentKind,
     DocumentLine,
+    IdempotencyConflict,
     PaymentCapabilities,
     PaymentCode,
     PaymentError,
@@ -18,6 +19,7 @@ from aibos_api.modules.billing.payment_port import (
     PaymentPort,
     PaymentStatus,
     TaxDocumentRequest,
+    check_payment_request,
 )
 
 pytestmark = pytest.mark.anyio
@@ -147,13 +149,109 @@ async def test_a_repeated_key_returns_the_first_result_and_never_charges_twice()
     assert other.provider_reference != first.provider_reference
 
 
-async def test_a_key_reused_for_another_request_is_refused() -> None:
+async def test_a_key_reused_for_another_amount_is_a_conflict_not_a_refusal() -> None:
     fake = FakePayments()
     token = await card(fake)
-    await fake.charge(token, gross(), "k", document())
-    with pytest.raises(PaymentError) as error:
+    fake.timeout_after_charge()
+    assert await fake.charge(token, gross(), "k", document()) == ChargeResult.unknown()
+    with pytest.raises(IdempotencyConflict) as error:
         await fake.charge(token, gross(20_000), "k", document(20_000))
-    assert error.value.code is PaymentCode.IDEMPOTENCY_CONFLICT
+    # A conflict is not "nothing was sent": a charge exists under the key.
+    assert not isinstance(error.value, PaymentError)
+    found = await fake.find_charge("k")
+    assert found is not None and found.status is PaymentStatus.SUCCEEDED
+    assert len(fake.charges) == 1
+
+
+async def test_editing_the_buyer_between_attempts_is_not_a_conflict() -> None:
+    fake = FakePayments()
+    token = await card(fake)
+    fake.timeout_after_charge()
+    await fake.charge(token, gross(), "k", document())
+    edited = TaxDocumentRequest(
+        kind=DocumentKind.TAX_INVOICE_RECEIPT,
+        buyer_legal_name="Renamed Ltd",
+        buyer_tax_id="515151515",
+        buyer_email="new@example.com",
+        lines=document().lines,
+        vat_basis_points=1800,
+    )
+    again = await fake.charge(token, gross(), "k", edited)
+    assert again == await fake.find_charge("k")
+    assert again.status is PaymentStatus.SUCCEEDED
+    assert len(fake.charges) == 1
+
+
+async def test_a_lookup_that_cannot_tell_says_unknown_not_none() -> None:
+    fake = FakePayments()
+    token = await card(fake)
+    fake.timeout_after_charge()
+    await fake.charge(token, gross(), "k", document())
+    fake.fail_lookup()
+    assert await fake.find_charge("k") == ChargeResult.unknown()
+    found = await fake.find_charge("k")  # the next lookup answers
+    assert found is not None and found.status is PaymentStatus.SUCCEEDED
+
+
+async def test_a_charge_that_lands_late_is_not_found_first_then_found() -> None:
+    fake = FakePayments()
+    token = await card(fake)
+    fake.timeout_late_landing()
+    assert await fake.charge(token, gross(), "k", document()) == ChargeResult.unknown()
+    assert await fake.find_charge("k") is None  # not there yet: retry the SAME key
+    found = await fake.find_charge("k")
+    assert found is not None and found.status is PaymentStatus.SUCCEEDED
+    assert len(fake.charges) == 1
+
+
+@pytest.mark.parametrize(
+    ("amount", "doc", "kind", "code"),
+    [
+        (
+            Money(0, "ILS"),
+            document(),
+            DocumentKind.TAX_INVOICE_RECEIPT,
+            "invalid_amount",
+        ),
+        (
+            Money(-5, "ILS"),
+            document(),
+            DocumentKind.TAX_INVOICE_RECEIPT,
+            "invalid_amount",
+        ),
+        (
+            gross(10_000, "EUR"),
+            document(currency="EUR"),
+            DocumentKind.TAX_INVOICE_RECEIPT,
+            "unsupported_currency",
+        ),
+        (
+            gross() + Money(1, "ILS"),
+            document(),
+            DocumentKind.TAX_INVOICE_RECEIPT,
+            "document_mismatch",
+        ),
+        (gross(), document(), DocumentKind.CREDIT_NOTE, "document_mismatch"),
+    ],
+)
+def test_the_shared_validator_refuses_what_every_adapter_must_refuse(
+    amount: Money, doc: TaxDocumentRequest, kind: DocumentKind, code: str
+) -> None:
+    capabilities = PaymentCapabilities(
+        provider="x", currencies=frozenset({"ILS", "USD"})
+    )
+    with pytest.raises(PaymentError) as error:
+        check_payment_request(capabilities, amount, doc, kind)
+    assert error.value.code.value == code
+
+
+def test_the_shared_validator_accepts_a_matching_request() -> None:
+    check_payment_request(
+        PaymentCapabilities(provider="x"),
+        gross(),
+        document(),
+        DocumentKind.TAX_INVOICE_RECEIPT,
+    )
 
 
 async def test_the_script_is_used_in_order_one_per_new_charge() -> None:
@@ -319,22 +417,32 @@ async def test_no_token_value_appears_in_a_repr_or_str() -> None:
         assert secret not in repr(thing) and secret not in str(thing)
 
 
-def test_a_document_keeps_the_buyer_out_of_its_repr_and_computes_vat_once() -> None:
+def test_a_document_keeps_the_buyer_out_of_its_repr() -> None:
     doc = TaxDocumentRequest(
         kind=DocumentKind.TAX_INVOICE_RECEIPT,
         buyer_legal_name="Secret Ltd",
         buyer_tax_id="515151515",
         buyer_email="x@example.com",
-        lines=(
-            DocumentLine("A", 3, Money(333, "ILS")),
-            DocumentLine("B", 1, Money(1, "ILS")),
-        ),
+        lines=(DocumentLine("A", 1, Money(100, "ILS")),),
         vat_basis_points=1800,
     )
-    assert doc.net == Money(1_000, "ILS")
-    assert doc.vat == Money(180, "ILS") and doc.gross == Money(1_180, "ILS")
     for hidden in ("Secret Ltd", "515151515", "x@example.com"):
         assert hidden not in repr(doc)
+
+
+def test_vat_is_computed_once_on_the_net_not_per_line() -> None:
+    # Three lines of 1 agora at 18%: once on the net 3 it is round(0.54) = 1;
+    # per line it would be round(0.18) = 0 three times.
+    doc = TaxDocumentRequest(
+        kind=DocumentKind.TAX_INVOICE_RECEIPT,
+        buyer_legal_name="X",
+        buyer_tax_id="1",
+        buyer_email="x@example.com",
+        lines=tuple(DocumentLine(f"L{i}", 1, Money(1, "ILS")) for i in range(3)),
+        vat_basis_points=1800,
+    )
+    assert doc.net == Money(3, "ILS")
+    assert doc.vat == Money(1, "ILS") and doc.gross == Money(4, "ILS")
 
 
 @pytest.mark.parametrize(

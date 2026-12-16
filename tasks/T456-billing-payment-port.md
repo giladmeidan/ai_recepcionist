@@ -88,6 +88,8 @@ passed. `make lint`: clean. `make typecheck`: `Success: no issues found in 336 s
 `Contracts: 25 kept, 0 broken`. The test for "no token in repr" caught the fake's own record holding the raw token
 (fixed: it stores the `CardToken`).
 
+**Fix pass (review).** `find_charge` may answer `UNKNOWN` (lookup failed) and `None` only allows a later lookup under the SAME key; the fake scripts `fail_lookup` and `timeout_late_landing`. `IdempotencyConflict` is its own exception (a charge may exist), decided on token and amount only. Refusals moved to `check_payment_request` in the port. `refund` docstring says it is not retry-safe. VAT-once test now able to fail.
+
 **Not done.** No real adapter, webhooks, `parse_notification` (the assessment lists it; the brief and plan §3.7 do not),
 tables, jobs or token sealing. `make test` and `make verify` not run (CI does).
 

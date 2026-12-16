@@ -16,6 +16,7 @@ from aibos_api.modules.billing.payment_port import (
     CardToken,
     ChargeResult,
     DocumentKind,
+    IdempotencyConflict,
     PaymentCapabilities,
     PaymentCode,
     PaymentError,
@@ -23,6 +24,7 @@ from aibos_api.modules.billing.payment_port import (
     PaymentStatus,
     RefundResult,
     TaxDocumentRequest,
+    check_payment_request,
 )
 
 __all__ = ["FakePayments"]
@@ -35,21 +37,24 @@ class _Kind(StrEnum):
     DECLINE = "decline"
     TIMEOUT_AFTER_CHARGE = "timeout_after_charge"  # charged, the answer was lost
     TIMEOUT_BEFORE_CHARGE = "timeout_before_charge"  # nothing charged, no answer
+    TIMEOUT_LATE_LANDING = "timeout_late_landing"  # charged, but not visible yet
 
 
 @dataclass(frozen=True)
 class _Outcome:
     kind: _Kind
     reason: PaymentCode = PaymentCode.DECLINED
+    hidden_lookups: int = 0
 
 
 @dataclass
 class _Charge:
     """What the provider holds under one idempotency key."""
 
-    fingerprint: tuple[CardToken, Money, TaxDocumentRequest]
+    fingerprint: tuple[CardToken, Money]  # token and amount decide a key's identity
     result: ChargeResult
     amount: Money
+    hidden_lookups: int = 0  # find_charge answers `None` this many times first
     refunded: Money = field(init=False)
 
     def __post_init__(self) -> None:
@@ -80,6 +85,7 @@ class FakePayments:
         self._setups: dict[str, PaymentMethodInfo] = {}
         self._tokens: set[str] = set()
         self._scripted: deque[_Outcome] = deque()
+        self._failed_lookups = 0
         self._scripted_refunds: deque[PaymentCode | None] = deque()
         self._sequence = 0
 
@@ -110,6 +116,21 @@ class FakePayments:
         """The next new charge times out before the provider took it: `UNKNOWN`, and
         `find_charge` finds nothing."""
         self._scripted.extend([_Outcome(_Kind.TIMEOUT_BEFORE_CHARGE)] * times)
+
+    def timeout_late_landing(self, *, lookups: int = 1, times: int = 1) -> None:
+        """The next new charge is taken but the provider does not show it yet: the
+        caller sees `UNKNOWN`, and the first `lookups` calls of `find_charge` answer
+        `None`, then it is found. A retry of `charge` under the same key gets the
+        first result."""
+        if lookups < 1:
+            raise ValueError("lookups is at least 1")
+        self._scripted.extend(
+            [_Outcome(_Kind.TIMEOUT_LATE_LANDING, hidden_lookups=lookups)] * times
+        )
+
+    def fail_lookup(self, *, times: int = 1) -> None:
+        """The next `times` calls of `find_charge` cannot tell: `UNKNOWN`."""
+        self._failed_lookups += times
 
     def decline_next_refund(self, reason: PaymentCode = PaymentCode.DECLINED) -> None:
         if reason not in _PROVIDER_REASONS:
@@ -149,14 +170,16 @@ class FakePayments:
         document: TaxDocumentRequest,
     ) -> ChargeResult:
         await self._begin("charge")
-        self._refuse(amount, document, DocumentKind.TAX_INVOICE_RECEIPT)
+        check_payment_request(
+            self._capabilities, amount, document, DocumentKind.TAX_INVOICE_RECEIPT
+        )
         if not idempotency_key:
             raise PaymentError(PaymentCode.BAD_REQUEST)
-        fingerprint = (token, amount, document)
+        fingerprint = (token, amount)
         held = self.charges.get(idempotency_key)
         if held is not None:
             if held.fingerprint != fingerprint:
-                raise PaymentError(PaymentCode.IDEMPOTENCY_CONFLICT)
+                raise IdempotencyConflict
             return held.result  # the first result, never a second charge
         outcome = (
             self._scripted.popleft() if self._scripted else _Outcome(_Kind.APPROVE)
@@ -174,21 +197,33 @@ class FakePayments:
                 f"fake-doc-{number}",
                 f"fake-alloc-{number}" if self._allocations else None,
             )
-        self.charges[idempotency_key] = _Charge(fingerprint, result, amount)
-        if outcome.kind is _Kind.TIMEOUT_AFTER_CHARGE:
+        self.charges[idempotency_key] = _Charge(
+            fingerprint, result, amount, outcome.hidden_lookups
+        )
+        if outcome.kind in (_Kind.TIMEOUT_AFTER_CHARGE, _Kind.TIMEOUT_LATE_LANDING):
             return ChargeResult.unknown()
         return result
 
     async def find_charge(self, idempotency_key: str) -> ChargeResult | None:
         await self._begin("find_charge")
+        if self._failed_lookups:
+            self._failed_lookups -= 1
+            return ChargeResult.unknown()
         held = self.charges.get(idempotency_key)
-        return None if held is None else held.result
+        if held is None:
+            return None
+        if held.hidden_lookups:
+            held.hidden_lookups -= 1
+            return None
+        return held.result
 
     async def refund(
         self, charge_reference: str, amount: Money, document: TaxDocumentRequest
     ) -> RefundResult:
         await self._begin("refund")
-        self._refuse(amount, document, DocumentKind.CREDIT_NOTE)
+        check_payment_request(
+            self._capabilities, amount, document, DocumentKind.CREDIT_NOTE
+        )
         held = next(
             (
                 c
@@ -214,16 +249,6 @@ class FakePayments:
         return RefundResult.succeeded(f"fake-refund-{number}", f"fake-credit-{number}")
 
     # --- inside ---
-
-    def _refuse(
-        self, amount: Money, document: TaxDocumentRequest, kind: DocumentKind
-    ) -> None:
-        if amount.minor <= 0:
-            raise PaymentError(PaymentCode.INVALID_AMOUNT)
-        if amount.currency not in self._capabilities.currencies:
-            raise PaymentError(PaymentCode.UNSUPPORTED_CURRENCY)
-        if document.kind is not kind or document.gross != amount:
-            raise PaymentError(PaymentCode.DOCUMENT_MISMATCH)
 
     def _next(self) -> int:
         self._sequence += 1
