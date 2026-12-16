@@ -107,6 +107,26 @@ the worker's next start; changing them per business or without a restart is not 
 
 ## Build log — written by `builder`
 
+**Steps 1 and 2 of 6 (the later steps append here; 30 lines at most in all).**
+
+- **Step 1** (`test_channels_parts.py`): renders every recorded final answer of the receptionist, whatsapp and
+  simulation cassettes through `build_reply` + `render_reply`, alone and with the non-text line, in `he` and `en`.
+  Measured: 100 final answers, 5 with an empty text (held back and asked again, never sent), 95 replies; every one
+  1 part, 2 with the line; longest text 249 characters. A synthetic worst case (text over 1,024 characters, a
+  list, the line) is 3. The default ceiling 4 stands. The test reads the ceiling from the setting.
+- **Step 2** (`channels/protect.py`, `core/settings.py`, `.env.example`): `protect(ContactCounts, ProtectionLimits)
+  -> Allow | Wait | Stop | Duplicate`, pure; `ProtectionLimits` has no defaults and `limits_from_settings` builds it.
+  Nine new settings (the brief's list), each bounded, one cross-check (`PARTS_PER_DAY >= REPLY_MAX_PARTS`, else no
+  turn could start), commented in `.env.example` (a test fails if one is missing). `ProtectionLimits` also carries
+  the existing `WHATSAPP_DAILY_CAP_USD` (check 2) and `day_seconds`, which `protect` does not read: the claim's
+  SQL (step 3) reads it, so one value rolls every count.
+- Decisions: (a) the duplicate (check 7) is decided BEFORE the wait (6), not after as the plan's table lists them:
+  it costs nothing and "stops before the wait" is the brief's own rule; (b) the cap line (check 2) says `notify`
+  only while `parts + 1 <= parts_per_day`, so the contact line is the only part past the limit (criterion 14);
+  (c) a wait is at least 1 s (the brief); that floor is a constant in `protect.py`, not a protection limit.
+- Commands: `uv run pytest apps/api/tests/test_channels_{parts,protect}.py apps/api/tests/test_settings.py`: 106
+  passed; `ruff check`, `ruff format --check`, `mypy` (apps/api): clean; `make imports`: 24 kept, 0 broken.
+
 ---
 
 ## Review — one round

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aibos_api.core.settings import Settings
 from aibos_api.modules.channels.port import MessagingCapabilities
 from aibos_api.modules.channels.render import render_reply
 from aibos_api.modules.receptionist import whatsapp_texts as texts
@@ -23,8 +24,8 @@ from pydantic import ValidationError
 CASSETTES = Path(__file__).resolve().parents[3] / "tests" / "integration" / "cassettes"
 SETS = ("receptionist", "whatsapp", "simulation")
 CAPS = MessagingCapabilities()
-# The planned default of `WHATSAPP_REPLY_MAX_PARTS` (step 2 makes it a setting).
-CEILING = 4
+# The default of `WHATSAPP_REPLY_MAX_PARTS`, read from the setting.
+CEILING = Settings.model_fields["whatsapp_reply_max_parts"].default
 
 
 def _streamed_text(body: str) -> tuple[str, str | None]:

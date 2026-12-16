@@ -78,6 +78,15 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_verify_token",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
+        "whatsapp_contact_spend_share",
+        "whatsapp_contact_parts_per_day",
+        "whatsapp_contact_replies_per_day",
+        "whatsapp_contact_turns_per_window",
+        "whatsapp_contact_window_seconds",
+        "whatsapp_contact_day_seconds",
+        "whatsapp_reply_max_parts",
+        "whatsapp_duplicate_window_seconds",
+        "whatsapp_duplicate_min_chars",
         "simulation_daily_cap_usd",
         "setup_daily_cap_usd",
         "setup_agent_v2",
@@ -88,6 +97,67 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "google_calendar_fake",
     }
     assert "sentinel" not in repr(settings)
+
+
+# T320 (owner, 2026-12-16): every per-contact limit is a setting, each bounded; the
+# default, the two edges that load and the first value past each edge that does not.
+_CONTACT_LIMITS = [
+    ("whatsapp_contact_spend_share", 0.25, 0.01, 1.0, 0.0, 1.01),
+    # Its lower edge is 1, but not below one reply's parts (tested apart).
+    ("whatsapp_contact_parts_per_day", 60, 4, 1000, 0, 1001),
+    ("whatsapp_contact_replies_per_day", 40, 1, 1000, 0, 1001),
+    ("whatsapp_contact_turns_per_window", 12, 1, 100, 0, 101),
+    ("whatsapp_contact_window_seconds", 600, 10, 3600, 9, 3601),
+    ("whatsapp_contact_day_seconds", 86400, 3600, 604800, 3599, 604801),
+    ("whatsapp_reply_max_parts", 4, 1, 20, 0, 21),
+    ("whatsapp_duplicate_window_seconds", 600, 0, 3600, -1, 3601),
+    ("whatsapp_duplicate_min_chars", 20, 1, 1000, 0, 1001),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "default", "low", "high", "below", "above"), _CONTACT_LIMITS
+)
+def test_settings_contact_limits_have_their_default_and_are_bounded(
+    make_settings: Callable[..., Settings],
+    name: str,
+    default: float,
+    low: float,
+    high: float,
+    below: float,
+    above: float,
+) -> None:
+    assert getattr(make_settings(), name) == default
+    assert getattr(make_settings(**{name: low}), name) == low
+    assert getattr(make_settings(**{name: high}), name) == high
+    for bad in (below, above):
+        with pytest.raises(ValidationError, match=name):
+            make_settings(**{name: bad})
+
+
+def test_settings_contact_limits_are_read_from_the_environment(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WHATSAPP_CONTACT_TURNS_PER_WINDOW", "5")
+    monkeypatch.setenv("WHATSAPP_CONTACT_SPEND_SHARE", "0.5")
+    settings = make_settings()
+    assert settings.whatsapp_contact_turns_per_window == 5
+    assert settings.whatsapp_contact_spend_share == 0.5
+
+
+def test_settings_refuse_a_parts_limit_below_one_reply(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """With fewer parts a day than one reply may need, no turn could ever start."""
+    make_settings(whatsapp_contact_parts_per_day=6, whatsapp_reply_max_parts=6)
+    with pytest.raises(ValidationError, match="WHATSAPP_CONTACT_PARTS_PER_DAY"):
+        make_settings(whatsapp_contact_parts_per_day=5, whatsapp_reply_max_parts=6)
+
+
+def test_env_example_lists_every_contact_limit() -> None:
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, *_ in _CONTACT_LIMITS:
+        assert f"# {name.upper()}=" in example, name
 
 
 def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
