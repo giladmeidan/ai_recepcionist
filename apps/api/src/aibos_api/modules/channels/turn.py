@@ -182,6 +182,10 @@ class TurnDeps:
     # Every protection limit, from the settings (T320): no default, so no number lives
     # in the turn.
     limits: ProtectionLimits
+    # T323: whether the platform's spend cap is reached, asked only for a message with
+    # no text (it makes no model call, so nothing else tells the claim). None: not
+    # asked; a read that fails counts as "not reached" (no model is called either way).
+    platform_reached: Callable[[], Awaitable[bool]] | None = None
     quiet_gap_seconds: float = 3.0
     max_quiet_seconds: float = 20.0
     turn_deadline_seconds: float = 90.0
@@ -698,6 +702,27 @@ async def _claim(
                 {"code": decision.code},
                 silent=True,
             )
+        if not folded.text and await _platform_capped(deps):
+            # The platform's cap is reached (T323): a voice note or a picture is told
+            # the "not available" line once per chat per roll, like a typed message.
+            told = bool(
+                (
+                    await session.execute(
+                        _CAP_TOLD,
+                        {
+                            "b": business_id,
+                            "c": conversation,
+                            "day": deps.limits.day_seconds,
+                        },
+                    )
+                ).scalar_one()
+            )
+            return await closed(
+                texts.NON_TEXT_MARKER,
+                "turn_failed",
+                {"code": BUDGET_EXHAUSTED, "notify": not told},
+                silent=told,
+            )
         if not folded.text:
             # Nothing a model can read: one fixed line, no model call.
             line = texts.fixed(texts.NON_TEXT, language_texts)
@@ -726,6 +751,19 @@ async def _claim(
             return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
         return _Claim(_with_turn(destination, begun.turn), begun, extra)
+
+
+async def _platform_capped(deps: TurnDeps) -> bool:
+    if deps.platform_reached is None:
+        return False
+    try:
+        return await deps.platform_reached()
+    except Exception as error:  # noqa: BLE001 - no model is called either way
+        _log.warning(
+            "the platform cap could not be read for a message with no text",
+            extra={"fields": {"error": type(error).__name__}},
+        )
+        return False
 
 
 def _with_turn(destination: Destination, turn: int) -> Destination:
@@ -807,8 +845,14 @@ async def deliver_turn(
                 report.skipped += 1
             return SendReport()
         language_texts = _chat_texts(rows)
+        cap_told = _cap_told_before(rows, destination.turn, deps.limits.day_seconds)
     outgoing, refused = _outgoing(
-        ending, destination.turn, caps, language_texts, deps.limits.reply_max_parts
+        ending,
+        destination.turn,
+        caps,
+        language_texts,
+        deps.limits.reply_max_parts,
+        cap_told=cap_told,
     )
     if refused is not None and min_age_seconds == 0.0:
         # A recovery renders the same and finds the same: one record is enough.
@@ -819,15 +863,34 @@ async def deliver_turn(
     return await send_outgoing(deps.side, deps.messaging, destination, outgoing)
 
 
+def _cap_told_before(rows: list[EventRow], turn: int, day_seconds: float) -> bool:
+    """Whether an EARLIER turn of this chat, within the roll, ended `budget_exhausted`
+    with its line not held back (T323): the business's cap says so in its ending
+    (`notify`); the platform's refusal, which the model port makes inside the turn,
+    writes no `notify`, so the line is sent at most once per chat per roll by this
+    rule."""
+    return any(
+        r.kind == "turn_failed"
+        and r.turn < turn
+        and r.payload.get("code") == BUDGET_EXHAUSTED
+        and r.payload.get("notify", True)
+        and r.age_seconds < day_seconds
+        for r in rows
+    )
+
+
 def _outgoing(
     ending: EventRow,
     turn: int,
     caps: MessagingCapabilities,
     language_texts: list[str],
     max_parts: int,
+    *,
+    cap_told: bool,
 ) -> tuple[list[Outgoing], str | None]:
     """What to send for a turn's ending, and the audit code when a reply was refused
-    for being longer than `max_parts` messages (the one-part apology goes instead)."""
+    for being longer than `max_parts` messages (the one-part apology goes instead).
+    `cap_told`: the "not available" line already went in this chat in this roll."""
     language = texts.language_of(language_texts)
     if ending.kind == "reply":
         reply = StoredReply.model_validate(ending.payload)
@@ -841,6 +904,8 @@ def _outgoing(
     if code == "budget_exhausted":
         if not ending.payload.get("notify", True):
             return [], None
+        if "notify" not in ending.payload and cap_told:
+            return [], None  # the port's refusal (T323): the line went already
         line = texts.CAP_REACHED[language]
         return render_reply([TextPart(text=line)], turn, caps, language), None
     if code == "duplicate":

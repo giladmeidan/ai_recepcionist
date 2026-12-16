@@ -114,6 +114,15 @@ class PlatformSpendGate:
     def in_flight(self) -> Decimal:
         return self._in_flight
 
+    async def reached(self) -> bool:
+        """Whether the platform's spend plus this process's calls in flight has reached
+        the cap, with no reservation made: for a path that asks no model but must know
+        (a WhatsApp voice note is answered by a fixed line, or by none, at the cap).
+        Raises when the sum cannot be read; the caller chooses what that means."""
+        spent = await self._reader.spent(self._window)
+        with self._lock:
+            return bool(spent + self._in_flight >= self._cap)
+
     async def acquire(self, amount: Decimal) -> Reservation:
         before = self._released
         try:

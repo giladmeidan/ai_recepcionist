@@ -24,7 +24,13 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 
-__all__ = ["EXTRACT", "configure_llm", "handle_extract", "process_cap"]
+__all__ = [
+    "EXTRACT",
+    "configure_llm",
+    "handle_extract",
+    "process_cap",
+    "process_gate",
+]
 
 _port: list[SinkBinder | None] = []
 _gate: list[PlatformSpendGate] = []
@@ -40,6 +46,11 @@ def configure_llm(settings: Settings) -> None:
     _cap[:] = [
         SpendCap.of(settings.sources_daily_cap_usd, settings.llm_spend_window_seconds)
     ]
+
+
+def process_gate() -> PlatformSpendGate | None:
+    """The process's platform gate; None when nothing configured it."""
+    return _gate[0] if _gate else None
 
 
 def process_cap() -> SpendCap | None:
