@@ -286,7 +286,33 @@ or the owner accepting it with a BEFORE_PILOT entry. M2 to M4 are cheap.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+Commit `f4cdb772`, worktree only, shared database untouched (migration never applied there; all DB work on throwaway databases). `make verify` not run (CI).
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | pass | `tests/integration/test_spend_caps.py` (all 8 doors behind the real gate, A at caps, B reaches the model): 35 passed within the 216-test run below |
+| 2 | pass | per-path files: `test_preferences`, `test_extraction`, `test_website_job`, `test_simulation_runs`, `test_whatsapp_turn`, `test_receptionist_routes`, `test_llm_calls`, `test_interview`, `test_interview_v2` + `test_setup_spend_cap`: 346 passed, 3 skipped, 111 s |
+| 3 | pass | same runs (path/business/window counting tests, e.g. `test_the_playground_cap_counts_only_its_own_path_business_and_window`) |
+| 4 | pass | `apps/api/tests/llm/test_llm_platform_cap.py`, `test_spend_cap_wiring.py`, `apps/workers/tests/test_job_wiring.py`, `test_extract_binding.py`, `test_simulation_binding.py`, `test_settings.py`: 117 passed; two-ports tests in `test_spend_caps.py` |
+| 5, 6, 7 | pass | `test_spend_caps.py` (refusal rows, one ERROR line, roll with no restart, WhatsApp line once per roll, two-port bound) + unit concurrency test: in the 216 passed |
+| 8 | pass | unit fail-closed tests in `test_llm_platform_cap.py`, and `SpendCheckFailed` tests in `test_spend_caps.py`: passed |
+| 9 | pass | `tests/tenant-isolation/test_platform_spend.py` + `test_schema_self_check.py`: passed (216 passed, 47 s, with the integration files above) |
+| 10 | pass | settings tests (117 passed) and the start checks below |
+| 11 | pass (CI for verify) | cassette/replay tests `test_interview_cassettes`, `test_interview_v2_cassettes`, `test_simulation_cassettes` pass unchanged; `make contract-check`: `in sync`; `git diff origin/main...HEAD -- apps/web`: empty. `make verify` itself: not run here, CI's |
+| 12 | PARTIAL (playground only) | see below |
+
+Start checks (`APP_ENV` set, no `LLM_PLATFORM_DAILY_CAP_USD`, port 8123 for the API, uvicorn factory `aibos_api.app:create_app`):
+- API `APP_ENV=local`: still running after 12 s (stopped by me). `APP_ENV=production`: exit 1, `ValueError: LLM_PLATFORM_DAILY_CAP_USD is required: ... only an explicit APP_ENV=local has a default.`
+- Worker `APP_ENV=local`: running, "worker stopped" on my stop. `APP_ENV=production`: exit 1, ERROR `LLM_PLATFORM_DAILY_CAP_USD is required ...`.
+
+Criterion 12, live on Haiku (`claude-haiku-5-5`), real `build_claude_port` + real `DatabasePlatformSpend` gate, throwaway database, through the real playground route (`tasks/evidence/T323/live_check.py.txt`, copied to `tests/integration/test_zz_t323_live.py` to run, then removed):
+- Business A with a 0.60 row (over its 0.50 playground cap): turn `['failed']`, code `budget_exhausted`, no provider call.
+- Business B: `['partial', 'done']`; a real call row `receptionist_turn|ok|0.00077385|claude-haiku-5-5`.
+- Platform cap set to today's sum + 0.0005: B's turn `['failed']` `budget_exhausted` (log: `PlatformCapReached`); A refused too. A new row `budget_exceeded|0`; max cost of a `budget_exceeded` row `0`.
+- Cost: 0.00077 USD (one real call).
+- NOT done live: setup turn, preferences, document, `dana-salon.example`, `make whatsapp-sim`. They need `make start` against the shared stack (and the shared database, which has no T323 migration, so the real gate cannot run there), and their parsers expect specific model outputs that the existing doors script. Their refusals and passes are covered only by the scripted tests above. Needed: the migration applied to the local DB (owner's go) and `make start`.
+
+Unverified: 12 for five of six paths. No code fixed. The `.env` of the worktree got the key line copied (ignored by git).
 
 ---
 
