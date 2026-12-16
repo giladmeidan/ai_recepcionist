@@ -60,6 +60,33 @@ Not needed (fast track, no schema). Given with the plan, 2026-12-16.
 
 ## Build log — written by `builder`
 
+Built `billing/rating.py`: `rate(catalog, period, items, usage, adjustments=()) -> StatementDraft`, pure, integer
+minor units, `prorate`/`vat_on` from B1 the only rounding. Tests in `apps/api/tests/test_billing_rating.py` (39).
+
+Decisions the brief left open:
+- Line order: item lines (input order), overage by metric code, percent adjustments, credits.
+- Several `percent` adjustments each apply to the same pre-discount subtotal (they add up); together over 100% is refused.
+- A credit is applied only as far as the net allows, so the credit line shows what was used, the net is never
+  negative, and the lines always sum to `net`. The rest is `carry_forward`; a credit that fits nothing leaves no line.
+- Overage seller of a metric: a plan before an addon, then longest active in the period, then later start, then price id.
+- Use of a metric with no allowance at all and no seller goes to `limits_exceeded` (included is 0).
+- Refused with `RatingError`: unknown price id, unknown metric in usage, negative or non-int (bool, float) usage,
+  mixed currencies, no items, quantity < 1, empty or reversed active range, percent over 100% in total.
+- `Adjustment` is a dataclass with `.credit(minor, reason)` and `.percent(bp, reason)` constructors; `active_from`
+  and `active_to` are local dates, the same half-open convention as `periods.overlap_days`.
+- The fingerprint hashes lines (kind, price, metric, quantity, amount, reason), net, vat, gross, currency, VAT rate,
+  carry-forward and limits.
+
+Open question for the owner or planner: allowances of a part-period item count in full (brief: "summed"), so a plan
+switch mid-period gives the customer both plans' allowances for that period. Prorating the allowance is a one-line
+change in `_overage_lines` if wanted. The "time-zone change of the business" case of plan section 3.5 is not here:
+`rate()` takes a `Period` already built in a zone, so it is a `periods.py` case.
+
+Commands: `uv run pytest apps/api/tests/test_billing_rating.py` 39 passed; `make lint` ok; `make typecheck` ok;
+`make imports` 25 kept, 0 broken. `make setup` fails here only on the missing gitleaks (pre-commit hook not
+installed); `uv sync` and `pnpm install` were run by hand. Not run: `make test` (whole stage; only the new module
+and file changed, no stack needed).
+
 ---
 
 ## Review — one round
