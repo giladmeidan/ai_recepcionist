@@ -1220,3 +1220,22 @@ async def test_a_second_session_waits_for_the_first_ones_move_and_is_then_refuse
     assert refused and billing.status() == ["past_due"]
     moves = [p for a, p in billing.audit() if a == "billing_subscription.moved"]
     assert [m["to"] for m in moves].count("past_due") == 1
+
+
+async def test_a_card_that_a_charge_names_cannot_be_deleted(
+    billing: Billing, throwaway: Target
+) -> None:
+    pay = await ready(billing)
+    await pay.collect(T0)
+    assert throwaway.sqlstates(
+        {
+            "delete": "delete from public.billing_payment_methods "
+            f"where business_id = '{billing.business}'"
+        }
+    ) == {"delete": "23503"}
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+    # the business itself still goes, taking its card and its charges with it
+    assert throwaway.sqlstates(
+        {"business": f"delete from public.businesses where id = '{billing.business}'"}
+    ) == {"business": None}
+    assert throwaway.sql("select count(*) from public.billing_charges") == ["0"]

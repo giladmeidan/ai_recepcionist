@@ -137,9 +137,11 @@ create table public.billing_charges (
   constraint billing_charges_statement_fkey
     foreign key (business_id, statement_id)
     references public.billing_statements (business_id, id) on delete cascade,
+  -- The card's FK is NO ACTION, not cascade: a card a charge names is never deleted on its own (not
+  -- RESTRICT: that is checked at once, and deleting a business cascades to both tables in no set order).
   constraint billing_charges_method_fkey
     foreign key (business_id, payment_method_id)
-    references public.billing_payment_methods (business_id, id) on delete restrict,
+    references public.billing_payment_methods (business_id, id) on delete no action,
   -- The shape of each status. A paid row has what the provider gave and when; a failed one says
   -- why; one that is not settled holds no provider answer yet.
   constraint billing_charges_shape_check check (
