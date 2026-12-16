@@ -187,7 +187,7 @@ async def book(chat: Chat, hour: int, question: str, **deps: Any) -> None:
 def spy(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What the turn asked `entitlements.would_limit` (the event of each call)."""
     calls: list[str] = []
-    real = turn_module.would_limit
+    real = entitlements.would_limit
 
     async def watched(*args: Any, **kwargs: Any) -> Any:
         calls.append(kwargs["event"])
@@ -470,11 +470,11 @@ async def two_rounds(chat: Chat, **deps: Any) -> Any:
         return await original(*args, **kwargs)
 
     chat.inbound("שאלה ראשונה", age=30, sent_ago=30)
-    turn_module.deliver_turn = more_arrives  # type: ignore[assignment]
+    turn_module.deliver_turn = more_arrives
     try:
         return await chat.run(**deps)
     finally:
-        turn_module.deliver_turn = original  # type: ignore[assignment]
+        turn_module.deliver_turn = original
 
 
 async def read_that_raises(session: Any, *_: Any, **__: Any) -> Any:
