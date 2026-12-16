@@ -121,3 +121,6 @@ Verdict: changes needed (1 blocker, 1 major, 3 minors).
 ---
 
 ## Outcome — written by the orchestrator
+
+- Merged into `claude/beautiful-archimedes-r9cpcu` after the fix pass (320b26b); the orchestrator re-ran the billing and import tests: 198 passed; lint, format and mypy clean.
+- Finding 5 (prorate allowances of part-period items) waits on the owner; needed before T455.
