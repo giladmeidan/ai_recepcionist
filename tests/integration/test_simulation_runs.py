@@ -56,6 +56,7 @@ pytestmark = pytest.mark.anyio
 
 CLOCK = datetime(2027, 3, 1, 6, 0, tzinfo=UTC)
 CAP = Decimal("1.00")
+WINDOW = 86400  # `LLM_SPEND_WINDOW_SECONDS`
 COSTLY = Usage(input_tokens=100_000, output_tokens=0)  # $0.01 a call
 
 
@@ -116,7 +117,12 @@ class Salon:
         self.played: list[ScenarioPayload] = []
 
     async def start(
-        self, mode: str = "text", *, llm: bool = True, cap: Decimal = CAP
+        self,
+        mode: str = "text",
+        *,
+        llm: bool = True,
+        cap: Decimal = CAP,
+        window: int = WINDOW,
     ) -> simulation.RunSummary:
         async with scope(self.sessions, self.user) as session:
             return await simulation.start_run(
@@ -127,6 +133,7 @@ class Salon:
                 model_available=llm,
                 clock=CLOCK,
                 daily_cap=cap,
+                window_seconds=window,
             )
 
     def queued(self) -> list[ScenarioPayload]:
@@ -146,6 +153,7 @@ class Salon:
             "llm": self.model.runner(),
             "enqueue_next": enqueue_next,
             "daily_cap_usd": CAP,
+            "window_seconds": WINDOW,
         }
         return ScenarioDeps(**{**values, **changes})
 
@@ -275,6 +283,7 @@ async def test_a_stranger_gets_not_found_and_a_member_of_another_business_too(
                 model_available=True,
                 clock=CLOCK,
                 daily_cap=CAP,
+                window_seconds=WINDOW,
             )
     assert refused.value.status_code == 404
     assert count(salon, "simulation_runs") == 0 and not salon.queue.jobs
@@ -365,7 +374,7 @@ async def test_a_job_an_older_worker_failed_leaves_a_stalled_run_that_never_pass
     async with scope(salon.sessions, salon.user) as session:
         stalled = (await simulation.get_run(session, salon.business, run.id)).run
         overview = await simulation.get_overview(
-            session, salon.business, clock=CLOCK, daily_cap=CAP
+            session, salon.business, clock=CLOCK, daily_cap=CAP, window_seconds=WINDOW
         )
     assert stalled.state == "stalled" and stalled.finished < stalled.scenario_count
     assert overview.latest_on_draft is not None
@@ -433,6 +442,28 @@ async def test_the_cap_counts_only_the_last_24_hours(salon: Salon) -> None:
     assert first_of_second != ["daily_cap"]  # it was played, not refused
 
 
+async def test_the_window_of_the_cap_is_the_setting_not_24_hours(salon: Salon) -> None:
+    """T323: spend two hours old refuses a run and a scenario in a 24-hour window and
+    neither in a one-hour one (`LLM_SPEND_WINDOW_SECONDS`)."""
+    run = await salon.start()
+    await salon.chain(ScenarioPayload(run_id=run.id, index=1))
+    age_results(salon, "2 hours")  # 0.6 a result: over the cap, inside 24 hours
+    with pytest.raises(AppError) as refused:
+        await salon.start()
+    assert refused.value.code == ErrorCode.SIMULATION_CAP_REACHED
+    second = await salon.start(window=3600)  # outside one hour: nothing is refused
+    await run_scenario(
+        salon.deps(window_seconds=3600),
+        salon.business,
+        ScenarioPayload(run_id=second.id, index=1),
+    )
+    played = salon.rows(
+        "select checks -> 0 ->> 'code' from public.simulation_results "
+        f"where run_id = '{second.id}' and ordinal = 1"
+    )
+    assert played != ["daily_cap"]
+
+
 async def test_the_cap_stops_a_chain_when_spend_grows_past_it_during_the_run(
     salon: Salon,
 ) -> None:
@@ -490,7 +521,7 @@ async def test_a_scenario_that_asked_the_model_and_then_failed_still_counts_its_
         Decimal("0.000001")
     )
     async with salon.scope.side(salon.business) as session:
-        assert await jobs.spent_today(session, salon.business) == Decimal(cost)
+        assert await jobs.spent_today(session, salon.business, WINDOW) == Decimal(cost)
 
 
 # --- the chain --------------------------------------------------------------------
@@ -856,7 +887,7 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
     key = salon.results()[0].split(":")[0]
     async with scope(salon.sessions, salon.user) as session:
         overview = await simulation.get_overview(
-            session, salon.business, clock=CLOCK, daily_cap=CAP
+            session, salon.business, clock=CLOCK, daily_cap=CAP, window_seconds=WINDOW
         )
         assert overview.can_run and overview.draft.ready and overview.scenarios
         assert overview.latest_on_draft is not None
@@ -864,7 +895,7 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
     # A stranger: every read is "not found", for the run and for a key of it.
     for call in (
         lambda s: simulation.get_overview(
-            s, salon.business, clock=CLOCK, daily_cap=CAP
+            s, salon.business, clock=CLOCK, daily_cap=CAP, window_seconds=WINDOW
         ),
         lambda s: simulation.get_run(s, salon.business, run.id),
         lambda s: simulation.get_scenario(s, salon.business, run.id, key),

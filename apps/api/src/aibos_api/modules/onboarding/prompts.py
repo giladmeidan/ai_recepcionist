@@ -625,8 +625,10 @@ def ask_request(
     owner_text: str,
     *,
     business_id: uuid.UUID | None = None,
+    opens_turn: bool = True,
 ) -> LLMRequest:
-    """The `interview-ask` call: the question after this turn's answer was recorded."""
+    """The `interview-ask` call: the question after this turn's answer was recorded.
+    `opens_turn` False: the extraction call came first (the platform cap, T323)."""
     listed = "\n".join(
         f"- {c.id}: {TOPICS[c.id]}{' (important)' if c.critical else ''}"
         f"{panel_note(c.id)}"
@@ -649,6 +651,7 @@ def ask_request(
         purpose=ASK_PURPOSE,
         prompt_version=ASK_VERSION,
         business_id=business_id,
+        opens_turn=opens_turn,
     )
 
 
@@ -1128,8 +1131,10 @@ def reply_request(
     *,
     system_note: str | None = None,
     business_id: uuid.UUID | None = None,
+    opens_turn: bool = True,
 ) -> LLMRequest:
     """The `interview-reply-v7` call: the reply after this turn's answer was recorded.
+    `opens_turn` False: the extraction call came first, or this is the retry (T323).
     `window`, `open_items` and `recorded` are the blocks of `context.py` (already
     escaped and bounded); `system_note` a code of the system's own
     (`bare_answer_without_question`), never owner text."""
@@ -1157,4 +1162,5 @@ def reply_request(
         purpose=REPLY_PURPOSE,
         prompt_version=REPLY_V2_VERSION,
         business_id=business_id,
+        opens_turn=opens_turn,
     )

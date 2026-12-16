@@ -3,7 +3,7 @@
 -- the tests that build a database without the job role's files
 -- (tests/integration/test_job_role.py) leave it out.
 --
--- The grants (the owner's go of 2026-12-16, recorded in the T455 brief and ADR-039; ADR-018/020's
+-- The grants (the owner's go of 2026-12-16, recorded in the T455 brief and ADR-040; ADR-018/020's
 -- residual until T043):
 --   - `usage_events`: SELECT (the close sums a period's ledger and the reconciliation reads
 --     which sources it holds). T453 gave the job INSERT only; this is the read. Still no UPDATE
@@ -18,7 +18,7 @@
 --   Every policy is the one shape of ADR-020 decision 2 (`business_id = (select
 --   private.job_business_id())`), so a job writes only its own business's rows: an insert for
 --   another business is refused by the policy, and the self-check pins both.
--- RESIDUAL until T043 (ADR-039, ADR-038 note of 2026-12-16): code on an `aibos_api` connection can
+-- RESIDUAL until T043 (ADR-040, ADR-038 note of 2026-12-16): code on an `aibos_api` connection can
 -- switch to the job role and write a statement or an adjustment for any business; the end check
 -- does not catch a handler that tampers and restores. What it cannot do is change or remove a
 -- row. An owner's action never opens a job scope in the request.

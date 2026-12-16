@@ -1168,7 +1168,7 @@ T453_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
-# T455 (the owner's go of 2026-12-16; ADR-039): the period close reads the ledger and
+# T455 (the owner's go of 2026-12-16; ADR-040): the period close reads the ledger and
 # its own tables (table-wide SELECT), appends adjustments, statements and lines through
 # named columns, and moves the subscription's due time.
 T455_SELECT = (

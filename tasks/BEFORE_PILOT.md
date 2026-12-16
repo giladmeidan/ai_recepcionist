@@ -126,7 +126,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   shows nothing without JavaScript is unreadable until a headless browser is decided (D7); (4) text hidden off-screen or by
   a class and a stylesheet cannot be dropped without CSS (ADR-027 decision 8): the prompt and the quote check are the defence
 
-- **T080** `ai` `owner` · *T323, **blocking**: gate G1, before any phone but the owner's test recipients reaches the receptionist (owner, 2026-12-14)*
+- **T080** `ai` `owner` · *done by T323 (#158, 2026-12-16), except the per-account part (T051)*
 
   Taken by T323 (`docs/plan/whatsapp-protection-plan.md`, sections 4 and 6): the per-process budget becomes a platform-wide
   rolling 24 h cap from `llm_calls`, and every paid path gets a per-business daily cap. T232 depends on T323. The text
@@ -258,6 +258,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   claimed): they flicker about 5 % of runs across the set; fix them with their own cases untouched. Then add
   `wa-repeats-a-request-for-a-person` ("אני רוצה לדבר עם בן אדם" twice; 7/9 on Haiku, both failures those detectors;
   the yaml is in T320's Build log).
+
+- **T323** `ai` `security` · *before the pilot*
+
+  The platform cap's bound on overspend assumes one API process and one worker (gates in different processes do not
+  see each other's in-flight calls) and lets a started turn finish (rounds × turns in flight; ADR-039). At a cap the
+  preferences screen says what it says on a provider outage (M3); `receptionist/spend.py`, `channels` and `simulation`
+  sum `llm_calls` directly, not through `llm` (R5). Limits that are still code constants, against the owner's rule:
+  `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set
+  by the owner need a table. Criterion 1 seeds no `simulation_results` row for the simulation cap (QA Q4).
 
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
@@ -391,11 +400,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Before hosting Google sign-in: the Google app moved to production with brand verification, the hosted Auth
   callback registered with Google, an allow-list entry for the web's `/auth/google`
 
-- **T051** `security`
+- **T051** `security` · ***blocking* before public sign-up** (owner, T323 Q4, 2026-12-16)
 
   Limit business creation per user (T008 Security S5): `POST /v1/businesses` has no per-user cap or rate
   limit, so one account can create unbounded workspaces; decide a cap (for example 10) or a rate limit, before
-  M4; from T072 (S-4): the web create action can be called in a loop
+  M4; from T072 (S-4): the web create action can be called in a loop. From T323: every per-business cap applies once per
+  business, so one account with many businesses can still reach the platform cap and stop everyone (each business adds
+  at most `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to it).
 
 - **T069** `security`
 
@@ -434,7 +445,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt: a role clause on the
     `audit_events` insert policy, or writes through a definer function (T010 S2). The same for writes to the
     seven Brain tables, `snapshots` and `active_snapshots`, whose roles only the services enforce (T101 N2), and to T105's
-    five tables, with column grants on their inserts (T105 S7).
+    five tables, with column grants on their inserts (T105 S7). And `llm_calls`: any member may insert a row with any
+    cost (T323 S1); since T323 a forged row adds at most the per-business ceiling to the platform sum, and stops its own
+    business's caps for the window.
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
     the cascade; decide with the cascade question (T010 S3, owner Q2). With it: how long chats, and the names and phones in
     `messages_taken`, are kept, and how they are deleted (T105).
@@ -518,7 +531,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T455** `billing` · *B6 onward, T457 (the usage cap), the first real operator*
 
-  The close (ADR-039) is built; left for later on purpose. A usage transaction that began before `period.end` and commits
+  The close (ADR-040) is built; left for later on purpose. A usage transaction that began before `period.end` and commits
   after the close read is lost to the statement (reconciliation counts it): add a settle margin. A part `unknown` that
   later turns `delivered` shows as a false reconciliation miss; a canceled subscription's last partial period is never
   billed. Adjustments cannot be reversed (append a correcting row by hand); the only operator path is the local script

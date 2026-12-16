@@ -52,7 +52,7 @@ from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.tools import booked_events
 
-from aibos_workers.extract import process_llm
+from aibos_workers.extract import process_gate, process_llm
 
 __all__ = [
     "WHATSAPP_TURN",
@@ -169,5 +169,6 @@ async def handle_whatsapp_turn(
         defer=defer,
         quiet_gap_seconds=config.quiet_gap_seconds,
         limits=config.limits,
+        platform_reached=gate.reached if (gate := process_gate()) else None,
     )
     await run_whatsapp_turn(deps, business_id, payload)

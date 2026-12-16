@@ -1,4 +1,4 @@
-# ADR-039: Billing close: statements as snapshots, adjustments as pending rows, and one cross-business lookup
+# ADR-040: Billing close: statements as snapshots, adjustments as pending rows, and one cross-business lookup
 
 ## Status
 

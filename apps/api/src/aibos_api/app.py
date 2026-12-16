@@ -99,10 +99,11 @@ def create_app(
     google_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
-    # (one client, one budget); an app given settings gets the `llm` it is handed, or
-    # none (T105 decision 11). A missing key is none too: routes answer 503. The same
-    # holds for Storage and the job queue (T206): an app given settings gets what it is
-    # handed, or none, and the upload answers 503 `unavailable`.
+    # (one client, bounded by the platform cap read from the database); an app given
+    # settings gets the `llm` it is handed, or none (T105 decision 11). A missing key
+    # is none too: routes answer 503. The same holds for Storage and the job queue
+    # (T206): an app given settings gets what it is handed, or none, and the upload
+    # answers 503 `unavailable`.
     real_process = settings is None
     settings = settings or load_settings()
     configure_logging(settings.log_level)
@@ -120,7 +121,7 @@ def create_app(
     app.state.settings = settings
     app.state.turn_runner = TurnRunner()
     app.state.llm = (
-        llm if llm is not None else (process_llm() if real_process else None)
+        llm if llm is not None else (process_llm(settings) if real_process else None)
     )
     # The adapters open nothing until used: Storage per request, the queue only to
     # enqueue (on the caller's own transaction), so the app starts with either down.

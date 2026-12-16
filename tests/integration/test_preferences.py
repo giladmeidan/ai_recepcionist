@@ -9,6 +9,8 @@ failure writes nothing but the call's row, that a business has one press at a ti
 (429), and that a suggestion reads only its own business's interview and suggestions."""
 
 import asyncio
+import copy
+import dataclasses
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
@@ -1096,3 +1098,109 @@ async def test_a_failed_description_press_logs_codes_never_the_description(
                 f"where business_id = '{salon.id}'"
             )
         )
+
+
+# --- T323: the business's cap on the suggestion ---------------------------------------
+
+
+def spend_row(
+    salon: Salon,
+    cost: str,
+    *,
+    purpose: str = preferences.PURPOSE,
+    age: str = "1 minute",
+) -> None:
+    """One `llm_calls` row of the business, written as the database owner."""
+    salon.target.sql(
+        "insert into public.llm_calls (business_id, provider, requested_model, "
+        "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+        "cache_creation_tokens, cost_usd, latency_ms, outcome, created_at) values "
+        f"('{salon.id}', 'scripted', 'claude-haiku-5-5', 'v', '{purpose}', 0, 0, 0, 0, "
+        f"{cost}, 1, 'ok', now() - interval '{age}')"
+    )
+
+
+def through(salon: Salon, http: httpx.AsyncClient) -> Salon:
+    """The same business and user, reached through another app's client."""
+    same = copy.copy(salon)
+    same.http = http
+    return same
+
+
+def capped(target: Target, cap: float, **more: Any) -> Target:
+    return dataclasses.replace(
+        target,
+        settings=target.settings.model_copy(
+            update={"preferences_daily_cap_usd": cap, **more}
+        ),
+    )
+
+
+async def test_a_business_at_its_suggestion_cap_gets_a_502_with_no_call_and_no_write(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Criterion 2 (preferences): 502 `model_failed`, type `budget_exhausted`, nothing
+    asked and no suggestion row; the boundary is `>=`; just under it the press runs."""
+    model = ScriptedLLM([answer(**GOOD)])
+    async with served(capped(throwaway, 0.05), model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        interview(salon, CASUAL, TOURISTS)
+        spend_row(salon, "0.05")
+        before = tables(salon)
+        refused_press = await press(salon, ok=None)
+        assert refused(refused_press) == (
+            502,
+            "model_failed",
+            [(["model"], "budget_exhausted")],
+        )
+        assert model.requests == [] and tables(salon) == before
+        assert offered(salon) == []
+        assert len(calls(salon)) == 1  # the seeded row only: nothing was asked
+        # The button works again once the spend leaves the window (a cap of 0.06).
+    async with served(capped(throwaway, 0.06), model) as http:
+        salon = through(salon, http)
+        assert (await press(salon)).status_code == 200  # 0.05 < 0.06
+        assert len(model.requests) == 1 and len(offered(salon)) == 1
+    # A cap of 0 refuses every press that needs a model (another business: this one
+    # has its suggestion now, and a press with nothing to ask needs no model).
+    zero = ScriptedLLM([answer(**GOOD)])
+    async with served(capped(throwaway, 0), zero) as http:
+        salon = Salon(http, throwaway, auth_users[1], "owner")
+        interview(salon, CASUAL, TOURISTS)
+        again = await press(salon, ok=None)
+        assert refused(again)[2] == [(["model"], "budget_exhausted")]
+        assert zero.requests == []
+        # A press that asks no model is free: no interview, nothing to ask.
+        quiet = Salon(http, throwaway, auth_users[1], "owner")
+        assert (await press(quiet)).json()["reason"] == "no_interview"
+
+
+async def test_the_suggestion_cap_counts_only_its_own_path_business_and_window(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Criterion 3: another purpose, another business of the same account and a row past
+    the window do not count; a shorter window (the setting) forgets what a longer one
+    counts."""
+    model = ScriptedLLM([answer(**GOOD), answer(**GOOD)])
+    async with served(capped(throwaway, 0.05), model) as http:
+        salon = Salon(http, throwaway, auth_users[0], "owner")
+        sibling = Salon(http, throwaway, auth_users[0], "owner")
+        interview(salon, CASUAL, TOURISTS)
+        spend_row(salon, "1.00", purpose="interview_ask")
+        spend_row(salon, "1.00", purpose="document_extract")
+        spend_row(sibling, "1.00")
+        spend_row(salon, "1.00", age="25 hours")
+        assert (await press(salon)).status_code == 200
+        assert len(model.requests) == 1
+        # Another business, with 0.06 spent two hours ago: inside the day's window.
+        late = Salon(http, throwaway, auth_users[1], "owner")
+        interview(late, CASUAL, TOURISTS)
+        spend_row(late, "0.06", age="2 hours")
+        refused_press = await press(late, ok=None)
+        assert refused(refused_press)[2] == [(["model"], "budget_exhausted")]
+        assert len(model.requests) == 1
+    async with served(
+        capped(throwaway, 0.05, llm_spend_window_seconds=3600), model
+    ) as http:
+        assert (await press(through(late, http))).status_code == 200
+        assert len(model.requests) == 2

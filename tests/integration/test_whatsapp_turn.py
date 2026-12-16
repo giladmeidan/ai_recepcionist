@@ -217,6 +217,7 @@ class Chat:
             "clock": lambda: self.now,
             "defer": self.defer,
             "limits": LIMITS,
+            "platform_reached": None,
         }
         return TurnDeps(**{**values, **changes})
 

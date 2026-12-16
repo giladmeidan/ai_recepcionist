@@ -108,10 +108,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.billing_subscriptions": {"SELECT", "INSERT", "UPDATE"},
     "public.billing_subscription_items": {"SELECT", "INSERT", "UPDATE"},
     # T453 (the same go; ADR-038): the usage ledger. The job appends a row for its own
-    # business, five named columns; it changes none. T455 (ADR-039) adds the read: the
+    # business, five named columns; it changes none. T455 (ADR-040) adds the read: the
     # close sums a period's ledger.
     "public.usage_events": {"SELECT", "INSERT"},
-    # T455 (the owner's go of 2026-12-16; ADR-039): the period close reads and appends
+    # T455 (the owner's go of 2026-12-16; ADR-040): the period close reads and appends
     # the operator's adjustments, the statements and their lines, never changes one.
     "public.billing_adjustments": {"SELECT", "INSERT"},
     "public.billing_statements": {"SELECT", "INSERT"},

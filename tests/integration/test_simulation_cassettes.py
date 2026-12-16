@@ -188,6 +188,7 @@ class Rig:
             llm=port,
             enqueue_next=enqueue_next,
             daily_cap_usd=Decimal("1.00"),
+            window_seconds=86400,
         )
         while pending:
             if budget is not None and budget.spent >= budget.limit:

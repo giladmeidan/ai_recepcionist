@@ -502,6 +502,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_set_aside_is_kept(
         uuid.uuid4(),
         DECLINE,
         deadline_seconds=DEADLINE,
+        cap=None,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert session_lists(rig) == ("", EMAIL)  # committed, never half

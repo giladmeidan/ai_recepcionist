@@ -1,4 +1,4 @@
-"""The statement preview and the period close (T455, ADR-039; plan rows B4 and B5).
+"""The statement preview and the period close (T455, ADR-040; plan rows B4 and B5).
 
 ONE INPUTS BUILDER, TWO CALLERS. The owner's preview and the close both build the same
 `rate()` inputs from the same reads (`_computed`): the subscription's items that touch
@@ -40,7 +40,7 @@ period's writers hold (the confirmed bookings and the parts sent): `billing` imp
 ids has its row in the ledger, and reports the counts of the missing in the closed event
 and a warning log. It never writes usage: a miss is for a person to look at.
 
-KNOWN RESIDUAL (ADR-039): a usage row whose transaction began before `period.end` but
+KNOWN RESIDUAL (ADR-040): a usage row whose transaction began before `period.end` but
 committed after the close read the ledger is not in the statement (its `recorded_at` is
 the transaction's start, which is before the end). The reconciliation counts such a row
 as missing when it is a booking or a part; a settle margin is a later decision.

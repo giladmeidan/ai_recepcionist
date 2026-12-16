@@ -1,6 +1,6 @@
 # Billing: the preview, an adjustment, the close (T455)
 
-What the owner can try on the laptop, and what runs by itself. Design: ADR-038 and ADR-039.
+What the owner can try on the laptop, and what runs by itself. Design: ADR-038 and ADR-040.
 
 ## What the owner sees
 

@@ -1,5 +1,5 @@
 """The period close, the adjustments and the preview's inputs on a throwaway database
-(T455, ADR-039). The close runs as the job principal (`business_scope`), with the clock
+(T455, ADR-040). The close runs as the job principal (`business_scope`), with the clock
 passed in, so no test depends on the wall clock. THROWAWAY ONLY. The grants of the job
 role are the tenant-isolation suite's; the lookup's contract is too.
 """
@@ -568,9 +568,12 @@ async def test_the_due_businesses_are_found_by_the_lookup_then_not(
     billing: Billing,
 ) -> None:
     await started(billing)
-    ids = lambda: billing.target.sql(  # noqa: E731
-        "select business_id from private.billing_due_businesses(1000)"
-    )
+
+    def ids() -> list[str]:
+        return billing.target.sql(
+            "select business_id from private.billing_due_businesses(1000)"
+        )
+
     assert str(billing.business) in ids()  # never closed: next_close_at is null
     await close(billing, END_0 - timedelta(days=3))
     assert str(billing.business) not in ids()  # its period is still running
@@ -734,7 +737,7 @@ async def test_the_statements_route_lists_closed_periods_newest_first_with_lines
     assert first["period"]["first_day"] == "2027-01-10"
 
 
-# --- the lookup (ADR-039 decision 4) ----------------------------------------------
+# --- the lookup (ADR-040 decision 4) ----------------------------------------------
 
 
 async def test_the_lookup_returns_business_ids_only_and_refuses_a_bad_bound(

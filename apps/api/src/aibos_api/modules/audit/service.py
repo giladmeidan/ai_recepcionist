@@ -90,7 +90,7 @@ class AuditAction(StrEnum):
     BILLING_ACCOUNT_UPDATED = "billing_account.updated"
     BILLING_SUBSCRIPTION_STARTED = "billing_subscription.started"
     BILLING_SUBSCRIPTION_MOVED = "billing_subscription.moved"
-    # T455 (ADR-039): a discount an operator added (its kind and the amount or basis
+    # T455 (ADR-040): a discount an operator added (its kind and the amount or basis
     # points, never its reason text), a period closed into a statement (ids, totals and
     # counts), and a period that could not be rated (a code; retried an hour later).
     BILLING_ADJUSTMENT_ADDED = "billing_adjustment.added"

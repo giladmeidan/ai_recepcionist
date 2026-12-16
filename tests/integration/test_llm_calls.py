@@ -226,12 +226,17 @@ def test_llm_calls_shape_row_security_and_policies(throwaway: Target) -> None:
     ]
     assert throwaway.sql(
         "select pg_get_indexdef(indexrelid) from pg_index "
-        "where indrelid = 'public.llm_calls'::regclass and not indisprimary"
+        "where indrelid = 'public.llm_calls'::regclass and not indisprimary order by 1"
     ) == [
         (
             "CREATE INDEX llm_calls_business_id_created_at_idx "
             "ON public.llm_calls USING btree (business_id, created_at)"
-        )
+        ),
+        # T323: the platform's sum reads by time alone (ADR-039).
+        (
+            "CREATE INDEX llm_calls_created_at_idx "
+            "ON public.llm_calls USING btree (created_at)"
+        ),
     ]
     assert throwaway.sql(
         "select confrelid::regclass::text, confdeltype::text from pg_constraint "

@@ -70,7 +70,7 @@ The checks read what was stored, never what sounds right, so their limits are pl
 
 A full run of the demo salon's 30 scenarios is 56 to 58 Haiku calls and costs about 1.5 to 1.6 US cents (measured, T306); the screen shows each run's cost
 (the sum of its `llm_calls` rows). `SIMULATION_DAILY_CAP_USD` (default 1.00, `.env.example`) limits what one business's
-simulations may cost in a rolling 24 hours: at the cap a new run is refused ("simulation_cap_reached") and a scenario that
+simulations may cost in the rolling spend window (`LLM_SPEND_WINDOW_SECONDS`, 24 hours by default): at the cap a new run is refused ("simulation_cap_reached") and a scenario that
 starts over it fails with no model call. One run at a time per business. Owners and administrators run; every member reads.
 
 ## The recordings (CI)

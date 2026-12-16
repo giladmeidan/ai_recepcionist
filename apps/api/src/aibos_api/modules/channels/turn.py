@@ -182,6 +182,12 @@ class TurnDeps:
     # Every protection limit, from the settings (T320): no default, so no number lives
     # in the turn.
     limits: ProtectionLimits
+    # T323: whether the platform's spend cap is reached, asked only for a message with
+    # no text (it makes no model call, so nothing else tells the claim). No default (a
+    # worker that forgot it would answer a voice note with the wrong line at the cap):
+    # None means not asked (a test, a script); a read that fails counts as "not
+    # reached" (no model is called either way).
+    platform_reached: Callable[[], Awaitable[bool]] | None
     quiet_gap_seconds: float = 3.0
     max_quiet_seconds: float = 20.0
     turn_deadline_seconds: float = 90.0
@@ -353,12 +359,50 @@ _LAST_REPLIES = text(
     "group by m.conversation_id, m.turn, e.payload ->> 'text' "
     "order by max(m.received_at) desc limit :n"
 )
+# The ONE definition of "the cap line was already told in this chat in this roll"
+# (T323 review M2), used at the claim (the business's cap, a message with no text at the
+# platform's cap) and at the send (the platform's refusal): an earlier turn of the chat
+# (`:turn` null at the claim, where every ending is an earlier one) ended
+# `budget_exhausted` inside the roll with its line not held back (`notify` is not
+# false), unless its line was tried and every try failed (it never reached her; a line
+# never tried, or pending or unknown, counts as told).
 _CAP_TOLD = text(
     "select exists (select 1 from public.conversation_events e "
     "where e.business_id = :b and e.conversation_id = :c and e.kind = 'turn_failed' "
     "and e.payload ->> 'code' = 'budget_exhausted' "
-    "and e.created_at > now() - make_interval(secs => :day))"
+    "and coalesce(e.payload ->> 'notify', 'true') <> 'false' "
+    "and (cast(:turn as integer) is null or e.turn < :turn) "
+    "and e.created_at > now() - make_interval(secs => :day) "
+    "and not (exists (select 1 from public.channel_messages m "
+    "where m.business_id = e.business_id and m.conversation_id = e.conversation_id "
+    "and m.turn = e.turn and m.direction = 'outbound') "
+    "and not exists (select 1 from public.channel_messages m "
+    "where m.business_id = e.business_id and m.conversation_id = e.conversation_id "
+    "and m.turn = e.turn and m.direction = 'outbound' "
+    "and m.delivery_status <> 'failed')))"
 )
+
+
+async def cap_line_told(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    day_seconds: float,
+    turn: int | None = None,
+) -> bool:
+    return bool(
+        (
+            await session.execute(
+                _CAP_TOLD,
+                {
+                    "b": business_id,
+                    "c": conversation_id,
+                    "day": day_seconds,
+                    "turn": turn,
+                },
+            )
+        ).scalar_one()
+    )
 
 
 def window_open(now: datetime, sent_at: datetime) -> bool:
@@ -456,13 +500,8 @@ async def read_contact_counts(
     )
     told = False
     if spent >= limits.business_cap_usd:
-        told = bool(
-            (
-                await session.execute(
-                    _CAP_TOLD,
-                    {"b": business_id, "c": conversation_id, "day": limits.day_seconds},
-                )
-            ).scalar_one()
+        told = await cap_line_told(
+            session, business_id, conversation_id, limits.day_seconds
         )
     row = (
         await session.execute(
@@ -698,6 +737,18 @@ async def _claim(
                 {"code": decision.code},
                 silent=True,
             )
+        if not folded.text and await _platform_capped(deps):
+            # The platform's cap is reached (T323): a voice note or a picture is told
+            # the "not available" line once per chat per roll, like a typed message.
+            told = await cap_line_told(
+                session, business_id, conversation, deps.limits.day_seconds
+            )
+            return await closed(
+                texts.NON_TEXT_MARKER,
+                "turn_failed",
+                {"code": BUDGET_EXHAUSTED, "notify": not told},
+                silent=told,
+            )
         if not folded.text:
             # Nothing a model can read: one fixed line, no model call.
             line = texts.fixed(texts.NON_TEXT, language_texts)
@@ -726,6 +777,19 @@ async def _claim(
             return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
         return _Claim(_with_turn(destination, begun.turn), begun, extra)
+
+
+async def _platform_capped(deps: TurnDeps) -> bool:
+    if deps.platform_reached is None:
+        return False
+    try:
+        return await deps.platform_reached()
+    except Exception as error:  # noqa: BLE001 - no model is called either way
+        _log.warning(
+            "the platform cap could not be read for a message with no text",
+            extra={"fields": {"error": type(error).__name__}},
+        )
+        return False
 
 
 def _with_turn(destination: Destination, turn: int) -> Destination:
@@ -807,8 +871,20 @@ async def deliver_turn(
                 report.skipped += 1
             return SendReport()
         language_texts = _chat_texts(rows)
+        cap_told = await cap_line_told(
+            session,
+            destination.business_id,
+            destination.conversation_id,
+            deps.limits.day_seconds,
+            destination.turn,
+        )
     outgoing, refused = _outgoing(
-        ending, destination.turn, caps, language_texts, deps.limits.reply_max_parts
+        ending,
+        destination.turn,
+        caps,
+        language_texts,
+        deps.limits.reply_max_parts,
+        cap_told=cap_told,
     )
     if refused is not None and min_age_seconds == 0.0:
         # A recovery renders the same and finds the same: one record is enough.
@@ -825,9 +901,12 @@ def _outgoing(
     caps: MessagingCapabilities,
     language_texts: list[str],
     max_parts: int,
+    *,
+    cap_told: bool,
 ) -> tuple[list[Outgoing], str | None]:
     """What to send for a turn's ending, and the audit code when a reply was refused
-    for being longer than `max_parts` messages (the one-part apology goes instead)."""
+    for being longer than `max_parts` messages (the one-part apology goes instead).
+    `cap_told`: the "not available" line already went in this chat in this roll."""
     language = texts.language_of(language_texts)
     if ending.kind == "reply":
         reply = StoredReply.model_validate(ending.payload)
@@ -841,6 +920,8 @@ def _outgoing(
     if code == "budget_exhausted":
         if not ending.payload.get("notify", True):
             return [], None
+        if "notify" not in ending.payload and cap_told:
+            return [], None  # the port's refusal (T323): the line went already
         line = texts.CAP_REACHED[language]
         return render_reply([TextPart(text=line)], turn, caps, language), None
     if code == "duplicate":

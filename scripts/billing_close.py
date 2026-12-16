@@ -1,4 +1,4 @@
-"""`make billing-close` (T455, ADR-039): the period close on the demo salon. LOCAL ONLY.
+"""`make billing-close` (T455, ADR-040): the period close on the demo salon. LOCAL ONLY.
 
     make billing-close                 age the salon's billing one cycle, close, print
     it make billing-close ARGS=--no-age   close only what is already due (nothing, if it

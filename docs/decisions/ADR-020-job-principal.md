@@ -53,7 +53,7 @@ Before the first write grant to the job role (a write committed while switched i
 
 ## Note, 2026-12-16 (T455: a lookup across businesses)
 
-The billing tick (ADR-039) is the one loop that does not run inside a business: it calls `private.billing_due_businesses`
+The billing tick (ADR-040) is the one loop that does not run inside a business: it calls `private.billing_due_businesses`
 on the worker's login, which returns business ids only and is executable by `aibos_api` alone. It reads and writes nothing
 else; every close then runs as one business's job principal under this ADR's scope. The job role gains SELECT on
 `usage_events` and the three statement tables, column-level INSERT on the statement and adjustment tables, and UPDATE of
