@@ -5,9 +5,16 @@ from decimal import Decimal
 
 import pytest
 from aibos_api.core.settings import Settings
-from aibos_api.modules.llm import LLMConfigurationError, LLMSettings, ScriptedLLM
+from aibos_api.modules.llm import (
+    LLMConfigurationError,
+    LLMSettings,
+    ScriptedLLM,
+    SpendCap,
+)
 from aibos_workers import extract, website, worker
 from pydantic import SecretStr
+
+pytestmark = pytest.mark.anyio
 
 
 def test_the_worker_runs_the_extraction_beside_the_sample() -> None:
@@ -121,3 +128,60 @@ def test_the_website_job_is_handed_the_guarded_fetcher_and_nothing_else(
     asyncio.run(website.handle_read_website(object(), object()))  # type: ignore[arg-type]
     assert seen["fetcher"] is fetch.guarded_fetcher
     assert isinstance(seen["fetcher"](), fetch.GuardedFetcher)
+
+
+def configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The worker configured from NON-DEFAULT settings (T323, review R1/Q1/Q3): the
+    sources cap, the window and the platform cap are not the defaults, so a handler
+    that built its own would show."""
+    monkeypatch.setattr(extract, "_port", [])
+    monkeypatch.setattr(extract, "_gate", [])
+    monkeypatch.setattr(extract, "_cap", [])
+    extract.configure_llm(
+        settings_with(
+            llm_platform_daily_cap_usd=3,
+            sources_daily_cap_usd=0.3,
+            llm_spend_window_seconds=7200,
+        )
+    )
+
+
+def test_the_worker_builds_the_sources_cap_and_the_platform_window_from_its_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured(monkeypatch)
+    assert extract.process_cap() == SpendCap(Decimal("0.3"), 7200)
+    gate = extract.process_gate()
+    assert gate is not None and (gate.cap, gate.window_seconds) == (Decimal(3), 7200)
+
+
+async def test_the_extraction_handler_hands_the_job_the_sources_cap_and_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Delete `cap=process_cap()` from the handler and this fails; without it a business
+    would read documents with no cap at all."""
+    configured(monkeypatch)
+    seen: dict[str, object] = {}
+
+    async def record(context: object, payload: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+
+    fake = ScriptedLLM()
+    monkeypatch.setattr(extract, "extract_source", record)
+    monkeypatch.setattr(extract, "process_llm", lambda: fake)
+    await extract.handle_extract(object(), object())  # type: ignore[arg-type]
+    assert seen == {"llm": fake, "cap": SpendCap(Decimal("0.3"), 7200)}
+
+
+async def test_the_website_handler_hands_the_job_the_same_sources_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured(monkeypatch)
+    seen: dict[str, object] = {}
+
+    async def record(context: object, payload: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(website, "read_website_source", record)
+    await website.handle_read_website(object(), object())  # type: ignore[arg-type]
+    assert seen["cap"] == SpendCap(Decimal("0.3"), 7200)

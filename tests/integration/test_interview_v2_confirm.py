@@ -681,6 +681,7 @@ async def test_two_yes_sends_at_once_approve_at_most_once(rig: V2Rig) -> None:
                 uuid.uuid4(),
                 "כן",
                 after_turn=first.turn,
+                cap=None,
             )
             for _ in range(2)
         ),
@@ -1035,6 +1036,7 @@ async def test_two_yes_sends_at_once_approve_exactly_once(rig: V2Rig) -> None:
                 uuid.uuid4(),
                 "כן",
                 after_turn=first.turn,
+                cap=None,
             )
             for _ in range(2)
         ),

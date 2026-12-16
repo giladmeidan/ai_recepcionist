@@ -50,6 +50,7 @@ from aibos_api.core.openapi import (
     EVENT_STREAM,
     event_stream_response,
 )
+from aibos_api.core.settings import Settings
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
@@ -90,6 +91,14 @@ from aibos_api.modules.tools import (
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
 router = APIRouter(prefix="/v1/businesses/{business_id}", tags=["receptionist"])
+
+
+def playground_cap(settings: Settings) -> SpendCap:
+    """The playground's cap, from the settings' two numbers (T323)."""
+    return SpendCap.of(
+        settings.playground_daily_cap_usd, settings.llm_spend_window_seconds
+    )
+
 
 _VALIDATION: dict[int | str, dict[str, Any]] = {
     422: {"model": ErrorEnvelope, "description": "The input is not valid."}
@@ -232,10 +241,7 @@ async def send_chat_message(
                 channel,
                 clock=request.app.state.clock,
                 calendars=request.app.state.calendars,
-                cap=SpendCap.of(
-                    settings.playground_daily_cap_usd,
-                    settings.llm_spend_window_seconds,
-                ),
+                cap=playground_cap(settings),
             ),
             slot,
         )

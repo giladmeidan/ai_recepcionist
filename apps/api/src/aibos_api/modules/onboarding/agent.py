@@ -675,7 +675,7 @@ async def finish_turn_v2(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
     after_turn: int | None = None,
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
@@ -780,7 +780,7 @@ async def run_turn_v2(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
     after_turn: int | None = None,
 ) -> InterviewTurn:
     """Claim and answer one owner's message with no HTTP in between (the tests, the

@@ -1051,7 +1051,7 @@ async def prepare(
     business_id: uuid.UUID,
     description: str | None = None,
     *,
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
 ) -> Prepared:
     """The long phase, with no transaction held while the model works. Raises the
     role's refusals (404, 403), a 503 when a call is needed and no model is wired, and

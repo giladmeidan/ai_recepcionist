@@ -835,6 +835,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrot
         uuid.uuid4(),
         PRICE,
         deadline_seconds=DEADLINE,
+        cap=None,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1

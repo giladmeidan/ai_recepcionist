@@ -623,7 +623,7 @@ async def finish_turn(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
     raises for a failure of the model or of our own code. Before the answer is
@@ -712,7 +712,7 @@ async def run_turn(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
 ) -> InterviewTurn:
     """Claim and answer one owner's message with no HTTP in between (the tests, the
     recording, the evals). The claim's refusals are raised as `AppError`s."""

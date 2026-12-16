@@ -1318,7 +1318,13 @@ async def test_the_deadline_never_cuts_the_write_so_the_turn_lists_what_it_wrote
     rig.model.add(extracted([PRICE_FACT]))
     rig.model.add(asked())
     turn = await run_turn(
-        scope_, rig.model, rig.salon.id, uuid.uuid4(), PRICE, deadline_seconds=0.5
+        scope_,
+        rig.model,
+        rig.salon.id,
+        uuid.uuid4(),
+        PRICE,
+        deadline_seconds=0.5,
+        cap=None,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1

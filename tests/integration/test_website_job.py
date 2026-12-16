@@ -861,6 +861,7 @@ async def test_a_reading_that_overruns_its_limit_ends_timed_out_not_hung(
             payload,
             llm=scripted(),
             fetcher=lambda: hanging,
+            cap=None,
         )
 
     job = await asyncio.wait_for(

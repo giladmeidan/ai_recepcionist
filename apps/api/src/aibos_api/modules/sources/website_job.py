@@ -121,7 +121,7 @@ async def read_website_source(
     *,
     llm: SinkBinder | None,
     fetcher: Callable[[], FetchPort],
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
 ) -> None:
     """One attempt of `sources.read_website` (see the module docstring). `llm` is the
     process's port, or None when it has no key; `fetcher` makes the port a reading uses

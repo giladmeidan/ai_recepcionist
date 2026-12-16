@@ -31,6 +31,7 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
     event_stream_response,
 )
+from aibos_api.core.settings import Settings
 from aibos_api.core.streams import PING_SECONDS, EventChannel
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.brain.catalog import salon_catalog
@@ -191,6 +192,18 @@ class InterviewMessage(BaseModel):
     after_turn: Annotated[StrictInt, Field(ge=0, le=1_000_000)] | None = None
 
 
+def setup_cap(settings: Settings) -> SpendCap:
+    """The setup turn's cap, from the settings' two numbers (T323)."""
+    return SpendCap.of(settings.setup_daily_cap_usd, settings.llm_spend_window_seconds)
+
+
+def preferences_cap(settings: Settings) -> SpendCap:
+    """The preferences suggestion's cap, from the settings' two numbers (T323)."""
+    return SpendCap.of(
+        settings.preferences_daily_cap_usd, settings.llm_spend_window_seconds
+    )
+
+
 async def get_llm(request: Request) -> SinkBinder:
     """The process's model; 503 `model_unavailable` before anything is stored when
     none is wired (an app given settings, or a process without a key)."""
@@ -279,9 +292,7 @@ async def send_interview_message(
         channel.close()
     else:
         settings = request.app.state.settings
-        cap = SpendCap.of(
-            settings.setup_daily_cap_usd, settings.llm_spend_window_seconds
-        )
+        cap = setup_cap(settings)
         # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
         # flight finishes on the path it began, the next claim reads it again.
         v2 = bool(settings.setup_agent_v2)
@@ -422,9 +433,7 @@ async def read_suggestion(
     model first)."""
     llm: SinkBinder | None = getattr(request.app.state, "llm", None)
     settings = request.app.state.settings
-    cap = SpendCap.of(
-        settings.preferences_daily_cap_usd, settings.llm_spend_window_seconds
-    )
+    cap = preferences_cap(settings)
     description = None if ask is None else ask.description
     async with preferences.pressing(scope, business_id):
         yield await preferences.prepare(scope, llm, business_id, description, cap=cap)

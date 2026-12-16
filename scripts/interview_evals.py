@@ -1140,6 +1140,7 @@ async def attempt(
                     uuid.uuid4(),
                     words,
                     extra_sinks=[Meter(report, result, position)],
+                    cap=None,  # a script run: no business cap (T323)
                     # what the page sends: the newest reply it shows
                     after_turn=result.turns[-1].turn if result.turns else None,
                 )
@@ -1151,6 +1152,7 @@ async def attempt(
                     uuid.uuid4(),
                     words,
                     extra_sinks=[Meter(report, result, position)],
+                    cap=None,  # a script run: no business cap (T323)
                 )
             result.turns.append(view)
             if agent == "v2":

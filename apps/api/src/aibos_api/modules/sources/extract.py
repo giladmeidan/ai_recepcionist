@@ -159,7 +159,7 @@ async def extract_source(
     payload: ExtractPayload,
     *,
     llm: SinkBinder | None,
-    cap: SpendCap | None = None,
+    cap: SpendCap | None,
 ) -> None:
     """One attempt of `sources.extract` (see the module docstring). `llm` is the
     process's port, or None when it has no key. `cap` is the business's cap on reading

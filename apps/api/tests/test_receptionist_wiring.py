@@ -37,7 +37,10 @@ def test_an_app_given_settings_has_no_model_unless_it_is_handed_one(
 
 
 def capped(make_settings: Callable[..., Settings]) -> Callable[[], Settings]:
-    return lambda: make_settings(llm_platform_daily_cap_usd=7.5)
+    # a window that is not the default (86400): the gate must honour the setting
+    return lambda: make_settings(
+        llm_platform_daily_cap_usd=7.5, llm_spend_window_seconds=7200
+    )
 
 
 def test_the_real_process_builds_one_port_bounded_by_the_platform_cap_and_no_budget(
@@ -57,7 +60,7 @@ def test_the_real_process_builds_one_port_bounded_by_the_platform_cap_and_no_bud
     assert isinstance(built, CallRunner)
     assert isinstance(built.platform, PlatformSpendGate)
     assert built.platform.cap == Decimal("7.5")
-    assert built.platform.window_seconds == 86400
+    assert built.platform.window_seconds == 7200
     with pytest.raises(LookupError):
         _ = built.budget
 

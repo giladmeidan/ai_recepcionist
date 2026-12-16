@@ -183,9 +183,11 @@ class TurnDeps:
     # in the turn.
     limits: ProtectionLimits
     # T323: whether the platform's spend cap is reached, asked only for a message with
-    # no text (it makes no model call, so nothing else tells the claim). None: not
-    # asked; a read that fails counts as "not reached" (no model is called either way).
-    platform_reached: Callable[[], Awaitable[bool]] | None = None
+    # no text (it makes no model call, so nothing else tells the claim). No default (a
+    # worker that forgot it would answer a voice note with the wrong line at the cap):
+    # None means not asked (a test, a script); a read that fails counts as "not
+    # reached" (no model is called either way).
+    platform_reached: Callable[[], Awaitable[bool]] | None
     quiet_gap_seconds: float = 3.0
     max_quiet_seconds: float = 20.0
     turn_deadline_seconds: float = 90.0
