@@ -517,13 +517,23 @@ async def _claim(
 
 
 async def append_ending(
-    scope: SessionScope, turn: BegunTurn, kind: str, payload: dict[str, Any]
+    scope: SessionScope,
+    turn: BegunTurn,
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    also: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> TurnView:
     """Store a turn's ending in its own short transaction, unless it already has one
     (a late writer after `interrupted`): then nothing is written. Returns the turn as
     stored, so a caller always reports what is true. A turn whose own customer message
     is not there writes nothing either, and is reported as `interrupted` without having
-    been stored."""
+    been stored.
+
+    `also` runs in the same transaction, right after the ending was written, and only
+    then (never for a late writer): what must happen exactly when this ending was stored
+    and never when it was not (T453: the turn's usage row). If it raises, the ending is
+    not stored either."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
@@ -544,6 +554,8 @@ async def append_ending(
                 kind=kind,
                 payload=payload,
             )
+            if also is not None:
+                await also(session)
             rows = await read_events(session, turn.business_id, turn.conversation_id)
         return next(v for v in turn_views(rows) if v.turn == turn.turn)
 

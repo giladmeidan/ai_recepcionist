@@ -566,6 +566,14 @@ ITEM_INSERT = (
 )
 
 
+# T453: the usage ledger. One immutable row per billable event; every member reads it,
+# no user writes it (the job principal inserts).
+USAGE_INSERT = (
+    "insert into public.usage_events (business_id, metric, quantity, source_kind, "
+    "source_id) values (:business, 'receptionist.turn', 1, 'conversation_turn', 'x:1')"
+)
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -1222,6 +1230,23 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "subscription_id, price_id, active_from) values ('{business}', "
             "'{business}', 'plan.placeholder.monthly.ils.v1', '2027-01-01'); "
         ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T453 (ADR-038): the usage ledger: every member reads; no user writes (the job
+    # principal inserts), nobody updates or deletes. Absent from `real` until the merge
+    # window.
+    IsolationEntry(
+        "public.usage_events",
+        "business_id",
+        forging(USAGE_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id) values ('{business}', 'receptionist.turn', 1, "
+            "'conversation_turn', 'seed:1'); "
+        ),
+        touch="recorded_at",
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),

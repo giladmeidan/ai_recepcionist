@@ -31,6 +31,7 @@ const SUBSCRIPTION = {
     end: "2027-01-15T22:00:00Z",
   },
   items: [],
+  usage: [{ metric: "receptionist.turn", unit: "turn", used: 3, included: 300 }],
 };
 const ACCOUNT = {
   legal_name: "Dana Ltd",
@@ -59,6 +60,14 @@ describe("readBilling", () => {
       "an unknown status",
       {
         subscription: { ...SUBSCRIPTION, status: "odd" },
+        can_edit_account: true,
+        placeholder_prices: true,
+      },
+    ],
+    [
+      "a subscription with no usage list",
+      {
+        subscription: { ...SUBSCRIPTION, usage: undefined },
         can_edit_account: true,
         placeholder_prices: true,
       },

@@ -18,6 +18,14 @@ const TONES: Record<SubscriptionView["status"], BadgeTone> = {
 
 const DAY = 86_400_000;
 
+// The label of a catalog metric (T453). A code the screen does not know yet is shown as it is, never hidden: a
+// metric added to the catalog shows up here before anyone has named it.
+const METRIC_LABELS: Record<string, "whatsappPart" | "turn" | "booking"> = {
+  "whatsapp.outbound_part": "whatsappPart",
+  "receptionist.turn": "turn",
+  "booking.confirmed": "booking",
+};
+
 // A local date ("2026-12-16") is a calendar day, not an instant: it is written in UTC so no zone moves it.
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 
@@ -127,6 +135,49 @@ export function BillingScreen({
           </>
         )}
       </Card>
+      {subscription !== null && (
+        <Card className="flex flex-col gap-3 p-5" data-usage>
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-semibold">{t("usage.title")}</h2>
+            <p className="text-sm text-muted-foreground">{t("usage.lead")}</p>
+          </div>
+          <ul className="flex flex-col gap-2 text-sm">
+            {subscription.usage.map((line) => {
+              const label = METRIC_LABELS[line.metric];
+              return (
+                <li
+                  key={line.metric}
+                  className="flex items-baseline justify-between gap-3"
+                  data-metric={line.metric}
+                >
+                  <span>{label ? t(`usage.metrics.${label}`) : line.metric}</span>
+                  <span className="flex flex-col items-end">
+                    <span data-used={line.used}>
+                      {line.included !== null && line.included > 0
+                        ? t("usage.usedOf", {
+                            used: format.number(line.used),
+                            included: format.number(line.included),
+                          })
+                        : format.number(line.used)}
+                    </span>
+                    {line.included === 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t("usage.notIncluded")}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {subscription.usage.some((line) => line.included === null) && (
+            <p className="text-xs text-muted-foreground" data-allowance-unknown>
+              {t("usage.unknownAllowance")}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">{t("usage.notCounted")}</p>
+        </Card>
+      )}
       {view.can_edit_account && account !== null ? (
         <BillingAccountForm businessId={business.id} account={account} />
       ) : (

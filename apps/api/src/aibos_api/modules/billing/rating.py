@@ -60,6 +60,7 @@ __all__ = [
     "PinnedItem",
     "RatingError",
     "StatementDraft",
+    "included_units",
     "rate",
 ]
 
@@ -214,16 +215,35 @@ def _check_usage(catalog: Catalog, usage: Mapping[str, int]) -> None:
             raise RatingError(f"usage of {metric} is negative")
 
 
-def _overage_lines(
-    active: list[_Active], usage: Mapping[str, int], currency: str, period_days: int
-) -> tuple[list[Line], tuple[str, ...]]:
+def _included(active: list[_Active], period_days: int) -> dict[str, int]:
+    """Units each metric includes over the active items: each item's allowance times its
+    quantity, prorated by its active days and rounded half up once per item."""
     included: dict[str, int] = defaultdict(int)
-    sellers: dict[str, list[tuple[_Active, int, int]]] = defaultdict(list)
     for entry in active:
         for allowance in entry.price.allowances:
             included[allowance.metric] += round_half_up(
                 allowance.included * entry.item.quantity * entry.days, period_days
             )
+    return dict(included)
+
+
+def included_units(
+    catalog: Catalog, period: Period, items: Sequence[PinnedItem]
+) -> dict[str, int]:
+    """The allowance of each metric the subscription's items include in `period`, in
+    units (the same arithmetic `rate` uses for the overage). Pure. A metric no active
+    item includes is absent. Raises `RatingError` for what cannot be rated."""
+    _, active = _active_items(catalog, period, items)
+    return _included(active, period.days)
+
+
+def _overage_lines(
+    active: list[_Active], usage: Mapping[str, int], currency: str, period_days: int
+) -> tuple[list[Line], tuple[str, ...]]:
+    included = _included(active, period_days)
+    sellers: dict[str, list[tuple[_Active, int, int]]] = defaultdict(list)
+    for entry in active:
+        for allowance in entry.price.allowances:
             if allowance.overage is not None:
                 sellers[allowance.metric].append(
                     (entry, allowance.overage.block, allowance.overage.price_minor)

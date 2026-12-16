@@ -3628,6 +3628,8 @@ export interface components {
             status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
             /** Trial Ends At */
             trial_ends_at: string | null;
+            /** Usage */
+            usage: components["schemas"]["UsageLine"][];
         };
         /** TextPart */
         TextPart: {
@@ -3679,6 +3681,21 @@ export interface components {
             /** Duplicate */
             duplicate: boolean;
             source: components["schemas"]["SourceView"];
+        };
+        /**
+         * UsageLine
+         * @description One catalog metric in the current period: units used (the ledger) and units
+         *     included (the items' allowances, prorated), null when the items cannot be rated.
+         */
+        UsageLine: {
+            /** Included */
+            included: number | null;
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Used */
+            used: number;
         };
         /** WaitingCount */
         WaitingCount: {

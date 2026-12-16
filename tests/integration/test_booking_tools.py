@@ -842,11 +842,19 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
 
 
 async def test_a_booking_carries_its_chats_own_contact_and_no_other(
-    world: World,
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Criterion 1: a WhatsApp chat's booking carries the contact its conversation row
     names (written in the insert, from that row: nothing in the call names a contact),
     a playground or a simulation booking none."""
+
+    # This world books every chat as the owner, which a WhatsApp chat never is (the
+    # job principal does, T453); the owner has no right to the usage ledger, which
+    # `tests/integration/test_billing_usage.py` pins with the real principal.
+    async def no_usage(*_: Any, **__: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(booking_module, "record_chat_usage_kept", no_usage)
     (snapshot,) = world.target.sql(
         "select snapshot_id from public.active_snapshots "
         f"where business_id = '{world.business}'"

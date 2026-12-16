@@ -26,6 +26,11 @@ from typing import Final
 from sqlalchemy import text
 
 from aibos_api.core.jobs.port import SideScope
+from aibos_api.modules.billing.usage import (
+    SOURCE_CHANNEL_MESSAGE,
+    WHATSAPP_OUTBOUND_PART,
+    record_chat_usage_kept,
+)
 from aibos_api.modules.channels.port import (
     ButtonsMessage,
     ListMessage,
@@ -211,3 +216,18 @@ async def _record(
                 "id": row,
             },
         )
+        if status == "sent":
+            # The usage ledger (T453): one part the provider accepted, in the
+            # transaction that records it as sent, once per row. A part that may have
+            # arrived (`unknown`) or did not (`failed`) is not counted. In a savepoint:
+            # the provider has the part, so a ledger fault must not undo `sent` and its
+            # id (it is logged); a rollback of this transaction still takes the row.
+            await record_chat_usage_kept(
+                session,
+                destination.business_id,
+                destination.conversation_id,
+                WHATSAPP_OUTBOUND_PART,
+                1,
+                SOURCE_CHANNEL_MESSAGE,
+                str(row),
+            )

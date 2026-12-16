@@ -1407,8 +1407,9 @@ ROUTE_CASES: dict[str, RouteCase] = {
     },
     # T452: the subscription (any member) and the billing details (owner and
     # administrator). A has neither row: the answer is the empty one, never B's.
+    # T453: it also reads the period's usage.
     f"GET {BUSINESS}/billing": RouteCase(
-        200, None, tables=("public.billing_subscriptions",)
+        200, None, tables=("public.billing_subscriptions", "public.usage_events")
     ),
     f"GET {BUSINESS}/billing/account": RouteCase(
         200, None, tables=("public.billing_accounts",)
