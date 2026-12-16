@@ -103,6 +103,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     # it reads the run and writes one result per scenario, never changes or deletes one.
     "public.simulation_runs": {"SELECT"},
     "public.simulation_results": {"SELECT", "INSERT"},
+    # T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and
+    # moves the status as the job principal; nothing on the owner's billing details.
+    "public.billing_subscriptions": {"SELECT", "INSERT", "UPDATE"},
+    "public.billing_subscription_items": {"SELECT", "INSERT", "UPDATE"},
 }
 # What T315's migration added, by table: a database without it (`real`, until the merge
 # window) holds JOB_HOLDS minus these.
@@ -146,6 +150,9 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.booking_claims": {"INSERT", "UPDATE"},
     # T306: `test_the_job_roles_simulation_writes_stay_inside_its_business`.
     "public.simulation_results": {"INSERT"},
+    # T452: `test_the_job_roles_billing_writes_stay_inside_its_business`.
+    "public.billing_subscriptions": {"INSERT", "UPDATE"},
+    "public.billing_subscription_items": {"INSERT", "UPDATE"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -1470,4 +1477,120 @@ def test_the_job_roles_simulation_writes_stay_inside_its_business(
             "order by 1"
         )
         for table in tables
+    ] == before
+
+
+# --- T452: the job role and a business's subscription (the brief of 2026-12-16) -------
+
+SEED_BILLING = (
+    "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+    "anchor_date, catalog_version, trial_ends_at) values ('{b}', '{b}', 'trialing', "
+    "'monthly', '2027-01-01', 1, '2027-01-15 00:00+00'); "
+    "insert into public.billing_subscription_items (business_id, subscription_id, "
+    "price_id, active_from) values ('{b}', '{b}', 'plan.placeholder.monthly.ils.v1', "
+    "'2027-01-01'); insert into public.billing_accounts (business_id, legal_name) "
+    "values ('{b}', 'Seed Ltd')"
+)
+BILLING_TABLES = (
+    "public.billing_subscriptions",
+    "public.billing_subscription_items",
+)
+
+
+def test_the_job_roles_billing_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A reads A's subscription and items, starts and moves A's, only A's:
+    a row naming B's business is refused, B's rows match 0 rows, only the status, the
+    cancel time and `updated_at` of a subscription and `active_to` of an item move, a
+    second live subscription is refused by the key, nothing is deleted and the owner's
+    billing details are out of reach."""
+    if target.sql("select to_regclass('public.billing_subscriptions') is not null") != [
+        "t"
+    ]:
+        pytest.skip(f"T452's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(SEED_BILLING.format(b=business))
+    all_tables = (*BILLING_TABLES, "public.billing_accounts")
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in all_tables
+    ]
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    new_subscription = (
+        "insert into public.billing_subscriptions (business_id, status, cycle, "
+        "anchor_date, catalog_version, trial_ends_at) values (%(business)s, "
+        "'trialing', 'monthly', '2027-02-01', 1, '2027-02-15 00:00+00')"
+    )
+    with login_connection(target.database, job_principal) as connection:
+        for table in BILLING_TABLES:
+            assert job(f"select business_id from {table}") == ([(a,)], None), table
+            assert job(f"delete from {table}") == ([], "42501"), table
+        assert job("select business_id from public.billing_accounts")[1] == "42501"
+        assert job("update public.billing_accounts set legal_name = 'x'")[1] == "42501"
+        # The granted branch: A's own status moves; B's row is not seen; the columns
+        # that bound the price and the schedule never move.
+        move = (
+            "update public.billing_subscriptions set status = 'active', "
+            "updated_at = now() where business_id = %(business)s returning id"
+        )
+        assert job(move, business=a) == ([(a,)], None)
+        assert job(move, business=b) == ([], None)
+        assert job(
+            "update public.billing_subscriptions set business_id = %(b)s", b=b
+        ) == ([], "42501")
+        for column, value in (
+            ("cycle", "'yearly'"),
+            ("anchor_date", "'2028-01-01'"),
+            ("catalog_version", "2"),
+            ("trial_ends_at", "now()"),
+            ("id", "gen_random_uuid()"),
+        ):
+            sql = f"update public.billing_subscriptions set {column} = {value}"
+            assert job(sql) == ([], "42501"), column
+        close = (
+            "update public.billing_subscription_items set active_to = '2027-03-01', "
+            "updated_at = now() where business_id = %(business)s "
+            "returning subscription_id"
+        )
+        assert job(close, business=a) == ([(a,)], None)
+        assert job(close, business=b) == ([], None)
+        for column, value in (
+            ("price_id", "'plan.placeholder.yearly.ils.v1'"),
+            ("quantity", "5"),
+            ("active_from", "'2027-01-02'"),
+        ):
+            sql = f"update public.billing_subscription_items set {column} = {value}"
+            assert job(sql) == ([], "42501"), column
+        # Inserts: B's business is refused by `with check`; A's second live
+        # subscription by the unique key (the seed is live); a canceled one is not live.
+        assert job(new_subscription, business=b) == ([], "42501")
+        assert job(new_subscription, business=a) == ([], "23505")
+        assert job(
+            "insert into public.billing_subscription_items (business_id, "
+            "subscription_id, price_id, active_from) values (%(business)s, "
+            "%(business)s, 'addon.placeholder-booking.monthly.ils.v1', '2027-01-01')",
+            business=a,
+        ) == ([], None)
+        assert job(
+            "insert into public.billing_subscription_items (business_id, "
+            "subscription_id, price_id, active_from) values (%(b)s, %(b)s, "
+            "'addon.placeholder-booking.monthly.ils.v1', '2027-01-01')",
+            b=b,
+        ) == ([], "42501")
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in all_tables
     ] == before

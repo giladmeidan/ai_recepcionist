@@ -544,6 +544,28 @@ def forge_credential(
     return CREDENTIAL_INSERT, {"business": business, "integration": business}
 
 
+# T452: the billing tables.
+ACCOUNT_INSERT = (
+    "insert into public.billing_accounts (business_id, legal_name) "
+    "values (:business, 'x')"
+)
+SUBSCRIPTION_INSERT = (
+    "insert into public.billing_subscriptions (business_id, status, cycle, "
+    "anchor_date, catalog_version, trial_ends_at) values (:business, 'trialing', "
+    "'monthly', '2027-01-01', 1, '2027-01-15 00:00+00')"
+)
+SEED_SUBSCRIPTION = (
+    "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+    "anchor_date, catalog_version, trial_ends_at) values ('{business}', '{business}', "
+    "'trialing', 'monthly', '2027-01-01', 1, '2027-01-15 00:00+00'); "
+)
+ITEM_INSERT = (
+    "insert into public.billing_subscription_items (business_id, subscription_id, "
+    "price_id, active_from) values (:business, :business, "
+    "'plan.placeholder.monthly.ils.v1', '2027-01-01')"
+)
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -1159,6 +1181,46 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             SEED_RUN + "insert into public.simulation_results (business_id, run_id, "
             "scenario_key, ordinal, kind, passed, checks) values ('{business}', "
             "'{business}', 'seed', 1, 'unknown', true, cast('[]' as jsonb)); "
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T452 (ADR-038): the buyer's details (an owner's or an administrator's alone, even
+    # to read; column grants, no DELETE) and the subscription with its items (every
+    # member reads; no user writes them, the job principal does). Absent from `real`
+    # until the merge window.
+    IsolationEntry(
+        "public.billing_accounts",
+        "business_id",
+        forging(ACCOUNT_INSERT),
+        owning(ACCOUNT_INSERT),
+        seed_row=seeded(
+            "insert into public.billing_accounts (business_id) values ('{business}')"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_subscriptions",
+        "business_id",
+        forging(SUBSCRIPTION_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_subscription_items",
+        "business_id",
+        forging(ITEM_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_SUBSCRIPTION
+            + "insert into public.billing_subscription_items (business_id, "
+            "subscription_id, price_id, active_from) values ('{business}', "
+            "'{business}', 'plan.placeholder.monthly.ils.v1', '2027-01-01'); "
         ),
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
