@@ -163,6 +163,10 @@ class Settings(BaseSettings):
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    # T455 (ADR-040): how often a serving worker asks which businesses have a billing
+    # period to close (seconds). The close itself is a job per business; this only finds
+    # them. Read by the worker; a draining worker never ticks.
+    billing_tick_seconds: float = Field(default=300, ge=1, le=86400)
     # T323 (ADR-039, owner 2026-12-16): the most the WHOLE platform may spend on model
     # calls in the spend window, summed from every business's `llm_calls`; at the cap no
     # paid path runs (a circuit breaker, so one business cannot cost the platform more

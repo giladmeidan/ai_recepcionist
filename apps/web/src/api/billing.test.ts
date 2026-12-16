@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readBilling, readBillingAccount, saveBillingAccount } from "./billing";
+import {
+  readBilling,
+  readBillingAccount,
+  readBillingPreview,
+  readBillingStatements,
+  saveBillingAccount,
+} from "./billing";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TOKEN = "header.payload.SECRET-SIGNATURE";
@@ -32,6 +38,8 @@ const SUBSCRIPTION = {
   },
   items: [],
   usage: [{ metric: "receptionist.turn", unit: "turn", used: 3, included: 300 }],
+  trial_end_day: "2026-12-31",
+  trial_usage: [{ metric: "receptionist.turn", unit: "turn", used: 2 }],
 };
 const ACCOUNT = {
   legal_name: "Dana Ltd",
@@ -60,6 +68,22 @@ describe("readBilling", () => {
       "an unknown status",
       {
         subscription: { ...SUBSCRIPTION, status: "odd" },
+        can_edit_account: true,
+        placeholder_prices: true,
+      },
+    ],
+    [
+      "a subscription with no trial usage list",
+      {
+        subscription: { ...SUBSCRIPTION, trial_usage: undefined },
+        can_edit_account: true,
+        placeholder_prices: true,
+      },
+    ],
+    [
+      "a subscription whose trial end is not a day",
+      {
+        subscription: { ...SUBSCRIPTION, trial_end_day: 5 },
         can_edit_account: true,
         placeholder_prices: true,
       },
@@ -122,5 +146,128 @@ describe("the billing details", () => {
     [503, { status: "unavailable" }],
   ])("answers %s as a result, not a throw", async (status, expected) => {
     expect(await saveBillingAccount(TOKEN, ID, {}, options(answering(status)))).toEqual(expected);
+  });
+});
+
+const LINE = {
+  kind: "proration",
+  price_id: "plan.placeholder.monthly.ils.v1",
+  metric: null,
+  quantity: 1,
+  amount_minor: 10913,
+  currency: "ILS",
+  reason: null,
+};
+const TOTALS = {
+  currency: "ILS",
+  lines: [LINE],
+  net_minor: 10913,
+  vat_minor: 1964,
+  gross_minor: 12877,
+  vat_basis_points: 1800,
+  carry_forward_minor: 0,
+  limits_exceeded: [],
+  period: {
+    first_day: "2027-01-10",
+    end_day: "2027-02-10",
+    start: "2027-01-09T22:00:00Z",
+    end: "2027-02-09T22:00:00Z",
+  },
+};
+const PREVIEW = {
+  ...TOTALS,
+  as_of: "2027-01-30T10:00:00Z",
+  status: "trialing",
+  trial_end_day: "2027-01-24",
+  usage: [],
+  trial_usage: [],
+  placeholder_prices: true,
+};
+
+describe("the preview (T455)", () => {
+  it("reads it, or null before a subscription", async () => {
+    const fetcher = answering(200, { preview: PREVIEW });
+    expect(await readBillingPreview(TOKEN, ID, options(fetcher))).toEqual({
+      status: "ok",
+      preview: PREVIEW,
+      rateable: true,
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/preview`);
+    expect(await readBillingPreview(TOKEN, ID, options(answering(200, { preview: null })))).toEqual(
+      {
+        status: "ok",
+        preview: null,
+        rateable: true,
+      },
+    );
+  });
+
+  it("a subscription that cannot be priced is a state of the page, not a failure of it", async () => {
+    const body = { error: { code: "billing_not_rateable", message: "x", request_id: "r" } };
+    expect(await readBillingPreview(TOKEN, ID, options(answering(409, body)))).toEqual({
+      status: "ok",
+      preview: null,
+      rateable: false,
+    });
+    const other = { error: { code: "something_else", message: "x", request_id: "r" } };
+    expect(await readBillingPreview(TOKEN, ID, options(answering(409, other)))).toEqual({
+      status: "error",
+    });
+  });
+
+  it.each([
+    ["a missing wrapper", {}],
+    ["money that is not whole", { preview: { ...PREVIEW, gross_minor: 12.5 } }],
+    ["a line without an amount", { preview: { ...PREVIEW, lines: [{ kind: "base" }] } }],
+    ["no usage list", { preview: { ...PREVIEW, usage: undefined } }],
+  ])("is an error for %s", async (_name, body) => {
+    expect(await readBillingPreview(TOKEN, ID, options(answering(200, body)))).toEqual({
+      status: "error",
+    });
+  });
+
+  it("tells a 401, a 403 and a 404 apart from a failure, and refuses an id that is not one", async () => {
+    expect(await readBillingPreview(TOKEN, ID, options(answering(401)))).toEqual({
+      status: "unauthenticated",
+    });
+    expect(await readBillingPreview(TOKEN, ID, options(answering(404)))).toEqual({
+      status: "not_found",
+    });
+    expect(await readBillingPreview(TOKEN, ID, options(answering(403)))).toEqual({
+      status: "error",
+    });
+    expect(await readBillingPreview(TOKEN, "../x", options(answering(200)))).toEqual({
+      status: "error",
+    });
+  });
+});
+
+describe("the closed statements (T455)", () => {
+  const STATEMENT = { id: ID, period_number: 0, created_at: "2027-02-10T00:00:00Z", ...TOTALS };
+
+  it("reads them", async () => {
+    const view = { statements: [STATEMENT], placeholder_prices: true };
+    const fetcher = answering(200, view);
+    expect(await readBillingStatements(TOKEN, ID, options(fetcher))).toEqual({
+      status: "ok",
+      view,
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/statements`);
+  });
+
+  it.each([
+    ["no list", { placeholder_prices: true }],
+    [
+      "a statement with no id",
+      { statements: [{ ...STATEMENT, id: undefined }], placeholder_prices: true },
+    ],
+    [
+      "a total that is not a number",
+      { statements: [{ ...STATEMENT, net_minor: "1" }], placeholder_prices: true },
+    ],
+  ])("is an error for %s", async (_name, body) => {
+    expect(await readBillingStatements(TOKEN, ID, options(answering(200, body)))).toEqual({
+      status: "error",
+    });
   });
 });

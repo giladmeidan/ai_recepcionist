@@ -331,6 +331,9 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "billing_account.updated",
         "billing_subscription.started",
         "billing_subscription.moved",
+        "billing_adjustment.added",
+        "billing_period.closed",
+        "billing_period.close_failed",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -350,6 +353,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "simulation_run",
         "billing_account",
         "billing_subscription",
+        "billing_adjustment",
+        "billing_statement",
     }
 
 

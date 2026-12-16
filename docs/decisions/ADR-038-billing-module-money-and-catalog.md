@@ -86,3 +86,9 @@ two shapes by what already happened outside: for a turn it fails the transaction
 calendar made and a part the provider accepted it runs in a savepoint (`record_chat_usage_kept`), so only the usage row
 is lost, logged, and the booking row and `sent` stand (B5's close finds the miss). The job's insert stays `on conflict do
 nothing` with no conflict target: a target needs SELECT.
+
+## Note, 2026-12-16 (T455: the trial and the close)
+
+A trial is free by default: usage in `[period 0 start, trial_ends_at)` is not billed. A catalog allowance may set
+`trial_included` (it needs `overage`): usage over it in the trial becomes a `trial_overage` line. The field is left out of a
+price's fingerprint when unset, so the committed lock is unchanged. The close, its statements and adjustments are ADR-040.

@@ -90,6 +90,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_duplicate_min_chars",
         "whatsapp_duplicate_repeats",
         "simulation_daily_cap_usd",
+        "billing_tick_seconds",
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",
         "llm_platform_per_business_ceiling_usd",
@@ -627,3 +628,15 @@ def test_settings_supabase_url_derives_the_issuer_and_jwks_url_without_a_doubled
     settings = _load_with_supabase_url(monkeypatch, value)
     assert settings.supabase_issuer == f"{origin}/auth/v1"
     assert settings.supabase_jwks_url == f"{origin}/auth/v1/.well-known/jwks.json"
+
+
+def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T455: how often the worker looks for a period to close (seconds, 1 to 86400)."""
+    assert make_settings().billing_tick_seconds == 300
+    assert make_settings(billing_tick_seconds=1).billing_tick_seconds == 1
+    assert make_settings(billing_tick_seconds=86400).billing_tick_seconds == 86400
+    for bad in (0, 0.5, 86401):
+        with pytest.raises(ValidationError, match="billing_tick_seconds"):
+            make_settings(billing_tick_seconds=bad)

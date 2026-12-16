@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addMember, emailOf, startTrial } from "./support/admin-sql";
+import { addMember, closeFirstPeriod, emailOf, startTrial } from "./support/admin-sql";
 import { signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { msg, type Locale } from "./support/messages";
@@ -60,6 +60,10 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(usage.locator("[data-metric]")).toHaveCount(3);
   await expect(usage.locator("[data-metric] [data-used='0']")).toHaveCount(3);
   await expect(usage).toContainText(b("usage.notIncluded"));
+  // T455: the owner's preview of the period so far (not a bill), and no closed statement yet.
+  await expect(page.locator('[data-preview="shown"]')).toBeVisible();
+  await expect(page.locator("[data-not-a-bill]")).not.toBeEmpty();
+  await expect(page.locator("[data-statements-empty]")).toContainText(b("money.statements.empty"));
   await shot(page, "billing-trial-he-1280");
 
   // A tax number of the wrong length: refused at its field, and everything that was typed is still there.
@@ -108,6 +112,22 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(field(page, "tax_number", "en")).toHaveValue("123456789");
   await expect(page.getByText(b("account.taxNumberHint", "en"))).toBeVisible();
   await shot(page, "billing-en-1280");
+
+  // T455: a closed period (its statement and line, written as the close writes them) is listed, in both languages,
+  // with the gross amount; the empty line is gone.
+  closeFirstPeriod(id);
+  await page.reload();
+  await expect(page.locator("[data-statements-empty]")).toHaveCount(0);
+  const statement = page.locator("[data-statement='0']");
+  await expect(statement).toBeVisible();
+  await expect(statement.locator("[data-gross='11700']")).toBeVisible();
+  await expect(statement.locator("[data-line='base']")).toHaveCount(1);
+  await shot(page, "billing-statement-en-1280");
+  await page.goto(page_(id));
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator("[data-statement='0'] [data-gross='11700']")).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "billing-statement-he-1280");
 });
 
 test("חיוב: an operator reads the plan and has no form", async ({ page, browser }) => {
@@ -126,6 +146,8 @@ test("חיוב: an operator reads the plan and has no form", async ({ page, brow
     b("subscription.status.trialing"),
   );
   await expect(operator.locator("[data-account-hidden]")).toHaveText(b("account.ownersOnly"));
+  // T455: money is the owner's and an administrator's: an operator sees neither the preview nor the statements.
+  await expect(operator.locator("[data-preview], [data-statements]")).toHaveCount(0);
   await expect(operator.locator("main form")).toHaveCount(0);
   await expect(operator.locator("main").getByRole("button")).toHaveCount(0);
   await other.close();

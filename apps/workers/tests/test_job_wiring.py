@@ -4,7 +4,8 @@ A queue refuses a job it does not know, so a job bound in the worker and forgott
 the API's list made `POST /sources/website` answer 500 for every address. The API's real
 process (`create_app()` with no arguments) is built with no database and no key, and its
 queue's known jobs must be the worker's handlers, less the sample job that only
-`--enqueue-sample` queues from the worker's own process."""
+`--enqueue-sample` queues from the worker's own process and the billing close, which
+only the worker's own tick queues (T455)."""
 
 import pytest
 from aibos_api import app as app_module
@@ -12,12 +13,13 @@ from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import CHANNEL_JOBS
 from aibos_api.modules.llm import LLMSettings, _claude
+from aibos_workers.billing import BILLING_CLOSE
 from aibos_workers.sample import PING
 from aibos_workers.worker import HANDLERS
 from pydantic import SecretStr
 
 
-def test_the_api_queue_knows_exactly_what_the_worker_handles_but_the_sample_job(
+def test_the_api_queue_knows_what_the_worker_handles_but_the_jobs_only_it_queues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = Settings(
@@ -30,7 +32,7 @@ def test_the_api_queue_knows_exactly_what_the_worker_handles_but_the_sample_job(
         _claude, "load_llm_settings", lambda: LLMSettings(anthropic_api_key=None)
     )
     queue = create_app().state.job_queue
-    handled = {b.definition.name for b in HANDLERS} - {PING.name}
+    handled = {b.definition.name for b in HANDLERS} - {PING.name, BILLING_CLOSE.name}
     # T315 step 3: the webhook queues `channels.whatsapp_turn`; the worker binds its
     # handler in step 4, which deletes this line and the import.
     handled |= {job.name for job in CHANNEL_JOBS}

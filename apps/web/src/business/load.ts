@@ -6,7 +6,12 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
-import { readBilling, readBillingAccount } from "../api/billing";
+import {
+  readBilling,
+  readBillingAccount,
+  readBillingPreview,
+  readBillingStatements,
+} from "../api/billing";
 import { readIntegrations } from "../api/integrations";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
@@ -67,6 +72,13 @@ export const loadIntegrations = cache((locale: AppLocale, id: string) =>
 export const loadBilling = cache((locale: AppLocale, id: string) => load(locale, id, readBilling));
 export const loadBillingAccount = cache((locale: AppLocale, id: string) =>
   load(locale, id, readBillingAccount),
+);
+// The owner's and an administrator's money (T455): the preview of this period and the closed statements.
+export const loadBillingPreview = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingPreview),
+);
+export const loadBillingStatements = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingStatements),
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),

@@ -199,7 +199,9 @@ export function calendarNeedsReconnect(businessId: string): void {
 
 // A business's trial on the placeholder plan (T452), as `make demo` leaves one: the API's writer is the job role and
 // no route starts one, so a spec that needs the screen's subscription part writes the same two rows as the stack's
-// owner. Only for a business a test made.
+// owner. The trial ends at the business's own midnight, as `start_trial` writes it: the period close and the preview
+// refuse a trial that ends at any other hour (T455), so the screen would show its "could not be calculated" card.
+// Only for a business a test made.
 export function startTrial(businessId: string): void {
   if (!UUID.test(businessId)) throw new Error("not a business id");
   runAdminSql(
@@ -207,11 +209,35 @@ export function startTrial(businessId: string): void {
        insert into public.billing_subscriptions
          (business_id, status, cycle, anchor_date, catalog_version, trial_ends_at)
        values ('${businessId}', 'trialing', 'monthly', current_date - 3, 1,
-               (current_date + 11)::timestamp at time zone 'UTC')
+               (current_date + 11)::timestamp at time zone
+                 (select time_zone from public.businesses where id = '${businessId}'))
        returning id)
      insert into public.billing_subscription_items
        (business_id, subscription_id, price_id, quantity, active_from)
      select '${businessId}', id, 'plan.placeholder.monthly.ils.v1', 1, current_date - 3 from s`,
+    businessDatabase(),
+  );
+}
+
+// A closed first period of that trial's subscription (T455), as the period close writes it: one statement and its one
+// base line (net 100.00, VAT 17.00). The close itself is the integration tests'; the screen only reads the rows. Only for
+// a business a test made, after `startTrial`.
+export function closeFirstPeriod(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `with st as (
+       insert into public.billing_statements
+         (business_id, subscription_id, period_number, period_first_day, period_end_day, period_days,
+          period_start, period_end, catalog_version, currency, net_minor, vat_minor, gross_minor,
+          vat_basis_points, carry_forward_minor, usage, fingerprint)
+       select '${businessId}', id, 0, anchor_date, anchor_date + 30, 30,
+              anchor_date::timestamp at time zone 'UTC', (anchor_date + 30)::timestamp at time zone 'UTC',
+              1, 'ILS', 10000, 1700, 11700, 1700, 0, '{}'::jsonb, repeat('a', 64)
+       from public.billing_subscriptions where business_id = '${businessId}'
+       returning id)
+     insert into public.billing_statement_lines
+       (business_id, statement_id, position, kind, price_id, quantity, amount_minor, currency)
+     select '${businessId}', id, 1, 'base', 'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS' from st`,
     businessDatabase(),
   );
 }

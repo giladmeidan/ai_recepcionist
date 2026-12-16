@@ -1,5 +1,5 @@
-// The billing page (T452): which reads it makes for which role (the details only for a member who may edit them: the
-// API answers 403 to anyone else), and its error state when any read fails.
+// The billing page (T452, T455): which reads it makes for which role (the details, the preview and the statements only
+// for a member who may edit them: the API answers 403 to anyone else), and its error state when any read fails.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   catalogues,
@@ -18,11 +18,15 @@ const api = vi.hoisted(() => ({
   getBusiness: vi.fn(),
   readBilling: vi.fn(),
   readBillingAccount: vi.fn(),
+  readBillingPreview: vi.fn(),
+  readBillingStatements: vi.fn(),
 }));
 vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../api/billing", () => ({
   readBilling: api.readBilling,
   readBillingAccount: api.readBillingAccount,
+  readBillingPreview: api.readBillingPreview,
+  readBillingStatements: api.readBillingStatements,
 }));
 vi.mock("../../../../../business/billing-actions", () => ({
   saveBillingAccountAction: vi.fn(),
@@ -53,12 +57,17 @@ const account = {
   },
 };
 
+const preview = { status: "ok", preview: null, rateable: true };
+const statements = { status: "ok", view: { statements: [], placeholder_prices: true } };
+
 beforeEach(() => {
   vi.clearAllMocks();
   session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
   api.getBusiness.mockResolvedValue({ status: "ok", business: business() });
   api.readBilling.mockResolvedValue(view());
   api.readBillingAccount.mockResolvedValue(account);
+  api.readBillingPreview.mockResolvedValue(preview);
+  api.readBillingStatements.mockResolvedValue(statements);
 });
 
 describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
@@ -70,12 +79,20 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(out).toContain('name="tax_number"');
     expect(out).toContain('value="Dana"');
     expect(api.readBillingAccount).toHaveBeenCalledTimes(1);
+    expect(api.readBillingPreview).toHaveBeenCalledTimes(1);
+    expect(api.readBillingStatements).toHaveBeenCalledTimes(1);
+    expect(out).toContain("data-preview");
+    expect(out).toContain("data-statements-empty");
   });
 
-  it("anyone else gets no details read (it would be a 403) and a line instead of the form", async () => {
+  it("anyone else gets no money and no details read (each would be a 403) and a line instead of the form", async () => {
     api.readBilling.mockResolvedValue(view({ can_edit_account: false }));
     const out = await draw(locale);
     expect(api.readBillingAccount).not.toHaveBeenCalled();
+    expect(api.readBillingPreview).not.toHaveBeenCalled();
+    expect(api.readBillingStatements).not.toHaveBeenCalled();
+    expect(out).not.toContain("data-preview");
+    expect(out).not.toContain("data-statements");
     expect(out).toContain(esc(m.account.ownersOnly));
     expect(out).not.toContain('name="tax_number"');
   });
@@ -89,4 +106,33 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
       expect(out).not.toContain('name="tax_number"');
     },
   );
+
+  it("the preview failing is that card's error, and the details form and the statements stay", async () => {
+    api.readBillingPreview.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).not.toContain(esc(m.loadError));
+    expect(out).toContain("data-preview-error");
+    expect(out).toContain(esc(m.money.preview.errorTitle));
+    expect(out).toContain("data-statements-empty");
+    expect(out).toContain('name="tax_number"');
+  });
+
+  it("the statements failing is that card's error, and the details form and the preview stay", async () => {
+    api.readBillingStatements.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).not.toContain(esc(m.loadError));
+    expect(out).toContain("data-statements-error");
+    expect(out).toContain(esc(m.money.statements.errorTitle));
+    expect(out).toContain('data-preview="none"');
+    expect(out).toContain('name="tax_number"');
+  });
+
+  it("a subscription the API cannot price is the preview's own warning, with a next step", async () => {
+    api.readBillingPreview.mockResolvedValue({ status: "ok", preview: null, rateable: false });
+    const out = await draw(locale);
+    expect(out).toContain("data-preview-unavailable");
+    expect(out).toContain(esc(m.money.preview.unavailableTitle));
+    expect(out).toContain(esc(m.money.preview.unavailable));
+    expect(out).toContain('name="tax_number"');
+  });
 });

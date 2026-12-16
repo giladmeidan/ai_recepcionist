@@ -11,6 +11,7 @@ Step-by-step scripts a person follows.
 - `whatsapp-simulator.md` — a WhatsApp customer of the demo salon on the laptop (T315): `make start`, `make whatsapp-sim`, the commands, what is written, and what stays unverified until the real number (T318).
 - `connect-google-calendar.md` — connecting the business's real Google Calendar (T303): the owner's one-time Google steps, the try at `127.0.0.1:3000`, the weekly reconnect while in Testing, what each error means, and the owner's manual check (criterion 16).
 - `simulation.md` — the simulation of the draft (T306): `make start`, the screen, the scenarios and their checks, the "פרסום" gate, the local skip of the scripts, the cost and its daily cap, and the cassettes (`make record-simulation`).
+- `billing.md` — the owner's billing screen, an adjustment and the close on the laptop (T455): `make billing-adjust`, `make billing-close`, the tick, reconciliation, and when a period does not close.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.

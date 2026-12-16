@@ -90,6 +90,12 @@ class AuditAction(StrEnum):
     BILLING_ACCOUNT_UPDATED = "billing_account.updated"
     BILLING_SUBSCRIPTION_STARTED = "billing_subscription.started"
     BILLING_SUBSCRIPTION_MOVED = "billing_subscription.moved"
+    # T455 (ADR-040): a discount an operator added (its kind and the amount or basis
+    # points, never its reason text), a period closed into a statement (ids, totals and
+    # counts), and a period that could not be rated (a code; retried an hour later).
+    BILLING_ADJUSTMENT_ADDED = "billing_adjustment.added"
+    BILLING_PERIOD_CLOSED = "billing_period.closed"
+    BILLING_PERIOD_CLOSE_FAILED = "billing_period.close_failed"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -128,6 +134,8 @@ class AuditTarget(StrEnum):
     SIMULATION_RUN = "simulation_run"  # a row of `simulation_runs`
     BILLING_ACCOUNT = "billing_account"  # a business's row of `billing_accounts`
     BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
+    BILLING_ADJUSTMENT = "billing_adjustment"  # a row of `billing_adjustments`
+    BILLING_STATEMENT = "billing_statement"  # a row of `billing_statements`
 
 
 AuditValue = str | int | bool | None

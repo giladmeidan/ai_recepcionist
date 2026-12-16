@@ -1168,6 +1168,70 @@ T453_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T455 (the owner's go of 2026-12-16; ADR-040): the period close reads the ledger and
+# its own tables (table-wide SELECT), appends adjustments, statements and lines through
+# named columns, and moves the subscription's due time.
+T455_SELECT = (
+    "billing_adjustments",
+    "billing_statement_lines",
+    "billing_statements",
+    "usage_events",
+)
+T455_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_adjustments", "INSERT"): [
+        "amount_minor",
+        "basis_points",
+        "business_id",
+        "currency",
+        "kind",
+        "reason",
+        "source",
+    ],
+    ("billing_statements", "INSERT"): [
+        "adjustment_ids",
+        "business_id",
+        "carry_forward_minor",
+        "catalog_version",
+        "currency",
+        "fingerprint",
+        "gross_minor",
+        "limits_exceeded",
+        "net_minor",
+        "period_days",
+        "period_end",
+        "period_end_day",
+        "period_first_day",
+        "period_number",
+        "period_start",
+        "subscription_id",
+        "trial_end_day",
+        "trial_usage",
+        "usage",
+        "vat_basis_points",
+        "vat_minor",
+    ],
+    ("billing_statement_lines", "INSERT"): [
+        "amount_minor",
+        "business_id",
+        "currency",
+        "kind",
+        "metric",
+        "position",
+        "price_id",
+        "quantity",
+        "reason",
+        "statement_id",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["next_close_at"],
+}
+
+
+def t455_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_statements') is not null"
+    ) == ["t"]
+
+
 def t453_applied(database: str) -> bool:
     return psql(database, "select to_regclass('public.usage_events') is not null") == [
         "t"
@@ -1222,6 +1286,10 @@ def expected_job_acl(database: str) -> list[str]:
     )
     billing = T452_COLUMNS if t452_applied(database) else {}
     usage = T453_COLUMNS if t453_applied(database) else {}
+    close = T455_COLUMNS if t455_applied(database) else {}
+    close_relations = (
+        [f"relation public.{table} SELECT" for table in T455_SELECT] if close else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1235,6 +1303,7 @@ def expected_job_acl(database: str) -> list[str]:
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
         + billing_relations
+        + close_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1247,6 +1316,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *calendar.items(),
                 *billing.items(),
                 *usage.items(),
+                *close.items(),
             ]
             for column in columns
         ]
@@ -1387,6 +1457,7 @@ T206_SUFFIXES = (
     "_bookings_contact.sql",  # T324's: a booking's contact, which needs T315's contacts
     "_billing_job_policy.sql",  # T452's: the job role's subscription writes
     "_usage_events_job_policy.sql",  # T453's: the job role's usage insert
+    "_billing_statements_job_policy.sql",  # T455's: the close's reads and writes
 )
 
 

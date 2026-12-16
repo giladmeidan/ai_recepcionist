@@ -106,6 +106,8 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   simulation_running: "unavailable",
   simulation_not_ready: "unavailable",
   simulation_cap_reached: "unavailable",
+  // T455: the billing preview's own code; a send in the playground never meets it.
+  billing_not_rateable: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",

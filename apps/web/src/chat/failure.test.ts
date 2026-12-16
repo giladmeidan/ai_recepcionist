@@ -119,6 +119,7 @@ describe("what each code means to the owner", () => {
       simulation_running: "unavailable",
       simulation_not_ready: "unavailable",
       simulation_cap_reached: "unavailable",
+      billing_not_rateable: "unavailable",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

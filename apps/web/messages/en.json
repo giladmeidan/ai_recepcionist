@@ -2338,7 +2338,51 @@
       "usedOf": "{used} of {included}",
       "notIncluded": "Not included in the subscription",
       "unknownAllowance": "We could not work out what is included. The count is right.",
-      "notCounted": "Trial chats and simulations are not counted."
+      "notCounted": "Trial chats and simulations are not counted.",
+      "trial": "Used during the trial"
+    },
+    "money": {
+      "preview": {
+        "title": "This period so far",
+        "notABill": "This is not a bill but an estimate: what this period comes to with the usage so far. Nothing is charged.",
+        "asOf": "As of {date}",
+        "none": "There is nothing to estimate until a subscription starts.",
+        "unavailable": "Something in the subscription's settings or prices doesn't add up, so the estimate can't be worked out. Nothing was charged. Contact us and we will sort it out.",
+        "trialNote": "The trial runs until {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it.",
+        "limits": "You went past what is included for {metrics}, but there is no price for the extra yet, so nothing was added to the bill.",
+        "empty": "Nothing to pay so far this period.",
+        "unavailableTitle": "We can't estimate the bill right now",
+        "errorTitle": "We couldn't read the estimate",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine.",
+        "trialOver": "The trial ended on {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it."
+      },
+      "statements": {
+        "title": "Closed periods",
+        "lead": "Each period is closed once, after it ends, and what was closed never changes. A period summary is not an invoice.",
+        "empty": "No period has closed yet. The first summary appears after the first period ends.",
+        "forPeriod": "Period {range}",
+        "closedOn": "Closed on {date}",
+        "linesCaption": "Charges for the period {range}",
+        "errorTitle": "We couldn't read the closed periods",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine."
+      },
+      "lines": {
+        "base": "{what}",
+        "proration": "{what} (part of the period)",
+        "overage": "{metric} beyond what is included: {blocks, plural, one {# extra pack} other {# extra packs}}",
+        "trialOverage": "{metric} beyond what the trial includes: {blocks, plural, one {# extra pack} other {# extra packs}}",
+        "carryForward": "Credit carried from the previous period",
+        "unknownPrice": "A price that is no longer on the price list",
+        "item": "Item",
+        "amount": "Amount",
+        "adjustment": "Adjustment"
+      },
+      "totals": {
+        "net": "Total before VAT",
+        "vat": "VAT ({rate})",
+        "gross": "Total including VAT",
+        "carry": "Credit carried to the next period"
+      }
     },
     "account": {
       "title": "Details for a tax invoice",

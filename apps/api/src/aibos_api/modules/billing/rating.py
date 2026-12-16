@@ -20,12 +20,20 @@ Rules, in the order the lines come out:
    the one active longest in the period, then the later start, then the price id).
    If no active item sells overage for a metric, there is no line and the metric is
    listed in `limits_exceeded`.
-3. `percent` adjustments apply, each, to the sum of the lines above (so they add up
+3. A TRIAL (T455, ADR-038 note; `Trial`): in the period that holds it, items and usage
+   start at the trial's last day's end, so the trial's days and units are not billed.
+   The units it recorded are free up to the sum of the items' `trial_included` (each
+   times its quantity, whole, not prorated); past it, a `trial_overage` line per metric,
+   `ceil((used - included) / block) x price` at that allowance's block price, with no
+   plan fee. A metric no item gives a `trial_included` has no line: an unset threshold
+   means a trial's use is free. A period wholly inside the trial has no base lines and,
+   at most, those lines.
+4. `percent` adjustments apply, each, to the sum of the lines above (so they add up
    and together cannot pass 100%). `credit` adjustments come last, in the order
    given, each only as far as the net still allows; what is left over is
    `carry_forward`. So the net is never negative and always equals the sum of the
    lines.
-4. VAT once on the net, at the rate in force on the period's first day.
+5. VAT once on the net, at the rate in force on the period's first day.
    Gross = net + VAT.
 
 All prices of a draft share one currency. Anything that cannot be rated raises
@@ -60,6 +68,7 @@ __all__ = [
     "PinnedItem",
     "RatingError",
     "StatementDraft",
+    "Trial",
     "included_units",
     "rate",
 ]
@@ -73,6 +82,7 @@ class LineKind(StrEnum):
     BASE = "base"
     PRORATION = "proration"
     OVERAGE = "overage"
+    TRIAL_OVERAGE = "trial_overage"
     ADJUSTMENT = "adjustment"
 
 
@@ -91,6 +101,18 @@ class PinnedItem:
     quantity: int
     active_from: date
     active_to: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Trial:
+    """The subscription's free trial inside the period being rated: `end_day` is the
+    first local day that is billed (the trial covers [period.first_day, end_day), so it
+    is after the first day and at most the period's end), and `usage` is what the ledger
+    recorded per metric in the trial's own window. The `usage` passed to `rate` is then
+    only what was recorded from `end_day` on."""
+
+    end_day: date
+    usage: Mapping[str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,8 +184,13 @@ class _Active:
 
 
 def _active_items(
-    catalog: Catalog, period: Period, items: Sequence[PinnedItem]
+    catalog: Catalog,
+    period: Period,
+    items: Sequence[PinnedItem],
+    floor: date | None = None,
 ) -> tuple[str, list[_Active]]:
+    """The items active in `period` (from `floor` on, when a trial covers the start of
+    it), sorted. Every item is validated, active or not."""
     if not items:
         raise RatingError("the subscription has no items")
     prices: list[Price] = []
@@ -180,7 +207,15 @@ def _active_items(
     if len(currencies) > 1:
         raise RatingError(f"items in more than one currency: {sorted(currencies)}")
     active = [
-        _Active(item, price, overlap_days(period, item.active_from, item.active_to))
+        _Active(
+            item,
+            price,
+            overlap_days(
+                period,
+                item.active_from if floor is None else max(item.active_from, floor),
+                item.active_to,
+            ),
+        )
         for item, price in zip(items, prices, strict=True)
     ]
     months = (period.end_day.year - period.first_day.year) * 12 + (
@@ -228,12 +263,16 @@ def _included(active: list[_Active], period_days: int) -> dict[str, int]:
 
 
 def included_units(
-    catalog: Catalog, period: Period, items: Sequence[PinnedItem]
+    catalog: Catalog,
+    period: Period,
+    items: Sequence[PinnedItem],
+    floor: date | None = None,
 ) -> dict[str, int]:
     """The allowance of each metric the subscription's items include in `period`, in
-    units (the same arithmetic `rate` uses for the overage). Pure. A metric no active
-    item includes is absent. Raises `RatingError` for what cannot be rated."""
-    _, active = _active_items(catalog, period, items)
+    units (the same arithmetic `rate` uses for the overage). `floor` is a trial's end
+    day: the items count from it on, as in `rate`. Pure. A metric no active item
+    includes is absent. Raises `RatingError` for what cannot be rated."""
+    _, active = _active_items(catalog, period, items, floor)
     return _included(active, period.days)
 
 
@@ -279,6 +318,62 @@ def _overage_lines(
     return lines, tuple(limits)
 
 
+def _trial_lines(
+    catalog: Catalog,
+    period: Period,
+    items: Sequence[PinnedItem],
+    trial: Trial,
+    currency: str,
+) -> list[Line]:
+    """The `trial_overage` lines: per metric, the trial's units past the free threshold
+    the items give it, at the block price of the allowance that gives it. A metric with
+    no threshold has none."""
+    if not period.first_day < trial.end_day <= period.end_day:
+        raise RatingError("the trial does not fit in the period it is rated in")
+    _check_usage(catalog, trial.usage)
+    holders: dict[str, list[tuple[Price, int, int, int]]] = defaultdict(list)
+    for item in items:
+        if item.active_from >= trial.end_day or (
+            item.active_to is not None and item.active_to <= period.first_day
+        ):
+            continue  # not part of the subscription during the trial
+        price = catalog.price(item.price_id)
+        for allowance in price.allowances:
+            if allowance.trial_included is None:
+                continue
+            assert allowance.overage is not None  # the catalog refuses one without
+            holders[allowance.metric].append(
+                (
+                    price,
+                    allowance.trial_included * item.quantity,
+                    allowance.overage.block,
+                    allowance.overage.price_minor,
+                )
+            )
+    lines: list[Line] = []
+    for metric in sorted(trial.usage):
+        if metric not in holders:
+            continue
+        included = sum(h[1] for h in holders[metric])
+        extra = trial.usage[metric] - included
+        if extra <= 0:
+            continue
+        price, _, block, price_minor = max(
+            holders[metric], key=lambda h: (h[0].kind == "plan", h[0].id)
+        )
+        blocks = -(-extra // block)
+        lines.append(
+            Line(
+                LineKind.TRIAL_OVERAGE,
+                price.id,
+                metric,
+                blocks,
+                Money(price_minor, currency).times(blocks),
+            )
+        )
+    return lines
+
+
 def _fingerprint(draft: StatementDraft) -> str:
     canonical = {
         "lines": [
@@ -311,9 +406,15 @@ def rate(
     items: Sequence[PinnedItem],
     usage: Mapping[str, int],
     adjustments: Sequence[Adjustment] = (),
+    trial: Trial | None = None,
 ) -> StatementDraft:
-    """The statement draft for `period`. Pure: the same inputs give the same draft."""
-    currency, active = _active_items(catalog, period, items)
+    """The statement draft for `period`. Pure: the same inputs give the same draft.
+
+    With a `trial` (T455) the items start at its end, `usage` is what was recorded from
+    its end on, and the trial's own units can only add `trial_overage` lines."""
+    currency, active = _active_items(
+        catalog, period, items, None if trial is None else trial.end_day
+    )
     _check_usage(catalog, usage)
 
     lines: list[Line] = []
@@ -335,6 +436,8 @@ def rate(
             )
     overage, limits = _overage_lines(active, usage, currency, period.days)
     lines += overage
+    if trial is not None:
+        lines += _trial_lines(catalog, period, items, trial, currency)
 
     charged = sum((line.amount.minor for line in lines), 0)
     percents = [a for a in adjustments if a.kind == "percent"]

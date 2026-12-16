@@ -108,9 +108,22 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.billing_subscriptions": {"SELECT", "INSERT", "UPDATE"},
     "public.billing_subscription_items": {"SELECT", "INSERT", "UPDATE"},
     # T453 (the same go; ADR-038): the usage ledger. The job appends a row for its own
-    # business, five named columns; it reads none (the writer counts rows) and changes
-    # none.
-    "public.usage_events": {"INSERT"},
+    # business, five named columns; it changes none. T455 (ADR-040) adds the read: the
+    # close sums a period's ledger.
+    "public.usage_events": {"SELECT", "INSERT"},
+    # T455 (the owner's go of 2026-12-16; ADR-040): the period close reads and appends
+    # the operator's adjustments, the statements and their lines, never changes one.
+    "public.billing_adjustments": {"SELECT", "INSERT"},
+    "public.billing_statements": {"SELECT", "INSERT"},
+    "public.billing_statement_lines": {"SELECT", "INSERT"},
+}
+# What T455's migration added, by table: a database without it holds JOB_HOLDS minus
+# these.
+T455_ADDS: dict[str, set[str]] = {
+    "public.usage_events": {"SELECT"},
+    "public.billing_adjustments": {"SELECT", "INSERT"},
+    "public.billing_statements": {"SELECT", "INSERT"},
+    "public.billing_statement_lines": {"SELECT", "INSERT"},
 }
 # What T315's migration added, by table: a database without it (`real`, until the merge
 # window) holds JOB_HOLDS minus these.
@@ -159,6 +172,10 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.billing_subscription_items": {"INSERT", "UPDATE"},
     # T453: `test_the_job_roles_usage_writes_stay_inside_its_business`.
     "public.usage_events": {"INSERT"},
+    # T455: `test_the_job_roles_statement_writes_stay_inside_its_business`.
+    "public.billing_adjustments": {"INSERT"},
+    "public.billing_statements": {"INSERT"},
+    "public.billing_statement_lines": {"INSERT"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -446,6 +463,14 @@ def simulation_applied(target: Target) -> bool:
     ]
 
 
+def statements_applied(target: Target) -> bool:
+    """T455's tables and grants are on this database (not yet on `real` before the merge
+    window)."""
+    return target.sql(
+        "select to_regclass('public.billing_statements') is not null"
+    ) == ["t"]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -459,6 +484,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
         expected = expected - T315_ADDS.get(entry.table, set())
     if not simulation_applied(target):
         expected = expected - T306_ADDS.get(entry.table, set())
+    if not statements_applied(target):
+        expected = expected - T455_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -1553,6 +1580,14 @@ def test_the_job_roles_billing_writes_stay_inside_its_business(
         assert job(
             "update public.billing_subscriptions set business_id = %(b)s", b=b
         ) == ([], "42501")
+        # T455: `next_close_at` is the one column the close adds to the three it moves.
+        close_at = (
+            "update public.billing_subscriptions "
+            "set next_close_at = '2027-02-01 00:00+00' "
+            "where business_id = %(business)s returning id"
+        )
+        assert job(close_at, business=a) == ([(a,)], None)
+        assert job(close_at, business=b) == ([], None)
         for column, value in (
             ("cycle", "'yearly'"),
             ("anchor_date", "'2028-01-01'"),
@@ -1686,7 +1721,8 @@ def test_the_job_roles_usage_writes_stay_inside_its_business(
 ) -> None:
     """The job for A appends A's usage rows through five named columns and nothing
     more: B's row is refused by `with check`, `recorded_at` is the database's clock, a
-    repeated source is the key's, the job reads none and updates or deletes none."""
+    repeated source is the key's, the job reads its own business's rows (T455) and
+    updates or deletes none."""
     if target.sql(f"select to_regclass('{USAGE_TABLE}') is not null") != ["t"]:
         pytest.skip(f"T453's table is not on the {target.name} ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
@@ -1706,8 +1742,9 @@ def test_the_job_roles_usage_writes_stay_inside_its_business(
         assert job(USAGE_ROW, business=a, source="x:1") == ([], None)
         # A's own business only: B's row is refused by `with check`.
         assert job(USAGE_ROW, business=b, source="x:1") == ([], "42501")
-        # The ledger is read by members (and, later, a close job's own grant): not here.
-        assert job(f"select business_id from {USAGE_TABLE}")[1] == "42501"
+        # T455: the close reads the ledger, its own business's rows only (A's seed; each
+        # probe is rolled back, so the row written above is gone).
+        assert job(f"select business_id from {USAGE_TABLE}") == ([(a,)], None)
         # Nothing changes and nothing is removed, whatever the column.
         for sql in (
             f"update {USAGE_TABLE} set quantity = 5",
@@ -1745,3 +1782,140 @@ def test_the_job_roles_usage_writes_stay_inside_its_business(
             ) == ([], "23514"), (metric, quantity)
     # Every probe was rolled back: nothing of A's or B's changed.
     assert target.sql(f"select md5(t::text) from {USAGE_TABLE} t order by 1") == before
+
+
+# --- T455: the job role, adjustments, statements and their lines (the go of 2026-12-16)
+# ---
+
+STATEMENT_TABLES = (
+    "public.billing_adjustments",
+    "public.billing_statements",
+    "public.billing_statement_lines",
+)
+SEED_STATEMENT = (
+    "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+    "currency, reason, source) values "
+    "('{b}', 'credit', 500, 'ILS', 'seed', 'operator'); "
+    "insert into public.billing_statements (id, business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values ('{b}', '{b}', "
+    "'{b}', 0, '2027-01-01', '2027-02-01', 31, '2026-12-31 22:00+00', "
+    "'2027-01-31 22:00+00', 1, 'ILS', 10000, 1800, 11800, 1800, 0, '{{}}', "
+    "repeat('a', 64)); "
+    "insert into public.billing_statement_lines (business_id, statement_id, position, "
+    "kind, price_id, quantity, amount_minor, currency) values "
+    "('{b}', '{b}', 1, 'base', "
+    "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS')"
+)
+NEW_ADJUSTMENT = (
+    "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+    "currency, reason, source) values (%(business)s, 'credit', 100, 'ILS', 'x', "
+    "'operator')"
+)
+NEW_STATEMENT = (
+    "insert into public.billing_statements (business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values "
+    "(%(business)s, %(business)s, 1, '2027-02-01', '2027-03-01', 28, "
+    "'2027-01-31 22:00+00', '2027-02-28 22:00+00', 1, 'ILS', 0, 0, 0, 1800, 0, '{}', "
+    "repeat('b', 64))"
+)
+NEW_LINE = (
+    "insert into public.billing_statement_lines (business_id, statement_id, position, "
+    "kind, price_id, quantity, amount_minor, currency) values (%(business)s, "
+    "%(business)s, 2, 'base', 'plan.placeholder.monthly.ils.v1', 1, 100, 'ILS')"
+)
+
+
+def test_the_job_roles_statement_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A reads A's adjustments, statements and lines and appends A's,
+    through named columns, and nothing more: B's rows are not seen, a row naming B is
+    refused by `with check`, nothing is updated or deleted, an id or a timestamp is not
+    the job's to name, and the shapes the tables hold are their checks'."""
+    if target.sql("select to_regclass('public.billing_statements') is not null") != [
+        "t"
+    ]:
+        pytest.skip(f"T455's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(SEED_BILLING.format(b=business))
+        target.sql(SEED_STATEMENT.format(b=business))
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in STATEMENT_TABLES
+    ]
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table in STATEMENT_TABLES:
+            assert job(f"select business_id from {table}") == ([(a,)], None), table
+            assert job(f"update {table} set business_id = business_id")[1] == "42501"
+            assert job(f"delete from {table}")[1] == "42501", table
+            assert job(f"truncate {table}")[1] == "42501", table
+        # The granted branch: A's own rows are appended; B's business is refused by
+        # `with check`, and an insert is not a read of B's rows.
+        assert job(NEW_ADJUSTMENT, business=a) == ([], None)
+        assert job(NEW_ADJUSTMENT, business=b) == ([], "42501")
+        assert job(NEW_STATEMENT, business=a) == ([], None)
+        assert job(NEW_STATEMENT, business=b) == ([], "42501")
+        assert job(NEW_LINE, business=a) == ([], None)
+        assert job(NEW_LINE, business=b) == ([], "42501")
+        # The key of a period: the seeded one again is refused (a second run of a
+        # close).
+        assert (
+            job(
+                NEW_STATEMENT.replace("1, '2027-02-01'", "0, '2027-02-01'"), business=a
+            )[1]
+            == "23505"
+        )
+        # An id and a timestamp are not the job's to name.
+        for insert in (NEW_ADJUSTMENT, NEW_STATEMENT):
+            for extra, value in (("id", "gen_random_uuid()"), ("created_at", "now()")):
+                named = insert.replace(") values", f", {extra}) values", 1)
+                named = named[: named.rindex(")")] + f", {value})"
+                assert job(named, business=a) == ([], "42501"), (extra, insert[:50])
+        # The checks of the tables, whoever writes: a percent with an amount, a credit
+        # with no currency, a reason with a control character, a total that is not the
+        # sum, a line of the wrong shape.
+        assert job(
+            "insert into public.billing_adjustments (business_id, kind, "
+            "amount_minor, basis_points, reason, source) values (%(business)s, "
+            "'percent', 5, 100, 'x', 'operator')",
+            business=a,
+        ) == ([], "23514")
+        assert job(
+            "insert into public.billing_adjustments (business_id, kind, "
+            "amount_minor, reason, source) values (%(business)s, 'credit', 5, 'x', "
+            "'operator')",
+            business=a,
+        ) == ([], "23514")
+        assert job(NEW_ADJUSTMENT.replace("'x'", "E'a\\nb'"), business=a) == (
+            [],
+            "23514",
+        )
+        assert (
+            job(NEW_STATEMENT.replace("0, 0, 0, 1800", "0, 5, 0, 1800"), business=a)[1]
+            == "23514"
+        )
+        assert job(NEW_LINE.replace("'base'", "'adjustment'"), business=a) == (
+            [],
+            "23514",
+        )
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id in ('{a}', '{b}') "
+            "order by 1"
+        )
+        for table in STATEMENT_TABLES
+    ] == before

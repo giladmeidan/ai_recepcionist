@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close
 
 help: ## Show this list
 	@echo "Targets:"
@@ -300,6 +300,18 @@ demo: ## Make the demo salon (or leave yours alone), print the sign-in and the p
 # local, and can be repeated.
 billing-catalog: ## Print the billing catalog and the next periods (B1; no stack). ARGS=--write-lock adds new price ids to the lock
 	$(UV_RUN) python scripts/billing_catalog.py $(ARGS)
+
+# T455 (ADR-040): an operator's credit or percent on the demo salon's next statement, and the period close shown on
+# the demo salon (moves its billing one cycle back in the local database, then closes and prints the statement).
+# Local only, like demo-salon. Needs make up, make setup and make demo-salon. Guide: docs/runbooks/billing.md
+# example  make billing-adjust ARGS='--credit-minor 5000 --reason "goodwill"'   make billing-close ARGS=--no-age
+billing-adjust: ## Give the demo salon a credit or percent off its next statement (ARGS='--credit-minor 5000 --reason ...'; needs make up)
+	@test -d .venv && test -d node_modules || { echo "billing-adjust: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_adjust.py $(ARGS)
+
+billing-close: ## Close the demo salon's billing period now and print the statement (moves its billing back one cycle; ARGS=--no-age to not)
+	@test -d .venv && test -d node_modules || { echo "billing-close: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_close.py $(ARGS)
 
 demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
 	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py salon

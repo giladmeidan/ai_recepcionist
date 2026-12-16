@@ -22,6 +22,7 @@ from aibos_api.core.db import SessionFactory, create_session_factory
 from aibos_api.modules.billing.catalog import load_catalog
 from aibos_api.modules.billing.periods import Cycle, period_at, period_number
 from aibos_api.modules.billing.rating import PinnedItem, included_units
+from aibos_api.modules.billing.statements import close_period
 from aibos_api.modules.billing.subscriptions import start_trial
 from aibos_api.modules.billing.usage import (
     BOOKING_CONFIRMED,
@@ -35,6 +36,7 @@ from aibos_api.modules.billing.usage import (
     record_usage,
     usage_totals,
 )
+from aibos_api.modules.channels import sent_part_ids
 from aibos_api.modules.channels.port import MessagingCode
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
@@ -52,6 +54,8 @@ from aibos_api.modules.receptionist.conversations import (
     start_simulation_chat,
 )
 from aibos_api.modules.receptionist.turn import finish_turn
+from aibos_api.modules.tools import confirmed_booking_keys
+from aibos_workers.billing import period_sources
 
 from tests.integration.test_businesses import AuthUsers, Seed, bearer, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
@@ -209,7 +213,8 @@ async def test_a_message_that_failed_or_may_have_arrived_is_not_counted(
 # --- the owner's tools record nothing ------------------------------------------------
 
 
-async def test_the_playground_records_nothing_not_even_a_booking(chat: Chat) -> None:
+async def book_in_playground(chat: Chat) -> None:
+    """The owner's own booking in the playground: it books; the ledger records none."""
     sessions: SessionFactory = create_session_factory(chat.engine)
 
     def as_member() -> Any:
@@ -242,6 +247,10 @@ async def test_the_playground_records_nothing_not_even_a_booking(chat: Chat) -> 
         said("נקבע", outcome="booked"),
     ]
     await says("כן, קבעי")
+
+
+async def test_the_playground_records_nothing_not_even_a_booking(chat: Chat) -> None:
+    await book_in_playground(chat)
     assert chat.number("select count(*) from public.bookings") == 1  # it did book
     assert chat.number("select count(*) from public.conversation_events") >= 4
     assert rows(chat) == 0
@@ -562,12 +571,15 @@ class Screen:
         self.url = f"/v1/businesses/{chat.business}/billing"
         self.headers = bearer(user)
 
-    async def usage(self) -> dict[str, dict[str, Any]]:
+    async def subscription(self) -> dict[str, Any]:
         sent = await self.client.get(self.url, headers=self.headers)
         assert sent.status_code == 200, sent.text
-        subscription = sent.json()["subscription"]
+        subscription: dict[str, Any] | None = sent.json()["subscription"]
         assert subscription is not None
-        return {line["metric"]: line for line in subscription["usage"]}
+        return subscription
+
+    async def usage(self) -> dict[str, dict[str, Any]]:
+        return {line["metric"]: line for line in (await self.subscription())["usage"]}
 
 
 @pytest.fixture
@@ -581,12 +593,21 @@ async def screen(
         await made.client.aclose()
 
 
-async def start_in_this_period(chat: Chat, plan: list[str]) -> date:
-    """A trial that began three days ago; its anchor."""
+async def start_in_this_period(
+    chat: Chat, plan: list[str], *, days_ago: int = 3, trial_over: bool = True
+) -> date:
+    """A subscription whose period began `days_ago` days ago; its anchor. By default
+    it is `active` with no trial, so the whole period is billed; `trial_over=False`
+    keeps the 14-day trial `start_trial` gives."""
     (today,) = chat.table("select (now() at time zone 'Asia/Jerusalem')::date")
-    anchor = date.fromisoformat(today) - timedelta(days=3)
+    anchor = date.fromisoformat(today) - timedelta(days=days_ago)
     async with chat.scope(chat.business) as session:
         await start_trial(session, chat.business, plan, anchor)
+    if trial_over:
+        chat.target.sql(
+            "update public.billing_subscriptions set status = 'active', "
+            f"trial_ends_at = null where business_id = '{chat.business}'"
+        )
     return anchor
 
 
@@ -699,3 +720,170 @@ async def test_a_period_across_the_clocks_change_and_another_business_are_ignore
         theirs = await usage_totals(session, other, period.start, period.end)
     assert mine == {RECEPTIONIST_TURN: 7}
     assert theirs == {RECEPTIONIST_TURN: 1000}
+
+
+async def test_the_usage_card_is_what_the_bill_counts_trial_units_apart(
+    chat: Chat, screen: Screen
+) -> None:
+    """T455 review R2: the card and the preview read one function. The trial ended mid
+    period: its units are the trial's, the paid window is what rates, and the allowance
+    is the plan's over the billed days only, with an add-on that began later still
+    prorated. The card says what the owner's preview rates."""
+    anchor = await start_in_this_period(
+        chat, [PLAN, ADDON], days_ago=20, trial_over=False
+    )
+    trial_end = anchor + timedelta(days=14)
+    mid = anchor + timedelta(days=17)
+    chat.target.sql(
+        "update public.billing_subscription_items set active_from = "
+        f"'{mid.isoformat()}' where business_id = '{chat.business}' "
+        f"and price_id = '{ADDON}'"
+    )
+    zone = ZoneInfo("Asia/Jerusalem")
+
+    def at(day: date, hour: int = 12) -> datetime:
+        return datetime(day.year, day.month, day.day, hour, tzinfo=zone)
+
+    for source, when, quantity in (
+        ("in-trial", at(anchor + timedelta(days=2)), 100),
+        ("after-trial", at(trial_end + timedelta(days=1)), 40),
+    ):
+        chat.target.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id, recorded_at) values "
+            f"('{chat.business}', '{RECEPTIONIST_TURN}', {quantity}, "
+            f"'conversation_turn', '{source}', '{when.isoformat()}')"
+        )
+    subscription = await screen.subscription()
+    card = {line["metric"]: line for line in subscription["usage"]}
+    assert card[RECEPTIONIST_TURN]["used"] == 40  # the paid window, not 140
+    assert subscription["trial_end_day"] == trial_end.isoformat()
+    trial = {line["metric"]: line["used"] for line in subscription["trial_usage"]}
+    assert trial[RECEPTIONIST_TURN] == 100
+    period = subscription["period"]
+    shaped = period_number(anchor, Cycle.MONTHLY, 0, zone)
+    assert (period["first_day"], period["end_day"]) == (
+        shaped.first_day.isoformat(),
+        shaped.end_day.isoformat(),
+    )
+    expected = included_units(
+        load_catalog(),
+        shaped,
+        [PinnedItem(PLAN, 1, anchor, None), PinnedItem(ADDON, 1, mid, None)],
+        trial_end,
+    )
+    assert {k: v["included"] for k, v in card.items()} == {k: expected[k] for k in card}
+    full = included_units(
+        load_catalog(),
+        shaped,
+        [PinnedItem(PLAN, 1, anchor, None), PinnedItem(ADDON, 1, mid, None)],
+    )
+    assert expected[RECEPTIONIST_TURN] < full[RECEPTIONIST_TURN]  # prorated, not whole
+    # The owner's preview says the same, line for line.
+    sent = await screen.client.get(f"{screen.url}/preview", headers=screen.headers)
+    assert sent.status_code == 200, sent.text
+    preview = sent.json()["preview"]
+    assert {line["metric"]: line for line in preview["usage"]} == card
+    assert {line["metric"]: line for line in preview["trial_usage"]} == {
+        line["metric"]: line for line in subscription["trial_usage"]
+    }
+
+
+# --- the close's reconciliation, with the real readers -------------------------------
+
+
+async def test_the_real_readers_agree_with_the_ledger_and_the_close_counts_a_lost_row(
+    chat: Chat,
+) -> None:
+    """T455 review QA 4: `confirmed_booking_keys` and `sent_part_ids` read the rows the
+    real writers made, in the ledger's own key format; a booking of the owner's tools, a
+    failed or unknown part and a row at the period's end are not in them; and a ledger
+    row that was lost is counted, with `reconciled` true (a fault in a reader would make
+    it false, which this test sees)."""
+    await book_on_whatsapp(chat)
+    for code in (MessagingCode.UNKNOWN, MessagingCode.REFUSED):
+        chat.inbound("שלום, כמה עולה תספורת?")
+        chat.model.queue.append(said("תספורת עולה 120."))
+        chat.port.fail_next(code)
+        await chat.run()
+    anchor = await start_in_this_period(chat, [PLAN, ADDON], days_ago=40)
+    zone = ZoneInfo("Asia/Jerusalem")
+    period = period_number(anchor, Cycle.MONTHLY, 0, zone)
+    inside = (period.start + timedelta(days=2)).isoformat()
+    chat.target.sql(
+        f"update public.bookings set created_at = '{inside}' "
+        f"where business_id = '{chat.business}'; "
+        f"update public.channel_messages set created_at = '{inside}' "
+        f"where business_id = '{chat.business}'"
+    )
+    statuses = chat.table(
+        "select delivery_status from public.channel_messages where direction = "
+        f"'outbound' and business_id = '{chat.business}'"
+    )
+    assert {"unknown", "failed", "sent"} <= set(statuses)
+    ledger_bookings = chat.table(
+        "select source_id from public.usage_events where business_id = "
+        f"'{chat.business}' and metric = '{BOOKING_CONFIRMED}' order by 1"
+    )
+    ledger_parts = chat.table(
+        "select source_id from public.usage_events where business_id = "
+        f"'{chat.business}' and metric = '{WHATSAPP_OUTBOUND_PART}' order by 1"
+    )
+    assert len(ledger_bookings) == 1 and len(ledger_parts) >= 2
+
+    async def read(start: datetime, end: datetime) -> tuple[list[str], list[str]]:
+        async with chat.scope(chat.business) as session:
+            return (
+                await confirmed_booking_keys(session, chat.business, start, end),
+                await sent_part_ids(session, chat.business, start, end),
+            )
+
+    assert await read(period.start, period.end) == (
+        ledger_bookings,
+        sorted(ledger_parts),
+    )  # the ledger's keys and ids: sent parts only, no unknown, no failed
+    # the period's own edges: its first instant is in it, its end is the next one's
+    chat.target.sql(
+        f"update public.bookings set created_at = '{period.end.isoformat()}'; "
+        f"update public.channel_messages set created_at = '{period.end.isoformat()}'"
+    )
+    assert await read(period.start, period.end) == ([], [])
+    assert await read(period.end, period.end + timedelta(days=31)) == (
+        ledger_bookings,
+        sorted(ledger_parts),
+    )
+    chat.target.sql(
+        f"update public.bookings set created_at = '{period.start.isoformat()}'; "
+        f"update public.channel_messages set created_at = '{period.start.isoformat()}'"
+    )
+    assert (await read(period.start, period.end))[0] == ledger_bookings
+    # the owner's own tools are not the ledger's: a playground booking, inside the
+    # period, is not read
+    chat.target.sql(
+        f"update public.bookings set created_at = '{inside}' "
+        f"where business_id = '{chat.business}'"
+    )
+    await book_in_playground(chat)
+    assert chat.number("select count(*) from public.bookings") == 2
+    chat.target.sql(
+        f"update public.bookings set created_at = '{inside}' "
+        f"where business_id = '{chat.business}'"
+    )
+    assert (await read(period.start, period.end))[0] == ledger_bookings
+    # The close with the worker's own reader: nothing missing, reconciled; then one
+    # booking row and one part row of the ledger lost.
+    chat.target.sql(
+        "delete from public.usage_events where business_id = "
+        f"'{chat.business}' and ((metric = '{BOOKING_CONFIRMED}') or source_id = "
+        f"'{ledger_parts[0]}')"
+    )
+    async with chat.scope(chat.business) as session:
+        result = await close_period(
+            session,
+            chat.business,
+            period.end + timedelta(hours=1),
+            sources=period_sources,
+        )
+
+    assert result.outcome == "closed" and result.reconciled
+    assert (result.missing_bookings, result.missing_parts) == (1, 1)

@@ -57,6 +57,7 @@ from aibos_api.modules.tools.service import (
     describe_tools,
     execute,
 )
+from aibos_api.modules.tools.usage_reads import confirmed_booking_keys
 from aibos_api.modules.tools.validation import (
     is_unsafe_character,
     normalize_phone,
@@ -97,6 +98,7 @@ __all__ = [
     "business_zone",
     "chat_permissions",
     "chat_tools",
+    "confirmed_booking_keys",
     "describe_booking_tools",
     "describe_tools",
     "execute",

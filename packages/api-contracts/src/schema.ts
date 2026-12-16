@@ -110,6 +110,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/billing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Preview
+         * @description What the current period would cost now, or null with no subscription. Owner,
+         *     administrator. A subscription that cannot be rated (a price the catalog lost) is
+         *     409 `billing_not_rateable`, never a 500.
+         */
+        get: operations["get_billing_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Statements
+         * @description The closed statements, newest first, at most 24, with their lines. Owner,
+         *     administrator.
+         */
+        get: operations["get_billing_statements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain": {
         parameters: {
             query?: never;
@@ -2013,7 +2056,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2456,6 +2499,30 @@ export interface components {
             price_id: string;
             /** Quantity */
             quantity: number;
+        };
+        /**
+         * LineView
+         * @description One line of a statement: a charge (a price, and for an overage its metric) or an
+         *     adjustment (negative, with its reason). `amount_minor` is before VAT.
+         */
+        LineView: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "base" | "proration" | "overage" | "trial_overage" | "adjustment";
+            /** Metric */
+            metric: string | null;
+            /** Price Id */
+            price_id: string | null;
+            /** Quantity */
+            quantity: number;
+            /** Reason */
+            reason: string | null;
         };
         /**
          * LinkTo
@@ -2982,6 +3049,57 @@ export interface components {
             replaces: string[];
             /** Suggestion Id */
             suggestion_id?: string | null;
+        };
+        /**
+         * PreviewResponse
+         * @description `preview` is null until a subscription is started.
+         */
+        PreviewResponse: {
+            preview: components["schemas"]["PreviewView"] | null;
+        };
+        /**
+         * PreviewView
+         * @description What the current period would cost with the usage so far. Not a bill: nothing is
+         *     charged and nothing is stored. `usage` is the billed days' usage against what the
+         *     items include over them; `trial_usage` is the trial's own (empty outside
+         *     period 0).
+         */
+        PreviewView: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Carry Forward Minor */
+            carry_forward_minor: number;
+            /** Currency */
+            currency: string;
+            /** Gross Minor */
+            gross_minor: number;
+            /** Limits Exceeded */
+            limits_exceeded: string[];
+            /** Lines */
+            lines: components["schemas"]["LineView"][];
+            /** Net Minor */
+            net_minor: number;
+            period: components["schemas"]["PeriodView"];
+            /** Placeholder Prices */
+            placeholder_prices: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
+            /** Trial End Day */
+            trial_end_day: string | null;
+            /** Trial Usage */
+            trial_usage: components["schemas"]["TrialUseLine"][];
+            /** Usage */
+            usage: components["schemas"]["UsageLine"][];
+            /** Vat Basis Points */
+            vat_basis_points: number;
+            /** Vat Minor */
+            vat_minor: number;
         };
         /**
          * PriceKind
@@ -3577,6 +3695,50 @@ export interface components {
              */
             mode: "text" | "whatsapp";
         };
+        /**
+         * StatementView
+         * @description One closed period: immutable, written once by the close.
+         */
+        StatementView: {
+            /** Carry Forward Minor */
+            carry_forward_minor: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Gross Minor */
+            gross_minor: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Limits Exceeded */
+            limits_exceeded: string[];
+            /** Lines */
+            lines: components["schemas"]["LineView"][];
+            /** Net Minor */
+            net_minor: number;
+            period: components["schemas"]["PeriodView"];
+            /** Period Number */
+            period_number: number;
+            /** Trial End Day */
+            trial_end_day: string | null;
+            /** Vat Basis Points */
+            vat_basis_points: number;
+            /** Vat Minor */
+            vat_minor: number;
+        };
+        /** StatementsView */
+        StatementsView: {
+            /** Placeholder Prices */
+            placeholder_prices: boolean;
+            /** Statements */
+            statements: components["schemas"]["StatementView"][];
+        };
         /** StoredReply */
         StoredReply: {
             /**
@@ -3626,8 +3788,12 @@ export interface components {
              * @enum {string}
              */
             status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
+            /** Trial End Day */
+            trial_end_day: string | null;
             /** Trial Ends At */
             trial_ends_at: string | null;
+            /** Trial Usage */
+            trial_usage: components["schemas"]["TrialUseLine"][];
             /** Usage */
             usage: components["schemas"]["UsageLine"][];
         };
@@ -3646,6 +3812,19 @@ export interface components {
          * @enum {string}
          */
         Tier: "critical" | "useful";
+        /**
+         * TrialUseLine
+         * @description Units a metric recorded during the trial (not billed unless the catalog gives the
+         *     trial a threshold).
+         */
+        TrialUseLine: {
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Used */
+            used: number;
+        };
         /**
          * TurnView
          * @description One turn as a page or a test reads it. `actions` are the stored `action` events
@@ -4527,6 +4706,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewResponse"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `billing_not_rateable`: the subscription cannot be priced. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_statements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementsView"];
                 };
             };
             /** @description No valid access token. */
