@@ -1,0 +1,125 @@
+import { expect, test, type Page } from "@playwright/test";
+import { addMember, emailOf, startTrial } from "./support/admin-sql";
+import { signUp } from "./support/auth";
+import { newBusiness } from "./support/details";
+import { msg, type Locale } from "./support/messages";
+import { webUrl } from "./support/ports";
+import { shot } from "./support/shots";
+
+// T452, "חיוב" in a real browser: the subscription (a trial on the placeholder plan, written as `make demo` writes
+// it) and the buyer's details for a tax invoice. The owner opens it from the sidebar in Hebrew (RTL), a tax number
+// that is not 8 or 9 digits is refused at its field with everything typed kept, a valid one is saved and survives a
+// reload, the English page says the same, and an operator reads the plan and sees a line instead of a form.
+// Pictures go to `E2E_SHOTS` (`E2E_SHOTS=tasks/evidence/T452 make e2e E2E_ARGS='-g חיוב'`).
+
+test.setTimeout(180_000);
+
+const b = (key: string, locale: Locale = "he") => msg(locale, `Billing.${key}`);
+const page_ = (id: string, locale: Locale = "he") =>
+  `${locale === "en" ? "/en" : ""}/businesses/${id}/billing`;
+const field = (page: Page, name: string, locale: Locale = "he") =>
+  page.getByLabel(b(`account.fields.${name}`, locale), { exact: true });
+
+async function noSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, "the page does not scroll sideways").toBe(0);
+}
+
+test("חיוב: the trial, a refused tax number, a saved one that survives a reload, and English", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "billing");
+  await page.goto(`/businesses/${id}`);
+
+  // A business with no subscription says so, and the details form is there.
+  const entry = page
+    .getByRole("navigation")
+    .getByRole("link", { name: msg("he", "Sidebar.billing"), exact: true });
+  await entry.click();
+  await page.waitForURL(`${webUrl}${page_(id)}`);
+  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(b("title"));
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator('[data-subscription="none"]')).toContainText(b("subscription.none"));
+
+  // The trial, as `make demo` leaves it: its state, its period, its last day, the invented prices said so.
+  startTrial(id);
+  await page.reload();
+  const subscription = page.locator('[data-subscription="trialing"]');
+  await expect(subscription).toContainText(b("subscription.status.trialing"));
+  await expect(subscription.locator("[data-period]")).not.toBeEmpty();
+  await expect(subscription.locator("[data-trial-last-day]")).not.toBeEmpty();
+  await expect(subscription).toContainText(b("subscription.kinds.plan"));
+  await expect(page.locator("[data-placeholder-prices]")).toContainText(b("placeholder.title"));
+  await shot(page, "billing-trial-he-1280");
+
+  // A tax number of the wrong length: refused at its field, and everything that was typed is still there.
+  await field(page, "legal_name").fill("דנה בע״מ");
+  await field(page, "tax_number").fill("12345");
+  await field(page, "address").fill("הרצל 1, תל אביב");
+  await field(page, "billing_email").fill("billing@example.com");
+  await page.getByRole("button", { name: b("account.save"), exact: true }).click();
+  await expect(page.getByText(b("account.problems.tax_number"))).toBeVisible();
+  await expect(field(page, "tax_number")).toHaveAttribute("aria-invalid", "true");
+  await expect(field(page, "legal_name")).toHaveValue("דנה בע״מ");
+  await expect(field(page, "tax_number")).toHaveValue("12345");
+  await expect(field(page, "address")).toHaveValue("הרצל 1, תל אביב");
+  await expect(field(page, "billing_email")).toHaveValue("billing@example.com");
+  await expect(page.getByText(b("account.saved"), { exact: true })).toHaveCount(0);
+
+  // A valid one, typed with dashes: saved, shown as stored, and still there after a reload.
+  await field(page, "tax_number").fill("123-456-789");
+  await page.getByRole("button", { name: b("account.save"), exact: true }).click();
+  await expect(page.getByText(b("account.saved"), { exact: true })).toBeVisible();
+  await expect(field(page, "tax_number")).toHaveValue("123456789");
+  // Editing a field again takes the notice away.
+  await field(page, "address").fill("הרצל 2, תל אביב");
+  await expect(page.getByText(b("account.saved"), { exact: true })).toHaveCount(0);
+  await field(page, "address").fill("הרצל 1, תל אביב");
+  await page.getByRole("button", { name: b("account.save"), exact: true }).click();
+  await expect(page.getByText(b("account.saved"), { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(field(page, "legal_name")).toHaveValue("דנה בע״מ");
+  await expect(field(page, "tax_number")).toHaveValue("123456789");
+  await expect(field(page, "address")).toHaveValue("הרצל 1, תל אביב");
+  await expect(field(page, "billing_email")).toHaveValue("billing@example.com");
+  await noSidewaysScroll(page);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  await shot(page, "billing-saved-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // English: LTR, the same plan, the same stored details.
+  await page.goto(page_(id, "en"));
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(b("title", "en"));
+  await expect(page.locator('[data-subscription="trialing"]')).toContainText(
+    b("subscription.status.trialing", "en"),
+  );
+  await expect(field(page, "tax_number", "en")).toHaveValue("123456789");
+  await expect(page.getByText(b("account.taxNumberHint", "en"))).toBeVisible();
+  await shot(page, "billing-en-1280");
+});
+
+test("חיוב: an operator reads the plan and has no form", async ({ page, browser }) => {
+  const id = await newBusiness(page, "billingowner");
+  startTrial(id);
+
+  const other = await browser.newContext({ baseURL: webUrl });
+  const operator = await other.newPage();
+  await operator.goto("/sign-up");
+  await signUp(operator, emailOf("billingop"));
+  await expect(operator).toHaveURL(`${webUrl}/businesses`);
+  addMember(id, emailOf("billingop"), "operator");
+
+  await operator.goto(page_(id));
+  await expect(operator.locator('[data-subscription="trialing"]')).toContainText(
+    b("subscription.status.trialing"),
+  );
+  await expect(operator.locator("[data-account-hidden]")).toHaveText(b("account.ownersOnly"));
+  await expect(operator.locator("main form")).toHaveCount(0);
+  await expect(operator.locator("main").getByRole("button")).toHaveCount(0);
+  await other.close();
+});

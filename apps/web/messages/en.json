@@ -2309,7 +2309,6 @@
         "monthly": "Monthly",
         "yearly": "Yearly"
       },
-      "trialEnds": "Trial ends",
       "period": "Current period",
       "periodRange": "{from} to {to}",
       "items": "What is included",
@@ -2317,7 +2316,16 @@
         "plan": "Plan",
         "addon": "Add-on"
       },
-      "beforeVat": "Prices are before VAT."
+      "beforeVat": "Prices are before VAT.",
+      "trialIncludes": "Trial includes up to",
+      "next": {
+        "none": "Nothing to do right now.",
+        "trialing": "Nothing to do right now.",
+        "active": "Nothing to do right now.",
+        "past_due": "The last payment did not go through. Please contact us.",
+        "suspended": "The subscription is suspended. Contact us to bring it back.",
+        "canceled": "The subscription was canceled. You can contact us to start again."
+      }
     },
     "account": {
       "title": "Details for a tax invoice",
@@ -2341,7 +2349,8 @@
       },
       "save": "Save",
       "saving": "Saving…",
-      "saved": "The details were saved."
+      "saved": "The details were saved.",
+      "taxNumberHint": "8 or 9 digits; spaces or dashes are fine."
     }
   }
 }

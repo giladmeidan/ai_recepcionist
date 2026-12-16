@@ -15,7 +15,8 @@ export type BillingValues = Record<BillingField, string>;
 
 export type BillingSaveState =
   | { status: "idle" }
-  | { status: "saved" }
+  // What the API stored (the tax number without its spaces and dashes), so the form shows it.
+  | { status: "saved"; values: BillingValues }
   | { status: "invalid"; values: BillingValues; fields: string[] }
   | { status: "forbidden" | "gone" | "unavailable" | "error"; values?: BillingValues };
 
@@ -37,15 +38,24 @@ export async function saveBillingAccountAction(
   formData: FormData,
 ): Promise<BillingSaveState> {
   const context = await openAction(formData, billingPath);
-  if (context.status !== "ok") return context;
   const values = typed(formData);
+  // Auth being down, or a form with no business: say so, and keep what was typed.
+  if (context.status !== "ok") return { status: context.status, values };
   const details: AccountUpdate = { ...values };
   const result = await saveBillingAccount(context.accessToken, context.businessId, details);
   if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   switch (result.status) {
     case "ok":
       refresh();
-      return { status: "saved" };
+      return {
+        status: "saved",
+        values: {
+          legal_name: result.account.legal_name ?? "",
+          tax_number: result.account.tax_number ?? "",
+          address: result.account.address ?? "",
+          billing_email: result.account.billing_email ?? "",
+        },
+      };
     case "invalid":
       return { status: "invalid", values, fields: result.fields };
     case "forbidden":
