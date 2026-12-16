@@ -13,8 +13,9 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
-from aibos_api.core.db import create_session_factory
+from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.modules.billing import statements as statements_module
 from aibos_api.modules.billing.adjustments import (
     AdjustmentRefused,
@@ -34,6 +35,8 @@ from aibos_api.modules.billing.statements import (
 )
 from aibos_api.modules.billing.subscriptions import Status, transition
 from aibos_workers import worker
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_billing_subscription import (
@@ -45,6 +48,7 @@ from tests.integration.test_billing_subscription import (
 )
 from tests.integration.test_businesses import Target
 from tests.integration.test_channel_tables import built, throwaway
+from tests.support.throwaway_db import JobPrincipal, login_connection
 
 __all__ = ["api", "billing", "built", "engine", "throwaway"]
 
@@ -728,3 +732,86 @@ async def test_the_statements_route_lists_closed_periods_newest_first_with_lines
     assert first["trial_end_day"] == "2027-01-24" and first["currency"] == "ILS"
     assert first["gross_minor"] == first["net_minor"] + first["vat_minor"]
     assert first["period"]["first_day"] == "2027-01-10"
+
+
+# --- the lookup (ADR-039 decision 4) ----------------------------------------------
+
+
+async def test_the_lookup_returns_business_ids_only_and_refuses_a_bad_bound(
+    billing: Billing, throwaway: Target
+) -> None:
+    await started(billing)
+    engine = create_engine(throwaway.settings)
+    try:
+        async with AsyncSession(engine) as session:
+            made = await session.execute(
+                text("select * from private.billing_due_businesses(1)")
+            )
+            assert list(made.keys()) == ["business_id"]
+            assert [row[0] for row in made] == [billing.business]
+            for bad in (0, -1, 1001):
+                with pytest.raises(DBAPIError) as refused:
+                    await session.execute(
+                        text("select * from private.billing_due_businesses(:n)"),
+                        {"n": bad},
+                    )
+                assert getattr(refused.value.orig, "sqlstate", "") == "22023"
+                await session.rollback()
+            with pytest.raises(DBAPIError):  # null is no bound either
+                await session.execute(
+                    text("select * from private.billing_due_businesses(null)")
+                )
+    finally:
+        await engine.dispose()
+
+
+async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
+    billing: Billing, throwaway: Target
+) -> None:
+    """Rule T019/T008: every name in the body is qualified, so a planted `pg_temp.int4`,
+    `pg_temp.uuid` or `pg_temp.billing_subscriptions` changes nothing."""
+    await started(billing)
+    engine = create_engine(throwaway.settings)
+    try:
+        async with AsyncSession(engine) as session:
+            await session.execute(text("create type pg_temp.int4 as enum ('x')"))
+            await session.execute(text("create type pg_temp.uuid as enum ('x')"))
+            await session.execute(
+                text("create temp table billing_subscriptions (status int)")
+            )
+            rows = await session.execute(
+                text("select business_id from private.billing_due_businesses(1000)")
+            )
+            assert billing.business in [row[0] for row in rows]
+    finally:
+        await engine.dispose()
+
+
+async def test_only_the_api_login_may_execute_the_lookup(
+    billing: Billing, built: tuple[str, JobPrincipal]
+) -> None:
+    database, principal = built
+
+    def can_execute(role: str) -> bool:
+        with login_connection(database, principal) as connection:
+            try:
+                connection.execute(f"set local role {role}")
+                connection.execute("select * from private.billing_due_businesses(1)")
+                return True
+            except psycopg.errors.InsufficientPrivilege:
+                return False
+            finally:
+                connection.rollback()
+
+    assert can_execute(principal.login)
+    assert not can_execute("authenticated")
+    assert not can_execute(
+        principal.role
+    )  # the job principal cannot see other businesses
+    owners = billing.target.sql(
+        "select string_agg(grantee::regrole::text, ',' "
+        "order by grantee::regrole::text) "
+        "from aclexplode((select proacl from pg_proc where oid = "
+        "'private.billing_due_businesses(int4)'::regprocedure))"
+    )
+    assert set(owners[0].split(",")) == {"postgres", principal.login}
