@@ -203,6 +203,49 @@ Counts: 0 blocker, 2 major, 3 minor. `changes needed`.
 - The worker and `start.sh` wiring passes the setting through.
 - No migration, grant, new dependency or new route. `ruff` passes on the changed source files.
 
+### Security (security-reviewer)
+
+Counts: 0 blocker, 0 major, 1 minor, 3 notes. `ready` on security grounds; the QA and Code majors stand on their own.
+
+**How checked.** Read the diff, ADR-020, ADR-038's note, the job scope (`core/jobs/business.py`), `audit.record`'s rule and the policies
+the check relies on. A throwaway native PostgreSQL 16 (own port, `auth.uid()` stand-in, the three role migrations, a fake GoTrue),
+deleted afterwards. Ran `tests/tenant-isolation/test_shadow_isolation.py` (3 passed) and `tests/integration/test_billing_shadow.py`
+(21 passed), plus throwaway probes (deleted):
+- **Cancel inside the driver.** The check ran two `pg_sleep(1.2)` (each under `statement_timeout`, together past the 2 s bound) on a
+  suspended business over two rounds. Events, parts and usage were equal to the `off` twin's. There was no row, and the only
+  warnings were two `{error: TimeoutError, business_id}`. No `pg_sleep` was left on the server, and the pool was healthy: the next
+  real check wrote its `suspended` row. The next job transaction reads `statement_timeout = 0` as `aibos_job`, so the `set local`
+  does not leak.
+- **Cross-business.** From A's job scope: `usage_totals(B)` returned `{}` while B had a usage row; A's job saw 0 of B's items and 0 of
+  its conversations; `zone_of(B)` raised `NoSubscription`. The job has no SELECT on `audit_events` (42501). A write for B from A's
+  scope is refused (the file's own test).
+
+**Confirmed sound.**
+- No migration, policy, grant or ACL change: nothing under `supabase/` changed, and the diff holds no grant.
+- The payload has `payload_of`'s eight fixed keys, filled from enums, constants, counts and the conversation id. `booking_id` is the
+  tool's code-written `result_id`. Nothing in it comes from what the customer or the model wrote.
+- The failure log carries only the error class and the business id.
+- `BILLING_ENFORCEMENT` accepts only `off` or `shadow`; `start.sh` defaults it to `off`.
+- `make billing-shadow` calls `refusal` before any read, then reads as the owner through `user_session_scope` (no service role).
+- Members already read subscriptions and `usage_events`, so `used` and `included` show staff nothing new.
+- `CancelledError` propagates.
+
+**minor** `apps/api/src/aibos_api/modules/channels/turn.py:260-265`, `:606-614`. The 2 s bound applies per round, and the check sits
+between rounds, before the next `_claim`. With a slow database, each of up to `MAX_ROUNDS` (5) rounds of every customer's job can
+take up to 2 s more, while holding a worker slot and a side connection: up to 10 s per job. The same customer's next reply waits
+behind it; in the probe, two rounds took 4.2 s. "Nothing here may slow the next round" (docstring) is not true. Fix direction: collect
+the delivered destinations, check them once after the loop under one job-wide budget (or a job of its own), and fix the docstring.
+Code's R2 (a silent network makes the bound about 10 s) and R3 (a shutdown cancel that a library turned into another error) are the
+same path. I agree with both: no attacker can start them, they only make the outage longer, and the same fix covers them.
+
+**Notes**
+- `turn.py:616-617`: a timeout that lands in the side transaction's commit can leave a row and still log "failed". This affects only
+  how accurate the record is.
+- `test_shadow_isolation.py:97`: `read_facts(B)` stops at `read_live`, so this file never asks A's scope for B's items, usage or zone
+  (the matrix does, and the probe found them empty). A direct `usage_totals(B)` assert would let the file stand alone.
+- `pyproject.toml:486`: `from ...entitlements import read_live, rate, record` also passes the contract, because those names sit in its
+  namespace. This matters only in theory while `channels` code is reviewed.
+
 ---
 
 ## Verification — written by `verifier`
