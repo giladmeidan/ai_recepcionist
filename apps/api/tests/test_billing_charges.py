@@ -114,7 +114,9 @@ def test_the_looks_fall_1_6_36_minutes_2h36_8h36_and_32h36_after_the_call() -> N
         timedelta(hours=8, minutes=36),
         timedelta(hours=32, minutes=36),
     ]
-    assert falls[UNRESOLVED_AFTER_LOOKUPS - 2] < day(1) <= falls[-1]  # none before a day
+    assert (
+        falls[UNRESOLVED_AFTER_LOOKUPS - 2] < day(1) <= falls[-1]
+    )  # none before a day
 
 
 # --- the hold --------------------------------------------------------------------

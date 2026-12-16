@@ -36,7 +36,6 @@ from aibos_api.modules.billing.payment_methods import (
 from aibos_api.modules.billing.payment_port import (
     CardToken,
     ChargeResult,
-    IdempotencyConflict,
     PaymentCode,
     PaymentError,
     TaxDocumentRequest,
@@ -128,6 +127,23 @@ class Pay:
     def events(self, prefix: str) -> list[dict[str, Any]]:
         return [p for a, p in self.b.audit() if a.startswith(prefix)]
 
+    def next_lookup(self) -> str:
+        """The `next_lookup_at` of the open charge, as `next_collect` is formatted."""
+        (value,) = self.b.target.sql(
+            "select coalesce(to_char(max(next_lookup_at) at time zone 'UTC', "
+            "'YYYY-MM-DD HH24:MI'), 'null') from public.billing_charges "
+            f"where business_id = '{self.b.business}'"
+        )
+        return value
+
+    def next_lookup_at(self) -> datetime:
+        (value,) = self.b.target.sql(
+            "select to_char(max(next_lookup_at) at time zone 'UTC', "
+            "'YYYY-MM-DD\"T\"HH24:MI:SS') from public.billing_charges "
+            f"where business_id = '{self.b.business}'"
+        )
+        return datetime.fromisoformat(value).replace(tzinfo=T0.tzinfo)
+
     def next_collect(self) -> str:
         (value,) = self.b.target.sql(
             "select coalesce(to_char(next_collect_at at time zone 'UTC', "
@@ -148,10 +164,6 @@ async def ready(
     if card:
         await pay.card()
     return pay
-
-
-def due(pay: Pay, when: datetime | None = None) -> str:
-    return pay.next_collect()
 
 
 # --- the close's part ------------------------------------------------------------
@@ -365,17 +377,29 @@ async def test_nothing_found_is_looked_up_again_and_flagged_after_a_day_never_re
     pay = await ready(billing)
     pay.port.timeout_before_charge()
     await pay.collect(T0)
-    at = T0
-    for wait in (1, 5, 30, 120, 360):  # minutes: the first five looks
-        at += timedelta(minutes=wait)
+    assert pay.next_lookup() == pay.next_collect() == "2027-02-10 03:01"
+    fell: list[timedelta] = []
+    for _ in range(5):  # each time, at the row's OWN next_lookup_at
+        at = pay.next_lookup_at()
         await pay.collect(at)
-    assert pay.events("billing_charge.unresolved") == []
+        fell.append(at - T0)
+        assert pay.events("billing_charge.unresolved") == []
+        assert pay.next_collect() == pay.next_lookup()  # the tick will come back
+    assert fell == [
+        timedelta(minutes=1),
+        timedelta(minutes=6),
+        timedelta(minutes=36),
+        timedelta(hours=2, minutes=36),
+        timedelta(hours=8, minutes=36),
+    ]
     assert pay.rows()[0][1] == "unknown" and pay.rows()[0][4] == "5"
-    at += timedelta(days=1)  # the sixth look, 32 h 36 m after the call
-    await pay.collect(at)
+    sixth = pay.next_lookup_at()
+    assert sixth - T0 == timedelta(hours=32, minutes=36)  # the first past a day
+    await pay.collect(sixth)
     (flag,) = pay.events("billing_charge.unresolved")
     assert flag["lookups"] == 6
-    await pay.collect(at + timedelta(days=1))  # daily, flagged once
+    assert pay.next_lookup_at() == sixth + timedelta(days=1)
+    await pay.collect(pay.next_lookup_at())  # daily, flagged once
     assert len(pay.events("billing_charge.unresolved")) == 1
     assert pay.port.calls.count("charge") == 1  # one charge call, ever
     assert pay.port.calls.count("find_charge") == 7
@@ -413,8 +437,6 @@ class Broken:
         idempotency_key: str,
         document: TaxDocumentRequest,
     ) -> ChargeResult:
-        if self.how == "conflict":
-            raise IdempotencyConflict
         if self.how == "refuse":
             raise PaymentError(PaymentCode.INVALID_AMOUNT)
         result = await self.port.charge(token, amount, idempotency_key, document)
@@ -425,22 +447,39 @@ class Broken:
         return result
 
 
-@pytest.mark.parametrize("how", ["boom", "conflict"])
+@pytest.mark.parametrize("how", ["boom", "conflict", "lost"])
 async def test_an_exception_from_the_gateway_is_an_unknown_result_never_a_failure(
     billing: Billing, how: str
 ) -> None:
+    """Three ways the answer does not arrive. `conflict` is the provider's own: it
+    already holds the key for another token and amount, so the real fake refuses the
+    charge with `IdempotencyConflict`; the lookup under the same key finds it."""
     pay = await ready(billing)
-    broken = Broken(pay.port, how)
-    await pay.collect(T0, port=broken)
+    port: Any = pay.port
+    if how == "boom":
+        port = Broken(pay.port, "boom")
+    elif how == "lost":
+        pay.port.timeout_after_charge()
+    else:
+        (statement,) = billing.target.sql(
+            "select id from public.billing_statements "
+            f"where business_id = '{billing.business}'"
+        )
+        pay.port.hold_charge(
+            f"{statement}:1",
+            CardToken("another-token"),
+            Money(1, "ILS"),
+            ChargeResult.succeeded("held-ref", "held-doc", None),
+        )
+    await pay.collect(T0, port=port)
     assert pay.rows() == [["1", "unknown", "", "", "0"]]
     assert pay.status() == "active" and pay.events("billing_charge.failed") == []
-    await pay.collect(T0 + MINUTE, port=broken)
-    assert (
-        pay.rows()[0][1] == "succeeded"
-        if how == "boom"
-        else pay.rows()[0][1] == "unknown"
-    )
-    assert pay.port.calls.count("charge") == 1 or how == "conflict"
+    assert pay.next_lookup() == pay.next_collect() == "2027-02-10 03:01"
+    await pay.collect(T0 + MINUTE, port=port)
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]  # one row, no second attempt
+    assert pay.status() == "active" and pay.next_collect() == "null"
+    assert pay.port.calls.count("charge") == 1
+    assert len(pay.port.charges) == 1
 
 
 async def test_a_row_left_pending_by_a_crash_is_found_by_its_lookup(
@@ -452,9 +491,11 @@ async def test_a_row_left_pending_by_a_crash_is_found_by_its_lookup(
     assert pay.rows() == [["1", "pending", "", "", "0"]]
     await pay.collect(T0 + 10 * MINUTE)  # a pending row is first given a lookup date
     assert pay.rows()[0][1] == "pending"
+    assert pay.next_lookup() == pay.next_collect() == "2027-02-10 03:11"
     await pay.collect(T0 + 12 * MINUTE)
-    assert pay.rows()[0][1] == "succeeded"
-    assert pay.port.calls.count("charge") == 1
+    assert pay.rows() == [["1", "succeeded", "", "", "0"]]
+    assert pay.next_collect() == "null"
+    assert pay.port.calls.count("charge") == 1 and len(pay.rows()) == 1
 
 
 async def test_a_request_the_gateway_refuses_is_for_a_person_not_a_retry(
@@ -573,7 +614,6 @@ async def test_the_lookup_gives_the_businesses_due_and_never_a_canceled_one(
         f"{where}"
     )
     assert str(billing.business) not in lookup(throwaway)
-    assert pay.next_collect() != ""
 
 
 async def test_a_tick_queues_one_collection_per_due_business_and_none_while_it_waits(
