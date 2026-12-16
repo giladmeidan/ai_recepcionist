@@ -126,6 +126,69 @@ Tenant-isolation `-k "not real"`: 51 failed, 885 passed, 14 errors; the 51 failu
 
 ## Review — one round
 
+### UX (ux-reviewer)
+
+**How checked.** Read the diff, T455's review, `docs/design-system.md` (no design file for "חיוב"). Rendered `BillingScreen` with mocked
+data (ten payment states, no card, card error, suspended, past due; throwaway test, deleted) to static markup, compiled the app's Tailwind
+and screenshotted in headless Chrome at 375 and 1024 px, he (RTL) and en: `tasks/evidence/T457/review/*.png` (static markup: no focus, no real
+fonts). Not run: the served app (no Supabase stack); keyboard and screen reader read from the markup (no new control exists).
+**Passes.** Logical classes only, no hex; `Card`, `Alert`, `Badge` from `@aibos/ui`; both locale files carry the same 43 keys; no horizontal
+scroll at 375; card digits and expiry read in order in RTL ("ב־4242", "03/2030"); dates use the business zone; the card read has its own
+error and empty state and statements keep theirs; a state outside the nine fails the read, not the page; the badge always has its word (state is
+never colour alone); heading order holds (card h2, statement h3).
+
+**Blocker**: none.
+
+**Major**
+1. `billing-money.tsx:240-262` (`paymentLine`), `:376` (`card.addNote`), he/en `money.payment.*`: no state tells the owner what to do, and the one
+   thing it implies is impossible. Declined ("ננסה שוב ב־17 בפבר׳"), "אין כרטיס שמור" and the suspended line ("עד שיישמר כרטיס חדש או שנסדר את זה")
+   all lean on a new card, while the card section says adding or changing one "עוד לא זמינה במסך הזה", and no contact channel exists anywhere
+   ("צרו איתנו קשר" with no how, as T452). The owner reads "we will retry" for a card that will decline again, with no action open.
+   `billing_details_missing` ("חסרים פרטים לחשבונית") does not point to the form on this same page. See `suspended-he-375.png`, `nocard-he-375.png`.
+   Per reason, say what to do (declined / expired / insufficient: contact us to replace the card, and how, until T401; details missing: fill in the
+   invoice details below); drop "until a new card is saved" while no screen saves one.
+2. `billing-money.tsx:264-269` and `billing-screen.tsx:129`: the failure is a 14 px line at the foot of one statement, about 2,500 px down at 375
+   (past preview, usage, card, then each statement's lines and totals); the subscription card at the top says only "התשלום האחרון לא עבר. כדאי
+   ליצור איתנו קשר" / "המנוי מושעה" with no reason, date or pointer down. Past due and suspended are the states that cost the owner the receptionist;
+   they should not need scrolling to learn why. Put the failed or held payment (reason, next try, what to do) in an `Alert` (`warning`/`danger`) at
+   the top or at the card section; keep the per-statement line for history. Among ten statements the failed one is not marked either
+   (`states-he-1024.png`).
+
+**Minor**
+3. `billing-money.tsx:265`: the paid `Badge` is `tone="success"` without `check`. `docs/design-system.md` (Badge, ADR-029 d3): success is cobalt, the same as
+   `brand`/`info`, and "always also has a check mark". Pass `check` (`states-he-375.png`: "שולם" is a plain blue pill).
+4. `billing-money.tsx:245-246`: a paid state with no `paid_at` shows 1 Jan 1970 (`new Date(0)`) and an empty document number ("חשבונית מס קבלה ."); fall
+   back to the label alone. The document number is plain text in a Hebrew sentence: wrap it in `<bdi dir="ltr">` (`INV-2027-000123` wraps at its hyphens
+   at 375). The owner cannot get the document from here (no link) while the screen says "הסיכום של תקופה אינו חשבונית": worth one line.
+5. `billing-money.tsx:264-269`, `money.payment.waiting|ready|nothing|checking`: badge and sentence say the same thing twice ("עוד לא חויב" + "עוד לא חויב.",
+   "בקרוב" + "החיוב ייעשה בקרוב."; a screen reader hears both). `waiting` never says why even when the card section above says no card is saved; the cause
+   is the useful half.
+6. `money.payment.exhausted` states "המנוי מושעה" as a fact on every old statement that ran out of tries, even after the subscription was restored or a
+   later period was paid; say what happened to that charge and leave the subscription's state to its own card. Also the banner "אין חיוב אמיתי" sits
+   above "החיוב נכשל" / "המנוי מושעה": say once that these are the demo gateway's.
+
+**Hebrew for the owner** (drafts, he / en; wording is yours; * = reads stiff or machine-made to me).
+card.title "כרטיס אשראי לחיוב" / Card for charging. card.lead "הכרטיס שממנו יחויב המנוי אחרי סגירת כל תקופה. אנחנו שומרים רק את ארבע הספרות האחרונות ואת התוקף." /
+The card the subscription is charged to after each period closes. We keep only its last four digits and expiry. card.none "עוד לא נשמר כרטיס. עד שיישמר כרטיס, אי אפשר לחייב." /
+No card is saved yet. Nothing can be charged until one is (* passive "יישמר", "כרטיס" twice). card.ending "כרטיס שמסתיים ב־{last}" / Card ending in {last}.
+card.expires "תוקף: {month}/{year}" / Expires {month}/{year}. card.addNote "הוספה או החלפה של כרטיס עוד לא זמינה במסך הזה." / Adding or changing a card is not available on this screen yet
+(says what is missing, not what to do: major 1). card.errorTitle "לא הצלחנו לקרוא את הכרטיס" / We couldn't read the card. card.error "אפשר לרענן את הדף בעוד רגע. שאר הפרטים בדף תקינים." /
+Try refreshing the page in a moment. The rest of the page is fine.
+payment.paid "שולם ב־{date}. חשבונית מס קבלה {document}" / Paid on {date}. Tax invoice-receipt {document}. checking "החיוב נשלח, ואנחנו מוודאים מול חברת האשראי אם הוא עבר." /
+The charge was sent and we are confirming with the card company whether it went through. retryingAt "החיוב נכשל ({reason}). ננסה שוב ב־{date}." / The charge failed ({reason}). We will try again on {date}.
+retrying "...ננסה שוב בקרוב." / ...We will try again soon. exhausted "החיוב נכשל ({reason}) ולא נשארו ניסיונות. המנוי מושעה עד שיישמר כרטיס חדש או שנסדר את זה." /
+...and no tries are left. The subscription is suspended until a new card is saved or we sort it out. (* "או שנסדר את זה" vague). refused "החיוב לא נשלח כי הבקשה נדחתה אצלנו, לא אצלכם. נבדוק את זה." /
+The charge was not sent because we refused the request on our side, not yours. We will look into it. (* "נדחתה אצלנו"). held "החשבון הזה גבוה בצורה חריגה, ולכן הוא לא חויב. מישהו מהצוות יבדוק אותו לפני החיוב." /
+This bill is unusually high, so it was not charged. Someone from our team will check it before it is charged. (* "החשבון" also means account on this screen; "בצורה חריגה" stiff). ready "החיוב ייעשה בקרוב." /
+It will be charged shortly. (* "ייעשה"). waiting "עוד לא חויב." / Not charged yet. nothing "אין מה לחייב בתקופה הזו." / Nothing to charge for this period.
+State pills: שולם / Paid; בבדיקה / Checking; נכשל, ננסה שוב / Failed, will retry; נכשל / Failed; דורש את תשומת לבנו / Needs our attention (* officialese, "our" unclear);
+ממתין לבדיקה / Held for review; בקרוב / Soon; עוד לא חויב / Not charged yet; אין חיוב / No charge.
+Reasons: הכרטיס סורב / the card was declined (* "סורב"); אין מספיק יתרה / not enough funds; הכרטיס פג תוקף / the card has expired; הכרטיס השמור אינו תקף / the saved card is not valid;
+אין כרטיס שמור / no card is saved; חסרים פרטים לחשבונית / invoice details are missing; לא הצלחנו לקרוא את הכרטיס השמור / we could not read the saved card; סיבה לא ידועה / unknown reason.
+Not covered by a string: the `refused` reasons (invalid_amount and the like) are never shown, so a refused charge gives the owner no cause; fine if intended.
+
+Counts: 0 blocker, 2 major, 4 minor. Verdict: changes needed.
+
 ---
 
 ## Verification — written by `verifier`
