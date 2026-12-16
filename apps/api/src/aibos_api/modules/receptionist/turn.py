@@ -34,10 +34,17 @@ message. A playground or simulation chat has no contact: no read and no calendar
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.billing.usage import (
+    RECEPTIONIST_TURN,
+    SOURCE_CONVERSATION_TURN,
+    record_chat_usage,
+)
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     BudgetExceeded,
@@ -247,6 +254,26 @@ async def _ask(
     return reply.model_dump(mode="json"), found
 
 
+def _bill_turn(turn: BegunTurn) -> Callable[[AsyncSession], Awaitable[None]]:
+    """The usage row of a completed turn (T453), written by `append_ending` in the
+    transaction of the reply. One per conversation and turn number (the database allows
+    one ending per turn), whatever channel the customer is on: she records a turn, never
+    a channel's part. The owner's playground and a simulation record nothing."""
+
+    async def record(session: AsyncSession) -> None:
+        await record_chat_usage(
+            session,
+            turn.business_id,
+            turn.conversation_id,
+            RECEPTIONIST_TURN,
+            1,
+            SOURCE_CONVERSATION_TURN,
+            f"{turn.conversation_id}:{turn.turn}",
+        )
+
+    return record
+
+
 async def finish_turn(
     scope: SessionScope,
     llm: SinkBinder,
@@ -314,7 +341,9 @@ async def finish_turn(
         )
         return await append_ending(scope, turn, "turn_failed", {"code": code})
     try:
-        stored = await append_ending(scope, turn, "reply", payload)
+        stored = await append_ending(
+            scope, turn, "reply", payload, also=_bill_turn(turn)
+        )
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, "turn_failed", {"code": "interrupted"})

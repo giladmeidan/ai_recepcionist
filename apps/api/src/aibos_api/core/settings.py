@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+from decimal import Decimal
 from pathlib import Path
 from types import EllipsisType
 from typing import Literal, Self
@@ -37,6 +38,10 @@ _CALENDAR_DEMO_REFUSED = (
     "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
 )
+_PAYMENTS_DEMO_REFUSED = (
+    "PAYMENTS_DEMO is on, and the demo payment gateway is for a local stack that "
+    "says so: it needs APP_ENV=local set explicitly."
+)
 _WHATSAPP_REFUSED = (
     "WHATSAPP_WEBHOOK_ENABLED is on, and the webhook cannot check a request without "
     "WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN: set both (a local test value for "
@@ -64,6 +69,22 @@ _REDIRECT_URI_INVALID = (
     "GOOGLE_CALENDAR_REDIRECT_URI must be a plain http:// or https:// address such as "
     "http://127.0.0.1:3000/auth/google-calendar: no user name, query or fragment."
 )
+_PLATFORM_CAP_REQUIRED = (
+    "LLM_PLATFORM_DAILY_CAP_USD is required: it is the most the whole platform may "
+    "spend on model calls in the spend window, and without it no model call is "
+    "allowed. Set it in .env (US dollars, 0 to 100); only an explicit "
+    "APP_ENV=local has a default."
+)
+_CEILING_ABOVE_CAP = (
+    "LLM_PLATFORM_PER_BUSINESS_CEILING_USD must not be above "
+    "LLM_PLATFORM_DAILY_CAP_USD "
+    "(one business may add at most its ceiling to the platform's sum, so a ceiling "
+    "above the cap would let one business's rows stop everyone). Lower the ceiling or "
+    "raise the cap."
+)
+# The platform cap's default, for a local stack that says so (T323, ADR-039): above
+# what one business can spend at all of its own caps.
+LOCAL_PLATFORM_CAP_USD = Decimal("5.00")
 # The two committed test values (`.env.example`, `make start`, the simulator window):
 # they sign a webhook for the local stack and nothing else.
 LOCAL_TEST_APP_SECRET = "local-test-app-secret"
@@ -118,16 +139,82 @@ class Settings(BaseSettings):
     # burst of messages is one turn. Read by the worker.
     whatsapp_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
     whatsapp_quiet_gap_seconds: float = Field(default=3.0, ge=0, le=30)
-    # T306 (D9, ADR-036): what one business's simulations may cost in a day (a rolling
-    # 24 hours, summed from `simulation_results`). At the cap a new run is refused (429
+    # T320 (owner, 2026-12-16): what ONE customer (contact) of a business may use, so
+    # one cannot silence the salon for the others. Every limit is a setting, none a
+    # constant in the code: each can change as the pilot measures. They are read by the
+    # worker when it starts (a change takes effect at its next start; per business is
+    # not built). The contact's spend share is a part of `whatsapp_daily_cap_usd`;
+    # parts are the outbound messages Meta bills; a reply at most `reply_max_parts`
+    # parts (more is not sent: the apology goes); the short window slows (never stops);
+    # a repeat of a typed text of at least `duplicate_min_chars` characters within
+    # `duplicate_window_seconds` of a sent reply is not answered once each of the last
+    # `duplicate_repeats` sent replies answered that same text (the first repeat is
+    # answered); `day_seconds` is the roll of the per-day counts. See
+    # `docs/plan/whatsapp-protection-plan.md` section 3.
+    whatsapp_contact_spend_share: float = Field(default=0.25, gt=0, le=1)
+    whatsapp_contact_parts_per_day: int = Field(default=60, ge=1, le=1000)
+    whatsapp_contact_replies_per_day: int = Field(default=40, ge=1, le=1000)
+    whatsapp_contact_turns_per_window: int = Field(default=12, ge=1, le=100)
+    whatsapp_contact_window_seconds: float = Field(default=600.0, ge=10, le=3600)
+    whatsapp_contact_day_seconds: float = Field(default=86400.0, ge=3600, le=604800)
+    whatsapp_reply_max_parts: int = Field(default=4, ge=1, le=20)
+    whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
+    whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
+    whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
+    # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
+    # (`llm_spend_window_seconds`, 24 hours by default), summed from
+    # `simulation_results`. At the cap a new run is refused (429
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
+    # T455 (ADR-040): how often a serving worker asks which businesses have a billing
+    # period to close (seconds). The close itself is a job per business; this only finds
+    # them. Read by the worker; a draining worker never ticks.
+    billing_tick_seconds: float = Field(default=300, ge=1, le=86400)
+    # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
+    # its outcome from the demo card (`make billing-card`). On with anything but an
+    # explicit `APP_ENV=local` and the settings do not load, so the worker does not
+    # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
+    # is charged.
+    payments_demo: bool = False
+    # T458 (ADR-038 note, plan 3.8): what the worker does with the plan's limits on a
+    # customer's WhatsApp turn. `off` (the default): nothing. `shadow`: after the reply
+    # is delivered, one audit record when the plan would have limited it; the customer
+    # gets exactly what `off` gives. Nothing else is accepted (no `enforce`: that is its
+    # own row and the owner's yes), so a typo or a premature value stops the settings
+    # from loading. Read by the worker only.
+    billing_enforcement: Literal["off", "shadow"] = "off"
+    # T323 (ADR-039, owner 2026-12-16): the most the WHOLE platform may spend on model
+    # calls in the spend window, summed from every business's `llm_calls`; at the cap no
+    # paid path runs (a circuit breaker, so one business cannot cost the platform more
+    # than this). 0 refuses every call. No default except under an explicit
+    # `APP_ENV=local` (`platform_cap_usd`): the API and the worker refuse to start
+    # without it. `llm_spend_window_seconds` is the rolling window of this cap and of
+    # every per-business cap read from `llm_calls`.
+    llm_platform_daily_cap_usd: float | None = Field(default=None, ge=0, le=100)
+    llm_spend_window_seconds: int = Field(default=86400, ge=3600, le=604800)
+    # T323 review S1: the most ONE business adds to the platform's sum, however much
+    # its `llm_calls` rows say (a member may insert a row with any cost): one
+    # business's caps plus a margin. Not above the platform cap
+    # (`platform_per_business_ceiling_usd` refuses it at start). 0 counts no business.
+    llm_platform_per_business_ceiling_usd: float = Field(default=5.0, ge=0, le=100)
+    # T323 review R2: how long one read of the platform's sum may take before the call
+    # is refused (fail closed), the pool wait included.
+    llm_spend_read_deadline_seconds: float = Field(default=3.0, gt=0, le=30)
     # T230 (owner, 2026-12-12): what one business's setup interview may cost in a day
-    # (the last 24 hours, summed from `llm_calls` of the interview's two purposes,
+    # (the spend window, summed from `llm_calls` of the interview's two purposes,
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
     # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
     setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    # T323 (ADR-039, owner 2026-12-16, Q3): what one business may spend in the spend
+    # window on each of the three paths that had no cap, each summed from `llm_calls`
+    # of that path only and checked at the path's start (a reading or a turn already
+    # in flight can pass it): the playground's turns, the reading of documents and
+    # websites together (one purpose, `document_extract`), the preferences suggestion.
+    # 0 refuses every call. Read by the API and the worker.
+    playground_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    sources_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    preferences_daily_cap_usd: float = Field(default=0.1, ge=0, le=100)
     # T233 (ADR-035 D7): the setup agent's v2 turn (memory, answers, replies that may
     # ask nothing). Off by default; the whole API process, read once when a turn is
     # claimed, so a turn in flight finishes on the path it began. Unset it and restart
@@ -171,6 +258,17 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_contact_parts_hold_one_reply(self) -> Self:
+        # T320: a turn starts only when one more reply of the largest size still fits
+        # under the parts limit, so a limit below that size would refuse every turn.
+        if self.whatsapp_contact_parts_per_day < self.whatsapp_reply_max_parts:
+            raise ValueError(
+                "WHATSAPP_CONTACT_PARTS_PER_DAY is below WHATSAPP_REPLY_MAX_PARTS, "
+                "so no turn could ever start: raise it or lower the reply ceiling."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_whatsapp_sim(self) -> Self:
         if self.whatsapp_sim and not (
             "app_env" in self.model_fields_set and self.app_env == "local"
@@ -188,12 +286,39 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_payments_demo(self) -> Self:
+        if self.payments_demo and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_PAYMENTS_DEMO_REFUSED)
+        return self
+
+    @model_validator(mode="after")
     def _check_google_calendar_fake(self) -> Self:
         if self.google_calendar_fake and not (
             "app_env" in self.model_fields_set and self.app_env == "local"
         ):
             raise ValueError(_GOOGLE_FAKE_REFUSED)
         return self
+
+    def platform_cap_usd(self) -> Decimal:
+        """The platform's spend cap in US dollars. Raises `ValueError` (naming the
+        variable) when it is not set outside an explicit `APP_ENV=local`: the real API
+        and worker processes call this at start and do not run without it."""
+        if self.llm_platform_daily_cap_usd is not None:
+            return Decimal(str(self.llm_platform_daily_cap_usd))
+        if "app_env" in self.model_fields_set and self.app_env == "local":
+            return LOCAL_PLATFORM_CAP_USD
+        raise ValueError(_PLATFORM_CAP_REQUIRED)
+
+    def platform_per_business_ceiling_usd(self) -> Decimal:
+        """What one business adds to the platform's sum at most, in US dollars. Raises
+        `ValueError` (naming both variables) when it is above the platform cap: the real
+        processes call this at start, with `platform_cap_usd`."""
+        ceiling = Decimal(str(self.llm_platform_per_business_ceiling_usd))
+        if ceiling > self.platform_cap_usd():
+            raise ValueError(_CEILING_ABOVE_CAP)
+        return ceiling
 
     @field_validator("connection_credentials_key")
     @classmethod

@@ -1129,6 +1129,171 @@ T306_SELECT = ("simulation_results", "simulation_runs")
 T306_WRITTEN = ("simulation_results",)
 
 
+# T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and moves
+# its status. Table-wide SELECT on the subscription and its items; the INSERTs and the
+# updates are column grants.
+T452_TABLES = ("billing_subscription_items", "billing_subscriptions")
+T452_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_subscriptions", "INSERT"): [
+        "anchor_date",
+        "business_id",
+        "catalog_version",
+        "cycle",
+        "status",
+        "trial_ends_at",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["canceled_at", "status", "updated_at"],
+    ("billing_subscription_items", "INSERT"): [
+        "active_from",
+        "business_id",
+        "price_id",
+        "quantity",
+        "subscription_id",
+    ],
+    ("billing_subscription_items", "UPDATE"): ["active_to", "updated_at"],
+}
+
+
+# T453 (the same go; ADR-038): the usage ledger. The job appends a row through five
+# named columns and holds no table-wide privilege on it (no SELECT: the writer counts
+# rows).
+T453_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("usage_events", "INSERT"): [
+        "business_id",
+        "metric",
+        "quantity",
+        "source_id",
+        "source_kind",
+    ],
+}
+
+
+# T455 (the owner's go of 2026-12-16; ADR-040): the period close reads the ledger and
+# its own tables (table-wide SELECT), appends adjustments, statements and lines through
+# named columns, and moves the subscription's due time.
+T455_SELECT = (
+    "billing_adjustments",
+    "billing_statement_lines",
+    "billing_statements",
+    "usage_events",
+)
+T455_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_adjustments", "INSERT"): [
+        "amount_minor",
+        "basis_points",
+        "business_id",
+        "currency",
+        "kind",
+        "reason",
+        "source",
+    ],
+    ("billing_statements", "INSERT"): [
+        "adjustment_ids",
+        "business_id",
+        "carry_forward_minor",
+        "catalog_version",
+        "currency",
+        "fingerprint",
+        "gross_minor",
+        "limits_exceeded",
+        "net_minor",
+        "period_days",
+        "period_end",
+        "period_end_day",
+        "period_first_day",
+        "period_number",
+        "period_start",
+        "subscription_id",
+        "trial_end_day",
+        "trial_usage",
+        "usage",
+        "vat_basis_points",
+        "vat_minor",
+    ],
+    ("billing_statement_lines", "INSERT"): [
+        "amount_minor",
+        "business_id",
+        "currency",
+        "kind",
+        "metric",
+        "position",
+        "price_id",
+        "quantity",
+        "reason",
+        "statement_id",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["next_close_at"],
+}
+
+
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the card and the charges (table-wide SELECT), writes the card and the charges
+# through named columns, and moves the subscription's `next_collect_at`.
+T457_SELECT = ("billing_accounts", "billing_charges", "billing_payment_methods")
+T457_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("billing_payment_methods", "INSERT"): [
+        "business_id",
+        "ciphertext",
+        "expiry_month",
+        "expiry_year",
+        "id",
+        "key_id",
+        "last_four",
+        "nonce",
+        "provider",
+    ],
+    ("billing_payment_methods", "UPDATE"): ["replaced_at", "status"],
+    ("billing_charges", "INSERT"): [
+        "amount_minor",
+        "attempt",
+        "business_id",
+        "currency",
+        "idempotency_key",
+        "payment_method_id",
+        "reason",
+        "retry_at",
+        "statement_id",
+        "status",
+    ],
+    ("billing_charges", "UPDATE"): [
+        "allocation_number",
+        "document_number",
+        "lookups",
+        "next_lookup_at",
+        "provider_reference",
+        "reason",
+        "retry_at",
+        "settled_at",
+        "status",
+    ],
+    ("billing_subscriptions", "UPDATE"): ["next_collect_at"],
+}
+
+
+def t457_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_charges') is not null"
+    ) == ["t"]
+
+
+def t455_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_statements') is not null"
+    ) == ["t"]
+
+
+def t453_applied(database: str) -> bool:
+    return psql(database, "select to_regclass('public.usage_events') is not null") == [
+        "t"
+    ]
+
+
+def t452_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.billing_subscriptions') is not null"
+    ) == ["t"]
+
+
 def t306_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('public.simulation_runs') is not null"
@@ -1169,9 +1334,31 @@ def expected_job_acl(database: str) -> list[str]:
         if t306_applied(database)
         else []
     )
+    billing = T452_COLUMNS if t452_applied(database) else {}
+    usage = T453_COLUMNS if t453_applied(database) else {}
+    close = T455_COLUMNS if t455_applied(database) else {}
+    close_relations = (
+        [f"relation public.{table} SELECT" for table in T455_SELECT] if close else []
+    )
+    payments = T457_COLUMNS if t457_applied(database) else {}
+    payment_relations = (
+        [f"relation public.{table} SELECT" for table in T457_SELECT] if payments else []
+    )
+    billing_relations = (
+        [
+            f"relation public.{table} {privilege}"
+            for table in T452_TABLES
+            for privilege in ("SELECT",)
+        ]
+        if billing
+        else []
+    )
     return sorted(
         JOB_ACL
         + [f"relation public.{table} SELECT" for table in T206_SELECT]
+        + billing_relations
+        + close_relations
+        + payment_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1182,6 +1369,10 @@ def expected_job_acl(database: str) -> list[str]:
                 *later.items(),
                 *chat.items(),
                 *calendar.items(),
+                *billing.items(),
+                *usage.items(),
+                *close.items(),
+                *payments.items(),
             ]
             for column in columns
         ]
@@ -1320,6 +1511,10 @@ T206_SUFFIXES = (
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
     "_simulation_job_policy.sql",  # T306's: the job role's simulation runs and results
     "_bookings_contact.sql",  # T324's: a booking's contact, which needs T315's contacts
+    "_billing_job_policy.sql",  # T452's: the job role's subscription writes
+    "_usage_events_job_policy.sql",  # T453's: the job role's usage insert
+    "_billing_statements_job_policy.sql",  # T455's: the close's reads and writes
+    "_billing_payments_job_policy.sql",  # T457's: the collection's reads and writes
 )
 
 

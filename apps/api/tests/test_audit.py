@@ -328,6 +328,20 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "integration.disconnected",
         "integration.needs_reconnect",
         "simulation.run_started",
+        "billing_account.updated",
+        "billing_subscription.started",
+        "billing_subscription.moved",
+        "billing_adjustment.added",
+        "billing_period.closed",
+        "billing_period.close_failed",
+        "billing_payment_method.saved",
+        "billing_statement.held",
+        "billing_statement.released",
+        "billing_charge.succeeded",
+        "billing_charge.failed",
+        "billing_charge.refused",
+        "billing_charge.unresolved",
+        "billing_entitlement.would_limit",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -345,6 +359,12 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "knowledge_source",
         "integration",
         "simulation_run",
+        "billing_account",
+        "billing_subscription",
+        "billing_adjustment",
+        "billing_statement",
+        "billing_payment_method",
+        "billing_charge",
     }
 
 

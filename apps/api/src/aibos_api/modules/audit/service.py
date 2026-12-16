@@ -84,6 +84,33 @@ class AuditAction(StrEnum):
     # T306 (ADR-036): an owner or administrator started a simulation of the draft. Ids,
     # the mode and counts only.
     SIMULATION_RUN_STARTED = "simulation.run_started"
+    # T452 (ADR-038): a business's billing details saved by an owner or administrator
+    # (the count of fields only), and a subscription started or moved along its state
+    # machine (codes and ids only: never a name, a tax id or an address).
+    BILLING_ACCOUNT_UPDATED = "billing_account.updated"
+    BILLING_SUBSCRIPTION_STARTED = "billing_subscription.started"
+    BILLING_SUBSCRIPTION_MOVED = "billing_subscription.moved"
+    # T455 (ADR-040): a discount an operator added (its kind and the amount or basis
+    # points, never its reason text), a period closed into a statement (ids, totals and
+    # counts), and a period that could not be rated (a code; retried an hour later).
+    BILLING_ADJUSTMENT_ADDED = "billing_adjustment.added"
+    BILLING_PERIOD_CLOSED = "billing_period.closed"
+    BILLING_PERIOD_CLOSE_FAILED = "billing_period.close_failed"
+    # T457 (ADR-041): a card put on file (the provider and whether it replaced one:
+    # never a token, a number or a date), a statement held for review and released,
+    # and the charges: paid, declined, refused before any provider call, or still not
+    # known after a day of looking (codes, ids and amounts only).
+    BILLING_PAYMENT_METHOD_SAVED = "billing_payment_method.saved"
+    BILLING_STATEMENT_HELD = "billing_statement.held"
+    BILLING_STATEMENT_RELEASED = "billing_statement.released"
+    BILLING_CHARGE_SUCCEEDED = "billing_charge.succeeded"
+    BILLING_CHARGE_FAILED = "billing_charge.failed"
+    BILLING_CHARGE_REFUSED = "billing_charge.refused"
+    BILLING_CHARGE_UNRESOLVED = "billing_charge.unresolved"
+    # T458 (ADR-038 note, plan 3.8): in shadow, a customer's turn or booking the plan
+    # would have limited (a reason, a metric, counts and the chat's id; never a phone,
+    # a contact id, a name or text). The job principal writes it, with no actor.
+    BILLING_ENTITLEMENT_WOULD_LIMIT = "billing_entitlement.would_limit"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -120,6 +147,12 @@ class AuditTarget(StrEnum):
     KNOWLEDGE_SOURCE = "knowledge_source"
     INTEGRATION = "integration"  # a row of `integrations`
     SIMULATION_RUN = "simulation_run"  # a row of `simulation_runs`
+    BILLING_ACCOUNT = "billing_account"  # a business's row of `billing_accounts`
+    BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
+    BILLING_ADJUSTMENT = "billing_adjustment"  # a row of `billing_adjustments`
+    BILLING_STATEMENT = "billing_statement"  # a row of `billing_statements`
+    BILLING_PAYMENT_METHOD = "billing_payment_method"  # `billing_payment_methods`
+    BILLING_CHARGE = "billing_charge"  # a row of `billing_charges`
 
 
 AuditValue = str | int | bool | None
@@ -262,3 +295,42 @@ async def read_state_moves(
         )
         for row in found.mappings().all()
     ]
+
+
+_SELECT_BY_DAY = (
+    "select (created_at at time zone :zone)::date as day, "
+    "payload ->> 'event' as event, payload ->> 'reason' as reason, count(*) as n "
+    "from public.audit_events where business_id = :business_id and action = :action "
+    "and created_at >= :start and created_at < :end group by 1, 2, 3"
+)
+
+
+async def count_by_day(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    time_zone: str,
+) -> dict[tuple[datetime.date, str, str], int]:
+    """How many events of `action` the business has in `[start, end)` (aware instants),
+    by local day of `time_zone` (an IANA name) and the `event` and `reason` codes of
+    the payload (an empty string when a payload lacks one). Counts only, for a person's
+    own screen or script (T458: the would-limit records of `make billing-shadow`).
+    Read in the caller's session, so Row-Level Security decides: a member sees their
+    own business's events. `authenticated` already holds SELECT under the membership
+    policy; nothing is granted."""
+    found = await session.execute(
+        text(_SELECT_BY_DAY),
+        {
+            "business_id": business_id,
+            "action": action.value,
+            "start": start,
+            "end": end,
+            "zone": time_zone,
+        },
+    )
+    return {
+        (row["day"], row["event"] or "", row["reason"] or ""): int(row["n"])
+        for row in found.mappings().all()
+    }

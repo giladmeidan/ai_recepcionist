@@ -97,3 +97,16 @@ async def test_only_the_last_attempt_ends_an_error_as_a_failed_result(
     ]
     assert not played[0][0].final_attempt and played[last - 1][0].final_attempt
     assert played[0][0].daily_cap_usd == Decimal("0.5")
+
+
+async def test_the_scenario_is_played_in_the_configured_spend_window(
+    played: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    """T323 (review Q1): a non-default window reaches the scenario's cap check."""
+    config = simulation.configure(
+        settings(simulation_daily_cap_usd=0.5, llm_spend_window_seconds=7200)
+    )
+    assert config.window_seconds == 7200
+    simulation.use_queue(InMemoryJobQueue(SIMULATION_JOBS))
+    await simulation.handle_simulation_scenario(context(1), PAYLOAD)
+    assert played[0][0].window_seconds == 7200

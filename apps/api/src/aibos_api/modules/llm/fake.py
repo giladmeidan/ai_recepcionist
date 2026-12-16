@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from aibos_api.modules.llm.budget import Budget
+from aibos_api.modules.llm.budget import Budget, SpendGate
 from aibos_api.modules.llm.calls import CallSink
 from aibos_api.modules.llm.errors import LLMError, ScriptExhausted
 from aibos_api.modules.llm.port import (
@@ -137,13 +137,21 @@ class ScriptedLLM(CallRunner):
         *,
         default_model: str = DEFAULT_TEST_MODEL,
         budget: Budget | None = None,
+        platform: SpendGate | None = None,
         sinks: Sequence[CallSink] | None = None,
     ) -> None:
+        """A scripted port. With no `budget` and no `platform` it has a $1 budget; a
+        test of the platform cap passes its `platform` gate (and no budget)."""
         self._script = _ScriptBackend(script)
         super().__init__(
             self._script,
             default_model=default_model,
-            budget=budget if budget is not None else Budget(Decimal("1.00")),
+            budget=(
+                budget
+                if budget is not None or platform is not None
+                else Budget(Decimal("1.00"))
+            ),
+            platform=platform,
             sinks=sinks,
         )
 

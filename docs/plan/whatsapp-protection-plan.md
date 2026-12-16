@@ -92,7 +92,7 @@ with a code. Stops are checked before the wait. Order:
 | 4 | Contact's outbound parts, 24 h | 60 parts | Stops when the parts already sent plus the largest reply could pass 60 (below); the contact line once, then silent | `contact_parts` |
 | 5 | Contact's replies, 24 h | 40 replies (model and fixed) | The contact line once, then silent until the roll | `contact_cap` |
 | 6 | Contact's turns, short window | 12 turns / 10 min | **Wait**, never a stop: the job comes back when the window frees and answers everything waiting as one turn | `contact_throttled` |
-| 7 | Same text as the previous turn, after a reply that was sent, within 10 min | — | No model call, no reply; the messages taken | `duplicate` |
+| 7 | Same typed text (20+ characters) as each of the last two turns whose replies were sent, within 10 min (the first repeat is answered; owner's ruling, T320: `WHATSAPP_DUPLICATE_REPEATS`) | — | No model call, no reply; the messages taken | `duplicate` |
 | 8 | Not text (exists) | — | The fixed line, now **after** checks 1–7, so it counts and is capped | — |
 
 ### Outbound parts (check 4)
@@ -165,7 +165,7 @@ means, and how a message inside the 1,000 free is marked; the values of `categor
 any price is in the webhook (expected not); and what 360dialog passes through for T232. Not verified in this plan: every
 field name in this paragraph and in T322's row.
 
-Order: T320 now (T306 has merged, so it runs alone or beside T318; no migration). T323 right after T320. T322's step 0 can
+Order: T320 now (T306 has merged, so it runs alone or beside T318; no migration). T323 right after T320 (it DOES need one migration, ADR-039: a definer function that sums `llm_calls` across businesses, and an index). T322's step 0 can
 run any time (docs only). T321 takes the migration slot after T309; T322's build follows T318 and T321.
 
 ### Acceptance criteria to carry into the briefs (from the document's section 11, adjusted)
@@ -235,7 +235,7 @@ T322:
 | O3 | The contact line's Hebrew | A draft for your edit: "קיבלתי את ההודעות שלך ואעביר אותן לצוות. נחזור אלייך בהקדם." (no word about a limit) |
 | O4 | A blocked contact's messages: keep or drop? | **Keep them, unanswered**, so you can read what was sent and unblock if it was a mistake. They are deleted with the business's other messages when retention lands (pilot) |
 | O5 | The defaults in section 3 (25 % of the cap, 60 parts, 40 replies, 12 turns in 10 minutes, a 4-part ceiling to be confirmed from the cassettes) | Approve them as starting values; T320 makes each a setting, and the pilot measures them |
-| O6 | The platform-wide daily cap of T323 | A setting with no default that lets the app start in production; proposed for the pilot: the sum of the pilot salons' daily caps on all paths, plus a margin you choose. Locally and in CI it stays a test value |
+| O6 | The platform-wide daily cap of T323 | A setting with no default that lets the app start in production; proposed for the pilot: the sum of the pilot salons' daily caps on all paths, plus a margin you choose. Locally and in CI it stays a test value. **Settled in T323 (ADR-039):** `LLM_PLATFORM_DAILY_CAP_USD`, no default except under an explicit `APP_ENV=local` (5.00); the API and the worker refuse to start without it; for the pilot 25.00 for five salons (their caps summed, 18.00, plus margin), and a monthly limit in the Anthropic Console as the outer breaker |
 
 ## 6. Gate, and what is not in these rows
 

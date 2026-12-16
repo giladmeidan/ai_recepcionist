@@ -983,8 +983,206 @@ async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
     )
 
 
+# T452 (criteria 1 and 2): every member reads the subscription and its items, but the
+# billing details (a tax id, an address) are an owner's or an administrator's alone, and
+# nobody writes a subscription or an item as a user, the owner included: no member
+# sets a status or a price.
+SUBSCRIPTION_TABLES = (
+    "public.billing_subscriptions",
+    "public.billing_subscription_items",
+)
+UPDATE_ACCOUNT = (
+    "update public.billing_accounts set legal_name = 'changed', updated_at = now() "
+    "where business_id = :id"
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+async def test_a_viewer_or_operator_cannot_read_or_write_the_billing_details(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.billing_accounts') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T452's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T452's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.billing_accounts (business_id, legal_name, tax_number) "
+        f"values ('{business_a}', 'Dana Ltd', '123456789'); "
+        "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+        f"anchor_date, catalog_version, trial_ends_at) values ('{business_a}', "
+        f"'{business_a}', 'trialing', 'monthly', '2027-01-01', 1, "
+        "'2027-01-15 00:00+00'); "
+        "insert into public.billing_subscription_items (business_id, subscription_id, "
+        f"price_id, active_from) values ('{business_a}', '{business_a}', "
+        "'plan.placeholder.monthly.ils.v1', '2027-01-01'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    tables = ("public.billing_accounts", *SUBSCRIPTION_TABLES)
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ]
+    one = "select business_id from {table} where business_id = :id"
+    # The control: the owner reads all three and updates the details (a rolled-back
+    # trial); a viewer or an operator, a member, reads the subscription and its items.
+    for table in tables:
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+    assert await trial(factory, user_a.id, UPDATE_ACCOUNT, id=business_a) == (
+        None,
+        None,
+        1,
+    )
+    for table in SUBSCRIPTION_TABLES:
+        assert await read_ids(
+            factory, user_b.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+    # ... but not the details, and cannot write them.
+    assert (
+        await read_ids(
+            factory,
+            user_b.id,
+            one.format(table="public.billing_accounts"),
+            id=business_a,
+        )
+        == []
+    )
+    assert await trial(factory, user_b.id, UPDATE_ACCOUNT, id=business_a) == (
+        None,
+        None,
+        0,
+    )
+    refused = await trial(
+        factory,
+        user_b.id,
+        "insert into public.billing_accounts (business_id) values (:id) "
+        "on conflict (business_id) do nothing",
+        id=business_a,
+    )
+    assert refused.sqlstate == "42501"
+    # Nobody, the owner included, writes a subscription or an item, or sets the
+    # currency or a timestamp of the details.
+    for user in (user_a, user_b):
+        for statement in (
+            "update public.billing_subscriptions set status = 'active'",
+            "update public.billing_subscription_items set quantity = 2",
+            (
+                "update public.billing_subscription_items set price_id = "
+                "'plan.placeholder.yearly.ils.v1'"
+            ),
+            "delete from public.billing_subscriptions",
+            "delete from public.billing_subscription_items",
+            "delete from public.billing_accounts",
+            "update public.billing_accounts set currency = 'USD'",
+            "update public.billing_accounts set created_at = now()",
+        ):
+            assert (await trial(factory, user.id, statement)).sqlstate == "42501", (
+                statement
+            )
+    assert (
+        await trial(
+            factory,
+            user_a.id,
+            "insert into public.billing_subscriptions (business_id, status, cycle, "
+            "anchor_date, catalog_version, trial_ends_at) values (:id, 'active', "
+            "'monthly', '2027-01-01', 1, null)",
+            id=business_a,
+        )
+    ).sqlstate == "42501"
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ] == before
+
+
+# T455 (criterion 3): the adjustments, the closed statements and their lines are read by
+# an owner and an administrator only; an operator or a viewer reads none of them, and
+# nobody writes them as a user, the owner included.
+STATEMENT_TABLES = (
+    "public.billing_adjustments",
+    "public.billing_statements",
+    "public.billing_statement_lines",
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statements(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.billing_statements') is not null") != [
+        "t"
+    ]:
+        if target.name == "real":
+            pytest.skip(f"T455's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T455's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+        f"anchor_date, catalog_version, trial_ends_at) values ('{business_a}', "
+        f"'{business_a}', 'trialing', 'monthly', '2027-01-01', 1, "
+        "'2027-01-15 00:00+00'); "
+        "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+        f"currency, reason, source) values ('{business_a}', 'credit', 500, 'ILS', "
+        "'seed', 'operator'); "
+        "insert into public.billing_statements (id, business_id, subscription_id, "
+        "period_number, period_first_day, period_end_day, period_days, period_start, "
+        "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+        f"vat_basis_points, carry_forward_minor, usage, fingerprint) values "
+        f"('{business_a}', '{business_a}', '{business_a}', 0, '2027-01-01', "
+        "'2027-02-01', 31, '2026-12-31 22:00+00', '2027-01-31 22:00+00', 1, 'ILS', "
+        "10000, 1800, 11800, 1800, 0, cast('{}' as jsonb), repeat('a', 64)); "
+        "insert into public.billing_statement_lines (business_id, statement_id, "
+        f"position, kind, price_id, quantity, amount_minor, currency) values "
+        f"('{business_a}', '{business_a}', 1, 'base', "
+        "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    one = "select business_id from {table} where business_id = :id"
+    for table in STATEMENT_TABLES:
+        # The owner reads all three; an administrator too; the others read nothing.
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+        seen = await read_ids(
+            factory, user_b.id, one.format(table=table), id=business_a
+        )
+        assert seen == ([business_a] if role == "administrator" else []), (table, role)
+    # Nobody writes them as a user, whatever the role.
+    for user in (user_a, user_b):
+        for table in STATEMENT_TABLES:
+            for statement in (
+                f"update {table} set business_id = business_id",
+                f"delete from {table}",
+            ):
+                assert (await trial(factory, user.id, statement)).sqlstate == "42501", (
+                    statement
+                )
+    assert (
+        await trial(
+            factory,
+            user_a.id,
+            "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+            "currency, reason, source) values "
+            "(:id, 'credit', 1, 'ILS', 'x', 'operator')",
+            id=business_a,
+        )
+    ).sqlstate == "42501"
+
+
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
+    "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
@@ -1284,6 +1482,45 @@ ROUTE_CASES: dict[str, RouteCase] = {
             ("DELETE", "/google-calendar", None),
         )
     },
+    # T452: the subscription (any member) and the billing details (owner and
+    # administrator). A has neither row: the answer is the empty one, never B's.
+    # T453: it also reads the period's usage.
+    f"GET {BUSINESS}/billing": RouteCase(
+        200, None, tables=("public.billing_subscriptions", "public.usage_events")
+    ),
+    f"GET {BUSINESS}/billing/account": RouteCase(
+        200, None, tables=("public.billing_accounts",)
+    ),
+    f"PUT {BUSINESS}/billing/account": RouteCase(
+        200, {"legal_name": "Dana Ltd"}, tables=("public.billing_accounts",)
+    ),
+    # T455: the preview of the current period and the closed statements (owner and
+    # administrator). A has no subscription: the answer is the empty one, never B's.
+    f"GET {BUSINESS}/billing/preview": RouteCase(
+        200,
+        None,
+        tables=(
+            "public.billing_subscriptions",
+            "public.usage_events",
+            "public.billing_adjustments",
+        ),
+    ),
+    # T457: each statement carries its payment state (read from its charges), and the
+    # card on file is its own route (owner and administrator; the answer never has a
+    # token).
+    f"GET {BUSINESS}/billing/statements": RouteCase(
+        200,
+        None,
+        tables=(
+            "public.billing_statements",
+            "public.billing_statement_lines",
+            "public.billing_charges",
+            "public.billing_payment_methods",
+        ),
+    ),
+    f"GET {BUSINESS}/billing/card": RouteCase(
+        200, None, tables=("public.billing_payment_methods",)
+    ),
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,

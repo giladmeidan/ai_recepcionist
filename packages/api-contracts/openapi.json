@@ -1,6 +1,124 @@
 {
   "components": {
     "schemas": {
+      "AccountUpdate": {
+        "additionalProperties": false,
+        "description": "The four details. An absent or empty one is cleared.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "billing_email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Email"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
+          "tax_number": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Number"
+          }
+        },
+        "title": "AccountUpdate",
+        "type": "object"
+      },
+      "AccountView": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "billing_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Email"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
+          "tax_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Number"
+          }
+        },
+        "required": [
+          "legal_name",
+          "tax_number",
+          "address",
+          "billing_email",
+          "currency"
+        ],
+        "title": "AccountView",
+        "type": "object"
+      },
       "ActionEvent": {
         "additionalProperties": false,
         "properties": {
@@ -110,6 +228,37 @@
           "slots"
         ],
         "title": "AvailabilityRead",
+        "type": "object"
+      },
+      "BillingView": {
+        "additionalProperties": false,
+        "description": "`subscription` is null until one is started. `placeholder_prices`: the catalog\nis invented, so a screen must not present an amount as a real price.",
+        "properties": {
+          "can_edit_account": {
+            "title": "Can Edit Account",
+            "type": "boolean"
+          },
+          "placeholder_prices": {
+            "title": "Placeholder Prices",
+            "type": "boolean"
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subscription",
+          "can_edit_account",
+          "placeholder_prices"
+        ],
+        "title": "BillingView",
         "type": "object"
       },
       "BrainView": {
@@ -420,6 +569,63 @@
           "locale"
         ],
         "title": "CallbackResult",
+        "type": "object"
+      },
+      "CardResponse": {
+        "additionalProperties": false,
+        "description": "`card` is null until one is saved.",
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "title": "CardResponse",
+        "type": "object"
+      },
+      "CardView": {
+        "additionalProperties": false,
+        "description": "The card on file. Never the token.",
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "expiry_month": {
+            "title": "Expiry Month",
+            "type": "integer"
+          },
+          "expiry_year": {
+            "title": "Expiry Year",
+            "type": "integer"
+          },
+          "last_four": {
+            "title": "Last Four",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "last_four",
+          "expiry_month",
+          "expiry_year",
+          "added_at"
+        ],
+        "title": "CardView",
         "type": "object"
       },
       "Category": {
@@ -1451,7 +1657,8 @@
           "preferences_suggest_busy",
           "simulation_running",
           "simulation_not_ready",
-          "simulation_cap_reached"
+          "simulation_cap_reached",
+          "billing_not_rateable"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -2558,6 +2765,134 @@
         "title": "InterviewView",
         "type": "object"
       },
+      "ItemView": {
+        "additionalProperties": false,
+        "properties": {
+          "active_from": {
+            "format": "date",
+            "title": "Active From",
+            "type": "string"
+          },
+          "active_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active To"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_id": {
+            "title": "Price Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "price_id",
+          "quantity",
+          "active_from",
+          "active_to",
+          "price"
+        ],
+        "title": "ItemView",
+        "type": "object"
+      },
+      "LineView": {
+        "additionalProperties": false,
+        "description": "One line of a statement: a charge (a price, and for an overage its metric) or an\nadjustment (negative, with its reason). `amount_minor` is before VAT.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "base",
+              "proration",
+              "overage",
+              "trial_overage",
+              "adjustment"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "price_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "kind",
+          "price_id",
+          "metric",
+          "quantity",
+          "amount_minor",
+          "currency",
+          "reason"
+        ],
+        "title": "LineView",
+        "type": "object"
+      },
       "LinkTo": {
         "additionalProperties": false,
         "description": "What a suggestion is said to be the same as: an entry of the Brain, or another\nsuggestion of the same kind. Exactly one.",
@@ -3508,6 +3843,121 @@
         "title": "PartialEvent",
         "type": "object"
       },
+      "PaymentView": {
+        "additionalProperties": false,
+        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount).",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "next_try_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Try At"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "paid",
+              "checking",
+              "retrying",
+              "exhausted",
+              "refused",
+              "held",
+              "ready",
+              "waiting",
+              "nothing_to_charge"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "next_try_at",
+          "paid_at",
+          "document_number",
+          "attempts"
+        ],
+        "title": "PaymentView",
+        "type": "object"
+      },
+      "PeriodView": {
+        "additionalProperties": false,
+        "description": "The current period, as local dates and as instants (both half open).",
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "end_day": {
+            "format": "date",
+            "title": "End Day",
+            "type": "string"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_day",
+          "end_day",
+          "start",
+          "end"
+        ],
+        "title": "PeriodView",
+        "type": "object"
+      },
       "Policies": {
         "additionalProperties": false,
         "description": "The policies as they are stored, by topic.",
@@ -3955,6 +4405,139 @@
         "title": "PreferencesSuggestion",
         "type": "object"
       },
+      "PreviewResponse": {
+        "additionalProperties": false,
+        "description": "`preview` is null until a subscription is started.",
+        "properties": {
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "preview"
+        ],
+        "title": "PreviewResponse",
+        "type": "object"
+      },
+      "PreviewView": {
+        "additionalProperties": false,
+        "description": "What the current period would cost with the usage so far. Not a bill: nothing is\ncharged and nothing is stored. `usage` is the billed days' usage against what the\nitems include over them; `trial_usage` is the trial's own (empty outside\nperiod 0).",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "carry_forward_minor": {
+            "title": "Carry Forward Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross_minor": {
+            "title": "Gross Minor",
+            "type": "integer"
+          },
+          "limits_exceeded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits Exceeded",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "net_minor": {
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodView"
+          },
+          "placeholder_prices": {
+            "title": "Placeholder Prices",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "suspended",
+              "canceled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trial_end_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial End Day"
+          },
+          "trial_usage": {
+            "items": {
+              "$ref": "#/components/schemas/TrialUseLine"
+            },
+            "title": "Trial Usage",
+            "type": "array"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLine"
+            },
+            "title": "Usage",
+            "type": "array"
+          },
+          "vat_basis_points": {
+            "title": "Vat Basis Points",
+            "type": "integer"
+          },
+          "vat_minor": {
+            "title": "Vat Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "period",
+          "status",
+          "trial_end_day",
+          "currency",
+          "lines",
+          "net_minor",
+          "vat_minor",
+          "gross_minor",
+          "vat_basis_points",
+          "carry_forward_minor",
+          "limits_exceeded",
+          "usage",
+          "trial_usage",
+          "placeholder_prices"
+        ],
+        "title": "PreviewView",
+        "type": "object"
+      },
       "PriceKind": {
         "enum": [
           "fixed",
@@ -3963,6 +4546,49 @@
         ],
         "title": "PriceKind",
         "type": "string"
+      },
+      "PriceView": {
+        "additionalProperties": false,
+        "description": "A catalog price, before VAT, in minor units.",
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "cycle": {
+            "enum": [
+              "monthly",
+              "yearly"
+            ],
+            "title": "Cycle",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "addon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "cycle",
+          "currency",
+          "amount_minor"
+        ],
+        "title": "PriceView",
+        "type": "object"
       },
       "PriceWarning": {
         "additionalProperties": false,
@@ -5420,6 +6046,122 @@
         "title": "StartRun",
         "type": "object"
       },
+      "StatementView": {
+        "additionalProperties": false,
+        "description": "One closed period: immutable, written once by the close. `payment` is its\ncharge's state, read from the charges (the statement itself never changes).",
+        "properties": {
+          "carry_forward_minor": {
+            "title": "Carry Forward Minor",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "gross_minor": {
+            "title": "Gross Minor",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limits_exceeded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits Exceeded",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "net_minor": {
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentView"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodView"
+          },
+          "period_number": {
+            "title": "Period Number",
+            "type": "integer"
+          },
+          "trial_end_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial End Day"
+          },
+          "vat_basis_points": {
+            "title": "Vat Basis Points",
+            "type": "integer"
+          },
+          "vat_minor": {
+            "title": "Vat Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "period_number",
+          "period",
+          "currency",
+          "lines",
+          "net_minor",
+          "vat_minor",
+          "gross_minor",
+          "vat_basis_points",
+          "carry_forward_minor",
+          "limits_exceeded",
+          "trial_end_day",
+          "created_at",
+          "payment"
+        ],
+        "title": "StatementView",
+        "type": "object"
+      },
+      "StatementsView": {
+        "additionalProperties": false,
+        "properties": {
+          "placeholder_prices": {
+            "title": "Placeholder Prices",
+            "type": "boolean"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/StatementView"
+            },
+            "title": "Statements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "statements",
+          "placeholder_prices"
+        ],
+        "title": "StatementsView",
+        "type": "object"
+      },
       "StoredReply": {
         "additionalProperties": false,
         "properties": {
@@ -5484,6 +6226,107 @@
         "title": "StoredReply",
         "type": "object"
       },
+      "SubscriptionView": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_date": {
+            "format": "date",
+            "title": "Anchor Date",
+            "type": "string"
+          },
+          "catalog_version": {
+            "title": "Catalog Version",
+            "type": "integer"
+          },
+          "cycle": {
+            "enum": [
+              "monthly",
+              "yearly"
+            ],
+            "title": "Cycle",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodView"
+          },
+          "status": {
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "suspended",
+              "canceled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trial_end_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial End Day"
+          },
+          "trial_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial Ends At"
+          },
+          "trial_usage": {
+            "items": {
+              "$ref": "#/components/schemas/TrialUseLine"
+            },
+            "title": "Trial Usage",
+            "type": "array"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLine"
+            },
+            "title": "Usage",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "cycle",
+          "anchor_date",
+          "catalog_version",
+          "trial_ends_at",
+          "period",
+          "items",
+          "usage",
+          "trial_end_day",
+          "trial_usage"
+        ],
+        "title": "SubscriptionView",
+        "type": "object"
+      },
       "TextPart": {
         "additionalProperties": false,
         "properties": {
@@ -5511,6 +6354,31 @@
         ],
         "title": "Tier",
         "type": "string"
+      },
+      "TrialUseLine": {
+        "additionalProperties": false,
+        "description": "Units a metric recorded during the trial (not billed unless the catalog gives the\ntrial a threshold).",
+        "properties": {
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric",
+          "unit",
+          "used"
+        ],
+        "title": "TrialUseLine",
+        "type": "object"
       },
       "TurnView": {
         "additionalProperties": false,
@@ -5546,6 +6414,10 @@
                   "model_invalid_output",
                   "model_unavailable",
                   "budget_exhausted",
+                  "contact_budget",
+                  "contact_parts",
+                  "contact_cap",
+                  "duplicate",
                   "model_error",
                   "turn_timeout",
                   "too_many_steps",
@@ -5609,6 +6481,43 @@
           "duplicate"
         ],
         "title": "UploadedSource",
+        "type": "object"
+      },
+      "UsageLine": {
+        "additionalProperties": false,
+        "description": "One catalog metric in the current period: units used (the ledger) and units\nincluded (the items' allowances, prorated), null when the items cannot be rated.",
+        "properties": {
+          "included": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric",
+          "unit",
+          "used",
+          "included"
+        ],
+        "title": "UsageLine",
         "type": "object"
       },
       "WaitingCount": {
@@ -7461,6 +8370,608 @@
         "summary": "Get Business",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing": {
+      "get": {
+        "description": "The subscription, its items and the current period. Any member.",
+        "operationId": "get_billing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/account": {
+      "get": {
+        "description": "The billing details; empty fields when none were saved. Owner, administrator.",
+        "operationId": "get_billing_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing Account",
+        "tags": [
+          "billing"
+        ]
+      },
+      "put": {
+        "description": "Save the billing details (the four fields replace the old ones). Owner and\nadministrator.",
+        "operationId": "update_billing_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Billing Account",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card": {
+      "get": {
+        "description": "The card on file (provider, last four, expiry, when it was added), or null. Never\nthe token. Owner, administrator.",
+        "operationId": "get_billing_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing Card",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/preview": {
+      "get": {
+        "description": "What the current period would cost now, or null with no subscription. Owner,\nadministrator. A subscription that cannot be rated (a price the catalog lost) is\n409 `billing_not_rateable`, never a 500.",
+        "operationId": "get_billing_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`billing_not_rateable`: the subscription cannot be priced."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing Preview",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/statements": {
+      "get": {
+        "description": "The closed statements, newest first, at most 24, with their lines. Owner,\nadministrator.",
+        "operationId": "get_billing_statements",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing Statements",
+        "tags": [
+          "billing"
         ]
       }
     },

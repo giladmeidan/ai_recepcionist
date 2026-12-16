@@ -6,6 +6,13 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
+import {
+  readBilling,
+  readBillingAccount,
+  readBillingCard,
+  readBillingPreview,
+  readBillingStatements,
+} from "../api/billing";
 import { readIntegrations } from "../api/integrations";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
@@ -60,6 +67,23 @@ export const loadPublishView = cache((locale: AppLocale, id: string) =>
 // The connections' card (T303): whether connecting works here and the Google Calendar connection.
 export const loadIntegrations = cache((locale: AppLocale, id: string) =>
   load(locale, id, readIntegrations),
+);
+// The billing screen (T452): the subscription and its period. The details are read apart (`loadBillingAccount`), and
+// only for a member who may edit them.
+export const loadBilling = cache((locale: AppLocale, id: string) => load(locale, id, readBilling));
+export const loadBillingAccount = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingAccount),
+);
+// The owner's and an administrator's money (T455): the preview of this period and the closed statements.
+export const loadBillingPreview = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingPreview),
+);
+export const loadBillingStatements = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingStatements),
+);
+// The card on file (T457), its own read: a failure is the card's own error, never the page's.
+export const loadBillingCard = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingCard),
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),

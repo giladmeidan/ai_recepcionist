@@ -218,7 +218,8 @@
       "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person.",
       "integrations": "Connect Google Calendar, so the receptionist checks free times and books in the real calendar.",
       "simulation": "Run scenarios against the draft and see what the receptionist did, before publishing.",
-      "publish": "Publishing: what changes, the conditions, the history and the restore."
+      "publish": "Publishing: what changes, the conditions, the history and the restore.",
+      "billing": "The subscription and the details for a tax invoice."
     },
     "brainPercent": "The Business Brain is {percent}% complete"
   },
@@ -236,7 +237,8 @@
     "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}",
     "receptionist": "Receptionist settings",
     "integrations": "Connections",
-    "publish": "Publish"
+    "publish": "Publish",
+    "billing": "Billing"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -2281,6 +2283,195 @@
     },
     "chat": {
       "offered": "Ready answers offered to the customer"
+    }
+  },
+  "Billing": {
+    "pageTitle": "Billing – AI Business OS",
+    "title": "Billing",
+    "lead": "The business's subscription and the details for a tax invoice.",
+    "loadError": "We couldn't read the billing details. Try again in a moment.",
+    "placeholder": {
+      "title": "Prices are for illustration only",
+      "text": "The prices here are examples until the final prices are set. The charges and payment notices on this page are from a test system too: no real money is taken."
+    },
+    "subscription": {
+      "title": "Subscription",
+      "none": "The business has no subscription yet.",
+      "status": {
+        "trialing": "Trial",
+        "active": "Active",
+        "past_due": "Past due",
+        "suspended": "Suspended",
+        "canceled": "Canceled"
+      },
+      "cycle": "Billing cycle",
+      "cycles": {
+        "monthly": "Monthly",
+        "yearly": "Yearly"
+      },
+      "period": "Current period",
+      "periodRange": "{from} to {to}",
+      "items": "What is included",
+      "kinds": {
+        "plan": "Plan",
+        "addon": "Add-on"
+      },
+      "beforeVat": "Prices are before VAT.",
+      "trialIncludes": "Trial includes up to",
+      "next": {
+        "none": "Nothing to do right now.",
+        "trialing": "Nothing to do right now.",
+        "active": "Nothing to do right now.",
+        "past_due": "The last payment did not go through. We will try again on our own. To change the card, contact us.",
+        "suspended": "The subscription is suspended because we could not charge it. To bring it back, contact us to change the card.",
+        "canceled": "The subscription was canceled. You can contact us to start again."
+      }
+    },
+    "usage": {
+      "title": "Usage this period",
+      "lead": "How much has been used so far, against what the subscription includes. Usage is counted by the time an event was recorded.",
+      "metrics": {
+        "whatsappPart": "WhatsApp messages sent",
+        "turn": "Receptionist replies",
+        "booking": "Bookings made"
+      },
+      "usedOf": "{used} of {included}",
+      "notIncluded": "Not included in the subscription",
+      "unknownAllowance": "We could not work out what is included. The count is right.",
+      "notCounted": "Trial chats and simulations are not counted.",
+      "trial": "Used during the trial"
+    },
+    "money": {
+      "preview": {
+        "title": "This period so far",
+        "notABill": "This is not a bill but an estimate: what this period comes to with the usage so far. Nothing is charged.",
+        "asOf": "As of {date}",
+        "none": "There is nothing to estimate until a subscription starts.",
+        "unavailable": "Something in the subscription's settings or prices doesn't add up, so the estimate can't be worked out. Nothing was charged. Contact us and we will sort it out.",
+        "trialNote": "The trial runs until {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it.",
+        "limits": "You went past what is included for {metrics}, but there is no price for the extra yet, so nothing was added to the bill.",
+        "empty": "Nothing to pay so far this period.",
+        "unavailableTitle": "We can't estimate the bill right now",
+        "errorTitle": "We couldn't read the estimate",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine.",
+        "trialOver": "The trial ended on {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it."
+      },
+      "statements": {
+        "title": "Closed periods",
+        "lead": "Each period is closed once, after it ends, and what was closed never changes. A period summary is not an invoice.",
+        "empty": "No period has closed yet. The first summary appears after the first period ends.",
+        "forPeriod": "Period {range}",
+        "closedOn": "Closed on {date}",
+        "linesCaption": "Charges for the period {range}",
+        "errorTitle": "We couldn't read the closed periods",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine.",
+        "documentNote": "You cannot download the invoice itself from here yet."
+      },
+      "lines": {
+        "base": "{what}",
+        "proration": "{what} (part of the period)",
+        "overage": "{metric} beyond what is included: {blocks, plural, one {# extra pack} other {# extra packs}}",
+        "trialOverage": "{metric} beyond what the trial includes: {blocks, plural, one {# extra pack} other {# extra packs}}",
+        "carryForward": "Credit carried from the previous period",
+        "unknownPrice": "A price that is no longer on the price list",
+        "item": "Item",
+        "amount": "Amount",
+        "adjustment": "Adjustment"
+      },
+      "totals": {
+        "net": "Total before VAT",
+        "vat": "VAT ({rate})",
+        "gross": "Total including VAT",
+        "carry": "Credit carried to the next period"
+      },
+      "card": {
+        "title": "Card for charging",
+        "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
+        "none": "No card is saved, so nothing can be charged.",
+        "ending": "Card ending in {last}",
+        "expires": "Expires {month}/{year}",
+        "addNote": "You cannot add or change a card on this screen yet. To add or change one, contact us and we will do it.",
+        "errorTitle": "We couldn't read the card",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine."
+      },
+      "payment": {
+        "paidOn": "Paid on {date}.",
+        "paidNoDate": "Paid.",
+        "document": "Tax invoice-receipt",
+        "checking": "Sent to the card company. Waiting for its answer.",
+        "retryingAt": "Did not go through ({reason}). We will try again on {date}.",
+        "retrying": "Did not go through ({reason}). We will try again soon.",
+        "exhausted": "Did not go through ({reason}), and no automatic tries are left.",
+        "refused": "Not sent for payment because of a problem on our side, not yours. We are looking into it.",
+        "held": "The amount is higher than usual, so it has not been charged yet. We will check it before we charge it.",
+        "ready": "Will be charged in the next charging round.",
+        "waitingNoCard": "No card is saved, so it has not been charged yet.",
+        "waiting": "Waiting for the next charging round.",
+        "nothing": "The summary came to zero, so there is nothing to collect.",
+        "state": {
+          "paid": "Paid",
+          "checking": "Checking",
+          "retrying": "Failed, will retry",
+          "exhausted": "Failed",
+          "refused": "Problem on our side",
+          "held": "Awaiting approval",
+          "ready": "Ready to charge",
+          "waiting": "Not charged yet",
+          "nothing_to_charge": "No charge"
+        },
+        "reasons": {
+          "declined": "the card was not approved",
+          "insufficient_funds": "not enough funds",
+          "expired_card": "the card has expired",
+          "invalid_token": "the saved card is no longer valid",
+          "no_payment_method": "no card is saved",
+          "billing_details_missing": "invoice details are missing",
+          "payment_method_unreadable": "we could not open the saved card",
+          "unknown": "unknown reason"
+        },
+        "alert": {
+          "title": {
+            "retrying": "The last charge did not go through",
+            "exhausted": "We could not charge you, and there are no more tries",
+            "refused": "The charge stopped because of a problem on our side",
+            "held": "One charge is waiting for our approval"
+          },
+          "retryingAt": "{range}: {reason}. We will try again on {date}.",
+          "retrying": "{range}: {reason}. We will try again soon.",
+          "exhausted": "{range}: {reason}. No automatic tries are left.",
+          "refused": "{range}: the charge was not sent. There is nothing for you to do, we are looking into it.",
+          "held": "{range}: the amount is higher than usual, so we have not charged it yet. We will check it and charge it once approved. There is nothing for you to do.",
+          "nextCard": "To change the card, contact us. You cannot change it on this screen yet. As soon as we save a new card we charge it.",
+          "nextDetails": "Fill in the <link>tax invoice details</link> at the bottom of the page. We will charge again on the next try.",
+          "nextDetailsExhausted": "Fill in the <link>tax invoice details</link> at the bottom of the page, then contact us so we charge again.",
+          "more": "{count, plural, one {One more charge needs attention} other {# more charges need attention}}. The detail of each is below."
+        }
+      }
+    },
+    "account": {
+      "title": "Details for a tax invoice",
+      "lead": "The business's details as they will appear on the invoice.",
+      "ownersOnly": "The invoice details are visible to owners and administrators only.",
+      "fields": {
+        "legal_name": "Legal name",
+        "tax_number": "Tax number (company or dealer)",
+        "address": "Address",
+        "billing_email": "Email to send invoices to"
+      },
+      "problems": {
+        "legal_name": "Use at most 200 characters.",
+        "tax_number": "A tax number is 8 or 9 digits.",
+        "address": "Use at most 300 characters.",
+        "billing_email": "The email address is not valid.",
+        "forbidden": "Only owners and administrators can edit the details.",
+        "gone": "The business was not found.",
+        "unavailable": "We couldn't save right now. What you typed is kept; try again.",
+        "error": "Something went wrong and nothing was saved. Try again."
+      },
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "The details were saved.",
+      "taxNumberHint": "8 or 9 digits; spaces or dashes are fine."
     }
   }
 }

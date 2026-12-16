@@ -7,7 +7,10 @@ WHAT THE PROCESS CONFIGURES, once, at start (`configure`, called by `worker.py` 
 settings it loaded; a handler never reads settings itself):
 
 - the spend cap and the quiet gap (`WHATSAPP_DAILY_CAP_USD`,
-  `WHATSAPP_QUIET_GAP_SECONDS`);
+  `WHATSAPP_QUIET_GAP_SECONDS`), and every per-customer limit of T320
+  (`WHATSAPP_CONTACT_*`, `WHATSAPP_REPLY_MAX_PARTS`, `WHATSAPP_DUPLICATE_*`), built into
+  one `ProtectionLimits` (`limits_from_settings`): a change takes effect at the next
+  start;
 - the business calendars: per turn, the business's Google Calendar connection, read and
   opened under the job principal (T303: the worker refreshes its own access token, and
   marks the connection `needs_reconnect` itself when Google says `invalid_grant`), else
@@ -16,6 +19,9 @@ settings it loaded; a handler never reads settings itself):
   (each read takes in the `bookings` rows, `FollowingCalendar`). Google is reached
   through one HTTP client for the process (the fake Google with
   `GOOGLE_CALENDAR_FAKE=1`, local only);
+- `BILLING_ENFORCEMENT` (T458): `off`, or `shadow`, which records after each model
+  turn's reply what the plan would have limited (`channels.turn._shadow`); a change
+  takes effect at the next start;
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because the worker is one process for every business;
@@ -35,13 +41,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal
+from typing import Literal
 
 import httpx
 from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import WHATSAPP_TURN, MessagingPort, WhatsappTurnPayload
 from aibos_api.modules.channels.jobs import turn_lock_name
+from aibos_api.modules.channels.protect import ProtectionLimits, limits_from_settings
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
 from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
@@ -49,7 +56,7 @@ from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.tools import booked_events
 
-from aibos_workers.extract import process_llm
+from aibos_workers.extract import process_gate, process_llm
 
 __all__ = [
     "WHATSAPP_TURN",
@@ -90,12 +97,15 @@ async def business_calendar(
 
 @dataclass(frozen=True)
 class WhatsappConfig:
-    daily_cap_usd: Decimal
+    limits: ProtectionLimits
     quiet_gap_seconds: float
     calendars: CalendarDirectory
     messaging: MessagingPort | None
     clock: Callable[[], datetime] = _utc_now
     queue: JobQueuePort | None = None
+    # T458: `off`, or `shadow` (after the reply, record what the plan would have
+    # limited); the settings refuse anything else.
+    billing_enforcement: Literal["off", "shadow"] = "off"
 
 
 _config: list[WhatsappConfig] = []
@@ -114,10 +124,11 @@ def configure(
     )
     google = GoogleCalendars.from_settings(settings, http, _utc_now)
     made = WhatsappConfig(
-        daily_cap_usd=Decimal(str(settings.whatsapp_daily_cap_usd)),
+        limits=limits_from_settings(settings),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
         calendars=demo_directory(settings, _utc_now, google=google),
         messaging=messaging,
+        billing_enforcement=settings.billing_enforcement,
     )
     _config[:] = [made]
     return made
@@ -165,6 +176,8 @@ async def handle_whatsapp_turn(
         clock=config.clock,
         defer=defer,
         quiet_gap_seconds=config.quiet_gap_seconds,
-        daily_cap_usd=config.daily_cap_usd,
+        limits=config.limits,
+        platform_reached=gate.reached if (gate := process_gate()) else None,
+        billing_enforcement=config.billing_enforcement,
     )
     await run_whatsapp_turn(deps, business_id, payload)

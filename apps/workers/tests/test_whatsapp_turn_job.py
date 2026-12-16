@@ -93,7 +93,20 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
     model = object()
     monkeypatch.setattr(whatsapp, "process_llm", lambda: model)
     whatsapp.configure(
-        settings(whatsapp_daily_cap_usd=0.25, whatsapp_quiet_gap_seconds=7.0),
+        settings(
+            whatsapp_daily_cap_usd=0.25,
+            whatsapp_quiet_gap_seconds=7.0,
+            whatsapp_contact_turns_per_window=5,
+            whatsapp_contact_parts_per_day=30,
+            whatsapp_contact_replies_per_day=9,
+            whatsapp_contact_window_seconds=120,
+            whatsapp_contact_day_seconds=7200,
+            whatsapp_contact_spend_share=0.5,
+            whatsapp_reply_max_parts=2,
+            whatsapp_duplicate_window_seconds=60,
+            whatsapp_duplicate_min_chars=8,
+            whatsapp_duplicate_repeats=3,
+        ),
         messaging=port,
     )
     whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
@@ -101,8 +114,59 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
     ((deps, business_id, payload),) = turns
     assert (business_id, payload) == (BUSINESS, PAYLOAD)
     # the cap and the gap are the settings', not a number written in the handler
-    assert deps.daily_cap_usd == Decimal("0.25") and deps.quiet_gap_seconds == 7.0
+    assert deps.limits.business_cap_usd == Decimal("0.25")
+    assert deps.quiet_gap_seconds == 7.0
+    # every per-customer limit is a setting too: none is a number in the turn (T320)
+    limits = deps.limits
+    assert (limits.turns_per_window, limits.parts_per_day, limits.replies_per_day) == (
+        5,
+        30,
+        9,
+    )
+    assert (limits.window_seconds, limits.day_seconds) == (120, 7200)
+    assert limits.contact_spend_share == Decimal("0.5") and limits.reply_max_parts == 2
+    assert (limits.duplicate_window_seconds, limits.duplicate_min_chars) == (60, 8)
+    assert limits.duplicate_repeats == 3
     assert deps.messaging is port and deps.llm is model
+
+
+async def test_the_turn_is_handed_the_billing_enforcement_the_process_was_given(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    """T458: `off` unless the settings say `shadow`; the worker is the only reader."""
+    for given, expected in ((None, "off"), ("off", "off"), ("shadow", "shadow")):
+        turns.clear()
+        whatsapp.configure(
+            settings() if given is None else settings(billing_enforcement=given),
+            messaging=FakeMessaging(),
+        )
+        whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+        await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+        ((deps, _, _),) = turns
+        assert deps.billing_enforcement == expected
+
+
+async def test_the_turn_is_handed_the_process_gate_to_ask_at_the_claim(
+    turns: list[tuple[Any, uuid.UUID, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T323 (review R1/Q3): delete `platform_reached=` from the handler and a voice note
+    at the platform cap gets the wrong fixed line; nothing else would notice."""
+
+    class Gate:
+        async def reached(self) -> bool:
+            return True
+
+    gate = Gate()
+    monkeypatch.setattr(whatsapp, "process_llm", lambda: None)
+    monkeypatch.setattr(whatsapp, "process_gate", lambda: gate)
+    whatsapp.configure(settings(), messaging=FakeMessaging())
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns[0][0].platform_reached == gate.reached
+    turns.clear()
+    monkeypatch.setattr(whatsapp, "process_gate", lambda: None)  # no gate: not asked
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns[0][0].platform_reached is None
 
 
 async def test_a_turn_that_must_wait_schedules_itself_once_with_the_contacts_lock(

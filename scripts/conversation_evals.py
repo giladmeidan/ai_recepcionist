@@ -1770,6 +1770,7 @@ async def attempt(
                     uuid.uuid4(),
                     step.text,
                     extra_sinks=[Meter(report, result, position)],
+                    cap=None,  # a script run: no business cap (T323)
                     # what the page sends: the newest reply it shows
                     after_turn=result.played[-1].view.turn if result.played else None,
                 )
@@ -1781,6 +1782,7 @@ async def attempt(
                     uuid.uuid4(),
                     step.text,
                     extra_sinks=[Meter(report, result, position)],
+                    cap=None,  # a script run: no business cap (T323)
                 )
             refused = (
                 written[-1] if written and view.fallback in IE.RULE_FALLBACKS else None

@@ -33,17 +33,28 @@ and the share of choice sets that had to go out as numbered text (the fallback r
 over the cases that run on the channel's own limits only (a case that shrinks them is
 left out).
 
+PACE (T320). A case may say `pace_seconds: N`: the customer writes a batch N seconds
+after the previous one. The turn counts a contact's turns by the DATABASE's clock, so
+before each batch after the first the harness moves everything the contact has stored
+(her messages, the chat's events and its model calls) N seconds back in the local
+database, and the case's own clock N seconds forward (her messages are stamped by it, so
+they stay in order). A case that is slowed (the turn asks to wait) or stopped (a
+`contact_*` code) gets a finding `limited` and ends there: the limits must never touch
+a legitimate conversation.
+
 The fake port and the scripted clock make it deterministic except for the model."""
 
+import asyncio
 import re
 import uuid
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Final
 
 from aibos_api.core.jobs.business import JOB_ROLE, JobScope, business_scope
+from aibos_api.core.settings import load_settings
 from aibos_api.modules.channels.fake import FakeMessaging, Sent
 from aibos_api.modules.channels.jobs import WhatsappTurnPayload
 from aibos_api.modules.channels.port import (
@@ -52,6 +63,7 @@ from aibos_api.modules.channels.port import (
     MessagingCapabilities,
     TextMessage,
 )
+from aibos_api.modules.channels.protect import limits_from_settings
 from aibos_api.modules.channels.render import choice_style, utf16_length
 from aibos_api.modules.channels.store import store_message
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
@@ -91,6 +103,13 @@ EXPECTATIONS: Final = frozenset(
     }
 )
 CONTACT_KEYS: Final = frozenset({"phone"})
+# The longest pace a case may name: the protection's short window is 10 minutes
+# (`WHATSAPP_CONTACT_WINDOW_SECONDS`), and a longer pace is no pace worth testing.
+MAX_PACE_SECONDS: Final = 600.0
+# The turn codes that mean the limits touched the customer (`channels.protect`).
+LIMITED_CODES: Final = frozenset(
+    {"contact_budget", "contact_parts", "contact_cap", "duplicate", "budget_exhausted"}
+)
 DEFAULT_PHONE: Final = "+972500000000"  # an invented number: zeros
 CAPABILITY_KEYS: Final = frozenset(MessagingCapabilities.__dataclass_fields__)
 # A turn the case plays at most this long (the receptionist's own deadline is 90 s).
@@ -165,6 +184,52 @@ def checked_contact(raw: Any) -> dict[str, Any]:
     if phone is not None and not isinstance(phone, str):
         raise ValueError("a phone is a text or null")
     return {"phone": phone}
+
+
+def checked_pace(raw: Any) -> float:
+    """`pace_seconds:` of a case: seconds between her batches. No key: 0, no aging."""
+    if raw is None:
+        return 0.0
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, int | float)
+        or not 0 < raw <= MAX_PACE_SECONDS
+    ):
+        raise ValueError(
+            f"pace_seconds is more than 0 and at most {MAX_PACE_SECONDS:g}"
+        )
+    return float(raw)
+
+
+def age_sql(business_id: uuid.UUID, contact_id: uuid.UUID, seconds: float) -> str:
+    """The SQL that moves what one contact of one business has stored `seconds` back:
+    her messages, her chats and their events and model calls. Only typed values go in
+    (two UUIDs, one number). The harness runs it as the database's owner: the job
+    principal may not change a timestamp."""
+    who = f"business_id = '{business_id}' and contact_id = '{contact_id}'"
+    mine = (
+        "select id from public.conversations "
+        f"where business_id = '{business_id}' and contact_id = '{contact_id}'"
+    )
+    back = f"interval '{float(seconds)} seconds'"
+    return (
+        f"update public.channel_messages set received_at = received_at - {back} "
+        f"where {who}; "
+        f"update public.conversation_events set created_at = created_at - {back} "
+        f"where business_id = '{business_id}' and conversation_id in ({mine}); "
+        f"update public.llm_calls set created_at = created_at - {back} "
+        f"where business_id = '{business_id}' and conversation_id in ({mine}); "
+        f"update public.conversations set created_at = created_at - {back} "
+        f"where {who};"
+    )
+
+
+def limited_by(views: Sequence[TurnView]) -> str | None:
+    """Why the limits touched this conversation (its last turn ended with a code of
+    `channels.protect`), or None."""
+    if views and views[-1].failure_code in LIMITED_CODES:
+        return f"the last turn ended {views[-1].failure_code}"
+    return None
 
 
 def checked_capabilities(raw: Any) -> dict[str, int]:
@@ -754,6 +819,9 @@ class World:
     business_id: uuid.UUID
     connection_id: uuid.UUID
     scope: JobScope
+    # Runs SQL as the local database's owner; only a case with a `pace_seconds`
+    # needs it.
+    admin_sql: Callable[[str], Any] | None = None
 
 
 def world_of(
@@ -762,8 +830,14 @@ def world_of(
     connection_id: uuid.UUID,
     *,
     job_role: str = JOB_ROLE,
+    admin_sql: Callable[[str], Any] | None = None,
 ) -> World:
-    return World(business_id, connection_id, business_scope(engine, job_role=job_role))
+    return World(
+        business_id,
+        connection_id,
+        business_scope(engine, job_role=job_role),
+        admin_sql,
+    )
 
 
 async def tables_present(session: Any) -> bool:
@@ -815,6 +889,9 @@ class Play:
     contact_id: uuid.UUID | None = None
     user_id: str = field(default_factory=lambda: f"IL.{uuid.uuid4().hex[:12]}")
     problem: str | None = None
+    pace_seconds: float = 0.0  # `checked_pace`: seconds between her batches
+    limited: str | None = None  # the turn waited, or ended with a limit's code
+    batches_played: int = 0
 
     def __post_init__(self) -> None:
         # The provider's message id is unique per business and a run is one of many on
@@ -953,9 +1030,27 @@ class Play:
             )
         return out
 
+    async def pass_time(self, seconds: float) -> None:
+        """`seconds` pass between two of her batches: what she has stored moves back in
+        the database (the turn reads its windows by that clock), the case's clock
+        forward."""
+        if seconds <= 0 or self.contact_id is None:
+            return
+        admin = self.world.admin_sql
+        if admin is None:
+            raise ValueError("a case with a pace_seconds needs the local database")
+        await asyncio.to_thread(
+            admin, age_sql(self.world.business_id, self.contact_id, seconds)
+        )
+        self.now += timedelta(seconds=seconds)
+
     async def batch(self, batch: Sequence[Mapping[str, Any]], llm: Any) -> bool:
         """Store the batch as the webhook would and run the worker's turn on it. False
-        when the case cannot go on (`problem` says why)."""
+        when the case cannot go on (`problem` says why, or `limited`: the turn asked to
+        wait)."""
+        if self.batches_played:
+            await self.pass_time(self.pace_seconds)
+        self.batches_played += 1
         stored = self.messages_of(batch)
         if stored is None:
             return False
@@ -972,9 +1067,10 @@ class Play:
         async def calendar() -> CalendarPort | None:
             return self.calendar
 
-        async def never_waits(_seconds: float) -> None:
-            # With no quiet gap a turn never asks to be run again.
-            raise AssertionError("the eval's turn asked to wait")
+        async def waits(seconds: float) -> None:
+            # With no quiet gap a turn asks to be run again only to wait out a limit
+            # (T320): that is a finding, `limited`, not a crash.
+            self.limited = f"the turn waited {seconds:.0f} s for a limit"
 
         deps = TurnDeps(
             side=lambda: world.scope.side(world.business_id),
@@ -982,9 +1078,13 @@ class Play:
             llm=llm,
             calendar=calendar,
             clock=lambda: self.now,
-            defer=never_waits,
+            defer=waits,
+            platform_reached=None,  # a script run: no platform cap (T323)
+            # The settings' limits, with the eval's own budget as the business cap.
+            limits=replace(
+                limits_from_settings(load_settings()), business_cap_usd=Decimal(1000)
+            ),
             quiet_gap_seconds=0.0,  # the burst is already one batch: no waiting here
-            daily_cap_usd=Decimal(1000),  # the eval's own budget is the cap
         )
         await run_whatsapp_turn(
             deps,
@@ -993,7 +1093,7 @@ class Play:
                 contact_id=self.contact_id, connection_id=world.connection_id
             ),
         )
-        return True
+        return self.limited is None
 
     # --- what she did
 

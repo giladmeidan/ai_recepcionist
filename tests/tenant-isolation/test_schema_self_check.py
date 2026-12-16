@@ -178,6 +178,13 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "created_at", "lease_ends_at", "outcome", "settled_at"),
         ("lease_ends_at", "outcome", "settled_at"),
     ),
+    # T452: the buyer's details name four columns and the business; the currency and the
+    # timestamps are the server's. A user updates the four details and `updated_at`.
+    "public.billing_accounts": ColumnGrant(
+        ("address", "billing_email", "business_id", "legal_name", "tax_number"),
+        ("created_at", "currency", "updated_at"),
+        ("address", "billing_email", "legal_name", "tax_number", "updated_at"),
+    ),
 }
 # T101: tables whose rows never change. `authenticated` holds no UPDATE and no DELETE on
 # them and no policy for either exists (T4a, T5a). A table joins this set on purpose.
@@ -202,6 +209,13 @@ APPEND_ONLY = frozenset(
         "public.onboarding_messages",
         # T206: the text of one page of an uploaded document.
         "public.documents",
+        # T453: the usage ledger; a correction is a later row, never an edit.
+        "public.usage_events",
+        # T455: an adjustment is consumed by being listed in a statement, a closed
+        # statement and its lines never change.
+        "public.billing_adjustments",
+        "public.billing_statements",
+        "public.billing_statement_lines",
     }
 )
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,
@@ -311,6 +325,41 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                 "public.simulation_runs",
                 {"insert": ("a", None, ADMIN_STARTED_BY)},
             ),
+            # T452 (ADR-038): the buyer's details are an owner's or an administrator's
+            # alone, to read and to write; no DELETE. The subscription and its items
+            # have only the membership-shape select (every member reads); the job
+            # writes them.
+            (
+                "public.billing_accounts",
+                {
+                    "select": ("r", ADMIN_MEMBERSHIP, None),
+                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
+                },
+            ),
+            # T455 (ADR-040): money is read by an owner or an administrator only, and
+            # no user writes an adjustment, a statement or a line.
+            (
+                "public.billing_adjustments",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_statements",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_statement_lines",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            # T457 (ADR-041): the card on file and the charges, the same.
+            (
+                "public.billing_payment_methods",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
+            (
+                "public.billing_charges",
+                {"select": ("r", ADMIN_MEMBERSHIP, None)},
+            ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
             (
@@ -356,6 +405,28 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.booking_claims": frozenset(
         {"booking_claims_select", "booking_claims_insert", "booking_claims_update"}
     ),
+    # T452: the account's select, insert and update (no DELETE); a member's select only
+    # on the subscription and its items (nobody writes them as a user).
+    "public.billing_accounts": frozenset(
+        {
+            "billing_accounts_select",
+            "billing_accounts_insert",
+            "billing_accounts_update",
+        }
+    ),
+    "public.billing_subscriptions": frozenset({"billing_subscriptions_select"}),
+    "public.billing_subscription_items": frozenset(
+        {"billing_subscription_items_select"}
+    ),
+    # T453: the usage ledger has a member's select and nothing else (no user writes it).
+    "public.usage_events": frozenset({"usage_events_select"}),
+    # T455: the select of an owner or an administrator and nothing else.
+    "public.billing_adjustments": frozenset({"billing_adjustments_select"}),
+    "public.billing_statements": frozenset({"billing_statements_select"}),
+    "public.billing_statement_lines": frozenset({"billing_statement_lines_select"}),
+    # T457: the same.
+    "public.billing_payment_methods": frozenset({"billing_payment_methods_select"}),
+    "public.billing_charges": frozenset({"billing_charges_select"}),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
 CHANGING_POLICY_COMMANDS = ("w", "d", "*")
@@ -434,6 +505,17 @@ LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
 DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
+# T323 (ADR-039): the platform's model spend as one number, executable by `aibos_api`
+# only.
+# Expected where `job["spend"]` (the migration is applied); allowed nowhere else.
+PLATFORM_SPEND_SIG = "private.platform_llm_spend(integer, numeric)"
+# T455 (ADR-040): the period close's lookup, executable by `aibos_api` (the worker's
+# login) only. Expected where `job["statements"]` (the migration is applied); allowed
+# nowhere else.
+DUE_SIG = "private.billing_due_businesses(integer)"
+# T457 (ADR-041): the collection's lookup, the same shape. Expected where
+# `job["payments"]`.
+COLLECT_SIG = "private.billing_collect_due(integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -503,7 +585,44 @@ JOB_GRANTS_T306: dict[str, tuple[str, ...]] = {
     "public.simulation_runs": ("SELECT",),
     "public.simulation_results": ("SELECT", "INSERT"),
 }
-_JOB_GRANT_SETS = (JOB_GRANTS_T206, JOB_GRANTS_T315, JOB_GRANTS_T303, JOB_GRANTS_T306)
+# T452 (the brief of 2026-12-16; ADR-038): the billing service starts a trial and
+# moves the status as the job principal. It reads and inserts the subscription and its
+# items (INSERT only through the named columns of `JOB_COLUMN_GRANTS`), moves the status
+# and closes an item; nothing on the account, no DELETE. Required only where
+# `job["billing"]`.
+JOB_GRANTS_T452: dict[str, tuple[str, ...]] = {
+    "public.billing_subscriptions": ("SELECT",),
+    "public.billing_subscription_items": ("SELECT",),
+}
+# T455 (the owner's go of 2026-12-16; ADR-040): the period close reads the usage ledger
+# and the adjustments and writes the adjustments, the statements and their lines (INSERT
+# of named columns, never UPDATE or DELETE); `next_close_at` is a column grant of
+# `JOB_COLUMN_GRANTS`. Required only where `job["statements"]`.
+JOB_GRANTS_T455: dict[str, tuple[str, ...]] = {
+    "public.usage_events": ("SELECT",),
+    "public.billing_adjustments": ("SELECT",),
+    "public.billing_statements": ("SELECT",),
+    "public.billing_statement_lines": ("SELECT",),
+}
+# T457 (the owner's go of 2026-12-16; ADR-041): the collection reads the buyer's
+# details, the
+# card and the charges and writes the card and the charges (named columns, in
+# `JOB_COLUMN_GRANTS`); `next_collect_at` is a column grant too. Required only where
+# `job["payments"]`.
+JOB_GRANTS_T457: dict[str, tuple[str, ...]] = {
+    "public.billing_accounts": ("SELECT",),
+    "public.billing_payment_methods": ("SELECT",),
+    "public.billing_charges": ("SELECT",),
+}
+_JOB_GRANT_SETS = (
+    JOB_GRANTS_T206,
+    JOB_GRANTS_T315,
+    JOB_GRANTS_T303,
+    JOB_GRANTS_T306,
+    JOB_GRANTS_T452,
+    JOB_GRANTS_T455,
+    JOB_GRANTS_T457,
+)
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
         sorted(set().union(*(grants.get(table, ()) for grants in _JOB_GRANT_SETS)))
@@ -582,6 +701,137 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
         "INSERT": ("booking_key", "business_id", "ends_at", "starts_at"),
         "UPDATE": ("lease_ends_at", "outcome", "settled_at"),
     },
+    # T452: the status moves (and the cancel time is stamped); an item is closed. The
+    # cycle, the anchor, the catalog version and a trial's end never move.
+    # Its INSERT names the columns too: a job cannot set an id or a timestamp.
+    "public.billing_subscriptions": {
+        "INSERT": (
+            "anchor_date",
+            "business_id",
+            "catalog_version",
+            "cycle",
+            "status",
+            "trial_ends_at",
+        ),
+        "UPDATE": (
+            "canceled_at",
+            "next_close_at",
+            "next_collect_at",
+            "status",
+            "updated_at",
+        ),
+    },
+    "public.billing_subscription_items": {
+        "INSERT": (
+            "active_from",
+            "business_id",
+            "price_id",
+            "quantity",
+            "subscription_id",
+        ),
+        "UPDATE": ("active_to", "updated_at"),
+    },
+    # T453: the usage ledger. The job inserts five named columns (`recorded_at` is the
+    # database's clock); no SELECT (the writer counts rows, never reads one), no UPDATE,
+    # no DELETE. The same go as T452's (2026-12-16, ADR-038 note).
+    "public.usage_events": {
+        "INSERT": ("business_id", "metric", "quantity", "source_kind", "source_id"),
+    },
+    # T455: the close writes an adjustment (the operator's script, and the credit a
+    # statement carried forward), a statement and its lines. Named columns: the id and
+    # the timestamps are the server's. No UPDATE on any of them.
+    "public.billing_adjustments": {
+        "INSERT": (
+            "amount_minor",
+            "basis_points",
+            "business_id",
+            "currency",
+            "kind",
+            "reason",
+            "source",
+        ),
+    },
+    "public.billing_statements": {
+        "INSERT": (
+            "adjustment_ids",
+            "business_id",
+            "carry_forward_minor",
+            "catalog_version",
+            "currency",
+            "fingerprint",
+            "gross_minor",
+            "limits_exceeded",
+            "net_minor",
+            "period_days",
+            "period_end",
+            "period_end_day",
+            "period_first_day",
+            "period_number",
+            "period_start",
+            "subscription_id",
+            "trial_end_day",
+            "trial_usage",
+            "usage",
+            "vat_basis_points",
+            "vat_minor",
+        ),
+    },
+    "public.billing_statement_lines": {
+        "INSERT": (
+            "amount_minor",
+            "business_id",
+            "currency",
+            "kind",
+            "metric",
+            "position",
+            "price_id",
+            "quantity",
+            "reason",
+            "statement_id",
+        ),
+    },
+    # T457: the card (sealed token; a replaced card is marked, never revived) and the
+    # charges (a row is written `pending` or `failed`; a pending or unknown one is
+    # settled).
+    "public.billing_payment_methods": {
+        "INSERT": (
+            "business_id",
+            "ciphertext",
+            "expiry_month",
+            "expiry_year",
+            "id",
+            "key_id",
+            "last_four",
+            "nonce",
+            "provider",
+        ),
+        "UPDATE": ("replaced_at", "status"),
+    },
+    "public.billing_charges": {
+        "INSERT": (
+            "amount_minor",
+            "attempt",
+            "business_id",
+            "currency",
+            "idempotency_key",
+            "payment_method_id",
+            "reason",
+            "retry_at",
+            "statement_id",
+            "status",
+        ),
+        "UPDATE": (
+            "allocation_number",
+            "document_number",
+            "lookups",
+            "next_lookup_at",
+            "provider_reference",
+            "reason",
+            "retry_at",
+            "settled_at",
+            "status",
+        ),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -596,6 +846,43 @@ T303_COLUMN_KEYS = frozenset(
         ("public.booking_claims", "UPDATE"),
     }
 )
+# The same for T452's (required only where `job["billing"]`).
+T452_COLUMN_KEYS = frozenset(
+    {
+        ("public.billing_subscriptions", "INSERT"),
+        ("public.billing_subscriptions", "UPDATE"),
+        ("public.billing_subscription_items", "INSERT"),
+        ("public.billing_subscription_items", "UPDATE"),
+        # T453's ledger arrives in the same window.
+        ("public.usage_events", "INSERT"),
+    }
+)
+# The same for T455's (required only where `job["statements"]`).
+T455_COLUMN_KEYS = frozenset(
+    {
+        ("public.billing_adjustments", "INSERT"),
+        ("public.billing_statements", "INSERT"),
+        ("public.billing_statement_lines", "INSERT"),
+    }
+)
+# The same for T457's (required only where `job["payments"]`).
+T457_COLUMN_KEYS = frozenset(
+    {
+        ("public.billing_payment_methods", "INSERT"),
+        ("public.billing_payment_methods", "UPDATE"),
+        ("public.billing_charges", "INSERT"),
+        ("public.billing_charges", "UPDATE"),
+    }
+)
+# What T455's migration added to a list above: required only where `job["statements"]`,
+# allowed on every database.
+T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.billing_subscriptions", "UPDATE"): ("next_close_at",),
+}
+# What T457's migration added to a list above: required only where `job["payments"]`.
+T457_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.billing_subscriptions", "UPDATE"): ("next_collect_at",),
+}
 # What T207's migration added to the list above: required only on a database that has
 # `knowledge_sources.address` (`job["websites"]`), allowed on every one.
 T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -646,6 +933,43 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             f"({_JOB} AND (status = 'superseded'::text) AND {_FROM} AND "
             "(decided_by IS NULL))"
         ),
+    ),
+    # T452 (security review): a job starts a subscription only as `trialing` and
+    # touches only one that is not `canceled` (final in the database as well as in code;
+    # a trigger is not allowed on a tenant table, T6).
+    ("public.billing_subscriptions", "billing_subscriptions_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = 'trialing'::text))",
+    ),
+    ("public.billing_subscriptions", "billing_subscriptions_update_job"): (
+        "w",
+        f"({_JOB} AND (status <> 'canceled'::text))",
+        _JOB,
+    ),
+    # T457 (ADR-041): a card is added `active` and only an active one is replaced (never
+    # revived); a charge is written `pending` or `failed` and only a `pending` or
+    # `unknown`
+    # one is settled: a settled charge is final in the database.
+    ("public.billing_payment_methods", "billing_payment_methods_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = 'active'::text))",
+    ),
+    ("public.billing_payment_methods", "billing_payment_methods_update_job"): (
+        "w",
+        f"({_JOB} AND (status = 'active'::text))",
+        f"({_JOB} AND (status = 'replaced'::text))",
+    ),
+    ("public.billing_charges", "billing_charges_insert_job"): (
+        "a",
+        None,
+        f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'failed'::text])))",
+    ),
+    ("public.billing_charges", "billing_charges_update_job"): (
+        "w",
+        f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'unknown'::text])))",
+        _JOB,
     ),
 }
 # This run's throwaway role names carry a token, so a run that overlaps another one
@@ -722,8 +1046,13 @@ select jsonb_build_object(
     'applied', to_regprocedure('private.job_business_id()') is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
+    'spend', to_regprocedure(
+      'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
     'simulation', to_regclass('public.simulation_runs') is not null,
+    'billing', to_regclass('public.billing_subscriptions') is not null,
+    'statements', to_regclass('public.billing_statements') is not null,
+    'payments', to_regclass('public.billing_charges') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -841,6 +1170,8 @@ select jsonb_build_object(
       'sig', n.nspname || '.' || p.proname
         || '(' || oidvectortypes(p.proargtypes) || ')',
       'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
+      'owner_bypasses_rls', coalesce(
+        (select r.rolbypassrls from pg_roles r where r.oid = p.proowner), false),
       'volatility', p.provolatile::text,
       'config', coalesce(to_jsonb(p.proconfig), '[]'::jsonb),
       'acl', {acl_sql("p.proacl", char_sql("f"), "p.proowner")}
@@ -930,9 +1261,25 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "sources": False,
         "websites": False,
         "channels": False,
+        "spend": False,
         "integrations": False,
         "simulation": False,
+        "billing": False,
+        "statements": False,
+        "payments": False,
     }
+
+
+def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
+    """The SECURITY DEFINER functions this database must hold, by migration applied."""
+    wanted = dict(DEFINERS if job.get("channels") else DEFINERS_BASE)
+    if job.get("spend"):
+        wanted[PLATFORM_SPEND_SIG] = "aibos_api"
+    if job.get("statements"):
+        wanted[DUE_SIG] = "aibos_api"
+    if job.get("payments"):
+        wanted[COLLECT_SIG] = "aibos_api"
+    return wanted
 
 
 @dataclass(frozen=True)
@@ -1130,7 +1477,13 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
             )
     if job["applied"] and job.get("sources"):
         for privilege, wanted in sorted(allowed.items()):
-            if (name, privilege) in T315_COLUMN_KEYS | T303_COLUMN_KEYS:
+            if (name, privilege) in (
+                T315_COLUMN_KEYS
+                | T303_COLUMN_KEYS
+                | T452_COLUMN_KEYS
+                | T455_COLUMN_KEYS
+                | T457_COLUMN_KEYS
+            ):
                 continue
             later = (
                 ()
@@ -1146,13 +1499,27 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
     for flag, keys in (
         ("channels", T315_COLUMN_KEYS),
         ("integrations", T303_COLUMN_KEYS),
+        ("billing", T452_COLUMN_KEYS),
+        ("statements", T455_COLUMN_KEYS),
+        ("payments", T457_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
         for privilege, wanted in sorted(allowed.items()):
             if (name, privilege) not in keys:
                 continue
-            missing = sorted(set(wanted) - held.get(privilege, set()))
+            # T455 added a column to T452's UPDATE of a subscription: required only
+            # where T455's migration is applied.
+            later = (
+                ()
+                if job.get("statements")
+                else T455_JOB_COLUMNS.get((name, privilege), ())
+            ) + (
+                ()
+                if job.get("payments")
+                else T457_JOB_COLUMNS.get((name, privilege), ())
+            )
+            missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
                 found.append(
                     f"{name}: the job role {role} lacks {privilege} on column(s) "
@@ -1279,6 +1646,9 @@ def tenant_findings(
                 | set(JOB_GRANTS_T315.get(name, ()) if job.get("channels") else ())
                 | set(JOB_GRANTS_T303.get(name, ()) if job.get("integrations") else ())
                 | set(JOB_GRANTS_T306.get(name, ()) if job.get("simulation") else ())
+                | set(JOB_GRANTS_T452.get(name, ()) if job.get("billing") else ())
+                | set(JOB_GRANTS_T455.get(name, ()) if job.get("statements") else ())
+                | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
             )
             if privilege not in held
         ]
@@ -1452,7 +1822,7 @@ def function_findings(facts: Facts) -> list[str]:
     functions = facts["functions"]
     job = job_of(facts)
     found: list[str] = []
-    wanted = DEFINERS if job.get("channels") else DEFINERS_BASE
+    wanted = wanted_definers(job)
     # F1: every definer we can see (our schemas, and any owned by postgres elsewhere).
     # The job helper is not one, and F3 reports it if it is.
     definers = {f["sig"] for f in functions if f["definer"]}
@@ -1473,6 +1843,14 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
+        if sig == PLATFORM_SPEND_SIG and not function["owner_bypasses_rls"]:
+            # the one number crosses every business only because its owner bypasses
+            # row security; an owner that does not would make it read 0 and the cap
+            # silently never trip (T323 review S5)
+            found.append(
+                f"{sig}: the owner does not bypass row security, so the sum would "
+                "read 0 and the platform cap never trip [F2]"
+            )
         grantee = job["role"] if wanted[sig] == "job" else wanted[sig]
         expected = {(OWNER, "EXECUTE"), (grantee, "EXECUTE")}
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
@@ -1494,7 +1872,7 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f"{sig}: public holds no function [F3]")
         elif schema == "private" and sig == HELPER_SIG:
             found += helper_findings(function, job)
-        elif schema == "private" and sig not in DEFINERS:
+        elif schema == "private" and sig not in wanted:
             found.append(
                 f"{sig}: private holds only is_business_member and job_business_id [F3]"
             )
@@ -1780,7 +2158,7 @@ def test_the_definer_functions_are_exactly_the_expected(
 ) -> None:
     facts = take_inventory(target, job_role).facts
     definers = sorted(f["sig"] for f in facts["functions"] if f["definer"])
-    wanted = DEFINERS if facts["job"].get("channels") else DEFINERS_BASE
+    wanted = wanted_definers(facts["job"])
     assert definers == sorted(wanted)
     assert [f for f in function_findings(facts) if "[F1]" in f or "[F2]" in f] == []
 
@@ -1797,6 +2175,12 @@ def test_public_and_private_hold_no_other_function(
         expected.add(HELPER_SIG)
     if facts["job"].get("channels"):
         expected.add(LOOKUP_SIG)
+    if facts["job"].get("spend"):
+        expected.add(PLATFORM_SPEND_SIG)
+    if facts["job"].get("statements"):
+        expected.add(DUE_SIG)
+    if facts["job"].get("payments"):
+        expected.add(COLLECT_SIG)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -2103,6 +2487,35 @@ PLANTS: dict[str, tuple[str, str]] = {
             "private.is_business_member(uuid): the expected SECURITY DEFINER "
             "function is missing [F1]"
         ),
+    ),
+    "platform spend definer made invoker": (
+        "alter function private.platform_llm_spend(int, numeric) security invoker;",
+        (
+            "private.platform_llm_spend(integer, numeric): the expected "
+            "SECURITY DEFINER function is missing [F1]"
+        ),
+    ),
+    "platform spend owner without bypassrls": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.platform_llm_spend(int, numeric) owner to {owner};"
+        ),
+        "the owner does not bypass row security, so the sum would read 0",
+    ),
+    "platform spend executable by authenticated": (
+        (
+            "grant execute on function private.platform_llm_spend(int, numeric) "
+            "to authenticated;"
+        ),
+        "private.platform_llm_spend(integer, numeric): ACL is",
+    ),
+    "platform spend with a search_path": (
+        (
+            "alter function private.platform_llm_spend(int, numeric) "
+            "set search_path = public;"
+        ),
+        "private.platform_llm_spend(integer, numeric): search_path is",
     ),
     "usage on private to anon": (
         "grant usage on schema private to anon;",

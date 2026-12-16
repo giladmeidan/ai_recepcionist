@@ -202,6 +202,9 @@ class Case:
     # T324: bookings made from a WhatsApp number in a chat that has ended
     # (`whatsapp_evals.checked_earlier`); empty for every other case.
     earlier: dict[str, Any] = field(default_factory=dict)
+    # T320: seconds between the customer's batches (`whatsapp_evals.checked_pace`); 0
+    # plays them back to back.
+    pace_seconds: float = 0.0
     # T324 (BEFORE_PILOT, T301): a receptionist case's `snapshot: {no_price: [...]}`,
     # the services whose price the salon does not give. T307's gate refuses to publish
     # such a salon, so the case plays on a stored draft without those prices
@@ -270,6 +273,9 @@ def load_cases(path: Path) -> list[Case]:
                 if whatsapp
                 else {},
                 no_price=no_price,
+                pace_seconds=whatsapp_evals.checked_pace(item.get("pace_seconds"))
+                if whatsapp
+                else 0.0,
             )
         except ValueError as problem:
             raise EvalError(f"{path.name}: {problem}.") from None
@@ -741,7 +747,10 @@ def verdict(cases: Sequence[Case], attempts: Sequence[RunResult]) -> Verdict:
 
 
 class TrackedBudget(Budget):
-    """A `Budget` that remembers what the last settled call had reserved."""
+    """A `Budget` that remembers what the last call reserved, and can count a call that
+    may have been billed although the port booked it at $0 (the `Meter`). T323: the port
+    releases a reservation only after its sinks ran, so the amount is kept at reserve
+    time and the assumed spend is added beside the still-held reservation."""
 
     last_reserved = Decimal(0)
     # Set once a reservation was refused: the cap is reached, no later set may start.
@@ -749,14 +758,18 @@ class TrackedBudget(Budget):
 
     def reserve(self, amount: Decimal) -> Any:
         try:
-            return super().reserve(amount)
+            held = super().reserve(amount)
         except BudgetExceeded:
             self.exhausted = True
             raise
+        self.last_reserved = held.amount
+        return held
 
-    def settle(self, reservation: Any, actual: Decimal) -> None:
-        super().settle(reservation, actual)
-        self.last_reserved = reservation.amount
+    def assume(self, amount: Decimal) -> None:
+        """Count `amount` as spent. The call's own reservation (the same amount) is
+        released a moment later at $0, so the total is the amount once."""
+        with self._lock:
+            self._spent += amount
 
 
 @dataclass
@@ -815,9 +828,8 @@ class Meter:
         report.real += record.cost_usd
         self.result.calls.append({**record.log_fields(), "turn": self.position})
         if record.outcome in UNKNOWN_COST and record.cost_usd == 0:
-            held = budget.reserve(budget.last_reserved)
-            budget.settle(held, held.amount)
-            report.assumed += held.amount
+            budget.assume(budget.last_reserved)
+            report.assumed += budget.last_reserved
 
 
 async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:
@@ -952,7 +964,13 @@ async def attempt_whatsapp(
     await ctx.configure(case.config)
     caps = whatsapp_evals.MessagingCapabilities(**case.capabilities)
     play = whatsapp_evals.Play(
-        ctx.whatsapp, case.contact["phone"], caps, now, calendar, ctx.document
+        ctx.whatsapp,
+        case.contact["phone"],
+        caps,
+        now,
+        calendar,
+        ctx.document,
+        pace_seconds=case.pace_seconds,
     )
     conversation: uuid.UUID | None = None
     try:
@@ -969,10 +987,15 @@ async def attempt_whatsapp(
         for position, batch in enumerate(case.batches, start=1):
             llm = whatsapp_evals.Metered(ctx.port, Meter(ctx, result, position))
             if not await play.batch(batch, llm):
+                if play.limited is not None:
+                    # Slowed: the turn waited. What she has been answered so far is
+                    # judged; the case ends here with the finding.
+                    conversation, result.turns = await play.read()
                 break
             conversation, views = await play.read()
             result.turns = views
-            if not views or views[-1].state == "failed":
+            play.limited = play.limited or whatsapp_evals.limited_by(views)
+            if not views or views[-1].state == "failed" or play.limited:
                 break
             calendar.after_turn(position)
     except (AppError, JobError) as refused:
@@ -1008,6 +1031,9 @@ async def attempt_whatsapp(
     ]
     if play.problem is not None:
         findings.append(Finding("tap_missing", play.problem))
+        result.status = "fail"
+    if play.limited is not None:
+        findings.append(Finding("limited", play.limited))
         result.status = "fail"
     result.render = whatsapp_evals.count_render(result.turns, caps).asdict()
     result.sent = [dict(o.__dict__) for o in outbound]
@@ -1527,7 +1553,10 @@ async def run_all(
                         session, salon.business.id
                     )
                 ctx.whatsapp = whatsapp_evals.world_of(
-                    engine, salon.business.id, connection.connection_id
+                    engine,
+                    salon.business.id,
+                    connection.connection_id,
+                    admin_sql=admin_sql,
                 )
             try:
                 await execute(cases, ctx)

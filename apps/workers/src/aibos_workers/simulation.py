@@ -41,6 +41,7 @@ _NOT_CONFIGURED = "this process was not configured to run simulations"
 @dataclass(frozen=True)
 class SimulationConfig:
     daily_cap_usd: Decimal
+    window_seconds: int
     queue: JobQueuePort | None = None
 
 
@@ -48,7 +49,10 @@ _config: list[SimulationConfig] = []
 
 
 def configure(settings: Settings) -> SimulationConfig:
-    made = SimulationConfig(Decimal(str(settings.simulation_daily_cap_usd)))
+    made = SimulationConfig(
+        Decimal(str(settings.simulation_daily_cap_usd)),
+        settings.llm_spend_window_seconds,
+    )
     _config[:] = [made]
     return made
 
@@ -73,6 +77,7 @@ async def handle_simulation_scenario(
         llm=process_llm(),
         enqueue_next=next_scenario_on(queue, context.business_id),
         daily_cap_usd=config.daily_cap_usd,
+        window_seconds=config.window_seconds,
         final_attempt=context.attempt >= SIMULATION_SCENARIO.max_attempts,
     )
     await run_scenario(deps, context.business_id, payload)

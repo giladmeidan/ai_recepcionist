@@ -126,7 +126,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   shows nothing without JavaScript is unreadable until a headless browser is decided (D7); (4) text hidden off-screen or by
   a class and a stylesheet cannot be dropped without CSS (ADR-027 decision 8): the prompt and the quote check are the defence
 
-- **T080** `ai` `owner` · *T323, **blocking**: gate G1, before any phone but the owner's test recipients reaches the receptionist (owner, 2026-12-14)*
+- **T080** `ai` `owner` · *done by T323 (#158, 2026-12-16), except the per-account part (T051)*
 
   Taken by T323 (`docs/plan/whatsapp-protection-plan.md`, sections 4 and 6): the per-process budget becomes a platform-wide
   rolling 24 h cap from `llm_calls`, and every paid path gets a per-business daily cap. T232 depends on T323. The text
@@ -227,8 +227,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   keeps customer text with no retention rule: decide it with the retention of chats. (3) One worker (`WORKER_CONCURRENCY = 1`)
   runs every business's WhatsApp turns and document and website readings, and holds for a model call (up to 90 s); a second
   worker lets two jobs for one contact interleave their sends. (4) A worker on older code takes job kinds it does not know and
-  fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) No limit per
-  contact on messages; one customer can use up the business's daily cap. From T306 (S2), item 3: simulation jobs share the
+  fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) ~~No limit per
+  contact on messages~~ (fixed by T320). From T306 (S2), item 3: simulation jobs share the
   queue with `whatsapp.turn` at priority 0, so N businesses simulating put N scenarios ahead of a customer; an enqueue v3
   migration that takes a priority, then `simulation.scenario` below the turn.
 
@@ -241,6 +241,32 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
+
+- **T320** `ai` `security` · *T309*
+
+  After a stop, each flood batch is a silent closed turn (about one per 20 s, a new chat every 40 turns), and the counts
+  scan all of that contact's chats with no age bound, so each claim slows the longer she floods (S N1): T321's block ends
+  it; T309's list groups chats by contact. The contact line promises "אעביר אותן לצוות" with no handoff behind it until
+  T309 (O2, E4). After a stop her unanswered text stays in the chat's history and the next model turn sees it (E5): no
+  eval case plays resuming after a stop. Four contacts at 25 % each still use up the business cap by design (S N3; T321,
+  T323).
+
+- **T320** `ai` · *the next change to the WhatsApp eval set*
+
+  The eval runs with a 1,000 USD business cap, so the contact's spend share is never met there (E2). Two claim detectors
+  read promises as claims ("בשמחה נקבע לכם תור" as booking claimed; "והם קיבלו את הבקשה" after a real handoff as message
+  claimed): they flicker about 5 % of runs across the set; fix them with their own cases untouched. Then add
+  `wa-repeats-a-request-for-a-person` ("אני רוצה לדבר עם בן אדם" twice; 7/9 on Haiku, both failures those detectors;
+  the yaml is in T320's Build log).
+
+- **T323** `ai` `security` · *before the pilot*
+
+  The platform cap's bound on overspend assumes one API process and one worker (gates in different processes do not
+  see each other's in-flight calls) and lets a started turn finish (rounds × turns in flight; ADR-039). At a cap the
+  preferences screen says what it says on a provider outage (M3); `receptionist/spend.py`, `channels` and `simulation`
+  sum `llm_calls` directly, not through `llm` (R5). Limits that are still code constants, against the owner's rule:
+  `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set
+  by the owner need a table. Criterion 1 seeds no `simulation_results` row for the simulation cap (QA Q4).
 
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
@@ -374,11 +400,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Before hosting Google sign-in: the Google app moved to production with brand verification, the hosted Auth
   callback registered with Google, an allow-list entry for the web's `/auth/google`
 
-- **T051** `security`
+- **T051** `security` · ***blocking* before public sign-up** (owner, T323 Q4, 2026-12-16)
 
   Limit business creation per user (T008 Security S5): `POST /v1/businesses` has no per-user cap or rate
   limit, so one account can create unbounded workspaces; decide a cap (for example 10) or a rate limit, before
-  M4; from T072 (S-4): the web create action can be called in a loop
+  M4; from T072 (S-4): the web create action can be called in a loop. From T323: every per-business cap applies once per
+  business, so one account with many businesses can still reach the platform cap and stop everyone (each business adds
+  at most `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to it).
 
 - **T069** `security`
 
@@ -417,7 +445,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt: a role clause on the
     `audit_events` insert policy, or writes through a definer function (T010 S2). The same for writes to the
     seven Brain tables, `snapshots` and `active_snapshots`, whose roles only the services enforce (T101 N2), and to T105's
-    five tables, with column grants on their inserts (T105 S7).
+    five tables, with column grants on their inserts (T105 S7). And `llm_calls`: any member may insert a row with any
+    cost (T323 S1); since T323 a forged row adds at most the per-business ceiling to the platform sum, and stops its own
+    business's caps for the window.
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
     the cascade; decide with the cascade question (T010 S3, owner Q2). With it: how long chats, and the names and phones in
     `messages_taken`, are kept, and how they are deleted (T105).
@@ -479,6 +509,60 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   ended the chapter); a question from another part looks like this part's while the header and panel stay on the current
   chapter (UX4); under the end card the composer keeps the generic placeholder; "פרטי העסק מוכנים: 1 מתוך 6 נרשמו" reads
   oddly when items were put off (UX6); a chapter-end "נרשם:" may repeat the whole row, not only the new field (A5).
+
+- **T452** `test` · *the first task that starts or moves a subscription from a job (B3 or B5)*
+
+  No test starts two trials, or moves one subscription twice, at the same moment. `start_trial` loses a race to the
+  one-live index as `SubscriptionExists` (23505 on `billing_subscriptions_one_live`, unit-tested with a stubbed error) and
+  `transition` locks the row (`for update`), but neither was run against two real connections. Add a two-session test
+  when a second caller exists. Also left as is: the job's `updated_at` column grant (a job could write any time there).
+
+- **T453** `billing` · *B5 (the period close) and T322 (Meta's billable flag)*
+
+  The ledger counts a part when it is recorded `sent`. A part that ended `unknown` (it may have reached the customer) is
+  never counted, even if Meta's status later says `delivered`: `store.apply_status` does not write usage. Decide with T322
+  whether a later `delivered` on an `unknown` part is billable. The job principal has no SELECT on `usage_events` (the
+  writer counts rows); B5's close job needs its own grant. A usage write that fails in a customer's turn fails that
+  transaction, so the turn ends as `internal_error` (an apology), by design: watch it in the pilot. For a booking the
+  calendar made and a part the provider accepted the write is in a savepoint: a fault is only logged ("a usage row was
+  not recorded"), so B5's close should compare the ledger with the bookings and sent parts and report a miss. Cap usage
+  inflation before overage is charged (B4/B5): rotating numbers get past the per-contact limits (T320), and each turn
+  and part is a billable unit, so a per-business cap or an abuse exclusion is needed.
+
+- **T455** `billing` · *B6 onward, T457 (the usage cap), the first real operator*
+
+  The close (ADR-040) is built; left for later on purpose. A usage transaction that began before `period.end` and commits
+  after the close read is never billed and never flagged (the reconciliation does not see it either): add a settle margin. A part `unknown` that
+  later turns `delivered` shows as a false reconciliation miss; a canceled subscription's last partial period is never
+  billed. Adjustments cannot be reversed (append a correcting row by hand); the only operator path is the local script
+  `make billing-adjust`; a trial becomes `active` at the close of period 0 (T457). No index on `billing_subscriptions.next_close_at`
+  (the lookup scans) and the owner's preview reads pending adjustments with a plain query: both fine below about a
+  thousand businesses. The T453 note about reconciling the ledger with bookings and parts is done as a count in the close's
+  audit event; the usage cap and abuse exclusion stay with T457.
+
+- **T457** `billing` · *the first real payment adapter, the owner's card route (T401), the first real operator*
+
+  The charge (ADR-041) is built on the fake; left for later on purpose. Refunds are not built: they need an idempotency
+  key and a `find_refund` before the first caller. An unknown charge of a subscription canceled meanwhile is never looked up
+  (the lookup excludes canceled subscriptions); the demo gateway forgets its charges at a worker restart. The tax
+  document's wording is a placeholder (price ids and "overage:<metric>", no Hebrew): the real adapter writes it. The hold's
+  rule (overage above base and proration) is an invented threshold: set it with the owner, and give the operator a screen
+  to release (today `make billing-collect ARGS=--release`). A card is saved only by a local script until the provider's
+  hosted page has a public return address. No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
+  matters more now that a statement is charged. Whoever adds a cancel path must first settle or flag the open charges (a
+  `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a
+  statement still owed.
+
+- **T458** `billing` · *`enforce` (its own row, the owner's yes), the first real customer, the owner's limits screen*
+
+  The limits run in shadow only (`BILLING_ENFORCEMENT=shadow`, ADR-038 note); left for later on purpose. `enforce` is not built and
+  the setting refuses it: it moves the check before the action and reuses `billing.entitlements`, and needs the owner's yes
+  and a decision on what the customer is told. Read `make billing-shadow` over real traffic first and tune T457's hold with it.
+  A booking whose usage write failed in its savepoint (T453) is under-counted by one, so the allowance check can miss it. Every
+  demo booking is flagged `feature_not_included` because the demo trial has no booking add-on (the owner chose to keep it).
+  No check on an outbound part, the setup turn or the start of a simulation; no screen or route shows the records (a local
+  script only). The check runs after the reply, so a limit it finds is seen one turn late. The tool allows one booking in a
+  reply (`MAX_BOOKINGS_PER_TURN`); the check judges several correctly, but that case is only tested with the cap lifted.
 
 ## Polish and tooling, when someone is in the area anyway
 

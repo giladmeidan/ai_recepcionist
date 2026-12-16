@@ -50,3 +50,20 @@ Bad:
 ## Revisit when
 
 Before the first write grant to the job role (a write committed while switched is the Decision 6 residual with real reach), or at T043, when the worker gets its own login (drop the `aibos_job` membership of `aibos_api`; out-of-process isolation closes the residual), or when the first job that must audit (T207, T210) needs more than SELECT on `businesses`.
+
+## Note, 2026-12-16 (T455: a lookup across businesses)
+
+The billing tick (ADR-040) is the one loop that does not run inside a business: it calls `private.billing_due_businesses`
+on the worker's login, which returns business ids only and is executable by `aibos_api` alone. It reads and writes nothing
+else; every close then runs as one business's job principal under this ADR's scope. The job role gains SELECT on
+`usage_events` and the three statement tables, column-level INSERT on the statement and adjustment tables, and UPDATE of
+`billing_subscriptions.next_close_at` (the owner's go, T455). The residual of decision 6 applies to them until T043.
+
+## Note, 2026-12-16 (T457: the card and the charges)
+
+The collection (ADR-041) is the second loop that crosses businesses: `private.billing_collect_due` returns ids only and is
+executable by `aibos_api` alone, like the close's. Every collection then runs as one business's job principal. The job role
+gains SELECT on `billing_accounts`, `billing_payment_methods` and `billing_charges`, column-level INSERT and narrow UPDATE
+on the two new tables, and UPDATE of `billing_subscriptions.next_collect_at` (the owner's go, T457). The handler uses the
+job's side transactions only, so the attempt's own transaction holds nothing during a provider call. The residual of
+decision 6 applies to all of it until T043.

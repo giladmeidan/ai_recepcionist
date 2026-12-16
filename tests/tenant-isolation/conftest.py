@@ -544,6 +544,95 @@ def forge_credential(
     return CREDENTIAL_INSERT, {"business": business, "integration": business}
 
 
+# T452: the billing tables.
+ACCOUNT_INSERT = (
+    "insert into public.billing_accounts (business_id, legal_name) "
+    "values (:business, 'x')"
+)
+SUBSCRIPTION_INSERT = (
+    "insert into public.billing_subscriptions (business_id, status, cycle, "
+    "anchor_date, catalog_version, trial_ends_at) values (:business, 'trialing', "
+    "'monthly', '2027-01-01', 1, '2027-01-15 00:00+00')"
+)
+SEED_SUBSCRIPTION = (
+    "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+    "anchor_date, catalog_version, trial_ends_at) values ('{business}', '{business}', "
+    "'trialing', 'monthly', '2027-01-01', 1, '2027-01-15 00:00+00'); "
+)
+ITEM_INSERT = (
+    "insert into public.billing_subscription_items (business_id, subscription_id, "
+    "price_id, active_from) values (:business, :business, "
+    "'plan.placeholder.monthly.ils.v1', '2027-01-01')"
+)
+
+
+# T453: the usage ledger. One immutable row per billable event; every member reads it,
+# no user writes it (the job principal inserts).
+USAGE_INSERT = (
+    "insert into public.usage_events (business_id, metric, quantity, source_kind, "
+    "source_id) values (:business, 'receptionist.turn', 1, 'conversation_turn', 'x:1')"
+)
+
+
+# T455: adjustments, closed statements and their lines. An owner or an administrator
+# reads them; no user writes them (the job principal does).
+ADJUSTMENT_INSERT = (
+    "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+    "currency, reason, source) values "
+    "(:business, 'credit', 100, 'ILS', 'x', 'operator')"
+)
+STATEMENT_INSERT = (
+    "insert into public.billing_statements (business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values (:business, "
+    ":business, 1, '2027-02-01', '2027-03-01', 28, '2027-01-31 22:00+00', "
+    "'2027-02-28 22:00+00', 1, 'ILS', 0, 0, 0, 1800, 0, cast('{}' as jsonb), "
+    "repeat('b', 64))"
+)
+LINE_INSERT = (
+    "insert into public.billing_statement_lines (business_id, statement_id, "
+    "position, kind, price_id, quantity, amount_minor, currency) values (:business, "
+    ":business, 2, 'base', 'plan.placeholder.monthly.ils.v1', 1, 100, 'ILS')"
+)
+SEED_STATEMENT = (
+    "insert into public.billing_statements (id, business_id, subscription_id, "
+    "period_number, period_first_day, period_end_day, period_days, period_start, "
+    "period_end, catalog_version, currency, net_minor, vat_minor, gross_minor, "
+    "vat_basis_points, carry_forward_minor, usage, fingerprint) values ('{business}', "
+    "'{business}', '{business}', 0, '2027-01-01', '2027-02-01', 31, "
+    "'2026-12-31 22:00+00', '2027-01-31 22:00+00', 1, 'ILS', 10000, 1800, 11800, 1800, "
+    "0, cast('{}' as jsonb), repeat('a', 64)); "
+)
+
+
+# T457: the card on file and the charges. An owner or an administrator reads them; no
+# user
+# writes them (the job principal does).
+METHOD_INSERT = (
+    "insert into public.billing_payment_methods (business_id, provider, key_id, nonce, "
+    "ciphertext, last_four, expiry_month, expiry_year) values (:business, 'fake', "
+    "'k1', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '4242', 12, 2030)"
+)
+SEED_METHOD = (
+    "insert into public.billing_payment_methods (id, business_id, provider, key_id, "
+    "nonce, ciphertext, last_four, expiry_month, expiry_year) values ('{business}', "
+    "'{business}', 'fake', 'k1', decode('000000000000000000000000', 'hex'), "
+    "decode('00000000000000000000000000000000000000', 'hex'), '4242', 12, 2030); "
+)
+CHARGE_INSERT = (
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, amount_minor, currency) values (:business, :business, 2, "
+    "concat(cast(:business as text), chr(58), '2'), 100, 'ILS')"
+)
+SEED_CHARGE = (
+    "insert into public.billing_charges (business_id, statement_id, attempt, "
+    "idempotency_key, amount_minor, currency) values ('{business}', '{business}', 1, "
+    "'{business}:1', 11800, 'ILS'); "
+)
+
+
 def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
@@ -1160,6 +1249,127 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "scenario_key, ordinal, kind, passed, checks) values ('{business}', "
             "'{business}', 'seed', 1, 'unknown', true, cast('[]' as jsonb)); "
         ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T452 (ADR-038): the buyer's details (an owner's or an administrator's alone, even
+    # to read; column grants, no DELETE) and the subscription with its items (every
+    # member reads; no user writes them, the job principal does). Absent from `real`
+    # until the merge window.
+    IsolationEntry(
+        "public.billing_accounts",
+        "business_id",
+        forging(ACCOUNT_INSERT),
+        owning(ACCOUNT_INSERT),
+        seed_row=seeded(
+            "insert into public.billing_accounts (business_id) values ('{business}')"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_subscriptions",
+        "business_id",
+        forging(SUBSCRIPTION_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_subscription_items",
+        "business_id",
+        forging(ITEM_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_SUBSCRIPTION
+            + "insert into public.billing_subscription_items (business_id, "
+            "subscription_id, price_id, active_from) values ('{business}', "
+            "'{business}', 'plan.placeholder.monthly.ils.v1', '2027-01-01'); "
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T453 (ADR-038): the usage ledger: every member reads; no user writes (the job
+    # principal inserts), nobody updates or deletes. Absent from `real` until the merge
+    # window.
+    IsolationEntry(
+        "public.usage_events",
+        "business_id",
+        forging(USAGE_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id) values ('{business}', 'receptionist.turn', 1, "
+            "'conversation_turn', 'seed:1'); "
+        ),
+        touch="recorded_at",
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T455 (ADR-040): what an operator gives a business, its closed statements and their
+    # lines. An owner or an administrator reads them (pinned in the self-check); no user
+    # writes them, the job principal appends. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.billing_adjustments",
+        "business_id",
+        forging(ADJUSTMENT_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            "insert into public.billing_adjustments (business_id, kind, amount_minor, "
+            "currency, reason, source) values ('{business}', 'credit', 500, 'ILS', "
+            "'seed', 'operator')"
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_statements",
+        "business_id",
+        forging(STATEMENT_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION + SEED_STATEMENT),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_statement_lines",
+        "business_id",
+        forging(LINE_INSERT),
+        no_user_insert,
+        seed_row=seeded(
+            SEED_SUBSCRIPTION
+            + SEED_STATEMENT
+            + "insert into public.billing_statement_lines (business_id, statement_id, "
+            "position, kind, price_id, quantity, amount_minor, currency) values "
+            "('{business}', '{business}', 1, 'base', "
+            "'plan.placeholder.monthly.ils.v1', 1, 10000, 'ILS'); "
+        ),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    # T457 (ADR-041): the card on file and the charges on a closed statement. An owner
+    # or an
+    # administrator reads them (pinned in the self-check); no user writes them, the job
+    # principal
+    # does. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.billing_payment_methods",
+        "business_id",
+        forging(METHOD_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_METHOD),
+        grants=frozenset({"SELECT"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.billing_charges",
+        "business_id",
+        forging(CHARGE_INSERT),
+        no_user_insert,
+        seed_row=seeded(SEED_SUBSCRIPTION + SEED_STATEMENT + SEED_CHARGE),
         grants=frozenset({"SELECT"}),
         absent_on=frozenset({"real"}),
     ),

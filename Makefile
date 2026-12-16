@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow
 
 help: ## Show this list
 	@echo "Targets:"
@@ -298,6 +298,21 @@ demo: ## Make the demo salon (or leave yours alone), print the sign-in and the p
 # T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
 # demo user's own session and the Brain and snapshot services, refuse unless the stack is
 # local, and can be repeated.
+billing-catalog: ## Print the billing catalog and the next periods (B1; no stack). ARGS=--write-lock adds new price ids to the lock
+	$(UV_RUN) python scripts/billing_catalog.py $(ARGS)
+
+# T455 (ADR-040): an operator's credit or percent on the demo salon's next statement, and the period close shown on
+# the demo salon (moves its billing one cycle back in the local database, then closes and prints the statement).
+# Local only, like demo-salon. Needs make up, make setup and make demo-salon. Guide: docs/runbooks/billing.md
+# example  make billing-adjust ARGS='--credit-minor 5000 --reason "goodwill"'   make billing-close ARGS=--no-age
+billing-adjust: ## Give the demo salon a credit or percent off its next statement (ARGS='--credit-minor 5000 --reason ...'; needs make up)
+	@test -d .venv && test -d node_modules || { echo "billing-adjust: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_adjust.py $(ARGS)
+
+billing-close: ## Close the demo salon's billing period now and print the statement (moves its billing back one cycle; ARGS=--no-age to not)
+	@test -d .venv && test -d node_modules || { echo "billing-close: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_close.py $(ARGS)
+
 demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
 	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py salon
 
@@ -309,3 +324,23 @@ demo-versions: ## Raise a price, publish, roll back and restore, step by step (a
 # `suggest` as the demo user, edits nothing in the Brain and publishes nothing. Needs make demo-salon first.
 demo-proposals: ## Add sample suggested facts to the demo salon, to review in the app (after make demo-salon; repeatable)
 	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py proposals
+
+# T457 (ADR-041): the card on file and the charge, on the demo salon. Local only. `billing-card` puts a demo card on it
+# (its outcome decides what the demo gateway does with the next charge); `billing-collect` makes the salon due, waits for the
+# worker's tick (make start runs it with the demo gateway) and prints each charge and the subscription's status; ARGS=--age
+# moves the charges 15 days back so a retry is due, ARGS=--release releases a held statement. Guide: docs/runbooks/billing.md
+# example  make billing-card ARGS='--card decline'   make billing-collect ARGS=--age
+billing-card: ## Put a demo card on the demo salon (ARGS='--card approve|decline|insufficient|timeout-after|timeout-before|late'; needs make up)
+	@test -d .venv && test -d node_modules || { echo "billing-card: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_card.py $(ARGS)
+
+billing-collect: ## Make the demo salon due for collection and print its payment state (ARGS=--age moves its charges back 15 days; ARGS=--release releases a held statement)
+	@test -d .venv && test -d node_modules || { echo "billing-collect: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_collect.py $(ARGS)
+
+# T458 (ADR-038 note, plan 3.8): what the plan would have limited in the demo salon, beside its new contacts a day (counts only).
+# Start the worker with `BILLING_ENFORCEMENT=shadow make start` first. Local only. ARGS='--days N' (1 to 90, default 14).
+# Guide: docs/runbooks/billing.md
+billing-shadow: ## Print what the plan would have limited in the demo salon, with new contacts per local day (ARGS='--days N'; needs make up)
+	@test -d .venv && test -d node_modules || { echo "billing-shadow: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_shadow.py $(ARGS)

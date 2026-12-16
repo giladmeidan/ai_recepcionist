@@ -167,7 +167,13 @@ class Salon:
             self.heard.append(heard)
             turns.append(
                 await run_turn(
-                    self.scope, port, self.business, uuid.uuid4(), text, sink=heard
+                    self.scope,
+                    port,
+                    self.business,
+                    uuid.uuid4(),
+                    text,
+                    sink=heard,
+                    cap=None,
                 )
             )
         return turns

@@ -104,6 +104,7 @@ name = "identity may import only audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.identity"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
@@ -125,6 +126,7 @@ name = "audit imports no other module (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.audit"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.identity",
   "aibos_api.modules.llm",
@@ -147,6 +149,7 @@ name = "llm imports no other module (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.llm"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.identity",
   "aibos_api.modules.audit",
@@ -169,6 +172,7 @@ name = "brain may import only identity, audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.brain"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.proposals",
@@ -189,6 +193,7 @@ name = "proposals may import only identity, audit, brain (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.proposals"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.sources",
@@ -208,6 +213,7 @@ name = "sources may import only identity, audit, llm, brain, proposals (overview
 type = "forbidden"
 source_modules = ["aibos_api.modules.sources"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.onboarding",
   "aibos_api.modules.snapshots",
@@ -225,6 +231,7 @@ name = "onboarding may import only identity, audit, llm, brain, proposals, sourc
 type = "forbidden"
 source_modules = ["aibos_api.modules.onboarding"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.snapshots",
   "aibos_api.modules.integrations",
@@ -241,6 +248,7 @@ name = "snapshots may import only identity, audit, brain, proposals, integration
 type = "forbidden"
 source_modules = ["aibos_api.modules.snapshots"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.sources",
@@ -258,6 +266,7 @@ name = "integrations may import only identity, audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.integrations"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
@@ -274,7 +283,7 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-tools"
-name = "tools may import only identity, audit, snapshots, integrations (overview §3)"
+name = "tools may import only identity, audit, snapshots, integrations, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.tools"]
 forbidden_modules = [
@@ -292,7 +301,7 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-receptionist"
-name = "receptionist may import only identity, audit, llm, snapshots, tools (overview §3)"
+name = "receptionist may import only identity, audit, llm, snapshots, tools, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.receptionist"]
 forbidden_modules = [
@@ -313,6 +322,7 @@ name = "simulation may import only identity, audit, llm, snapshots, receptionist
 type = "forbidden"
 source_modules = ["aibos_api.modules.simulation"]
 forbidden_modules = [
+  "aibos_api.modules.billing",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
   "aibos_api.modules.sources",
@@ -322,8 +332,29 @@ allow_indirect_imports = true
 broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
 
 [[tool.importlinter.contracts]]
+id = "module-billing"
+name = "billing may import only identity, audit (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.billing"]
+forbidden_modules = [
+  "aibos_api.modules.channels",
+  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
 id = "module-channels"
-name = "channels may import only identity, audit, integrations, receptionist (overview §3)"
+name = "channels may import only identity, audit, integrations, receptionist, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.channels"]
 forbidden_modules = [
@@ -431,6 +462,33 @@ ignore_imports = [
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Use proposals.reads; the rest of proposals is the owner's path (ADR-024, T307)."
+
+# T453 (ADR-038): of `billing`, `channels`, `receptionist` and `tools` reach `usage.py` (record
+# a usage event, in the transaction of the event) and nothing else: the subscription, the
+# rating and the payment port are the engine's own. An ALLOWLIST: a file added to `billing`
+# later is closed to them until a contract says otherwise. T458: `channels` (and only it)
+# also reaches `entitlements.py`, to ask what the plan would limit after a reply is sent;
+# `receptionist` and `tools` do not (the core stays free of the plan, invariant 15).
+# The table's cells for the three say `billing (usage)`, so the `module-*` contracts do
+# not forbid `billing` and this one does, but for those files.
+[[tool.importlinter.contracts]]
+id = "billing-usage"
+name = "channels, receptionist and tools reach billing only through usage.py (channels also entitlements.py)"
+type = "forbidden"
+source_modules = [
+  "aibos_api.modules.channels",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.tools",
+]
+forbidden_modules = ["aibos_api.modules.billing"]
+ignore_imports = [
+  "aibos_api.modules.channels.** -> aibos_api.modules.billing.usage",
+  "aibos_api.modules.channels.** -> aibos_api.modules.billing.entitlements",
+  "aibos_api.modules.receptionist.** -> aibos_api.modules.billing.usage",
+  "aibos_api.modules.tools.** -> aibos_api.modules.billing.usage",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Use billing.usage.record_usage or record_chat_usage (and, from channels only, billing.entitlements); the rest of billing is the engine's own (ADR-038, T453, T458)."
 
 # A module's `router.py` is wired in one place: `aibos_api.app`. No module or job imports
 # another's routes, so a route cannot be reached as a function from code that is not a request.

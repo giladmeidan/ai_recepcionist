@@ -19,7 +19,9 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -43,6 +45,7 @@ from aibos_api.modules.channels.port import (
     MessagingCode,
     TextMessage,
 )
+from aibos_api.modules.channels.protect import ProtectionLimits
 from aibos_api.modules.channels.turn import TurnDeps, TurnReport, run_whatsapp_turn
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -77,6 +80,22 @@ USER_ID = "IL.1111"
 VERIFIED_PHONE = "+972501234567"
 NAME = "דנה כהן"
 NINE, TEN = at(TUESDAY, 9).isoformat(), at(TUESDAY, 10).isoformat()
+# The approved defaults of every protection limit (T320, plan section 5 O5), written
+# out so a test of the turn does not depend on the machine's `.env`. A test that wants
+# another value uses `dataclasses.replace`.
+LIMITS = ProtectionLimits(
+    business_cap_usd=Decimal("1.00"),
+    contact_spend_share=Decimal("0.25"),
+    parts_per_day=60,
+    replies_per_day=40,
+    turns_per_window=12,
+    window_seconds=600.0,
+    day_seconds=86400.0,
+    reply_max_parts=4,
+    duplicate_window_seconds=600.0,
+    duplicate_min_chars=20,
+    duplicate_repeats=2,
+)
 
 
 def said(text: str, *, outcome: str = "clarify") -> Any:
@@ -107,6 +126,7 @@ class Chat:
         *,
         live: bool = True,
         phone: str | None = VERIFIED_PHONE,
+        account: str = ACCOUNT,
         **options: Any,
     ) -> None:
         self.target, self.engine = target, engine
@@ -117,7 +137,7 @@ class Chat:
         (made,) = target.sql(
             "insert into public.channel_connections (business_id, channel, provider, "
             f"provider_account_id) values ('{self.business}', 'whatsapp', "
-            f"'whatsapp_cloud', '{ACCOUNT}') returning id"
+            f"'whatsapp_cloud', '{account}') returning id"
         )
         self.connection = uuid.UUID(made)
         verified = "true" if phone else "false"
@@ -151,6 +171,7 @@ class Chat:
         age: float = 30.0,
         sent_ago: float = 60.0,
         reply_id: str | None = None,
+        contact: uuid.UUID | None = None,
     ) -> str:
         """Store one inbound message `age` seconds ago (by the database's clock), sent
         `sent_ago` seconds before the test's clock. Returns the provider's id."""
@@ -163,7 +184,8 @@ class Chat:
             "insert into public.channel_messages (business_id, connection_id, "
             "contact_id, direction, provider_message_id, kind, handled_as, body, "
             "reply_id, provider_timestamp, received_at) values "
-            f"('{self.business}', '{self.connection}', '{self.contact}', 'inbound', "
+            f"('{self.business}', '{self.connection}', '{contact or self.contact}', "
+            "'inbound', "
             f"'{pid}', '{kind}', '{handled}', {shown}, {tap}, to_timestamp({sent}), "
             f"now() - interval '{age} seconds')"
         )
@@ -194,17 +216,21 @@ class Chat:
             "calendar": calendar,
             "clock": lambda: self.now,
             "defer": self.defer,
+            "limits": LIMITS,
+            "platform_reached": None,
         }
         return TurnDeps(**{**values, **changes})
 
-    def payload(self) -> WhatsappTurnPayload:
+    def payload(self, contact: uuid.UUID | None = None) -> WhatsappTurnPayload:
         return WhatsappTurnPayload(
-            contact_id=self.contact, connection_id=self.connection
+            contact_id=contact or self.contact, connection_id=self.connection
         )
 
-    async def run(self, **changes: Any) -> TurnReport:
+    async def run(
+        self, *, contact: uuid.UUID | None = None, **changes: Any
+    ) -> TurnReport:
         return await run_whatsapp_turn(
-            self.deps(**changes), self.business, self.payload()
+            self.deps(**changes), self.business, self.payload(contact)
         )
 
     async def run_through(self, **changes: Any) -> TurnReport:
@@ -606,9 +632,11 @@ async def test_with_no_live_version_the_messages_are_stored_and_nothing_is_answe
 async def test_at_the_daily_cap_there_is_no_model_call_and_one_line_a_day(
     chat: Chat,
 ) -> None:
+    # This is the BUSINESS's cap: one customer's own share of it (T320) is not in play.
+    wide = replace(LIMITS, contact_spend_share=Decimal(1))
     chat.inbound("שלום")
     chat.model.queue.append(said("שלום"))
-    await chat.run()
+    await chat.run(limits=wide)
     (conversation,) = chat.chats()
 
     def spend(dollars: str, hours_ago: int = 0) -> None:
@@ -625,17 +653,17 @@ async def test_at_the_daily_cap_there_is_no_model_call_and_one_line_a_day(
     spend("0.60")
     chat.inbound("שאלה")
     chat.model.queue.append(said("עוד תשובה"))
-    await chat.run()
+    await chat.run(limits=wide)
     assert chat.asked() == 2  # 0.60 of 1.00: still allowed
     spend("0.40")
     asked = chat.asked()
     chat.inbound("ועוד שאלה")
-    await chat.run()
+    await chat.run(limits=wide)
     assert chat.asked() == asked  # no model call
     assert chat.bodies()[-1] == texts.CAP_REACHED["he"]
     sent = len(chat.port.sent)
     chat.inbound("ושוב")
-    await chat.run()
+    await chat.run(limits=wide)
     assert chat.asked() == asked and len(chat.port.sent) == sent  # told once
     # Yesterday's spend does not count: a day later she answers again.
     chat.table(
@@ -645,7 +673,7 @@ async def test_at_the_daily_cap_there_is_no_model_call_and_one_line_a_day(
     )
     chat.inbound("בוקר טוב")
     chat.model.queue.append(said("בוקר אור"))
-    await chat.run()
+    await chat.run(limits=wide)
     assert chat.asked() == asked + 1
     assert chat.bodies()[-1] == "בוקר אור"
 

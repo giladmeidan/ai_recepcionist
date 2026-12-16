@@ -62,6 +62,7 @@ from tests.integration.test_interview import (
     Rig,
     extracted,
     fact,
+    with_cap,
 )
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
@@ -194,7 +195,7 @@ class V2Rig(Rig):
             self.salon.id,
             key or uuid.uuid4(),
             text,
-            **kw,
+            **with_cap(kw),
         )
 
     def calls(self) -> list[str]:
@@ -834,6 +835,7 @@ async def test_the_deadline_never_cuts_a_v2_write_so_the_turn_lists_what_it_wrot
         uuid.uuid4(),
         PRICE,
         deadline_seconds=DEADLINE,
+        cap=None,
     )
     assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
     assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1

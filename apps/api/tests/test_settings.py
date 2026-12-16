@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -78,8 +79,28 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_verify_token",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
+        "whatsapp_contact_spend_share",
+        "whatsapp_contact_parts_per_day",
+        "whatsapp_contact_replies_per_day",
+        "whatsapp_contact_turns_per_window",
+        "whatsapp_contact_window_seconds",
+        "whatsapp_contact_day_seconds",
+        "whatsapp_reply_max_parts",
+        "whatsapp_duplicate_window_seconds",
+        "whatsapp_duplicate_min_chars",
+        "whatsapp_duplicate_repeats",
         "simulation_daily_cap_usd",
+        "billing_tick_seconds",
+        "payments_demo",
+        "billing_enforcement",
+        "llm_platform_daily_cap_usd",
+        "llm_spend_window_seconds",
+        "llm_platform_per_business_ceiling_usd",
+        "llm_spend_read_deadline_seconds",
         "setup_daily_cap_usd",
+        "playground_daily_cap_usd",
+        "sources_daily_cap_usd",
+        "preferences_daily_cap_usd",
         "setup_agent_v2",
         "connection_credentials_key",
         "google_oauth_client_id",
@@ -88,6 +109,68 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "google_calendar_fake",
     }
     assert "sentinel" not in repr(settings)
+
+
+# T320 (owner, 2026-12-16): every per-contact limit is a setting, each bounded; the
+# default, the two edges that load and the first value past each edge that does not.
+_CONTACT_LIMITS = [
+    ("whatsapp_contact_spend_share", 0.25, 0.01, 1.0, 0.0, 1.01),
+    # Its lower edge is 1, but not below one reply's parts (tested apart).
+    ("whatsapp_contact_parts_per_day", 60, 4, 1000, 0, 1001),
+    ("whatsapp_contact_replies_per_day", 40, 1, 1000, 0, 1001),
+    ("whatsapp_contact_turns_per_window", 12, 1, 100, 0, 101),
+    ("whatsapp_contact_window_seconds", 600, 10, 3600, 9, 3601),
+    ("whatsapp_contact_day_seconds", 86400, 3600, 604800, 3599, 604801),
+    ("whatsapp_reply_max_parts", 4, 1, 20, 0, 21),
+    ("whatsapp_duplicate_window_seconds", 600, 0, 3600, -1, 3601),
+    ("whatsapp_duplicate_min_chars", 20, 1, 1000, 0, 1001),
+    ("whatsapp_duplicate_repeats", 2, 1, 10, 0, 11),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "default", "low", "high", "below", "above"), _CONTACT_LIMITS
+)
+def test_settings_contact_limits_have_their_default_and_are_bounded(
+    make_settings: Callable[..., Settings],
+    name: str,
+    default: float,
+    low: float,
+    high: float,
+    below: float,
+    above: float,
+) -> None:
+    assert getattr(make_settings(), name) == default
+    assert getattr(make_settings(**{name: low}), name) == low
+    assert getattr(make_settings(**{name: high}), name) == high
+    for bad in (below, above):
+        with pytest.raises(ValidationError, match=name):
+            make_settings(**{name: bad})
+
+
+def test_settings_contact_limits_are_read_from_the_environment(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WHATSAPP_CONTACT_TURNS_PER_WINDOW", "5")
+    monkeypatch.setenv("WHATSAPP_CONTACT_SPEND_SHARE", "0.5")
+    settings = make_settings()
+    assert settings.whatsapp_contact_turns_per_window == 5
+    assert settings.whatsapp_contact_spend_share == 0.5
+
+
+def test_settings_refuse_a_parts_limit_below_one_reply(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """With fewer parts a day than one reply may need, no turn could ever start."""
+    make_settings(whatsapp_contact_parts_per_day=6, whatsapp_reply_max_parts=6)
+    with pytest.raises(ValidationError, match="WHATSAPP_CONTACT_PARTS_PER_DAY"):
+        make_settings(whatsapp_contact_parts_per_day=5, whatsapp_reply_max_parts=6)
+
+
+def test_env_example_lists_every_contact_limit() -> None:
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, *_ in _CONTACT_LIMITS:
+        assert f"# {name.upper()}=" in example, name
 
 
 def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
@@ -100,6 +183,107 @@ def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
     for bad in (-0.01, 100.01):
         with pytest.raises(ValidationError, match="setup_daily_cap_usd"):
             make_settings(setup_daily_cap_usd=bad)
+
+
+def test_the_three_new_per_business_caps_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 (Q3): playground 0.50, sources 0.50 and preferences 0.10, each 0 to 100 (0
+    refuses every call); a non-default value is honoured, one past an edge does not
+    load, and each is in `.env.example`."""
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default in (
+        ("playground_daily_cap_usd", 0.5),
+        ("sources_daily_cap_usd", 0.5),
+        ("preferences_daily_cap_usd", 0.1),
+    ):
+        assert getattr(make_settings(), name) == default
+        for good in (0, 100, 0.37):
+            assert getattr(make_settings(**{name: good}), name) == good
+        for bad in (-0.01, 100.01):
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad})
+        assert f"# {name.upper()}=" in example, name
+
+
+def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 (ADR-039): the platform's cap is 0 to 100 and the window one hour to a
+    week; a non-default value is honoured, a value past an edge does not load."""
+    assert make_settings().llm_spend_window_seconds == 86400
+    for good in (3600, 604800, 7200):
+        assert (
+            make_settings(llm_spend_window_seconds=good).llm_spend_window_seconds
+            == good
+        )
+    for bad in (3599, 604801, 0, -1):
+        with pytest.raises(ValidationError, match="llm_spend_window_seconds"):
+            make_settings(llm_spend_window_seconds=bad)
+    for cap in (0, 100, 18.5):
+        made = make_settings(llm_platform_daily_cap_usd=cap)
+        assert made.platform_cap_usd() == Decimal(str(float(cap)))
+    for too_much in (-0.01, 100.01):
+        with pytest.raises(ValidationError, match="llm_platform_daily_cap_usd"):
+            make_settings(llm_platform_daily_cap_usd=too_much)
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name in (
+        "LLM_PLATFORM_DAILY_CAP_USD",
+        "LLM_SPEND_WINDOW_SECONDS",
+        "LLM_PLATFORM_PER_BUSINESS_CEILING_USD",
+        "LLM_SPEND_READ_DEADLINE_SECONDS",
+    ):
+        assert f"# {name}=" in example, name
+
+
+def test_the_per_business_ceiling_and_the_read_deadline_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 review S1, R2: no number of these lives in code; a ceiling above the
+    platform cap is refused at start, naming it."""
+    assert make_settings().llm_platform_per_business_ceiling_usd == 5.0
+    assert make_settings().llm_spend_read_deadline_seconds == 3.0
+    for good in (0, 100, 1.25):
+        made = make_settings(llm_platform_per_business_ceiling_usd=good)
+        assert made.llm_platform_per_business_ceiling_usd == good
+    for bad in (-0.01, 100.01):
+        with pytest.raises(ValidationError, match="per_business_ceiling"):
+            make_settings(llm_platform_per_business_ceiling_usd=bad)
+    for good in (0.5, 30):
+        made = make_settings(llm_spend_read_deadline_seconds=good)
+        assert made.llm_spend_read_deadline_seconds == good
+    for bad in (0, -1, 30.01):
+        with pytest.raises(ValidationError, match="read_deadline"):
+            make_settings(llm_spend_read_deadline_seconds=bad)
+    ok = make_settings(
+        llm_platform_daily_cap_usd=4, llm_platform_per_business_ceiling_usd=4
+    )
+    assert ok.platform_per_business_ceiling_usd() == Decimal("4.0")
+    above = make_settings(
+        llm_platform_daily_cap_usd=3, llm_platform_per_business_ceiling_usd=3.01
+    )
+    with pytest.raises(ValueError, match="LLM_PLATFORM_PER_BUSINESS_CEILING_USD"):
+        above.platform_per_business_ceiling_usd()
+    # the local default cap (5.00) holds the default ceiling (5.00)
+    local = make_settings(app_env="local")
+    assert local.platform_per_business_ceiling_usd() == Decimal("5.0")
+
+
+def test_the_platform_cap_has_a_default_only_under_an_explicit_local_env(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Q1: the real API and worker refuse to start (`platform_cap_usd` raises, naming
+    the variable) outside an explicit `APP_ENV=local` with no cap."""
+    assert make_settings(app_env="local").platform_cap_usd() == Decimal("5.00")
+    for env in ("staging", "production"):
+        with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+            make_settings(app_env=env).platform_cap_usd()
+    # `app_env` is "local" by default, but nobody said so: not enough.
+    with pytest.raises(ValueError, match="LLM_PLATFORM_DAILY_CAP_USD"):
+        make_settings().platform_cap_usd()
+    assert make_settings(
+        app_env="production", llm_platform_daily_cap_usd=25
+    ).platform_cap_usd() == Decimal("25.0")
 
 
 def test_settings_setup_agent_v2_is_off_by_default_and_read_from_the_environment(
@@ -145,7 +329,10 @@ def test_settings_create_app_reads_the_root_env_file_by_default(
     # Fails if `load_settings()` stops defaulting to ENV_FILE, or if `create_app()`
     # builds `Settings()` itself instead of calling `load_settings()`.
     env_file = tmp_path / ".env"
-    env_file.write_text("LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\n" + DB_LINE)
+    env_file.write_text(
+        "LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\nLLM_PLATFORM_DAILY_CAP_USD=5\n"
+        + DB_LINE
+    )
     monkeypatch.setattr(settings_module, "ENV_FILE", env_file)
     app = create_app()
     assert app.state.settings.app_env == "from-root-file"
@@ -163,6 +350,7 @@ def test_settings_log_level_env_var_reaches_the_access_log_filter(
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+    monkeypatch.setenv("LLM_PLATFORM_DAILY_CAP_USD", "5")
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     quiet = create_app()
     quiet.dependency_overrides[check_database] = _database_is_fine
@@ -442,3 +630,71 @@ def test_settings_supabase_url_derives_the_issuer_and_jwks_url_without_a_doubled
     settings = _load_with_supabase_url(monkeypatch, value)
     assert settings.supabase_issuer == f"{origin}/auth/v1"
     assert settings.supabase_jwks_url == f"{origin}/auth/v1/.well-known/jwks.json"
+
+
+def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T455: how often the worker looks for a period to close (seconds, 1 to 86400)."""
+    assert make_settings().billing_tick_seconds == 300
+    assert make_settings(billing_tick_seconds=1).billing_tick_seconds == 1
+    assert make_settings(billing_tick_seconds=86400).billing_tick_seconds == 86400
+    for bad in (0, 0.5, 86401):
+        with pytest.raises(ValidationError, match="billing_tick_seconds"):
+            make_settings(billing_tick_seconds=bad)
+
+
+def test_settings_billing_enforcement_is_off_unless_shadow_and_never_enforce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T458: `off` (unset) or `shadow`; anything else, `enforce` included, is refused at
+    load and the message names the variable."""
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("BILLING_ENFORCEMENT", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("").billing_enforcement == "off"
+    assert load("BILLING_ENFORCEMENT=off\n").billing_enforcement == "off"
+    assert load("BILLING_ENFORCEMENT=shadow\n").billing_enforcement == "shadow"
+    for bad in ("enforce", "on", "SHADOW", "Shadow", ""):
+        with pytest.raises(ValidationError, match="billing_enforcement"):
+            load(f"BILLING_ENFORCEMENT={bad}\n")
+
+
+def test_settings_payments_demo_needs_an_explicit_local_app_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T457: the demo payment gateway needs an explicit local stack (CALENDAR_DEMO)."""
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("APP_ENV", "PAYMENTS_DEMO", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("").payments_demo is False
+    assert load("PAYMENTS_DEMO=1\nAPP_ENV=local\n").payments_demo is True
+    for extra in (
+        "PAYMENTS_DEMO=1\n",  # APP_ENV left at its default: hosted stacks never set it
+        "PAYMENTS_DEMO=1\nAPP_ENV=staging\n",
+        "PAYMENTS_DEMO=1\nAPP_ENV=production\n",
+    ):
+        with pytest.raises(ValidationError) as caught:
+            load(extra)
+        assert "APP_ENV=local" in str(caught.value)
+    monkeypatch.setenv("PAYMENTS_DEMO", "1")
+    with pytest.raises(ValidationError):
+        load("")

@@ -420,6 +420,9 @@ def test_a_python_warning_is_a_json_log_line_not_stderr_text(
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    # An explicit local stack, so the platform cap (T323) has its local default: CI has
+    # no .env, and this test is about logging, not the cap.
+    monkeypatch.setenv("APP_ENV", "local")
 
     async def warns(*args: object, **kwargs: object) -> None:
         with warnings.catch_warnings():
@@ -490,6 +493,9 @@ def test_an_unexpected_error_is_its_class_name_only(
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    # An explicit local stack, so the platform cap (T323) has its local default: CI has
+    # no .env, and this test is about logging, not the cap.
+    monkeypatch.setenv("APP_ENV", "local")
 
     async def explode(*args: object, **kwargs: object) -> None:
         raise RuntimeError(f"postgresql://u:{SENTINEL}@h/db")
@@ -512,6 +518,9 @@ def test_an_interrupt_while_starting_exits_130_with_one_line(
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    # An explicit local stack, so the platform cap (T323) has its local default: CI has
+    # no .env, and this test is about logging, not the cap.
+    monkeypatch.setenv("APP_ENV", "local")
 
     async def interrupted(*args: object, **kwargs: object) -> None:
         raise KeyboardInterrupt
@@ -583,6 +592,13 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
         monkeypatch.setattr(ProcrastinateJobQueue, name, nothing)
     monkeypatch.setattr(ProcrastinateJobQueue, "recover_stalled_jobs", sweep)
     monkeypatch.setattr(ProcrastinateJobQueue, "run_worker", run_worker)
+
+    # T455: a serving worker starts the billing tick; this test has no database for it
+    # (the tick's own tests are `test_billing_tick.py`).
+    async def no_tick(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr(worker, "billing_tick", no_tick)
     with caplog.at_level(logging.INFO):
         asyncio.run(
             worker._serve(

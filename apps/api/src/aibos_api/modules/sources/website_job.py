@@ -47,7 +47,7 @@ from sqlalchemy import text
 from aibos_api.core.fetch import FetchPort
 from aibos_api.core.jobs.port import JobContext, PermanentJobError
 from aibos_api.modules.brain.models import Source
-from aibos_api.modules.llm import LLMConfigurationError, SinkBinder
+from aibos_api.modules.llm import LLMConfigurationError, SinkBinder, SpendCap
 from aibos_api.modules.sources import crawl
 from aibos_api.modules.sources.crawl import WebsiteCode, WebsiteFailure
 from aibos_api.modules.sources.extract import (
@@ -121,10 +121,12 @@ async def read_website_source(
     *,
     llm: SinkBinder | None,
     fetcher: Callable[[], FetchPort],
+    cap: SpendCap | None,
 ) -> None:
     """One attempt of `sources.read_website` (see the module docstring). `llm` is the
     process's port, or None when it has no key; `fetcher` makes the port a reading uses
-    (the guarded adapter in the worker, a fake in a test)."""
+    (the guarded adapter in the worker, a fake in a test); `cap` is the business's cap
+    on reading sources, shared with documents (T323; None: no cap)."""
     business_id, source_id = context.business_id, payload.source_id
     where = {"business_id": business_id, "id": source_id}
     row = (await context.session.execute(_READ_SOURCE, where)).mappings().one_or_none()
@@ -144,7 +146,7 @@ async def read_website_source(
     try:
         if site.stored == 0:
             await _read_and_store(context, site, source_id, fetcher)
-        result = await _extract(context, site, source_id, llm)
+        result = await _extract(context, site, source_id, llm, cap)
     except Exception as error:
         code, permanent = _failure_code(error)
         last = context.attempt >= READ_WEBSITE.max_attempts
@@ -232,8 +234,9 @@ async def _extract(
     site: _Site,
     source_id: uuid.UUID,
     llm: SinkBinder | None,
+    cap: SpendCap | None,
 ) -> Counts:
-    """Step 4: the stored pages to suggestions. No model, no call."""
+    """Step 4: the stored pages to suggestions, after the business's cap is checked."""
     if llm is None:
         raise LLMConfigurationError("the job has no model")
     rows = (
@@ -254,4 +257,5 @@ async def _extract(
         name=site.host,
         read_on=site.read_on,
         places={row[0]: row[1] for row in rows},
+        cap=cap,
     )

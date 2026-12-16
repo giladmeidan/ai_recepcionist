@@ -65,6 +65,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing
+         * @description The subscription, its items and the current period. Any member.
+         */
+        get: operations["get_billing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Account
+         * @description The billing details; empty fields when none were saved. Owner, administrator.
+         */
+        get: operations["get_billing_account"];
+        /**
+         * Update Billing Account
+         * @description Save the billing details (the four fields replace the old ones). Owner and
+         *     administrator.
+         */
+        put: operations["update_billing_account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Card
+         * @description The card on file (provider, last four, expiry, when it was added), or null. Never
+         *     the token. Owner, administrator.
+         */
+        get: operations["get_billing_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Preview
+         * @description What the current period would cost now, or null with no subscription. Owner,
+         *     administrator. A subscription that cannot be rated (a price the catalog lost) is
+         *     409 `billing_not_rateable`, never a 500.
+         */
+        get: operations["get_billing_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Statements
+         * @description The closed statements, newest first, at most 24, with their lines. Owner,
+         *     administrator.
+         */
+        get: operations["get_billing_statements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain": {
         parameters: {
             query?: never;
@@ -1312,6 +1421,33 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountUpdate
+         * @description The four details. An absent or empty one is cleared.
+         */
+        AccountUpdate: {
+            /** Address */
+            address?: string | null;
+            /** Billing Email */
+            billing_email?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
+            /** Tax Number */
+            tax_number?: string | null;
+        };
+        /** AccountView */
+        AccountView: {
+            /** Address */
+            address: string | null;
+            /** Billing Email */
+            billing_email: string | null;
+            /** Currency */
+            currency: string;
+            /** Legal Name */
+            legal_name: string | null;
+            /** Tax Number */
+            tax_number: string | null;
+        };
         /** ActionEvent */
         ActionEvent: {
             action: components["schemas"]["ActionRecord"];
@@ -1381,6 +1517,18 @@ export interface components {
             tool: string;
             /** Version */
             version: number;
+        };
+        /**
+         * BillingView
+         * @description `subscription` is null until one is started. `placeholder_prices`: the catalog
+         *     is invented, so a screen must not present an amount as a real price.
+         */
+        BillingView: {
+            /** Can Edit Account */
+            can_edit_account: boolean;
+            /** Placeholder Prices */
+            placeholder_prices: boolean;
+            subscription: components["schemas"]["SubscriptionView"] | null;
         };
         /**
          * BrainView
@@ -1500,6 +1648,32 @@ export interface components {
              * @enum {string}
              */
             outcome: "connected" | "reconnected" | "not_set_up" | "unknown_state" | "other_user" | "used" | "expired" | "not_allowed" | "cancelled" | "google_error" | "token_failed" | "missing_scope" | "no_refresh_token";
+        };
+        /**
+         * CardResponse
+         * @description `card` is null until one is saved.
+         */
+        CardResponse: {
+            card: components["schemas"]["CardView"] | null;
+        };
+        /**
+         * CardView
+         * @description The card on file. Never the token.
+         */
+        CardView: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Expiry Month */
+            expiry_month: number;
+            /** Expiry Year */
+            expiry_year: number;
+            /** Last Four */
+            last_four: string;
+            /** Provider */
+            provider: string;
         };
         /**
          * Category
@@ -1929,7 +2103,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2353,6 +2527,50 @@ export interface components {
             /** Turns */
             turns: components["schemas"]["InterviewTurn"][];
         };
+        /** ItemView */
+        ItemView: {
+            /**
+             * Active From
+             * Format: date
+             */
+            active_from: string;
+            /** Active To */
+            active_to: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            price: components["schemas"]["PriceView"] | null;
+            /** Price Id */
+            price_id: string;
+            /** Quantity */
+            quantity: number;
+        };
+        /**
+         * LineView
+         * @description One line of a statement: a charge (a price, and for an overage its metric) or an
+         *     adjustment (negative, with its reason). `amount_minor` is before VAT.
+         */
+        LineView: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "base" | "proration" | "overage" | "trial_overage" | "adjustment";
+            /** Metric */
+            metric: string | null;
+            /** Price Id */
+            price_id: string | null;
+            /** Quantity */
+            quantity: number;
+            /** Reason */
+            reason: string | null;
+        };
         /**
          * LinkTo
          * @description What a suggestion is said to be the same as: an entry of the Brain, or another
@@ -2689,6 +2907,58 @@ export interface components {
             type: "partial";
         };
         /**
+         * PaymentView
+         * @description Where a statement's payment stands (T457), from its charges: `paid` (with its
+         *     date and tax document number), `checking` (the provider has not answered yet),
+         *     `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
+         *     `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
+         *     for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
+         *     amount).
+         */
+        PaymentView: {
+            /** Attempts */
+            attempts: number;
+            /** Document Number */
+            document_number: string | null;
+            /** Next Try At */
+            next_try_at: string | null;
+            /** Paid At */
+            paid_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "paid" | "checking" | "retrying" | "exhausted" | "refused" | "held" | "ready" | "waiting" | "nothing_to_charge";
+        };
+        /**
+         * PeriodView
+         * @description The current period, as local dates and as instants (both half open).
+         */
+        PeriodView: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * End Day
+             * Format: date
+             */
+            end_day: string;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+        };
+        /**
          * Policies
          * @description The policies as they are stored, by topic.
          */
@@ -2854,10 +3124,83 @@ export interface components {
             suggestion_id?: string | null;
         };
         /**
+         * PreviewResponse
+         * @description `preview` is null until a subscription is started.
+         */
+        PreviewResponse: {
+            preview: components["schemas"]["PreviewView"] | null;
+        };
+        /**
+         * PreviewView
+         * @description What the current period would cost with the usage so far. Not a bill: nothing is
+         *     charged and nothing is stored. `usage` is the billed days' usage against what the
+         *     items include over them; `trial_usage` is the trial's own (empty outside
+         *     period 0).
+         */
+        PreviewView: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Carry Forward Minor */
+            carry_forward_minor: number;
+            /** Currency */
+            currency: string;
+            /** Gross Minor */
+            gross_minor: number;
+            /** Limits Exceeded */
+            limits_exceeded: string[];
+            /** Lines */
+            lines: components["schemas"]["LineView"][];
+            /** Net Minor */
+            net_minor: number;
+            period: components["schemas"]["PeriodView"];
+            /** Placeholder Prices */
+            placeholder_prices: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
+            /** Trial End Day */
+            trial_end_day: string | null;
+            /** Trial Usage */
+            trial_usage: components["schemas"]["TrialUseLine"][];
+            /** Usage */
+            usage: components["schemas"]["UsageLine"][];
+            /** Vat Basis Points */
+            vat_basis_points: number;
+            /** Vat Minor */
+            vat_minor: number;
+        };
+        /**
          * PriceKind
          * @enum {string}
          */
         PriceKind: "fixed" | "from" | "on_consultation";
+        /**
+         * PriceView
+         * @description A catalog price, before VAT, in minor units.
+         */
+        PriceView: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Cycle
+             * @enum {string}
+             */
+            cycle: "monthly" | "yearly";
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "plan" | "addon";
+        };
         /**
          * PriceWarning
          * @description The description says an amount that is not the price (retro P2). A warning on the
@@ -3425,6 +3768,52 @@ export interface components {
              */
             mode: "text" | "whatsapp";
         };
+        /**
+         * StatementView
+         * @description One closed period: immutable, written once by the close. `payment` is its
+         *     charge's state, read from the charges (the statement itself never changes).
+         */
+        StatementView: {
+            /** Carry Forward Minor */
+            carry_forward_minor: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Gross Minor */
+            gross_minor: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Limits Exceeded */
+            limits_exceeded: string[];
+            /** Lines */
+            lines: components["schemas"]["LineView"][];
+            /** Net Minor */
+            net_minor: number;
+            payment: components["schemas"]["PaymentView"];
+            period: components["schemas"]["PeriodView"];
+            /** Period Number */
+            period_number: number;
+            /** Trial End Day */
+            trial_end_day: string | null;
+            /** Vat Basis Points */
+            vat_basis_points: number;
+            /** Vat Minor */
+            vat_minor: number;
+        };
+        /** StatementsView */
+        StatementsView: {
+            /** Placeholder Prices */
+            placeholder_prices: boolean;
+            /** Statements */
+            statements: components["schemas"]["StatementView"][];
+        };
         /** StoredReply */
         StoredReply: {
             /**
@@ -3447,6 +3836,42 @@ export interface components {
             /** Parts */
             parts: (components["schemas"]["TextPart"] | components["schemas"]["ChoicesPart"])[];
         };
+        /** SubscriptionView */
+        SubscriptionView: {
+            /**
+             * Anchor Date
+             * Format: date
+             */
+            anchor_date: string;
+            /** Catalog Version */
+            catalog_version: number;
+            /**
+             * Cycle
+             * @enum {string}
+             */
+            cycle: "monthly" | "yearly";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Items */
+            items: components["schemas"]["ItemView"][];
+            period: components["schemas"]["PeriodView"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "trialing" | "active" | "past_due" | "suspended" | "canceled";
+            /** Trial End Day */
+            trial_end_day: string | null;
+            /** Trial Ends At */
+            trial_ends_at: string | null;
+            /** Trial Usage */
+            trial_usage: components["schemas"]["TrialUseLine"][];
+            /** Usage */
+            usage: components["schemas"]["UsageLine"][];
+        };
         /** TextPart */
         TextPart: {
             /** Text */
@@ -3463,6 +3888,19 @@ export interface components {
          */
         Tier: "critical" | "useful";
         /**
+         * TrialUseLine
+         * @description Units a metric recorded during the trial (not billed unless the catalog gives the
+         *     trial a threshold).
+         */
+        TrialUseLine: {
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Used */
+            used: number;
+        };
+        /**
          * TurnView
          * @description One turn as a page or a test reads it. `actions` are the stored `action` events
          *     in order (tool calls with their committed result). `facts_used` are the entries the
@@ -3477,7 +3915,7 @@ export interface components {
             /** Facts Used */
             facts_used?: components["schemas"]["FactView"][];
             /** Failure Code */
-            failure_code?: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
+            failure_code?: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "contact_budget" | "contact_parts" | "contact_cap" | "duplicate" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
             reply?: components["schemas"]["StoredReply"] | null;
             /**
              * State
@@ -3497,6 +3935,21 @@ export interface components {
             /** Duplicate */
             duplicate: boolean;
             source: components["schemas"]["SourceView"];
+        };
+        /**
+         * UsageLine
+         * @description One catalog metric in the current period: units used (the ledger) and units
+         *     included (the items' allowances, prorated), null when the items cannot be rated.
+         */
+        UsageLine: {
+            /** Included */
+            included: number | null;
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Used */
+            used: number;
         };
         /** WaitingCount */
         WaitingCount: {
@@ -4126,6 +4579,466 @@ export interface operations {
                 };
             };
             /** @description No such business, or it is not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_billing_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewResponse"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `billing_not_rateable`: the subscription cannot be priced. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_statements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementsView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
             404: {
                 headers: {
                     [name: string]: unknown;

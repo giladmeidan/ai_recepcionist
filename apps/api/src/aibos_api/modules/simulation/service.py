@@ -275,6 +275,7 @@ async def get_overview(
     *,
     clock: datetime,
     daily_cap: Decimal,
+    window_seconds: int,
 ) -> SimulationOverview:
     """What the screen opens with: the draft's hash, the scenarios the draft would be
     played with (none while it is not ready), the latest run on this draft and the
@@ -295,7 +296,7 @@ async def get_overview(
         latest=_summary(latest[0], draft.content_hash) if latest else None,
         can_run=member.role in WRITERS,
         daily_cap_usd=float(daily_cap),
-        spent_today_usd=float(await spent_today(session, business_id)),
+        spent_today_usd=float(await spent_today(session, business_id, window_seconds)),
     )
 
 
@@ -488,6 +489,7 @@ async def start_run(
     model_available: bool,
     clock: datetime,
     daily_cap: Decimal,
+    window_seconds: int,
 ) -> RunSummary:
     """Start a simulation of the draft. See the module docstring. Raises, with nothing
     written: `not_found` (a stranger), `forbidden` (an operator or a viewer),
@@ -509,7 +511,7 @@ async def start_run(
             409,
             "A simulation of this business is running.",
         )
-    if await spent_today(session, business_id) >= daily_cap:
+    if await spent_today(session, business_id, window_seconds) >= daily_cap:
         raise AppError(
             ErrorCode.SIMULATION_CAP_REACHED,
             429,

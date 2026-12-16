@@ -16,6 +16,8 @@ full track the verifier goes through them first. Which track a task is on:
       fixed on the spot, put in `tasks/BEFORE_PILOT.md`, or dropped; none became a board row.
 - [ ] Nothing outside the brief's scope was changed. Deviations are explained in the build log.
 - [ ] No secrets, real customer data, or commented-out code added.
+- [ ] No limit hard-coded: every limit, threshold, window or cap is a bounded setting with its default in
+      `core/settings.py` and `.env.example`, passed into the code that uses it (owner, 2026-12-16).
 - [ ] Docs that the change made untrue are updated in the same pull request.
 - [ ] The pull request carries its bookkeeping: the row in the board's Done table, the Outcome section,
       and a `HANDOFF.md` that is still one page.

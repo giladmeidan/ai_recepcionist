@@ -59,6 +59,12 @@ describe("what each code means to the owner", () => {
       model_invalid_output: "invalidOutput",
       model_unavailable: "unavailable",
       budget_exhausted: "budget",
+      // T320: a customer's own limits are the WhatsApp channel's; the owner reads them as the usage cap.
+      contact_budget: "budget",
+      contact_parts: "budget",
+      contact_cap: "budget",
+      // T320: the same text again, not answered on purpose.
+      duplicate: "refused",
       model_error: "error",
       turn_timeout: "slow",
       too_many_steps: "tooManySteps",
@@ -113,6 +119,7 @@ describe("what each code means to the owner", () => {
       simulation_running: "unavailable",
       simulation_not_ready: "unavailable",
       simulation_cap_reached: "unavailable",
+      billing_not_rateable: "unavailable",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

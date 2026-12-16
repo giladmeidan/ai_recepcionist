@@ -29,7 +29,7 @@ import anthropic
 import httpx2
 from pydantic import SecretStr
 
-from aibos_api.modules.llm.budget import Budget
+from aibos_api.modules.llm.budget import Budget, SpendGate
 from aibos_api.modules.llm.calls import CallSink
 from aibos_api.modules.llm.errors import (
     AuthenticationFailed,
@@ -409,11 +409,14 @@ def build_claude_port(
     transport: httpx2.AsyncBaseTransport | None = None,
     sinks: Sequence[CallSink] | None = None,
     budget: Budget | None = None,
+    platform: SpendGate | None = None,
 ) -> CallRunner:
     """The real `LLMPort`, from settings (the root `.env` by default).
 
-    Every call of this factory makes one new `Budget` of `LLM_RUN_BUDGET_USD`, so one
-    API or worker process is one run. Pass `budget` to share one between ports.
+    A real process (the API, the worker) passes its `platform` gate (T323): its cap is
+    the platform's, read from the database, and the port holds no budget. A script run
+    (a recording, `make eval`, a test) passes none: every call of this factory then
+    makes one new `Budget` of `LLM_RUN_BUDGET_USD`, or uses the `budget` it is given.
     """
     settings = settings if settings is not None else load_llm_settings()
     if settings.anthropic_api_key is None:
@@ -430,6 +433,11 @@ def build_claude_port(
     return CallRunner(
         backend,
         default_model=settings.llm_default_model,
-        budget=budget if budget is not None else Budget(settings.llm_run_budget_usd),
+        budget=(
+            budget
+            if budget is not None or platform is not None
+            else Budget(settings.llm_run_budget_usd)
+        ),
+        platform=platform,
         sinks=sinks,
     )

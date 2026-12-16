@@ -16,7 +16,6 @@ stream never raises and never carries exception text."""
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -32,13 +31,14 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
     event_stream_response,
 )
+from aibos_api.core.settings import Settings
 from aibos_api.core.streams import PING_SECONDS, EventChannel
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.service import WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
-from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.llm import SinkBinder, SpendCap
 from aibos_api.modules.onboarding import (
     agent,
     interview,
@@ -192,6 +192,18 @@ class InterviewMessage(BaseModel):
     after_turn: Annotated[StrictInt, Field(ge=0, le=1_000_000)] | None = None
 
 
+def setup_cap(settings: Settings) -> SpendCap:
+    """The setup turn's cap, from the settings' two numbers (T323)."""
+    return SpendCap.of(settings.setup_daily_cap_usd, settings.llm_spend_window_seconds)
+
+
+def preferences_cap(settings: Settings) -> SpendCap:
+    """The preferences suggestion's cap, from the settings' two numbers (T323)."""
+    return SpendCap.of(
+        settings.preferences_daily_cap_usd, settings.llm_spend_window_seconds
+    )
+
+
 async def get_llm(request: Request) -> SinkBinder:
     """The process's model; 503 `model_unavailable` before anything is stored when
     none is wired (an app given settings, or a process without a key)."""
@@ -280,7 +292,7 @@ async def send_interview_message(
         channel.close()
     else:
         settings = request.app.state.settings
-        cap = Decimal(str(settings.setup_daily_cap_usd))
+        cap = setup_cap(settings)
         # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
         # flight finishes on the path it began, the next claim reads it again.
         v2 = bool(settings.setup_agent_v2)
@@ -339,7 +351,7 @@ async def _run(
     llm: SinkBinder,
     begun: BegunTurn,
     channel: EventChannel,
-    daily_cap_usd: Decimal,
+    cap: SpendCap,
     v2: bool = False,
     after_turn: int | None = None,
 ) -> None:
@@ -354,7 +366,7 @@ async def _run(
                 begun,
                 salon_catalog(),
                 sink=_ChannelSink(channel),
-                daily_cap_usd=daily_cap_usd,
+                cap=cap,
                 after_turn=after_turn,
             )
         else:
@@ -363,7 +375,7 @@ async def _run(
                 llm,
                 begun,
                 sink=_ChannelSink(channel),
-                daily_cap_usd=daily_cap_usd,
+                cap=cap,
             )
         ending = closing(view)
     except asyncio.CancelledError:
@@ -420,9 +432,11 @@ async def read_suggestion(
     route's own body is checked only after its dependencies ran, which would ask the
     model first)."""
     llm: SinkBinder | None = getattr(request.app.state, "llm", None)
+    settings = request.app.state.settings
+    cap = preferences_cap(settings)
     description = None if ask is None else ask.description
     async with preferences.pressing(scope, business_id):
-        yield await preferences.prepare(scope, llm, business_id, description)
+        yield await preferences.prepare(scope, llm, business_id, description, cap=cap)
 
 
 @router.get("/onboarding/preferences-suggestion", responses=BUSINESS_RESPONSES)
