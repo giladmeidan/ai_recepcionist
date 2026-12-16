@@ -80,7 +80,8 @@ Per-account caps (Q4); owner-set or per-business values (a table); a screen or a
 - Cost: Haiku only; criterion 12 about 0.05 USD (six paths once), cap 0.10. No recording.
 
 ### Owner approval
-Needed: `security`, `schema` (new), a scope change (the migration), Q1–Q4, and no eval run for an `ai` task (DoD) because no model input changes. · Given on: —
+Needed: `security`, `schema` (new), a scope change (the migration), Q1–Q4, and no eval run for an `ai` task (DoD) because no model input changes. · Given on: 2026-12-16 ("Yes"): the brief as
+written, Q1–Q4 as recommended, the migration, and no eval-set run.
 
 ---
 
