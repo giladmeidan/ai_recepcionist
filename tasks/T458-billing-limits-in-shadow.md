@@ -179,6 +179,30 @@ and the exclusive end (an event at 00:00 local of the day after `today`) is not 
 compared with `off` (events, parts, usage). And nothing asserts `stored(...)["usage"]` is non-empty, so that part could be comparing two empty lists. A `canceled`
 subscription (the `decide` branch and `read_live`'s filter) has no case either.
 
+### Code (reviewer)
+
+Counts: 0 blocker, 2 major, 3 minor. `changes needed`.
+
+| # | Sev | Where | What is wrong, and how to see it fail |
+|---|---|---|---|
+| R1 | major | `billing/entitlements.py:264-284` (`_trial_threshold`), `:295-299`; ADR-038 note, line 106; `BEFORE_PILOT.md:565` | D2 says "No second copy of proration or allowance arithmetic". `_trial_threshold` copies `rating._trial_lines` (`rating.py:333-349`) line by line: the same item filter and the same `trial_included × quantity` sum. Neither calls the other. The ADR note says "there is one copy of that arithmetic", which is not true. BEFORE_PILOT lists the copy as deferred instead of removing it. QA minor 2 shows that only one case pins the copy (one item, quantity 1). If `_trial_lines` changes its filter or how it sums, `left` and the preview give different numbers and no test fails. Fix: move the threshold into `rating.py` as one pure function (for example `trial_thresholds(catalog, period, items, trial) -> dict[str, int]`) and call it from both `_trial_lines` and `left`. Then remove the BEFORE_PILOT sentence and correct the ADR note. |
+| R2 | major | `channels/turn.py:872` | The 2 s bound is a single `asyncio.timeout`, so a silent database is not bounded at 2 s. `core/db.py:255-270` (`transaction_deadline`) records why one cancel is not enough: psycopg answers the first cancellation of a database wait by asking the server to cancel over a new connection and waiting for it, about 10 s on a silent network. Only a second cancel closes the connection. `statement_timeout` cannot fire when the network is silent. Failure: the side connection goes silent in the middle of the read. The 2 s timer fires, psycopg waits about 10 s more, and the rollback then meets the same silence. The customer's next round in the same job (the `run_whatsapp_turn` loop) waits behind all of this. AC8's "hang" case (`test_billing_shadow.py:484`) hangs outside the database (`Event().wait()`), so it cannot catch this. Fix: wrap the side transaction in `transaction_deadline(deps.shadow_timeout_seconds)`, as `llm/platform_cap.py:94` and `channels/door.py:75` do, and treat `TransactionDeadlineExceeded` like the other faults. |
+| R3 | minor | `channels/turn.py:874` | The bare `except Exception` swallows a shutdown cancel that a library has turned into another error on its way out. The worker already guards against exactly this (`aibos_workers/worker.py:436-458`, `task.cancelling() > 0`). Failure: SIGTERM arrives while the check is inside the side session, and the scope's cleanup raises a driver error in place of `CancelledError`. The job logs "shadow check failed" and goes on to claim and answer the next round after it was told to stop. Fix: re-raise as `CancelledError` when `asyncio.current_task().cancelling() > 0`, before logging. |
+| R4 | minor | `channels/turn.py:909-921` | This is the code side of QA major 2. Each booking re-reads every fact after all of the turn's bookings are already in the ledger. Example: an allowance of 2, one booking already used, and a turn that books two. Both bookings get `allowance_used, used 3`, so the script shows two limited bookings where there was one. Fix: read the facts once per turn and decide the k-th of n bookings with `n − k` taken off its count. This also removes the n+1 reads. |
+| R5 | minor | `apps/api/tests/test_billing_entitlements.py:241-246` | The test only asserts `None`. A trial is never limited by an allowance, so it passes even with the trial branch of `decide` (`entitlements.py:238-241`) deleted. Fix: assert where the added unit went, for example `used` equal to the trial's use + 1 on a `feature_not_included` verdict in a trial. |
+
+**Checked and found sound:**
+- Reasons and their order, as the owner set them in Q2. `allowance_used` is `rate().limits_exceeded` on the preview's own `period_windows`. Outside a trial, `left` is the preview's `included − used`.
+- With `off`, nothing is read: the check is gated before `_shadow` is called.
+- A closed or fixed turn, `turn_failed`, a reply the window kept back, `recover()` and a repeat booking are all skipped. A retried job cannot record twice, because the claim is never re-run.
+- Owner channels are refused inside `would_limit`. The playground and simulations never reach `run_whatsapp_turn`.
+- The payload has exactly D4's keys. The warning line carries only the error class and the business id.
+- The setting is a `Literal`. I ran the unit tests here: 134 passed.
+- The script counts by local day with `at time zone`, is local only and refuses `--days` outside 1 to 90.
+- The import contract opens `entitlements` to `channels` only. I ran the planted cases: 5 passed.
+- The worker and `start.sh` wiring passes the setting through.
+- No migration, grant, new dependency or new route. `ruff` passes on the changed source files.
+
 ---
 
 ## Verification — written by `verifier`
