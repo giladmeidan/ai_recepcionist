@@ -101,7 +101,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       m.subscription.status.trialing,
       m.subscription.trialIncludes,
       m.subscription.period,
-      m.subscription.kinds.plan,
+      m.banner.planName.monthly,
       m.placeholder.title,
       m.subscription.beforeVat,
     ]) {
@@ -203,24 +203,48 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     expect(out).toContain(`data-next-step="true">${esc(m.subscription.next.none)}<`);
   });
 
-  it("an item whose price the catalog no longer holds shows its id and no amount", () => {
+  // T459: a price's id is a technical key, never shown to the owner.
+  it("an item whose price the catalog no longer holds says so, with no amount and no id", () => {
     const item = { ...TRIAL.items[0]!, price: null, price_id: "plan.retired.monthly.ils.v1" };
     const out = draw({ subscription: { ...TRIAL, items: [item] } });
-    expect(out).toContain("plan.retired.monthly.ils.v1");
+    expect(out).toContain(esc(m.money.lines.unknownPrice));
+    expect(out).not.toContain("plan.retired");
     expect(out).not.toContain("₪");
-    expect(out).not.toContain(esc(m.subscription.kinds.plan));
   });
 
-  it("a priced item shows its kind, its id and the amount; a closed item is not listed", () => {
+  it("the price is what the open items cost, never an id; a closed item is not counted", () => {
     const closed = {
       ...TRIAL.items[0]!,
       id: "7f7f7f7f-7f7f-4f7f-8f7f-7f7f7f7f7f7f",
+      price: { ...TRIAL.items[0]!.price!, amount_minor: 55500 },
       active_to: "2026-12-20",
     };
     const out = draw({ subscription: { ...TRIAL, items: [TRIAL.items[0]!, closed] } });
-    expect(out).toContain(esc(m.subscription.kinds.plan));
-    expect(out.split("plan.placeholder.monthly.ils.v1")).toHaveLength(2);
+    expect(out).toContain(esc(m.banner.price));
+    expect(out).toMatch(/data-items="true">[\s\S]*?(100[.,]00|١٠٠)/);
+    expect(out).not.toMatch(/555|655/);
+    expect(out).not.toContain("plan.placeholder");
     expect(out).toMatch(/₪|ILS/);
+  });
+
+  it("a trial has its own section of what happens when it ends; any other state has none", () => {
+    const out = draw();
+    expect(out).toContain("data-trial-info");
+    expect(out).toContain(esc(m.trial.title));
+    // the first billed day is the trial's end day (30 December)
+    expect(out).toMatch(/data-trial-info[\s\S]*?(30|٣٠)/);
+    const active = draw({ subscription: { ...TRIAL, status: "active", trial_ends_at: null } });
+    expect(active).not.toContain("data-trial-info");
+    expect(active).toContain(esc(m.banner.periodEnds));
+  });
+
+  it("what cannot be done yet is a disabled control marked coming soon, never a working one", () => {
+    const out = draw();
+    expect(out).toContain("data-soon");
+    expect(out).toMatch(
+      new RegExp(`<button[^>]*disabled=""[^>]*>[^<]*${esc(m.banner.changePlan)}`),
+    );
+    expect(out).toContain(esc(m.soon));
   });
 
   it("the fields are for the browser's autofill, and the tax number has its format hint", () => {
@@ -432,15 +456,15 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       );
     });
 
-    it("a plan line shows its price id, and an adjustment with no reason is called an adjustment", () => {
+    it("a line says plan or add-on, never its price id, and an adjustment with no reason is called an adjustment", () => {
       const lines = [
         PLAN_LINE,
         { ...PLAN_LINE, kind: "base", price_id: "addon.placeholder.extra.ils.v1" },
         { ...PLAN_LINE, kind: "adjustment", price_id: null, reason: null, amount_minor: 300 },
       ] as PreviewView["lines"];
       const out = draw({}, ACCOUNT, "owner", money({ preview: shown({ ...PREVIEW, lines }) }));
-      expect(out).toContain("plan.placeholder.monthly.ils.v1");
-      expect(out).toContain("addon.placeholder.extra.ils.v1");
+      expect(out).not.toContain("plan.placeholder");
+      expect(out).not.toContain("addon.placeholder");
       expect(out).toContain(esc(m.subscription.kinds.addon));
       expect(out).toContain(esc(m.money.lines.adjustment));
     });

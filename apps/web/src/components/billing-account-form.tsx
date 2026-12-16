@@ -2,7 +2,7 @@
 
 import { useActionState, useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Card, FieldError, FieldHint, Input, Label } from "@aibos/ui";
+import { Alert, FieldError, FieldHint, Input, Label, buttonVariants, cn } from "@aibos/ui";
 import type { AccountView } from "../api/billing";
 import { saveBillingAccountAction } from "../business/billing-actions";
 import {
@@ -12,12 +12,17 @@ import {
   type BillingValues,
 } from "../business/billing-fields";
 import { orUnavailable } from "../business/or-unavailable";
+import { BuildingIcon, PencilIcon } from "./billing-icons";
+import { BillingCard, CardHead } from "./billing-parts";
 import { SubmitButton } from "./submit-button";
 
 // The buyer's details for a tax invoice (T452): legal name, tax number, address and the address invoices are sent to.
 // The owner and an administrator edit them; the API checks each field and answers with the ones it refused. What was
 // typed stays after a refusal; after a save the fields show what was stored (the tax number comes back without its
 // spaces and dashes). The "saved" notice goes away as soon as a field is edited again.
+// T459: the card reads first (the four details, "not entered" for an empty one) and the form opens under
+// "עדכון פרטים". It opens by itself while nothing is entered, and after an answer that is not a save (a refusal or a
+// failure, so the fields the API named are in view); a save closes it and the read view shows what was stored.
 const START: BillingSaveState = { status: "idle" };
 const save = orUnavailable<BillingSaveState>(saveBillingAccountAction, () => ({
   status: "unavailable",
@@ -52,7 +57,15 @@ export function BillingAccountForm({
     state,
     edited: false,
   });
-  if (answer.state !== state) setAnswer({ state, edited: false });
+  const nothingEntered = BILLING_FIELDS.every((name) => !account[name]);
+  const [open, setOpen] = useState(
+    nothingEntered || (state.status !== "idle" && state.status !== "saved"),
+  );
+  if (answer.state !== state) {
+    setAnswer({ state, edited: false });
+    if (state.status === "saved") setOpen(false);
+    else if (state.status !== "idle") setOpen(true);
+  }
   const shown: BillingValues =
     "values" in state && state.values
       ? state.values
@@ -69,67 +82,103 @@ export function BillingAccountForm({
       : t(`problems.${state.status}`);
   const saved = state.status === "saved" && !answer.edited && !pending;
   return (
-    <Card className="flex flex-col gap-4 p-5" id="billing-account">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">{t("title")}</h2>
-        <p className="text-sm text-muted-foreground">{t("lead")}</p>
+    <BillingCard id="billing-account" className="scroll-mt-6">
+      <CardHead icon={<BuildingIcon />} title={t("title")} lead={t("lead")} />
+      <dl className="flex flex-col divide-y divide-border text-sm" data-account-summary>
+        {BILLING_FIELDS.map((name) => (
+          <div
+            key={name}
+            className="flex flex-col gap-0.5 py-2.5 first:pt-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
+          >
+            <dt className="text-muted-foreground">{t(`fields.${name}`)}</dt>
+            <dd
+              className={cn(
+                "min-w-0 break-words sm:text-end",
+                !shown[name] && "text-muted-foreground",
+              )}
+            >
+              {shown[name] ? (
+                <bdi dir={name === "billing_email" || name === "tax_number" ? "ltr" : undefined}>
+                  {shown[name]}
+                </bdi>
+              ) : (
+                t("notEntered")
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div role="status" className="empty:-mt-4">
+        {saved && (
+          <Alert tone="success">
+            <p>{t("saved")}</p>
+          </Alert>
+        )}
       </div>
-      <form
-        action={action}
-        className="flex max-w-2xl flex-col gap-4"
-        noValidate
-        onChange={() => setAnswer((now) => ({ ...now, edited: true }))}
+      <details
+        className="group mt-auto"
+        open={open}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
       >
-        <input type="hidden" name="locale" value={locale} />
-        <input type="hidden" name="business" value={businessId} />
-        {/* A new answer starts the fields again from what it holds: what was stored, or what was typed. */}
-        <div key={JSON.stringify(shown)} className="flex flex-col gap-4">
-          {BILLING_FIELDS.map((name) => {
-            const bad = refused.includes(name);
-            const hint = name === "tax_number" ? `${id}-${name}-hint` : undefined;
-            const described = [hint, bad ? `${id}-${name}-error` : undefined]
-              .filter(Boolean)
-              .join(" ");
-            return (
-              <div key={name} className="flex flex-col gap-1.5">
-                <Label htmlFor={`${id}-${name}`}>{t(`fields.${name}`)}</Label>
-                <Input
-                  id={`${id}-${name}`}
-                  name={name}
-                  type={INPUT_TYPES[name]}
-                  autoComplete={AUTOCOMPLETE[name]}
-                  defaultValue={shown[name]}
-                  inputMode={name === "tax_number" ? "numeric" : undefined}
-                  dir={name === "billing_email" || name === "tax_number" ? "ltr" : undefined}
-                  aria-invalid={bad || undefined}
-                  aria-describedby={described || undefined}
-                />
-                {hint && <FieldHint id={hint}>{t("taxNumberHint")}</FieldHint>}
-                <FieldError id={`${id}-${name}-error`} role="alert">
-                  {bad ? t(`problems.${name}`) : null}
-                </FieldError>
-              </div>
-            );
-          })}
-        </div>
-        <div role="status" className="not-empty:mt-1">
-          {saved && (
-            <Alert tone="success">
-              <p>{t("saved")}</p>
-            </Alert>
+        <summary
+          className={cn(
+            buttonVariants({ variant: "secondary", size: "sm" }),
+            "w-fit cursor-pointer list-none text-brand [&::-webkit-details-marker]:hidden",
           )}
-        </div>
-        <div role="alert" className="not-empty:mt-1">
-          {message !== null && (
-            <Alert tone="danger">
-              <p>{message}</p>
-            </Alert>
-          )}
-        </div>
-        <div>
-          <SubmitButton label={t("save")} pendingLabel={t("saving")} />
-        </div>
-      </form>
-    </Card>
+        >
+          <PencilIcon />
+          {t("edit")}
+        </summary>
+        <form
+          action={action}
+          className="mt-4 flex flex-col gap-4"
+          noValidate
+          onChange={() => setAnswer((now) => ({ ...now, edited: true }))}
+        >
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="business" value={businessId} />
+          {/* A new answer starts the fields again from what it holds: what was stored, or what was typed. */}
+          <div key={JSON.stringify(shown)} className="flex flex-col gap-4">
+            {BILLING_FIELDS.map((name) => {
+              const bad = refused.includes(name);
+              const hint = name === "tax_number" ? `${id}-${name}-hint` : undefined;
+              const described = [hint, bad ? `${id}-${name}-error` : undefined]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <div key={name} className="flex flex-col gap-1.5">
+                  <Label htmlFor={`${id}-${name}`}>{t(`fields.${name}`)}</Label>
+                  <Input
+                    id={`${id}-${name}`}
+                    name={name}
+                    type={INPUT_TYPES[name]}
+                    autoComplete={AUTOCOMPLETE[name]}
+                    defaultValue={shown[name]}
+                    inputMode={name === "tax_number" ? "numeric" : undefined}
+                    dir={name === "billing_email" || name === "tax_number" ? "ltr" : undefined}
+                    aria-invalid={bad || undefined}
+                    aria-describedby={described || undefined}
+                  />
+                  {hint && <FieldHint id={hint}>{t("taxNumberHint")}</FieldHint>}
+                  <FieldError id={`${id}-${name}-error`} role="alert">
+                    {bad ? t(`problems.${name}`) : null}
+                  </FieldError>
+                </div>
+              );
+            })}
+          </div>
+          <div role="alert" className="not-empty:mt-1">
+            {message !== null && (
+              <Alert tone="danger">
+                <p>{message}</p>
+              </Alert>
+            )}
+          </div>
+          <div>
+            <SubmitButton label={t("save")} pendingLabel={t("saving")} />
+          </div>
+        </form>
+      </details>
+    </BillingCard>
   );
 }

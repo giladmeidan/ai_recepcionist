@@ -2286,9 +2286,9 @@
     }
   },
   "Billing": {
-    "pageTitle": "Billing – AI Business OS",
-    "title": "Billing",
-    "lead": "The business's subscription and the details for a tax invoice.",
+    "pageTitle": "Billing and subscription – AI Business OS",
+    "title": "Billing and subscription",
+    "lead": "Manage the business's plan, usage, payment method and billing details.",
     "loadError": "We couldn't read the billing details. Try again in a moment.",
     "placeholder": {
       "title": "Prices are for illustration only",
@@ -2339,11 +2339,13 @@
       "notIncluded": "Not included in the subscription",
       "unknownAllowance": "We could not work out what is included. The count is right.",
       "notCounted": "Trial chats and simulations are not counted.",
-      "trial": "Used during the trial"
+      "trial": "Used during the trial",
+      "over": "{count} over what is included",
+      "inTrial": "In the trial: {count}"
     },
     "money": {
       "preview": {
-        "title": "This period so far",
+        "title": "Expected charge",
         "notABill": "This is not a bill but an estimate: what this period comes to with the usage so far. Nothing is charged.",
         "asOf": "As of {date}",
         "none": "There is nothing to estimate until a subscription starts.",
@@ -2354,10 +2356,11 @@
         "unavailableTitle": "We can't estimate the bill right now",
         "errorTitle": "We couldn't read the estimate",
         "error": "Try refreshing the page in a moment. The rest of the page is fine.",
-        "trialOver": "The trial ended on {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it."
+        "trialOver": "The trial ended on {date}. Its days and usage are not billed, and what the subscription includes is counted only for the days after it.",
+        "estimate": "Estimate"
       },
       "statements": {
-        "title": "Closed periods",
+        "title": "Billing statements",
         "lead": "Each period is closed once, after it ends, and what was closed never changes. A period summary is not an invoice.",
         "empty": "No period has closed yet. The first summary appears after the first period ends.",
         "forPeriod": "Period {range}",
@@ -2365,7 +2368,9 @@
         "linesCaption": "Charges for the period {range}",
         "errorTitle": "We couldn't read the closed periods",
         "error": "Try refreshing the page in a moment. The rest of the page is fine.",
-        "documentNote": "You cannot download the invoice itself from here yet."
+        "documentNote": "You cannot download the invoice itself from here yet.",
+        "details": "Details",
+        "download": "Download invoice"
       },
       "lines": {
         "base": "{what}",
@@ -2385,14 +2390,17 @@
         "carry": "Credit carried to the next period"
       },
       "card": {
-        "title": "Card for charging",
+        "title": "Payment method",
         "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
         "none": "No card is saved, so nothing can be charged.",
         "ending": "Card ending in {last}",
         "expires": "Expires {month}/{year}",
         "addNote": "You cannot add or change a card on this screen yet. To add or change one, contact us and we will do it.",
         "errorTitle": "We couldn't read the card",
-        "error": "Try refreshing the page in a moment. The rest of the page is fine."
+        "error": "Try refreshing the page in a moment. The rest of the page is fine.",
+        "saved": "Card saved",
+        "update": "Update payment method",
+        "add": "Add a card"
       },
       "payment": {
         "paidOn": "Paid on {date}.",
@@ -2471,7 +2479,37 @@
       "save": "Save",
       "saving": "Saving…",
       "saved": "The details were saved.",
-      "taxNumberHint": "8 or 9 digits; spaces or dashes are fine."
+      "taxNumberHint": "8 or 9 digits; spaces or dashes are fine.",
+      "edit": "Edit details",
+      "notEntered": "Not entered"
+    },
+    "soon": "Coming soon",
+    "banner": {
+      "label": "Subscription",
+      "planName": {
+        "monthly": "Monthly plan",
+        "yearly": "Yearly plan"
+      },
+      "noPlan": "No active plan",
+      "price": "Subscription price",
+      "per": {
+        "monthly": "a month",
+        "yearly": "a year"
+      },
+      "trialFree": "Nothing is charged during the trial",
+      "periodEnds": "End of this period",
+      "estimate": "Estimate for the period, with VAT",
+      "estimateNote": "Not final yet",
+      "changePlan": "Change plan",
+      "changePlanSoon": "Changing the plan on this screen is coming soon."
+    },
+    "trial": {
+      "title": "What happens when the trial ends",
+      "ends": "The trial includes the days up to {date}. Those days and their usage are not charged.",
+      "then": "From {date} the plan is charged, for the days left in the period.",
+      "price": "The plan's price: {amount} {per}, before VAT.",
+      "needCard": "We need a saved card to charge. You cannot add one on this screen yet, so contact us.",
+      "ready": "A card is saved, and there is nothing to do."
     }
   }
 }

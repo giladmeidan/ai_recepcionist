@@ -128,6 +128,7 @@ Plan: [billing foundation](../docs/plan/billing-foundation-plan.md), from the [p
 | [T456](T456-billing-payment-port.md) (B6a) | `PaymentPort` and a fake that plays approve, decline and "charged then timed out" | fast | — | T451 | billing/payment_port.py | done (merged) |
 | [T457](T457-billing-charges-and-dunning.md) (B6b) | Charges on the fake: a card on file, a closed statement charged, dunning to suspended, an unusual bill held for review (ADR-041) | full | schema security ui | T455, T456 | migrations, billing, worker, web | done |
 | [T458](T458-billing-limits-in-shadow.md) (B6c) | Limits in shadow: with `BILLING_ENFORCEMENT=shadow` a customer's turn that would have been limited (suspended, no subscription, a feature not included, an allowance used with no overage price) is recorded as an audit event, never enforced; `make billing-shadow` prints it with new contacts a day | full | security | T457 | billing, channels, worker | done |
+| [T459](T459-billing-page-redesign.md) | "חיוב ומנוי" laid out after the owner's mockup: a blue banner (plan, price, trial, estimate), usage bars, the expected charge, card, statements and invoice details; what is not built yet disabled and marked "בקרוב"; no price id shown | fast | ui | T452–T458 | web, messages, design-system | in progress (styling approved 2026-12-17) |
 
 ## Later phases
 

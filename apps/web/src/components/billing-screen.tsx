@@ -1,18 +1,30 @@
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Badge, Card, PageHeader, type BadgeTone } from "@aibos/ui";
+import { Alert, Badge, PageHeader, cn, type BadgeTone } from "@aibos/ui";
 import type { AccountView, BillingView, SubscriptionView } from "../api/billing";
 import type { BusinessView } from "../api/businesses";
 import { BillingAccountForm } from "./billing-account-form";
+import { ClockIcon, IconTile, StoreIcon } from "./billing-icons";
 import { day, lastDayBefore } from "./billing-labels";
-import { BillingMoney, PaymentAlert, type Money } from "./billing-money";
+import {
+  ChargeCard,
+  PaymentAlert,
+  PaymentMethodCard,
+  SoonAction,
+  StatementsCard,
+  type Money,
+} from "./billing-money";
 import { BillingUsage } from "./billing-usage";
 
-// "חיוב" (T452): the subscription (its state, the end of the trial, the current period, what it holds) and the
-// buyer's details for a tax invoice. Anyone in the business reads the subscription; the owner and an administrator
-// edit the details (`can_edit_account`), and anyone else does not see them at all. The prices are invented until
-// the real ones are set, and the screen says so.
+// "חיוב ומנוי" (T452; laid out again in T459 after the owner's mockup): the subscription (its state, the end of the
+// trial, the current period, what it costs) in a banner at the top, then the usage and the expected charge, then
+// the card on file, the closed statements and the buyer's details for a tax invoice. Anyone in the business reads
+// the subscription and the usage; the owner and an administrator also read the money and edit the details
+// (`can_edit_account`), and anyone else does not see them at all. Every figure is the API's: the screen adds no
+// limit, price, rate or date of its own. The prices are invented until the real ones are set, and the screen says
+// so. What the product cannot do yet (change the plan, change the card, download an invoice) is shown disabled,
+// marked "coming soon".
 const TONES: Record<SubscriptionView["status"], BadgeTone> = {
-  trialing: "neutral",
+  trialing: "brand",
   active: "success",
   past_due: "danger",
   suspended: "danger",
@@ -29,17 +41,13 @@ export function BillingScreen({
   view: BillingView;
   // Read only for a member who may edit it; null for the rest.
   account: AccountView | null;
-  // The preview and the closed statements, read only for the owner and an administrator (T455); null for the
-  // rest, who see neither.
+  // The preview, the closed statements and the card, read only for the owner and an administrator (T455, T457);
+  // null for the rest, who see none of them.
   money?: Money | null;
 }) {
   const t = useTranslations("Billing");
-  const format = useFormatter();
   const subscription = view.subscription;
-  const previewShown =
-    money !== null && money.preview.status === "ok" && money.preview.preview !== null;
-  const date = (value: Date, timeZone: string) =>
-    format.dateTime(value, { dateStyle: "medium", timeZone });
+  const preview = money !== null && money.preview.status === "ok" ? money.preview.preview : null;
   return (
     <main className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("lead")} />
@@ -49,107 +57,272 @@ export function BillingScreen({
         </Alert>
       )}
       {money !== null && <PaymentAlert money={money} timeZone={business.time_zone} />}
-      <Card className="flex flex-col gap-4 p-5" data-subscription={subscription?.status ?? "none"}>
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t("subscription.title")}</h2>
-          {subscription && (
-            <Badge tone={TONES[subscription.status]}>
-              {t(`subscription.status.${subscription.status}`)}
-            </Badge>
+      <SubscriptionBanner
+        subscription={subscription}
+        estimate={preview}
+        timeZone={business.time_zone}
+      />
+      {subscription !== null && subscription.status === "trialing" && (
+        <TrialCard subscription={subscription} money={money} />
+      )}
+      {(subscription !== null || money !== null) && (
+        <div className="grid items-start gap-5 lg:grid-cols-12">
+          {subscription !== null && (
+            <div className={cn(money !== null ? "lg:col-span-7" : "lg:col-span-12")}>
+              {/* The usage the preview counted when there is one (the allowance the bill uses), else the
+                  subscription's own: one list either way. */}
+              {preview !== null ? (
+                <BillingUsage
+                  usage={preview.usage}
+                  trialUsage={preview.trial_usage}
+                  trialEndDay={preview.trial_end_day}
+                />
+              ) : (
+                <BillingUsage
+                  usage={subscription.usage}
+                  trialUsage={subscription.trial_usage}
+                  trialEndDay={subscription.trial_end_day}
+                />
+              )}
+            </div>
+          )}
+          {money !== null && (
+            <div className={cn(subscription !== null ? "lg:col-span-5" : "lg:col-span-12")}>
+              <ChargeCard money={money} timeZone={business.time_zone} />
+            </div>
           )}
         </div>
-        {subscription === null ? (
-          <>
-            <p className="text-sm text-muted-foreground">{t("subscription.none")}</p>
-            <p className="text-sm" data-next-step>
-              {t("subscription.next.none")}
-            </p>
-          </>
+      )}
+      <div className="grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {money !== null && <PaymentMethodCard money={money} />}
+        {money !== null && <StatementsCard money={money} timeZone={business.time_zone} />}
+        {view.can_edit_account && account !== null ? (
+          <BillingAccountForm businessId={business.id} account={account} />
         ) : (
-          <>
-            <dl className="flex flex-col gap-3 text-sm">
-              <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
-                <dt className="text-muted-foreground">{t("subscription.cycle")}</dt>
-                <dd>{t(`subscription.cycles.${subscription.cycle}`)}</dd>
+          <p
+            className="text-sm text-muted-foreground md:col-span-2 xl:col-span-3"
+            data-account-hidden
+          >
+            {t("account.ownersOnly")}
+          </p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+// The banner: the plan and its state, its price, the dates that matter (the trial's last day, the period) and,
+// for the owner and an administrator, the estimate of this period so far. The estimate is the preview's own total,
+// called an estimate.
+function SubscriptionBanner({
+  subscription,
+  estimate,
+  timeZone,
+}: {
+  subscription: SubscriptionView | null;
+  estimate: Extract<Money["preview"], { status: "ok" }>["preview"];
+  timeZone: string;
+}) {
+  const t = useTranslations("Billing");
+  const format = useFormatter();
+  const date = (value: Date, zone: string) =>
+    format.dateTime(value, { dateStyle: "medium", timeZone: zone });
+  const money = (minor: number, currency: string) => (
+    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+      {format.number(minor / 100, { style: "currency", currency })}
+    </bdi>
+  );
+  const items = subscription?.items.filter((item) => item.active_to === null) ?? [];
+  const priced = items.filter((item) => item.price !== null);
+  const currencies = new Set(priced.map((item) => item.price!.currency));
+  // The price is the sum of what the subscription holds, when every item has a price in one currency.
+  const price =
+    priced.length > 0 && priced.length === items.length && currencies.size === 1
+      ? {
+          minor: priced.reduce((sum, item) => sum + item.price!.amount_minor * item.quantity, 0),
+          currency: priced[0]!.price!.currency,
+        }
+      : null;
+  const stat =
+    "flex flex-col gap-1 border-t border-primary-foreground/20 pt-5 lg:border-t-0 lg:border-s lg:pt-0 lg:ps-6";
+  const label = "text-small text-primary-foreground/80";
+  return (
+    <section
+      aria-labelledby="billing-plan"
+      className="relative overflow-hidden rounded-2xl from-primary via-brand-hover to-brand p-6 text-primary-foreground shadow-md ltr:bg-linear-to-r rtl:bg-linear-to-l sm:p-7"
+      data-subscription={subscription?.status ?? "none"}
+    >
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+        <div className="flex items-start gap-4 sm:col-span-2 lg:col-span-1">
+          <span
+            aria-hidden="true"
+            className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-primary-foreground/25 bg-primary-foreground/15 [&_svg]:size-7"
+          >
+            <StoreIcon />
+          </span>
+          <div className="flex min-w-0 flex-col gap-2">
+            <p className={label}>{t("banner.label")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="billing-plan" className="text-h2">
+                {subscription === null
+                  ? t("banner.noPlan")
+                  : t(`banner.planName.${subscription.cycle}`)}
+              </h2>
+              {subscription && (
+                <Badge tone={TONES[subscription.status]}>
+                  {t(`subscription.status.${subscription.status}`)}
+                </Badge>
+              )}
+            </div>
+            {subscription === null && <p className="text-sm">{t("subscription.none")}</p>}
+            <p className="text-sm text-primary-foreground/90" data-next-step>
+              {t(`subscription.next.${subscription?.status ?? "none"}`)}
+            </p>
+            {subscription !== null && (
+              <div className="pt-1">
+                <SoonAction tone="banner" label={t("banner.changePlan")} />
               </div>
-              {subscription.status === "trialing" && subscription.trial_ends_at !== null && (
-                <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
-                  <dt className="text-muted-foreground">{t("subscription.trialIncludes")}</dt>
+            )}
+          </div>
+        </div>
+        {subscription !== null && (
+          <>
+            <div className={stat}>
+              <p className={label}>{t("banner.price")}</p>
+              <p className="text-h1" data-items>
+                {price === null ? "—" : money(price.minor, price.currency)}
+                {price !== null && (
+                  <span className="ms-1.5 text-sm font-normal text-primary-foreground/80">
+                    {t(`banner.per.${subscription.cycle}`)}
+                  </span>
+                )}
+              </p>
+              {/* What the price is made of, when it is more than the plan alone, or a price the catalog lost. */}
+              {(items.length > 1 || priced.length < items.length) && (
+                <ul className="flex flex-col text-small text-primary-foreground/85">
+                  {items.map((item) => (
+                    <li key={item.id} className="flex justify-between gap-3">
+                      <span>
+                        {item.price
+                          ? t(`subscription.kinds.${item.price.kind}`)
+                          : t("money.lines.unknownPrice")}
+                        {item.quantity > 1 && ` × ${item.quantity}`}
+                      </span>
+                      {item.price && money(item.price.amount_minor, item.price.currency)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-small text-primary-foreground/80">
+                {subscription.status === "trialing" && (
+                  <>
+                    {t("banner.trialFree")}
+                    <span aria-hidden="true"> · </span>
+                  </>
+                )}
+                {t("subscription.beforeVat")}
+              </p>
+            </div>
+            <div className={stat}>
+              {subscription.status === "trialing" && subscription.trial_ends_at !== null ? (
+                <>
+                  <p className={label}>{t("subscription.trialIncludes")}</p>
                   {/* The instant is the start of the next local day: the last day the trial includes is the
                       one before it, so the instant minus a millisecond is written in the business's zone. */}
-                  <dd data-trial-last-day>
-                    {date(new Date(Date.parse(subscription.trial_ends_at) - 1), business.time_zone)}
-                  </dd>
-                </div>
+                  <p className="text-h2" data-trial-last-day>
+                    {date(new Date(Date.parse(subscription.trial_ends_at) - 1), timeZone)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className={label}>{t("banner.periodEnds")}</p>
+                  <p className="text-h2">
+                    {date(lastDayBefore(subscription.period.end_day), "UTC")}
+                  </p>
+                </>
               )}
-              <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
-                <dt className="text-muted-foreground">{t("subscription.period")}</dt>
-                <dd data-period>
+              <p className="text-small text-primary-foreground/80">
+                <span>{t("subscription.period")}: </span>
+                <span data-period>
                   {t("subscription.periodRange", {
                     from: date(day(subscription.period.first_day), "UTC"),
                     // The period is half open: its last day is the one before `end_day`.
                     to: date(lastDayBefore(subscription.period.end_day), "UTC"),
                   })}
-                </dd>
-              </div>
-            </dl>
-            <div className="flex flex-col gap-2">
-              <h3 className="text-base font-semibold">{t("subscription.items")}</h3>
-              <ul className="flex flex-col gap-1 text-sm" data-items>
-                {subscription.items
-                  .filter((item) => item.active_to === null)
-                  .map((item) => (
-                    <li key={item.id} className="flex items-baseline justify-between gap-3">
-                      <span className="flex flex-col">
-                        <span>
-                          {item.price ? t(`subscription.kinds.${item.price.kind}`) : item.price_id}
-                          {item.quantity > 1 && ` × ${item.quantity}`}
-                        </span>
-                        {item.price && (
-                          <span dir="ltr" className="text-xs text-muted-foreground">
-                            {item.price_id}
-                          </span>
-                        )}
-                      </span>
-                      {item.price && (
-                        <span dir="ltr" className="text-muted-foreground">
-                          {format.number(item.price.amount_minor / 100, {
-                            style: "currency",
-                            currency: item.price.currency,
-                          })}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-              {view.placeholder_prices && (
-                <p className="text-xs text-muted-foreground">{t("subscription.beforeVat")}</p>
-              )}
+                </span>
+              </p>
             </div>
-            <p className="text-sm" data-next-step>
-              {t(`subscription.next.${subscription.status}`)}
-            </p>
+            {estimate !== null && (
+              <div className={stat}>
+                <p className={label}>{t("banner.estimate")}</p>
+                <p className="text-h2">{money(estimate.gross_minor, estimate.currency)}</p>
+                <p className="text-small text-primary-foreground/80">
+                  {t("money.preview.asOf", { date: date(new Date(estimate.as_of), timeZone) })}
+                  <span aria-hidden="true"> · </span>
+                  {t("banner.estimateNote")}
+                </p>
+              </div>
+            )}
           </>
         )}
-      </Card>
-      {/* The usage is part of the preview card when the preview is shown, so the two are never read apart. */}
-      {subscription !== null && !previewShown && (
-        <Card className="flex flex-col gap-3 p-5">
-          <BillingUsage
-            usage={subscription.usage}
-            trialUsage={subscription.trial_usage}
-            trialEndDay={subscription.trial_end_day}
-          />
-        </Card>
-      )}
-      {money !== null && <BillingMoney money={money} timeZone={business.time_zone} />}
-      {view.can_edit_account && account !== null ? (
-        <BillingAccountForm businessId={business.id} account={account} />
-      ) : (
-        <p className="text-sm text-muted-foreground" data-account-hidden>
-          {t("account.ownersOnly")}
+      </div>
+    </section>
+  );
+}
+
+// What happens when the trial ends, only while there is one: the last day it includes, the day the plan starts to
+// be charged (the trial's end day), its price, and whether the owner has anything to do (a card on file, for those
+// who see the money). Every date and amount is the subscription's.
+function TrialCard({
+  subscription,
+  money,
+}: {
+  subscription: SubscriptionView;
+  money: Money | null;
+}) {
+  const t = useTranslations("Billing");
+  const format = useFormatter();
+  if (subscription.trial_end_day === null) return null;
+  const date = (value: Date) => format.dateTime(value, { dateStyle: "medium", timeZone: "UTC" });
+  const plan = subscription.items.find(
+    (item) => item.active_to === null && item.price?.kind === "plan",
+  );
+  const card = money?.card;
+  return (
+    <section
+      aria-labelledby="billing-trial"
+      className="flex items-start gap-3 rounded-xl border border-accent-border/70 bg-accent-faint px-5 py-4"
+      data-trial-info
+    >
+      <IconTile className="size-9 bg-card">
+        <ClockIcon />
+      </IconTile>
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
+        <h2 id="billing-trial" className="text-h3">
+          {t("trial.title")}
+        </h2>
+        <p className="text-muted-foreground">
+          {t("trial.ends", { date: date(lastDayBefore(subscription.trial_end_day)) })}{" "}
+          {t("trial.then", { date: date(day(subscription.trial_end_day)) })}
+          {plan?.price && (
+            <>
+              {" "}
+              {t("trial.price", {
+                amount: format.number(plan.price.amount_minor / 100, {
+                  style: "currency",
+                  currency: plan.price.currency,
+                }),
+                per: t(`banner.per.${subscription.cycle}`),
+              })}
+            </>
+          )}
         </p>
-      )}
-    </main>
+        {card !== undefined && card.status === "ok" && (
+          <p className="font-medium" data-trial-action={card.card === null ? "card" : "none"}>
+            {t(card.card === null ? "trial.needCard" : "trial.ready")}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
