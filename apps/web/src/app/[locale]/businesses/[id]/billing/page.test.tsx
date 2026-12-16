@@ -25,7 +25,6 @@ vi.mock("../../../../../api/billing", () => ({
   readBillingAccount: api.readBillingAccount,
 }));
 vi.mock("../../../../../business/billing-actions", () => ({
-  BILLING_FIELDS: ["legal_name", "tax_number", "address", "billing_email"],
   saveBillingAccountAction: vi.fn(),
 }));
 vi.mock("next-intl/server", () => ({

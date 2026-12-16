@@ -4,13 +4,13 @@ import { useActionState, useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Card, FieldError, FieldHint, Input, Label } from "@aibos/ui";
 import type { AccountView } from "../api/billing";
+import { saveBillingAccountAction } from "../business/billing-actions";
 import {
   BILLING_FIELDS,
-  saveBillingAccountAction,
   type BillingField,
   type BillingSaveState,
   type BillingValues,
-} from "../business/billing-actions";
+} from "../business/billing-fields";
 import { orUnavailable } from "../business/or-unavailable";
 import { SubmitButton } from "./submit-button";
 

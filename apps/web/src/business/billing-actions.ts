@@ -9,16 +9,12 @@ import { billingPath } from "./sections";
 // "שמירה" on the billing details (T452). The form holds `locale` and `business`; the API decides who may (the owner
 // and an administrator) and checks every field. What was typed comes back with a refusal, so it is not lost.
 
-export const BILLING_FIELDS = ["legal_name", "tax_number", "address", "billing_email"] as const;
-export type BillingField = (typeof BILLING_FIELDS)[number];
-export type BillingValues = Record<BillingField, string>;
+import type { BillingField, BillingSaveState, BillingValues } from "./billing-fields";
 
-export type BillingSaveState =
-  | { status: "idle" }
-  // What the API stored (the tax number without its spaces and dashes), so the form shows it.
-  | { status: "saved"; values: BillingValues }
-  | { status: "invalid"; values: BillingValues; fields: string[] }
-  | { status: "forbidden" | "gone" | "unavailable" | "error"; values?: BillingValues };
+// A "use server" module may export only async functions: the fields and the state types live in
+// `billing-fields.ts`, which the client form imports (an exported array here reaches the client as a
+// server reference, not an array: CI's e2e of 2026-12-16).
+export type { BillingField, BillingSaveState, BillingValues } from "./billing-fields";
 
 function typed(formData: FormData): BillingValues {
   const text = (name: BillingField) => {
