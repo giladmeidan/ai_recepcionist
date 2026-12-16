@@ -227,8 +227,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   keeps customer text with no retention rule: decide it with the retention of chats. (3) One worker (`WORKER_CONCURRENCY = 1`)
   runs every business's WhatsApp turns and document and website readings, and holds for a model call (up to 90 s); a second
   worker lets two jobs for one contact interleave their sends. (4) A worker on older code takes job kinds it does not know and
-  fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) No limit per
-  contact on messages; one customer can use up the business's daily cap. From T306 (S2), item 3: simulation jobs share the
+  fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) ~~No limit per
+  contact on messages~~ (fixed by T320). From T306 (S2), item 3: simulation jobs share the
   queue with `whatsapp.turn` at priority 0, so N businesses simulating put N scenarios ahead of a customer; an enqueue v3
   migration that takes a priority, then `simulation.scenario` below the turn.
 
@@ -241,6 +241,23 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
+
+- **T320** `ai` `security` · *T309*
+
+  After a stop, each flood batch is a silent closed turn (about one per 20 s, a new chat every 40 turns), and the counts
+  scan all of that contact's chats with no age bound, so each claim slows the longer she floods (S N1): T321's block ends
+  it; T309's list groups chats by contact. The contact line promises "אעביר אותן לצוות" with no handoff behind it until
+  T309 (O2, E4). After a stop her unanswered text stays in the chat's history and the next model turn sees it (E5): no
+  eval case plays resuming after a stop. Four contacts at 25 % each still use up the business cap by design (S N3; T321,
+  T323).
+
+- **T320** `ai` · *the next change to the WhatsApp eval set*
+
+  The eval runs with a 1,000 USD business cap, so the contact's spend share is never met there (E2). Two claim detectors
+  read promises as claims ("בשמחה נקבע לכם תור" as booking claimed; "והם קיבלו את הבקשה" after a real handoff as message
+  claimed): they flicker about 5 % of runs across the set; fix them with their own cases untouched. Then add
+  `wa-repeats-a-request-for-a-person` ("אני רוצה לדבר עם בן אדם" twice; 7/9 on Haiku, both failures those detectors;
+  the yaml is in T320's Build log).
 
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
