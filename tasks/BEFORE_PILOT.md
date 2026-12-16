@@ -546,8 +546,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   key and a `find_refund` before the first caller. An unknown charge of a subscription canceled meanwhile is never looked up
   (the lookup excludes canceled subscriptions); the demo gateway forgets its charges at a worker restart. The tax
   document's wording is a placeholder (price ids and "overage:<metric>", no Hebrew): the real adapter writes it. The hold's
-  rule (overage above base and proration) is an invented threshold: set it with the owner, and give the operator a screen
-  to release (today `make billing-collect ARGS=--release`). A card is saved only by a local script until the provider's
+  rule (overage above base and proration) is an invented threshold; the owner kept it for now (2026-12-17) and revisits it with `make billing-shadow` over real traffic; give the operator a screen
+  to release (today `make billing-collect ARGS=--release`). The "contact us" line names no channel: the owner's channel is email (2026-12-17); the screens' real contact or card-replacement path is built before deployment. A card is saved only by a local script until the provider's
   hosted page has a public return address. No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
   matters more now that a statement is charged. Whoever adds a cancel path must first settle or flag the open charges (a
   `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a
