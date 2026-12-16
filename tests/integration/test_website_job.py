@@ -14,6 +14,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -23,7 +24,12 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
 from aibos_api.core.settings import Settings
-from aibos_api.modules.llm import ProviderUnavailable, SinkBinder, scripted_reply
+from aibos_api.modules.llm import (
+    ProviderUnavailable,
+    SinkBinder,
+    SpendCap,
+    scripted_reply,
+)
 from aibos_api.modules.sources import website_job
 from aibos_api.modules.sources.chunking import Chunk, halve
 from aibos_api.modules.sources.jobs import READ_WEBSITE, ReadWebsitePayload
@@ -114,6 +120,7 @@ class Salon:
         llm: SinkBinder | None,
         time_zone: str = "UTC",
         handler: Any = None,
+        cap: SpendCap | None = None,
     ) -> Any:
         queue = InMemoryJobQueue([READ_WEBSITE])
         async with AsyncSession() as detached:
@@ -126,7 +133,7 @@ class Salon:
 
         async def run(context: JobContext, payload: ReadWebsitePayload) -> None:
             await read_website_source(
-                context, payload, llm=llm, fetcher=lambda: fetcher
+                context, payload, llm=llm, fetcher=lambda: fetcher, cap=cap
             )
 
         await queue.run_pending([Binding(READ_WEBSITE, handler or run)], self.scope)
@@ -931,3 +938,41 @@ async def test_a_part_still_cut_off_at_the_floor_fails_the_source_model_cut_off(
     sizes = [len(str(r.messages[0].content)) for r in keep_cutting.requests]
     assert len(sizes) == 3 and sizes[0] > sizes[1] > sizes[2]  # shrinking
     assert salon.model_calls() == str(1 + len(sizes))
+
+
+# --- T323: the business's cap on reading sources -------------------------------
+
+
+async def test_a_business_at_its_sources_cap_fails_its_website_model_budget_once(
+    salon: Salon,
+) -> None:
+    """Criterion 2 (websites): documents and websites are one path (`document_extract`),
+    so a document's spend stops a website's reading; the source fails `model_budget`
+    for good, attempted once, with no model call; just under the cap it is read."""
+    salon.target.sql(
+        "insert into public.llm_calls (business_id, provider, requested_model, "
+        "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+        "cache_creation_tokens, cost_usd, latency_ms, outcome) values "
+        f"('{salon.business}', 'scripted', 'claude-haiku-5-5', 'v', "
+        "'document_extract', 0, 0, 0, 0, 0.05, 1, 'ok')"
+    )
+    source = salon.add_website()
+    llm = scripted(reply(PRICE_FACT))
+    job = await salon.arun(
+        source, salon_site(), llm, cap=SpendCap(Decimal("0.05"), 86400)
+    )
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
+    assert llm.requests == []
+    assert salon.source(source).split("|")[:2] == ["failed", "model_budget"]
+    # Just under the cap, the same site (the first source gone) is read.
+    salon.target.sql(
+        "delete from public.knowledge_sources "
+        f"where business_id = '{salon.business}' and id = '{source}'"
+    )
+    ok = await salon.arun(
+        salon.add_website(),
+        salon_site(),
+        llm,
+        cap=SpendCap(Decimal("0.0500001"), 86400),
+    )
+    assert ok.status == JobStatus.SUCCEEDED and llm.requests

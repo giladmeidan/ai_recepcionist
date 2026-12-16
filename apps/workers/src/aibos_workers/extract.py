@@ -17,23 +17,35 @@ from aibos_api.modules.llm import (
     LLMConfigurationError,
     PlatformSpendGate,
     SinkBinder,
+    SpendCap,
     build_claude_port,
     build_platform_gate,
 )
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 
-__all__ = ["EXTRACT", "configure_llm", "handle_extract"]
+__all__ = ["EXTRACT", "configure_llm", "handle_extract", "process_cap"]
 
 _port: list[SinkBinder | None] = []
 _gate: list[PlatformSpendGate] = []
+_cap: list[SpendCap] = []
 
 
 def configure_llm(settings: Settings) -> None:
     """The process's platform cap, from its settings (`worker.run_process`, once, before
     the first job). Raises `ValueError` naming `LLM_PLATFORM_DAILY_CAP_USD` when the cap
-    is not set outside an explicit `APP_ENV=local`: the worker does not start."""
+    is not set outside an explicit `APP_ENV=local`: the worker does not start. Also the
+    business's cap on reading sources (T323: documents and websites are one path)."""
     _gate[:] = [build_platform_gate(settings)]
+    _cap[:] = [
+        SpendCap.of(settings.sources_daily_cap_usd, settings.llm_spend_window_seconds)
+    ]
+
+
+def process_cap() -> SpendCap | None:
+    """The business's cap on reading sources, as the process was configured; None when
+    nothing configured it (then no model is built either: `process_llm` is None)."""
+    return _cap[0] if _cap else None
 
 
 def process_llm() -> SinkBinder | None:
@@ -50,4 +62,4 @@ def process_llm() -> SinkBinder | None:
 
 
 async def handle_extract(context: JobContext, payload: ExtractPayload) -> None:
-    await extract_source(context, payload, llm=process_llm())
+    await extract_source(context, payload, llm=process_llm(), cap=process_cap())

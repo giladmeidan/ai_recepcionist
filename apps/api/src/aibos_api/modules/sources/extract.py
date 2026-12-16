@@ -53,15 +53,21 @@ from aibos_api.modules.llm import (
     OutputTruncated,
     RequestRejected,
     SinkBinder,
+    SpendCap,
     SpendLimitReached,
     UnknownModelPrice,
     persisting_sinks,
+    spent_since,
 )
 from aibos_api.modules.proposals.suggest import suggest
 from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
-from aibos_api.modules.sources.prompts import Extraction, extract_request
+from aibos_api.modules.sources.prompts import (
+    EXTRACT_PURPOSE,
+    Extraction,
+    extract_request,
+)
 from aibos_api.modules.sources.reading import read_in_halves
 from aibos_api.modules.sources.verify import verify
 
@@ -149,10 +155,15 @@ _FAILED = text(
 
 
 async def extract_source(
-    context: JobContext, payload: ExtractPayload, *, llm: SinkBinder | None
+    context: JobContext,
+    payload: ExtractPayload,
+    *,
+    llm: SinkBinder | None,
+    cap: SpendCap | None = None,
 ) -> None:
     """One attempt of `sources.extract` (see the module docstring). `llm` is the
-    process's port, or None when it has no key."""
+    process's port, or None when it has no key. `cap` is the business's cap on reading
+    sources (T323: the worker passes the settings'; None, a script run, no cap)."""
     business_id, source_id = context.business_id, payload.source_id
     where = {"business_id": business_id, "id": source_id}
     row = (await context.session.execute(_READ_SOURCE, where)).mappings().one_or_none()
@@ -169,7 +180,7 @@ async def extract_source(
     async with context.side_transaction() as side:
         await side.execute(_READING, where)
     try:
-        result = await _read(context, source, payload, llm)
+        result = await _read(context, source, payload, llm, cap)
     except Exception as error:
         code, permanent = failure_code(error)
         last = context.attempt >= EXTRACT.max_attempts
@@ -242,6 +253,7 @@ async def _read(
     source: _Source,
     payload: ExtractPayload,
     llm: SinkBinder | None,
+    cap: SpendCap | None,
 ) -> Counts:
     """Steps 3 and 4: the model's facts, what code keeps, and what `suggest` adds."""
     if llm is None:
@@ -265,6 +277,7 @@ async def _read(
         name=source.name,
         read_on=source.uploaded_on,
         places=None,
+        cap=cap,
     )
 
 
@@ -277,10 +290,23 @@ async def suggest_from(
     name: str,
     read_on: datetime.date,
     places: Mapping[int, str] | None,
+    cap: SpendCap | None,
 ) -> Counts:
     """The model's facts for every chunk of `document`, what code keeps of them and what
     `suggest` adds. A file's suggestions say their page number; a website's (`places`:
-    page number to the page's address) say the address."""
+    page number to the page's address) say the address.
+
+    THE BUSINESS'S CAP (T323, ADR-038): documents and websites are one path (one
+    purpose, `document_extract`). Before the first call the business's spend of that
+    purpose in the cap's window is read in the attempt's own session (the job role sees
+    its business only); at the cap `BudgetExceeded` ends the source `model_budget`, for
+    good. A reading that began under the cap may pass it."""
+    if cap is not None and cap.reached(
+        await spent_since(
+            context.session, context.business_id, (EXTRACT_PURPOSE,), cap.window
+        )
+    ):
+        raise BudgetExceeded("the business's cap on reading sources is reached")
     port = llm.with_sinks(persisting_sinks(context.side_transaction))
 
     async def call(chunk: Chunk) -> Extraction:

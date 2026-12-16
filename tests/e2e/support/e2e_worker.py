@@ -222,11 +222,17 @@ class _Receptionist:
 
 
 async def _handle(context: JobContext, payload: ExtractPayload) -> None:
-    await extract_source(context, payload, llm=_model)
+    await extract_source(context, payload, llm=_model, cap=worker_extract.process_cap())
 
 
 async def _read_website(context: JobContext, payload: ReadWebsitePayload) -> None:
-    await read_website_source(context, payload, llm=_model, fetcher=fetcher_factory())
+    await read_website_source(
+        context,
+        payload,
+        llm=_model,
+        fetcher=fetcher_factory(),
+        cap=worker_extract.process_cap(),
+    )
 
 
 if __name__ == "__main__":

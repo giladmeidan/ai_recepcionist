@@ -74,6 +74,7 @@ from aibos_api.modules.llm import (
     CallSink,
     LLMRequest,
     SinkBinder,
+    SpendCap,
     persisting_sinks,
     spent_since,
 )
@@ -82,8 +83,6 @@ from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.interview import (
     CHAPTER_DONE,
     INTERVIEW_PURPOSES,
-    SETUP_DAILY_CAP_USD,
-    SPEND_WINDOW,
     TURN_DEADLINE_SECONDS,
     Done,
     SessionScope,
@@ -244,7 +243,7 @@ class _Read:
 
 
 async def _read(
-    scope: SessionScope, catalog: Catalog, turn: BegunTurn, daily_cap_usd: Decimal
+    scope: SessionScope, catalog: Catalog, turn: BegunTurn, cap: SpendCap | None
 ) -> _Read:
     """Raises `TurnClosed` when the turn is not open and `SetupCapReached` when the
     business's interview spend of the last 24 hours has reached the cap: then no model
@@ -253,10 +252,9 @@ async def _read(
         rows = await messages.read_rows(session, turn.business_id)
         if not messages.is_open(rows, turn.turn):
             raise TurnClosed
-        spent = await spent_since(
-            session, turn.business_id, INTERVIEW_PURPOSES, SPEND_WINDOW
-        )
-        if spent >= daily_cap_usd:
+        if cap is not None and cap.reached(
+            await spent_since(session, turn.business_id, INTERVIEW_PURPOSES, cap.window)
+        ):
             raise SetupCapReached
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
@@ -321,9 +319,9 @@ async def _extract(
     port: SinkBinder,
     catalog: Catalog,
     turn: BegunTurn,
-    daily_cap_usd: Decimal,
+    cap: SpendCap | None,
 ) -> tuple[_Read, Plan, frozenset[str]]:
-    got = await _read(scope, catalog, turn, daily_cap_usd)
+    got = await _read(scope, catalog, turn, cap)
     if got.skips_extract:
         return got, Plan(), frozenset()
     shown = None if got.bare else context.extract_window(got.window, catalog)
@@ -589,7 +587,7 @@ async def _asking(
 
 
 async def _may_retry(
-    scope: SessionScope, turn: BegunTurn, ends_at: float, daily_cap_usd: Decimal
+    scope: SessionScope, turn: BegunTurn, ends_at: float, cap: SpendCap | None
 ) -> bool:
     """A refused reply is asked for once more only with time left for a whole call and
     under the day's cap (the same sum `_read` checks before the first call). Any
@@ -598,12 +596,16 @@ async def _may_retry(
         return False
     try:
         async with scope() as session:
-            spent = await spent_since(
-                session, turn.business_id, INTERVIEW_PURPOSES, SPEND_WINDOW
+            spent = (
+                await spent_since(
+                    session, turn.business_id, INTERVIEW_PURPOSES, cap.window
+                )
+                if cap is not None
+                else Decimal(0)
             )
     except Exception:  # noqa: BLE001 - no retry on a doubt
         return False
-    return spent < daily_cap_usd
+    return cap is None or not cap.reached(spent)
 
 
 async def _reply(
@@ -616,7 +618,7 @@ async def _reply(
     done: Done,
     sentence: str | None,
     ends_at: float,
-    daily_cap_usd: Decimal,
+    cap: SpendCap | None,
 ) -> Ending:
     """The reply, or `reply.Refused`. A refused reply is never stored or shown. After
     code's `sentence` (rule C) the stored text is the sentence, a line break and the
@@ -633,9 +635,7 @@ async def _reply(
     try:
         accepted = await reply.reply(port, asking.request, asking.basis, catalog, voice)
     except reply.Refused as refusal:
-        if asking.again is None or not await _may_retry(
-            scope, turn, ends_at, daily_cap_usd
-        ):
+        if asking.again is None or not await _may_retry(scope, turn, ends_at, cap):
             raise
         _log.warning(
             "interview reply retried",
@@ -673,7 +673,7 @@ async def finish_turn_v2(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    cap: SpendCap | None = None,
     after_turn: int | None = None,
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
@@ -685,9 +685,7 @@ async def finish_turn_v2(
     ends_at = loop.time() + deadline_seconds
     try:
         async with asyncio.timeout_at(ends_at):
-            got, said, hedged = await _extract(
-                scope, port, catalog, turn, daily_cap_usd
-            )
+            got, said, hedged = await _extract(scope, port, catalog, turn, cap)
         if loop.time() >= ends_at:
             raise TimeoutError
         decided = None
@@ -734,7 +732,7 @@ async def finish_turn_v2(
                     done,
                     sentence,
                     ends_at,
-                    daily_cap_usd,
+                    cap,
                 )
     except asyncio.CancelledError:
         await asyncio.shield(
@@ -780,7 +778,7 @@ async def run_turn_v2(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    cap: SpendCap | None = None,
     after_turn: int | None = None,
 ) -> InterviewTurn:
     """Claim and answer one owner's message with no HTTP in between (the tests, the
@@ -797,6 +795,6 @@ async def run_turn_v2(
         deadline_seconds=deadline_seconds,
         sink=sink,
         extra_sinks=extra_sinks,
-        daily_cap_usd=daily_cap_usd,
+        cap=cap,
         after_turn=after_turn,
     )

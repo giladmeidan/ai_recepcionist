@@ -62,6 +62,7 @@ from tests.integration.test_interview import (
     Rig,
     extracted,
     fact,
+    with_cap,
 )
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
@@ -194,7 +195,7 @@ class V2Rig(Rig):
             self.salon.id,
             key or uuid.uuid4(),
             text,
-            **kw,
+            **with_cap(kw),
         )
 
     def calls(self) -> list[str]:

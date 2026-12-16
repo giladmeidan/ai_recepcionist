@@ -64,7 +64,7 @@ from aibos_api.modules.llm.port import (
 )
 from aibos_api.modules.llm.runner import Reply, SinkBinder
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
-from aibos_api.modules.llm.spend import spent_since
+from aibos_api.modules.llm.spend import SpendCap, spent_since
 
 __all__ = [
     "PRICES",
@@ -106,6 +106,7 @@ __all__ = [
     "ScriptedLLM",
     "SessionScope",
     "SinkBinder",
+    "SpendCap",
     "SpendCheckFailed",
     "SpendGate",
     "SpendLimitReached",

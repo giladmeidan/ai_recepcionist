@@ -14,6 +14,7 @@ and swallows that) is not counted.
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 
@@ -21,6 +22,32 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import Interval, Text
+
+
+@dataclass(frozen=True)
+class SpendCap:
+    """One business's cap on one path (T323, ADR-038): at most `limit_usd` in the
+    rolling `window_seconds`, both the settings' (`LLM_SPEND_WINDOW_SECONDS`), passed
+    in by the caller that owns the path, never a default here. A path that takes
+    `SpendCap | None` takes no cap for None: a script run (an eval, a recording)."""
+
+    limit_usd: Decimal
+    window_seconds: int
+
+    @classmethod
+    def of(cls, limit_usd: float, window_seconds: int) -> "SpendCap":
+        """From the settings' two numbers (a float setting is read through `str`)."""
+        return cls(Decimal(str(limit_usd)), window_seconds)
+
+    @property
+    def window(self) -> timedelta:
+        return timedelta(seconds=self.window_seconds)
+
+    def reached(self, spent: Decimal) -> bool:
+        """True when the path has spent its cap (the boundary counts: `>=`, as setup's
+        and the simulation's always did; 0 refuses every call)."""
+        return spent >= self.limit_usd
+
 
 _SPENT = text(
     "select coalesce(sum(cost_usd), 0) from public.llm_calls "

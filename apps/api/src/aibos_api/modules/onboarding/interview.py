@@ -75,8 +75,6 @@ import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from datetime import timedelta
-from decimal import Decimal
 from typing import Protocol, cast
 
 from pydantic import ValidationError
@@ -103,6 +101,7 @@ from aibos_api.modules.llm import (
     ProviderTimeout,
     RateLimited,
     SinkBinder,
+    SpendCap,
     SpendLimitReached,
     persisting_sinks,
     spent_since,
@@ -160,11 +159,9 @@ from aibos_api.modules.proposals.owner import SaidFact, read_changes
 _log = logging.getLogger("aibos_api.modules.onboarding")
 
 TURN_DEADLINE_SECONDS = 90.0
-# T230: what one business's interview may spend in a rolling day (the setting's
-# default; `run_turn` and `finish_turn` take it as `daily_cap_usd`, the route passes the
-# setting).
-SETUP_DAILY_CAP_USD = Decimal("0.50")
-SPEND_WINDOW = timedelta(hours=24)
+# T230, T323: what one business's interview may spend in the rolling spend window:
+# `run_turn` and `finish_turn` take it as `cap` (None: no cap, a script run), the route
+# passes the settings' (`SETUP_DAILY_CAP_USD`, `LLM_SPEND_WINDOW_SECONDS`).
 INTERVIEW_PURPOSES = (EXTRACT_PURPOSE, ASK_PURPOSE)
 # A reply with this fallback is the turn of a chapter with nothing left to ask.
 CHAPTER_DONE = "chapter_done"
@@ -352,7 +349,7 @@ class _Done:
 
 
 async def _context(
-    scope: SessionScope, turn: BegunTurn, daily_cap_usd: Decimal
+    scope: SessionScope, turn: BegunTurn, cap: SpendCap | None
 ) -> tuple[Brain, list[SaidNone], str | None]:
     """The Brain, the nones and the question the owner answers (as `prompt_line`
     words it), in one short transaction. Raises `TurnClosed` when the turn is not
@@ -362,10 +359,9 @@ async def _context(
         rows = await messages.read_rows(session, turn.business_id)
         if not messages.is_open(rows, turn.turn):
             raise TurnClosed
-        spent = await spent_since(
-            session, turn.business_id, INTERVIEW_PURPOSES, SPEND_WINDOW
-        )
-        if spent >= daily_cap_usd:
+        if cap is not None and cap.reached(
+            await spent_since(session, turn.business_id, INTERVIEW_PURPOSES, cap.window)
+        ):
             raise SetupCapReached
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
@@ -527,10 +523,10 @@ class _Asking:
 
 
 async def _extract(
-    scope: SessionScope, port: SinkBinder, turn: BegunTurn, daily_cap_usd: Decimal
+    scope: SessionScope, port: SinkBinder, turn: BegunTurn, cap: SpendCap | None
 ) -> Plan:
     """(b) and (c): read and extract; what code makes of it."""
-    brain, nones, last_question = await _context(scope, turn, daily_cap_usd)
+    brain, nones, last_question = await _context(scope, turn, cap)
     extracted = await port.complete(
         extract_request(
             brain, nones, last_question, turn.text, business_id=turn.business_id
@@ -626,7 +622,7 @@ async def finish_turn(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    cap: SpendCap | None = None,
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
     raises for a failure of the model or of our own code. Before the answer is
@@ -641,7 +637,7 @@ async def finish_turn(
     ends_at = loop.time() + deadline_seconds
     try:
         async with asyncio.timeout_at(ends_at):
-            said = await _extract(scope, port, turn, daily_cap_usd)
+            said = await _extract(scope, port, turn, cap)
         if loop.time() >= ends_at:
             raise TimeoutError
         await _write_whole(scope, turn, said, done)
@@ -715,7 +711,7 @@ async def run_turn(
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
-    daily_cap_usd: Decimal = SETUP_DAILY_CAP_USD,
+    cap: SpendCap | None = None,
 ) -> InterviewTurn:
     """Claim and answer one owner's message with no HTTP in between (the tests, the
     recording, the evals). The claim's refusals are raised as `AppError`s."""
@@ -730,7 +726,7 @@ async def run_turn(
         deadline_seconds=deadline_seconds,
         sink=sink,
         extra_sinks=extra_sinks,
-        daily_cap_usd=daily_cap_usd,
+        cap=cap,
     )
 
 

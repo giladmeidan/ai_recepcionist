@@ -53,10 +53,11 @@ from aibos_api.core.openapi import (
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
-from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.llm import SinkBinder, SpendCap
 from aibos_api.modules.receptionist import events
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
+    append_ending,
     begin_turn,
     get_conversation,
     require_member,
@@ -77,6 +78,7 @@ from aibos_api.modules.receptionist.models import (
     Inbound,
     TurnView,
 )
+from aibos_api.modules.receptionist.spend import playground_cap_reached
 from aibos_api.modules.receptionist.turn import finish_turn
 from aibos_api.modules.tools import (
     CalendarDirectory,
@@ -221,6 +223,7 @@ async def send_chat_message(
         channel.put(_closing(begun.stored))
         channel.close()
     else:
+        settings = request.app.state.settings
         runner.start(
             _run(
                 scope,
@@ -229,6 +232,10 @@ async def send_chat_message(
                 channel,
                 clock=request.app.state.clock,
                 calendars=request.app.state.calendars,
+                cap=SpendCap.of(
+                    settings.playground_daily_cap_usd,
+                    settings.llm_spend_window_seconds,
+                ),
             ),
             slot,
         )
@@ -283,15 +290,32 @@ async def _run(
     *,
     clock: Callable[[], datetime],
     calendars: CalendarDirectory,
+    cap: SpendCap,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
-    and is closed."""
+    and is closed.
+
+    THE BUSINESS'S CAP (T323, ADR-038): before anything is asked, the turn is refused
+    `budget_exhausted` when this business's playground turns have spent `cap` in its
+    window; nothing is asked, the customer message stays."""
     closing: DoneEvent | FailedEvent
     try:
-        calendar = await _calendar_of(scope, calendars, begun.business_id)
-        view = await finish_turn(
-            scope, llm, begun, sink=ChannelSink(channel), clock=clock, calendar=calendar
-        )
+        async with scope() as session:
+            over = await playground_cap_reached(session, begun.business_id, cap)
+        if over:
+            view = await append_ending(
+                scope, begun, "turn_failed", {"code": "budget_exhausted"}
+            )
+        else:
+            calendar = await _calendar_of(scope, calendars, begun.business_id)
+            view = await finish_turn(
+                scope,
+                llm,
+                begun,
+                sink=ChannelSink(channel),
+                clock=clock,
+                calendar=calendar,
+            )
         closing = _closing(view)
     except asyncio.CancelledError:
         # Shutdown: `finish_turn` stored `interrupted` before it re-raised.

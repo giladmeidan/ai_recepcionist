@@ -20,7 +20,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from aibos_api.modules.llm import ScriptedLLM, Usage, scripted_reply
+from aibos_api.modules.llm import ScriptedLLM, SpendCap, Usage, scripted_reply
 from aibos_api.modules.llm.budget import request_reservation_usd
 from sqlalchemy import text
 
@@ -421,3 +421,41 @@ async def test_one_business_at_its_cap_does_not_block_another_sending_at_once(
     assert events_b[-1][0] == "done"
     assert events_c[-1][0] == "done"
     assert len(model.requests) == 4
+
+
+# --- T323: the window is the spend window setting -------------------------------------
+
+
+async def test_the_window_of_the_cap_is_the_setting_not_24_hours(
+    throwaway: Target, rig: Rig
+) -> None:
+    """A row two hours old counts in a 24-hour window and not in a one-hour one, in the
+    turn itself and through the route (`LLM_SPEND_WINDOW_SECONDS`)."""
+    tag = await spend(rig, "0.06", ASK)
+    age(rig, tag, 2)
+    inside = await rig.turn(PRICE, cap=SpendCap(CAP, 86400))
+    assert (inside.state, inside.failure_code) == ("failed", "budget_exhausted")
+    assert rig.model.requests == []
+    short = await rig.turn(
+        PRICE, extracted([PRICE_FACT]), asked(), cap=SpendCap(CAP, 3600)
+    )
+    assert short.state == "replied" and len(rig.model.requests) == 2
+    # The route reads the window from its settings.
+    small = dataclasses.replace(
+        throwaway,
+        settings=throwaway.settings.model_copy(
+            update={
+                "setup_daily_cap_usd": float(CAP),
+                "llm_spend_window_seconds": 10800,
+            }
+        ),
+    )
+    model = ScriptedLLM()
+    async with served(small, model) as app:
+        app.release.set()
+        mine = through(rig.salon, app.http)
+        body = {"message_key": str(uuid.uuid4()), "text": PRICE}
+        events = parse((await mine.call("POST", MESSAGES, body, ok=200)).text)
+        assert [name for name, _ in events] == ["failed"]  # 2 hours old, 3-hour window
+        assert events[0][1]["turn"]["failure_code"] == "budget_exhausted"
+        assert model.requests == []

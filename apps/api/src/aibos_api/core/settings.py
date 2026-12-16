@@ -169,6 +169,15 @@ class Settings(BaseSettings):
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
     # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
     setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    # T323 (ADR-038, owner 2026-12-16, Q3): what one business may spend in the spend
+    # window on each of the three paths that had no cap, each summed from `llm_calls`
+    # of that path only and checked at the path's start (a reading or a turn already
+    # in flight can pass it): the playground's turns, the reading of documents and
+    # websites together (one purpose, `document_extract`), the preferences suggestion.
+    # 0 refuses every call. Read by the API and the worker.
+    playground_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    sources_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
+    preferences_daily_cap_usd: float = Field(default=0.1, ge=0, le=100)
     # T233 (ADR-035 D7): the setup agent's v2 turn (memory, answers, replies that may
     # ask nothing). Off by default; the whole API process, read once when a turn is
     # claimed, so a turn in flight finishes on the path it began. Unset it and restart

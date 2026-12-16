@@ -93,6 +93,9 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",
         "setup_daily_cap_usd",
+        "playground_daily_cap_usd",
+        "sources_daily_cap_usd",
+        "preferences_daily_cap_usd",
         "setup_agent_v2",
         "connection_credentials_key",
         "google_oauth_client_id",
@@ -175,6 +178,27 @@ def test_settings_setup_daily_cap_defaults_to_half_a_dollar_and_is_bounded(
     for bad in (-0.01, 100.01):
         with pytest.raises(ValidationError, match="setup_daily_cap_usd"):
             make_settings(setup_daily_cap_usd=bad)
+
+
+def test_the_three_new_per_business_caps_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T323 (Q3): playground 0.50, sources 0.50 and preferences 0.10, each 0 to 100 (0
+    refuses every call); a non-default value is honoured, one past an edge does not
+    load, and each is in `.env.example`."""
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default in (
+        ("playground_daily_cap_usd", 0.5),
+        ("sources_daily_cap_usd", 0.5),
+        ("preferences_daily_cap_usd", 0.1),
+    ):
+        assert getattr(make_settings(), name) == default
+        for good in (0, 100, 0.37):
+            assert getattr(make_settings(**{name: good}), name) == good
+        for bad in (-0.01, 100.01):
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad})
+        assert f"# {name.upper()}=" in example, name
 
 
 def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
