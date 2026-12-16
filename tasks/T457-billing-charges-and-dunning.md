@@ -214,6 +214,98 @@ Read: both billing test files, tenant-isolation (matrix, job isolation, self-che
 
 Verdict: `changes needed` (majors 1-5).
 
+### Security (security-reviewer)
+
+**What I tested.** I applied all 43 migrations (T452, T453, T455 and both T457 files included) to a throwaway native PG 16
+cluster on its own port and socket. It had stand-ins for `auth.uid()` and Storage, and used the real
+`private.job_business_id()`. I seeded businesses A and B with owner, administrator, operator and viewer, then stopped and deleted
+the cluster. The shared cluster was not touched.
+- Both new tables have RLS enabled and forced. The table and column ACLs match the brief's list exactly:
+  - `authenticated` has `r` on both tables.
+  - `aibos_job` has `r` on both tables, the 9 named INSERT columns on cards and the `status`/`replaced_at` UPDATE columns.
+  - `aibos_job` has the 10 named INSERT and 9 named UPDATE columns on charges, plus `next_collect_at` on subscriptions and
+    SELECT on `billing_accounts`.
+  - There is no DELETE anywhere and nothing granted to `anon`, `service_role` or `public`. The self-check pins all of this.
+- Signed-in users:
+  - Owner and administrator of A read A's card and charges.
+  - Operator and viewer read 0 rows. B's owner reads only B's rows.
+  - Every role gets 42501 on INSERT, UPDATE or DELETE of either table, on UPDATE of `next_collect_at` and on EXECUTE of the lookup.
+- A's job:
+  - It sees only A's rows.
+  - A charge INSERT for B is refused by RLS. So is a `succeeded` INSERT. A charge pointing at B's statement is refused by the
+    composite foreign key.
+  - UPDATE of a settled charge touches 0 rows, and so does reviving a replaced card. A card INSERT for B is refused.
+  - UPDATE of `ciphertext`, `amount_minor` or `business_id`, any `billing_accounts` write and every DELETE get 42501.
+  - UPDATE of B's `next_collect_at` touches 0 rows.
+- `private.billing_collect_due`:
+  - Its ACL is exactly `{postgres, aibos_api}`, with `search_path=""`. Six roles hold no EXECUTE: `anon`, `authenticated`,
+    `service_role`, `aibos_job`, `aibos_queue`, `authenticator`. `public` holds none either.
+  - It refuses 0, 1001 and null, and returns ids only. `max` bounds the result, and canceled subscriptions are left out.
+  - As `aibos_api`, I planted `pg_temp.billing_subscriptions` (a row due), `pg_temp.now()`, `pg_temp.uuid` and `pg_temp.int4`,
+    and also set `search_path=pg_temp,public`. None of these changed the result.
+- By reading the code:
+  - The token is opened only in `charges._attempt` (`open_token`). `CardToken`, `SealedCredential` and `ActiveCard` reprs hide
+    the token and the bytes.
+  - The engine uses `hide_parameters=True`, so a failed card INSERT does not print the nonce or ciphertext.
+  - Logs carry class names and ids. Audit payloads carry the provider, a flag, ids, codes and counts. `CollectPayload` is empty.
+  - `CardView` has no sealed field.
+- No request path charges or settles a charge. The only new route is `GET /card`, behind `require_role`.
+- A charge is marked "paid" only from a provider `SUCCEEDED`. A collection working from a stale read cannot double-charge:
+  every claim targets `last.attempt + 1`, and the unique `(business, statement, attempt)` makes a second claim conflict.
+- `PAYMENTS_DEMO` needs an explicit `APP_ENV=local`, and only the worker builds `DemoPayments`. Both scripts call
+  `demo_salon.refusal` first (`APP_ENV`, loopback Auth and DB, no connection environment variables).
+- Releasing a held bill:
+  - Only `release_statement` does it, on the job principal, called by the local-only `--release`.
+  - There is no route and no production path; BEFORE_PILOT records this.
+  - It writes one `failed/released` row at attempt 1 (`on conflict do nothing`), so it can never cause a second charge.
+
+**blocker / major:** none.
+
+**minor**
+1. `tests/integration/test_billing_charges.py:546`. This is the security side of QA major 1.
+   - **Gap.** No test plants anything in `pg_temp` for the definer `billing_collect_due`. No test runs it as `aibos_api`, nor
+     as `authenticated` or the job role, which should be refused; the lookup tests run as `postgres`.
+   - If a later edit leaves a type unqualified, the T019 class returns silently. My probe above shows the function is safe today.
+   - **Fix.** Port `test_billing_close.py`'s planted-`pg_temp` and bound tests to this function on an `aibos_api` session.
+2. `supabase/migrations/20261216170000_billing_payments.sql:140-142`. `billing_charges_method_fkey` is `on delete cascade`.
+   - **Failure.** Deleting a card row erases that card's `succeeded` charges: the payment records and tax document numbers.
+     Two things can delete one: an operator's manual cleanup, or a future "remove card" feature. Nothing grants DELETE today,
+     so this is a trap, not an exploit.
+   - **Fix.** Use `on delete restrict` while the migration is unmerged.
+
+**note**
+- `..._job_policy.sql:50-54`: the UPDATE `with check` does not pin "forward only". On my run, `unknown`→`pending` was
+  accepted, and `lookups` can be reset to 0, which delays the `unresolved` event. Only code on the job principal can do
+  this (the ADR-020 residual).
+- `PAYMENTS_DEMO` is guarded by `APP_ENV` only, not by a loopback DB. That is the same as `CALENDAR_DEMO`.
+- An `unknown` charge on a subscription canceled meanwhile is never looked up. This is already in BEFORE_PILOT.
+
+Counts: 0 blocker, 0 major, 2 minor, 3 note. Verdict (security): ready.
+
+### Code (reviewer)
+
+| # | Sev | Where | What is wrong, and how to see it fail |
+|---|---|---|---|
+| R1 | major | `billing/charges.py:806-816` (`now + lookup_delay(looks)`), `:558` | The lookup schedule is off by one, so AC4 ("one `unresolved` after 24 h") does not hold, and neither do ADR-041 d3 and the docstring ("32 h 36 m"). `_write_result` waits 1 m (`_LOOKUP_FIRST`) before look 1. After look k the code waits `lookup_delay(k)`, but that value is the wait *before* look k, so 1 m is used twice. Collected at each due time, the looks fall at +1 m, 2 m, 7 m, 37 m, 2 h 37 m and **8 h 37 m**. The 6th look then writes `billing_charge.unresolved` 8.6 h after the call. I confirmed this by stepping `lookup_delay`/`_LOOKUP_FIRST` from the module. The tests miss it because they wait the intended gaps, each longer than what the code sets: `tests/integration/test_billing_charges.py:369` steps 1/5/30/120/360 min, and `:393` steps "6 min". The unit test `apps/api/tests/test_billing_charges.py:100` sums `lookup_delay(1..6)`, which the code never waits. QA lists this path as sound. Fix: `lookup_delay(looks + 1)`. In the integration test, step to the row's own `next_lookup_at` and assert that no event comes before 24 h. |
+| R2 | major | no test | AC2's second half is untested. No test closes a statement with gross 0 (for example a 100 % percent adjustment) and then asserts that no charge row exists and that `charge`/`find_charge` are never called. The code filters it correctly (`_UNPAID`, `_after_close`, `release_statement`); the criterion still needs its test. The lookup's AC8 gaps are QA major 1 and Security minor 1, not repeated here. |
+| R3 | major | `scripts/billing_collect.py:54-64,150-170`, `scripts/billing_card.py:62-80` | This is QA minor 11, rated major here because the brief's Tests list "Integration: … 11's scripts" and `tests/integration/test_billing_scripts.py` is unchanged. No test runs `AGE_SQL`, `--release` (which picks the `r[3] is None` rows) or `billing_card.run` (`save_card` as the job principal) against a database. AC11 ("--age ×4 on a declining card → suspended", "--card approve → paid, active") rests on a manual walkthrough nobody has run (no stack here). |
+| R4 | minor | `charges.py:922-929`, `:895-896` | With no credentials key the whole collection is skipped, lookups included, although `find_charge` needs no token, so unknown charges stop being resolved on that machine. `next_collect_at` is also set to now + 1 h when nothing is owed, so the business is re-collected every hour for ever. Run the lookups without the key, and keep the hourly wait only when an attempt is due. |
+| R5 | minor | `docs/architecture/overview.md:99` | The billing row still says "`PaymentPort` and its in-memory fake (… T456; the charge job that calls it is later)". The charge job now exists. |
+
+Already covered by others, agreed and not counted again: the `on delete cascade` card FK (Security minor 2), and the canceled-subscription `unknown` charge (Security note). No path cancels a subscription today (`transition(…CANCELED…)` has no caller), so it stays latent. Any future cancel path must first settle or flag the open charges; that line belongs in BEFORE_PILOT.
+
+Checked with no finding:
+- **Charge state machine.** The row is claimed `pending` (`on conflict do nothing`) and committed before the call, with no row lock held. The key is a database check and never changes for an open row, and `assess` checks open rows before any other branch. `UNKNOWN`, any exception, `IdempotencyConflict` and a crash-left `pending` (mark, then lookup) are settled only by `find_charge`. `_write_result` and the job's UPDATE policy reach only `pending`/`unknown` rows.
+- **Results that cannot be lost.** The audit event is written in a savepoint after the result. A failed result write leaves the row `pending`, and a lookup then settles it. `PaymentError` writes `failed`/`refused` and nothing else: no retry, no status move. A provider's answer is never lost.
+- **Dunning.** Retry dates are anchored on the first failure, never sooner than a day ahead. The 5th failure moves the subscription to `suspended` via `past_due`, and never to canceled. A replaced card is tried at once. `reconcile` goes through `transition`, which reads the status again under the lock. Trial becomes active inside the period-0 close.
+- **Hold and documents.** The hold is derived, its event is written by the close, and a release writes a control row that does not count as a failure. Document lines (percent and credit lines included) add up to the statement's net, so the document's gross equals the statement's gross.
+- **Ticks.** The second tick runs after the close's, on the same stop event. The queueing lock is per business (`aibos_enqueue_v2`).
+- **No token leaks.** Not in the routes, the job payload, the logs or the audit payloads.
+
+I ran `apps/api/tests/test_billing_charges.py` and `test_billing_scripts.py`: 50 passed.
+
+**0 blocker, 3 major, 2 minor. Verdict: changes needed.**
+
 ---
 
 ## Verification — written by `verifier`
