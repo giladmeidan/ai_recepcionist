@@ -295,3 +295,42 @@ async def read_state_moves(
         )
         for row in found.mappings().all()
     ]
+
+
+_SELECT_BY_DAY = (
+    "select (created_at at time zone :zone)::date as day, "
+    "payload ->> 'event' as event, payload ->> 'reason' as reason, count(*) as n "
+    "from public.audit_events where business_id = :business_id and action = :action "
+    "and created_at >= :start and created_at < :end group by 1, 2, 3"
+)
+
+
+async def count_by_day(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    time_zone: str,
+) -> dict[tuple[datetime.date, str, str], int]:
+    """How many events of `action` the business has in `[start, end)` (aware instants),
+    by local day of `time_zone` (an IANA name) and the `event` and `reason` codes of
+    the payload (an empty string when a payload lacks one). Counts only, for a person's
+    own screen or script (T458: the would-limit records of `make billing-shadow`).
+    Read in the caller's session, so Row-Level Security decides: a member sees their
+    own business's events. `authenticated` already holds SELECT under the membership
+    policy; nothing is granted."""
+    found = await session.execute(
+        text(_SELECT_BY_DAY),
+        {
+            "business_id": business_id,
+            "action": action.value,
+            "start": start,
+            "end": end,
+            "zone": time_zone,
+        },
+    )
+    return {
+        (row["day"], row["event"] or "", row["reason"] or ""): int(row["n"])
+        for row in found.mappings().all()
+    }

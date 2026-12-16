@@ -7,7 +7,9 @@ whole run on a database is `tests/integration/test_billing_scripts.py`."""
 import importlib
 import re
 from collections.abc import Mapping
+from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from aibos_api.core.settings import Settings
@@ -19,6 +21,7 @@ load_sim()  # puts the scripts folder on the path, as the other script tests do
 adjust: Any = importlib.import_module("billing_adjust")
 card: Any = importlib.import_module("billing_card")
 collector: Any = importlib.import_module("billing_collect")
+shadow: Any = importlib.import_module("billing_shadow")
 closer: Any = importlib.import_module("billing_close")
 
 LOCAL = Settings(
@@ -160,3 +163,68 @@ def test_the_card_script_needs_the_credentials_key_and_a_known_outcome(
     with pytest.raises(SystemExit) as refused:
         card.main(["--card", "nope"], settings=LOCAL)
     assert refused.value.code == 2
+
+
+# --- T458: `make billing-shadow` ------------------------------------------------------
+
+
+@pytest.mark.parametrize("days", ["0", "91", "-1", "x", "1.5", ""])
+def test_shadow_refuses_days_outside_one_to_ninety_before_reading_anything(
+    days: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_settings() -> Settings:
+        raise AssertionError("the settings were read before the days were checked")
+
+    monkeypatch.setattr(shadow, "load_settings", no_settings)
+    with pytest.raises(SystemExit) as refused:
+        shadow.main(["--days", days])
+    assert refused.value.code == 2
+
+
+@pytest.mark.parametrize("days", ["1", "14", "90"])
+def test_shadow_takes_days_one_to_ninety(days: str) -> None:
+    assert shadow.parser().parse_args(["--days", days]).days == int(days)
+    assert shadow.parser().parse_args([]).days == 14
+
+
+def test_shadow_refuses_a_stack_that_is_not_local_and_reads_nothing(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the database was reached on a stack that is not local")
+
+    monkeypatch.setattr(shadow, "command", never)
+    assert shadow.main(["--days", "3"], settings=REMOTE) == 2
+    assert "Nothing was read" in capsys.readouterr().out
+
+
+def test_the_window_is_the_local_days_ending_today_across_the_clocks_change() -> None:
+    zone = ZoneInfo("Asia/Jerusalem")
+    # The clocks go forward on Friday 26 March 2027 at 02:00: that day has 23 hours.
+    days, start, end = shadow.window(date(2027, 3, 28), 3, zone)
+    assert days == [date(2027, 3, 26), date(2027, 3, 27), date(2027, 3, 28)]
+    assert start == datetime(2027, 3, 25, 22, 0, tzinfo=UTC)  # 00:00 at +02
+    assert end == datetime(2027, 3, 28, 21, 0, tzinfo=UTC)  # 00:00 the 29th at +03
+
+
+def test_the_table_has_a_row_for_every_day_with_zeros_where_nothing_happened() -> None:
+    days = [date(2027, 3, 26), date(2027, 3, 27)]
+    rows = shadow.combine(
+        days,
+        {date(2027, 3, 27): 2},
+        {(date(2027, 3, 27), "receptionist.turn"): 5},
+        {
+            (date(2027, 3, 27), "turn", "suspended"): 1,
+            (date(2027, 3, 27), "booking", "feature_not_included"): 3,
+            (date(2027, 3, 20), "turn", "suspended"): 9,  # not a listed day
+        },
+    )
+    assert [(r.day, r.contacts, r.turns, r.bookings) for r in rows] == [
+        (days[0], 0, 0, 0),
+        (days[1], 2, 5, 0),
+    ]
+    assert rows[0].limited == ()
+    assert rows[1].limited == (
+        ("booking", "feature_not_included", 3),
+        ("turn", "suspended", 1),
+    )
