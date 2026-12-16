@@ -100,8 +100,11 @@ web_pid=$!
 # T457: the worker charges on the demo payment gateway (`PAYMENTS_DEMO=1`, which like the demo calendar needs an
 # explicit `APP_ENV=local`; a fake whose outcome is the demo card's, `make billing-card`), and its billing tick runs every
 # 5 seconds, not 5 minutes, so `make billing-collect` shows a charge in a moment.
+# T458: `BILLING_ENFORCEMENT=shadow make start` makes the worker record, after each reply, what the plan would have
+# limited (`make billing-shadow` prints it). Off by default; `enforce` is refused by the worker's settings.
 # shellcheck disable=SC2086
 env APP_ENV=local WEBSITE_DEMO_SITES=1 CALENDAR_DEMO=1 PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 $WHATSAPP_ENV \
+  BILLING_ENFORCEMENT="${BILLING_ENFORCEMENT:-off}" \
   uv run --locked --all-packages python -m aibos_workers &
 worker_pid=$!
 

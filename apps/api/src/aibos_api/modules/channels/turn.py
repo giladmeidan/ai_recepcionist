@@ -66,20 +66,27 @@ stored reply is sent late only while it is still the last word: when the custome
 written since, the new answer replaces it. Nothing here logs a message's text, a name or
 a number."""
 
+import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Final
+from typing import Final, Literal
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core.db import transaction_deadline
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.jobs.port import SideScope
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.billing.entitlements import (
+    Event,
+    record_would_limit,
+    would_limit_each,
+)
 from aibos_api.modules.channels.inbox import (
     PreviousOptions,
     fold,
@@ -192,6 +199,12 @@ class TurnDeps:
     max_quiet_seconds: float = 20.0
     turn_deadline_seconds: float = 90.0
     poll_seconds: float = 3.0
+    # T458: `off` (the default, and what every existing caller gets) does nothing;
+    # `shadow` records, once the job's last reply is delivered, what the plan would
+    # have limited (`_shadow`), within `shadow_timeout_seconds` for the whole job.
+    # `enforce` does not exist: the setting refuses it.
+    billing_enforcement: Literal["off", "shadow"] = "off"
+    shadow_timeout_seconds: float = 2.0
 
 
 @dataclass
@@ -231,26 +244,43 @@ async def run_whatsapp_turn(
     deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
 ) -> TurnReport:
     report = TurnReport()
+    checked: list[Destination] = []  # the turns `shadow` looks at, once the job is done
     await recover(deps, business_id, payload, report)
+    await _rounds(deps, business_id, payload, report, checked)
+    if checked and deps.billing_enforcement == "shadow":
+        await _shadow(deps, checked)
+    return report
+
+
+async def _rounds(
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    report: TurnReport,
+    checked: list[Destination],
+) -> None:
     for _ in range(MAX_ROUNDS):
         claim = await _claim(deps, business_id, payload)
         if claim is None:
-            return report
+            return
         if isinstance(claim, _Wait):
             report.deferred_seconds = claim.seconds
             await deps.defer(claim.seconds)
-            return report
+            return
         if claim.begun is not None:
             report.turns += 1
             await _ask(deps, claim)
         else:
             report.closed_turns += 1
+        skipped_before = report.skipped
         if not claim.silent:
             _add(report.sent, await deliver_turn(deps, claim.destination, report))
+        # A reply the window kept back was never sent: it is no turn the customer had.
+        if claim.begun is not None and report.skipped == skipped_before:
+            checked.append(claim.destination)
     # Rounds used up: whatever is left is the next job's, so others get the worker.
     report.deferred_seconds = 0.0
     await deps.defer(0.0)
-    return report
 
 
 def _add(total: SendReport, more: SendReport) -> None:
@@ -834,6 +864,99 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         as_job=True,
         extra_text=claim.extra_text,
     )
+
+
+# --- the plan's limits, in shadow (T458) -------------------------------------------
+
+# The database stops a statement of the check first; the job-wide deadline
+# (`TurnDeps.shadow_timeout_seconds`) is the second line, for a database that goes
+# silent and a read that hangs for another reason.
+_SHADOW_STATEMENT_MS: Final = 1500
+
+
+def _gives_up_if_cancelled() -> None:
+    """A cancel of the job that a library turned into another error on its way out is
+    still a cancel (the worker's rule, `aibos_workers.worker.run`): the check must not
+    log it as its own fault and let the job go on. `cancelling()` counts what is
+    pending, the deadline's own cancels included, which `transaction_deadline` takes
+    back and turns into `TransactionDeadlineExceeded`."""
+    task = asyncio.current_task()
+    if task is not None and task.cancelling() > 0:
+        raise asyncio.CancelledError from None
+
+
+def _shadow_failed(error: Exception, business_id: uuid.UUID) -> None:
+    _gives_up_if_cancelled()
+    _log.warning(
+        "the billing shadow check did not finish cleanly",
+        extra={
+            "fields": {
+                "error": type(error).__name__,
+                "business_id": str(business_id),
+            }
+        },
+    )
+
+
+async def _shadow(deps: TurnDeps, destinations: Sequence[Destination]) -> None:
+    """After the job's last reply was delivered, record what the plan would have
+    limited (`billing.entitlements`, T458): for each model turn the job answered, one
+    record when its reply would have been limited and one for each booking it made. It
+    runs ONCE, at the end of the job, never between rounds, so it can neither change nor
+    delay anything a customer gets, and a customer's next round never waits for it. All
+    the job's checks share ONE budget, `deps.shadow_timeout_seconds`, held by
+    `core.db.transaction_deadline` (a plain timeout is not enough: a silent database
+    answers the first cancel only after about ten seconds), and each statement is held
+    by `statement_timeout`. ANY fault (a lost price, a database error, a refused
+    payload, a hang past the budget) ends in a warning line (the class and business id:
+    no chat, no contact, no text) and no record for the turn it hit. Only a cancellation
+    of the job itself goes on. A deadline that falls during a commit leaves the outcome
+    unknown: the line says "did not finish", and a record may exist all the same."""
+    business_id = destinations[0].business_id
+    try:
+        async with transaction_deadline(deps.shadow_timeout_seconds):
+            for destination in destinations:
+                try:
+                    await _shadow_check(deps, destination)
+                except Exception as error:  # noqa: BLE001 - the customer's turn must not feel it
+                    _shadow_failed(error, destination.business_id)
+    except Exception as error:  # noqa: BLE001 - the deadline itself
+        _shadow_failed(error, business_id)
+
+
+async def _shadow_check(deps: TurnDeps, destination: Destination) -> None:
+    """One turn's records, in one transaction of their own."""
+    business_id = destination.business_id
+    conversation = destination.conversation_id
+    async with deps.side() as session:
+        await session.execute(
+            text(f"set local statement_timeout = {_SHADOW_STATEMENT_MS}")
+        )
+        rows = await read_events(session, business_id, conversation)
+        view = next((v for v in turn_views(rows) if v.turn == destination.turn), None)
+        if view is None or view.reply is None:
+            return  # a turn that failed or was closed is not one the plan counts
+        # The turn, then each booking it made (a repeat of one is no new booking). All
+        # are in the ledger already: each is judged by the count at that booking.
+        events: list[Event] = ["turn"]
+        made: list[uuid.UUID | None] = [None]  # the booking each event is about
+        for action in view.actions:
+            if action.result == "booked" and not action.repeat:
+                events.append("booking")
+                made.append(action.result_id)
+        verdicts = await would_limit_each(
+            session, business_id, conversation, events=events, now=deps.clock()
+        )
+        for event, verdict, booking_id in zip(events, verdicts, made, strict=True):
+            if verdict is not None:
+                await record_would_limit(
+                    session,
+                    business_id,
+                    verdict,
+                    event=event,
+                    conversation_id=conversation,
+                    booking_id=booking_id,
+                )
 
 
 # --- delivery ----------------------------------------------------------------------

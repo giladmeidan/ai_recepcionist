@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow
 
 help: ## Show this list
 	@echo "Targets:"
@@ -337,3 +337,10 @@ billing-card: ## Put a demo card on the demo salon (ARGS='--card approve|decline
 billing-collect: ## Make the demo salon due for collection and print its payment state (ARGS=--age moves its charges back 15 days; ARGS=--release releases a held statement)
 	@test -d .venv && test -d node_modules || { echo "billing-collect: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
 	APP_ENV=local $(UV_RUN) python scripts/billing_collect.py $(ARGS)
+
+# T458 (ADR-038 note, plan 3.8): what the plan would have limited in the demo salon, beside its new contacts a day (counts only).
+# Start the worker with `BILLING_ENFORCEMENT=shadow make start` first. Local only. ARGS='--days N' (1 to 90, default 14).
+# Guide: docs/runbooks/billing.md
+billing-shadow: ## Print what the plan would have limited in the demo salon, with new contacts per local day (ARGS='--days N'; needs make up)
+	@test -d .venv && test -d node_modules || { echo "billing-shadow: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/billing_shadow.py $(ARGS)

@@ -179,7 +179,8 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             ],
             "allow_indirect_imports": True,
         },
-        # T453, ADR-038: of `billing`, three modules reach `usage.py` and no other file.
+        # T453, ADR-038: of `billing`, three modules reach `usage.py` and no other file;
+        # T458: `channels` also reaches `entitlements.py`.
         "billing-usage": {
             "type": "forbidden",
             "source_modules": [
@@ -190,6 +191,7 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             "forbidden_modules": [f"{MODULES}.billing"],
             "ignore_imports": [
                 f"{MODULES}.channels.** -> {MODULES}.billing.usage",
+                f"{MODULES}.channels.** -> {MODULES}.billing.entitlements",
                 f"{MODULES}.receptionist.** -> {MODULES}.billing.usage",
                 f"{MODULES}.tools.** -> {MODULES}.billing.usage",
             ],
@@ -983,6 +985,7 @@ def test_the_owners_path_and_the_brains_write_file_are_out_of_reach(
 
 BILLING_USAGE = "import aibos_api.modules.billing.usage\n"
 BILLING_PACKAGE = "import aibos_api.modules.billing\n"
+BILLING_ENTITLEMENTS = "import aibos_api.modules.billing.entitlements\n"
 ENTRIES = "import aibos_api.modules.proposals.entries\n"
 RULES = "import aibos_api.modules.proposals.rules\n"
 SCHEMAS = "import aibos_api.modules.proposals.schemas\n"
@@ -1156,6 +1159,20 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     "channels imports billing.usage": (
         [("aibos_api", "modules/channels/probe.py", BILLING_USAGE)],
         (),
+    ),
+    # T458: `channels` alone may ask what the plan would limit; the core and the tools
+    # stay free of it (invariant 15).
+    "channels imports billing.entitlements": (
+        [("aibos_api", "modules/channels/probe.py", BILLING_ENTITLEMENTS)],
+        (),
+    ),
+    "receptionist imports billing.entitlements": (
+        [("aibos_api", "modules/receptionist/probe.py", BILLING_ENTITLEMENTS)],
+        ("billing-usage",),
+    ),
+    "tools imports billing.entitlements": (
+        [("aibos_api", "modules/tools/probe.py", BILLING_ENTITLEMENTS)],
+        ("billing-usage",),
     ),
     # The others are not given billing at all: the table's cell has no `billing`.
     "brain imports billing.usage": (

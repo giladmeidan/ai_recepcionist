@@ -179,12 +179,16 @@ The port is shaped for gateways. A merchant of record (Paddle) is not an adapter
 
 ### 3.8 Entitlements and limits, in shadow mode
 
-`may_use(business, feature)` reads the subscription status and its items. `allowance_left(business, metric)` reads
-the open period's usage against the catalog. They are called where the existing caps are checked: the WhatsApp
-claim, the setup turn and the simulation start. In `off` nothing is called. In `shadow` the answer is recorded as an
-audit event (`BILLING_WOULD_LIMIT`) and nothing changes for the salon. `on` stays out of the foundation; turning it
-on is a row of its own with the owner's yes. The existing USD caps (our cost) stay as they are: they protect us, while
-these limits are the customer's plan.
+Built in T458 (ADR-038 note, 2026-12-16). `billing/entitlements.py` reads the subscription, its items and the open
+period's usage (the preview's own read) and decides, purely: limited means no subscription, `suspended`, a feature no
+active item has, or an allowance used with no overage price (the rating engine's `limits_exceeded`); `past_due`, a
+trial and overage are not limited. It is called in one place, `channels/turn.py`, after a customer's WhatsApp reply is
+delivered: once for the turn and once per booking it made, not for the setup turn or the simulation start. In `off`
+(the default) nothing is called. In `shadow` (`BILLING_ENFORCEMENT=shadow`) the answer is recorded as an audit event,
+`billing_entitlement.would_limit`, and nothing changes for the salon; `make billing-shadow` prints the records with new
+contacts per local day. `enforce` is not built and the setting refuses it; turning it on is a row of its own with the
+owner's yes. The existing USD caps (our cost) stay as they are: they protect us, while these limits are the customer's
+plan.
 
 Dunning is a data list of retry days (for example 1, 3, 7, 14) and a final status. In the foundation it moves a
 subscription to `past_due` and `suspended` and records the shadow outcome. It never blocks.

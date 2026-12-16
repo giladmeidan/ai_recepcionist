@@ -92,6 +92,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "simulation_daily_cap_usd",
         "billing_tick_seconds",
         "payments_demo",
+        "billing_enforcement",
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",
         "llm_platform_per_business_ceiling_usd",
@@ -641,6 +642,31 @@ def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
     for bad in (0, 0.5, 86401):
         with pytest.raises(ValidationError, match="billing_tick_seconds"):
             make_settings(billing_tick_seconds=bad)
+
+
+def test_settings_billing_enforcement_is_off_unless_shadow_and_never_enforce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T458: `off` (unset) or `shadow`; anything else, `enforce` included, is refused at
+    load and the message names the variable."""
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("BILLING_ENFORCEMENT", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("").billing_enforcement == "off"
+    assert load("BILLING_ENFORCEMENT=off\n").billing_enforcement == "off"
+    assert load("BILLING_ENFORCEMENT=shadow\n").billing_enforcement == "shadow"
+    for bad in ("enforce", "on", "SHADOW", "Shadow", ""):
+        with pytest.raises(ValidationError, match="billing_enforcement"):
+            load(f"BILLING_ENFORCEMENT={bad}\n")
 
 
 def test_settings_payments_demo_needs_an_explicit_local_app_env(

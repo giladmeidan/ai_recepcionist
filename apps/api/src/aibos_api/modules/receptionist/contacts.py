@@ -20,13 +20,20 @@ first, so two webhooks for a new customer make one contact, not two."""
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.receptionist.models import Contact
 
-__all__ = ["ContactRecord", "contact_for_core", "normalize_phone", "resolve_contact"]
+__all__ = [
+    "ContactRecord",
+    "contact_for_core",
+    "new_contacts_by_day",
+    "normalize_phone",
+    "resolve_contact",
+]
 
 _E164 = re.compile(r"^\+[1-9][0-9]{6,14}$")
 _DIGITS = re.compile(r"^[0-9]{7,15}$")
@@ -127,3 +134,25 @@ async def resolve_contact(
 def contact_for_core(record: ContactRecord) -> Contact:
     """What the core is told: the phone, only when the channel verified it."""
     return Contact(phone=record.phone if record.phone_verified else None)
+
+
+async def new_contacts_by_day(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    time_zone: str,
+) -> dict[date, int]:
+    """How many contacts were made in `[start, end)` (aware instants) on each local day
+    of `time_zone` (an IANA name), days with none absent (T458: the new-contacts signal
+    of `make billing-shadow`; only the WhatsApp door makes a contact). COUNTS ONLY: no
+    id, phone or name leaves. Any session that may read the table (a member's)."""
+    rows = await session.execute(
+        text(
+            "select (created_at at time zone :zone)::date, count(*) "
+            "from public.contacts where business_id = :b "
+            "and created_at >= :start and created_at < :end group by 1"
+        ),
+        {"b": business_id, "zone": time_zone, "start": start, "end": end},
+    )
+    return {day: int(count) for day, count in rows.all()}

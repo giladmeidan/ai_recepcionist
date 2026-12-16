@@ -62,7 +62,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 
 from sqlalchemy import text
@@ -84,6 +84,7 @@ __all__ = [
     "record_chat_usage",
     "record_chat_usage_kept",
     "record_usage",
+    "usage_by_day",
     "usage_totals",
 ]
 
@@ -259,3 +260,31 @@ async def usage_totals(
         )
     ).all()
     return {metric: int(total) for metric, total in rows}
+
+
+async def usage_by_day(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    time_zone: str,
+) -> dict[tuple[date, str], int]:
+    """The units recorded in `[start, end)` (aware instants), per local day of
+    `time_zone` (an IANA name) and metric, as `usage_totals` counts a period (T458: the
+    model turns and bookings per day of `make billing-shadow`). A day and metric with
+    no row is absent. Read in the caller's session: a member's, under Row-Level
+    Security."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise UsageRefused("a window's ends are aware instants")
+    rows = (
+        await session.execute(
+            text(
+                "select (recorded_at at time zone :zone)::date, metric, "
+                "sum(quantity)::bigint from public.usage_events "
+                "where business_id = :b and recorded_at >= :start "
+                "and recorded_at < :end group by 1, 2"
+            ),
+            {"b": business_id, "zone": time_zone, "start": start, "end": end},
+        )
+    ).all()
+    return {(day, metric): int(total) for day, metric, total in rows}

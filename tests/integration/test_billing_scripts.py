@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -493,3 +493,141 @@ async def test_billing_collect_release_writes_the_control_row_for_a_held_stateme
     code, out = await asyncio.to_thread(collect_cli, ["--release"])
     assert "no statement waiting to be released" in out or "not held" in out
     assert charges(throwaway) == ["1:failed:released"]
+
+
+# --- T458: `make billing-shadow` ----------------------------------------------------
+
+
+shadow_script: Any = load("billing_shadow")
+
+
+async def test_billing_shadow_counts_local_days_of_the_salons_zone_and_no_phone(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """23:59 local is that day and 00:00 local is the next, on the day the clocks go
+    forward (Israel, 26 March 2027, 02:00 to 03:00: +02 before, +03 after). The clock
+    is the test's: the third day is the 28th, so the window is the 26th to the 28th."""
+    business = await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    # (instant, what it is): the first is before the window, the rest inside it
+    edges = (
+        "2027-03-25 23:59:59+02",  # the 25th: outside the three days
+        "2027-03-26 00:00:00+02",  # the 26th, its first instant
+        "2027-03-26 23:59:00+03",  # the 26th, its last minute
+        "2027-03-27 00:00:00+03",  # the 27th, its first instant
+    )
+    for n, instant in enumerate(edges):
+        throwaway.sql(
+            "insert into public.contacts (business_id, phone, phone_verified, "
+            f"created_at) values ('{business}', '+97250123456{n}', true, "
+            f"'{instant}')"
+        )
+    for n, (metric, instant) in enumerate(
+        (
+            ("receptionist.turn", "2027-03-26 23:59:00+03"),
+            ("receptionist.turn", "2027-03-27 00:00:00+03"),
+            ("booking.confirmed", "2027-03-27 00:00:00+03"),
+        )
+    ):
+        throwaway.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            f"source_kind, source_id, recorded_at) values ('{business}', '{metric}', "
+            f"1, 't', 's{n}', '{instant}')"
+        )
+    for event, reason, instant in (
+        ("turn", "no_subscription", "2027-03-26 23:59:00+03"),
+        ("booking", "feature_not_included", "2027-03-27 00:00:00+03"),
+        ("booking", "feature_not_included", "2027-03-27 10:00:00+03"),
+    ):
+        payload = json.dumps({"event": event, "reason": reason})
+        throwaway.sql(
+            "insert into public.audit_events (business_id, action, target_type, "
+            "target_id, payload, created_at) values "
+            f"('{business}', 'billing_entitlement.would_limit', 'business', "
+            f"'{business}', '{payload}', '{instant}')"
+        )
+    code, out = await run_script(
+        shadow_script,
+        ["--days", "3"],
+        throwaway,
+        auth_users,
+        monkeypatch,
+        capsys,
+        clock=lambda: datetime(2027, 3, 28, 9, 0, tzinfo=UTC),
+    )
+    assert code == 0, out
+    lines = {
+        line.split()[0]: line.split() for line in out.splitlines() if line[:3] == "202"
+    }
+    assert list(lines) == ["2027-03-26", "2027-03-27", "2027-03-28"]
+    assert lines["2027-03-26"][1:5] == ["2", "1", "0", "turn"]
+    assert lines["2027-03-26"][5:7] == ["no_subscription", "x1"]
+    assert lines["2027-03-27"][1:4] == ["1", "1", "1"]
+    assert lines["2027-03-27"][4:7] == ["booking", "feature_not_included", "x2"]
+    assert lines["2027-03-28"][1:5] == ["0", "0", "0", "-"]
+    assert "In these days: 3 new contacts, 2 turns, 1 bookings." in out
+    # counts only: not a phone, not a contact id
+    assert "+97250" not in out and "97250123456" not in out
+    # nothing was written by reading
+    assert throwaway.sql(
+        "select count(*) from public.audit_events "
+        "where action = 'billing_entitlement.would_limit'"
+    ) == ["3"]
+
+
+async def test_billing_shadow_today_is_the_salons_date_and_the_end_is_exclusive(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """22:30 UTC on the 28th is 01:30 on the 29th in Jerusalem: the last of the two
+    days is the 29th (the UTC date would end the window a day early), and an instant
+    at the next local midnight is not in it."""
+    business = await make_salon(throwaway, auth_users, monkeypatch, capsys)
+    for n, instant in enumerate(
+        (
+            "2027-03-27 23:59:59+03",  # the 27th: before the window
+            "2027-03-28 00:00:00+03",  # the 28th, its first instant
+            "2027-03-29 23:59:59+03",  # the 29th, its last second
+            "2027-03-30 00:00:00+03",  # the next midnight: not in it
+        )
+    ):
+        throwaway.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            f"source_kind, source_id, recorded_at) values ('{business}', "
+            f"'receptionist.turn', 1, 't', 's{n}', '{instant}'); "
+            "insert into public.contacts (business_id, phone, phone_verified, "
+            f"created_at) values ('{business}', '+97250123457{n}', true, '{instant}')"
+        )
+    code, out = await run_script(
+        shadow_script,
+        ["--days", "2"],
+        throwaway,
+        auth_users,
+        monkeypatch,
+        capsys,
+        clock=lambda: datetime(2027, 3, 28, 22, 30, tzinfo=UTC),
+    )
+    assert code == 0, out
+    lines = {
+        line.split()[0]: line.split() for line in out.splitlines() if line[:3] == "202"
+    }
+    assert list(lines) == ["2027-03-28", "2027-03-29"]
+    assert lines["2027-03-28"][1:3] == ["1", "1"]  # contacts, turns
+    assert lines["2027-03-29"][1:3] == ["1", "1"]
+    assert "In these days: 2 new contacts, 2 turns, 0 bookings." in out
+
+
+async def test_billing_shadow_with_no_demo_salon_says_what_to_run(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, out = await run_script(
+        shadow_script, [], throwaway, auth_users, monkeypatch, capsys
+    )
+    assert code == 1 and "make demo-salon" in out

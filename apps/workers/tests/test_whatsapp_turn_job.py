@@ -130,6 +130,22 @@ async def test_the_turn_gets_the_cap_the_gap_and_the_port_the_process_was_given(
     assert deps.messaging is port and deps.llm is model
 
 
+async def test_the_turn_is_handed_the_billing_enforcement_the_process_was_given(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    """T458: `off` unless the settings say `shadow`; the worker is the only reader."""
+    for given, expected in ((None, "off"), ("off", "off"), ("shadow", "shadow")):
+        turns.clear()
+        whatsapp.configure(
+            settings() if given is None else settings(billing_enforcement=given),
+            messaging=FakeMessaging(),
+        )
+        whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+        await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+        ((deps, _, _),) = turns
+        assert deps.billing_enforcement == expected
+
+
 async def test_the_turn_is_handed_the_process_gate_to_ask_at_the_claim(
     turns: list[tuple[Any, uuid.UUID, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
