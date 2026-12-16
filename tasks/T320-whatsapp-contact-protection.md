@@ -95,7 +95,13 @@ Check 1 and blocking (T321); the handoff with the line (T309, O2); Meta's `prici
 - Cost (Haiku only, no recording): the two new cases with `--case` first (about 0.08 USD), then the WhatsApp set at `EVAL_BUDGET_USD=0.50` (about 0.15 USD); the owner's `/flood` about 0.05 USD (capped by the 0.25 share), `/fast` about 0.01 USD.
 
 ### Owner approval
-Needed: tagged `security`, and Q1–Q5 depart from or add to the approved plan. · Given on: —
+Needed: tagged `security`, and Q1–Q5 depart from or add to the approved plan. · Given on: 2026-12-16, with Q1–Q5 as
+recommended, and one rule (owner): **every limit is a setting, none a constant in code, because each can change.** That
+covers the six settings above and also: the 24 h roll (`WHATSAPP_CONTACT_DAY_SECONDS`, 86400), the repeated-text window
+(`WHATSAPP_DUPLICATE_WINDOW_SECONDS`, 600) and its minimum length (`WHATSAPP_DUPLICATE_MIN_CHARS`, 20). Each is bounded
+in `core/settings.py`, commented in `.env.example`, passed to `protect` as an argument (a `ProtectionLimits` value built
+from settings, never a default inside `protect.py`), and tested with a non-default value. A changed value takes effect on
+the worker's next start; changing them per business or without a restart is not in T320 (it needs a table).
 
 ---
 
