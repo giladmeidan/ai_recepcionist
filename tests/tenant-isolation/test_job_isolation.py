@@ -107,6 +107,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     # moves the status as the job principal; nothing on the owner's billing details.
     "public.billing_subscriptions": {"SELECT", "INSERT", "UPDATE"},
     "public.billing_subscription_items": {"SELECT", "INSERT", "UPDATE"},
+    # T453 (the same go; ADR-038): the usage ledger. The job appends a row for its own
+    # business, five named columns; it reads none (the writer counts rows) and changes
+    # none.
+    "public.usage_events": {"INSERT"},
 }
 # What T315's migration added, by table: a database without it (`real`, until the merge
 # window) holds JOB_HOLDS minus these.
@@ -153,6 +157,8 @@ GRANTED_CASES: dict[str, set[str]] = {
     # T452: `test_the_job_roles_billing_writes_stay_inside_its_business`.
     "public.billing_subscriptions": {"INSERT", "UPDATE"},
     "public.billing_subscription_items": {"INSERT", "UPDATE"},
+    # T453: `test_the_job_roles_usage_writes_stay_inside_its_business`.
+    "public.usage_events": {"INSERT"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -1663,3 +1669,79 @@ def test_the_job_role_cannot_reopen_or_change_a_canceled_subscription(
     assert (
         target.sql("select md5(t::text) from public.billing_subscriptions t") == before
     )
+
+
+# --- T453: the job role and the usage ledger (the brief of 2026-12-16) ----------------
+
+USAGE_TABLE = "public.usage_events"
+USAGE_ROW = (
+    "insert into public.usage_events (business_id, metric, quantity, source_kind, "
+    "source_id) values (%(business)s, 'receptionist.turn', 1, 'conversation_turn', "
+    "%(source)s)"
+)
+
+
+def test_the_job_roles_usage_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A appends A's usage rows through five named columns and nothing
+    more: B's row is refused by `with check`, `recorded_at` is the database's clock, a
+    repeated source is the key's, the job reads none and updates or deletes none."""
+    if target.sql(f"select to_regclass('{USAGE_TABLE}') is not null") != ["t"]:
+        pytest.skip(f"T453's table is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            f"source_kind, source_id) values ('{business}', 'booking.confirmed', 1, "
+            "'booking', 'seed')"
+        )
+    before = target.sql(f"select md5(t::text) from {USAGE_TABLE} t order by 1")
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        assert job(USAGE_ROW, business=a, source="x:1") == ([], None)
+        # A's own business only: B's row is refused by `with check`.
+        assert job(USAGE_ROW, business=b, source="x:1") == ([], "42501")
+        # The ledger is read by members (and, later, a close job's own grant): not here.
+        assert job(f"select business_id from {USAGE_TABLE}")[1] == "42501"
+        # Nothing changes and nothing is removed, whatever the column.
+        for sql in (
+            f"update {USAGE_TABLE} set quantity = 5",
+            f"update {USAGE_TABLE} set recorded_at = now()",
+            f"delete from {USAGE_TABLE}",
+            f"truncate {USAGE_TABLE}",
+        ):
+            assert job(sql)[1] == "42501", sql
+        # The columns are named: the clock is the database's, not the job's.
+        assert job(
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id, recorded_at) values (%(business)s, "
+            "'receptionist.turn', 1, 'conversation_turn', 'x:2', "
+            "'2020-01-01 00:00+00')",
+            business=a,
+        ) == ([], "42501")
+        # The key is the source: A's seeded row again is `23505`, or nothing with
+        # `on conflict do nothing` (which needs no SELECT).
+        again = (
+            "insert into public.usage_events (business_id, metric, quantity, "
+            "source_kind, source_id) values (%(business)s, 'booking.confirmed', 1, "
+            "'booking', 'seed')"
+        )
+        assert job(again, business=a) == ([], "23505")
+        assert job(again + " on conflict do nothing", business=a) == ([], None)
+        # A bad shape is the table's check, whoever writes.
+        for metric, quantity in (("Not A Code", 1), ("receptionist.turn", 0)):
+            assert job(
+                "insert into public.usage_events (business_id, metric, quantity, "
+                "source_kind, source_id) values (%(business)s, %(metric)s, "
+                "%(quantity)s, 'conversation_turn', 'x:3')",
+                business=a,
+                metric=metric,
+                quantity=quantity,
+            ) == ([], "23514"), (metric, quantity)
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert target.sql(f"select md5(t::text) from {USAGE_TABLE} t order by 1") == before

@@ -283,11 +283,10 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-tools"
-name = "tools may import only identity, audit, snapshots, integrations (overview §3)"
+name = "tools may import only identity, audit, snapshots, integrations, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.tools"]
 forbidden_modules = [
-  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
@@ -302,11 +301,10 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-receptionist"
-name = "receptionist may import only identity, audit, llm, snapshots, tools (overview §3)"
+name = "receptionist may import only identity, audit, llm, snapshots, tools, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.receptionist"]
 forbidden_modules = [
-  "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
@@ -356,11 +354,10 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-channels"
-name = "channels may import only identity, audit, integrations, receptionist (overview §3)"
+name = "channels may import only identity, audit, integrations, receptionist, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.channels"]
 forbidden_modules = [
-  "aibos_api.modules.billing",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
@@ -465,6 +462,30 @@ ignore_imports = [
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Use proposals.reads; the rest of proposals is the owner's path (ADR-024, T307)."
+
+# T453 (ADR-038): of `billing`, `channels`, `receptionist` and `tools` reach `usage.py` (record
+# a usage event, in the transaction of the event) and nothing else: the subscription, the
+# rating and the payment port are the engine's own. An ALLOWLIST: a file added to `billing`
+# later is closed to them until a contract says otherwise (`entitlements.py` will be the
+# second, B6). The table's cells for the three say `billing (usage)`, so the `module-*`
+# contracts do not forbid `billing` and this one does, but for the one file.
+[[tool.importlinter.contracts]]
+id = "billing-usage"
+name = "channels, receptionist and tools reach billing only through usage.py"
+type = "forbidden"
+source_modules = [
+  "aibos_api.modules.channels",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.tools",
+]
+forbidden_modules = ["aibos_api.modules.billing"]
+ignore_imports = [
+  "aibos_api.modules.channels.** -> aibos_api.modules.billing.usage",
+  "aibos_api.modules.receptionist.** -> aibos_api.modules.billing.usage",
+  "aibos_api.modules.tools.** -> aibos_api.modules.billing.usage",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Use billing.usage.record_usage or record_chat_usage; the rest of billing is the engine's own (ADR-038, T453)."
 
 # A module's `router.py` is wired in one place: `aibos_api.app`. No module or job imports
 # another's routes, so a route cannot be reached as a function from code that is not a request.

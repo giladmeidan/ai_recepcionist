@@ -75,6 +75,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.billing.usage import (
+    BOOKING_CONFIRMED,
+    SOURCE_BOOKING,
+    record_chat_usage,
+)
 from aibos_api.modules.integrations.availability import (
     MAX_RANGE_DAYS,
     Interval,
@@ -667,6 +672,18 @@ async def _write_booking(
             # T306 review R2: an audit reader needs no join to tell a simulated booking.
             "simulated": simulated,
         },
+    )
+    # The usage ledger (T453): one confirmed booking, in this transaction, once per
+    # key (a retry never gets here: `made` is None). A playground or simulated chat's
+    # booking is the owner's tool, not a customer's use, and records nothing.
+    await record_chat_usage(
+        session,
+        context.business_id,
+        context.conversation_id,
+        BOOKING_CONFIRMED,
+        1,
+        SOURCE_BOOKING,
+        plan.key,
     )
     return _booked_row(
         booking_id,

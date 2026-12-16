@@ -209,6 +209,8 @@ APPEND_ONLY = frozenset(
         "public.onboarding_messages",
         # T206: the text of one page of an uploaded document.
         "public.documents",
+        # T453: the usage ledger; a correction is a later row, never an edit.
+        "public.usage_events",
     }
 )
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,
@@ -388,6 +390,8 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.billing_subscription_items": frozenset(
         {"billing_subscription_items_select"}
     ),
+    # T453: the usage ledger has a member's select and nothing else (no user writes it).
+    "public.usage_events": frozenset({"usage_events_select"}),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
 CHANGING_POLICY_COMMANDS = ("w", "d", "*")
@@ -653,6 +657,12 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "UPDATE": ("active_to", "updated_at"),
     },
+    # T453: the usage ledger. The job inserts five named columns (`recorded_at` is the
+    # database's clock); no SELECT (the writer counts rows, never reads one), no UPDATE,
+    # no DELETE. The same go as T452's (2026-12-16, ADR-038 note).
+    "public.usage_events": {
+        "INSERT": ("business_id", "metric", "quantity", "source_kind", "source_id"),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -674,6 +684,8 @@ T452_COLUMN_KEYS = frozenset(
         ("public.billing_subscriptions", "UPDATE"),
         ("public.billing_subscription_items", "INSERT"),
         ("public.billing_subscription_items", "UPDATE"),
+        # T453's ledger arrives in the same window.
+        ("public.usage_events", "INSERT"),
     }
 )
 # What T207's migration added to the list above: required only on a database that has

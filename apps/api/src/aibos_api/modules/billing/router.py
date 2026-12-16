@@ -9,6 +9,12 @@
 
 A price is shown from the checked-in catalog by its id (ADR-038 decision 6); an id the
 catalog no longer holds is shown without its price, never an error.
+
+The subscription also carries this period's usage (T453): per catalog metric, the units
+the ledger holds for `[period.start, period.end)` and the units the subscription's items
+include over that period (`rating.included_units`, the engine's own arithmetic, prorated
+by days). Units only, no money: statements are later. When the items cannot be rated (a
+price the catalog lost), `included` is null and the used numbers still show.
 """
 
 import re
@@ -34,7 +40,10 @@ from aibos_api.modules.billing.accounts import (
     save_account,
 )
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
-from aibos_api.modules.billing.subscriptions import current_period, read_live
+from aibos_api.modules.billing.periods import Period
+from aibos_api.modules.billing.rating import PinnedItem, RatingError, included_units
+from aibos_api.modules.billing.subscriptions import Item, current_period, read_live
+from aibos_api.modules.billing.usage import usage_totals
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserSessionDep
 
@@ -77,6 +86,16 @@ class PeriodView(_Model):
     end: datetime
 
 
+class UsageLine(_Model):
+    """One catalog metric in the current period: units used (the ledger) and units
+    included (the items' allowances, prorated), null when the items cannot be rated."""
+
+    metric: str
+    unit: str
+    used: int
+    included: int | None
+
+
 class SubscriptionView(_Model):
     id: uuid.UUID
     status: Literal["trialing", "active", "past_due", "suspended", "canceled"]
@@ -86,6 +105,7 @@ class SubscriptionView(_Model):
     trial_ends_at: datetime | None
     period: PeriodView
     items: list[ItemView]
+    usage: list[UsageLine]
 
 
 class BillingView(_Model):
@@ -206,6 +226,7 @@ async def get_billing(business_id: uuid.UUID, session: UserSessionDep) -> Billin
                 start=period.start,
                 end=period.end,
             ),
+            usage=await _usage(session, business_id, catalog, period, items),
             items=[
                 ItemView(
                     id=i.id,
@@ -223,6 +244,38 @@ async def get_billing(business_id: uuid.UUID, session: UserSessionDep) -> Billin
         can_edit_account=membership.role in ACCOUNT_ROLES,
         placeholder_prices=catalog.placeholder,
     )
+
+
+async def _usage(
+    session: UserSessionDep,
+    business_id: uuid.UUID,
+    catalog: Catalog,
+    period: Period,
+    items: list[Item],
+) -> list[UsageLine]:
+    """This period's usage against its allowance, a line for every catalog metric."""
+    used = await usage_totals(session, business_id, period.start, period.end)
+    included: dict[str, int] | None
+    try:
+        included = included_units(
+            catalog,
+            period,
+            [
+                PinnedItem(i.price_id, i.quantity, i.active_from, i.active_to)
+                for i in items
+            ],
+        )
+    except RatingError:
+        included = None
+    return [
+        UsageLine(
+            metric=metric.code,
+            unit=metric.unit,
+            used=used.get(metric.code, 0),
+            included=None if included is None else included.get(metric.code, 0),
+        )
+        for metric in catalog.metrics
+    ]
 
 
 async def _now(session: UserSessionDep) -> datetime:
