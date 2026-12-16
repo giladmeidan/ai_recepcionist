@@ -1,5 +1,5 @@
 """The platform's spend cap: no store in memory, one number from the database (T323,
-ADR-038, gate G1).
+ADR-039, gate G1).
 
 Spend is not remembered by the process. Before each call `PlatformSpendGate` reads what
 every business spent on model calls in the rolling window (`LLM_SPEND_WINDOW_SECONDS`),
@@ -9,7 +9,7 @@ would pass `LLM_PLATFORM_DAILY_CAP_USD`. So a restart forgets nothing, the API a
 worker see each other's spend, and one business at its own caps cannot stop another: the
 platform cap is the circuit breaker above all of them.
 
-What it can and cannot bound (ADR-038). Two processes, the API and the worker, each hold
+What it can and cannot bound (ADR-039). Two processes, the API and the worker, each hold
 their own reservations in flight, which the other cannot see, so the total can pass the
 cap by at most what the other process had in flight when the cap was reached. A call the
 SDK retried inside one call (a dropped connection) and a row whose write failed are
@@ -62,7 +62,7 @@ class PlatformSpendReader(Protocol):
 
 class DatabasePlatformSpend:
     """The reader on the API's own login: a short session, no role switch, the one
-    definer function (`20261216120000_platform_llm_spend.sql`). It owns the engine it is
+    definer function (`20261216120002_platform_llm_spend.sql`). It owns the engine it is
     given and opens a connection only when it reads."""
 
     def __init__(self, engine: AsyncEngine) -> None:

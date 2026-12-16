@@ -296,7 +296,7 @@ async def suggest_from(
     `suggest` adds. A file's suggestions say their page number; a website's (`places`:
     page number to the page's address) say the address.
 
-    THE BUSINESS'S CAP (T323, ADR-038): documents and websites are one path (one
+    THE BUSINESS'S CAP (T323, ADR-039): documents and websites are one path (one
     purpose, `document_extract`). Before the first call the business's spend of that
     purpose in the cap's window is read in the attempt's own session (the job role sees
     its business only); at the cap `BudgetExceeded` ends the source `model_budget`, for

@@ -1,6 +1,6 @@
 """The model a request may use, and where the process gets it (T105 decision 11).
 
-ONE CLIENT PER PROCESS, BOUNDED BY THE PLATFORM CAP (T323, ADR-038): no budget in
+ONE CLIENT PER PROCESS, BOUNDED BY THE PLATFORM CAP (T323, ADR-039): no budget in
 memory; before each call the port reads the platform's spend from `llm_calls`. Only
 `create_app()` called with no arguments, the real process (`uvicorn --factory`), builds
 the Claude port, from the root `.env`.

@@ -1058,7 +1058,7 @@ async def prepare(
     a 502 `model_failed` (the detail's type is the code) when the call fails; nothing
     is written then, and the call's row is in `llm_calls`.
 
-    THE BUSINESS'S CAP (T323, ADR-038): when a model is needed and the business's
+    THE BUSINESS'S CAP (T323, ADR-039): when a model is needed and the business's
     `preferences_suggest` spend in the cap's window has reached it, the answer is the
     same 502 with type `budget_exhausted` and nothing is asked. A press that asks no
     model (no interview, all set) is free and never refused. `cap` None is no cap.

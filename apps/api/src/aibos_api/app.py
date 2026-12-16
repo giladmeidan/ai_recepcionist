@@ -26,6 +26,7 @@ from aibos_api.core.openapi import (
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
+from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
@@ -195,5 +196,6 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(channels_router)
     app.include_router(integrations_router)
+    app.include_router(billing_router)
     install_event_streams(app)
     return app

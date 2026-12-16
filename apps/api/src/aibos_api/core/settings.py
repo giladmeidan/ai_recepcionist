@@ -71,7 +71,7 @@ _PLATFORM_CAP_REQUIRED = (
     "allowed. Set it in .env (US dollars, 0 to 1000); only an explicit "
     "APP_ENV=local has a default."
 )
-# The platform cap's default, for a local stack that says so (T323, ADR-038): above
+# The platform cap's default, for a local stack that says so (T323, ADR-039): above
 # what one business can spend at all of its own caps.
 LOCAL_PLATFORM_CAP_USD = Decimal("5.00")
 # The two committed test values (`.env.example`, `make start`, the simulator window):
@@ -156,7 +156,7 @@ class Settings(BaseSettings):
     # `simulation_cap_reached`) and a scenario that starts over it ends failed
     # `daily_cap`, with no model call. Read by the API and the worker.
     simulation_daily_cap_usd: float = Field(default=1.0, ge=0, le=100)
-    # T323 (ADR-038, owner 2026-12-16): the most the WHOLE platform may spend on model
+    # T323 (ADR-039, owner 2026-12-16): the most the WHOLE platform may spend on model
     # calls in the spend window, summed from every business's `llm_calls`; at the cap no
     # paid path runs (a circuit breaker, so one business cannot cost the platform more
     # than this). 0 refuses every call. No default except under an explicit
@@ -170,7 +170,7 @@ class Settings(BaseSettings):
     # checked at the start of each turn; at the cap the turn fails `budget_exhausted`
     # with no model call). 0 refuses every turn. Separate from the WhatsApp cap.
     setup_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
-    # T323 (ADR-038, owner 2026-12-16, Q3): what one business may spend in the spend
+    # T323 (ADR-039, owner 2026-12-16, Q3): what one business may spend in the spend
     # window on each of the three paths that had no cap, each summed from `llm_calls`
     # of that path only and checked at the path's start (a reading or a turn already
     # in flight can pass it): the playground's turns, the reading of documents and

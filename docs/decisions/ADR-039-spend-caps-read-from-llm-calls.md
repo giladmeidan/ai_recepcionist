@@ -1,4 +1,4 @@
-# ADR-038: Spend caps are read from `llm_calls`, per business and once for the platform
+# ADR-039: Spend caps are read from `llm_calls`, per business and once for the platform
 
 ## Status
 

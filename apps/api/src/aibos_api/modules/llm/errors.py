@@ -67,7 +67,7 @@ class BudgetExceeded(LLMError):
 
 class PlatformCapReached(BudgetExceeded):
     """The platform's spend in the window, this process's calls in flight and this call
-    would pass `LLM_PLATFORM_DAILY_CAP_USD`; no request was sent (T323, ADR-038). A
+    would pass `LLM_PLATFORM_DAILY_CAP_USD`; no request was sent (T323, ADR-039). A
     `BudgetExceeded`, so every path that ends a refused call `budget_exhausted` ends
     this one the same way."""
 

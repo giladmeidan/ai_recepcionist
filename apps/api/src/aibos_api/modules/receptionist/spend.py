@@ -1,4 +1,4 @@
-"""What a business's playground chats have cost (T323, ADR-038).
+"""What a business's playground chats have cost (T323, ADR-039).
 
 The playground's cap counts the `receptionist_turn` calls of THIS business's
 `playground` chats only: a simulation's scenarios (their own cap, `simulation_results`)

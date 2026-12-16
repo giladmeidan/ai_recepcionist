@@ -3,7 +3,7 @@ into suggestions. This file only binds it: everything that decides is
 `aibos_api.modules.sources.extract`, which the fake queue and a throwaway database test
 without a process.
 
-ONE CLIENT PER PROCESS, bounded by the platform cap like the API's (T323, ADR-038): no
+ONE CLIENT PER PROCESS, bounded by the platform cap like the API's (T323, ADR-039): no
 budget in memory, the platform's spend is read from `llm_calls` before each call. The
 Claude port is built at the first job, from the root `.env`; a process with no key has
 none, and the job then fails its source with `model_unavailable`, once, with nothing

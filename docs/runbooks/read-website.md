@@ -82,7 +82,7 @@ hosted deployment leave it unset.
 ## Money
 
 As for documents: one Claude port per worker process, bounded by the platform cap and the business's `SOURCES_DAILY_CAP_USD`,
-both read from `llm_calls` (T323, ADR-038); the cap is shared with documents. The website evals are
+both read from `llm_calls` (T323, ADR-039); the cap is shared with documents. The website evals are
 `make eval EVAL_ARGS="--set websites"` (Haiku, `EVAL_BUDGET_USD` at most 1.00, no network: invented sites and a
 fake fetcher).
 

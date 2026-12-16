@@ -1,4 +1,4 @@
-"""The platform's spend cap over a real database (T323 step 4, ADR-038, gate G1).
+"""The platform's spend cap over a real database (T323 step 4, ADR-039, gate G1).
 
 The unit half is `apps/api/tests/llm/test_llm_platform_cap.py` (a fake reader); the
 definer function is `tests/tenant-isolation/test_platform_spend.py`'s. Here the REAL

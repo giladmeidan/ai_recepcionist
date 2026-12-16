@@ -54,6 +54,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       m.Sidebar.simulation,
       `href="${prefix}/businesses/${ID}/publish"`,
       m.Sidebar.publish,
+      `href="${prefix}/businesses/${ID}/billing"`,
+      m.Sidebar.billing,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
       `href="${prefix}/account"`,
@@ -150,8 +152,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     ];
     expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
     // The daily group has the overview; the setup group has the setup agent, the details, the receptionist's settings,
-    // the connections, the playground, the simulation and publishing.
-    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 7]);
+    // the connections, the playground, the simulation and publishing and billing.
+    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 8]);
     const last = groups.at(-1)!;
     expect(out.slice(last.index + last[0].length)).toMatch(
       new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),

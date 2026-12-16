@@ -1,4 +1,4 @@
-"""The platform cap in `LLMPort` (T323, ADR-038): spend is read, not remembered.
+"""The platform cap in `LLMPort` (T323, ADR-039): spend is read, not remembered.
 
 A fake reader stands for `private.platform_llm_spend`: a ledger the sinks write to, as
 `llm_calls` is written. The database function itself is proved in

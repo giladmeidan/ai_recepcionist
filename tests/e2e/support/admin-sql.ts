@@ -196,3 +196,22 @@ export function calendarNeedsReconnect(businessId: string): void {
     businessDatabase(),
   );
 }
+
+// A business's trial on the placeholder plan (T452), as `make demo` leaves one: the API's writer is the job role and
+// no route starts one, so a spec that needs the screen's subscription part writes the same two rows as the stack's
+// owner. Only for a business a test made.
+export function startTrial(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `with s as (
+       insert into public.billing_subscriptions
+         (business_id, status, cycle, anchor_date, catalog_version, trial_ends_at)
+       values ('${businessId}', 'trialing', 'monthly', current_date - 3, 1,
+               (current_date + 11)::timestamp at time zone 'UTC')
+       returning id)
+     insert into public.billing_subscription_items
+       (business_id, subscription_id, price_id, quantity, active_from)
+     select '${businessId}', id, 'plan.placeholder.monthly.ils.v1', 1, current_date - 3 from s`,
+    businessDatabase(),
+  );
+}

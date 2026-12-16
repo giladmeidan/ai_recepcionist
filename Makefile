@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog
 
 help: ## Show this list
 	@echo "Targets:"
@@ -298,6 +298,9 @@ demo: ## Make the demo salon (or leave yours alone), print the sign-in and the p
 # T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
 # demo user's own session and the Brain and snapshot services, refuse unless the stack is
 # local, and can be repeated.
+billing-catalog: ## Print the billing catalog and the next periods (B1; no stack). ARGS=--write-lock adds new price ids to the lock
+	$(UV_RUN) python scripts/billing_catalog.py $(ARGS)
+
 demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
 	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py salon
 

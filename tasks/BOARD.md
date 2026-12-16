@@ -119,6 +119,20 @@ T320, then T323, neither with a migration; each brief takes in the plan's sectio
 Added 2026-12-14 (owner, [customer context plan](../docs/plan/customer-context-plan.md)): T324 first, before T320 (both change the
 worker's turn) and T309 (one migration at a time); its brief takes in the plan's sections 3 to 7.
 
+## Billing track (owner's go 2026-12-16)
+
+Plan: [billing foundation](../docs/plan/billing-foundation-plan.md), from the [payment provider assessment](../docs/plan/payment-provider-assessment.md). Engine only: the fake provider, nothing paid. Built on `claude/beautiful-archimedes-r9cpcu`; each row on a local `task/` branch the orchestrator merges.
+
+| ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|---|
+| T451 (B1) | `make billing-catalog` prints the placeholder catalog and the next periods; money and the price lock (ADR-038) | fast | — | — | billing, domain-schemas | done (26b4c67) |
+| [T452](T452-billing-account-and-subscription.md) (B2) | "חיוב" shows the demo salon's trial and its period; billing details saved | full | schema security ui | T451 | migrations, billing, web, demo script | done (CI green 3d403e2) |
+| [T453](T453-billing-usage-ledger.md) (B3) | Usage this period on "חיוב" after `make whatsapp-sim` | full | schema | T452 | migrations, billing, channels, receptionist, tools | building |
+| [T454](T454-billing-rating-engine.md) (B4a) | The pure rating engine (statement lines from plan, usage and credits) | fast | — | T451 | billing/rating.py | done (merged; allowances prorated, owner 2026-12-16) |
+| T455 (B4b+B5) | The statement preview, adjustments, period close and the cross-tenant tick (ADR-039) | full | schema security | T453, T454 | migrations, billing, worker | todo |
+| [T456](T456-billing-payment-port.md) (B6a) | `PaymentPort` and a fake that plays approve, decline and "charged then timed out" | fast | — | T451 | billing/payment_port.py | done (merged) |
+| T457 (B6b) | Charges on the fake, payment methods, dunning and limits in shadow | full | security | T455, T456 | migrations, billing, worker | todo |
+
 ## Later phases
 
 Phases 4 and 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the

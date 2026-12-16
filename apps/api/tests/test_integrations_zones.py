@@ -7,8 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from aibos_api.modules.identity import businesses as zones
 from aibos_api.modules.identity.businesses import known_time_zones
-from aibos_api.modules.integrations import zones
 from aibos_api.modules.integrations.zones import UnknownZone, business_zone
 
 SUMMER = datetime(2027, 7, 1, 12, 0, tzinfo=UTC)

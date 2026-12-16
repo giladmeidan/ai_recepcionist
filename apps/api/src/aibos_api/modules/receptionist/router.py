@@ -295,7 +295,7 @@ async def _run(
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed.
 
-    THE BUSINESS'S CAP (T323, ADR-038): before anything is asked, the turn is refused
+    THE BUSINESS'S CAP (T323, ADR-039): before anything is asked, the turn is refused
     `budget_exhausted` when this business's playground turns have spent `cap` in its
     window; nothing is asked, the customer message stays."""
     closing: DoneEvent | FailedEvent

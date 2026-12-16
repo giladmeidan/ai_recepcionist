@@ -1,6 +1,6 @@
 # ruff: noqa: F811 - the fixtures of `test_channel_tables.py` are imported by name
 """The platform's model spend, as one number, for the cap that stops every paid path
-(T323 step 1, ADR-038).
+(T323 step 1, ADR-039).
 
 `private.platform_llm_spend(window_seconds)` sums `llm_calls.cost_usd` over every
 business, which no role may do under Row-Level Security: so it is a SECURITY DEFINER

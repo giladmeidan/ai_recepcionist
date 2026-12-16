@@ -232,7 +232,7 @@ def test_llm_calls_shape_row_security_and_policies(throwaway: Target) -> None:
             "CREATE INDEX llm_calls_business_id_created_at_idx "
             "ON public.llm_calls USING btree (business_id, created_at)"
         ),
-        # T323: the platform's sum reads by time alone (ADR-038).
+        # T323: the platform's sum reads by time alone (ADR-039).
         (
             "CREATE INDEX llm_calls_created_at_idx "
             "ON public.llm_calls USING btree (created_at)"

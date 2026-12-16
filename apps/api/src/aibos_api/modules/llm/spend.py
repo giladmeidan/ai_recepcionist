@@ -26,7 +26,7 @@ from sqlalchemy.types import Interval, Text
 
 @dataclass(frozen=True)
 class SpendCap:
-    """One business's cap on one path (T323, ADR-038): at most `limit_usd` in the
+    """One business's cap on one path (T323, ADR-039): at most `limit_usd` in the
     rolling `window_seconds`, both the settings' (`LLM_SPEND_WINDOW_SECONDS`), passed
     in by the caller that owns the path, never a default here. A path that takes
     `SpendCap | None` takes no cap for None: a script run (an eval, a recording)."""

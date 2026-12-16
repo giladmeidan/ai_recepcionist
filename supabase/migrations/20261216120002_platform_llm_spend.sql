@@ -1,4 +1,4 @@
--- T323 (ADR-038): the platform's model spend, as ONE number, for the cap that stops every
+-- T323 (ADR-039): the platform's model spend, as ONE number, for the cap that stops every
 -- paid path when the whole platform has spent too much (gate G1, plan section 6).
 --
 -- `llm_calls` is tenant data under Row-Level Security: no role may read across businesses,
@@ -49,4 +49,4 @@ grant usage on schema private to aibos_api;
 grant execute on function private.platform_llm_spend(pg_catalog.int4) to aibos_api;
 
 comment on function private.platform_llm_spend(pg_catalog.int4) is
-  'The platform''s model spend over a rolling window, one number (T323, ADR-038): the sum of every business''s llm_calls.cost_usd. Executable by aibos_api only; the cap is compared in code.';
+  'The platform''s model spend over a rolling window, one number (T323, ADR-039): the sum of every business''s llm_calls.cost_usd. Executable by aibos_api only; the cap is compared in code.';

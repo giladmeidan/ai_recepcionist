@@ -204,7 +204,7 @@ def test_the_three_new_per_business_caps_are_bounded_settings(
 def test_the_platform_cap_and_the_spend_window_are_bounded_settings(
     make_settings: Callable[..., Settings],
 ) -> None:
-    """T323 (ADR-038): the platform's cap is 0 to 1000 and the window one hour to a
+    """T323 (ADR-039): the platform's cap is 0 to 1000 and the window one hour to a
     week; a non-default value is honoured, a value past an edge does not load."""
     assert make_settings().llm_spend_window_seconds == 86400
     for good in (3600, 604800, 7200):
