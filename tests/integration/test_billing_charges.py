@@ -515,10 +515,10 @@ async def test_the_card_is_sealed_bound_to_its_business_and_never_shown(
     pay = await ready(billing)
     token = next(iter(pay.port._tokens))
     (row,) = throwaway.sql(
-        "select encode(ciphertext, 'escape') || nonce::text || key_id "
+        "select encode(ciphertext, 'hex') || encode(nonce, 'hex') || key_id "
         f"from public.billing_payment_methods where business_id = '{billing.business}'"
     )
-    assert token not in row
+    assert token not in row and token.encode().hex() not in row
     async with billing.scope(billing.business) as session:
         card = await read_active_card(session, billing.business)
         summary = await read_card_summary(session, billing.business)
