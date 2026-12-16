@@ -259,6 +259,32 @@ Verdict: **ready from the AI-behaviour side.** 0 blockers. 1 major (E1), which i
 
 ## Verification — written by `verifier`
 
+Commit `c77ddc95`, local stack up. Two pytest runs (files only, no `make verify`): **A** `env -u LLM_RECORD uv run pytest apps/api/tests/{test_channels_parts,test_channels_protect,test_channels_turn,test_settings}.py tests/integration/test_{whatsapp,receptionist,simulation}_cassettes.py` -> `167 passed, 3 skipped in 21.92s`; **B** `... pytest tests/integration/test_whatsapp_{protection,turn,sim,webhook}.py tests/tenant-isolation/test_webhook_isolation.py` -> `93 passed in 70.33s`.
+
+1. **Pass.** A: `test_channels_parts.py` and the three cassette files pass, no new recording (`git status` clean).
+2. **Pass.** B: `test_twenty_concurrent_jobs_never_run_more_turns_than_the_window_allows`.
+3. **Pass.** B: `test_whatsapp_webhook.py` and `test_whatsapp_turn.py` (a repeated body adds no turn, call or outbound row).
+4. **Pass (I).** B: `test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books`. The E half is the eval, not re-run (brief).
+5. **Pass.** B: `test_the_thirteenth_turn_in_ten_minutes_waits_and_all_three_are_answered`.
+6. **Pass.** B: `test_a_flood_is_slowed_told_once_and_silenced_and_others_are_answered` (4.4 s wall).
+7. **Pass.** B: `test_replies_of_three_parts_stop_the_contact_on_parts_before_replies`, `test_a_reply_over_the_ceiling_sends_one_apology_and_a_retry_sends_the_same`, and the two boundary tests.
+8. **Pass.** B: `test_the_replies_limit_tells_once_and_lifts_when_the_oldest_is_a_day_old`.
+9. **Pass.** B: `test_a_contact_at_her_share_of_the_cap_is_told_once_and_another_is_answered`.
+10. **Pass.** B: `test_twenty_voice_notes_in_a_burst_cost_no_model_call_and_one_line`, `test_voice_notes_after_a_stop_get_nothing_and_at_the_cap_the_cap_line`.
+11. **Pass (as changed by ruling E1).** B: `test_the_first_repeat_is_answered_the_third_time_is_not_for_a_while`, `test_a_yes_twice_and_a_tap_twice_are_answered_both_times`, plus the failed-send tests.
+12. **Pass (I).** B: `test_a_conversation_of_twenty_five_turns_a_minute_apart_is_never_limited`. E half not re-run.
+13. **Pass.** B: `test_every_stop_and_wait_has_its_code_and_nothing_private_is_written`.
+14. **Pass.** B: `test_no_mix_of_fixed_lines_takes_a_contact_past_the_limit_by_more_than_one`.
+15. **Pass.** B: `tests/tenant-isolation/test_webhook_isolation.py::test_a_contacts_counts_are_her_businesss_only_and_a_forged_id_reads_nothing` and `test_a_contact_of_another_business_with_the_same_id_is_answered`.
+16. **Pass.** A: `test_settings_contact_limits_have_their_default_and_are_bounded`, `..._read_from_the_environment`, `test_settings_refuse_a_parts_limit_below_one_reply`, `test_env_example_lists_every_contact_limit`; the English line: `test_an_english_customer_gets_the_english_contact_line` (B).
+17. **Partly verified.** `make contract-check` -> `contract-check: in sync`; web `tsc --noEmit` clean, `vitest run src/chat` -> `10 files, 178 tests passed`. `make verify` not run (CI on PR #155).
+18. **Not re-run**, accepted as variance by the orchestrator (Fix pass note).
+19. **UNVERIFIED. The real simulator was not run.** What stopped me: the main checkout (`/Users/giladmeidan/ai_recepcionist`, branch `docs/payment-provider-assessment`, code without `protect.py`) already has an API on port 8010 (pid 48052) and a job worker (pid 48051) running since 12:46, started in terminal ttys001 by someone else. Port 8010 is hard-coded in `scripts/start.sh` and `scripts/whatsapp_sim.py`, and a second worker on the same database would take half the jobs and answer them without the protection (and send to the same window port 8765), so any `/flood` result would not show T320. I did not stop processes I did not start. Needed: the owner (or whoever runs them) stops that `make start`; then the run is about 10 minutes (`make start` from this worktree, `make whatsapp-sim`, `/fast`, `/flood 2` with `WHATSAPP_CONTACT_TURNS_PER_WINDOW=3 WHATSAPP_CONTACT_WINDOW_SECONDS=60`). Runbook steps were therefore not exercised as written; no runbook step was seen failing. Substitute (not a pass): the scripted-model sim tests `test_flood_slows_a_new_customer_tells_her_once_and_answers_you_meanwhile` and `test_fast_books_with_every_reply_inside_the_limit_and_taps_her_first_time` pass (`tasks/evidence/T320/sim-tests-flood-fast-scripted-model.txt`). Real spend: 0.00 USD.
+
+**Beyond the brief:** the Fix-pass tests for a failed send between two answers and for the day-roll of the cap line (B) pass; the full sim-test log showed one `POST /v1/webhooks/whatsapp` -> 500 as the last request of the flood/fast run, just before the test ended and passed (teardown; not investigated).
+
+**Definition of done:** not met: criterion 19 (unverified), `make verify` (CI only), eval criterion 18 (accepted variance). Everything else that applies to this section is met.
+
 ---
 
 ## Outcome — written by the orchestrator
