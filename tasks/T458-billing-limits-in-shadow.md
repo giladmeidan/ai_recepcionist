@@ -114,6 +114,27 @@ Needed (`security`, and Q1 changes the board's tags) · Given on: 2026-12-16, al
 
 ## Build log — written by `builder`
 
+**Built** (branch `task/T458-billing-shadow`, local, not pushed). `BILLING_ENFORCEMENT` (`off` default, `shadow`; `enforce`, `on`, `SHADOW`, empty refuse at load).
+`billing/entitlements.py`: one read (`read_facts`), a pure `decide` on `rate().limits_exceeded`, `would_limit`, `allowance_left`, `record_would_limit`.
+`channels/turn.py` runs it after `deliver_turn` in its own `deps.side()` transaction (2 s `asyncio.timeout`, `statement_timeout` 1500 ms); a fault is one
+warning (error class, business id), no row, `CancelledError` propagates. Worker, `start.sh`, `make billing-shadow` (`scripts/billing_shadow.py`), docs and BEFORE_PILOT done.
+**Decisions.** The turn check skips a round whose reply was kept back by the window (`kept_back`), so a reply never sent is never judged. `used` is null for
+`no_subscription` and `suspended` (no window read); `period` is the period number. `allowance_left` raises `NoSubscription` with none. The trial threshold in `left`
+mirrors `rating._trial_lines`; a seeded-random test pins it to `rate`. Audit `count_by_day` and `usage_by_day` sit in their owning modules (D5).
+**Deviations from "Files likely touched"** (all small, needed): `audit/service.py` also gained `count_by_day`; `billing/usage.py` `usage_by_day`; tests
+`apps/api/tests/{test_audit,test_settings,test_import_boundaries}.py` (the action, the setting, the contract's planted cases); new `tests/tenant-isolation/test_shadow_isolation.py`;
+`apps/api/tests/test_billing_scripts.py`. No migration, grant or ACL change (`test_job_role` JOB_ACL and the self-check pins unchanged). The overview cell reads
+`billing (usage; entitlements)` because the parser splits cells on commas. BEFORE_PILOT entry added at the orchestrator's instruction (the file says only the orchestrator edits it).
+**Run** (native PG16 with every migration, fake GoTrue; no Supabase stack here): `ruff check .` and `ruff format --check .` pass; `mypy` on PY_PATHS 370 files, `tests/integration`
+97 files and `tests/tenant-isolation` 8 files: no issues; `make imports`: 26 kept, 0 broken; unit `apps/api/tests apps/workers/tests`: all pass except the proxy-blocked
+`llm/test_llm_guards`; `test_billing_shadow.py` 21 passed; `test_billing_scripts.py` incl. 2 shadow cases; billing, channel, WhatsApp and simulation integration files 417 passed;
+`tests/tenant-isolation -k "not real"` 937 passed (3 new). Mutations tried and caught: swallow-only-KeyError, begun guard removed, always-on, `kept_back` removed, repeat guard
+removed, UTC day instead of local day in the script.
+**Not run here, same on main d4925aa:** `make lint`/`typecheck`/`contract-check` stop at pnpm (no node_modules; no route or schema changed, so the contracts are untouched);
+`packages/api-contracts/tests` 3 failed, 27 errors (pnpm); `test_job_role` 1 failed, 5 `real` errors (the `postgres` member); tenant-isolation 2 failed (no Supabase CLI binary,
+`supabase_migrations`); Storage tests. `make e2e`, `make verify` and AC14 (the owner's walk-through on the stack) were not run: CI and the verifier.
+**Open questions.** None blocking. `enforce` stays its own row (BEFORE_PILOT).
+
 ---
 
 ## Review — one round
