@@ -180,3 +180,21 @@ async def test_a_serving_worker_ticks_and_a_draining_one_never_does(
     assert served >= 3 and engine.disposed
     drained, engine = await _ticks(monkeypatch, drain=True)
     assert drained == 0 and engine.disposed
+
+
+async def test_the_loop_stops_when_told_and_never_cuts_a_tick_in_flight() -> None:
+    """The process stops it with an event, so a lookup in flight finishes: cancelling
+    it made the driver log a warning after the worker's last line."""
+    started, finished = asyncio.Event(), asyncio.Event()
+    stop = asyncio.Event()
+
+    async def tick() -> None:
+        started.set()
+        await asyncio.sleep(0.05)
+        finished.set()
+
+    task = asyncio.ensure_future(worker.tick_forever(tick, 60, stop))
+    await started.wait()
+    stop.set()
+    await asyncio.wait_for(task, 1)
+    assert finished.is_set()

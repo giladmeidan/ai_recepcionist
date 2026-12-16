@@ -160,6 +160,10 @@ async def sweep_forever(queue: ProcrastinateJobQueue, interval: float) -> None:
         await sweep_stalled(queue)
 
 
+# How long a stopping worker waits for a billing tick in flight before it cancels it.
+TICK_STOP_SECONDS = 5.0
+
+
 async def billing_tick(
     session_factory: db.SessionFactory,
     queue: ProcrastinateJobQueue,
@@ -188,15 +192,27 @@ async def billing_tick(
     return await enqueue_due(due, enqueue_one)
 
 
-async def tick_forever(tick: Callable[[], Awaitable[object]], interval: float) -> None:
-    """`tick` now and then every `interval` seconds, until cancelled. A tick that raises
-    (`billing_tick` does not) is one log line, never the end of the loop."""
-    while True:
+async def tick_forever(
+    tick: Callable[[], Awaitable[object]],
+    interval: float,
+    stop: asyncio.Event | None = None,
+) -> None:
+    """`tick` now and then every `interval` seconds, until cancelled or until `stop` is
+    set. A tick that raises (`billing_tick` does not) is one log line, never the end of
+    the loop. The process stops it with `stop`, not by cancelling: a query cut off in
+    flight makes the driver log a warning, and a shutdown ends with its own line."""
+    while stop is None or not stop.is_set():
         try:
             await tick()
         except Exception as error:  # noqa: BLE001 - only the class goes in the log
             logger.warning(f"the billing tick failed ({type(error).__name__})")
-        await asyncio.sleep(interval)
+        if stop is None:
+            await asyncio.sleep(interval)
+            continue
+        try:
+            await asyncio.wait_for(stop.wait(), interval)
+        except TimeoutError:
+            pass
 
 
 async def run(
@@ -392,6 +408,7 @@ async def _run(
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
+        stop_ticking = asyncio.Event()
         try:
             if options.enqueue_sample:
                 async with scope(DEV_SAMPLE_BUSINESS_ID) as session:
@@ -416,6 +433,7 @@ async def _run(
                             settings.billing_tick_seconds
                             if billing_interval is None
                             else billing_interval,
+                            stop_ticking,
                         )
                     )
             started = {
@@ -439,9 +457,17 @@ async def _run(
             )
             logger.info("worker stopped")
         finally:
-            for task in (sweeper, biller):
-                if task is not None:
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
+            if sweeper is not None:
+                sweeper.cancel()
+                await asyncio.gather(sweeper, return_exceptions=True)
+            if biller is not None:
+                # Let a tick in flight finish (a lookup and a few enqueues, well under
+                # the bound); cancel only one that does not.
+                stop_ticking.set()
+                try:
+                    await asyncio.wait_for(asyncio.shield(biller), TICK_STOP_SECONDS)
+                except Exception:  # noqa: BLE001 - a timeout or a tick that raised
+                    biller.cancel()
+                    await asyncio.gather(biller, return_exceptions=True)
             await lookup_engine.dispose()
             await queue.close()

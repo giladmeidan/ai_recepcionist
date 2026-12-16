@@ -583,6 +583,13 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
         monkeypatch.setattr(ProcrastinateJobQueue, name, nothing)
     monkeypatch.setattr(ProcrastinateJobQueue, "recover_stalled_jobs", sweep)
     monkeypatch.setattr(ProcrastinateJobQueue, "run_worker", run_worker)
+
+    # T455: a serving worker starts the billing tick; this test has no database for it
+    # (the tick's own tests are `test_billing_tick.py`).
+    async def no_tick(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr(worker, "billing_tick", no_tick)
     with caplog.at_level(logging.INFO):
         asyncio.run(
             worker._serve(
