@@ -1,6 +1,6 @@
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Card } from "@aibos/ui";
-import type { LineView, PreviewView, StatementView } from "../api/billing";
+import { Alert, Badge, Card, type BadgeTone } from "@aibos/ui";
+import type { CardView, LineView, PaymentView, PreviewView, StatementView } from "../api/billing";
 import { CARRY_FORWARD_REASON, METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
 import { BillingUsage } from "./billing-usage";
 
@@ -12,11 +12,39 @@ import { BillingUsage } from "./billing-usage";
 //   preview     ok with null: no subscription yet; ok with a value; `unavailable`: the API's `billing_not_rateable`
 //               (a price the catalog lost: the card says what to do); `error`: the read failed.
 //   statements  ok (maybe empty) or `error`.
+//   card        ok with null (none saved yet), ok with the card (its last four and expiry, never a token) or `error`.
+//               Each statement also says where its payment stands (T457), read from its charges.
 export type Money = {
   preview:
     { status: "ok"; preview: PreviewView | null } | { status: "unavailable" } | { status: "error" };
   statements: { status: "ok"; statements: StatementView[] } | { status: "error" };
+  card: { status: "ok"; card: CardView | null } | { status: "error" };
 };
+
+const PAYMENT_TONES: Record<PaymentView["state"], BadgeTone> = {
+  paid: "success",
+  checking: "neutral",
+  retrying: "warning",
+  exhausted: "danger",
+  refused: "danger",
+  held: "warning",
+  ready: "neutral",
+  waiting: "neutral",
+  nothing_to_charge: "neutral",
+};
+
+const REASONS = [
+  "declined",
+  "insufficient_funds",
+  "expired_card",
+  "invalid_token",
+  "no_payment_method",
+  "billing_details_missing",
+  "payment_method_unreadable",
+] as const;
+type Reason = (typeof REASONS)[number];
+const isReason = (code: string | null): code is Reason =>
+  code !== null && (REASONS as readonly string[]).includes(code);
 
 // The local calendar day ("2026-12-16") an instant falls on in a time zone, to compare with the API's local dates.
 const localDay = (instant: Date, timeZone: string) =>
@@ -206,6 +234,73 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
       </>
     );
   };
+  const reason = (code: string | null) =>
+    isReason(code) ? t(`payment.reasons.${code}`) : t("payment.reasons.unknown");
+  // Where one statement's payment stands: a short label, and one sentence that says what happens next.
+  const paymentLine = (payment: PaymentView) => {
+    const text = (() => {
+      switch (payment.state) {
+        case "paid":
+          return t("payment.paid", {
+            date: date(new Date(payment.paid_at ?? 0), timeZone),
+            document: payment.document_number ?? "",
+          });
+        case "retrying":
+          return payment.next_try_at === null
+            ? t("payment.retrying", { reason: reason(payment.reason) })
+            : t("payment.retryingAt", {
+                reason: reason(payment.reason),
+                date: date(new Date(payment.next_try_at), timeZone),
+              });
+        case "exhausted":
+          return t("payment.exhausted", { reason: reason(payment.reason) });
+        case "nothing_to_charge":
+          return t("payment.nothing");
+        default:
+          return t(`payment.${payment.state}`);
+      }
+    })();
+    return (
+      <div className="flex items-start gap-2 text-sm" data-payment={payment.state}>
+        <Badge tone={PAYMENT_TONES[payment.state]} className="shrink-0">
+          {t(`payment.state.${payment.state}`)}
+        </Badge>
+        <p>{text}</p>
+      </div>
+    );
+  };
+  const cardBody = () => {
+    const state = money.card;
+    if (state.status === "error") {
+      return (
+        <Alert tone="danger" title={t("card.errorTitle")} data-card-error>
+          <p>{t("card.error")}</p>
+        </Alert>
+      );
+    }
+    if (state.card === null) {
+      return (
+        <p className="text-sm text-muted-foreground" data-card-none>
+          {t("card.none")}
+        </p>
+      );
+    }
+    return (
+      <div className="flex flex-col gap-0.5 text-sm" data-card-last-four={state.card.last_four}>
+        <p>
+          {t("card.ending", {
+            last: state.card.last_four,
+          })}
+        </p>
+        <p className="text-muted-foreground">
+          {t("card.expires", {
+            month: String(state.card.expiry_month).padStart(2, "0"),
+            year: state.card.expiry_year,
+          })}
+        </p>
+      </div>
+    );
+  };
   const statementsBody = () => {
     const state = money.statements;
     if (state.status === "error") {
@@ -249,6 +344,7 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
                 )}
               {totals(statement, statement.currency)}
               {limits(statement.limits_exceeded)}
+              {paymentLine(statement.payment)}
             </li>
           );
         })}
@@ -270,6 +366,14 @@ export function BillingMoney({ money, timeZone }: { money: Money; timeZone: stri
           </p>
         </div>
         {previewBody()}
+      </Card>
+      <Card className="flex flex-col gap-3 p-5" data-card>
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">{t("card.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("card.lead")}</p>
+        </div>
+        {cardBody()}
+        <p className="text-xs text-muted-foreground">{t("card.addNote")}</p>
       </Card>
       <Card className="flex flex-col gap-3 p-5" data-statements>
         <div className="flex flex-col gap-1">

@@ -317,10 +317,35 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       limits_exceeded: [],
       trial_end_day: "2027-01-24",
       created_at: "2027-02-10T00:05:00Z",
+      payment: {
+        state: "paid",
+        reason: null,
+        next_try_at: null,
+        paid_at: "2027-02-10T00:06:00Z",
+        document_number: "INV-1",
+        attempts: 1,
+      },
     };
+    const CARD = {
+      provider: "demo",
+      last_four: "4242",
+      expiry_month: 3,
+      expiry_year: 2030,
+      added_at: "2027-02-01T00:00:00Z",
+    };
+    const PAYMENT = (over: Partial<StatementView["payment"]>): StatementView["payment"] => ({
+      state: "retrying",
+      reason: "declined",
+      next_try_at: "2027-02-11T03:00:00Z",
+      paid_at: null,
+      document_number: null,
+      attempts: 1,
+      ...over,
+    });
     const money = (over: Partial<Money> = {}): Money => ({
       preview: { status: "ok", preview: PREVIEW },
       statements: { status: "ok", statements: [STATEMENT] },
+      card: { status: "ok", card: CARD },
       ...over,
     });
     const shown = (preview: PreviewView): Money["preview"] => ({ status: "ok", preview });
@@ -476,6 +501,50 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       expect(out).toMatch(/data-closed-on[^>]*>[^<]*(10|١٠)/);
       expect(out.match(/data-gross="12877"/g)).toHaveLength(1);
       expect(out).not.toContain('data-slot="badge"><bdi');
+    });
+
+    it("the card on file shows its last four and expiry, never a token, and has its own states", () => {
+      const out = draw({}, ACCOUNT, "owner", money());
+      expect(out).toContain('data-card-last-four="4242"');
+      expect(out).toContain(esc(m.money.card.title));
+      expect(out).not.toContain("demo");
+      const none = draw({}, ACCOUNT, "owner", money({ card: { status: "ok", card: null } }));
+      expect(none).toContain("data-card-none");
+      expect(none).toContain(esc(m.money.card.none));
+      const failed = draw({}, ACCOUNT, "owner", money({ card: { status: "error" } }));
+      expect(failed).toContain("data-card-error");
+      expect(failed).toContain(esc(m.money.card.errorTitle));
+      expect(failed).toContain('data-statement="0"');
+      expect(failed).toContain('data-preview="shown"');
+    });
+
+    it.each([
+      ["paid", {}],
+      ["retrying", {}],
+      ["retrying", { next_try_at: null }],
+      ["exhausted", { next_try_at: null }],
+      ["checking", {}],
+      ["refused", { reason: "invalid_amount" }],
+      ["held", {}],
+      ["waiting", {}],
+      ["ready", {}],
+      ["nothing_to_charge", {}],
+    ] as const)("a statement says where its payment stands: %s", (state, over) => {
+      const statement = {
+        ...STATEMENT,
+        payment: { ...(state === "paid" ? STATEMENT.payment : PAYMENT({})), ...over, state },
+      };
+      const out = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ statements: { status: "ok", statements: [statement] } }),
+      );
+      expect(out).toContain(`data-payment="${state}"`);
+      expect(out).toContain(esc(m.money.payment.state[state]));
+      // money keeps its sign and never wraps, the document number is shown as written
+      if (state === "paid") expect(out).toContain("INV-1");
+      if (state === "retrying") expect(out).toContain(esc(m.money.payment.reasons.declined));
     });
 
     it("no closed statement yet is an empty state that says when the first appears", () => {

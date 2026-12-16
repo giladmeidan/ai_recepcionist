@@ -110,6 +110,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/billing/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Billing Card
+         * @description The card on file (provider, last four, expiry, when it was added), or null. Never
+         *     the token. Owner, administrator.
+         */
+        get: operations["get_billing_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/billing/preview": {
         parameters: {
             query?: never;
@@ -1629,6 +1650,32 @@ export interface components {
             outcome: "connected" | "reconnected" | "not_set_up" | "unknown_state" | "other_user" | "used" | "expired" | "not_allowed" | "cancelled" | "google_error" | "token_failed" | "missing_scope" | "no_refresh_token";
         };
         /**
+         * CardResponse
+         * @description `card` is null until one is saved.
+         */
+        CardResponse: {
+            card: components["schemas"]["CardView"] | null;
+        };
+        /**
+         * CardView
+         * @description The card on file. Never the token.
+         */
+        CardView: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Expiry Month */
+            expiry_month: number;
+            /** Expiry Year */
+            expiry_year: number;
+            /** Last Four */
+            last_four: string;
+            /** Provider */
+            provider: string;
+        };
+        /**
          * Category
          * @description The same five strings as the `businesses.category` check constraint.
          * @enum {string}
@@ -2860,6 +2907,32 @@ export interface components {
             type: "partial";
         };
         /**
+         * PaymentView
+         * @description Where a statement's payment stands (T457), from its charges: `paid` (with its
+         *     date and tax document number), `checking` (the provider has not answered yet),
+         *     `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
+         *     `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
+         *     for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
+         *     amount).
+         */
+        PaymentView: {
+            /** Attempts */
+            attempts: number;
+            /** Document Number */
+            document_number: string | null;
+            /** Next Try At */
+            next_try_at: string | null;
+            /** Paid At */
+            paid_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "paid" | "checking" | "retrying" | "exhausted" | "refused" | "held" | "ready" | "waiting" | "nothing_to_charge";
+        };
+        /**
          * PeriodView
          * @description The current period, as local dates and as instants (both half open).
          */
@@ -3697,7 +3770,8 @@ export interface components {
         };
         /**
          * StatementView
-         * @description One closed period: immutable, written once by the close.
+         * @description One closed period: immutable, written once by the close. `payment` is its
+         *     charge's state, read from the charges (the statement itself never changes).
          */
         StatementView: {
             /** Carry Forward Minor */
@@ -3722,6 +3796,7 @@ export interface components {
             lines: components["schemas"]["LineView"][];
             /** Net Minor */
             net_minor: number;
+            payment: components["schemas"]["PaymentView"];
             period: components["schemas"]["PeriodView"];
             /** Period Number */
             period_number: number;
@@ -4706,6 +4781,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_billing_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResponse"];
                 };
             };
             /** @description No valid access token. */

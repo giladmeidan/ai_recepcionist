@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   getBusiness: vi.fn(),
   readBilling: vi.fn(),
   readBillingAccount: vi.fn(),
+  readBillingCard: vi.fn(),
   readBillingPreview: vi.fn(),
   readBillingStatements: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }
 vi.mock("../../../../../api/billing", () => ({
   readBilling: api.readBilling,
   readBillingAccount: api.readBillingAccount,
+  readBillingCard: api.readBillingCard,
   readBillingPreview: api.readBillingPreview,
   readBillingStatements: api.readBillingStatements,
 }));
@@ -68,6 +70,7 @@ beforeEach(() => {
   api.readBillingAccount.mockResolvedValue(account);
   api.readBillingPreview.mockResolvedValue(preview);
   api.readBillingStatements.mockResolvedValue(statements);
+  api.readBillingCard.mockResolvedValue({ status: "ok", card: null });
 });
 
 describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
@@ -81,6 +84,8 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(api.readBillingAccount).toHaveBeenCalledTimes(1);
     expect(api.readBillingPreview).toHaveBeenCalledTimes(1);
     expect(api.readBillingStatements).toHaveBeenCalledTimes(1);
+    expect(api.readBillingCard).toHaveBeenCalledTimes(1);
+    expect(out).toContain("data-card-none");
     expect(out).toContain("data-preview");
     expect(out).toContain("data-statements-empty");
   });
@@ -91,6 +96,7 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(api.readBillingAccount).not.toHaveBeenCalled();
     expect(api.readBillingPreview).not.toHaveBeenCalled();
     expect(api.readBillingStatements).not.toHaveBeenCalled();
+    expect(api.readBillingCard).not.toHaveBeenCalled();
     expect(out).not.toContain("data-preview");
     expect(out).not.toContain("data-statements");
     expect(out).toContain(esc(m.account.ownersOnly));
@@ -124,6 +130,16 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(out).toContain("data-statements-error");
     expect(out).toContain(esc(m.money.statements.errorTitle));
     expect(out).toContain('data-preview="none"');
+    expect(out).toContain('name="tax_number"');
+  });
+
+  it("the card failing is that card's own error, and nothing else on the page goes", async () => {
+    api.readBillingCard.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).not.toContain(esc(m.loadError));
+    expect(out).toContain("data-card-error");
+    expect(out).toContain(esc(m.money.card.errorTitle));
+    expect(out).toContain("data-statements-empty");
     expect(out).toContain('name="tax_number"');
   });
 

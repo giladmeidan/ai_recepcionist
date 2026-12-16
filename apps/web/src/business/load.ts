@@ -9,6 +9,7 @@ import { readPublishView } from "../api/snapshots";
 import {
   readBilling,
   readBillingAccount,
+  readBillingCard,
   readBillingPreview,
   readBillingStatements,
 } from "../api/billing";
@@ -79,6 +80,10 @@ export const loadBillingPreview = cache((locale: AppLocale, id: string) =>
 );
 export const loadBillingStatements = cache((locale: AppLocale, id: string) =>
   load(locale, id, readBillingStatements),
+);
+// The card on file (T457), its own read: a failure is the card's own error, never the page's.
+export const loadBillingCard = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readBillingCard),
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),

@@ -2382,6 +2382,49 @@
         "vat": "VAT ({rate})",
         "gross": "Total including VAT",
         "carry": "Credit carried to the next period"
+      },
+      "card": {
+        "title": "Card for charging",
+        "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
+        "none": "No card is saved yet. Nothing can be charged until one is.",
+        "ending": "Card ending in {last}",
+        "expires": "Expires {month}/{year}",
+        "addNote": "Adding or changing a card is not available on this screen yet.",
+        "errorTitle": "We couldn't read the card",
+        "error": "Try refreshing the page in a moment. The rest of the page is fine."
+      },
+      "payment": {
+        "paid": "Paid on {date}. Tax invoice-receipt {document}",
+        "checking": "The charge was sent and we are confirming with the card company whether it went through.",
+        "retryingAt": "The charge failed ({reason}). We will try again on {date}.",
+        "retrying": "The charge failed ({reason}). We will try again soon.",
+        "exhausted": "The charge failed ({reason}) and no tries are left. The subscription is suspended until a new card is saved or we sort it out.",
+        "refused": "The charge was not sent because we refused the request on our side, not yours. We will look into it.",
+        "held": "This bill is unusually high, so it was not charged. Someone from our team will check it before it is charged.",
+        "ready": "It will be charged shortly.",
+        "waiting": "Not charged yet.",
+        "nothing": "Nothing to charge for this period.",
+        "state": {
+          "paid": "Paid",
+          "checking": "Checking",
+          "retrying": "Failed, will retry",
+          "exhausted": "Failed",
+          "refused": "Needs our attention",
+          "held": "Held for review",
+          "ready": "Soon",
+          "waiting": "Not charged yet",
+          "nothing_to_charge": "No charge"
+        },
+        "reasons": {
+          "declined": "the card was declined",
+          "insufficient_funds": "not enough funds",
+          "expired_card": "the card has expired",
+          "invalid_token": "the saved card is not valid",
+          "no_payment_method": "no card is saved",
+          "billing_details_missing": "invoice details are missing",
+          "payment_method_unreadable": "we could not read the saved card",
+          "unknown": "unknown reason"
+        }
       }
     },
     "account": {

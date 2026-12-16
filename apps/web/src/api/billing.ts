@@ -16,6 +16,8 @@ export type PreviewView = Schemas["PreviewView"];
 export type StatementView = Schemas["StatementView"];
 export type StatementsView = Schemas["StatementsView"];
 export type LineView = Schemas["LineView"];
+export type PaymentView = Schemas["PaymentView"];
+export type CardView = Schemas["CardView"];
 
 const STATUSES: readonly string[] = [
   "trialing",
@@ -138,11 +140,53 @@ function toPreview(body: unknown): PreviewView | null | undefined {
   return preview as PreviewView;
 }
 
+// What a statement says of its payment (T457): a state and how many tries.
+const PAYMENT_STATES: readonly string[] = [
+  "paid",
+  "checking",
+  "retrying",
+  "exhausted",
+  "refused",
+  "held",
+  "ready",
+  "waiting",
+  "nothing_to_charge",
+] satisfies PaymentView["state"][];
+
+function paymentOk(payment: unknown): boolean {
+  return (
+    isRecord(payment) &&
+    PAYMENT_STATES.includes(payment.state as string) &&
+    typeof payment.attempts === "number"
+  );
+}
+
+// `card` is null until one is saved. Never a token: the API has none to give.
+function toCard(body: unknown): { card: CardView | null } | null {
+  if (!isRecord(body) || !("card" in body)) return null;
+  if (body.card === null) return { card: null };
+  const card = body.card;
+  if (
+    !isRecord(card) ||
+    typeof card.last_four !== "string" ||
+    typeof card.provider !== "string" ||
+    typeof card.expiry_month !== "number" ||
+    typeof card.expiry_year !== "number"
+  ) {
+    return null;
+  }
+  return { card: card as CardView };
+}
+
 function toStatements(body: unknown): StatementsView | null {
   if (!isRecord(body) || !Array.isArray(body.statements)) return null;
   if (typeof body.placeholder_prices !== "boolean") return null;
   const ok = body.statements.every(
-    (statement) => isRecord(statement) && typeof statement.id === "string" && totalsOk(statement),
+    (statement) =>
+      isRecord(statement) &&
+      typeof statement.id === "string" &&
+      totalsOk(statement) &&
+      paymentOk(statement.payment),
   );
   return ok ? (body as StatementsView) : null;
 }
@@ -184,4 +228,15 @@ export async function readBillingStatements(
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const result = await read(`${base(businessId)}/statements`, accessToken, options, toStatements);
   return result.status === "ok" ? { status: "ok", view: result.value } : result;
+}
+
+// The card on file (T457): its last four digits and expiry, or null. Owner and administrator only.
+export async function readBillingCard(
+  accessToken: string,
+  businessId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; card: CardView | null } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const result = await read(`${base(businessId)}/card`, accessToken, options, toCard);
+  return result.status === "ok" ? { status: "ok", card: result.value.card } : result;
 }

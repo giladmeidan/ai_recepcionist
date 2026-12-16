@@ -571,6 +571,63 @@
         "title": "CallbackResult",
         "type": "object"
       },
+      "CardResponse": {
+        "additionalProperties": false,
+        "description": "`card` is null until one is saved.",
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "title": "CardResponse",
+        "type": "object"
+      },
+      "CardView": {
+        "additionalProperties": false,
+        "description": "The card on file. Never the token.",
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "expiry_month": {
+            "title": "Expiry Month",
+            "type": "integer"
+          },
+          "expiry_year": {
+            "title": "Expiry Year",
+            "type": "integer"
+          },
+          "last_four": {
+            "title": "Last Four",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "last_four",
+          "expiry_month",
+          "expiry_year",
+          "added_at"
+        ],
+        "title": "CardView",
+        "type": "object"
+      },
       "Category": {
         "description": "The same five strings as the `businesses.category` check constraint.",
         "enum": [
@@ -3786,6 +3843,87 @@
         "title": "PartialEvent",
         "type": "object"
       },
+      "PaymentView": {
+        "additionalProperties": false,
+        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount).",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "next_try_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Try At"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "paid",
+              "checking",
+              "retrying",
+              "exhausted",
+              "refused",
+              "held",
+              "ready",
+              "waiting",
+              "nothing_to_charge"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "next_try_at",
+          "paid_at",
+          "document_number",
+          "attempts"
+        ],
+        "title": "PaymentView",
+        "type": "object"
+      },
       "PeriodView": {
         "additionalProperties": false,
         "description": "The current period, as local dates and as instants (both half open).",
@@ -5910,7 +6048,7 @@
       },
       "StatementView": {
         "additionalProperties": false,
-        "description": "One closed period: immutable, written once by the close.",
+        "description": "One closed period: immutable, written once by the close. `payment` is its\ncharge's state, read from the charges (the statement itself never changes).",
         "properties": {
           "carry_forward_minor": {
             "title": "Carry Forward Minor",
@@ -5951,6 +6089,9 @@
           "net_minor": {
             "title": "Net Minor",
             "type": "integer"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentView"
           },
           "period": {
             "$ref": "#/components/schemas/PeriodView"
@@ -5993,7 +6134,8 @@
           "carry_forward_minor",
           "limits_exceeded",
           "trial_end_day",
-          "created_at"
+          "created_at",
+          "payment"
         ],
         "title": "StatementView",
         "type": "object"
@@ -8521,6 +8663,105 @@
           }
         ],
         "summary": "Update Billing Account",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card": {
+      "get": {
+        "description": "The card on file (provider, last four, expiry, when it was added), or null. Never\nthe token. Owner, administrator.",
+        "operationId": "get_billing_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Billing Card",
         "tags": [
           "billing"
         ]

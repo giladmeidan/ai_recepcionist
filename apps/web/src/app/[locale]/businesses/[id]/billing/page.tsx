@@ -5,6 +5,7 @@ import {
   businessParams,
   loadBilling,
   loadBillingAccount,
+  loadBillingCard,
   loadBillingPreview,
   loadBillingStatements,
   loadBusiness,
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // where the business itself cannot be read. The details, the preview and the closed statements (T455) are read only
 // for a member who may edit the details, the owner and an administrator (the API answers 403 to anyone else). The
 // preview and the statements each fail on their own card; only the subscription or the details failing is a page
-// error, so a failed estimate never hides the details form. There is no `loading.tsx` here or above
+// error, so a failed estimate never hides the details form. The card on file (T457) is a fourth read with its own card. There is no `loading.tsx` here or above
 // (`route-boundaries.test.ts`).
 export default async function BillingPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
@@ -36,13 +37,14 @@ export default async function BillingPage({ params }: Props) {
     loadBilling(locale, id),
   ]);
   const money = billing.status === "ok" && billing.view.can_edit_account;
-  const [account, preview, statements] = money
+  const [account, preview, statements, card] = money
     ? await Promise.all([
         loadBillingAccount(locale, id),
         loadBillingPreview(locale, id),
         loadBillingStatements(locale, id),
+        loadBillingCard(locale, id),
       ])
-    : [null, null, null];
+    : [null, null, null, null];
   if (
     business.status === "error" ||
     billing.status === "error" ||
@@ -64,7 +66,7 @@ export default async function BillingPage({ params }: Props) {
       view={billing.view}
       account={account === null ? null : account.account}
       money={
-        preview === null || statements === null
+        preview === null || statements === null || card === null
           ? null
           : {
               preview:
@@ -77,6 +79,8 @@ export default async function BillingPage({ params }: Props) {
                 statements.status === "error"
                   ? { status: "error" }
                   : { status: "ok", statements: statements.view.statements },
+              card:
+                card.status === "error" ? { status: "error" } : { status: "ok", card: card.card },
             }
       }
     />
