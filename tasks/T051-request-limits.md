@@ -164,8 +164,8 @@ Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| R1 | major | `identity/router.py:65`, `core/rate_limit.py:83`; tests `apps/api/tests/test_request_limits.py:427`, `tests/integration/test_business_cap.py` | Criterion 6 says each setting must have a test at a low value, and two have none. `PUBLISH_RATE_WINDOW_SECONDS` is only tested at its default (`publish_rate_window_seconds=600`). `MAX_BUSINESSES_PER_ACCOUNT` is tested only by calling `require_room_for_one_more(most=2)` directly; no test checks that the route reads the setting. The integration test runs at the default, 10. The other six settings each have a test. Fix: in the publish test, use a window such as 30 (Retry-After "30", clock moved 30). Run the 409 test once through the app with `max_businesses_per_account=2`. | Replace `request.app.state.settings.max_businesses_per_account` with `10`, or `settings.publish_rate_window_seconds` with `600.0`. Every unit and integration test still passes. | open |
-| R2 | minor | `apps/api/tests/test_request_limits.py:243`, `core/body_limit.py:30` | The route-table test checks `exempt_seen == set(EXEMPT)`, and both sides come from the same tuple. Adding a third entry that names a real route passes every test. A body route can then lose the cap with no test failing, which contradicts the new line in `.claude/rules/api.md`. Fix: pin the set as a literal, e.g. `assert set(EXEMPT) == {("POST", ".../sources/files"), ("POST", "/v1/webhooks/whatsapp")}`. | Add `("PUT", "/v1/businesses/{business_id}/brain/location")` to `EXEMPT`. Every test in `test_request_limits.py` still passes, and a 30 MB PUT to `.../brain/location` is read whole. | open |
+| R1 | major | `identity/router.py:65`, `core/rate_limit.py:83`; tests `apps/api/tests/test_request_limits.py:427`, `tests/integration/test_business_cap.py` | Criterion 6 says each setting must have a test at a low value, and two have none. `PUBLISH_RATE_WINDOW_SECONDS` is only tested at its default (`publish_rate_window_seconds=600`). `MAX_BUSINESSES_PER_ACCOUNT` is tested only by calling `require_room_for_one_more(most=2)` directly; no test checks that the route reads the setting. The integration test runs at the default, 10. The other six settings each have a test. Fix: in the publish test, use a window such as 30 (Retry-After "30", clock moved 30). Run the 409 test once through the app with `max_businesses_per_account=2`. | Replace `request.app.state.settings.max_businesses_per_account` with `10`, or `settings.publish_rate_window_seconds` with `600.0`. Every unit and integration test still passes. | fixed in 1c1185c |
+| R2 | minor | `apps/api/tests/test_request_limits.py:243`, `core/body_limit.py:30` | The route-table test checks `exempt_seen == set(EXEMPT)`, and both sides come from the same tuple. Adding a third entry that names a real route passes every test. A body route can then lose the cap with no test failing, which contradicts the new line in `.claude/rules/api.md`. Fix: pin the set as a literal, e.g. `assert set(EXEMPT) == {("POST", ".../sources/files"), ("POST", "/v1/webhooks/whatsapp")}`. | Add `("PUT", "/v1/businesses/{business_id}/brain/location")` to `EXEMPT`. Every test in `test_request_limits.py` still passes, and a 30 MB PUT to `.../brain/location` is read whole. | fixed in 1c1185c |
 
 Judged deviations:
 - **`approve/{kind}` is Brain-write limited: accepted.** An edited approval is the same decision as `approve` and writes the Brain (owner change, audit). Leaving it out would let six routes skip the limit. The OpenAPI 429 is declared on them.
@@ -243,6 +243,12 @@ Verdict: **changes needed** (1 blocker, 0 major, 3 minor). Fix Q1; Q2 and Q3 are
 
 ---
 
+**Fix pass (orchestrator, checked against the diff of 1c1185c):** Q1 fixed (valid body, the stranger gets 404; CI
+integration-rest green); R1/Q2 fixed (publish window at 30 s; the route at `max_businesses_per_account=2`, a hardcoded 10
+fails it); R2 fixed (exempt routes a literal); Q3 fixed (`proposals` counted); S2 fixed (the cap is asked after
+`queue_again` with `own=1`, the job is enqueued after it, a 429 rolls the update back); S1 fixed (residual in
+`docs/security/README.md`, BEFORE_PILOT line in the Outcome); Q4 n/a (deviation accepted, recorded in the Outcome).
+
 ## Verification — written by `verifier`
 
 Head 1c1185c, CI run 50087120693 (every leg and `verify` success). No Docker here: nothing below ran on the local stack. Evidence is CI job logs
@@ -297,6 +303,20 @@ Totals: 8 PASS (AC2 with the recorded deviation), 0 FAIL, 1 NOT VERIFIED (AC9, o
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #170 (draft; CI green on 1c1185c, run 50087120693, all ten legs and `verify`). Criteria 1–8 pass in CI;
+  criterion 9 is the owner's local run. Deviations: criterion 2's 1 MB upload is a padded DOCX (201) plus a TXT (422
+  `file_too_long`, a TXT over 60,000 characters can never be 201); the six `approve/{kind}` routes are Brain-write limited too.
+- Proposed board row (Done): `| T051 | Request limits and at most 10 businesses per account | security | full | #170 |`.
+- Proposed `BEFORE_PILOT.md`: remove "T051", "Request limits", "Storage refuses an upload" and item (1) of "Phase 2 security
+  pass" (done); add **"Rate counters in one process"** `security` · *before a second API process*: the Brain-write and publish
+  counters live in the API process (N processes allow N times; a restart forgets): move them to Postgres or the edge (owner
+  Q2); **"Per-account spend"** `security` `ai` · *before public sign-up*: 10 businesses add up to 10 ×
+  `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to the platform sum (owner Q3, T323 Q4); **"Business cap in the database"**
+  `security` · *if the Data API is turned on*: `authenticated` keeps INSERT on `businesses`/`business_members`, so the cap
+  is the API's only (S1): enforce it in the database or drop the grant, index `created_by`; **"Words for 413/429"** `ui` ·
+  *when those screens are next touched*: the details, review and publish screens show their generic error; **"Rate limits
+  on the other write routes"** `security` · *before public sign-up*: chat, setup, simulation, inbox, billing.
+- Proposed HANDOFF line: T051 (#170): a request body over 256 KB is 413 before parsing; per account 120 Brain writes/min and
+  20 publishes/10 min (in memory); at most 10 businesses per account (Hebrew line on the create form); sources' cap and
+  Storage 403 fixed. Owner: criterion 9 (`MAX_BUSINESSES_PER_ACCOUNT=2 BRAIN_WRITE_RATE_LIMIT=3 make start`).
+- Docs changed: `docs/security/README.md`, `.claude/rules/api.md`, `docs/process/gotchas.md`.
