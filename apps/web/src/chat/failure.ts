@@ -60,6 +60,8 @@ export type RefusalKind =
   | "windowClosed"
   | "alreadyPaused"
   | "chatOver"
+  // T321: the chat's customer is blocked; "שיחות" words it (`Conversations.refusal.contactBlocked`).
+  | "contactBlocked"
   | "unavailable";
 
 // T309: the four refusals of a write to a WhatsApp chat in "שיחות" (the chat is not paused, its 24-hour window is closed,
@@ -70,6 +72,7 @@ export const CHAT_REFUSAL_OF = {
   window_closed: "windowClosed",
   already_paused: "alreadyPaused",
   chat_over: "chatOver",
+  contact_blocked: "contactBlocked",
 } as const satisfies Partial<Record<ApiErrorCode, RefusalKind>>;
 
 export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {

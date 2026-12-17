@@ -7,7 +7,13 @@ vi.mock("../auth/session", async (original) => ({
   ...(await original<typeof import("../auth/session")>()),
   requireUser: session.requireUser,
 }));
-const api = vi.hoisted(() => ({ sendReply: vi.fn(), resumeChat: vi.fn(), takeOverChat: vi.fn() }));
+const api = vi.hoisted(() => ({
+  sendReply: vi.fn(),
+  resumeChat: vi.fn(),
+  takeOverChat: vi.fn(),
+  blockContact: vi.fn(),
+  unblockContact: vi.fn(),
+}));
 vi.mock("../api/conversations", async (original) => ({
   ...(await original<typeof import("../api/conversations")>()),
   ...api,
@@ -15,7 +21,7 @@ vi.mock("../api/conversations", async (original) => ({
 const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => cache);
 
-import { replyAction, resumeAction, takeOverAction } from "./actions";
+import { blockAction, replyAction, resumeAction, takeOverAction, unblockAction } from "./actions";
 
 const CHAT = "55555555-5555-4555-8555-555555555555";
 const idle = { status: "idle" } as const;
@@ -106,5 +112,67 @@ describe.each([
     call().mockClear();
     expect(await action(idle, form({ conversation: "x" }))).toEqual({ status: "error" });
     expect(call()).not.toHaveBeenCalled();
+  });
+});
+
+describe("blockAction (T321)", () => {
+  const block = (fields: Record<string, string> = {}) => blockAction(idle, form(fields));
+
+  it.each(["spam", "abuse", "not_a_customer", "other"])(
+    "blocks with the reason %s as the signed-in person and draws the page again",
+    async (reason) => {
+      api.blockContact.mockResolvedValue({ status: "ok", repeat: false });
+      expect(await block({ reason })).toEqual({ status: "blocked" });
+      expect(api.blockContact).toHaveBeenCalledWith("tok", ID, CHAT, reason);
+      expect(cache.refresh).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("blocks with no reason when the field is empty or absent, and a repeat is the same to the person", async () => {
+    api.blockContact.mockResolvedValue({ status: "ok", repeat: true });
+    expect(await block({ reason: "" })).toEqual({ status: "blocked" });
+    expect(await block()).toEqual({ status: "blocked" });
+    expect(api.blockContact).toHaveBeenNthCalledWith(1, "tok", ID, CHAT, null);
+    expect(api.blockContact).toHaveBeenNthCalledWith(2, "tok", ID, CHAT, null);
+  });
+
+  it("sends nothing for a reason that is not one of the four, or a chat that is not an id", async () => {
+    expect(await block({ reason: "because I said so" })).toEqual({ status: "invalid" });
+    expect(await block({ conversation: "x" })).toEqual({ status: "error" });
+    expect(api.blockContact).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["forbidden", "forbidden"],
+    ["not_found", "gone"],
+    ["unavailable", "unavailable"],
+    ["invalid", "invalid"],
+    ["error", "error"],
+  ] as const)("says %s as %s and draws nothing again", async (from, to) => {
+    api.blockContact.mockResolvedValue({ status: from });
+    expect(await block({ reason: "spam" })).toEqual({ status: to });
+    expect(cache.refresh).not.toHaveBeenCalled();
+  });
+
+  it("goes to sign-in when the API refuses the token", async () => {
+    api.blockContact.mockResolvedValue({ status: "unauthenticated" });
+    expect(await redirectTarget(() => block())).toContain("/sign-in");
+  });
+});
+
+describe("unblockAction (T321)", () => {
+  it("lifts the block with no reason and draws the page again", async () => {
+    api.unblockContact.mockResolvedValue({ status: "ok", repeat: false });
+    expect(await unblockAction(idle, form({}))).toEqual({ status: "unblocked" });
+    expect(api.unblockContact).toHaveBeenCalledWith("tok", ID, CHAT);
+    expect(cache.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a refusal in words, and sends nothing for an id that is not one", async () => {
+    api.unblockContact.mockResolvedValue({ status: "forbidden" });
+    expect(await unblockAction(idle, form({}))).toEqual({ status: "forbidden" });
+    api.unblockContact.mockClear();
+    expect(await unblockAction(idle, form({ conversation: "x" }))).toEqual({ status: "error" });
+    expect(api.unblockContact).not.toHaveBeenCalled();
   });
 });

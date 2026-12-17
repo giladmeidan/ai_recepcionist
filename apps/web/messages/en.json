@@ -882,7 +882,8 @@
       "notPaused": "This conversation isn't paused.",
       "windowClosed": "WhatsApp's 24-hour window has closed.",
       "alreadyPaused": "This conversation is already paused.",
-      "chatOver": "This conversation is over."
+      "chatOver": "This conversation is over.",
+      "contactBlocked": "This contact is blocked. To write to them, unblock them first."
     },
     "failure": {
       "busy": "The receptionist is busy right now, so no answer came. You can try again in a moment.",
@@ -1232,7 +1233,8 @@
       "notPaused": "This conversation isn't paused.",
       "windowClosed": "WhatsApp's 24-hour window has closed.",
       "alreadyPaused": "This conversation is already paused.",
-      "chatOver": "This conversation is over."
+      "chatOver": "This conversation is over.",
+      "contactBlocked": "This contact is blocked. To write to them, unblock them first."
     },
     "notice": {
       "lost": "The connection dropped for a moment. Checking whether the answer was saved…",
@@ -2634,7 +2636,9 @@
       "emptyFilteredText": "You can go back to all customers.",
       "search": "Search the conversations on this page",
       "searchPlaceholder": "Search by number or message…",
-      "searchEmpty": "No conversation on this page matches the search."
+      "searchEmpty": "No conversation on this page matches the search.",
+      "blocked": "Blocked",
+      "emptyBlockedTitle": "No blocked contacts."
     },
     "kind": {
       "audio": "Voice note",
@@ -2703,7 +2707,8 @@
       "read": "Read",
       "failed": "Not sent",
       "windowClosedAtSend": "Not sent: the 24-hour window closed",
-      "unknown": "Not sure it was sent"
+      "unknown": "Not sure it was sent",
+      "contactBlockedAtSend": "Not sent: the contact is blocked"
     },
     "reply": {
       "label": "Message to the customer",
@@ -2737,7 +2742,9 @@
       "gone": "The conversation wasn't found.",
       "replyUnavailable": "We aren't sure the message was saved. You can press send again: it won't be sent twice.",
       "unavailable": "The action wasn't completed. You can try again in a moment.",
-      "error": "Something went wrong and the action wasn't completed. You can try again."
+      "error": "Something went wrong and the action wasn't completed. You can try again.",
+      "contactBlocked": "This contact is blocked. To write to them, unblock them first.",
+      "blockForbidden": "Only an owner or an administrator can block"
     },
     "outcomeCard": {
       "reason": {
@@ -2796,6 +2803,35 @@
       "handoffs": "Handoff history",
       "cost": "Cost",
       "started": "Conversation started"
+    },
+    "block": {
+      "button": "Block contact",
+      "dialogTitle": "Block this contact?",
+      "dialogText": "Their messages are kept and you can read them, but the receptionist will not answer and nothing will be sent to this number. No message about the block is sent.",
+      "reasonLegend": "Reason (optional)",
+      "reasons": {
+        "spam": "Spam or repeated messages",
+        "abuse": "Harassment or abusive language",
+        "not_a_customer": "Not a customer of the business",
+        "other": "Other",
+        "none": "No reason"
+      },
+      "confirm": "Block",
+      "cancel": "Cancel",
+      "pending": "Blocking…",
+      "unblock": "Unblock",
+      "unblockPending": "Unblocking…",
+      "blockedDone": "Contact blocked",
+      "unblockedDone": "Block lifted",
+      "badge": "Blocked",
+      "heldTitle": "Messages received while blocked",
+      "heldMark": "Not answered: the contact is blocked",
+      "historyTitle": "Block history",
+      "historyBlocked": "Blocked {date} · {who}",
+      "historyUnblocked": "Block lifted {date} · {who}",
+      "active": "Block active",
+      "you": "You",
+      "other": "Another user of the business"
     }
   }
 }

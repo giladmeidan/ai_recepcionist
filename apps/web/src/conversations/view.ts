@@ -1,4 +1,11 @@
-import type { InboxDetail, InboxRow, InboxTurn, StaffReply } from "../api/conversations";
+import type {
+  HeldMessage,
+  InboxDetail,
+  InboxRow,
+  InboxTurn,
+  StaffReply,
+} from "../api/conversations";
+import { BLOCK_REASONS, type BlockReason } from "./constants";
 
 // What the log holds in place of a message that was not text, and of one that came after the 24-hour window: the API's own
 // fixed lines (`receptionist/whatsapp_texts.py`, `NON_TEXT_MARKER` and `WINDOW_CLOSED_MARKER`), in English, written for the
@@ -24,23 +31,31 @@ export function kindWord(kind: string | null): "audio" | "image" | "other" {
 export const hasNumber = (phoneLast4: string | null): phoneLast4 is string =>
   phoneLast4 !== null && phoneLast4 !== "";
 
-// One line of the transcript: a turn, or something the team wrote. Sorted by time; at the same instant the turn is first.
+// One line of the transcript: a turn, something the team wrote, or (T321) a message she sent that nobody answered because
+// she was blocked. Sorted by time; at the same instant the turn is first, then the team's, then the held one.
 export type Entry =
-  { kind: "turn"; at: string; turn: InboxTurn } | { kind: "staff"; at: string; reply: StaffReply };
+  | { kind: "turn"; at: string; turn: InboxTurn }
+  | { kind: "staff"; at: string; reply: StaffReply }
+  | { kind: "held"; at: string; message: HeldMessage };
 
-export function timeline(detail: Pick<InboxDetail, "turns" | "staff_replies">): Entry[] {
+const RANK = { turn: 0, staff: 1, held: 2 } as const;
+
+export function timeline(
+  detail: Pick<InboxDetail, "turns" | "staff_replies" | "held_messages">,
+): Entry[] {
   const entries: Entry[] = [
     ...detail.turns.map((turn) => ({ kind: "turn", at: turn.at, turn }) as const),
     ...detail.staff_replies.map(
       (reply) => ({ kind: "staff", at: reply.created_at, reply }) as const,
     ),
+    ...detail.held_messages.map((message) => ({ kind: "held", at: message.at, message }) as const),
   ];
   return entries
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => {
       const by = Date.parse(a.entry.at) - Date.parse(b.entry.at);
       if (by !== 0) return by;
-      if (a.entry.kind !== b.entry.kind) return a.entry.kind === "turn" ? -1 : 1;
+      if (a.entry.kind !== b.entry.kind) return RANK[a.entry.kind] - RANK[b.entry.kind];
       return a.index - b.index;
     })
     .map(({ entry }) => entry);
@@ -58,9 +73,17 @@ export function deliveryWord(
   | "read"
   | "failed"
   | "windowClosedAtSend"
+  | "contactBlockedAtSend"
   | "unknown" {
   if (reply.delivery_status === "failed" && reply.delivery_error_code === "window_closed_at_send") {
     return "windowClosedAtSend";
+  }
+  // T321: written before she was blocked and not sent after it.
+  if (
+    reply.delivery_status === "failed" &&
+    reply.delivery_error_code === "contact_blocked_at_send"
+  ) {
+    return "contactBlockedAtSend";
   }
   return reply.delivery_status;
 }
@@ -72,6 +95,7 @@ export function deliveryTone(
   switch (word) {
     case "failed":
     case "windowClosedAtSend":
+    case "contactBlockedAtSend":
       return "danger";
     case "unknown":
       return "warning";
@@ -88,20 +112,33 @@ export function deliveryTone(
 export type Controls = {
   reply: boolean;
   windowClosedNotice: boolean;
+  blockedNotice: boolean;
   resume: boolean;
   takeOver: boolean;
 };
 
+// A blocked contact (T321) is written to by no one: no box, no take-over, and the notice of the box says so
+// (`blockedNotice`). Giving the chat back still works, as the API does.
 export function controlsOf(
-  detail: Pick<InboxDetail, "paused" | "window_open" | "live">,
+  detail: Pick<InboxDetail, "paused" | "window_open" | "live" | "blocked">,
   manage: boolean,
 ): Controls {
-  if (!manage) return { reply: false, windowClosedNotice: false, resume: false, takeOver: false };
+  if (!manage) {
+    return {
+      reply: false,
+      windowClosedNotice: false,
+      blockedNotice: false,
+      resume: false,
+      takeOver: false,
+    };
+  }
+  const free = !detail.blocked;
   return {
-    reply: detail.paused && detail.window_open,
-    windowClosedNotice: detail.paused && !detail.window_open,
+    reply: free && detail.paused && detail.window_open,
+    windowClosedNotice: free && detail.paused && !detail.window_open,
+    blockedNotice: !free,
     resume: detail.paused,
-    takeOver: !detail.paused && detail.live && detail.window_open,
+    takeOver: free && !detail.paused && detail.live && detail.window_open,
   };
 }
 
@@ -225,3 +262,14 @@ export function headerControl(controls: Controls): "resume" | "takeOver" | null 
   if (controls.takeOver) return "takeOver";
   return null;
 }
+
+// ---- a blocked contact (T321) ------------------------------------------------------------------------------------
+
+// The reasons of a block the screen has words for; any other (or none) is no reason said.
+export const blockReasonWord = (reason: string | null): BlockReason | null =>
+  BLOCK_REASONS.find((known) => known === reason) ?? null;
+
+// A period of the block history as the screen says it: who (`you`, or another user of the business: no names exist) and
+// whether it is still open. The newest first, as the API sends them.
+export const blockWho = (byYou: boolean | null): "you" | "other" =>
+  byYou === true ? "you" : "other";

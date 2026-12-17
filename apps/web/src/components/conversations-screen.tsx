@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
+import { Alert, Badge, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
 import { CHAT_PARAM } from "../conversations/params";
 import { controlsOf, headerControl, lastActivity, timeline } from "../conversations/view";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
 import { revealOnPhone } from "../simulation/reveal";
 import {
+  BlockedNotice,
   ReplyBox,
   ResumeButton,
   TakeOverButton,
@@ -91,7 +92,9 @@ function Banner({
     >
       {state === "paused" && (
         <Alert tone="warning" title={t("pausedTitle")} data-banner="paused">
-          {detail.window_open && until !== null ? t("windowOpen", { time: until }) : null}
+          {detail.window_open && !detail.blocked && until !== null
+            ? t("windowOpen", { time: until })
+            : null}
           {!manage && <p className="mt-1.5 text-muted-foreground">{t("viewerNote")}</p>}
         </Alert>
       )}
@@ -161,6 +164,11 @@ function Chat({
             <Contact last4={detail.phone_last4} />
           </h2>
           <p className="flex flex-wrap items-center gap-x-3 text-small text-muted-foreground">
+            {detail.blocked && (
+              <Badge tone="danger" data-chat-blocked>
+                {t("block.badge")}
+              </Badge>
+            )}
             <span
               data-chat-status={detail.paused ? "paused" : detail.outcome}
               className={detail.paused ? "font-medium text-warning" : undefined}
@@ -210,6 +218,7 @@ function Chat({
         <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
       )}
       {controls.windowClosedNotice && <WindowClosedNotice />}
+      {controls.blockedNotice && <BlockedNotice />}
       {control === "takeOver" && <TakeOverFirstNotice />}
       <Dialog
         open={details}

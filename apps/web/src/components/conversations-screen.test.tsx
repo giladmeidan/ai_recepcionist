@@ -18,6 +18,8 @@ vi.mock("../conversations/actions", () => ({
   replyAction: "REPLY",
   resumeAction: "RESUME",
   takeOverAction: "TAKE_OVER",
+  blockAction: "BLOCK",
+  unblockAction: "UNBLOCK",
 }));
 
 import { CHAT_REFUSAL_OF } from "../chat/failure";
@@ -51,6 +53,7 @@ const row = (over: Record<string, unknown> = {}): InboxRow =>
     last_message_preview: "יש מישהו שיכול לענות לי?",
     outcome: "paused",
     paused: true,
+    blocked: false,
     phone_last4: "2231",
     started_at: "2026-12-17T10:00:00Z",
     ...over,
@@ -59,7 +62,12 @@ const page = (rows: InboxRow[], over: Record<string, unknown> = {}): InboxPage =
   ({
     rows,
     next_cursor: null,
-    totals: { contacts: rows.length, waiting: rows.filter((r) => r.paused).length, unanswered: 0 },
+    totals: {
+      contacts: rows.length,
+      waiting: rows.filter((r) => r.paused).length,
+      unanswered: 0,
+      blocked: 0,
+    },
     ...over,
   }) as InboxPage;
 
@@ -92,6 +100,10 @@ const staff = (status: string, over: Record<string, unknown> = {}) => ({
 });
 const detail = (over: Record<string, unknown> = {}): InboxDetail =>
   ({
+    blocked: false,
+    block: null,
+    block_history: [],
+    held_messages: [],
     bookings: [],
     contact_id: CONTACT,
     conversation_id: CHAT,
@@ -141,6 +153,33 @@ const detail = (over: Record<string, unknown> = {}): InboxDetail =>
     window_open: true,
     ...over,
   }) as InboxDetail;
+
+const held = (n: number, over: Record<string, unknown> = {}) => ({
+  id: `99999999-9999-4999-8999-99999999999${n}`,
+  at: `2026-12-17T11:0${n}:00Z`,
+  kind: "text",
+  text: `הודעה בזמן חסימה ${n}`,
+  ...over,
+});
+const period = (n: number, over: Record<string, unknown> = {}) => ({
+  id: `66666666-6666-4666-8666-66666666666${n}`,
+  blocked_at: `2026-12-1${n}T09:00:00Z`,
+  blocked_by_you: true,
+  reason: "spam",
+  unblocked_at: null,
+  unblocked_by_you: null,
+  ...over,
+});
+const blockedDetail = (over: Record<string, unknown> = {}) => {
+  const open = period(7);
+  return detail({
+    blocked: true,
+    block: open,
+    block_history: [open],
+    held_messages: [held(1), held(2, { kind: "audio", text: null })],
+    ...over,
+  });
+};
 
 const props = (over: Partial<ConversationsScreenProps> = {}): ConversationsScreenProps => ({
   businessId: ID,
@@ -304,9 +343,13 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     );
     expect(resumed).toContain(`data-banner="resumed"`);
     expect(resumed).toContain(esc(t.banner.resumed));
-    expect(resumed).not.toContain("<form");
+    // Only the question of "חסימת איש קשר" in the details is a form: no box, no header control.
+    expect(resumed.match(/<form /g)).toHaveLength(1);
+    for (const control of ["reply", "resume", "takeover"]) {
+      expect(resumed).not.toContain(`data-conversation-${control}`);
+    }
     const over = draw(locale, props({ detail: detail({ paused: false, live: false }) }));
-    expect(over).not.toContain("<form");
+    expect(over.match(/<form /g)).toHaveLength(1);
   });
 
   it("a message after the window and a customer with no number are said in words", () => {
@@ -561,14 +604,16 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(header(paused)).toContain("data-conversation-resume");
     expect(header(paused)).not.toContain("data-conversation-takeover");
     expect(paused.match(/data-conversation-resume/g)).toHaveLength(1);
-    expect(forms(paused)).toBe(2); // the header's control and the composer
+    // The header's control, the composer and (T321) the question of "חסימת איש קשר" in the details, which is in the page
+    // from the start (a closed dialog) and is the only form of it.
+    expect(forms(paused)).toBe(3);
 
     const closed = draw(
       locale,
       props({ detail: detail({ window_open: false, window_closes_at: null }) }),
     );
     expect(header(closed)).toContain("data-conversation-resume");
-    expect(forms(closed)).toBe(1);
+    expect(forms(closed)).toBe(2);
 
     const active = draw(
       locale,
@@ -576,7 +621,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     );
     expect(header(active)).toContain("data-conversation-takeover");
     expect(active.match(/data-conversation-takeover/g)).toHaveLength(1);
-    expect(forms(active)).toBe(1);
+    expect(forms(active)).toBe(2);
     expect(active).toContain(esc(t.reply.takeOverFirst));
 
     const viewer = draw(locale, props({ manage: false }));
@@ -587,7 +632,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
       locale,
       props({ detail: detail({ paused: false, live: false, outcome: "answered", handoffs: [] }) }),
     );
-    expect(forms(over)).toBe(0);
+    expect(forms(over)).toBe(1); // only the block question of the details
   });
 
   it("the details panel: what needs you and why, the next step, and the folds from the chat's own data (T325)", () => {
@@ -730,5 +775,271 @@ describe("the list's search over its page (T325)", () => {
     expect(rowMatches(one({}), "המחירים")).toBe(true);
     expect(rowMatches(one({ last_message_preview: "Hello THERE" }), "there")).toBe(true);
     expect(rowMatches(one({ phone_last4: null, last_message_preview: null }), "4")).toBe(false);
+  });
+});
+
+// ---- T321: blocking a contact ----------------------------------------------------------------------------------------
+
+describe.each(LOCALES)("blocking a contact on שיחות in %s (T321)", (locale) => {
+  const t = catalogues[locale].Conversations;
+  const b = t.block;
+  const header = (out: string) => /<header[^>]*>([\s\S]*?)<\/header>/.exec(out)![1]!;
+  const detailsPanel = (out: string) =>
+    /<section aria-labelledby="conversation-details"[\s\S]*?<\/section><section tabindex/.exec(
+      out,
+    )![0];
+  const free = () =>
+    props({ detail: detail({ paused: false, outcome: "answered", handoffs: [] }) });
+
+  it("an owner of a contact who is not blocked has the button in the customer fold and the question with its reasons, none chosen first", () => {
+    const out = draw(locale, free());
+    const panel = detailsPanel(out);
+    const customer = /<details[^>]*data-details-section="customer"[\s\S]*?<\/details>/.exec(
+      panel,
+    )![0];
+    expect(customer).toContain(`data-block-control="open"`);
+    expect(customer).toContain(`aria-haspopup="dialog"`);
+    expect(customer).toContain(`>${esc(b.button)}</button>`);
+    // The question: its title and what it does, the optional reason as a group of five, "no reason" chosen, two buttons.
+    expect(customer).toContain(`>${esc(b.dialogTitle)}</h2>`);
+    expect(customer).toContain(esc(b.dialogText));
+    expect(customer).toContain(
+      `<legend class="mb-1 text-sm font-medium">${esc(b.reasonLegend)}</legend>`,
+    );
+    const radios = [...customer.matchAll(/<input type="radio"[^>]*>/g)].map((m) => m[0]);
+    expect(radios).toHaveLength(5);
+    expect(radios.map((r) => /value="([^"]*)"/.exec(r)![1])).toEqual([
+      "spam",
+      "abuse",
+      "not_a_customer",
+      "other",
+      "",
+    ]);
+    expect(radios.filter((r) => r.includes("checked"))).toHaveLength(1);
+    expect(radios[4]).toContain("checked");
+    expect(radios.every((r) => r.includes('name="reason"'))).toBe(true);
+    for (const word of [
+      b.reasons.spam,
+      b.reasons.abuse,
+      b.reasons.not_a_customer,
+      b.reasons.other,
+      b.reasons.none,
+    ]) {
+      expect(customer).toContain(esc(word));
+    }
+    expect(customer).toContain(`>${esc(b.cancel)}</button>`);
+    expect(customer).toContain(esc(b.confirm));
+    expect(customer).not.toContain(esc(b.unblock));
+    // The reason is a fixed list: no field to type in.
+    expect(customer).not.toMatch(/<(textarea|input type="text")/);
+  });
+
+  it("a viewer and an operator see no block control, no history of it to press, and none of its words as a control", () => {
+    for (const given of [free(), props({ detail: blockedDetail() })]) {
+      const out = draw(locale, { ...given, manage: false });
+      expect(out).not.toContain("data-block-control");
+      expect(out).not.toContain("<form");
+      expect(out).not.toContain(esc(b.button));
+      expect(out).not.toContain(esc(b.dialogTitle));
+      expect(out).not.toContain(esc(b.unblock));
+    }
+  });
+
+  it("a blocked chat: the badge, the notice in place of the box, no take-over, the way back still there, and the unblock button in an open customer fold", () => {
+    const out = draw(locale, props({ detail: blockedDetail() }));
+    expect(header(out)).toContain(`data-chat-blocked`);
+    expect(header(out)).toContain(esc(b.badge));
+    // Paused, with an open window, as T309's owner is offered the box: not for a blocked contact.
+    expect(out).not.toContain("data-conversation-reply");
+    expect(out).not.toContain("<textarea");
+    expect(out).not.toContain("data-conversation-takeover");
+    expect(out).toContain("data-conversation-blocked-notice");
+    expect(out).toContain(esc(t.refusal.contactBlocked));
+    expect(header(out)).toContain("data-conversation-resume");
+    // The banner does not promise a window to write in.
+    expect(out).not.toContain(esc(t.banner.windowOpen.split("{time}")[0]!));
+    const panel = detailsPanel(out);
+    expect(panel).toContain("data-details-blocked");
+    expect(panel).not.toContain("data-next-step");
+    expect(panel).toMatch(/<details[^>]*data-details-section="customer" open=""/);
+    expect(panel).toContain(`data-block-control="blocked"`);
+    expect(panel).toContain(`>${esc(b.unblock)}</span>`);
+    expect(panel).not.toContain(`>${esc(b.button)}</button>`);
+    // A blocked contact who is not paused has the notice too and no take-over.
+    const quiet = draw(locale, props({ detail: blockedDetail({ paused: false, handoffs: [] }) }));
+    expect(quiet).toContain("data-conversation-blocked-notice");
+    expect(quiet).not.toContain("data-conversation-takeover");
+    expect(quiet).not.toContain("data-conversation-resume");
+  });
+
+  it("what she sent while blocked is in the timeline, marked as not answered, and a voice note is said in words", () => {
+    const out = draw(locale, props({ detail: blockedDetail() }));
+    expect(out.match(/data-entry="held"/g)).toHaveLength(2);
+    expect(out.match(new RegExp(esc(b.heldMark), "g"))!.length).toBe(2);
+    expect(out).toContain("הודעה בזמן חסימה 1");
+    // The voice note has no text: the kind's words, as in the list.
+    const second = /<li[^>]*data-entry="held"[\s\S]*?<\/li>/g;
+    const items = out.match(second)!;
+    expect(items[1]).toContain(esc(t.kind.audio));
+    // By time: after her turns of 10:0x, in the order she wrote them.
+    expect(out.indexOf(items[0]!)).toBeGreaterThan(out.indexOf("העברתי לצוות"));
+    // The same messages are listed in the details with their title.
+    const panel = detailsPanel(out);
+    expect(panel).toContain(`data-details-section="held"`);
+    expect(panel).toContain(esc(b.heldTitle));
+    expect(panel).toContain("הודעה בזמן חסימה 1");
+    expect(panel).toContain(esc(t.kind.audio));
+    // A viewer reads them too.
+    const viewer = draw(locale, { ...props({ detail: blockedDetail() }), manage: false });
+    expect(viewer.match(/data-entry="held"/g)).toHaveLength(2);
+    expect(viewer).toContain(esc(b.badge));
+    // Nothing held: no held line and no fold.
+    const none = draw(locale, free());
+    expect(none).not.toContain(`data-entry="held"`);
+    expect(none).not.toContain(`data-details-section="held"`);
+  });
+
+  it("the block history: each period with when, by whom and why, the open one marked active, no names and no fold when there is none", () => {
+    const closed = period(3, {
+      reason: null,
+      unblocked_at: "2026-12-14T09:00:00Z",
+      unblocked_by_you: false,
+      blocked_by_you: false,
+    });
+    const open = period(7, { reason: "abuse" });
+    const out = draw(
+      locale,
+      props({ detail: blockedDetail({ block: open, block_history: [open, closed] }) }),
+    );
+    const fold = /<details[^>]*data-details-section="blocks"[\s\S]*?<\/details>/.exec(out)![0];
+    expect(fold).toContain(esc(b.historyTitle));
+    // The digest of an open block: active. Two periods, the newest first.
+    expect(fold).toContain(esc(b.active));
+    expect(fold.match(/data-block-period/g)).toHaveLength(2);
+    expect(fold).toContain(esc(b.reasons.abuse));
+    expect(fold).toContain(esc(b.you));
+    // The closed period was done by another user and lifted by one, without a reason said.
+    expect(fold).toContain(esc(b.other));
+    expect(fold).not.toContain(esc(b.reasons.spam));
+    expect(fold).toContain(esc(b.historyUnblocked.split("{date}")[0]!));
+    // Lifted: the digest says when and by whom, not "active"; the fold is there with the history, the button is back.
+    const lifted = draw(
+      locale,
+      props({
+        detail: detail({
+          paused: false,
+          handoffs: [],
+          block_history: [
+            period(3, { unblocked_at: "2026-12-14T09:00:00Z", unblocked_by_you: true }),
+          ],
+        }),
+      }),
+    );
+    expect(lifted).toMatch(/data-details-section="blocks"/);
+    expect(lifted).not.toContain(esc(b.active));
+    expect(lifted).toContain(`data-block-control="open"`);
+    expect(lifted).not.toContain("data-chat-blocked");
+    // Never blocked: no fold.
+    expect(draw(locale, free())).not.toContain(`data-details-section="blocks"`);
+  });
+
+  it("the list: a fourth tab with its count, a blocked row badged and not marked as waiting, and the empty state of the filter", () => {
+    const tabs = (out: string) =>
+      [...out.matchAll(/conversations\?filter=(\w+)"/g)].map((m) => m[1]);
+    const out = draw(
+      locale,
+      props({
+        page: page([row()], { totals: { contacts: 4, waiting: 1, unanswered: 2, blocked: 3 } }),
+      }),
+    );
+    expect(tabs(out)).toEqual(["paused", "unanswered", "blocked"]);
+    expect(out).toMatch(
+      new RegExp(`filter=blocked"[^>]*>${esc(t.list.blocked)} <bdi[^>]*>3</bdi>`),
+    );
+    const onTab = draw(
+      locale,
+      props({
+        query: { filter: "blocked", cursor: null },
+        page: page([row({ blocked: true })], {
+          totals: { contacts: 0, waiting: 0, unanswered: 0, blocked: 1 },
+        }),
+        detail: blockedDetail(),
+      }),
+    );
+    expect(onTab).toMatch(
+      /<a [^>]*aria-current="page"[^>]*filter=blocked|filter=blocked[^>]*aria-current="page"/,
+    );
+    const rowLink = /<a [^>]*data-blocked="true"[^>]*>([\s\S]*?)<\/a>/.exec(onTab)![1]!;
+    expect(rowLink).toContain(esc(b.badge));
+    expect(rowLink).not.toContain(esc(t.list.waitingBadge));
+    expect(rowLink).toContain("•••-2231");
+    // Everyone who wrote is blocked: the empty "הכול" says so and leads to them, and never says nobody wrote.
+    const nobodyElse = draw(
+      locale,
+      props({
+        page: page([], { totals: { contacts: 0, waiting: 0, unanswered: 0, blocked: 2 } }),
+        chosen: null,
+        detail: null,
+      }),
+    );
+    expect(nobodyElse).not.toContain(esc(t.list.emptyTitle));
+    expect(nobodyElse).toContain(esc(t.list.emptyFilteredTitle));
+    expect(nobodyElse).toMatch(
+      new RegExp(
+        `<a [^>]*class="text-primary[^>]*href="[^"]*filter=blocked"[^>]*>${esc(t.list.blocked)}</a>`,
+      ),
+    );
+    // The empty state names the filter, and goes back to everyone.
+    const empty = draw(
+      locale,
+      props({
+        page: page([]),
+        query: { filter: "blocked", cursor: null },
+        chosen: null,
+        detail: null,
+      }),
+    );
+    expect(empty).toContain(esc(t.list.emptyBlockedTitle));
+    expect(empty).not.toContain(esc(t.list.emptyFilteredTitle));
+    expect(empty).toContain(esc(t.list.all));
+  });
+
+  it("a reply written before the block and not sent says so, in its own words and the danger tone", () => {
+    const out = draw(
+      locale,
+      props({
+        detail: blockedDetail({
+          staff_replies: [staff("failed", { delivery_error_code: "contact_blocked_at_send" })],
+        }),
+      }),
+    );
+    expect(out).toContain(`data-delivery="contactBlockedAtSend"`);
+    expect(out).toContain(`>${esc(t.delivery.contactBlockedAtSend)}</span>`);
+    expect(out).toMatch(/data-tone="danger"[^>]*data-delivery="contactBlockedAtSend"/);
+  });
+
+  it("the answers of the two forms: the refusal, and the words of a person who may not block", () => {
+    const refused = draw(locale, free(), { status: "refused", code: "contact_blocked" });
+    expect(refused).toContain(esc(t.refusal.contactBlocked));
+    expect(draw(locale, free(), { status: "forbidden" })).toContain(esc(t.refusal.blockForbidden));
+    expect(draw(locale, free(), { status: "unavailable" })).toContain(esc(t.refusal.unavailable));
+    expect(draw(locale, free(), { status: "error" })).toContain(esc(t.refusal.error));
+    // The unblock form says it too.
+    expect(draw(locale, props({ detail: blockedDetail() }), { status: "forbidden" })).toContain(
+      esc(t.refusal.blockForbidden),
+    );
+    // Calm: no refusal words in a page that has none to say.
+    expect(draw(locale, free())).not.toContain(esc(t.refusal.blockForbidden));
+  });
+
+  it("said once it is done: nothing is announced before an answer, and the status line is always in the page", () => {
+    const out = draw(locale, free());
+    const line = /<p [^>]*role="status"[^>]*tabindex="-1"[^>]*>([^<]*)<\/p>/.exec(
+      detailsPanel(out),
+    );
+    expect(line).not.toBeNull();
+    expect(line![1]).toBe("");
+    expect(out).not.toContain(esc(b.blockedDone));
+    expect(out).not.toContain(esc(b.unblockedDone));
   });
 });
