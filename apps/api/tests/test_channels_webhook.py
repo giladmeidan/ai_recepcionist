@@ -237,6 +237,18 @@ def test_a_body_just_under_the_cap_is_checked_by_its_signature_not_refused_for_s
     assert response.status_code == 403  # read in full, then the signature said no
 
 
+def test_a_signed_body_of_1_mb_is_not_cut_by_the_general_body_limit(
+    make: Callable[..., TestClient],
+) -> None:
+    """T051: the app caps every other body at 256 KB; the webhook caps its own (3 MB),
+    so a signed delivery of 1 MB is read, verified and answered like any other."""
+    body = json.dumps({"object": "page", "pad": "x" * 1_000_000}).encode()
+    assert 1_000_000 < len(body) < MAX_BODY_BYTES
+    response = post(make(), body, sign(SECRET, body))
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
 def test_a_signed_body_that_is_not_json_or_not_ours_is_200_and_touches_nothing(
     make: Callable[..., TestClient],
 ) -> None:

@@ -11621,7 +11621,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone). */
+            /** @description upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone; the same bytes of a failed or stalled source count like a new one when they queue it again). */
             429: {
                 headers: {
                     [name: string]: unknown;
