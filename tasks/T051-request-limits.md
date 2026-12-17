@@ -107,7 +107,7 @@ Vitest, e2e: 7. No tenant table, no isolation row; 4–5 are the wrong-user case
 - **Q5 Storage refusal** as 403 `forbidden`. Rejected: 503 `unavailable` ("try again"), which a lost role never fixes.
 
 ### Owner approval
-Needed: yes (`security`; Q1–Q5) · Given on: —
+Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator: approved as written, every recommendation (Q1 numbers, Q2 in memory + BEFORE_PILOT entry, Q3 BEFORE_PILOT entry, Q4 Hebrew as drafted, Q5 403)
 
 ---
 
